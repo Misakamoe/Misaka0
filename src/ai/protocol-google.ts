@@ -29,6 +29,7 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
       generationConfig: { maxOutputTokens: request.maxOutputTokens ?? 4096, candidateCount: 1, responseModalities: modalities,
         ...(context.profile.audioVoice ? { speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: context.profile.audioVoice } } } } : {}) } };
   await enforceInputBudget(context, request, body, options);
+  await options.assertAuthorized?.();
   options.signal.throwIfAborted(); context.inferenceStarted = true;
   await context.transport.post({ origin: context.profile.origin, path: `${context.profile.basePath}/models/${encodeURIComponent(context.profile.model)}:streamGenerateContent?alt=sse`,
     headers: { 'x-goog-api-key': context.profile.apiKey }, body }, {

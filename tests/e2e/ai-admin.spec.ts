@@ -53,7 +53,7 @@ async function mockAi(page: Page, language: LanguagePreference = 'en') {
   const state = {
     snapshot: {
       revision: 1, settings: aiDefaults(), credentials: [],
-      status: { available: true, schemaVersion: 1, conversations: 0, turns: 0, memories: 0, pendingRuns: 0, records: 0, reservedCostMicros: 0, settledCostMicros: 0, storageBytes: 0 },
+      status: { available: true, schemaVersion: 2, conversations: 0, turns: 0, memories: 0, pendingRuns: 0, records: 0, reservedCostMicros: 0, settledCostMicros: 0, storageBytes: 0 },
       sandbox: { qualified: false, reasons: [] },
     } as AiAdminSnapshot,
     failure: '', confirm: false, pending: undefined as AiAdminSnapshot | undefined,

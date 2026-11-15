@@ -295,7 +295,7 @@ describe('offline Telegram admission and commands', () => {
     expect(markdown).toMatch(/\|.+\|/);
     expect(markdown).not.toContain('| /help |');
     expect(markdown).not.toContain('`');
-    expect(markdown.match(/^\| [^\n]+ \| \/\w+[^\n]* \|$/gm)).toHaveLength(modules.length + 3);
+    expect(markdown.match(/^\| [^\n]+ \| \/\w+[^\n]* \|$/gm)).toHaveLength(modules.length + 4);
     for (const command of ['/ai', '/chats', '/memory', '/tasks']) expect(markdown).toContain(command);
     expect(markdown).not.toMatch(/^\/\w+/m);
     expect(markdown).toContain(`Installed native modules: ${modules.length}`);
@@ -651,7 +651,8 @@ describe('safe callbacks and bounded interaction', () => {
     expect(help!.method).toBe('sendRichMessage');
     expect(catalogue!.method).toBe('sendRichMessage');
     const pane = f.last();
-    const pages = Math.ceil(commands.length / 6);
+    const privateCommands = commands.filter(command => !('group' in command && command.group));
+    const pages = Math.ceil(privateCommands.length / 6);
     expectNativeCommands(catalogue!.payload.rich_message,
       ['/start', '/help', '/帮助', '/幫助', '/ヘルプ', '/id', '/modules', '/commands', '/cancel', '/help']);
     expect(richText(pane).split('\n').filter(line => /^\/\w+(?: \([^\n]+\))? - /.test(line))).toHaveLength(6);
@@ -670,7 +671,7 @@ describe('safe callbacks and bounded interaction', () => {
     expect(buttonRows(pane)[0]![2]).toHaveProperty('callback_data');
     for (let page = 2; page < pages; page++) {
       await f.bot.handleUpdate(f.click(`page:${page}`, pane));
-      const expected = commands.slice(page * 6, (page + 1) * 6);
+      const expected = privateCommands.slice(page * 6, (page + 1) * 6);
       expectNativeCommands(f.calls.filter(call => call.method === 'editMessageText').at(-1)!.payload.rich_message,
         [...expected.flatMap(command => [`/${command.name}`, ...(f.aliases[command.name] ?? []).map(alias => `/${alias}`)]), '/help']);
       expect(richText(pane).split('\n').filter(line => /^\/\w+(?: \([^\n]+\))? - /.test(line))).toHaveLength(expected.length);
@@ -727,7 +728,8 @@ describe('safe callbacks and bounded interaction', () => {
       await f.bot.handleUpdate(f.click(`page:${page}`, pane, { user, chat }));
       shown.push(...names());
     }
-    const expected = commands.filter(command => (!command.admin || admin) && (!command.private || privateChat)).map(command => command.name);
+    const expected = commands.filter(command => (!command.admin || admin) && (!command.private || privateChat)
+      && (!('group' in command && command.group) || !privateChat)).map(command => command.name);
     expect(shown).toEqual(expected);
     if (!admin) expect(shown).not.toContain('stats');
     if (!privateChat) for (const name of ['settings', 'alias', 'sticker', 'subconv']) expect(shown).not.toContain(name);
@@ -737,7 +739,7 @@ describe('safe callbacks and bounded interaction', () => {
     const f = fixture();
     await f.bot.handleUpdate(message('/commands', { thread: 9 }));
     const pane = f.last(1, 9);
-    const pages = Math.ceil(commands.length / 6);
+    const pages = Math.ceil(commands.filter(command => !('group' in command && command.group)).length / 6);
     const original = structuredClone(pane.rich_message);
     const stale = f.click('page:1', pane, { thread: 9 });
     await f.bot.handleUpdate(f.click('pick', pane, { user: 2, thread: 9 }));
@@ -836,7 +838,7 @@ describe('safe callbacks and bounded interaction', () => {
     await f.bot.handleUpdate(callback(data, { thread: 9 }, pane));
     expect(richText(pane)).toContain('/stats -');
     await f.bot.handleUpdate(f.click('pick', pane, { thread: 9 }));
-    expect(richText(pane)).toContain(`Select a page (currently 2/${Math.ceil(commands.length / 6)})`);
+    expect(richText(pane)).toContain(`Select a page (currently 2/${Math.ceil(commands.filter(command => !('group' in command && command.group)).length / 6)})`);
     await vi.advanceTimersByTimeAsync(600_001);
     await f.bot.handleUpdate(f.click('page:0', pane, { thread: 9 }));
     expect(richText(pane)).toContain('/help (');

@@ -21,3 +21,6 @@ export const subconvMetadata: ModuleMetadata = {
 export const relayMetadata: ModuleMetadata = {
   id: 'relay', nameKey: 'web:modules.relayName', descriptionKey: 'web:modules.relayDescription', schema_version: 1, configurable: false,
 };
+export const moderationMetadata: ModuleMetadata = {
+  id: 'moderation', nameKey: 'web:modules.moderationName', descriptionKey: 'web:modules.moderationDescription', schema_version: 1, configurable: false,
+};

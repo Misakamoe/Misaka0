@@ -31,6 +31,8 @@ import { stickerSetName, telegramStickerFile } from './sticker.js';
 import type { AiTelegramPort } from '../ai/telegram-port.js';
 import { createAiTelegramAdapter } from './ai.js';
 import { createRelayTelegramAdapter } from './relay.js';
+import { createModerationAdapter } from './moderation.js';
+import type { ModerationService } from '../modules/moderation.js';
 import type { RelayService } from '../modules/relay.js';
 import { statusMessage } from './status.js';
 
@@ -45,6 +47,7 @@ export interface TelegramDependencies {
   stickers: StickerService;
   ai?: AiTelegramPort;
   relay?: RelayService;
+  moderation?: ModerationService;
   health: ApiHealth & { recordUpdate(): void };
   signal: AbortSignal;
 }
@@ -187,6 +190,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
   const call = <T>(operation: () => Promise<T>) => telegramCall(health, signal, operation);
   const ai = createAiTelegramAdapter(bot, { ai: deps.ai, executor, access, configuration, health, signal, token: config.botToken });
   const relay = createRelayTelegramAdapter(bot, { relay: deps.relay, executor, access, configuration, health, signal });
+  const moderation = createModerationAdapter(bot, { service: deps.moderation, executor, access, configuration, health, signal });
 
   const edit = (operation: () => Promise<unknown>) => call(async () => {
     try { await operation(); }
@@ -1439,6 +1443,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
   }
 
   async function handleCommand(ctx: Context, name: string, argument: string): Promise<void> {
+    if (await moderation.command(ctx, name, argument)) return;
     const t = translator(languageOf(ctx));
     const message = supportedMessage(ctx)!;
     const admin = access.isAdmin(ctx.from!.id);
@@ -1517,7 +1522,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
           if (panel.value.kind === 'sticker') stickers.release(invocation(ctx), panel.value.info.source);
           return panel.value.kind !== 'approval';
         });
-        await Promise.all([closed, aiCancelled, relay.cancel(ctx), ...(privateChat ? [executor.execute(invocation(ctx), 'sticker.cancel', {})] : [])]);
+        await Promise.all([closed, aiCancelled, relay.cancel(ctx), moderation.cancel(ctx), ...(privateChat ? [executor.execute(invocation(ctx), 'sticker.cancel', {})] : [])]);
         await send(ctx, t('bot:cancelled'), { remove_keyboard: true, selective: true }); return;
       }
       case 'stats': {
@@ -1699,6 +1704,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         if (!relay.isCallback(ctx)) relay.suspend(ctx);
       }
       if (relay.isCallback(ctx)) { if (await relay.acknowledge(ctx)) await next(); return; }
+      if (moderation.isCallback(ctx)) { if (await moderation.acknowledge(ctx)) await next(); return; }
       if (await ai.callback(ctx)) return;
       if (ctx.callbackQuery) {
         const parsed = panelCallback(ctx.callbackQuery.data ?? '');
@@ -1764,7 +1770,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
   // Install the exact exported resolver before any session lookup or mutation.
   bot.use(sequentialize(sessionKey));
   bot.use(async ctx => {
-    if (ctx.update.my_chat_member) { await handleMembership(ctx); return; }
+    if (ctx.update.my_chat_member) { await handleMembership(ctx); await moderation.events(ctx); return; }
     const serviceMessage = ctx.update.message;
     if (serviceMessage && ['group', 'supergroup'].includes(serviceMessage.chat.type)
       && !serviceMessage.business_connection_id && !serviceMessage.sender_business_bot && !serviceMessage.guest_query_id
@@ -1772,8 +1778,10 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       const oldId = serviceMessage.migrate_from_chat_id ?? serviceMessage.chat.id;
       const newId = serviceMessage.migrate_to_chat_id ?? serviceMessage.chat.id;
       await access.migrate(oldId, newId, ctx.update.update_id, signal);
+      await moderation.migrate(oldId, newId);
       return;
     }
+    if (await moderation.events(ctx)) return;
     const message = supportedMessage(ctx);
     if (!message) return;
     try {
@@ -1786,7 +1794,25 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         }
         return;
       }
-      if (ctx.callbackQuery) { if (relay.isCallback(ctx)) await relay.callback(ctx); else await handleCallback(ctx); return; }
+      if (ctx.callbackQuery) {
+        if (relay.isCallback(ctx)) await relay.callback(ctx);
+        else if (moderation.isCallback(ctx)) await moderation.callback(ctx);
+        else await handleCallback(ctx);
+        return;
+      }
+      const modWaiting = sessions.get(sessionKey(ctx));
+      const modReply = message.reply_to_message?.message_id;
+      const modContent = message.text ?? message.caption;
+      const modLiteral = message.forward_origin || message.external_reply
+        || (message.entities ?? message.caption_entities)?.some(entity => entity.offset === 0 && ['code', 'pre'].includes(entity.type));
+      const modInput = modReply !== undefined && Object.values(modWaiting ?? {}).some(input => input?.promptMessageId === modReply);
+      // Observe before consumer-specific returns, but never archive owned form/control input.
+      if (!command && !(modContent?.startsWith('/') && !modLiteral) && !modInput && !(modWaiting && !message.reply_to_message)
+        && message.reply_to_message?.from?.id !== ctx.me.id
+        && !(modReply !== undefined && panels.hasMessage(ctx.me.id, message.chat.id, modReply)) && !moderation.ownsReply(ctx)
+        && !relay.ownsMessage(ctx) && !relay.ownsAlbum(ctx) && !ai.ownsAlbum(ctx)) {
+        if (await moderation.observe(ctx)) { suppressAlbum(ctx); return; }
+      }
       for (const [key, expiry] of suppressedAlbums) if (expiry <= Date.now()) suppressedAlbums.delete(key);
       const album = albumKey(ctx);
       if (album && suppressedAlbums.has(album)) return;
@@ -1879,7 +1905,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       stopped = true;
       shutdown.abort();
       sessions.stop();
-      await Promise.all([ai.stop(), relay.stop()]);
+      await Promise.all([ai.stop(), relay.stop(), moderation.stop()]);
       await Promise.allSettled([...inFlight]);
       await panels.stop();
     },

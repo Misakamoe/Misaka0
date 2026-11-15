@@ -11,7 +11,7 @@ import { createInvocation, type ActionExecutor, type Effect, type InvocationCont
 import type { StartupConfig } from '../config.js';
 import { AppError, throwIfAborted } from '../errors.js';
 import { defaultResourcePolicy, type ResourcePolicy } from '../resources.js';
-import { aiScope, aiScopeId, selectAi, type AiSelection } from './policy.js';
+import { aiScope, aiScopeId, selectAi, selectAiAudience, type AiSelection } from './policy.js';
 import type { AiStore } from './store.js';
 import type { AiVault } from './vault.js';
 import type { AiProvider, GenerationRequest, GenerationResult, NativeContinuation, PreparedContent, ProviderFileReference, ProviderProfile, ProviderToolCall, ProviderToolResult } from './providers.js';
@@ -20,6 +20,8 @@ import type { AiAutomations, AiAutomationRun } from './automation-service.js';
 import type { AiTransportDependencies } from './transport.js';
 import type { AiModuleEvent } from '../../shared/schemas/ai-automation.js';
 import { AsyncMutex } from '../storage.js';
+import { AiModeration, type ModerationJob } from './moderation.js';
+import type { ModerationAiPort } from '../modules/moderation-port.js';
 
 const actorSchema = z.strictObject({ actorId: z.number().int().positive(), botId: z.number().int().positive(), language: localeSchema,
   chat: z.strictObject({ id: z.number().int(), type: z.enum(['private', 'group', 'supergroup']), threadId: z.number().int().positive().optional() }) });
@@ -88,7 +90,9 @@ export class AiService implements AiTelegramPort {
   private executor?: ActionExecutor;
   private delivery?: AiDelivery;
   private download?: (file: AiCapturedFile, signal: AbortSignal) => Promise<Uint8Array>;
-  private readonly queue: { scope: AiScope; runId: string }[] = [];
+  private readonly queue: { scope: AiScope; runId: string; task?: ModerationJob }[] = [];
+  private moderation?: AiModeration;
+  private activeModeration?: { job: ModerationJob; promise: Promise<void> };
   private readonly confirmations = new Map<string, string>();
   private active?: ActiveRun;
   private wake?: ReturnType<typeof setTimeout>;
@@ -97,6 +101,7 @@ export class AiService implements AiTelegramPort {
   private configuring = false;
   private stopTask?: Promise<void>;
   private initialized = false;
+  private initializationError?: Error;
   private automations?: AiAutomations;
   private extensions?: ReturnType<typeof import('./extensions.js').createAgentExtensions>;
   private readonly completions = new Map<string, ReturnType<typeof Promise.withResolvers<AiRun['state']>>>();
@@ -111,9 +116,17 @@ export class AiService implements AiTelegramPort {
 
   async initialize(): Promise<void> {
     await this.initializationLock.run(async () => {
-      const initialize = () => this.initializeStore();
-      if (this.options.storageLock) await this.options.storageLock.run(initialize);
-      else await initialize();
+      try {
+        const initialize = () => this.initializeStore();
+        if (this.options.storageLock) await this.options.storageLock.run(initialize);
+        else await initialize();
+        this.initializationError = undefined;
+        this.moderationPort();
+        await this.moderation!.recoverCleanup();
+      } catch (error) {
+        this.initializationError = error instanceof Error ? error : new AppError('STORAGE_ERROR');
+        throw error;
+      }
     });
   }
 
@@ -125,6 +138,9 @@ export class AiService implements AiTelegramPort {
     try { this.store = await AiStore.open({ directory: this.options.config.dataDir, masterKey: bytes, now: this.options.now }); }
     finally { bytes.fill(0); }
     this.vault = new AiVault(this.store, this.options.config.ai?.secrets);
+    const botId = Number(this.options.config.botToken.split(':', 1)[0]);
+    this.store.taskRecover(botId);
+    while (this.store.moderationPrune(botId, this.now()) === 500) { /* Expire bounded batches before accepting ingestion. */ }
     let after = 0;
     for (;;) {
       const page = this.store.runScanPending({ after, limit: 20 });
@@ -213,6 +229,60 @@ export class AiService implements AiTelegramPort {
     try { this.selection(context); return true; } catch { return false; }
   }
 
+  moderationPort(): ModerationAiPort {
+    const botId = Number(this.options.config.botToken.split(':', 1)[0]);
+    const cleanupStore = () => {
+      if (this.closed || this.stopping) throw new AppError('CANCELLED');
+      if (this.initializationError) throw this.initializationError;
+      return this.store;
+    };
+    const store = () => {
+      const data = cleanupStore();
+      if (!data || !this.initialized) throw new AppError('AI_DISABLED');
+      return data;
+    };
+    const assertGroup = (chatId: number) => {
+      if (!Number.isSafeInteger(botId) || botId <= 0 || !Number.isSafeInteger(chatId) || chatId >= 0) throw new AppError('FORBIDDEN');
+    };
+    this.moderation ??= new AiModeration({ botId, now: () => this.now(), store, cleanupStore, assertGroup,
+      select: (chatId, reporterId) => {
+        assertGroup(chatId);
+        if (!this.options.access.isAllowed(chatId)) throw new AppError('FORBIDDEN');
+        const data = store(); const snapshot = data.getSettings();
+        if (reporterId !== undefined && (!Number.isSafeInteger(reporterId) || reporterId <= 0 || reporterId === botId
+          || snapshot.settings.deniedUserIds.includes(reporterId))) throw new AppError('FORBIDDEN');
+        const selected = selectAiAudience('group', chatId, snapshot, this.options.access, this.now());
+        if (!selected.preset.inputCapabilities.includes('text')) throw new AppError('AI_INPUT_DISABLED');
+        if (!selected.preset.outputCapabilities.includes('text')) throw new AppError('AI_OUTPUT_UNSUPPORTED');
+        if (!this.vault?.state('instance', selected.provider.credentialRef).hasValue) throw new AppError('AI_PROVIDER_AUTH');
+        const keys = ['enabled', 'limits', `grant:group:${chatId}`, `preset:${selected.preset.id}`,
+          `provider:${selected.provider.id}`, `credential:${selected.provider.credentialRef}`,
+          ...(reporterId === undefined ? [] : [`denied:${reporterId}`])];
+        const policyKey = createHash('sha256').update(JSON.stringify([data.policyPartsKey(keys), this.options.access.groupRevision?.(chatId) ?? null])).digest('hex');
+        return { ...selected, policyKey };
+      },
+      profile: selected => this.profile(selected), provider: this.options.provider,
+      cleanupProfile: payload => {
+        const configured = this.store?.getSettings().settings.providers.find(item => item.id === payload.providerId);
+        if (!configured || configured.credentialRef !== payload.credentialRef) throw new AppError('FORBIDDEN');
+        const destination = new URL(configured.baseUrl);
+        const path = destination.pathname === '/' ? configured.protocol === 'google-generate-content' ? '/v1beta' : '/v1' : destination.pathname.replace(/\/$/, '');
+        if (!configured.allowedOrigins.includes(destination.origin) || payload.files.some(ref => ref.protocol !== configured.protocol
+          || ref.origin !== destination.origin || ref.basePath !== path)) throw new AppError('FORBIDDEN');
+        return { protocol: configured.protocol, origin: destination.origin, basePath: path, model: 'moderation-cleanup',
+          apiKey: this.credential(configured.credentialRef), capabilities: { input: ['text'], output: ['text'] },
+          ...(configured.anthropicVersion ? { anthropicVersion: configured.anthropicVersion } : {}) };
+      },
+      member: this.options.isMember ?? (async () => false),
+      enqueue: (task, scope, runId, limit) => {
+        if (!this.canQueue(limit)) throw new AppError('CAPACITY');
+        const entry = { task, scope, runId }; this.queue.push(entry); this.kick();
+        return () => { const index = this.queue.indexOf(entry); if (index >= 0) this.queue.splice(index, 1); };
+      },
+    });
+    return this.moderation.port();
+  }
+
   selection(context: InvocationContext): AiSelection {
     if (this.stopping) throw new AppError('CANCELLED');
     if (this.approvalFailure) throw new AppError('STORAGE_ERROR');
@@ -255,7 +325,7 @@ export class AiService implements AiTelegramPort {
       ...(snapshot.settings.mcp ?? []).flatMap(item => item.credentialRef ? [item.credentialRef] : []),
       ...(snapshot.settings.sandbox?.profiles ?? []).flatMap(item => item.credentialRef ? [item.credentialRef] : [])])];
     return { ...snapshot, credentials: this.vault ? refs.map(ref => this.vault!.state('instance', ref)) : [],
-      status: this.store?.safeStatus() ?? { available: false, schemaVersion: 1, conversations: 0, turns: 0, memories: 0,
+      status: this.store?.safeStatus() ?? { available: false, schemaVersion: 2, conversations: 0, turns: 0, memories: 0,
         pendingRuns: 0, records: 0, reservedCostMicros: 0, settledCostMicros: 0, storageBytes: 0 },
       sandbox: { qualified: this.extensions?.safeStatus().localEnabled ?? false,
         reasons: [this.extensions?.safeStatus().localReason ?? 'LOCAL_EXECUTION_NOT_QUALIFIED'] } };
@@ -294,6 +364,7 @@ export class AiService implements AiTelegramPort {
   }
 
   private async cancelInvalidated(): Promise<void> {
+    await this.moderation?.invalidate();
     let after = 0;
     for (;;) {
       const page = this.store!.runScanPending({ after, limit: 20 });
@@ -661,12 +732,12 @@ export class AiService implements AiTelegramPort {
   }
 
   private kick(): void {
-    if (this.closed || this.stopping || this.active || this.wake || !this.queue.length) return;
+    if (this.closed || this.stopping || this.active || this.activeModeration || this.wake || !this.queue.length) return;
     this.wake = setTimeout(() => { this.wake = undefined; this.beginNext(); }, 0); this.wake.unref();
   }
 
   private canQueue(configured: number): boolean {
-    return this.queue.length < Math.min(8, this.active ? configured : Math.max(1, configured));
+    return this.queue.length < Math.min(8, this.active || this.activeModeration ? configured : Math.max(1, configured));
   }
 
   private scheduleApprovalExpiry(): void {
@@ -696,10 +767,17 @@ export class AiService implements AiTelegramPort {
   }
 
   private beginNext(): void {
-    if (this.closed || this.stopping || this.active || !this.queue.length) return;
+    if (this.closed || this.stopping || this.active || this.activeModeration || !this.queue.length) return;
     const lease = (this.options.resources ?? defaultResourcePolicy).tryAcquire('agent', 8 * 1024 * 1024);
     if (!lease) { this.wake = setTimeout(() => { this.wake = undefined; this.beginNext(); }, 250); this.wake.unref(); return; }
     const queued = this.queue.shift()!;
+    if (queued.task) {
+      const active = { job: queued.task, promise: Promise.resolve() };
+      this.activeModeration = active;
+      active.promise = queued.task.start().finally(() => { lease.release(); this.activeModeration = undefined; this.kick(); });
+      void active.promise.catch(() => undefined);
+      return;
+    }
     const run = this.store!.runGet(queued.scope, queued.runId);
     if (!run || run.state !== 'queued') { lease.release(); this.kick(); return; }
     const active: ActiveRun = { scope: queued.scope, run, checkpoint: checkpointSchema.parse(run.continuation), controller: new AbortController(), promise: Promise.resolve() };
@@ -1072,11 +1150,13 @@ export class AiService implements AiTelegramPort {
   }
 
   async cancelAll(): Promise<void> {
+    const moderation = this.moderation?.stop();
     if (this.wake) clearTimeout(this.wake); this.wake = undefined;
     if (this.approvalTimer) clearTimeout(this.approvalTimer); this.approvalTimer = undefined;
     this.approvalDeadlines.clear();
     await this.approvalWork;
     for (const item of this.queue.splice(0)) {
+      if (item.task) { item.task.cancel(); continue; }
       const run = this.store!.runGet(item.scope, item.runId);
       if (run?.state === 'queued') {
         const cancelled = this.store!.runUpdate(item.scope, run.id, { revision: run.revision, state: 'cancelled', continuation: run.continuation });
@@ -1086,6 +1166,8 @@ export class AiService implements AiTelegramPort {
     }
     this.confirmations.clear();
     if (this.active) { this.active.controller.abort(); await this.active.promise; }
+    await moderation;
+    await this.activeModeration?.promise;
     if (!this.store) return;
     let after = 0;
     for (;;) {

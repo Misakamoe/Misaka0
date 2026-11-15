@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { systemMetricsSchema } from './system-metrics.js';
+import { moderationConfirmationSubjectSchema } from './moderation.js';
 
 export const supportedLocales = ['zh-CN', 'zh-TW', 'en', 'ja'] as const;
 export const languagePreferences = ['auto', ...supportedLocales] as const;
@@ -103,11 +104,11 @@ export const safeErrorSchema = z.strictObject({
   fields: z.array(z.string()).optional(),
 });
 export type SafeError = z.infer<typeof safeErrorSchema>;
-export const confirmationSubjectSchema = z.strictObject({
+export const confirmationSubjectSchema = z.union([z.strictObject({
   kind: z.literal('rss'),
   id: z.string().regex(/^[a-f0-9]{12}$/),
   title: z.string().max(128),
-});
+}), moderationConfirmationSubjectSchema]);
 export type ConfirmationSubject = z.infer<typeof confirmationSubjectSchema>;
 export const confirmationSchema = z.strictObject({
   token: z.string().regex(/^[a-f0-9]{40}$/),

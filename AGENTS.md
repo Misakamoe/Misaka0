@@ -15,7 +15,7 @@ This file guides coding agents; it is not runtime bot configuration.
 - `shared/schemas/` holds shared Zod contracts and Draft 7 JSON Schema exports;
   settings schemas are distinct from one-shot operation schemas.
 - Native modules live in `src/modules/`; `src/modules/index.ts` explicitly registers
-  `alias`, `rss`, `rate`, `weather`, `sticker`, `subconv`, and `relay`. Do not scan directories, reflectively execute
+  `alias`, `rss`, `rate`, `weather`, `sticker`, `subconv`, `relay`, and `moderation`. Do not scan directories, reflectively execute
   functions, or load archived modules.
 - AI is registered separately through its Actions and adapters; `shuo` remains
   unmigrated. Do not add the obsolete `echo` example; defer `reminder` until
@@ -38,6 +38,12 @@ This file guides coding agents; it is not runtime bot configuration.
   Derive topic scope from `is_topic_message`, not `message_thread_id` alone.
 - Preserve group allowlisting and private-only administration. Telegram group
   administrators are not automatically configured superadmins.
+- Moderation listening and automatic policies are opt-in per group. Automatic
+  effects use executor-owned standing-policy authority, never a caller/model flag
+  or fabricated human administrator. Acknowledged deletion must precede kicking.
+- Keep group moderation AI tasks stateless and scoped: no personal memories,
+  conversation histories, or management tools. Preserve capture expiry and unknown
+  operation outcomes; cleanup must not touch other modules' messages or records.
 - Preserve one-time approvals and revision checks. Reopening an expired panel must
   reauthorize and read current state, never replay a saved mutation or approval.
 - An Action timeout does not imply rollback; check state before retrying an

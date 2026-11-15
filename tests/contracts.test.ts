@@ -186,7 +186,8 @@ describe('legacy and frontend isolation', () => {
     { metadata: { id: 'weather', nameKey: 'web:weather.name', descriptionKey: 'web:weather.description', schema_version: 1, configurable: false } },
     { metadata: { id: 'sticker', nameKey: 'web:modules.stickerName', descriptionKey: 'web:modules.stickerDescription', schema_version: 1, configurable: false } },
     { metadata: { id: 'subconv', nameKey: 'web:subconv.name', descriptionKey: 'web:subconv.description', schema_version: 1, configurable: false } },
-    { metadata: { id: 'relay', nameKey: 'web:modules.relayName', descriptionKey: 'web:modules.relayDescription', schema_version: 1, configurable: false } }]);
+    { metadata: { id: 'relay', nameKey: 'web:modules.relayName', descriptionKey: 'web:modules.relayDescription', schema_version: 1, configurable: false } },
+    { metadata: { id: 'moderation', nameKey: 'web:modules.moderationName', descriptionKey: 'web:modules.moderationDescription', schema_version: 1, configurable: false } }]);
     expect(Object.isFrozen(modules)).toBe(true);
     const packageJson = JSON.parse(await readFile('package.json', 'utf8'));
     expect(packageJson.scripts.start).toBe('node dist/src/index.js');

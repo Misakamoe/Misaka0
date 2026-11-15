@@ -94,7 +94,7 @@ describe('encrypted SQLite store', () => {
     store.turnAppend(alice, conversation.id, [{ actorId: 1, role: 'user', content: 'PRIVATE_TURN_SENTINEL' }]);
     store.memoryPut(alice, { text: 'PRIVATE_MEMORY_SENTINEL' });
     const snapshot = store.safeStatus();
-    expect(snapshot).toMatchObject({ available: true, schemaVersion: 1, conversations: 1, turns: 1, memories: 1 });
+    expect(snapshot).toMatchObject({ available: true, schemaVersion: 2, conversations: 1, turns: 1, memories: 1 });
     expect(aiSafeStatusSchema.parse(snapshot)).toEqual(snapshot);
     expect(JSON.stringify(snapshot)).not.toMatch(/PRIVATE_|ownerId|content|title/);
     expect(JSON.stringify(store)).toBe('{}');

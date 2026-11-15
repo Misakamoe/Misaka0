@@ -1589,7 +1589,7 @@ describe('Telegram with real Actions and persistent services', () => {
     expect(richText(f.last(10))).toContain('Sticker conversion');
     expect(richText(f.last(10))).toContain(translator('en')('web:subconv.name'));
     expect(richText(f.last(10))).not.toMatch(/hug|reminder|echo/i);
-    expect(menuCommands('en', true, true).map(command => command.command)).toEqual(commands.map(command => command.name));
+    expect(menuCommands('en', true, true).map(command => command.command)).toEqual(commands.filter(command => !('group' in command && command.group)).map(command => command.name));
     await f.bot.handleUpdate(text('/help', 10));
     expect(richText(f.last(10))).toContain('/sticker');
     expect(richText(f.last(10))).toContain('/subconv');

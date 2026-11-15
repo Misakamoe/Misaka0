@@ -196,7 +196,7 @@ describe('application construction and startup', () => {
     const firstStart = f.app.start();
     expect(f.app.start()).toBe(firstStart);
     await firstStart;
-    expect(f.trace.slice(0, 13)).toEqual(['store:access.json', 'store:settings.json', 'store:preferences.json', 'store:aliases.json', 'store:rss.json', 'store:rates.json', 'store:weather.json', 'store:subconv.json', 'store:relay.json',
+    expect(f.trace.slice(0, 14)).toEqual(['store:access.json', 'store:settings.json', 'store:preferences.json', 'store:aliases.json', 'store:rss.json', 'store:rates.json', 'store:weather.json', 'store:subconv.json', 'store:relay.json', 'store:moderation.json',
       'web:factory', 'web:ready', 'api:getMe', 'api:deleteWebhook']);
     const menuIndices = f.trace.flatMap((entry, index) => entry === 'api:setMyCommands' ? [index] : []);
     expect(menuIndices).toHaveLength(16);
@@ -225,7 +225,7 @@ describe('application construction and startup', () => {
   it('passes only actual update types, concurrency16 and no sink timeout or runner retry sleep', async () => {
     const f = await fixture({ web: false, dropPending: true });
     await f.app.start();
-    expect(ALLOWED_UPDATES).toEqual(['message', 'callback_query', 'my_chat_member', 'stopped_message_generation']);
+    expect(ALLOWED_UPDATES).toEqual(['message', 'callback_query', 'my_chat_member', 'stopped_message_generation', 'chat_member', 'chat_join_request', 'edited_message']);
     expect(RUNNER_CONCURRENCY).toBe(16);
     expect(f.runnerOptions).toEqual({ sink: { concurrency: 16 }, runner: {
       fetch: { timeout: 30, allowed_updates: ALLOWED_UPDATES }, maxRetryTime: 0, silent: true,

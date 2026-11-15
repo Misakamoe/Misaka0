@@ -202,7 +202,10 @@ describe('RSS approval service forwarding', () => {
     const executeTool = executor.executeTool.bind(executor);
     vi.spyOn(executor, 'executeTool').mockImplementation(async (context, id, input) => {
       const result = await executeTool(context, id, input);
-      if (result.status === 'pending_confirmation') result.confirmation.subject!.title = 'Tampered receipt';
+      if (result.status === 'pending_confirmation') {
+        if (result.confirmation.subject?.kind !== 'rss') throw new Error('missing RSS subject');
+        result.confirmation.subject.title = 'Tampered receipt';
+      }
       return result;
     });
     const result = await executor.execute<{ runId: string }>(actor, 'ai.run.start', { text: 'Rename the subscription.' });

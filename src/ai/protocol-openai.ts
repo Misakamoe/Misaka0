@@ -33,6 +33,7 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
     stream: true, store: false, include: ['reasoning.encrypted_content'], truncation: 'disabled', max_output_tokens: request.maxOutputTokens ?? 4096,
     ...(request.toolChoice ? { tool_choice: request.toolChoice } : {}) };
   await enforceInputBudget(context, request, body, options, { ...body, input: records });
+  await options.assertAuthorized?.();
   options.signal.throwIfAborted(); context.inferenceStarted = true;
   await context.transport.post({ origin: context.profile.origin, path: `${context.profile.basePath}/responses`, headers: { authorization: `Bearer ${context.profile.apiKey}` },
     body }, {
@@ -112,6 +113,7 @@ async function generateChat(context: ProtocolContext, request: GenerationRequest
   const body = { model: context.profile.model, messages: wire, tools, stream: true, stream_options: { include_usage: true },
     [context.profile.chatTokenLimit ?? 'max_tokens']: request.maxOutputTokens ?? 4096, ...(request.toolChoice ? { tool_choice: request.toolChoice } : {}) };
   await enforceInputBudget(context, request, body, options, { ...body, messages: records });
+  await options.assertAuthorized?.();
   options.signal.throwIfAborted(); context.inferenceStarted = true;
   await context.transport.post({ origin: context.profile.origin, path: `${context.profile.basePath}/chat/completions`, headers: { authorization: `Bearer ${context.profile.apiKey}` },
     body }, {

@@ -31,6 +31,7 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
     tools: (request.tools ?? []).map(tool => ({ name: tool.name, description: tool.description, input_schema: tool.inputSchema })),
     max_tokens: request.maxOutputTokens ?? 4096, stream: true, ...(request.toolChoice ? { tool_choice: { type: 'none' } } : {}) };
   await enforceInputBudget(context, request, body, options);
+  await options.assertAuthorized?.();
   options.signal.throwIfAborted(); context.inferenceStarted = true;
   await context.transport.post({ origin: context.profile.origin, path: `${context.profile.basePath}/messages`, headers: {
     'x-api-key': context.profile.apiKey, 'anthropic-version': context.profile.anthropicVersion ?? '2026-10-21',

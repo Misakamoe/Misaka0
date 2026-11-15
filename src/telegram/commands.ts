@@ -24,6 +24,18 @@ export const commands = [
   { name: 'subconv', admin: false, private: true },
   { name: 'contact', admin: false, private: true },
   { name: 'relay', admin: true, private: true },
+  { name: 'mod', admin: false, private: false, group: true },
+  { name: 'report', admin: false, private: false, group: true },
+  { name: 'warn', admin: false, private: false, group: true },
+  { name: 'warnings', admin: false, private: false, group: true },
+  { name: 'unwarn', admin: false, private: false, group: true },
+  { name: 'mute', admin: false, private: false, group: true },
+  { name: 'unmute', admin: false, private: false, group: true },
+  { name: 'kick', admin: false, private: false, group: true },
+  { name: 'ban', admin: false, private: false, group: true },
+  { name: 'unban', admin: false, private: false, group: true },
+  { name: 'pin', admin: false, private: false, group: true },
+  { name: 'unpin', admin: false, private: false, group: true },
   { name: 'ai', admin: false, private: false },
   { name: 'chats', admin: false, private: true },
   { name: 'memory', admin: false, private: true },
@@ -32,7 +44,8 @@ export const commands = [
 ] as const;
 
 export function visibleCommands(admin: boolean, privateChat: boolean) {
-  return commands.filter(command => (!command.admin || admin) && (!command.private || privateChat));
+  return commands.filter(command => (!command.admin || admin) && (!command.private || privateChat)
+    && (!(('group' in command) && command.group) || !privateChat));
 }
 
 export function suggestCommands(name: string, admin: boolean, privateChat: boolean, aliasesFor: (command: string) => readonly string[]): string[] {

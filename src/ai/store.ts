@@ -19,6 +19,8 @@ import { AiCipher, type AiCredentialBackend } from './vault.js';
 import { aiPersonalSetupSchema, type AiPersonalSetup } from '../../shared/schemas/ai-admin.js';
 import type { InvocationContext } from '../actions.js';
 import { aiPolicyDependencies, aiPolicyParts } from './policy.js';
+import { aiModerationContentSchema, aiStatelessTaskSchema, aiTaskPrincipalSchema, type AiStatelessTask } from '../../shared/schemas/ai-moderation.js';
+import type { ModerationContentRecord } from '../modules/moderation-port.js';
 
 const opened = new Set<string>();
 const number = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
@@ -31,11 +33,15 @@ const rowSchema = z.strictObject({
 type Row = z.infer<typeof rowSchema>;
 type RowData = Omit<Row, 'sequence' | 'ciphertext'>;
 const usageAmountSchema = z.strictObject({ inputTokens: number.max(131_072 * 17), outputTokens: number.max(1_000_000), costMicros: number.max(1_000_000_000) });
-export const aiUsageReservationSchema = z.strictObject({ id: identifier, actorId: number.min(1), period: z.iso.date(),
+const usageFields = { id: identifier, period: z.iso.date(),
   runId: identifier.optional(), reserved: usageAmountSchema, actual: usageAmountSchema.nullable(),
   budgetMode: z.enum(['cost', 'usage']).optional(),
   state: z.enum(['reserved', 'settled', 'unknown']),
-});
+};
+export const aiUsageReservationSchema = z.union([
+  z.strictObject({ ...usageFields, actorId: number.min(1) }),
+  z.strictObject({ ...usageFields, principal: aiTaskPrincipalSchema.options[1], taskId: identifier }),
+]);
 export type AiUsageAmount = z.infer<typeof usageAmountSchema>;
 export type AiUsageReservation = z.infer<typeof aiUsageReservationSchema>;
 export interface AiStoreOptions {
@@ -186,14 +192,15 @@ export class AiStore implements AiCredentialBackend {
         CREATE INDEX entries_due ON entries(scope,kind,state,due_at,sequence);
         CREATE INDEX entries_scheduler ON entries(kind,state,due_at,sequence);
         CREATE INDEX entries_usage ON entries(kind,parent);
-        PRAGMA user_version=1;`);
+        PRAGMA user_version=2;`);
       try {
         this.#db.prepare('INSERT INTO meta VALUES(1,?,?)').run(this.#databaseId, this.#cipher.seal('misaka-ai-key-check', this.#databaseId, 'key-check'));
         this.#db.prepare('INSERT INTO settings VALUES(1,0,?)').run(this.#cipher.seal(serialize(aiDefaults()), this.#databaseId, 'settings:0'));
         this.#db.exec('COMMIT');
       } catch (error) { if (this.#db.isTransaction) this.#db.exec('ROLLBACK'); throw error; }
     }
-    if (this.#db.prepare('PRAGMA user_version').get()?.user_version !== 1) throw new AppError('STORAGE_ERROR');
+    const version = this.#db.prepare('PRAGMA user_version').get()?.user_version;
+    if (version !== 1 && version !== 2) throw new AppError('STORAGE_ERROR');
     const meta = this.#db.prepare('SELECT * FROM meta WHERE id=1').get();
     if (!meta || typeof meta.database_id !== 'string' || typeof meta.key_check !== 'string') throw new AppError('STORAGE_ERROR');
     this.#databaseId = meta.database_id;
@@ -202,6 +209,8 @@ export class AiStore implements AiCredentialBackend {
     this.getSettings();
     // Authenticate disk rows one at a time; never materialize all histories at startup.
     for (const row of this.#db.prepare('SELECT * FROM entries ORDER BY sequence').iterate()) this.decode(parse(rowSchema, row, 'STORAGE_ERROR'));
+    // Additive namespace/usage support only. Never rewrite old rows or their authenticated ciphertext.
+    if (version === 1) this.#db.exec('BEGIN IMMEDIATE; PRAGMA user_version=2; COMMIT;');
     this.#db.exec('PRAGMA locking_mode=EXCLUSIVE; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA secure_delete=ON; PRAGMA wal_autocheckpoint=128; PRAGMA journal_size_limit=1048576;');
     this.setPageLimit(this.getSettings().settings.limits.maxStorageBytes);
   }
@@ -267,6 +276,20 @@ export class AiStore implements AiCredentialBackend {
         if (usage.id !== row.id || usage.state !== row.state || usage.period !== row.parent
           || row.amount !== (usage.actual ?? usage.reserved).costMicros) throw new Error();
         return usage;
+      }
+      if (row.kind === 'task') {
+        const task = parse(aiStatelessTaskSchema, value, 'STORAGE_ERROR');
+        const scope = storedScope(row.scope);
+        if (task.id !== row.id || task.state !== row.state || task.period !== row.parent || scope.ownerId !== undefined
+          || task.principal.kind === 'group_policy' && (task.principal.botId !== scope.botId || task.principal.chatId !== scope.chatId)) throw new Error();
+        return task;
+      }
+      if (row.kind === 'moderation') {
+        const record = parse(aiModerationContentSchema, value, 'STORAGE_ERROR');
+        const scope = storedScope(row.scope);
+        if (record.id !== row.id || row.parent || record.purpose !== row.state || new Date(record.expiresAt).toISOString() !== row.due_at
+          || scope.ownerId !== undefined || scope.threadId !== undefined || row.amount !== Buffer.byteLength(serialize(record))) throw new Error();
+        return record;
       }
       if (row.kind === 'credential') return parse(z.strictObject({ value: z.string().min(1).max(16_384) }), value, 'STORAGE_ERROR');
       return parse(aiRecordSchema, { ...base, kind: row.kind, payload: row.kind === 'artifact' ? artifactPayload(row.scope, value, 'STORAGE_ERROR') : value, state: row.state || null, dueAt: row.due_at || null,
@@ -367,8 +390,12 @@ export class AiStore implements AiCredentialBackend {
   policyKey(context: Pick<InvocationContext, 'actorId' | 'botId' | 'chat'>, actionId = ''): string {
     const snapshot = this.getSettings();
     if (actionId.startsWith('ai.admin.')) return `admin:${snapshot.revision}`;
-    const parts = aiPolicyParts(snapshot.settings);
-    return createHash('sha256').update(JSON.stringify(aiPolicyDependencies(context, snapshot.settings, actionId).map(key => {
+    return this.policyPartsKey(aiPolicyDependencies(context, snapshot.settings, actionId));
+  }
+
+  policyPartsKey(keys: string[]): string {
+    const parts = aiPolicyParts(this.getSettings().settings);
+    return createHash('sha256').update(JSON.stringify([...new Set(keys)].map(key => {
       const row = this.getRow('policy:instance', 'receipt', createHash('sha256').update(key).digest('hex'));
       if (row) this.decode(row);
       return [key, row ? row.revision + 1 : 0, parts.get(key) ?? null];
@@ -514,16 +541,19 @@ export class AiStore implements AiCredentialBackend {
     const valid = parse(aiRunCreateInputSchema, input);
     if (scope.ownerId !== undefined && valid.actorId !== scope.ownerId) throw new AppError('FORBIDDEN');
     return this.transaction(() => {
-      this.assertRunCapacity();
+      this.countRunAdmission();
       this.requiredRow(key, 'conversation', valid.conversationId);
       if (this.count(key, 'run') >= 10_000) throw new AppError('CAPACITY');
-      const date = this.timestamp().slice(0, 10);
-      const counter = this.getRow('budget:instance', 'receipt', `runs:${date}`);
-      const count = this.dailyRunCount(date) + 1;
-      if (counter) this.update(counter, { count });
-      else this.insert('budget:instance', 'receipt', { count }, { id: `runs:${date}` });
       return this.decode(this.insert(key, 'run', valid, { state: 'queued', parent: valid.conversationId })) as AiRun;
     });
+  }
+  private countRunAdmission(): void {
+    this.assertRunCapacity();
+    const date = this.timestamp().slice(0, 10);
+    const counter = this.getRow('budget:instance', 'receipt', `runs:${date}`);
+    const count = this.dailyRunCount(date) + 1;
+    if (counter) this.update(counter, { count });
+    else this.insert('budget:instance', 'receipt', { count }, { id: `runs:${date}` });
   }
   assertRunCapacity(): void {
     const settings = this.getSettings().settings;
@@ -578,7 +608,7 @@ export class AiStore implements AiCredentialBackend {
 
   recordCreate(scope: AiScope, kind: AiRecordKind, id: string, input: AiRecordCreateInput): AiRecord {
     const key = scopeKey(scope);
-    parse(aiRecordKindSchema, kind);
+    parse(aiRecordKindSchema.exclude(['moderation']), kind);
     parse(identifier, id);
     serialize(input);
     const valid = parse(aiRecordPutInputSchema.omit({ id: true, expectedRevision: true }), input);
@@ -594,7 +624,7 @@ export class AiStore implements AiCredentialBackend {
 
   recordPut(scope: AiScope, kind: AiRecordKind, input: z.input<typeof aiRecordPutInputSchema>): AiRecord {
     const key = scopeKey(scope);
-    parse(aiRecordKindSchema, kind);
+    parse(aiRecordKindSchema.exclude(['moderation']), kind);
     serialize(input);
     const valid = parse(aiRecordPutInputSchema, input);
     if (kind === 'artifact') valid.payload = artifactPayload(key, valid.payload);
@@ -614,17 +644,17 @@ export class AiStore implements AiCredentialBackend {
     });
   }
   recordGet(scope: AiScope, kind: AiRecordKind, id: string): AiRecord | undefined {
-    parse(aiRecordKindSchema, kind);
+    parse(aiRecordKindSchema.exclude(['moderation']), kind);
     const row = this.getRow(scopeKey(scope), kind, id);
     return row ? this.decode(row) as AiRecord : undefined;
   }
   recordList(scope: AiScope, kind: AiRecordKind, input: AiRecordListInput = {}): AiPage<AiRecord> {
     const valid = parse(aiPageInputSchema.extend({ state: z.string().regex(/^[A-Za-z][A-Za-z0-9_.-]{0,63}$/).optional(), dueBefore: z.iso.datetime().optional(), idPrefix: identifier.optional() }), input);
-    parse(aiRecordKindSchema, kind);
+    parse(aiRecordKindSchema.exclude(['moderation']), kind);
     return this.list(scopeKey(scope), kind, { after: valid.after, limit: valid.limit }, '', valid.state, valid.dueBefore, valid.idPrefix);
   }
   recordDelete(scope: AiScope, kind: AiRecordKind, id: string, expectedRevision?: number): boolean {
-    parse(aiRecordKindSchema, kind);
+    parse(aiRecordKindSchema.exclude(['moderation']), kind);
     return this.deleteRow(scopeKey(scope), kind, id, expectedRevision);
   }
 
@@ -656,6 +686,164 @@ export class AiStore implements AiCredentialBackend {
     });
   }
 
+  private moderationScope(scope: AiScope): string {
+    const key = scopeKey(scope);
+    if (scope.ownerId !== undefined || scope.threadId !== undefined || scope.chatId >= 0) throw new AppError('FORBIDDEN');
+    return key;
+  }
+
+  moderationPut(scope: AiScope, input: ModerationContentRecord): void {
+    const key = this.moderationScope(scope);
+    serialize(input);
+    if (Object.keys(input).some(key => !['id', 'purpose', 'createdAt', 'expiresAt', 'payload'].includes(key))) throw new AppError('INVALID_INPUT');
+    const record = parse(aiModerationContentSchema, { ...input, version: 1 });
+    parse(identifier, record.id);
+    const ttl = record.purpose === 'evidence' ? 3_600_000 : record.purpose === 'result' ? 86_400_000 : 172_800_000;
+    if (record.createdAt > this.#now() || record.purpose !== 'cleanup' && record.expiresAt <= this.#now() || record.expiresAt <= record.createdAt
+      || record.expiresAt - record.createdAt > ttl) throw new AppError('INVALID_INPUT');
+    const existing = this.getRow(key, 'moderation', record.id);
+    if (existing && record.purpose !== 'cleanup' && (this.decode(existing) as z.infer<typeof aiModerationContentSchema>).expiresAt <= this.#now()) throw new AppError('NOT_FOUND');
+    this.moderationPrune(scope.botId, this.#now(), scope.chatId);
+    this.transaction(() => {
+      const row = this.getRow(key, 'moderation', record.id);
+      if (row) {
+        const previous = this.decode(row) as z.infer<typeof aiModerationContentSchema>;
+        if (record.purpose !== previous.purpose) throw new AppError('CONFLICT');
+        record.createdAt = previous.createdAt;
+        record.expiresAt = Math.min(previous.expiresAt, record.expiresAt);
+      }
+      const bytes = Buffer.byteLength(serialize(record));
+      if (record.purpose === 'cleanup') {
+        const totals = this.statement("SELECT count(*) AS count, coalesce(sum(amount),0) AS bytes FROM entries WHERE kind='moderation' AND state='cleanup'").get()!;
+        const local = Number(this.statement("SELECT count(*) AS count FROM entries WHERE kind='moderation' AND state='cleanup' AND scope=?").get(key)!.count);
+        if (bytes > 16_384 || !row && (Number(totals.count) >= 256 || local >= 32)
+          || Number(totals.bytes) - (row?.amount ?? 0) + bytes > 2 * 1024 * 1024) throw new AppError('CAPACITY');
+      }
+      const totals = this.statement(`SELECT count(*) AS count, coalesce(sum(amount),0) AS bytes FROM entries WHERE kind='moderation' AND scope=?`).get(key)!;
+      const global = this.statement("SELECT coalesce(sum(amount),0) AS bytes FROM entries WHERE kind='moderation'").get()!;
+      if (Number(totals.count) + (row ? 0 : 1) > 6000 || Number(totals.bytes) - (row?.amount ?? 0) + bytes > 8 * 1024 * 1024
+        || Number(global.bytes) - (row?.amount ?? 0) + bytes > 48 * 1024 * 1024) throw new AppError('CAPACITY');
+      if (record.purpose === 'capture') {
+        const all = this.statement("SELECT coalesce(sum(amount),0) AS bytes FROM entries WHERE kind='moderation' AND state='capture'").get()!;
+        // Domain capture admission/eviction enforces its tighter per-group limits.
+        if (Number(all.bytes) - (row?.amount ?? 0) + bytes > 32 * 1024 * 1024) throw new AppError('CAPACITY');
+      }
+      const fields = { state: record.purpose, due_at: new Date(record.expiresAt).toISOString(), amount: bytes };
+      if (row) this.update(row, record, fields);
+      else this.insert(key, 'moderation', record, { ...fields, id: record.id });
+    });
+  }
+
+  moderationGet(scope: AiScope, id: string): ModerationContentRecord | undefined {
+    const row = this.getRow(this.moderationScope(scope), 'moderation', id);
+    if (!row) return undefined;
+    const { version: _version, ...record } = this.decode(row) as z.infer<typeof aiModerationContentSchema>;
+    return record.purpose === 'cleanup' || record.expiresAt > this.#now() ? record : undefined;
+  }
+
+  moderationList(scope: AiScope, purpose?: ModerationContentRecord['purpose']): ModerationContentRecord[] {
+    if (purpose !== undefined) parse(z.enum(['capture', 'evidence', 'snapshot', 'result', 'cleanup']), purpose);
+    return this.statement(`SELECT * FROM entries WHERE scope=? AND kind='moderation' AND (due_at>? OR state='cleanup') ${purpose ? 'AND state=?' : "AND state<>'cleanup'"} ORDER BY sequence LIMIT 6000`)
+      .all(this.moderationScope(scope), this.timestamp(), ...(purpose ? [purpose] : [])).map(raw => {
+        const { version: _version, ...record } = this.decode(parse(rowSchema, raw, 'STORAGE_ERROR')) as z.infer<typeof aiModerationContentSchema>;
+        return record;
+      });
+  }
+
+  moderationRemove(scope: AiScope, id: string): void {
+    if (this.moderationGet(scope, id)?.purpose === 'cleanup') throw new AppError('FORBIDDEN');
+    this.deleteRow(this.moderationScope(scope), 'moderation', id);
+  }
+
+  moderationCleanupScan(botId: number): { scope: AiScope; record: ModerationContentRecord }[] {
+    parse(number.min(1), botId);
+    return this.statement("SELECT * FROM entries WHERE kind='moderation' AND state='cleanup' AND scope LIKE ? ORDER BY updated_at,sequence LIMIT 256")
+      .all(`[${botId},%`).map(raw => {
+        const row = parse(rowSchema, raw, 'STORAGE_ERROR');
+        const { version: _version, ...record } = this.decode(row) as z.infer<typeof aiModerationContentSchema>;
+        return { scope: storedScope(row.scope), record };
+      });
+  }
+
+  // Called only after acknowledged deletion/absence or authenticated provider expiry, never by raw-content purges.
+  moderationCleanupRemove(scope: AiScope, id: string): void {
+    if (this.moderationGet(scope, id)?.purpose !== 'cleanup') return;
+    this.deleteRow(this.moderationScope(scope), 'moderation', id);
+  }
+
+  moderationPrune(botId: number, now: number, chatId?: number): number {
+    parse(number.min(1), botId); parse(number, now);
+    // No future cutoff may shorten a source's promised live retention.
+    const cutoff = new Date(Math.min(now, this.#now())).toISOString();
+    const key = chatId === undefined ? undefined : this.moderationScope({ botId, chatId });
+    return this.transaction(() => Number(this.statement(`DELETE FROM entries WHERE sequence IN (SELECT sequence FROM entries WHERE kind='moderation' AND state<>'cleanup' AND ${key ? 'scope=?' : 'scope LIKE ?'} AND due_at<=? ORDER BY due_at LIMIT 500)`)
+      .run(key ?? `[${botId},%`, cutoff).changes));
+  }
+
+  taskGet(scope: AiScope, id: string): AiStatelessTask | undefined {
+    const row = this.getRow(scopeKey(scope), 'task', id);
+    return row ? this.decode(row) as AiStatelessTask : undefined;
+  }
+
+  taskAdmit(scope: AiScope, input: AiStatelessTask, amount: AiUsageAmount, budgetMode?: 'cost' | 'usage'): void {
+    const key = scopeKey(scope); const task = parse(aiStatelessTaskSchema, input);
+    const reserved = parse(usageAmountSchema, amount);
+    if (scope.ownerId !== undefined || task.state !== 'admitted' || task.period !== this.timestamp().slice(0, 10)
+      || task.principal.kind === 'group_policy' && (task.principal.botId !== scope.botId || task.principal.chatId !== scope.chatId)) throw new AppError('FORBIDDEN');
+    this.transaction(() => {
+      const previous = this.taskGet(scope, task.id);
+      if (previous) throw new AppError(['unknown', 'dispatched'].includes(previous.state) ? 'OUTCOME_UNKNOWN' : 'CONFLICT');
+      if (this.count(key, 'task') >= 10_000 || this.getRow(key, 'usage', task.id)) throw new AppError('CAPACITY');
+      const global = Number(this.statement("SELECT coalesce(sum(amount),0) AS amount FROM entries WHERE kind='usage' AND parent=?").get(task.period)!.amount);
+      // Group tasks share the monetary ceiling even when their preset permits bounded media counting.
+      if (global + reserved.costMicros > this.getSettings().settings.limits.dailyCostMicros) throw new AppError('AI_BUDGET_LIMIT');
+      this.countRunAdmission();
+      this.insert(key, 'task', task, { id: task.id, state: task.state, parent: task.period });
+      const usage = parse(aiUsageReservationSchema, { id: task.id, period: task.period, reserved, actual: null, state: 'reserved',
+        ...(task.principal.kind === 'user' ? { actorId: task.principal.userId } : { principal: task.principal, taskId: task.id }),
+        ...(budgetMode ? { budgetMode } : {}) });
+      this.insert(key, 'usage', usage, { id: task.id, parent: task.period, state: 'reserved', amount: reserved.costMicros });
+    });
+  }
+
+  taskDispatch(scope: AiScope, id: string): void {
+    this.transaction(() => {
+      const row = this.requiredRow(scopeKey(scope), 'task', id);
+      const task = this.decode(row) as AiStatelessTask;
+      if (task.state !== 'admitted') throw new AppError('OUTCOME_UNKNOWN');
+      this.update(row, { ...task, state: 'dispatched' }, { state: 'dispatched' });
+    });
+  }
+
+  taskFinish(scope: AiScope, id: string, state: 'completed' | 'failed' | 'unknown', actual: AiUsageAmount | null): void {
+    this.transaction(() => {
+      const key = scopeKey(scope); const row = this.requiredRow(key, 'task', id);
+      const task = this.decode(row) as AiStatelessTask;
+      if (!['admitted', 'dispatched'].includes(task.state)) throw new AppError('CONFLICT');
+      const usageRow = this.requiredRow(key, 'usage', id);
+      const usage = this.decode(usageRow) as AiUsageReservation;
+      const valid = parse(usageAmountSchema.nullable(), actual);
+      const next = { ...usage, state: valid === null ? 'unknown' : 'settled', actual: valid };
+      this.update(usageRow, next, { state: next.state, amount: (valid ?? usage.reserved).costMicros });
+      this.update(row, { ...task, state }, { state });
+    });
+  }
+
+  taskRecover(botId: number): void {
+    parse(number.min(1), botId);
+    let after = 0;
+    for (;;) {
+      const rows = this.statement("SELECT * FROM entries WHERE kind='task' AND scope LIKE ? AND sequence>? AND state IN ('admitted','dispatched') ORDER BY sequence LIMIT 50")
+        .all(`[${botId},%`, after);
+      if (!rows.length) return;
+      for (const raw of rows) {
+        const row = parse(rowSchema, raw, 'STORAGE_ERROR'); this.decode(row); after = row.sequence;
+        this.taskFinish(storedScope(row.scope), row.id, row.state === 'dispatched' ? 'unknown' : 'failed',
+          row.state === 'dispatched' ? null : { inputTokens: 0, outputTokens: 0, costMicros: 0 });
+      }
+    }
+  }
+
   usageReserve(scope: AiScope, input: { id: string; actorId: number; period: string; runId?: string; amount: AiUsageAmount; limitCostMicros: number; budgetMode?: 'cost' | 'usage' }): AiUsageReservation {
     const key = scopeKey(scope);
     const valid = parse(z.strictObject({ id: identifier, actorId: number.min(1), period: z.iso.date(), runId: identifier.optional(), amount: usageAmountSchema, limitCostMicros: number.max(1_000_000_000), budgetMode: z.enum(['cost', 'usage']).optional() }), input);
@@ -664,7 +852,7 @@ export class AiStore implements AiCredentialBackend {
       const previous = this.getRow(key, 'usage', valid.id);
       if (previous) {
         const existing = this.decode(previous) as AiUsageReservation;
-        if (existing.actorId !== valid.actorId || existing.period !== valid.period || existing.runId !== valid.runId
+        if (!('actorId' in existing) || existing.actorId !== valid.actorId || existing.period !== valid.period || existing.runId !== valid.runId
           || existing.budgetMode !== valid.budgetMode
           || JSON.stringify(existing.reserved) !== JSON.stringify(valid.amount)) throw new AppError('CONFLICT');
         return existing;
@@ -754,7 +942,7 @@ export class AiStore implements AiCredentialBackend {
       coalesce(sum(CASE WHEN kind='usage' AND state='settled' THEN amount ELSE 0 END),0) AS settledCostMicros FROM entries`).get()!;
     const pages = Number(this.statement('PRAGMA page_count').get()!.page_count);
     const bytes = Number(this.statement('PRAGMA page_size').get()!.page_size);
-    return parse(aiSafeStatusSchema, { available: true, schemaVersion: 1, ...counts, storageBytes: pages * bytes }, 'STORAGE_ERROR');
+    return parse(aiSafeStatusSchema, { available: true, schemaVersion: 2, ...counts, storageBytes: pages * bytes }, 'STORAGE_ERROR');
   }
 
   close(): void {

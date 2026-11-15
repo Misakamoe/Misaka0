@@ -154,7 +154,7 @@ export const aiRunCreateInputSchema = z.strictObject({ conversationId: id, actor
 export const aiRunUpdateInputSchema = z.strictObject({ revision: integer, state: aiRunStateSchema, continuation: aiJsonValueSchema });
 export const aiRunIdInputSchema = z.strictObject({ runId: id });
 export const aiRunPageSchema = z.strictObject({ items: z.array(aiRunSchema).max(50), nextCursor: integer.nullable() });
-export const aiRecordKindSchema = z.enum(['artifact', 'automation', 'outbox', 'summary', 'receipt']);
+export const aiRecordKindSchema = z.enum(['artifact', 'automation', 'outbox', 'summary', 'receipt', 'moderation']);
 export type AiRecordKind = z.infer<typeof aiRecordKindSchema>;
 export const aiRecordSchema = z.strictObject({ ...row, kind: aiRecordKindSchema, payload: aiJsonValueSchema,
   state: name.nullable(), dueAt: timestamp.nullable(), conversationId: id.optional(),
@@ -188,7 +188,7 @@ export const aiCredentialChangeSchema = z.discriminatedUnion('operation', [
   z.strictObject({ operation: z.literal('delete'), ref: aiCredentialRefSchema }),
 ]);
 export type AiCredentialChange = z.infer<typeof aiCredentialChangeSchema>;
-export const aiSafeStatusSchema = z.strictObject({ available: z.boolean(), schemaVersion: z.literal(1),
+export const aiSafeStatusSchema = z.strictObject({ available: z.boolean(), schemaVersion: z.literal(2),
   conversations: integer, turns: integer, memories: integer, pendingRuns: integer, records: integer,
   reservedCostMicros: integer, settledCostMicros: integer, storageBytes: integer,
 });

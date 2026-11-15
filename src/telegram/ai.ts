@@ -19,6 +19,7 @@ import { plainValue, telegramSignal, type ApiHealth } from './effects.js';
 import { PanelStore, type Panel } from './panels.js';
 import { messageTopicId, sessionKey } from './session.js';
 import { panelContent } from './rich.js';
+import { downloadTelegramAiFile } from './ai-photo.js';
 
 const maxBytes = 1_048_576;
 const maxText = 32_768;
@@ -290,6 +291,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     const parsedSubject = confirmationSchema.shape.subject.safeParse(confirmation.subject);
     if (!parsedSubject.success) throw new AppError('INVALID_OUTPUT');
     const subject = parsedSubject.data;
+    if (subject && subject.kind !== 'rss') throw new AppError('INVALID_OUTPUT');
     if (subject && (!['rss.update', 'rss.remove'].includes(confirmation.actionId) || input === null || typeof input !== 'object'
       || Array.isArray(input) || (input as Record<string, unknown>).id !== subject.id)) throw new AppError('INVALID_OUTPUT');
     const subjectJson = subject ? JSON.stringify(subject) : '';
@@ -582,41 +584,9 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
   };
 
   async function download(file: AiCapturedFile, turnSignal: AbortSignal): Promise<Uint8Array> {
-    const request = AbortSignal.any([signal, turnSignal, AbortSignal.timeout(15_000)]);
-    if (!Number.isSafeInteger(file.size) || file.size < 1 || file.size > maxBytes) throw new AppError('INVALID_INPUT');
-    const info = await api(s => bot.api.getFile(file.fileId, s), request);
-    const path = info.file_path;
-    if (!path || path.length > 512 || !/^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(path)
-      || info.file_size !== undefined && info.file_size !== file.size) throw new AppError('INVALID_INPUT');
-    let response: Response | undefined;
-    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
-    const abort = () => { void (reader ? reader.cancel() : response?.body?.cancel())?.catch(() => undefined); };
-    request.addEventListener('abort', abort, { once: true });
-    try {
-      response = await (deps.fetch ?? fetch)(`https://api.telegram.org/file/bot${deps.token}/${path}`, {
-        signal: request, redirect: 'error', credentials: 'omit', headers: { 'Accept-Encoding': 'identity' },
-      });
-      throwIfAborted(request);
-      const length = response.headers.get('content-length');
-      if (response.status !== 200 || !response.body || response.headers.get('content-encoding') && response.headers.get('content-encoding') !== 'identity'
-        || length !== null && (!/^\d+$/.test(length) || Number(length) !== file.size)) throw new AppError('INVALID_INPUT');
-      reader = response.body.getReader();
-      const bytes = new Uint8Array(file.size);
-      let offset = 0;
-      for (;;) {
-        const part = await reader.read(); throwIfAborted(request);
-        if (part.done) break;
-        if (offset + part.value.byteLength > bytes.byteLength) throw new AppError('INVALID_INPUT');
-        bytes.set(part.value, offset); offset += part.value.byteLength;
-      }
-      if (offset !== bytes.byteLength) throw new AppError('INVALID_INPUT');
-      validateFile(file, bytes);
-      return bytes;
-    } catch (error) { throwIfAborted(request); throw error instanceof AppError ? error : new AppError('UNAVAILABLE'); }
-    finally {
-      request.removeEventListener('abort', abort);
-      await (reader ? reader.cancel() : response?.body?.cancel())?.catch(() => undefined); reader?.releaseLock();
-    }
+    return downloadTelegramAiFile(bot, deps.token, file, AbortSignal.any([signal, turnSignal]), {
+      fetch: deps.fetch, getFile: (id, request) => api(s => bot.api.getFile(id, s), request), validate: validateFile,
+    });
   }
   deps.ai?.attachTelegram(delivery, (file, turnSignal) => track(download(file, turnSignal)));
 

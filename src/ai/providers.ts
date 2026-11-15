@@ -63,6 +63,10 @@ export interface GeneratedArtifact { type: 'image' | 'audio' | 'file'; mimeType:
 export interface GenerationResult { text: string; toolCalls: ProviderToolCall[]; usage: GenerationUsage; continuation?: NativeContinuation; artifacts?: GeneratedArtifact[]; cleanup?: ProviderFileReference[] }
 export interface GenerationOptions {
   signal: AbortSignal; onText?: (delta: string, signal: AbortSignal) => void | Promise<void>;
+  /** Internal stateless-policy guard, repeated after uploads/counting immediately before inference. */
+  assertAuthorized?: () => void | Promise<void>;
+  /** Awaited write-ahead admission immediately before a real file upload, after local preflight. */
+  onUploadStart?: () => void | Promise<void>;
   /** Trusted checkpoint hook. Never send these signed references to a model or user. */
   onFiles?: (files: readonly ProviderFileReference[]) => void | Promise<void>;
 }

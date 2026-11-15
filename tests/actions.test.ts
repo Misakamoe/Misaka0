@@ -12,7 +12,7 @@ import { rateMetadata } from '../src/modules/rate.js';
 import { weatherMetadata } from '../src/modules/weather.js';
 import { stickerMetadata } from '../src/modules/sticker.js';
 import { subconvMetadata } from '../src/modules/subconv.js';
-import { relayMetadata } from '../src/modules/metadata.js';
+import { relayMetadata, moderationMetadata } from '../src/modules/metadata.js';
 import { modules } from '../src/modules/index.js';
 import { coreFixture, invocation } from './support/core.js';
 
@@ -49,7 +49,7 @@ describe('shared Action execution and trusted context', () => {
     expect(ai).toEqual(telegram);
     expect(ai).toEqual({ runtime: 'grammy', version: '0.1.0', moduleCount: modules.length, aiAvailable: true });
     expect(f.effects.describeGroup).not.toHaveBeenCalled();
-    expect(data(await f.executor.execute(invocation(), 'modules.list', {}))).toEqual([aliasMetadata, rssMetadata, rateMetadata, weatherMetadata, stickerMetadata, subconvMetadata, relayMetadata]);
+    expect(data(await f.executor.execute(invocation(), 'modules.list', {}))).toEqual([aliasMetadata, rssMetadata, rateMetadata, weatherMetadata, stickerMetadata, subconvMetadata, relayMetadata, moderationMetadata]);
   });
 
   it('rejects unregistered/archived actions and AI sources without disabling human entry points', async () => {
@@ -356,18 +356,22 @@ describe('server-owned confirmation subjects', () => {
     if (result.status !== 'pending_confirmation') throw new Error('missing approval');
     const expected = structuredClone(result.confirmation);
     input.values[0] = 'Changed caller input'; subject.title = 'Changed callback object';
-    result.confirmation.subject!.title = 'Changed receipt';
+    if (result.confirmation.subject?.kind !== 'rss') throw new Error('missing RSS subject');
+    result.confirmation.subject.title = 'Changed receipt';
     const pending = f.executor.pending(context, approval);
     expect(pending).toEqual(expected);
-    pending.subject!.id = '000000000000';
+    if (pending.subject?.kind !== 'rss') throw new Error('missing RSS subject');
+    pending.subject.id = '000000000000';
     const details = f.executor.pendingDetails(context, approval);
     expect(details).toEqual({ confirmation: expected, input: { values: ['normalized'] } });
-    details.confirmation.subject!.title = 'Changed details';
+    if (details.confirmation.subject?.kind !== 'rss') throw new Error('missing RSS subject');
+    details.confirmation.subject.title = 'Changed details';
     (details.input as typeof input).values.push('Changed pending input');
     const replay = await f.executor.execute(context, 'fixture.subject', { values: ['normalized'] });
     expect(replay).toMatchObject({ status: 'pending_confirmation', confirmation: expected });
     if (replay.status !== 'pending_confirmation') throw new Error('missing replay');
-    replay.confirmation.subject!.title = 'Changed replay';
+    if (replay.confirmation.subject?.kind !== 'rss') throw new Error('missing RSS subject');
+    replay.confirmation.subject.title = 'Changed replay';
     expect(await f.executor.execute(context, 'fixture.subject', { values: ['normalized'] }))
       .toMatchObject({ status: 'pending_confirmation', confirmation: expected });
     expect(f.executor.pendingDetails(context, approval)).toEqual({ confirmation: expected, input: { values: ['normalized'] } });

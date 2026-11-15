@@ -14,7 +14,7 @@ import { rateMetadata, RateService } from '../src/modules/rate.js';
 import { weatherMetadata, WeatherService } from '../src/modules/weather.js';
 import { stickerMetadata } from '../src/modules/sticker.js';
 import { subconvMetadata, SubconvService } from '../src/modules/subconv.js';
-import { relayMetadata } from '../src/modules/metadata.js';
+import { relayMetadata, moderationMetadata } from '../src/modules/metadata.js';
 import { offlineStickers } from './support/core.js';
 import { commands } from '../src/telegram/commands.js';
 import type { StartupConfig } from '../src/config.js';
@@ -477,7 +477,7 @@ describe('HTTP adapters share the real Action executor', () => {
       expect(response.body).not.toContain(config.botToken);
       expect(response.body).not.toContain(config.web.oidcClientSecret);
     }
-    expect((await h.inject({ method: 'GET', url: '/api/modules', headers })).json()).toMatchObject({ data: [aliasMetadata, rssMetadata, rateMetadata, weatherMetadata, stickerMetadata, subconvMetadata, relayMetadata] });
+    expect((await h.inject({ method: 'GET', url: '/api/modules', headers })).json()).toMatchObject({ data: [aliasMetadata, rssMetadata, rateMetadata, weatherMetadata, stickerMetadata, subconvMetadata, relayMetadata, moderationMetadata] });
     const http = (await h.inject({ method: 'GET', url: '/api/status', headers })).json<ActionResult>();
     const telegram = await h.executor.execute(createInvocation({ actorId: 42, source: 'telegram', botId: 123456789, chat: { id: 42, type: 'private' }, language: 'en' }), 'core.status', {});
     expect(http.status === 'succeeded' && http.data).toEqual(telegram.status === 'succeeded' && telegram.data);

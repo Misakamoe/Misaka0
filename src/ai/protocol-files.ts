@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { abortable } from '../network.js';
-import { AiFileCleanupError, inlineImageTransport, type AiProviderDependencies, type GenerationOptions, type GenerationRequest, type NativeContinuation, type PreparedContent, type ProtocolContext, type ProviderFileReference } from './providers.js';
+import { AiFileCleanupError, inlineImageTransport, providerBasePath, type AiProviderDependencies, type GenerationOptions, type GenerationRequest, type NativeContinuation, type PreparedContent, type ProtocolContext, type ProviderFileReference, type ProviderProfile } from './providers.js';
 import { AiProtocolError, boundedJson, type AiRequest } from './transport.js';
 import { object, string } from './protocol-common.js';
 
@@ -9,7 +9,8 @@ import { object, string } from './protocol-common.js';
 const leaseMs = 3_600_000;
 const googleRetentionMs = 48 * 3_600_000;
 const imageMimes = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
-function scope(context: ProtocolContext): string {
+type FileContext = Pick<ProtocolContext, 'profile' | 'fileScope'> & Partial<Pick<ProtocolContext, 'transport'>>;
+function scope(context: FileContext): string {
   if (!context.fileScope) throw new AiProtocolError('CONTINUATION_MISMATCH', undefined, false);
   return createHash('sha256').update(context.fileScope).digest('hex');
 }
@@ -19,15 +20,15 @@ function payload(ref: ProviderFileReference): Omit<ProviderFileReference, 'signa
     ...(ref.kind === undefined ? {} : { kind: ref.kind }), ...(ref.sha256 === undefined ? {} : { sha256: ref.sha256 }),
     ...(ref.storage === undefined ? {} : { storage: ref.storage }) };
 }
-function sign(context: ProtocolContext, ref: Omit<ProviderFileReference, 'signature'>): string {
+function sign(context: FileContext, ref: Omit<ProviderFileReference, 'signature'>): string {
   return createHmac('sha256', context.profile.apiKey).update('MisakaProviderFile/v1\0').update(boundedJson(ref, 4096)).digest('hex');
 }
-function validId(context: ProtocolContext, id: string, storage?: 'inline'): boolean {
+function validId(context: FileContext, id: string, storage?: 'inline'): boolean {
   return storage === 'inline' ? /^inline-[a-f0-9]{24}$/.test(id)
     : context.profile.protocol === 'google-generate-content' ? /^files\/[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/.test(id)
     : context.profile.protocol === 'anthropic-messages' ? /^file_[A-Za-z0-9_-]{1,120}$/.test(id) : /^file-[A-Za-z0-9_-]{1,120}$/.test(id);
 }
-function check(context: ProtocolContext, refs: readonly ProviderFileReference[], active: boolean): void {
+function check(context: FileContext, refs: readonly ProviderFileReference[], active: boolean): void {
   if (!Array.isArray(refs) || refs.length > 8) throw new AiProtocolError('UNSUPPORTED', undefined, false);
   const ownedScope = scope(context); const seen = new Set<string>();
   for (const ref of refs) {
@@ -48,7 +49,10 @@ function check(context: ProtocolContext, refs: readonly ProviderFileReference[],
     if (active && (ref.storage !== 'inline' && ref.providerExpiresAt === null || ref.expiresAt <= Date.now())) throw new AiProtocolError('CONTINUATION_MISMATCH', undefined, false);
     seen.add(ref.id);
   }
-  if (refs.some(ref => ref.storage !== 'inline') && !context.transport.request) throw new AiProtocolError('UNSUPPORTED', undefined, false);
+  if (refs.some(ref => ref.storage !== 'inline') && context.transport && !context.transport.request) throw new AiProtocolError('UNSUPPORTED', undefined, false);
+}
+export function validateProviderFileReferences(profile: ProviderProfile, fileScope: string, refs: readonly ProviderFileReference[]): void {
+  check({ profile: { ...profile, basePath: providerBasePath(profile.protocol, profile.basePath) }, fileScope }, refs, false);
 }
 function reference(context: ProtocolContext, id: string, part: Exclude<PreparedContent, { type: 'text' }>, expires: number | null, storage?: 'inline'): ProviderFileReference {
   if (!validId(context, id, storage)) throw new AiProtocolError('INVALID_RESPONSE');
@@ -225,6 +229,7 @@ export async function prepareFiles(context: ProtocolContext, request: Generation
   }
   for (const message of request.messages) for (const part of message.content) {
     if (part.type === 'text') continue;
+    await options.assertAuthorized?.();
     options.signal.throwIfAborted();
     if (context.files.length >= 8) throw new AiProtocolError('TOO_LARGE', undefined, false);
     const filename = part.filename ?? (part.type === 'image' ? `input.${part.mimeType.split('/')[1]}` : part.type === 'audio' ? 'input.audio' : part.mimeType === 'application/pdf' ? 'input.pdf' : 'input.txt');
@@ -240,11 +245,16 @@ export async function prepareFiles(context: ProtocolContext, request: Generation
     } else if (context.profile.protocol === 'google-generate-content') {
       const id = `files/misaka-${randomBytes(12).toString('hex')}`;
       // This client-chosen name is known even if upload initiation/finalization has an ambiguous outcome.
-      ref = reference(context, id, part, null); context.files.push(ref);
+      ref = reference(context, id, part, null);
+      await options.onUploadStart?.();
+      options.signal.throwIfAborted();
+      context.files.push(ref);
+      if (options.assertAuthorized && options.onFiles) await options.onFiles(structuredClone(context.files));
       const start = await context.transport.request!({ origin: context.profile.origin, path: '/upload/v1beta/files', method: 'POST', headersOnly: true,
         headers: { ...headers(context), 'x-goog-upload-protocol': 'resumable', 'x-goog-upload-command': 'start',
           'x-goog-upload-header-content-length': String(part.bytes.byteLength), 'x-goog-upload-header-content-type': part.mimeType },
         body: { file: { name: id, displayName: filename } } }, uploadOptions);
+      await options.assertAuthorized?.();
       const location = start.headers['x-goog-upload-url'];
       let upload: URL;
       try {
@@ -257,10 +267,13 @@ export async function prepareFiles(context: ProtocolContext, request: Generation
       } catch { throw new AiProtocolError('UNSAFE_URL'); }
       let data = object((await context.transport.request!({ origin: context.profile.origin, path: upload.pathname + upload.search, method: 'POST',
         headers: { 'x-goog-upload-offset': '0', 'x-goog-upload-command': 'upload, finalize' }, raw: part.bytes, contentType: part.mimeType }, uploadOptions)).value);
+      await options.assertAuthorized?.();
       let file = object(data.file);
       for (let poll = 0; file.state === 'PROCESSING' && poll < 8; poll++) {
         await delay(250, undefined, { signal: options.signal });
+        await options.assertAuthorized?.();
         data = object((await context.transport.request!({ origin: context.profile.origin, path: path(context, id), method: 'GET', headers: headers(context) }, uploadOptions)).value);
+        await options.assertAuthorized?.();
         file = data;
       }
       if (file.name !== id || file.uri !== uri(context, id) || file.mimeType !== part.mimeType || file.sizeBytes !== String(part.bytes.byteLength)) throw new AiProtocolError('INVALID_RESPONSE');
@@ -274,10 +287,13 @@ export async function prepareFiles(context: ProtocolContext, request: Generation
       const input: AiRequest = { origin: context.profile.origin, path: `${context.profile.basePath}/files`, method: 'POST', headers: headers(context),
         multipart: [{ name: 'file', filename, mimeType: part.mimeType, bytes: part.bytes }, ...(anthropic
           ? [{ name: 'expires_in_seconds', value: '3600' }]
-          : [{ name: 'purpose', value: 'user_data' }, { name: 'expires_after[anchor]', value: 'created_at' }, { name: 'expires_after[seconds]', value: '3600' }])] };
+           : [{ name: 'purpose', value: 'user_data' }, { name: 'expires_after[anchor]', value: 'created_at' }, { name: 'expires_after[seconds]', value: '3600' }])] };
+      await options.onUploadStart?.();
+      options.signal.throwIfAborted();
       const file = object((await context.transport.request!(input, uploadOptions)).value);
       const id = string(file.id);
       ref = reference(context, id, part, null); context.files.push(ref);
+      if (options.assertAuthorized && options.onFiles) await options.onFiles(structuredClone(context.files));
       const expires = anthropic ? Date.parse(string(file.expires_at)) : typeof file.expires_at === 'number' ? file.expires_at * 1000 : NaN;
       if ((anthropic ? file.size_bytes : file.bytes) !== part.bytes.byteLength || anthropic && file.mime_type !== part.mimeType
         || !Number.isSafeInteger(expires) || expires <= Date.now() || expires > Date.now() + leaseMs + 60_000) throw new AiProtocolError('INVALID_RESPONSE');
@@ -285,6 +301,9 @@ export async function prepareFiles(context: ProtocolContext, request: Generation
       context.media.set(part, anthropic ? { type: part.type === 'image' ? 'image' : 'document', source: { type: 'file', file_id: id } }
         : { type: part.type === 'image' ? 'input_image' : 'input_file', file_id: id, ...(part.type === 'image' ? { detail: 'auto' } : {}) });
     }
-    if (options.onFiles) await abortable(Promise.resolve(options.onFiles(structuredClone(context.files))), options.signal);
+    if (options.onFiles) {
+      if (options.assertAuthorized) await options.onFiles(structuredClone(context.files));
+      else await abortable(Promise.resolve(options.onFiles(structuredClone(context.files))), options.signal);
+    }
   }
 }

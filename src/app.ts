@@ -19,6 +19,8 @@ import { WeatherService } from './modules/weather.js';
 import { StickerService, type StickerTransport } from './modules/sticker.js';
 import { SubconvService } from './modules/subconv.js';
 import { RelayService } from './modules/relay.js';
+import { ModerationService } from './modules/moderation.js';
+import { createModerationEffects } from './telegram/moderation-effects.js';
 import type { StickerConverter } from './modules/sticker-media.js';
 import type { ProviderJson } from './modules/provider-http.js';
 import type { FeedFetcher } from './modules/rss-feed.js';
@@ -36,7 +38,7 @@ import type { AiProvider, ProviderProfile } from './ai/providers.js';
 import { ResourcePolicy } from './resources.js';
 import { SystemMetrics } from './system-metrics.js';
 
-export const ALLOWED_UPDATES = ['message', 'callback_query', 'my_chat_member', 'stopped_message_generation'] as const;
+export const ALLOWED_UPDATES = ['message', 'callback_query', 'my_chat_member', 'stopped_message_generation', 'chat_member', 'chat_join_request', 'edited_message'] as const;
 export const RUNNER_CONCURRENCY = 16;
 
 interface RunnerBot {
@@ -158,8 +160,15 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
       throw error;
     }
   });
-  const executor = new ActionExecutor({
-    access, configuration, aliases, rss, rate, weather, stickers, subconv, relay, ai, effects: createTelegramEffects(bot, configuration, metrics, config.adminIds), status,
+  const moderation: ModerationService = new ModerationService(storage, {
+    botId: Number(config.botToken.split(':', 1)[0]), effects: createModerationEffects(bot, config.botToken, metrics), ai: ai.moderationPort(),
+    allowed: chatId => access.isAllowed(chatId), accessRevision: chatId => access.groupRevision(chatId),
+    isAdmin: userId => access.isAdmin(userId), language: () => configuration.settings().effective.defaultLanguage,
+    runPolicy: (id, signal) => executor.executePolicy(id, signal),
+    onError: error => { if (!stopping) logger.warn({ event: 'moderation_error', code: error instanceof AppError ? error.code : 'INTERNAL_ERROR' }); },
+  });
+  const executor: ActionExecutor = new ActionExecutor({
+    access, configuration, aliases, rss, rate, weather, stickers, subconv, relay, moderation, ai, effects: createTelegramEffects(bot, configuration, metrics, config.adminIds), status,
     aiPolicy: { available: context => ai.available(context), authorize: (context, id, effect) => ai.authorize(context, id, effect),
       approvalExempt: (context, id) => ai.approvalExempt(context, id) },
     aiNativeDelivery: (context, file) => ai.deliverNative(context, file),
@@ -171,7 +180,7 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
     },
   });
   ai.attachExecutor(executor);
-  const telegram = createTelegramAdapter(bot, { config, executor, access, configuration, stickers, relay, ai, health: metrics, signal: shutdown.signal });
+  const telegram = createTelegramAdapter(bot, { config, executor, access, configuration, stickers, relay, moderation, ai, health: metrics, signal: shutdown.signal });
   const completion = Promise.withResolvers<void>();
   // Consumers may attach after start; an early startup failure must not be unhandled.
   void completion.promise.catch(() => undefined);
@@ -241,8 +250,11 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
         const stoppedRunner = Promise.resolve().then(() => runner?.stop());
         const stoppedWeb = Promise.resolve().then(() => web?.close());
         const stoppedRss = rss.stop();
-        const results = await Promise.allSettled([stoppedRunner, stoppedWeb, stoppedRss, rate.stop(), weather.stop(), stickers.stop(), ai.stop(false), subconv.stop(), relay.stop(), statusMetrics.stop(), ...inFlight]);
-        if (!failure && (results.slice(0, 10).some(result => result.status === 'rejected')
+        const stoppedModeration = moderation.stop();
+        // Moderation still needs its encrypted repository while aborting/draining evidence jobs.
+        const stoppedAi = stoppedModeration.then(() => ai.stop(false), async error => { await ai.stop(false); throw error; });
+        const results = await Promise.allSettled([stoppedRunner, stoppedWeb, stoppedRss, rate.stop(), weather.stop(), stickers.stop(), stoppedModeration, stoppedAi, subconv.stop(), relay.stop(), statusMetrics.stop(), ...inFlight]);
+        if (!failure && (results.slice(0, 11).some(result => result.status === 'rejected')
           || !shutdown.signal.aborted && results.some(result => result.status === 'rejected'))) failure = new AppError('UNAVAILABLE');
         shutdown.abort();
         for (const close of [() => executor.close(), () => telegram.stop(), () => ai.stop(), () => storage.close()]) {
@@ -285,6 +297,7 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
         await subconv.initialize();
         await relay.initialize();
         await ai.initialize();
+        await moderation.initialize();
         await statusMetrics.start();
         initialized = true;
         throwIfAborted(shutdown.signal);
@@ -316,6 +329,7 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
         health.polling = 'running';
         ready = true;
         rss.start();
+        moderation.start();
         void task.then(() => unexpected('polling'), () => unexpected('polling'));
         logger.info({ event: 'application_ready', botId: bot.botInfo.id, webEnabled: config.web.enabled });
       } catch (error) {

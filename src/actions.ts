@@ -23,8 +23,12 @@ import type { StickerService } from './modules/sticker.js';
 import type { SubconvService } from './modules/subconv.js';
 import type { RelayService } from './modules/relay.js';
 import { registerRelayActions } from './modules/relay-actions.js';
+import type { ModerationService } from './modules/moderation.js';
+import type { ModerationPolicyGrant } from './modules/moderation-port.js';
+import { registerModerationActions } from './modules/moderation-actions.js';
+import { moderationReceiptSchema, type ModerationReceipt } from '../shared/schemas/moderation.js';
 
-export type InvocationSource = 'telegram' | 'http' | 'ai';
+export type InvocationSource = 'telegram' | 'http' | 'ai' | 'policy';
 export interface InvocationInput {
   actorId: number;
   source: InvocationSource;
@@ -122,6 +126,7 @@ export interface ActionServices {
   stickers: StickerService;
   subconv: SubconvService;
   relay?: RelayService;
+  moderation?: ModerationService;
   effects: TelegramEffects;
   status: () => RuntimeStatus;
   aiEnabled?: boolean;
@@ -166,7 +171,7 @@ interface Execution {
 }
 
 const MAX_ACTION_BYTES = 262_144;
-const CONTROL_ACTIONS = new Set(['ai.run.stop', 'ai.run.status', 'ai.admin.disable', 'sticker.cancel', 'relay.cancel', 'relay.contact.status', 'core.status']);
+const CONTROL_ACTIONS = new Set(['ai.run.stop', 'ai.run.status', 'ai.admin.disable', 'sticker.cancel', 'relay.cancel', 'relay.contact.status', 'core.status', 'moderation.settings.update', 'moderation.resume']);
 function canonical(value: unknown, depth = 0, budget = { nodes: 0, bytes: 0 }): string {
   if (++budget.nodes > 16_384 || depth > 24) throw new AppError('INVALID_OUTPUT');
   if (typeof value === 'string') budget.bytes += Buffer.byteLength(value);
@@ -189,6 +194,7 @@ export class ActionExecutor {
   private readonly executions = new Map<string, Execution>();
   private readonly controllers = new Set<AbortController>();
   private readonly runningTasks = new Set<Promise<ActionResult>>();
+  private readonly policyAuthorities = new WeakMap<InvocationContext, Readonly<ModerationPolicyGrant>>();
   private readonly now: () => number;
   private readonly capacity: number;
   private readonly byteCapacity: number;
@@ -209,6 +215,7 @@ export class ActionExecutor {
     registerStickerActions(this, services.stickers);
     registerSubconvActions(this, services.subconv, services.aiNativeDelivery);
     if (services.relay) registerRelayActions(this, services.relay);
+    if (services.moderation) registerModerationActions(this, services.moderation);
     if (services.ai) registerAiActions(this, services.ai);
   }
 
@@ -270,7 +277,7 @@ export class ActionExecutor {
   async prepare<T = unknown>(context: InvocationContext, id: string, rawInput: unknown): Promise<ActionResult<T>> {
     try {
       const action = this.find(context, id);
-      if (context.source === 'ai') throw new AppError('FORBIDDEN');
+      if (context.source === 'ai' || context.source === 'policy') throw new AppError('FORBIDDEN');
       const input = this.parse(action, rawInput);
       await this.policy(action, context, input);
       return this.approval(context, action, input) as ActionResult<T>;
@@ -289,7 +296,7 @@ export class ActionExecutor {
   }
 
   pendingDetails(context: InvocationContext, token: string): { confirmation: Confirmation; input: unknown } {
-    if (context.source === 'ai') throw new AppError('FORBIDDEN');
+    if (context.source === 'ai' || context.source === 'policy') throw new AppError('FORBIDDEN');
     const confirmation = this.pending(context, token);
     return { confirmation, input: structuredClone(this.approvals.get(token)!.input) };
   }
@@ -343,6 +350,7 @@ export class ActionExecutor {
 
   async discoverTools(context: InvocationContext): Promise<{ id: string; description: string; effect: Effect; inputSchema: Record<string, unknown>; outputSchema: Record<string, unknown> }[]> {
     this.assertContext(context);
+    if (context.source === 'policy') throw new AppError('FORBIDDEN');
     if (!this.aiAvailable(context)) return [];
     const aiContext = createInvocation({ ...context, source: 'ai' });
     const tools = [];
@@ -361,8 +369,37 @@ export class ActionExecutor {
 
   executeTool<T = unknown>(authenticated: InvocationContext, id: string, input: unknown): Promise<ActionResult<T>> {
     this.assertContext(authenticated);
+    if (authenticated.source === 'policy') throw new AppError('FORBIDDEN');
     return this.execute<T>(createInvocation({ ...authenticated, source: 'ai',
       confirmationSource: authenticated.source === 'ai' ? authenticated.confirmationSource : authenticated.source }), id, input);
+  }
+
+  // Only trusted module orchestration calls this; no Action/HTTP/model parameter can mint the authority.
+  async executePolicy(id: string, signal: AbortSignal): Promise<ModerationReceipt> {
+    if (this.closed) throw new AppError('CANCELLED');
+    if (!this.services.moderation || !/^[A-Za-z0-9_.:-]{1,128}$/.test(id)) throw new AppError('FORBIDDEN');
+    throwIfAborted(signal);
+    const grant = await this.services.moderation.authorizePolicy(id);
+    if (grant.id !== id) throw new AppError('FORBIDDEN');
+    const context = this.policyContext(grant, signal);
+    const result = await this.execute<ModerationReceipt>(context, 'moderation.policy.apply', { id });
+    if (result.status === 'succeeded') return moderationReceiptSchema.parse(result.data);
+    throw new AppError(result.status === 'pending_confirmation' ? 'CONFIRMATION_REQUIRED' : result.error.code);
+  }
+
+  private policyContext(grant: Readonly<ModerationPolicyGrant>, signal: AbortSignal, deadline = grant.expiresAt): InvocationContext {
+    if (!Number.isSafeInteger(grant.revision) || grant.revision < 0
+      || !Number.isSafeInteger(grant.accessRevision) || grant.accessRevision < 0
+      || !Number.isFinite(grant.expiresAt) || grant.expiresAt <= this.now()
+      || !/^[A-Za-z0-9_.:-]{1,128}$/.test(grant.id) || !grant.fingerprint || grant.fingerprint.length > 512) throw new AppError('FORBIDDEN');
+    const base = createInvocation({ actorId: grant.botId, botId: grant.botId, source: 'telegram', language: grant.language,
+      chat: { id: grant.chatId, type: 'supergroup', ...(grant.threadId === undefined ? {} : { threadId: grant.threadId }) },
+      invocationId: `policy:${createHash('sha256').update(grant.id).digest('hex')}`, signal,
+      deadline: Math.min(deadline, grant.expiresAt) });
+    const context: InvocationContext = Object.freeze({ ...base, source: 'policy' as const });
+    trustedContexts.add(context);
+    this.policyAuthorities.set(context, Object.freeze(structuredClone(grant)));
+    return context;
   }
 
   async close(): Promise<void> {
@@ -382,6 +419,7 @@ export class ActionExecutor {
 
   private assertContext(context: InvocationContext): void {
     if (!trustedContexts.has(context) || this.closed) throw new AppError(this.closed ? 'CANCELLED' : 'FORBIDDEN');
+    if (context.source === 'policy' && !this.policyAuthorities.has(context)) throw new AppError('FORBIDDEN');
     throwIfAborted(context.signal);
   }
 
@@ -401,6 +439,13 @@ export class ActionExecutor {
 
   private basePolicy(action: AnyAction, context: InvocationContext): void {
     this.assertContext(context);
+    if (context.source === 'policy') {
+      const grant = this.policyAuthorities.get(context)!;
+      if (action.id !== 'moderation.policy.apply' || context.actorId !== grant.botId || context.botId !== grant.botId
+        || context.chat.id !== grant.chatId || context.chat.threadId !== grant.threadId || context.chat.type !== 'supergroup'
+        || context.deadline > grant.expiresAt || grant.expiresAt <= this.now()
+        || grant.accessRevision !== this.services.access.groupRevision(grant.chatId)) throw new AppError('FORBIDDEN');
+    }
     if (context.source === 'ai' && !this.aiAvailable(context)) throw new AppError('AI_DISABLED');
     if (!action.sources.includes(context.source) || context.source === 'ai' && !action.aiVisible) throw new AppError('FORBIDDEN');
     const scope = context.chat.type === 'private' ? 'private' : 'group';
@@ -423,6 +468,14 @@ export class ActionExecutor {
 
   private async policy(action: AnyAction, context: InvocationContext, input: unknown): Promise<void> {
     this.targetPolicy(action, context, input);
+    if (context.source === 'policy') {
+      const grant = this.policyAuthorities.get(context)!;
+      if (!this.services.moderation || canonical(input) !== canonical({ id: grant.id })) throw new AppError('FORBIDDEN');
+      const current = await this.services.moderation.authorizePolicy(grant.id);
+      if (canonical(current) !== canonical(grant)) throw new AppError('FORBIDDEN');
+      this.targetPolicy(action, context, input);
+      return;
+    }
     if (context.source === 'ai' && this.services.ai && !context.aiRunId) throw new AppError('FORBIDDEN');
     if (action.permission === 'group_admin' || action.permission === 'chat_manager' && context.chat.type !== 'private' && !this.services.access.isAdmin(context.actorId)) {
       if (context.chat.type === 'private' || !this.services.groupAdmin) throw new AppError('FORBIDDEN');
@@ -447,6 +500,10 @@ export class ActionExecutor {
   }
 
   private needsConfirmation(action: AnyAction, context: InvocationContext, input: unknown): boolean {
+    if (context.source === 'policy') {
+      this.targetPolicy(action, context, input);
+      return false;
+    }
     const needed = action.effect === 'destructive' || action.effect === 'write'
       || context.source === 'ai' && (action.effect === 'permission' || context.chat.type !== 'private' && action.effect === 'personal_write')
       || Boolean(action.confirmation?.(input, context));
@@ -514,7 +571,10 @@ export class ActionExecutor {
     try {
       if (duration === 0) { timedOut = true; controller.abort(); }
       throwIfAborted(controller.signal);
-      const context = createInvocation({ ...original, signal: controller.signal, deadline: Math.min(original.deadline, Date.now() + duration) });
+      const deadline = Math.min(original.deadline, Date.now() + duration);
+      const context = original.source === 'policy'
+        ? this.policyContext(this.policyAuthorities.get(original)!, controller.signal, deadline)
+        : createInvocation({ ...original, signal: controller.signal, deadline });
       this.targetPolicy(action, context, input);
       // Await real completion after cancellation; never race away from side effects.
       begun = true;
@@ -537,7 +597,7 @@ export class ActionExecutor {
       this.controllers.delete(controller);
     }
     this.audit(original, action.id, result, this.now() - started);
-    try { this.services.onResult?.(original, action.id, result); } catch { /* Observers cannot retry or change an already completed Action. */ }
+    try { if (original.source !== 'policy') this.services.onResult?.(original, action.id, result); } catch { /* Observers cannot retry or change an already completed Action. */ }
     return result;
   }
 
@@ -601,9 +661,16 @@ export class ActionExecutor {
       effect: 'destructive', target: input => ({ kind: 'chat', id: input.chatId }),
       execute: async (input, context) => {
         const change = await this.services.access.revoke(input.chatId, context.actorId, input.revision, context.signal, input.groupRevision);
-        const notificationSent = change.changed && await this.services.effects.notifyGroup(input.chatId, 'revoked', this.services.configuration.settings().effective.defaultLanguage, context.signal);
-        const left = change.changed && await this.services.effects.leaveGroup(input.chatId, context.signal);
-        return { chatId: input.chatId, ...change, notificationSent, left };
+        let moderationFailed = false;
+        const invalidation = change.changed && this.services.moderation
+          ? this.services.moderation.invalidateGroup(input.chatId).catch(() => { moderationFailed = true; }) : Promise.resolve();
+        try {
+          const notificationSent = change.changed && await this.services.effects.notifyGroup(input.chatId, 'revoked', this.services.configuration.settings().effective.defaultLanguage, context.signal);
+          const left = change.changed && await this.services.effects.leaveGroup(input.chatId, context.signal);
+          await invalidation;
+          if (moderationFailed) throw new AppError('OUTCOME_UNKNOWN');
+          return { chatId: input.chatId, ...change, notificationSent, left };
+        } finally { await invalidation; }
       },
     });
     this.register({ ...humanAdmin, id: 'core.settings.get', input: emptyInputSchema, output: settingsSnapshotSchema, effect: 'read', execute: () => this.services.configuration.settings() });

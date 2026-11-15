@@ -76,14 +76,23 @@ export function selectAi(context: InvocationContext, snapshot: AiSettingsSnapsho
   if (!settings.enabled) throw new AppError('AI_DISABLED');
   if (settings.deniedUserIds.includes(context.actorId)) throw new AppError('FORBIDDEN');
   const kind = context.chat.type === 'private' ? 'private' : 'group';
-  if (kind === 'group' && !access.isAllowed(context.chat.id)) throw new AppError('FORBIDDEN');
   const subject = kind === 'private' ? context.actorId : context.chat.id;
+  const selected = selectAiAudience(kind, subject, snapshot, access, now);
+  if (context.aiSettingsRevision !== undefined && context.aiSettingsRevision !== snapshot.revision
+    || context.aiGrantId !== undefined && context.aiGrantId !== selected.grant.id) throw new AppError('FORBIDDEN');
+  return selected;
+}
+
+// Audience selection deliberately does not manufacture a human actor for group-owned policies.
+export function selectAiAudience(kind: 'private' | 'group', subject: number, snapshot: AiSettingsSnapshot,
+  access: Pick<AccessService, 'isAllowed'>, now = Date.now()): AiSelection {
+  const settings = snapshot.settings;
+  if (!settings.enabled) throw new AppError('AI_DISABLED');
+  if (!Number.isSafeInteger(subject) || (kind === 'group' ? subject >= 0 || !access.isAllowed(subject) : subject <= 0)) throw new AppError('FORBIDDEN');
   const grant = settings.grants.find(item => item.kind === kind && item.subjectId === subject);
   if (!grant || grant.expiresAt && Date.parse(grant.expiresAt) <= now) throw new AppError('FORBIDDEN');
   const preset = settings.presets.find(item => item.id === grant.presetId);
   const provider = preset && settings.providers.find(item => item.id === preset.providerId && item.enabled);
   if (!preset || !provider) throw new AppError('UNAVAILABLE');
-  if (context.aiSettingsRevision !== undefined && context.aiSettingsRevision !== snapshot.revision
-    || context.aiGrantId !== undefined && context.aiGrantId !== grant.id) throw new AppError('FORBIDDEN');
   return { snapshot, grant, preset, provider };
 }
