@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { coreSettingsMetadata, coreSettingsSchema, inputJsonSchema, type LanguagePreference, type SettingsDescriptor } from '../../shared/schemas/index.js';
+import { shuoDefaults, shuoSettingsSchema } from '../../shared/schemas/shuo.js';
 
 export const extensionDescriptor: SettingsDescriptor = {
   id: 'fixture', schema_version: 1, nameKey: 'web:fixture.title', descriptionKey: 'web:fixture.description',
@@ -27,7 +28,8 @@ export const extensionDescriptor: SettingsDescriptor = {
   order: ['label', 'connection', 'tags', 'secret', 'mode', 'identity', 'workers'],
 };
 
-export async function mockApi(page: Page, options: { miniapp?: boolean; oidc?: boolean; signedOut?: boolean; fixture?: boolean; language?: LanguagePreference } = {}) {
+export async function mockApi(page: Page, options: { miniapp?: boolean; oidc?: boolean; signedOut?: boolean; fixture?: boolean; shuo?: boolean; language?: LanguagePreference } = {}) {
+  const shuoFields = ['enabled', 'repository', 'branch', 'path', 'author', 'avatar'];
   const state = {
     signedOut: options.signedOut ?? false,
     expired: false,
@@ -38,11 +40,14 @@ export async function mockApi(page: Page, options: { miniapp?: boolean; oidc?: b
     exchanges: 0,
     confirmations: 0,
     pendingSettings: undefined as Record<string, unknown> | undefined,
-    descriptor: options.fixture ? extensionDescriptor : { ...coreSettingsMetadata, order: [...coreSettingsMetadata.order], schema: inputJsonSchema(coreSettingsSchema) } as SettingsDescriptor,
+    descriptor: options.shuo ? { id: 'shuo', schema_version: 1, nameKey: 'web:shuo.name', descriptionKey: 'web:shuo.description',
+      schema: inputJsonSchema(shuoSettingsSchema), order: shuoFields,
+      fields: Object.fromEntries(shuoFields.map(field => [field, { labelKey: `web:shuo.fields.${field}`, effect: 'immediate' as const }])) }
+      : options.fixture ? extensionDescriptor : { ...coreSettingsMetadata, order: [...coreSettingsMetadata.order], schema: inputJsonSchema(coreSettingsSchema) } as SettingsDescriptor,
     snapshot: {
       revision: 1, requiresRestart: false,
-      saved: options.fixture ? { label: 'Local', connection: { endpoint: 'local.test' }, tags: ['alpha'], secret: { has_value: true }, mode: 'safe', identity: 'fixed', workers: 1 } as Record<string, unknown> : { defaultLanguage: 'en' },
-      effective: options.fixture ? { label: 'Local', connection: { endpoint: 'local.test' }, tags: ['alpha'], secret: { has_value: true }, mode: 'safe', identity: 'fixed', workers: 1 } as Record<string, unknown> : { defaultLanguage: 'en' },
+      saved: options.shuo ? shuoDefaults() as Record<string, unknown> : options.fixture ? { label: 'Local', connection: { endpoint: 'local.test' }, tags: ['alpha'], secret: { has_value: true }, mode: 'safe', identity: 'fixed', workers: 1 } as Record<string, unknown> : { defaultLanguage: 'en' },
+      effective: options.shuo ? shuoDefaults() as Record<string, unknown> : options.fixture ? { label: 'Local', connection: { endpoint: 'local.test' }, tags: ['alpha'], secret: { has_value: true }, mode: 'safe', identity: 'fixed', workers: 1 } as Record<string, unknown> : { defaultLanguage: 'en' },
     },
     groups: [{ id: -1001234567890, title: 'Engineering', authorizedBy: 42, authorizedAt: '2026-11-08T12:00:00.000Z', present: true, groupRevision: 5 }],
   };
@@ -92,14 +97,19 @@ export async function mockApi(page: Page, options: { miniapp?: boolean; oidc?: b
       await route.fulfill({ json: { user: { id: 42, name: 'Misaka Operator' }, language: state.language, resolvedLanguage: state.language === 'auto' ? 'en' : state.language, csrfToken: options.miniapp ? null : 'test-csrf', expiresAt: new Date(Date.now() + 3_600_000).toISOString(), method: options.miniapp ? 'miniapp' : 'oidc' } }); return;
     }
     if (path === '/api/status') { await success({ uptimeSeconds: 7261, updateCount: 1482, authorizedGroupCount: state.groups.length, polling: 'failed', http: 'running', lastApiError: { code: 'UNAVAILABLE', at: '2026-11-08T12:00:00.000Z' } }); return; }
-    if (path === '/api/modules') { await success(options.fixture ? [{ id: 'fixture', nameKey: 'web:fixture.title', descriptionKey: 'web:fixture.description', schema_version: 1, configurable: true }] : []); return; }
+    if (path === '/api/modules') { await success(options.shuo ? [{ id: 'shuo', nameKey: 'web:shuo.name', descriptionKey: 'web:shuo.description', schema_version: 1, configurable: true }]
+      : options.fixture ? [{ id: 'fixture', nameKey: 'web:fixture.title', descriptionKey: 'web:fixture.description', schema_version: 1, configurable: true }] : []); return; }
     if (path.endsWith('/schema')) { await success(state.descriptor); return; }
-    if (path === '/api/settings/core' || path === '/api/modules/fixture/config') {
+    if (path === '/api/settings/core' || path === '/api/modules/fixture/config' || options.shuo && path === '/api/modules/shuo/config') {
       if (request.method() === 'PUT') {
         if (state.conflict) { await fail('CONFLICT', 409); return; }
         if (state.storageFailure) { await fail('STORAGE_ERROR', 500); return; }
         expect(body?.revision).toBe(state.snapshot.revision);
         const settings = body?.settings as Record<string, unknown>;
+        if (options.shuo) {
+          state.pendingSettings = settings;
+          await route.fulfill({ json: { status: 'pending_confirmation', invocationId: 'test', confirmation: { token: 'a'.repeat(40), actionId: 'shuo.settings.update', expiresAt: new Date(Date.now() + 60_000).toISOString(), target: 'shuo' } } }); return;
+        }
         const secret = settings.secret as { operation: string; value?: string } | undefined;
         if (secret?.operation === 'clear') {
           state.pendingSettings = settings;
@@ -131,6 +141,10 @@ export async function mockApi(page: Page, options: { miniapp?: boolean; oidc?: b
     if (path === '/api/confirm') {
       state.confirmations += 1; expect(body).toEqual({ token: 'a'.repeat(40) });
       if (state.pendingSettings) {
+        if (options.shuo) {
+          state.snapshot = { revision: state.snapshot.revision + 1, saved: { ...state.pendingSettings }, effective: { ...state.pendingSettings }, requiresRestart: false };
+          state.pendingSettings = undefined; await success(state.snapshot); return;
+        }
         state.snapshot = { ...state.snapshot, revision: state.snapshot.revision + 1, saved: { ...state.snapshot.saved, ...state.pendingSettings, secret: { has_value: false } } };
         state.pendingSettings = undefined; await success(state.snapshot); return;
       }

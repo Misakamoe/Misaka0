@@ -8,7 +8,7 @@ import { createStickerConverter as createConverter, type StickerConversionReques
 import { ResourcePolicy } from '../src/resources.js';
 import { encodeGif } from '../src/modules/sticker-render.js';
 
-const resources = new ResourcePolicy({ heavyBytes: 96 * 1024 * 1024 });
+const resources = new ResourcePolicy();
 const createStickerConverter = (options: Parameters<typeof createConverter>[0] = {}) => createConverter({ resources, ...options });
 const convertSticker = createStickerConverter();
 
@@ -69,10 +69,19 @@ const tgs = (value: unknown = animation()) => gzipSync(JSON.stringify(value));
 const pixel = (data: Buffer, width: number, x: number, y: number) => [...data.subarray((y * width + x) * 4, (y * width + x) * 4 + 4)];
 
 // Local, generated VP9 WebM; no credentials, fixtures from external sources, or filesystem output.
-async function webm(options: { fps?: number; count?: number; width?: number; height?: number; alpha?: boolean } = {}) {
-  const { fps = 2, count = 2, width = 32, height = 32, alpha = true } = options;
+async function webm(options: { fps?: number; count?: number; width?: number; height?: number; alpha?: boolean; texture?: boolean } = {}) {
+  const { fps = 2, count = 2, width = 32, height = 32, alpha = true, texture = false } = options;
   const frames = Buffer.alloc(width * height * 4 * count);
   for (let frame = 0; frame < count; frame++) {
+    if (texture) {
+      let seed = 123456;
+      for (let i = 0; i < width * height; i++) {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        const offset = (frame * width * height + i) * 4;
+        frames.fill(96 + (seed >>> 27) * 2, offset, offset + 3);
+        frames[offset + 3] = 255;
+      }
+    }
     for (let y = 4; y < Math.min(height, 12); y++) for (let x = frame % 2 ? 20 : 4; x < Math.min(width, frame % 2 ? 28 : 12); x++) {
       const offset = ((frame * height + y) * width + x) * 4;
       frames[offset] = 255;
@@ -217,6 +226,30 @@ describe('offline vector TGS rendering', () => {
     expect(Math.max(...metadata.delay!)).toBe(40);
   });
 
+  it('renders a detailed 512px three-second TGS without the former 15-second cutoff', async () => {
+    const layers = Array.from({ length: 360 }, (_, index) => ({
+      ty: 4, ind: index + 1, sr: 1, ip: 0, op: 90, st: 0,
+      ks: {
+        o: { a: 0, k: 100 }, r: { a: 1, k: [
+          { t: 0, s: [index * 15], e: [index * 15 + 180], i: { x: [1], y: [1] }, o: { x: [0], y: [0] } },
+          { t: 90, s: [index * 15 + 180] },
+        ] },
+        p: { a: 0, k: [256, 256, 0] }, a: { a: 0, k: [0, 0, 0] }, s: { a: 0, k: [100, 100, 100] },
+      },
+      shapes: [
+        { ty: 'rc', d: 1, s: { a: 0, k: [480 - index % 12 * 24, 480 - index % 12 * 24] }, p: { a: 0, k: [0, 0] }, r: { a: 0, k: 16 } },
+        { ty: 'gf', o: { a: 0, k: 75 }, r: 1, t: 1, s: { a: 0, k: [-240, -240] }, e: { a: 0, k: [240, 240] },
+          g: { p: 4, k: { a: 0, k: [0, 1, 0, 0, 0.33, 0, 1, 0, 0.67, 0, 0, 1, 1, 1, 1, 0] } } },
+      ],
+    }));
+    const data = tgs(animation({ fr: 30, op: 90, w: 512, h: 512, layers }));
+    expect(data.length).toBeLessThan(64 * 1024);
+    const result = await convertSticker(request(data, { kind: 'animated', format: 'gif', width: 512, height: 512 }), signal());
+    const metadata = await sharp(result.data).metadata();
+    expect(metadata).toMatchObject({ width: 512, height: 512, pages: 90, loop: 0 });
+    expect(metadata.delay?.reduce((a, b) => a + b, 0)).toBe(3000);
+  }, 75_000);
+
   it.each(['png', 'gif'] as const)('renders valid repeated precompositions as %s without counting asset declarations again', async format => {
     // Root expansion: 2 * 8 * (48 * 2) = 1536 shapes; root plus asset declarations = 2400.
     const result = await convertSticker(request(tgs(precompositionAnimation()), { kind: 'animated', format }), signal());
@@ -353,6 +386,17 @@ describe('VP9 video conversion', () => {
     expect(metadata.pages).toBe(90);
     expect(metadata.delay?.reduce((a, b) => a + b, 0)).toBe(3000);
   });
+
+  it('exports a small textured VP9 source whose complete GIF exceeds the photo-size budget', async () => {
+    const data = await webm({ width: 512, height: 512, fps: 1, count: 3, alpha: false, texture: true });
+    expect(data.length).toBeLessThan(256 * 1024);
+    const result = await convertSticker(request(data, { kind: 'video', format: 'gif', width: 512, height: 512 }), signal());
+    expect(result.data.length).toBeGreaterThan(10 * 1024 * 1024);
+    expect(result.data.length).toBeLessThanOrEqual(40 * 1024 * 1024);
+    const metadata = await sharp(result.data).metadata();
+    expect(metadata).toMatchObject({ width: 512, height: 512, pages: 90, loop: 0 });
+    expect(metadata.delay?.reduce((a, b) => a + b, 0)).toBe(3000);
+  }, 75_000);
 
   it('uses fixed safe decoder flags and waits for SIGKILL close on cancellation', async () => {
     const data = await webm();
@@ -510,6 +554,32 @@ describe('conversion budgets and cleanup', () => {
     expect(getEventListeners(timed, 'abort')).toHaveLength(0);
   });
 
+  it.each(['png', 'gif'] as const)('keeps a bounded %s deadline and drains the worker before releasing admission', async format => {
+    vi.useFakeTimers();
+    const fake = Object.assign(new EventEmitter(), {
+      stdout: new PassThrough(), stderr: new PassThrough(), kill: vi.fn(), send: vi.fn((_message, callback) => callback()),
+    });
+    vi.mocked(fork).mockReturnValueOnce(fake as unknown as ChildProcess);
+    let settled = false;
+    const task = convertSticker(request(tgs(), { kind: 'animated', format }), signal());
+    const checked = expect(task).rejects.toMatchObject({ code: 'TIMEOUT' });
+    void task.then(() => { settled = true; }, () => { settled = true; });
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(fake.kill).not.toHaveBeenCalled();
+    if (format === 'gif') {
+      await vi.advanceTimersByTimeAsync(45_000);
+      expect(fake.kill).not.toHaveBeenCalled();
+    }
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fake.kill).toHaveBeenCalledWith('SIGKILL');
+    expect(settled).toBe(false);
+    expect(resources.tryAcquire('heavy')).toBeUndefined();
+    fake.emit('close', null);
+    await checked;
+    const lease = resources.tryAcquire('heavy');
+    expect(lease).toBeDefined(); lease?.release();
+  });
+
   it('does not settle cancellation or admit the next job until child close', async () => {
     const fake = Object.assign(new EventEmitter(), {
       stdout: new PassThrough(), stderr: new PassThrough(), kill: vi.fn(), send: vi.fn((_message, callback) => callback()),
@@ -535,8 +605,11 @@ describe('conversion budgets and cleanup', () => {
     await expect(createStickerConverter({ resources: new ResourcePolicy({ heavyBytes: 96 * 1024 * 1024 - 1 }) })(request(tgs(), { kind: 'animated' }), signal()))
       .rejects.toMatchObject({ code: 'CAPACITY' });
     expect(fork).not.toHaveBeenCalled();
+    await expect(createStickerConverter({ resources: new ResourcePolicy({ heavyBytes: 156 * 1024 * 1024 - 1 }) })(request(tgs(), { kind: 'animated', format: 'gif' }), signal()))
+      .rejects.toMatchObject({ code: 'CAPACITY' });
+    expect(fork).not.toHaveBeenCalled();
     await createConverter()(request(await sourceImage()), signal());
     expect(vi.mocked(fork).mock.calls[0]?.[0].toString()).toMatch(/\/sticker-worker\.ts$/);
-    expect(vi.mocked(fork).mock.calls[0]?.[2]).toMatchObject({ env: {}, serialization: 'advanced', execArgv: ['--max-old-space-size=64', '--max-semi-space-size=2'] });
+    expect(vi.mocked(fork).mock.calls[0]?.[2]).toMatchObject({ env: {}, serialization: 'advanced', execArgv: [] });
   });
 });

@@ -1,4 +1,5 @@
 {
+  "shuo": { "name": "Shuo 投稿", "description": "初期状態では無効です。設定済みの最高管理者は Telegram 個人チャットの /shuo で公開 GitHub JSON 投稿を管理できます。公開書き込みには全文プレビューと一度限りの確認が必要です。このフォームは設定のみを変更し、トークンは起動設定 MISAKA_SHUO_GITHUB_TOKEN のみから読み込みます。結果不明の場合は照合または明示的な手動確認を行い、無条件に再試行しないでください。", "fields": { "enabled": "公開を有効化", "repository": "GitHub リポジトリ（所有者/名前）", "branch": "ブランチ", "path": "JSON ファイルのパス", "author": "既定の著者", "avatar": "既定のアバター HTTPS URL" } },
   "subconv": { "name": "サブスクリプション URL 生成", "description": "Telegram の個人チャットで /subconv を使い、指定したバックエンド用の URL を生成します。管理者権限は不要です。ボット側の変換・取得、短縮 URL、ホスティング、Web フォームはありません。" },
   "rate": { "name": "通貨換算", "description": "対応する全法定通貨、国名の別名、主な暗号資産の換算。/rate で利用できます。" },
   "weather": { "name": "天気", "description": "市区町村検索、天気予報、明示的に保存する個人の既定位置。/weather で利用できます。" },

@@ -4,7 +4,7 @@ import { aliasMutationResultSchema, aliasMutationSchema, aliasSnapshotSchema } f
 import { rssAddInputSchema, rssListInputSchema, rssListSchema, rssMutationSchema, rssRemoveInputSchema, rssSubscriptionSchema, rssUpdateInputSchema } from '../../shared/schemas/rss.js';
 import { rateCurrenciesSchema, rateInputSchema, ratePageInputSchema, rateResultSchema } from '../../shared/schemas/rate.js';
 import { weatherDefaultInputSchema, weatherDefaultSchema, weatherQueryInputSchema, weatherResultSchema, weatherSearchInputSchema, weatherSearchSchema } from '../../shared/schemas/weather.js';
-import { stickerCancelInputSchema, stickerCancelResultSchema, stickerConvertInputSchema, stickerInspectInputSchema, stickerResultSchema, stickerViewSchema } from '../../shared/schemas/sticker.js';
+import { STICKER_CONVERT_TIMEOUT_MS, stickerCancelInputSchema, stickerCancelResultSchema, stickerConvertInputSchema, stickerInspectInputSchema, stickerResultSchema, stickerViewSchema } from '../../shared/schemas/sticker.js';
 import { subconvGenerateInputSchema, subconvResultSchema, subconvSnapshotSchema } from '../../shared/schemas/subconv.js';
 import { stickerSourcesSchema, subconvGenerateOwnedSchema, subconvOptionsUpdateSchema, subconvOwnedReceiptSchema,
   subconvSafeOptionsSchema, subconvSafeSettingsSchema, subconvSourcesSchema } from '../../shared/schemas/ai-native.js';
@@ -95,7 +95,7 @@ export function registerStickerActions(executor: Pick<ActionExecutor, 'register'
   executor.register({ ...common, id: 'sticker.inspect', input: stickerInspectInputSchema, output: stickerViewSchema,
     aiDescription: 'Inspect an owned opaque sticker reference from sticker.sources in this private topic. Use supported formats; never invent file IDs or URLs.',
     effect: 'read', execute: (input, context) => service.inspect(context, input.source) });
-  executor.register({ ...common, id: 'sticker.convert', input: stickerConvertInputSchema, output: stickerResultSchema,
+  executor.register({ ...common, id: 'sticker.convert', timeoutMs: STICKER_CONVERT_TIMEOUT_MS, input: stickerConvertInputSchema, output: stickerResultSchema,
     aiDescription: 'Convert or deliver an owned native sticker reference directly to this private topic. Returns only a delivery receipt. Original files remain available; native conversion may be unavailable under resource limits.',
     effect: 'personal_write', execute: (input, context) => service.convert(context, input) });
   executor.register({ ...common, id: 'sticker.cancel', input: stickerCancelInputSchema, output: stickerCancelResultSchema,

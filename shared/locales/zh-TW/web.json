@@ -1,4 +1,5 @@
 {
+  "shuo": { "name": "說說發布", "description": "預設關閉。設定中的超管可在 Telegram 私訊使用 /shuo 管理 GitHub 公開 JSON 說說。每次公開寫入都必須完整預覽並進行一次性確認。此表單僅修改設定；權杖僅來自啟動設定 MISAKA_SHUO_GITHUB_TOKEN。結果未知時應核對或明確人工複核，不可盲目重試。", "fields": { "enabled": "啟用發布", "repository": "GitHub 儲存庫（擁有者/名稱）", "branch": "分支", "path": "JSON 檔案路徑", "author": "預設作者", "avatar": "預設頭像 HTTPS 網址" } },
   "subconv": { "name": "訂閱連結產生", "description": "透過 Telegram 私訊 /subconv 為自己選擇的後端產生連結，不需管理員權限。不提供機器人端轉換、下載、短連結、託管或網頁表單。" },
   "rate": { "name": "匯率換算", "description": "全部支援法幣、國家別名與常見數位貨幣換算，透過 /rate 使用。" },
   "weather": { "name": "天氣", "description": "區縣地點搜尋、天氣預報及明確儲存的個人預設位置，透過 /weather 使用。" },

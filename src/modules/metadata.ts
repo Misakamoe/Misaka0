@@ -24,3 +24,6 @@ export const relayMetadata: ModuleMetadata = {
 export const moderationMetadata: ModuleMetadata = {
   id: 'moderation', nameKey: 'web:modules.moderationName', descriptionKey: 'web:modules.moderationDescription', schema_version: 1, configurable: false,
 };
+export const shuoMetadata: ModuleMetadata = {
+  id: 'shuo', nameKey: 'web:shuo.name', descriptionKey: 'web:shuo.description', schema_version: 1, configurable: true,
+};

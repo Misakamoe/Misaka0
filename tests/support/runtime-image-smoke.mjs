@@ -116,11 +116,16 @@ try {
   assert.equal(result.data.resources.cgroup.cpuQuotaCores, 1);
   const modules = await app.executor.execute(context, 'modules.list', {});
   assert.equal(modules.status, 'succeeded');
-  assert.deepEqual(modules.data.map(item => item.id), ['alias', 'rss', 'rate', 'weather', 'sticker', 'subconv', 'relay', 'moderation']);
+  assert.deepEqual(modules.data.map(item => item.id), ['alias', 'rss', 'rate', 'weather', 'sticker', 'subconv', 'relay', 'moderation', 'shuo']);
   assert.throws(() => createInvocation({ botId: 12345, actorId: 12345, source: 'policy', chat: { id: -100, type: 'supergroup' }, language: 'en' }));
   const relay = await app.executor.execute(context, 'relay.settings.get', {});
   assert.equal(relay.status, 'succeeded');
   assert.deepEqual(relay.data, { enabled: false, ownerBound: false, revision: 0 });
+  const shuo = await app.executor.execute(context, 'shuo.status', {});
+  assert.equal(shuo.status, 'succeeded');
+  assert.equal(shuo.data.enabled, false);
+  assert.equal(shuo.data.credentialReady, false);
+  assert.deepEqual(shuo.data.operations, []);
   const ai = await app.executor.execute(context, 'ai.admin.get', {});
   assert.equal(ai.status, 'succeeded');
   assert.equal(ai.data.status.available, true);
@@ -194,7 +199,7 @@ try {
   const local = await new LocalSandbox().probe();
   console.log(JSON.stringify({ runtimeStarted: true, pollingIsMocked: true, networkDisabled: true,
     automaticAiStorageVerified: true, miniAppWithoutOidcVerified: true,
-    nativeModulesVerified: modules.data.length, relayDisabledByDefault: true, moderationDisabledByDefault: true, keywordFiltersVerified: true,
+    nativeModulesVerified: modules.data.length, relayDisabledByDefault: true, moderationDisabledByDefault: true, shuoDisabledByDefault: true, keywordFiltersVerified: true,
     moderationRuleEnforcementVerified: true, privateJoinVerificationVerified: true,
     authoritativeApprovalSubjectVerified: true, copyableReplyIdentityVerified: true, productionRichTextParserVerified: true,
     boundedRssPreviewPixels: RSS_PHOTO_MAX_INPUT_PIXELS,

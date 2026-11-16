@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import {
-  stickerConvertInputSchema, stickerKindSchema,
+  STICKER_MAX_GIF_BYTES, stickerConvertInputSchema, stickerKindSchema,
   stickerSetNameSchema, stickerSourceSchema,
   type StickerConvertInput, type StickerFormat, type StickerKind, type StickerResult, type StickerView,
 } from '../../shared/schemas/sticker.js';
@@ -232,7 +232,7 @@ export class StickerService {
           if (input.delivery === 'media') delivery = input.format === 'gif' ? 'animation' : 'photo';
         }
       }
-      if (!Buffer.isBuffer(data) || data.length < 1 || data.length > MAX_SINGLE_RESULT_BYTES) throw new AppError('CAPACITY');
+      if (!Buffer.isBuffer(data) || data.length < 1 || data.length > (format === 'gif' ? STICKER_MAX_GIF_BYTES : MAX_SINGLE_RESULT_BYTES)) throw new AppError('CAPACITY');
       return send(data, format, 1, delivery);
     });
   }

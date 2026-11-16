@@ -2,7 +2,7 @@ import sharp from 'sharp';
 import type { RenderJob, RenderReply } from './sticker-render.js';
 
 // Fixed codec entry point, not a general script executor or a security sandbox.
-// Native/WASM residency dies with this process. These knobs are not an RSS cap.
+// Native/WASM residency dies with this process. Cache/concurrency knobs are not an RSS cap.
 sharp.cache(false);
 sharp.concurrency(1);
 const send = (message: unknown) => new Promise<void>((resolve, reject) => {

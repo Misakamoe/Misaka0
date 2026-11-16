@@ -189,6 +189,8 @@ describe('application construction and startup', () => {
           .toMatchObject({ status: 'succeeded', data: { moduleCount: modules.length } });
         expect(await f.app.executor.execute(context, 'relay.settings.get', {}))
           .toMatchObject({ status: 'succeeded', data: { enabled: false, ownerBound: false, revision: 0 } });
+        expect(await f.app.executor.execute(context, 'shuo.status', {}))
+          .toMatchObject({ status: 'succeeded', data: { enabled: false, credentialReady: false, operations: [] } });
         expect(await f.app.executor.execute(context, 'alias.list', {}))
           .toMatchObject({ status: 'succeeded', data: { revision: 0, aliases: { help: ['\u5e2e\u52a9', '\u5e6b\u52a9', '\u30d8\u30eb\u30d7'] } } });
       }
@@ -196,7 +198,7 @@ describe('application construction and startup', () => {
     const firstStart = f.app.start();
     expect(f.app.start()).toBe(firstStart);
     await firstStart;
-    expect(f.trace.slice(0, 14)).toEqual(['store:access.json', 'store:settings.json', 'store:preferences.json', 'store:aliases.json', 'store:rss.json', 'store:rates.json', 'store:weather.json', 'store:subconv.json', 'store:relay.json', 'store:moderation.json',
+    expect(f.trace.slice(0, 15)).toEqual(['store:access.json', 'store:settings.json', 'store:preferences.json', 'store:aliases.json', 'store:rss.json', 'store:rates.json', 'store:weather.json', 'store:subconv.json', 'store:relay.json', 'store:shuo.json', 'store:moderation.json',
       'web:factory', 'web:ready', 'api:getMe', 'api:deleteWebhook']);
     const menuIndices = f.trace.flatMap((entry, index) => entry === 'api:setMyCommands' ? [index] : []);
     expect(menuIndices).toHaveLength(16);
@@ -237,7 +239,7 @@ describe('application construction and startup', () => {
     expect(f.app.status().http).toBe('disabled');
   });
 
-  it.each(['access.json', 'settings.json', 'preferences.json', 'aliases.json', 'subconv.json'])('closes transport without contacting Telegram when loading %s fails', async filename => {
+  it.each(['access.json', 'settings.json', 'preferences.json', 'aliases.json', 'subconv.json', 'shuo.json'])('closes transport without contacting Telegram when loading %s fails', async filename => {
     const f = await fixture({ storage: { beforeCommit: async current => { if (current === filename) throw new Error('private storage path'); } } });
     await expect(f.app.start()).rejects.toMatchObject({ code: 'STORAGE_ERROR' });
     expect(f.calls).toEqual([]);

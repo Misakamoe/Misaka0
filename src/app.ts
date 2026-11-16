@@ -20,6 +20,8 @@ import { StickerService, type StickerTransport } from './modules/sticker.js';
 import { SubconvService } from './modules/subconv.js';
 import { RelayService } from './modules/relay.js';
 import { ModerationService } from './modules/moderation.js';
+import { ShuoService } from './modules/shuo.js';
+import { createShuoGithubClient, type ShuoGithubClient } from './modules/shuo-github.js';
 import { createModerationEffects } from './telegram/moderation-effects.js';
 import type { StickerConverter } from './modules/sticker-media.js';
 import type { ProviderJson } from './modules/provider-http.js';
@@ -63,6 +65,7 @@ export interface ApplicationOptions {
   aiProvider?: (profile: ProviderProfile) => AiProvider;
   resources?: ResourcePolicy;
   statusMetrics?: Pick<SystemMetrics, 'start' | 'snapshot' | 'stop'>;
+  shuoGithub?: ShuoGithubClient;
 }
 
 function apiCode(error: unknown): string {
@@ -100,6 +103,7 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
     resources, tempDirectory: join(config.dataDir, 'tmp', 'sticker') });
   const subconv = new SubconvService(storage);
   const relay = new RelayService(storage, { transport: createRelayTransport(bot, configuration), isAdmin: id => access.isAdmin(id) });
+  const shuo = new ShuoService({ storage, github: options.shuoGithub ?? createShuoGithubClient({ token: config.shuo?.githubToken }) });
   let initialized = false;
   let ready = false;
   let stopping = false;
@@ -168,7 +172,7 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
     onError: error => { if (!stopping) logger.warn({ event: 'moderation_error', code: error instanceof AppError ? error.code : 'INTERNAL_ERROR' }); },
   });
   const executor: ActionExecutor = new ActionExecutor({
-    access, configuration, aliases, rss, rate, weather, stickers, subconv, relay, moderation, ai, effects: createTelegramEffects(bot, configuration, metrics, config.adminIds), status,
+    access, configuration, aliases, rss, rate, weather, stickers, subconv, relay, moderation, shuo, ai, effects: createTelegramEffects(bot, configuration, metrics, config.adminIds), status,
     aiPolicy: { available: context => ai.available(context), authorize: (context, id, effect) => ai.authorize(context, id, effect),
       approvalExempt: (context, id) => ai.approvalExempt(context, id) },
     aiNativeDelivery: (context, file) => ai.deliverNative(context, file),
@@ -180,7 +184,7 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
     },
   });
   ai.attachExecutor(executor);
-  const telegram = createTelegramAdapter(bot, { config, executor, access, configuration, stickers, relay, moderation, ai, health: metrics, signal: shutdown.signal });
+  const telegram = createTelegramAdapter(bot, { config, executor, access, configuration, stickers, relay, moderation, shuo, ai, health: metrics, signal: shutdown.signal });
   const completion = Promise.withResolvers<void>();
   // Consumers may attach after start; an early startup failure must not be unhandled.
   void completion.promise.catch(() => undefined);
@@ -253,8 +257,8 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
         const stoppedModeration = moderation.stop();
         // Moderation still needs its encrypted repository while aborting/draining evidence jobs.
         const stoppedAi = stoppedModeration.then(() => ai.stop(false), async error => { await ai.stop(false); throw error; });
-        const results = await Promise.allSettled([stoppedRunner, stoppedWeb, stoppedRss, rate.stop(), weather.stop(), stickers.stop(), stoppedModeration, stoppedAi, subconv.stop(), relay.stop(), statusMetrics.stop(), ...inFlight]);
-        if (!failure && (results.slice(0, 11).some(result => result.status === 'rejected')
+        const results = await Promise.allSettled([stoppedRunner, stoppedWeb, stoppedRss, rate.stop(), weather.stop(), stickers.stop(), stoppedModeration, stoppedAi, subconv.stop(), relay.stop(), shuo.stop(), statusMetrics.stop(), ...inFlight]);
+        if (!failure && (results.slice(0, 12).some(result => result.status === 'rejected')
           || !shutdown.signal.aborted && results.some(result => result.status === 'rejected'))) failure = new AppError('UNAVAILABLE');
         shutdown.abort();
         for (const close of [() => executor.close(), () => telegram.stop(), () => ai.stop(), () => storage.close()]) {
@@ -296,6 +300,7 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
         await weather.initialize();
         await subconv.initialize();
         await relay.initialize();
+        await shuo.initialize();
         await ai.initialize();
         await moderation.initialize();
         await statusMetrics.start();
@@ -352,6 +357,6 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
     return stopTask;
   }
 
-  return { start, stop, done: completion.promise, status, bot, executor, access, configuration, rss, rate, weather, relay, ai,
+  return { start, stop, done: completion.promise, status, bot, executor, access, configuration, rss, rate, weather, relay, shuo, ai,
     get web() { return web; }, get runner() { return runner; } };
 }

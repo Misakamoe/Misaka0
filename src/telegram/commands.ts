@@ -24,6 +24,7 @@ export const commands = [
   { name: 'subconv', admin: false, private: true },
   { name: 'contact', admin: false, private: true },
   { name: 'relay', admin: true, private: true },
+  { name: 'shuo', admin: true, private: true },
   { name: 'mod', admin: false, private: false, group: true },
   { name: 'report', admin: false, private: false, group: true },
   { name: 'warn', admin: false, private: false, group: true },

@@ -12,7 +12,7 @@ import { rateMetadata } from '../src/modules/rate.js';
 import { weatherMetadata } from '../src/modules/weather.js';
 import { stickerMetadata } from '../src/modules/sticker.js';
 import { subconvMetadata } from '../src/modules/subconv.js';
-import { relayMetadata, moderationMetadata } from '../src/modules/metadata.js';
+import { relayMetadata, moderationMetadata, shuoMetadata } from '../src/modules/metadata.js';
 import { modules } from '../src/modules/index.js';
 import { coreFixture, invocation } from './support/core.js';
 
@@ -40,6 +40,19 @@ const fixturePolicy = {
 } as const;
 
 describe('shared Action execution and trusted context', () => {
+  it('accepts a bounded long-running Action without changing the default invocation deadline', async () => {
+    const f = await fixture();
+    const definition = { ...fixturePolicy, id: 'fixture.long', input: emptyInputSchema, output: z.boolean(), execute: () => true };
+    for (const timeoutMs of [0, -1, 1.5, NaN, Infinity, 120_001]) {
+      expect(() => f.executor.register({ ...definition, timeoutMs })).toThrow('INVALID_INPUT');
+    }
+    f.executor.register({ ...definition, timeoutMs: 120_000 });
+    const before = Date.now(); const context = invocation();
+    expect(context.deadline).toBeGreaterThanOrEqual(before + 60_000);
+    expect(context.deadline).toBeLessThanOrEqual(Date.now() + 60_000);
+    expect(await f.executor.execute(context, 'fixture.long', {})).toMatchObject({ status: 'succeeded', data: true });
+  });
+
   it('produces the same safe core DTO for Telegram, HTTP and a simulated AI adapter', async () => {
     const f = await fixture({ services: { aiEnabled: true } });
     const telegram = data(await f.executor.execute(invocation(), 'core.info', {}));
@@ -49,7 +62,7 @@ describe('shared Action execution and trusted context', () => {
     expect(ai).toEqual(telegram);
     expect(ai).toEqual({ runtime: 'grammy', version: '0.1.0', moduleCount: modules.length, aiAvailable: true });
     expect(f.effects.describeGroup).not.toHaveBeenCalled();
-    expect(data(await f.executor.execute(invocation(), 'modules.list', {}))).toEqual([aliasMetadata, rssMetadata, rateMetadata, weatherMetadata, stickerMetadata, subconvMetadata, relayMetadata, moderationMetadata]);
+    expect(data(await f.executor.execute(invocation(), 'modules.list', {}))).toEqual([aliasMetadata, rssMetadata, rateMetadata, weatherMetadata, stickerMetadata, subconvMetadata, relayMetadata, moderationMetadata, shuoMetadata]);
   });
 
   it('rejects unregistered/archived actions and AI sources without disabling human entry points', async () => {

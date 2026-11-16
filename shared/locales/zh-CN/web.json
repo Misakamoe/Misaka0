@@ -1,4 +1,5 @@
 {
+  "shuo": { "name": "说说发布", "description": "默认关闭。配置中的超管可在 Telegram 私聊使用 /shuo 管理 GitHub 公开 JSON 说说。每次公开写入都必须完整预览并进行一次性确认。此表单仅修改设置；令牌仅来自启动配置 MISAKA_SHUO_GITHUB_TOKEN。结果未知时应核对或明确人工复核，不可盲目重试。", "fields": { "enabled": "启用发布", "repository": "GitHub 仓库（所有者/名称）", "branch": "分支", "path": "JSON 文件路径", "author": "默认作者", "avatar": "默认头像 HTTPS 地址" } },
   "subconv": { "name": "订阅链接生成", "description": "通过 Telegram 私聊 /subconv 为自己选择的后端生成链接，无需管理员权限。不提供机器人端转换、下载、短链、托管或网页表单。" },
   "rate": { "name": "汇率换算", "description": "全部支持法币、国家别名和常见数字币换算，通过 /rate 使用。" },
   "weather": { "name": "天气", "description": "区县地点搜索、天气预报和显式保存的个人默认位置，通过 /weather 使用。" },

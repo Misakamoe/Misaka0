@@ -2802,6 +2802,59 @@ describe('Telegram sticker panels with real scoped Actions', () => {
     expect(f.transport.send).not.toHaveBeenCalled();
   });
 
+  it.each([false, true])('continues conversion after a progress transport abort (edit already visible: %s)', async visible => {
+    const f = await stickerFixture();
+    await f.bot.handleUpdate(sticker('video', 10, 10, 9)); const pane = f.last(10, 9);
+    const data = buttonData(pane, 'stformat:gif');
+    f.delay(async call => {
+      if (call.method === 'editMessageText' && richText(call.payload.rich_message).includes(t('bot:sticker.processing'))) {
+        if (visible) recordContent(pane, call.payload);
+        throw new DOMException('private-progress-transport-error', 'AbortError');
+      }
+    });
+    await f.bot.handleUpdate(button(data, pane, 10));
+    await sent(pane, 'gif');
+    expect(richText(pane)).not.toContain(t('bot:sticker.processing'));
+    expect(richText(pane)).not.toContain('private-progress-transport-error');
+    expectSelectedMode(pane, 'media');
+    await f.bot.handleUpdate(button(data, pane, 10));
+    expect(f.transport.download).toHaveBeenCalledTimes(1);
+    expect(f.convert).toHaveBeenCalledTimes(1);
+    expect(f.transport.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts a fresh Action deadline after a slow progress edit without replaying stale callbacks', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const f = await stickerFixture(); const entered = Promise.withResolvers<void>(); const finish = gate();
+    const execute = vi.spyOn(f.executor, 'execute');
+    await f.bot.handleUpdate(sticker('video', 10, 10, 9)); const pane = f.last(10, 9);
+    const data = buttonData(pane, 'stformat:gif');
+    f.delay(async call => {
+      if (call.method === 'editMessageText' && richText(call.payload.rich_message).includes(t('bot:sticker.processing'))) {
+        entered.resolve(); await finish.promise;
+      }
+    });
+    await f.bot.handleUpdate(button(data, pane, 10)); await entered.promise;
+    await f.bot.handleUpdate(button(data, pane, 10));
+    expect(execute.mock.calls.map(call => call[1])).toEqual(['sticker.inspect']);
+    expect(f.convert).not.toHaveBeenCalled();
+    vi.setSystemTime(Date.now() + 65_000);
+    const resumedAt = Date.now();
+    finish.resolve(); await sent(pane, 'gif');
+    const context = execute.mock.calls.find(call => call[1] === 'sticker.convert')![0];
+    expect(context.deadline).toBeGreaterThanOrEqual(resumedAt + 120_000);
+    expect(context.deadline).toBeLessThanOrEqual(Date.now() + 120_000);
+    expect(context).toMatchObject({ actorId: 10, botId: me.id, source: 'telegram', language: 'en',
+      chat: { id: 10, type: 'private', threadId: 9 }, signal: expect.any(AbortSignal) });
+    expect(context.signal).toBe(execute.mock.calls[0]![0].signal);
+    expect(context.signal.aborted).toBe(false);
+    await f.bot.handleUpdate(button(data, pane, 10));
+    expect(execute.mock.calls.map(call => call[1])).toEqual(['sticker.inspect', 'sticker.convert']);
+    expect(f.transport.download).toHaveBeenCalledTimes(1);
+    expect(f.convert).toHaveBeenCalledTimes(1);
+    expect(f.transport.send).toHaveBeenCalledTimes(1);
+  });
+
   it('cancelling panel B behind its progress edit does not abort panel A active conversion', async () => {
     const f = await stickerFixture(); const active = Promise.withResolvers<AbortSignal>(); const finishA = gate();
     const progressB = Promise.withResolvers<Call>(); const finishEditB = gate();
@@ -2937,19 +2990,123 @@ describe('Telegram sticker panels with real scoped Actions', () => {
     expect(f.calls.some(call => ['sendPhoto', 'sendAnimation', 'sendDocument'].includes(call.method))).toBe(false);
   });
 
-  it('does not resend when final UI rendering fails after successful Telegram delivery', async () => {
-    const f = await stickerFixture(); await f.bot.handleUpdate(sticker());
-    const pane = f.last(10); const data = buttonData(pane, 'stformat:png');
-    f.fail(call => call.method === 'editMessageText' && richText(call.payload.rich_message).includes('Sent PNG as'));
+  it.each([
+    ['API rejection', false], ['API rejection', true], ['transport abort', false],
+  ] as const)('sends one receipt fallback after successful delivery on %s (fallback fails: %s)', async (failure, failFallback) => {
+    const f = await stickerFixture(); await f.bot.handleUpdate(sticker('static', 10, 10, 9));
+    const execute = vi.spyOn(f.executor, 'execute');
+    const pane = f.last(10, 9); const data = buttonData(pane, 'stformat:png');
+    const notice = t('bot:sticker.sent', { format: 'PNG', delivery: t('bot:sticker.deliveries.photo'), size: 1 });
+    f.delay(async call => {
+      if (failure === 'transport abort' && call.method === 'editMessageText' && richText(call.payload.rich_message).includes(notice)) {
+        throw new DOMException('secret-token-private-exception', 'AbortError');
+      }
+    });
+    f.fail(call => call.method === 'editMessageText' && richText(call.payload.rich_message).includes(notice)
+      || failFallback && call.method === 'sendMessage');
     await f.bot.handleUpdate(button(data, pane, 10));
-    await vi.waitFor(() => expect(f.health.recordApiError).toHaveBeenCalled(), { timeout: 2_000, interval: 5 });
+    await vi.waitFor(() => expect(f.sent()).toHaveLength(2), { timeout: 2_000, interval: 5 });
+    expect(f.sent()[1]).toMatchObject({ method: 'sendMessage', payload: { chat_id: 10, message_thread_id: 9, text: notice,
+      reply_parameters: { message_id: pane.message_id, allow_sending_without_reply: true } } });
+    expect(f.sent()[1]!.payload).not.toHaveProperty('parse_mode');
+    expect(f.sent()[1]!.payload).not.toHaveProperty('reply_markup');
     expect(f.transport.send).toHaveBeenCalledTimes(1);
     expect(richText(pane)).toContain(t('bot:sticker.processing'));
     expectNativeSticker(pane);
+    const staleCancel = buttonData(pane, 'stcancel');
     await f.bot.handleUpdate(button(data, pane, 10));
+    expect(f.sent()).toHaveLength(2);
+    f.fail(() => false);
+    f.delay(async () => {});
+    await f.bot.handleUpdate(button(staleCancel, pane, 10));
+    expect(richText(pane)).toContain(notice);
+    expect(richText(pane)).not.toContain(t('bot:sticker.processing'));
+    expect(callbacks(pane).some(data => data.endsWith(':stcancel'))).toBe(false);
+    expectSelectedMode(pane, 'media');
+    expect(f.adapter.panels.size).toBe(1);
+    expect(execute.mock.calls.map(call => call[1])).toEqual(['sticker.convert']);
+    expect(f.sent()).toHaveLength(2);
     expect(f.transport.send).toHaveBeenCalledTimes(1);
     expect(f.transport.download).toHaveBeenCalledTimes(1);
     expect(f.convert).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(f.sent())).not.toContain('secret-token-private-exception');
+  });
+
+  it.each([
+    ['TIMEOUT', 'common:errors.TIMEOUT', 'en'], ['CAPACITY', 'bot:sticker.capacity', 'zh-CN'],
+    ['INVALID_INPUT', 'bot:sticker.invalid', 'zh-TW'], ['UNAVAILABLE', 'bot:sticker.unavailable', 'ja'],
+    ['OUTCOME_UNKNOWN', 'bot:sticker.uncertain', 'en'],
+  ] as const)('falls back once with a localized %s receipt and repairs stale controls without replay', async (code, key, locale) => {
+    const f = await stickerFixture(); const notice = translator(locale)(key);
+    if (code === 'OUTCOME_UNKNOWN') f.transport.send.mockRejectedValue(new AppError(code));
+    else f.convert.mockRejectedValue(new AppError(code));
+    const update = sticker('animated', 10, 10, 9); update.message!.from!.language_code = locale;
+    await f.bot.handleUpdate(update); const pane = f.last(10, 9);
+    const execute = vi.spyOn(f.executor, 'execute');
+    const data = buttonData(pane, 'stformat:gif');
+    f.fail(call => call.method === 'editMessageText' && richText(call.payload.rich_message).includes(notice));
+    const click = (data: string, actor = 10) => {
+      const update = button(data, pane, actor); update.callback_query!.from.language_code = locale; return update;
+    };
+    await f.bot.handleUpdate(click(data));
+    await vi.waitFor(() => expect(f.sent()).toHaveLength(2), { timeout: 2_000, interval: 5 });
+    expect(f.sent()[1]).toMatchObject({ method: 'sendMessage', payload: { chat_id: 10, message_thread_id: 9, text: notice,
+      reply_parameters: { message_id: pane.message_id, allow_sending_without_reply: true } } });
+    expect(f.sent()[1]!.payload.parse_mode).toBeUndefined();
+    expect(f.sent()[1]!.payload.entities).toBeUndefined();
+    expect(f.sent()[1]!.payload.reply_markup).toBeUndefined();
+    const staleCancel = buttonData(pane, 'stcancel');
+    await f.bot.handleUpdate(click(staleCancel));
+    expect(f.sent()).toHaveLength(2);
+    f.fail(() => false);
+    const edits = f.calls.filter(call => call.method === 'editMessageText').length;
+    await f.bot.handleUpdate(click(data, 11));
+    expect(f.calls.filter(call => call.method === 'editMessageText')).toHaveLength(edits);
+    await f.bot.handleUpdate(click(staleCancel));
+    expect(richText(pane)).toContain(notice);
+    expect(richText(pane)).not.toContain(translator(locale)('bot:sticker.processing'));
+    expectNativeSticker(pane);
+    if (code === 'OUTCOME_UNKNOWN') expect(callbacks(pane)).toEqual([]);
+    else expect(callbacks(pane)).toContain(buttonData(pane, 'stformat:gif'));
+    await f.bot.handleUpdate(click(data));
+    expect(f.adapter.panels.size).toBe(1);
+    expect(execute.mock.calls.map(call => call[1])).toEqual(['sticker.convert']);
+    expect(f.sent()).toHaveLength(2);
+    expect(f.transport.download).toHaveBeenCalledTimes(1);
+    expect(f.convert).toHaveBeenCalledTimes(1);
+    expect(f.transport.send).toHaveBeenCalledTimes(code === 'OUTCOME_UNKNOWN' ? 1 : 0);
+    expect(JSON.stringify(f.sent())).not.toMatch(/secret-token-private-exception|file_animated|unique_animated|https:\/\//);
+  });
+
+  it.each([false, true])('does not emit a fallback or revive controls after cancellation with terminal edit already pending: %s', async pendingEdit => {
+    const f = await stickerFixture(); const entered = Promise.withResolvers<void>(); const finish = gate();
+    const notice = t('common:errors.TIMEOUT');
+    f.convert.mockImplementationOnce(async () => {
+      if (!pendingEdit) { entered.resolve(); await finish.promise; }
+      throw new AppError('TIMEOUT');
+    });
+    f.delay(async call => {
+      if (pendingEdit && call.method === 'editMessageText' && richText(call.payload.rich_message).includes(notice)) {
+        entered.resolve(); await finish.promise;
+      }
+    });
+    f.fail(call => call.method === 'editMessageText' && richText(call.payload.rich_message).includes(notice));
+    await f.bot.handleUpdate(sticker()); const pane = f.last(10);
+    const execute = vi.spyOn(f.executor, 'execute');
+    const render = vi.spyOn(f.adapter.panels, 'render');
+    const data = buttonData(pane, 'stformat:png');
+    await f.bot.handleUpdate(button(data, pane, 10)); await entered.promise;
+    const cancellation = f.bot.handleUpdate(text('/cancel', 10));
+    await vi.waitFor(() => expect(f.adapter.panels.size).toBe(0), { timeout: 2_000, interval: 5 });
+    finish.resolve(); await cancellation;
+    await vi.waitFor(() => expect(render).toHaveBeenCalledTimes(2), { timeout: 2_000, interval: 5 });
+    if (pendingEdit) await expect(render.mock.results.at(-1)!.value).rejects.toMatchObject({ code: 'UNAVAILABLE' });
+    else await expect(render.mock.results.at(-1)!.value).resolves.toBe(false);
+    expectClosed(pane, 'k', 10);
+    expect(richText(pane)).toContain(t('bot:sticker.cancelled'));
+    expect(f.sent().map(call => call.method)).toEqual(['sendRichMessage', 'sendRichMessage']);
+    expect(execute.mock.calls.map(call => call[1])).toEqual(['sticker.convert', 'sticker.cancel']);
+    expect(f.convert).toHaveBeenCalledTimes(1);
+    expect(f.transport.send).not.toHaveBeenCalled();
   });
 });

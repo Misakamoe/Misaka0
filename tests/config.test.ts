@@ -47,6 +47,8 @@ describe('startup configuration isolation', () => {
     ['MISAKA_QWEATHER_API_HOST', 'evil.example'], ['MISAKA_QWEATHER_API_HOST', 'test.qweatherapi.com.evil.example'],
     ['MISAKA_QWEATHER_API_HOST', 'https://test.qweatherapi.com'], ['MISAKA_QWEATHER_API_HOST', 'test..qweatherapi.com'],
     ['MISAKA_EXCHANGE_RATE_API_KEY', 'secret-value'], ['MISAKA_QWEATHER_API_KEY', 'key\ninjected-header'],
+    ['MISAKA_SHUO_GITHUB_TOKEN', 'secret-value'], ['MISAKA_SHUO_GITHUB_TOKEN', 'TEST_ONLY\r\ninjected_header'],
+    ['MISAKA_SHUO_GITHUB_TOKEN', 'x'.repeat(256)], ['MISAKA_SHUO_GITHUB_TOKEN', 'TEST_ONLY_TOKEN with_space'],
   ])('rejects invalid %s without leaking its value', async (key, value) => {
     let failure: unknown;
     try { await loadConfig({ cwd, env: { ...environment, [key]: value } }); }
@@ -114,6 +116,16 @@ describe('startup configuration isolation', () => {
       expect(error).toBeInstanceOf(ConfigurationError);
       expect(String(error)).not.toContain(value!);
     }
+  });
+
+  it('keeps the shuo publishing credential startup-only and separate from AI secrets', async () => {
+    const config = await loadConfig({ cwd, env: { ...environment, MISAKA_SHUO_GITHUB_TOKEN: 'TEST_ONLY_SHUO_GITHUB_TOKEN',
+      GITHUB_TOKEN: 'UNPREFIXED_IGNORED_SECRET' } });
+    expect(config.shuo?.githubToken).toBe('TEST_ONLY_SHUO_GITHUB_TOKEN');
+    expect(Object.isFrozen(config.shuo)).toBe(true);
+    expect(config.ai?.secrets).toEqual({});
+    const empty = await loadConfig({ cwd, env: { ...environment, GITHUB_TOKEN: 'UNPREFIXED_IGNORED_SECRET' } });
+    expect(empty.shuo?.githubToken).toBeUndefined();
   });
 
   it('protects old data and detects symlink ancestors even for nonexistent target directories', async () => {

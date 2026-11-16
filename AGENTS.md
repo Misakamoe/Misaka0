@@ -15,10 +15,10 @@ This file guides coding agents; it is not runtime bot configuration.
 - `shared/schemas/` holds shared Zod contracts and Draft 7 JSON Schema exports;
   settings schemas are distinct from one-shot operation schemas.
 - Native modules live in `src/modules/`; `src/modules/index.ts` explicitly registers
-  `alias`, `rss`, `rate`, `weather`, `sticker`, `subconv`, `relay`, and `moderation`. Do not scan directories, reflectively execute
+  `alias`, `rss`, `rate`, `weather`, `sticker`, `subconv`, `relay`, `moderation`, and `shuo`. Do not scan directories, reflectively execute
   functions, or load archived modules.
-- AI is registered separately through its Actions and adapters; `shuo` remains
-  unmigrated. Do not add the obsolete `echo` example; defer `reminder` until
+- AI is registered separately through its Actions and adapters.
+  Do not add the obsolete `echo` example; defer `reminder` until
   grammY supports Bot API 10.4 Widgets.
 - Follow strict TypeScript/NodeNext settings and existing `.js` relative imports
   in backend TypeScript. Match nearby formatting and the ESLint configuration.
@@ -48,6 +48,12 @@ This file guides coding agents; it is not runtime bot configuration.
   reauthorize and read current state, never replay a saved mutation or approval.
 - An Action timeout does not imply rollback; check state before retrying an
   `OUTCOME_UNKNOWN` result.
+- Shuo public writes require private configured-superadmin approval bound to the
+  exact GitHub target, settings revision, source blob and scoped draft. Keep the
+  Butterfly array contract, sanitize newly rendered HTML and metadata, preserve
+  untouched legacy entries, and never replace a failed read with an empty array.
+  Keep its GitHub token startup-only and unresolved publication outcomes durable;
+  do not expose publishing to AI or automatically replay uncertain writes.
 
 ## Locales and Rendering
 

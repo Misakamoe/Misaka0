@@ -6,7 +6,7 @@ import { aliasNameSchema, type AliasSnapshot, type AliasMutationResult } from '.
 import { RSS_MAX_KEYWORDS, RSS_MAX_KEYWORD_LENGTH, rssIdSchema, type RssList, type RssSubscriptionView } from '../../shared/schemas/rss.js';
 import type { RateCurrencies, RateInput, RateResult } from '../../shared/schemas/rate.js';
 import type { WeatherLocation, WeatherResult, WeatherSearchInput } from '../../shared/schemas/weather.js';
-import { stickerFormatSchema, type StickerDelivery, type StickerResult, type StickerView } from '../../shared/schemas/sticker.js';
+import { STICKER_CONVERT_TIMEOUT_MS, stickerFormatSchema, type StickerDelivery, type StickerResult, type StickerView } from '../../shared/schemas/sticker.js';
 import { parseSubconvCustomParams, subconvBooleanFields, subconvPresets, subconvSettingsSchema, subconvSourceCount, subconvSourceSchema,
   subconvTargets, subconvTriStateFields, type SubconvCustomParam, type SubconvResult, type SubconvSettings, type SubconvSnapshot } from '../../shared/schemas/subconv.js';
 import type { StickerCapture, StickerService } from '../modules/sticker.js';
@@ -35,6 +35,8 @@ import { createModerationAdapter } from './moderation.js';
 import type { ModerationService } from '../modules/moderation.js';
 import type { RelayService } from '../modules/relay.js';
 import { statusMessage } from './status.js';
+import { createShuoTelegramAdapter } from './shuo.js';
+import type { ShuoService } from '../modules/shuo.js';
 
 export { createTelegramEffects } from './effects.js';
 export { SessionStore, sessionKey } from './session.js';
@@ -48,6 +50,7 @@ export interface TelegramDependencies {
   ai?: AiTelegramPort;
   relay?: RelayService;
   moderation?: ModerationService;
+  shuo?: ShuoService;
   health: ApiHealth & { recordUpdate(): void };
   signal: AbortSignal;
 }
@@ -69,7 +72,7 @@ type PanelValue = { language: Locale; generation: number; signature?: string; la
   | { kind: 'rss'; view: 'list' | 'item' | 'input'; page: number; items: RssSubscriptionView[]; selected?: RssSubscriptionView }
   | { kind: 'rate'; view: 'result' | 'currencies'; page: number; result?: RateResult }
   | { kind: 'weather'; view: 'input' | 'locations' | 'result'; mode: 'current' | 'forecast'; days: number; locations: WeatherLocation[]; result?: WeatherResult; defaultRevision?: number }
-  | { kind: 'sticker'; info: StickerView; delivery: StickerDelivery; busy: boolean; uncertain: boolean }
+  | { kind: 'sticker'; info: StickerView; delivery: StickerDelivery; busy: boolean; uncertain: boolean; terminalNotice?: string }
   | { kind: 'subconv'; snapshot: SubconvSnapshot; source: string; customParams: SubconvCustomParam[];
     view: 'main' | 'targets' | 'presets' | 'options' | 'filters' | 'input' | 'result'; page: number; input?: SubconvInputField; result?: SubconvResult }
 );
@@ -191,6 +194,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
   const ai = createAiTelegramAdapter(bot, { ai: deps.ai, executor, access, configuration, health, signal, token: config.botToken });
   const relay = createRelayTelegramAdapter(bot, { relay: deps.relay, executor, access, configuration, health, signal });
   const moderation = createModerationAdapter(bot, { service: deps.moderation, executor, access, configuration, health, signal });
+  const shuo = deps.shuo ? createShuoTelegramAdapter(bot, { executor, access, configuration, sessions, health, signal }) : undefined;
 
   const edit = (operation: () => Promise<unknown>) => call(async () => {
     try { await operation(); }
@@ -1135,7 +1139,8 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
   }
 
   async function renderSticker(panel: CorePanel, notice?: string, replyTo?: number): Promise<void> {
-    await displayPanel(panel, stickerView(panel, notice), replyTo);
+    if (panel.value.kind !== 'sticker') throw new AppError('FORBIDDEN');
+    await displayPanel(panel, stickerView(panel, notice ?? panel.value.terminalNotice), replyTo);
   }
 
   async function showSticker(ctx: Context, source: StickerCapture, sourceMessageId: number, openingSignal?: AbortSignal): Promise<void> {
@@ -1209,15 +1214,18 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     }
     const format = stickerFormatSchema.parse(argument);
     if (!panel.value.info.formats.includes(format) || format === 'webp' && panel.value.delivery !== 'file') throw new AppError('FORBIDDEN');
-    const context = invocation(ctx);
     const input = { source: panel.value.info.source, format, delivery: format === 'original' ? 'file' as const : panel.value.delivery };
     panel.value.busy = true;
+    delete panel.value.terminalNotice;
     refreshGeneration(panel);
     // Do not hold the per-conversation queue during conversion: /cancel must be able to abort a running worker/upload.
     const task = (async () => {
-      await bestEffort(() => renderSticker(panel, translator(context.language)('bot:sticker.processing')));
+      try { await renderSticker(panel, translator(panel.value.language)('bot:sticker.processing')); }
+      catch { if (signal.aborted) return; }
       try { panels.get(panel.id, { ...panel.binding, messageId: panel.messageId! }); }
       catch { return; }
+      // Cosmetic progress must not spend the conversion's Action deadline.
+      const context = createInvocation({ ...invocation(ctx), deadline: Date.now() + STICKER_CONVERT_TIMEOUT_MS });
       const result = await executor.execute<StickerResult>(context, 'sticker.convert', input);
       if (panel.value.kind !== 'sticker') return;
       panel.value.busy = false;
@@ -1227,7 +1235,15 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       const notice = result.status === 'succeeded'
         ? t('bot:sticker.sent', { format: result.data.format.toUpperCase(), delivery: t(`bot:sticker.deliveries.${result.data.delivery}`), size: Math.ceil(result.data.bytes / 1024) })
         : stickerError(context.language, 'error' in result ? result.error.code : 'INVALID_OUTPUT');
-      await bestEffort(() => renderSticker(panel, notice));
+      panel.value.terminalNotice = notice;
+      // A closed panel is a successful no-op, not an edit failure. Never re-upload to repair a receipt.
+      try { await renderSticker(panel); }
+      catch {
+        if (signal.aborted) return;
+        try { panels.get(panel.id, { ...panel.binding, messageId: panel.messageId! }); }
+        catch { return; }
+        await send(ctx, notice);
+      }
     })();
     trackStickerTask(task);
   }
@@ -1458,6 +1474,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     }
     if (metadata.admin && !admin) { await sendError(ctx, 'FORBIDDEN'); return; }
     if (metadata.private && !privateChat) { await send(ctx, t('bot:privateOnly')); return; }
+    if (await shuo?.command(ctx, name, argument)) return;
     if (await relay.command(ctx, name, argument)) return;
     if (await ai.command(ctx, name, argument)) return;
     switch (name) {
@@ -1522,7 +1539,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
           if (panel.value.kind === 'sticker') stickers.release(invocation(ctx), panel.value.info.source);
           return panel.value.kind !== 'approval';
         });
-        await Promise.all([closed, aiCancelled, relay.cancel(ctx), moderation.cancel(ctx), ...(privateChat ? [executor.execute(invocation(ctx), 'sticker.cancel', {})] : [])]);
+        await Promise.all([closed, aiCancelled, relay.cancel(ctx), moderation.cancel(ctx), shuo?.cancel(ctx), ...(privateChat ? [executor.execute(invocation(ctx), 'sticker.cancel', {})] : [])]);
         await send(ctx, t('bot:cancelled'), { remove_keyboard: true, selective: true }); return;
       }
       case 'stats': {
@@ -1705,6 +1722,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       }
       if (relay.isCallback(ctx)) { if (await relay.acknowledge(ctx)) await next(); return; }
       if (moderation.isCallback(ctx)) { if (await moderation.acknowledge(ctx)) await next(); return; }
+      if (shuo?.isCallback(ctx)) { if (await shuo.acknowledge(ctx)) await next(); return; }
       if (await ai.callback(ctx)) return;
       if (ctx.callbackQuery) {
         const parsed = panelCallback(ctx.callbackQuery.data ?? '');
@@ -1748,6 +1766,11 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
           text: code === 'CONFLICT' ? t('bot:panels.updated') : code === 'CONFIRMATION_EXPIRED' ? t('bot:expired') : code ? t(`common:errors.${code}`) : undefined,
         }, signal)));
         if (code) {
+          if (code === 'CONFLICT' && panel?.value.kind === 'sticker' && !panel.value.busy && panel.value.terminalNotice !== undefined
+            && message?.chat.type === 'private' && message.chat.id === ctx.from!.id) {
+            // A failed repair must not replay conversion or send another fallback receipt.
+            await renderSticker(panel).catch(() => undefined);
+          }
           if (code === 'CONFLICT' && panel?.value.kind === 'subconv' && message?.chat.type === 'private' && message.chat.id === ctx.from!.id) {
             await bestEffort(() => displayPanel(panel, subconvView(panel)));
           }
@@ -1758,9 +1781,9 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       }
       if (stopped) return;
       throwIfAborted(signal);
-      // Notification-producing relay mutations hold the update lane; interrupt them before joining it.
+      // External writes can hold the update lane; interrupt them before joining it.
       const interruption = supportedMessage(ctx)?.chat.type === 'private' && commandOf(ctx, name => executor.resolveAlias(name))?.name === 'cancel'
-        && !ai.ownsAlbum(ctx) && !relay.ownsAlbum(ctx) ? bestEffort(() => relay.cancel(ctx)) : undefined;
+        && !ai.ownsAlbum(ctx) && !relay.ownsAlbum(ctx) ? bestEffort(async () => { await Promise.all([relay.cancel(ctx), shuo?.cancel(ctx)]); }) : undefined;
       // Join immediately to preserve update order, but never finish before interruption cleanup.
       try { await next(); } finally { await interruption; }
     })();
@@ -1797,6 +1820,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       if (ctx.callbackQuery) {
         if (relay.isCallback(ctx)) await relay.callback(ctx);
         else if (moderation.isCallback(ctx)) await moderation.callback(ctx);
+        else if (shuo?.isCallback(ctx)) await shuo.callback(ctx);
         else await handleCallback(ctx);
         return;
       }
@@ -1837,12 +1861,12 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       }
       const waiting = sessions.get(sessionKey(ctx));
       const replyId = message.reply_to_message?.message_id;
-      const field = replyId === undefined ? undefined : (['aliasInput', 'rssInput', 'weatherInput', 'subconvInput'] as const)
+      const field = replyId === undefined ? undefined : (['aliasInput', 'rssInput', 'weatherInput', 'subconvInput', 'shuoInput'] as const)
         .find(field => waiting?.[field]?.promptMessageId === replyId);
       if (field && replyId !== undefined) {
         suppressAlbum(ctx);
         try {
-          const handled = await ({ aliasInput, rssInput, weatherInput, subconvInput }[field])(ctx);
+          const handled = field === 'shuoInput' ? await shuo?.input(ctx) : await ({ aliasInput, rssInput, weatherInput, subconvInput }[field])(ctx);
           if (!handled) await sendError(ctx, 'INVALID_INPUT');
         } finally {
           const remaining = sessions.get(sessionKey(ctx));
@@ -1905,7 +1929,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       stopped = true;
       shutdown.abort();
       sessions.stop();
-      await Promise.all([ai.stop(), relay.stop(), moderation.stop()]);
+      await Promise.all([ai.stop(), relay.stop(), moderation.stop(), shuo?.stop()]);
       await Promise.allSettled([...inFlight]);
       await panels.stop();
     },

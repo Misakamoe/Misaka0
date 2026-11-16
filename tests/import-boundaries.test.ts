@@ -37,7 +37,7 @@ async function eagerImports(root: string): Promise<Set<string>> {
 describe('lean eager import boundaries', () => {
   it.each(['src/modules/index.ts', 'src/actions.ts'])('%s registers metadata/contracts without loading service implementations', async root => {
     const imports = await eagerImports(root);
-    expect([...imports].filter(name => /^src\/modules\/(?:alias|rss|rate|weather|sticker|subconv)\.ts$/.test(name))).toEqual([]);
+    expect([...imports].filter(name => /^src\/modules\/(?:alias|rss|rate|weather|sticker|subconv|shuo)\.ts$/.test(name))).toEqual([]);
   });
 
   it('keeps optional HTTP, parsers, currency catalogs and native execution out of application imports', async () => {
@@ -46,6 +46,8 @@ describe('lean eager import boundaries', () => {
     expect([...imports].filter(name => optional.test(name))).toEqual([]);
     expect(imports.has('src/telegram/rss.ts')).toBe(false);
     expect(imports.has('src/modules/sticker-media.ts')).toBe(false);
+    expect(imports.has('src/modules/shuo-content.ts')).toBe(false);
+    expect(imports.has('src/telegram/shuo-rich.ts')).toBe(false);
   });
 
   it('does not load OIDC for Mini App authentication', async () => {
@@ -76,6 +78,39 @@ describe('lean eager import boundaries', () => {
       release.resolve(); await rss.stop(); await storage.close();
       await rm(directory, { recursive: true, force: true });
       vi.doUnmock('../src/modules/rss-feed.js'); vi.resetModules();
+    }
+  });
+
+  it('keeps shuo formatting lazy and drains a cancelled import before considering the draft ready', async () => {
+    const directory = await mkdtemp(resolve(tmpdir(), 'misaka-lazy-shuo-'));
+    const entered = Promise.withResolvers<void>(); const release = Promise.withResolvers<void>();
+    const renderShuoContent = vi.fn();
+    vi.doMock('../src/modules/shuo-content.js', async () => { entered.resolve(); await release.promise; return { renderShuoContent }; });
+    const { JsonStorage } = await import('../src/storage.js');
+    const { createInvocation } = await import('../src/actions.js');
+    const { ShuoService } = await import('../src/modules/shuo.js');
+    const { shuoDefaults } = await import('../shared/schemas/shuo.js');
+    const { parseShuoRemote } = await import('../src/modules/shuo-github.js');
+    const storage = new JsonStorage(directory);
+    const write = vi.fn();
+    const service = new ShuoService({ storage, github: { credentialReady: true, read: async () => parseShuoRemote('[]'), write } });
+    try {
+      await storage.initialize(); await service.initialize();
+      const context = createInvocation({ actorId: 1, botId: 12345, source: 'telegram', chat: { id: 1, type: 'private' }, language: 'en' });
+      await service.configure(context, { revision: 0, settings: { ...shuoDefaults(), enabled: true, repository: 'owner/public-posts' } });
+      expect(renderShuoContent).not.toHaveBeenCalled();
+      const preparing = service.prepare(context, { revision: 1, change: { type: 'create', source: 'pending import', format: 'markdown', tags: [] } });
+      const cancelled = expect(preparing).rejects.toThrow('CANCELLED');
+      await entered.promise;
+      let stopped = false;
+      const stop = service.stop().then(() => { stopped = true; });
+      await Promise.resolve(); expect(stopped).toBe(false);
+      release.resolve(); await cancelled; await stop;
+      expect(renderShuoContent).not.toHaveBeenCalled(); expect(write).not.toHaveBeenCalled();
+    } finally {
+      release.resolve(); await service.stop(); await storage.close();
+      await rm(directory, { recursive: true, force: true });
+      vi.doUnmock('../src/modules/shuo-content.js'); vi.resetModules();
     }
   });
 });

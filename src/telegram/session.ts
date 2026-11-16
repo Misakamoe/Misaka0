@@ -17,6 +17,7 @@ export function sessionKey(ctx: Context): string | undefined {
 }
 
 export type SubconvInputField = 'source' | 'backend' | 'remoteConfig' | 'include' | 'exclude' | 'filename' | 'customParams';
+export type ShuoInputField = 'source' | 'tags' | 'repository' | 'branch' | 'path' | 'author' | 'avatar';
 
 export interface SessionData {
   // Missing promptMessageId reserves input without admitting a value until its prompt is ready.
@@ -25,6 +26,7 @@ export interface SessionData {
     filter?: { field: 'include' | 'exclude'; id: string; revision: number } };
   weatherInput?: { panelId: string; messageId: number; promptMessageId?: number; mode: 'current' | 'forecast'; days: number };
   subconvInput?: { panelId: string; messageId: number; promptMessageId: number; field: SubconvInputField; revision: number; generation: number };
+  shuoInput?: { panelId: string; messageId: number; promptMessageId?: number; field: ShuoInputField; revision: number; generation: number };
 }
 
 export class SessionStore {

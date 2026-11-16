@@ -169,14 +169,17 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     if (!input.success) return sendResult(reply, { status: 'rejected', invocationId: invocation.invocationId, error: { code: 'INVALID_INPUT' } });
     return sendResult(reply, await deps.executor.confirm(invocation, input.data.token));
   });
-  // Empty module registry must reject these through the executor, not accept arbitrary writes.
-  for (const [method, path, action] of [
-    ['GET', '/api/modules/:id/schema', 'modules.schema'],
-    ['GET', '/api/modules/:id/config', 'modules.config.get'],
-    ['PUT', '/api/modules/:id/config', 'modules.config.update'],
+  // Only the explicitly implemented module settings surface is routed here.
+  for (const [method, path, action, shuoAction] of [
+    ['GET', '/api/modules/:id/schema', 'modules.schema', 'shuo.settings.schema'],
+    ['GET', '/api/modules/:id/config', 'modules.config.get', 'shuo.settings.get'],
+    ['PUT', '/api/modules/:id/config', 'modules.config.update', 'shuo.settings.update'],
   ] as const) {
     app.route({ method, url: path, handler: async (request, reply) => {
       const { id } = request.params as { id: string };
+      if (id === 'shuo') {
+        return sendResult(reply, await deps.executor.execute(context(request), shuoAction, method === 'GET' ? request.query : request.body));
+      }
       const input = method === 'GET' ? { ...(request.query as object), id } : { id, input: request.body };
       return sendResult(reply, await deps.executor.execute(context(request), action, input));
     } });

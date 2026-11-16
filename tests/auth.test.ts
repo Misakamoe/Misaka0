@@ -103,6 +103,7 @@ describe('production OIDC with mocked token and JWKS endpoints', () => {
   it.each([
     ['expired', -1, 0], ['future issued', 3600, 31], ['old issued', 3600, -301], ['expiry before issuance', 1, 2],
   ])('rejects %s timestamp boundaries', async (_name, expiry, issued) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
     const now = Math.floor(Date.now() / 1000);
     const h = realOidc({ iat: now + issued, exp: now + expiry });
     await expect(h.adapter.exchange(callback(), attempt, signal())).rejects.toMatchObject({ code: 'AUTH_INVALID' });

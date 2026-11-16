@@ -27,6 +27,8 @@ import type { ModerationService } from './modules/moderation.js';
 import type { ModerationPolicyGrant } from './modules/moderation-port.js';
 import { registerModerationActions } from './modules/moderation-actions.js';
 import { moderationReceiptSchema, type ModerationReceipt } from '../shared/schemas/moderation.js';
+import type { ShuoService } from './modules/shuo.js';
+import { registerShuoActions } from './modules/shuo-actions.js';
 
 export type InvocationSource = 'telegram' | 'http' | 'ai' | 'policy';
 export interface InvocationInput {
@@ -127,6 +129,7 @@ export interface ActionServices {
   subconv: SubconvService;
   relay?: RelayService;
   moderation?: ModerationService;
+  shuo?: ShuoService;
   effects: TelegramEffects;
   status: () => RuntimeStatus;
   aiEnabled?: boolean;
@@ -171,7 +174,7 @@ interface Execution {
 }
 
 const MAX_ACTION_BYTES = 262_144;
-const CONTROL_ACTIONS = new Set(['ai.run.stop', 'ai.run.status', 'ai.admin.disable', 'sticker.cancel', 'relay.cancel', 'relay.contact.status', 'core.status', 'moderation.settings.update', 'moderation.resume']);
+const CONTROL_ACTIONS = new Set(['ai.run.stop', 'ai.run.status', 'ai.admin.disable', 'sticker.cancel', 'relay.cancel', 'relay.contact.status', 'core.status', 'moderation.settings.update', 'moderation.resume', 'shuo.cancel', 'shuo.status']);
 function canonical(value: unknown, depth = 0, budget = { nodes: 0, bytes: 0 }): string {
   if (++budget.nodes > 16_384 || depth > 24) throw new AppError('INVALID_OUTPUT');
   if (typeof value === 'string') budget.bytes += Buffer.byteLength(value);
@@ -216,6 +219,7 @@ export class ActionExecutor {
     registerSubconvActions(this, services.subconv, services.aiNativeDelivery);
     if (services.relay) registerRelayActions(this, services.relay);
     if (services.moderation) registerModerationActions(this, services.moderation);
+    if (services.shuo) registerShuoActions(this, services.shuo);
     if (services.ai) registerAiActions(this, services.ai);
   }
 
@@ -224,7 +228,7 @@ export class ActionExecutor {
 
   register<I, O>(definition: ActionDefinition<I, O>): void {
     if (!/^[a-z][a-z0-9_.]{1,63}$/.test(definition.id) || this.registry.has(definition.id)
-      || definition.timeoutMs < 1 || definition.timeoutMs > 60_000) throw new AppError('INVALID_INPUT');
+      || !Number.isSafeInteger(definition.timeoutMs) || definition.timeoutMs < 1 || definition.timeoutMs > 120_000) throw new AppError('INVALID_INPUT');
     const schema = inputJsonSchema(definition.input);
     if (schema.type !== 'object' || schema.additionalProperties !== false) throw new AppError('INVALID_INPUT');
     z.toJSONSchema(definition.output, { target: 'draft-7', unrepresentable: 'throw' });

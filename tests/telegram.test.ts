@@ -295,7 +295,8 @@ describe('offline Telegram admission and commands', () => {
     expect(markdown).toMatch(/\|.+\|/);
     expect(markdown).not.toContain('| /help |');
     expect(markdown).not.toContain('`');
-    expect(markdown.match(/^\| [^\n]+ \| \/\w+[^\n]* \|$/gm)).toHaveLength(modules.length + 4);
+    expect(markdown.match(/^\| [^\n]+ \| \/\w+[^\n]* \|$/gm)).toHaveLength(12);
+    expect(markdown).not.toContain('/shuo');
     for (const command of ['/ai', '/chats', '/memory', '/tasks']) expect(markdown).toContain(command);
     expect(markdown).not.toMatch(/^\/\w+/m);
     expect(markdown).toContain(`Installed native modules: ${modules.length}`);

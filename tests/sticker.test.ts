@@ -246,14 +246,17 @@ describe('single sticker conversion and delivery', () => {
     expect(f.transport.send).not.toHaveBeenCalled();
   });
 
-  it.each([['static', 'png', 'media'], ['animated', 'gif', 'file']] as const)(
-    'accepts exactly 10MiB but not one byte more for single %s/%s/%s output', async (kind, format, delivery) => {
+  it.each([['static', 'png', 'media'], ['animated', 'gif', 'file'], ['video', 'gif', 'media']] as const)(
+    'applies format-specific result bounds for single %s/%s/%s output', async (kind, format, delivery) => {
       const f = fixture(); const source = f.capture(user(), kind);
-      const data = Buffer.alloc(10 * MiB);
+      const limit = (format === 'gif' ? 40 : 10) * MiB;
+      const data = Buffer.alloc(limit);
       f.converter.mockResolvedValueOnce({ data, format, width: 512, height: 256 });
-      expect(await f.service.convert(user(), input(source, format, delivery))).toMatchObject({ format, bytes: 10 * MiB, count: 1 });
+      const result = await f.service.convert(user(), input(source, format, delivery));
+      expect(result).toMatchObject({ format, bytes: limit, count: 1 });
+      expect(stickerResultSchema.safeParse(result).success).toBe(true);
       expect(f.transport.send.mock.calls[0]?.[1].data).toBe(data);
-      f.converter.mockResolvedValueOnce({ data: Buffer.alloc(10 * MiB + 1), format, width: 512, height: 256 });
+      f.converter.mockResolvedValueOnce({ data: Buffer.alloc(limit + 1), format, width: 512, height: 256 });
       await expect(f.service.convert(user(), input(source, format, delivery))).rejects.toMatchObject({ code: 'CAPACITY' });
       expect(f.transport.send).toHaveBeenCalledTimes(1);
     });
@@ -532,7 +535,8 @@ describe('sticker Action policies, deduplication and redaction', () => {
     registerStickerActions({ register: action => actions.push(action as ActionDefinition<unknown, unknown>) }, f.service);
     expect(actions.map(action => [action.id, action.effect])).toEqual([['sticker.sources', 'read'], ['sticker.inspect', 'read'], ['sticker.convert', 'personal_write'], ['sticker.cancel', 'personal_write']]);
     for (const action of actions) {
-      expect(action).toMatchObject({ permission: 'self', scopes: ['private'], sources: ['telegram', 'ai'], aiVisible: true, timeoutMs: 60_000 });
+      expect(action).toMatchObject({ permission: 'self', scopes: ['private'], sources: ['telegram', 'ai'], aiVisible: true,
+        timeoutMs: action.id === 'sticker.convert' ? 120_000 : 60_000 });
       expect(action.confirmation).toBeUndefined();
       expect(action.input.safeParse({ actorId: 1 }).success).toBe(false);
     }
@@ -594,6 +598,16 @@ describe('sticker Action policies, deduplication and redaction', () => {
     expect(JSON.stringify([first, f.core.audit.mock.calls])).not.toMatch(/file_static|unique_static|converted_png|data.*Buffer/);
     expect(success(await f.execute(user(), 'inspect', { source }))).toMatchObject({ kind: 'single' });
     expect(success(await f.execute(user(), 'cancel', {}))).toEqual({ cancelled: false });
+  });
+
+  it('validates an acknowledged GIF receipt beyond the old ZIP-sized DTO ceiling', async () => {
+    const f = await actionFixture(); const source = f.capture(user(), 'animated');
+    const data = Buffer.alloc(22 * MiB);
+    f.converter.mockResolvedValueOnce({ data, format: 'gif', width: 512, height: 256 });
+    const result = await f.execute(user(), 'convert', input(source, 'gif'));
+    expect(result).toMatchObject({ status: 'succeeded', data: { format: 'gif', bytes: data.length, messageId: 99 } });
+    expect(f.transport.send).toHaveBeenCalledTimes(1);
+    expect(f.transport.send.mock.calls[0]?.[1].data).toBe(data);
   });
 
   it.each(['download', 'convert', 'send'] as const)('redacts %s exceptions and never retries', async stage => {

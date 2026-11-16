@@ -187,7 +187,8 @@ describe('legacy and frontend isolation', () => {
     { metadata: { id: 'sticker', nameKey: 'web:modules.stickerName', descriptionKey: 'web:modules.stickerDescription', schema_version: 1, configurable: false } },
     { metadata: { id: 'subconv', nameKey: 'web:subconv.name', descriptionKey: 'web:subconv.description', schema_version: 1, configurable: false } },
     { metadata: { id: 'relay', nameKey: 'web:modules.relayName', descriptionKey: 'web:modules.relayDescription', schema_version: 1, configurable: false } },
-    { metadata: { id: 'moderation', nameKey: 'web:modules.moderationName', descriptionKey: 'web:modules.moderationDescription', schema_version: 1, configurable: false } }]);
+    { metadata: { id: 'moderation', nameKey: 'web:modules.moderationName', descriptionKey: 'web:modules.moderationDescription', schema_version: 1, configurable: false } },
+    { metadata: { id: 'shuo', nameKey: 'web:shuo.name', descriptionKey: 'web:shuo.description', schema_version: 1, configurable: true } }]);
     expect(Object.isFrozen(modules)).toBe(true);
     const packageJson = JSON.parse(await readFile('package.json', 'utf8'));
     expect(packageJson.scripts.start).toBe('node dist/src/index.js');
@@ -204,6 +205,7 @@ describe('legacy and frontend isolation', () => {
     expect(compose).toContain('pids_limit: 64');
     expect(compose).toContain('cap_drop:');
     expect(compose).toContain('- ALL');
+    expect(compose).toContain('MISAKA_SHUO_GITHUB_TOKEN: ${MISAKA_SHUO_GITHUB_TOKEN:-}');
   });
 
   it('keeps public shared/frontend modules independent of server imports and startup secrets', async () => {

@@ -13,6 +13,7 @@ export interface StartupConfig {
   readonly dropPendingUpdates: boolean;
   readonly providers?: Readonly<{ exchangeRateKey?: string; openWeatherKey?: string; qweatherKey?: string; qweatherHost?: string; openMeteo?: boolean }>;
   readonly ai?: Readonly<{ masterKey?: string; secrets: Readonly<Record<string, string>> }>;
+  readonly shuo?: Readonly<{ githubToken?: string }>;
   readonly web: Readonly<{
     enabled: boolean;
     host: string;
@@ -103,6 +104,7 @@ export async function loadConfig(options: { env?: NodeJS.ProcessEnv; cwd?: strin
     openMeteo: boolean('OPEN_METEO_ENABLED', true),
   });
   const masterKey = optional('AI_MASTER_KEY', /^[a-fA-F0-9]{64}$/);
+  const shuo = Object.freeze({ githubToken: optional('SHUO_GITHUB_TOKEN', /^[A-Za-z0-9_-]{16,255}$/) });
   const aiSecrets: Record<string, string> = {};
   for (const [name, value] of Object.entries(env)) {
     if (!name.startsWith('MISAKA_AI_SECRET_') || !value) continue;
@@ -136,7 +138,7 @@ export async function loadConfig(options: { env?: NodeJS.ProcessEnv; cwd?: strin
   if (invalid.length) throw new ConfigurationError([...new Set(invalid)]);
   return Object.freeze({
     botToken, adminIds: Object.freeze(adminIds), dataDir,
-    logLevel: logLevel as StartupConfig['logLevel'], pollingTimeout, requestTimeout, dropPendingUpdates, providers, ai,
+    logLevel: logLevel as StartupConfig['logLevel'], pollingTimeout, requestTimeout, dropPendingUpdates, providers, ai, shuo,
     web: Object.freeze({ enabled, host, port, publicBaseUrl, oidcClientId, oidcClientSecret }),
   });
 }

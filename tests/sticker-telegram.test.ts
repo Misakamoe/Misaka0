@@ -121,6 +121,25 @@ describe('bounded official-host sticker download', () => {
     await expect(f.transport.download(file, new AbortController().signal, bytes.length - 1)).rejects.toMatchObject({ code: 'INVALID_INPUT' });
     expect(f.calls).toHaveLength(0); expect(f.fetcher).not.toHaveBeenCalled();
   });
+  it.each([
+    ['TIMEOUT', false], ['TIMEOUT', true], ['CANCELLED', false], ['CANCELLED', true],
+  ] as const)('classifies pending getFile as %s with rejected metadata %s and never starts fetching', async (code, rejected) => {
+    const f = fixture(); const controller = new AbortController(); const deadline = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(deadline.signal);
+    const metadata = Promise.withResolvers<Awaited<ReturnType<typeof f.bot.api.getFile>>>();
+    const getFile = vi.spyOn(f.bot.api, 'getFile').mockReturnValueOnce(metadata.promise);
+    const pending = f.transport.download(file, controller.signal, bytes.length);
+    const checked = expect(pending).rejects.toMatchObject({ code, message: code });
+    expect(timeout).toHaveBeenCalledExactlyOnceWith(15_000);
+    expect(getFile).toHaveBeenCalledExactlyOnceWith(file.fileId, expect.any(AbortSignal));
+    if (code === 'CANCELLED') controller.abort();
+    else deadline.abort();
+    expect(getFile.mock.calls[0]![1]!.aborted).toBe(true);
+    if (rejected) metadata.reject(new Error(`failed https://api.telegram.org/bot${token}/getFile`));
+    else metadata.resolve({ file_id: file.fileId, file_unique_id: file.uniqueId, file_path: 'stickers/file_1.webp', file_size: bytes.length });
+    await checked;
+    expect(f.fetcher).not.toHaveBeenCalled();
+  });
   it.each([['content-length', String(bytes.length + 1)], ['content-length', 'invalid'], ['content-encoding', 'gzip']] as const)('cancels a rejected %s response without reading its body', async (name, value) => {
     const f = fixture(); const cancel = vi.fn();
     f.fetcher.mockResolvedValue(new Response(new ReadableStream({ cancel }), { headers: { [name]: value } }));

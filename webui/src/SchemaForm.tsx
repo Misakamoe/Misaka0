@@ -135,6 +135,10 @@ export function SchemaForm({ descriptor, snapshot, onSave, onDirty, onReload }: 
         if (typeof child !== 'object') continue;
         const childSaved = saved && typeof saved === 'object' ? (saved as Values)[key] : undefined;
         const [next, nextUi] = localize(child, path ? `${path}.${key}` : key, childSaved);
+        // Required controls presence; it does not prohibit an empty string.
+        if (schema.required?.includes(key) && next.type === 'string' && !next.minLength && !next.enum && !next.oneOf) {
+          nextUi['ui:emptyValue'] = '';
+        }
         schema.properties[key] = next;
         ui[key] = nextUi;
       }

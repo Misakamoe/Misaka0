@@ -14,7 +14,10 @@ import { rateMetadata, RateService } from '../src/modules/rate.js';
 import { weatherMetadata, WeatherService } from '../src/modules/weather.js';
 import { stickerMetadata } from '../src/modules/sticker.js';
 import { subconvMetadata, SubconvService } from '../src/modules/subconv.js';
-import { relayMetadata, moderationMetadata } from '../src/modules/metadata.js';
+import { relayMetadata, moderationMetadata, shuoMetadata } from '../src/modules/metadata.js';
+import { ShuoService } from '../src/modules/shuo.js';
+import { createShuoGithubClient, type ShuoGithubRequest } from '../src/modules/shuo-github.js';
+import { shuoDefaults, type ShuoSettingsSnapshot } from '../shared/schemas/shuo.js';
 import { offlineStickers } from './support/core.js';
 import { commands } from '../src/telegram/commands.js';
 import type { StartupConfig } from '../src/config.js';
@@ -66,11 +69,14 @@ async function fixture(options: { storage?: StorageOptions; signal?: AbortSignal
   const weather = new WeatherService(storage); await weather.initialize(); cleanup.push(() => weather.stop());
   const stickers = offlineStickers(); cleanup.push(() => stickers.stop());
   const subconv = new SubconvService(storage); await subconv.initialize();
+  const shuoRequest = vi.fn<ShuoGithubRequest>(async () => { throw new Error('No GitHub access during settings management'); });
+  const shuo = new ShuoService({ storage, github: createShuoGithubClient({ token: 'TEST_ONLY_SHUO_HTTP_SECRET', request: shuoRequest }) });
+  await shuo.initialize(); cleanup.push(() => shuo.stop());
   const effects = {
     describeGroup: vi.fn(async () => ({ title: 'Offline Test Group', present: true })),
     notifyGroup: vi.fn(async () => true), leaveGroup: vi.fn(async () => true), syncPrivateMenu: vi.fn(async () => true),
   };
-  const services: ActionServices = { access, configuration, aliases, rss, rate, weather, stickers, subconv, effects,
+  const services: ActionServices = { access, configuration, aliases, rss, rate, weather, stickers, subconv, shuo, effects,
     status: () => ({ uptimeSeconds: 1, updateCount: 0, authorizedGroupCount: access.count(), polling: 'running', http: 'running', lastApiError: null }),
   };
   const executor = new ActionExecutor(services);
@@ -102,10 +108,66 @@ async function fixture(options: { storage?: StorageOptions; signal?: AbortSignal
     const { token, expiresAt } = response.json<{ token: string; expiresAt: string }>();
     return { token, expiresAt, headers: { authorization: `Bearer ${token}`, origin } };
   };
-  return { server, inject, deps, storage, access, configuration, aliases, services, executor, effects, oidc, directory, staticRoot, browser, bearer };
+  return { server, inject, deps, storage, access, configuration, aliases, shuo, shuoRequest, services, executor, effects, oidc, directory, staticRoot, browser, bearer };
 }
 
 describe('same-origin HTTP server boundary', () => {
+  it('configures the explicit shuo module only after a scoped one-use approval, without exposing or using its token', async () => {
+    const h = await fixture();
+    expect((await h.inject({ method: 'GET', url: '/api/modules/shuo/config' })).statusCode).toBe(401);
+    const { headers } = await h.bearer();
+    const initial = await h.inject({ method: 'GET', url: '/api/modules/shuo/config', headers });
+    expect(initial.json()).toMatchObject({ status: 'succeeded', data: { revision: 0, saved: shuoDefaults(), requiresRestart: false } });
+    const descriptor = await h.inject({ method: 'GET', url: '/api/modules/shuo/schema', headers });
+    expect(descriptor.json()).toMatchObject({ status: 'succeeded', data: { id: 'shuo', schema: { type: 'object', additionalProperties: false } } });
+    for (const field of ['enabled', 'repository', 'branch', 'path', 'author', 'avatar']) {
+      expect(descriptor.json().data.fields[field].labelKey).toBe(`web:shuo.fields.${field}`);
+    }
+    expect(descriptor.body + initial.body).not.toContain('TEST_ONLY_SHUO_HTTP_SECRET');
+    expect(descriptor.body).not.toContain('githubToken');
+    const settings = { ...shuoDefaults(), enabled: true, repository: 'owner/public-posts', path: 'data/shuoshuo.json', author: 'Public author' };
+    const pending = await h.inject({ method: 'PUT', url: '/api/modules/shuo/config', headers, payload: { revision: 0, settings } });
+    const result = pending.json<ActionResult<ShuoSettingsSnapshot>>();
+    expect(result.status).toBe('pending_confirmation');
+    if (result.status !== 'pending_confirmation') throw new Error('Expected publication settings approval');
+    expect(result.confirmation.actionId).toBe('shuo.settings.update');
+    expect(h.shuo.settings().saved.enabled).toBe(false);
+    const approved = await h.inject({ method: 'POST', url: '/api/confirm', headers, payload: { token: result.confirmation.token } });
+    expect(approved.json()).toMatchObject({ status: 'succeeded', data: { revision: 1, saved: settings, effective: settings, requiresRestart: false } });
+    expect(approved.body).not.toContain('TEST_ONLY_SHUO_HTTP_SECRET');
+    expect((await h.inject({ method: 'POST', url: '/api/confirm', headers, payload: { token: result.confirmation.token } })).json()).toMatchObject({ error: { code: 'CONFIRMATION_EXPIRED' } });
+    expect(h.shuoRequest).not.toHaveBeenCalled();
+    expect(await readFile(join(h.storage.directory, 'shuo.json'), 'utf8')).not.toContain('TEST_ONLY_SHUO_HTTP_SECRET');
+  });
+
+  it('rejects unknown shuo input fields, browser CSRF, and settings approvals made stale by another editor', async () => {
+    const h = await fixture();
+    const browser = await h.browser();
+    const settings = { ...shuoDefaults(), repository: 'owner/public-posts' };
+    expect((await h.inject({ method: 'PUT', url: '/api/modules/shuo/config', headers: { cookie: browser.cookie, origin }, payload: { revision: 0, settings } })).statusCode).toBe(403);
+    for (const url of ['/api/modules/shuo/schema?source=ai', '/api/modules/shuo/config?actorId=42']) {
+      expect((await h.inject({ method: 'GET', url, headers: browser.headers })).json()).toMatchObject({ error: { code: 'INVALID_INPUT' } });
+    }
+    for (const payload of [{ revision: 0, settings, approved: true }, { revision: '0', settings },
+      { revision: 0, settings: { ...settings, githubToken: 'REJECTED_SECRET_SENTINEL' } }]) {
+      const response = await h.inject({ method: 'PUT', url: '/api/modules/shuo/config', headers: browser.headers, payload });
+      expect(response.json()).toMatchObject({ error: { code: 'INVALID_INPUT' } });
+      expect(response.body).not.toContain('REJECTED_SECRET_SENTINEL');
+    }
+    const approvals: string[] = [];
+    for (const author of ['First editor', 'Second editor']) {
+      const response = await h.inject({ method: 'PUT', url: '/api/modules/shuo/config', headers: browser.headers, payload: { revision: 0, settings: { ...settings, author } } });
+      const result = response.json<ActionResult>();
+      expect(result.status).toBe('pending_confirmation');
+      if (result.status !== 'pending_confirmation') throw new Error('Expected pending settings');
+      approvals.push(result.confirmation.token);
+    }
+    expect((await h.inject({ method: 'POST', url: '/api/confirm', headers: browser.headers, payload: { token: approvals[0] } })).json()).toMatchObject({ status: 'succeeded' });
+    expect((await h.inject({ method: 'POST', url: '/api/confirm', headers: browser.headers, payload: { token: approvals[1] } })).json()).toMatchObject({ error: { code: 'CONFLICT' } });
+    expect(h.shuo.settings().saved.author).toBe('First editor');
+    expect(h.shuoRequest).not.toHaveBeenCalled();
+  });
+
   it('completes real Mini App setup without OIDC or an environment master key and never returns the provider key', async () => {
     const h = await fixture({ oidcConfigured: false });
     const provider = vi.fn(() => { throw new Error('No provider calls during setup'); });
@@ -477,7 +539,7 @@ describe('HTTP adapters share the real Action executor', () => {
       expect(response.body).not.toContain(config.botToken);
       expect(response.body).not.toContain(config.web.oidcClientSecret);
     }
-    expect((await h.inject({ method: 'GET', url: '/api/modules', headers })).json()).toMatchObject({ data: [aliasMetadata, rssMetadata, rateMetadata, weatherMetadata, stickerMetadata, subconvMetadata, relayMetadata, moderationMetadata] });
+    expect((await h.inject({ method: 'GET', url: '/api/modules', headers })).json()).toMatchObject({ data: [aliasMetadata, rssMetadata, rateMetadata, weatherMetadata, stickerMetadata, subconvMetadata, relayMetadata, moderationMetadata, shuoMetadata] });
     const http = (await h.inject({ method: 'GET', url: '/api/status', headers })).json<ActionResult>();
     const telegram = await h.executor.execute(createInvocation({ actorId: 42, source: 'telegram', botId: 123456789, chat: { id: 42, type: 'private' }, language: 'en' }), 'core.status', {});
     expect(http.status === 'succeeded' && http.data).toEqual(telegram.status === 'succeeded' && telegram.data);

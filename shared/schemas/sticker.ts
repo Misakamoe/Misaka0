@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+export const STICKER_MAX_GIF_BYTES = 40 * 1024 * 1024;
+export const STICKER_CONVERT_TIMEOUT_MS = 120_000;
+
 export const stickerKindSchema = z.enum(['static', 'animated', 'video']);
 export const stickerFormatSchema = z.enum(['original', 'png', 'jpg', 'webp', 'gif']);
 export const stickerDeliverySchema = z.enum(['media', 'file']);
@@ -21,7 +24,7 @@ export const stickerViewSchema = z.strictObject({
 export const stickerResultSchema = z.strictObject({
   format: z.enum(['png', 'jpg', 'webp', 'gif', 'tgs', 'webm', 'zip']),
   delivery: z.enum(['photo', 'animation', 'document']),
-  bytes: z.number().int().min(1).max(21 * 1024 * 1024),
+  bytes: z.number().int().min(1).max(STICKER_MAX_GIF_BYTES),
   count: z.number().int().min(1).max(120), messageId: z.number().int().positive(),
 });
 export const stickerCancelResultSchema = z.strictObject({ cancelled: z.boolean() });

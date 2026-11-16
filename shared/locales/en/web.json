@@ -1,4 +1,5 @@
 {
+  "shuo": { "name": "Shuo publishing", "description": "Disabled by default. Configured superadministrators manage public GitHub JSON posts with /shuo in private Telegram chat. Every public write requires a full preview and one-time confirmation. This form edits settings only; the token comes solely from startup MISAKA_SHUO_GITHUB_TOKEN. Unknown outcomes require reconciliation or explicit manual review, never blind retry.", "fields": { "enabled": "Enable publishing", "repository": "GitHub repository (owner/name)", "branch": "Branch", "path": "JSON file path", "author": "Default author", "avatar": "Default avatar HTTPS URL" } },
   "subconv": { "name": "Subscription URL generation", "description": "Use /subconv in Telegram private chat, without administrator privileges, to generate URLs for your chosen backend. No bot-side conversion, downloads, short links, hosting or web form." },
   "rate": { "name": "Currency conversion", "description": "All supported fiat currencies, country aliases and common crypto assets. Use /rate." },
   "weather": { "name": "Weather", "description": "District search, forecasts and explicitly saved personal defaults. Use /weather." },

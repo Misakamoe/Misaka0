@@ -55,11 +55,6 @@ export function createStickerTransport(bot: Bot, token: string, fetcher: typeof 
       if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > 8 * 1024 * 1024
         || file.fileSize !== undefined && file.fileSize > maxBytes) throw new AppError('INVALID_INPUT');
       const request = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
-      const info = await read(() => bot.api.getFile(file.fileId, telegramSignal(request)), request);
-      const path = info.file_path;
-      // Only Telegram's relative file path is used. Never accept a caller URL or follow redirects with the token.
-      if (!path || path.length > 512 || !/^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(path)
-        || info.file_size !== undefined && (!Number.isSafeInteger(info.file_size) || info.file_size < 1 || info.file_size > maxBytes)) throw new AppError('INVALID_INPUT');
       let response: Response | undefined;
       let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
       let draining: Promise<void> | undefined;
@@ -67,6 +62,11 @@ export function createStickerTransport(bot: Bot, token: string, fetcher: typeof 
       const abort = () => { void discard(); };
       request.addEventListener('abort', abort, { once: true });
       try {
+        const info = await read(() => bot.api.getFile(file.fileId, telegramSignal(request)), request);
+        const path = info.file_path;
+        // Only Telegram's relative file path is used. Never accept a caller URL or follow redirects with the token.
+        if (!path || path.length > 512 || !/^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(path)
+          || info.file_size !== undefined && (!Number.isSafeInteger(info.file_size) || info.file_size < 1 || info.file_size > maxBytes)) throw new AppError('INVALID_INPUT');
         throwIfAborted(request);
         response = await fetcher(`https://api.telegram.org/file/bot${token}/${path}`, {
           method: 'GET', redirect: 'error', credentials: 'omit', headers: { 'Accept-Encoding': 'identity' }, signal: request,

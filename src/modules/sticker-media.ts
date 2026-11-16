@@ -1,7 +1,7 @@
 import { fork, spawn } from 'node:child_process';
 import { AppError } from '../errors.js';
 import { defaultResourcePolicy, type ResourcePolicy } from '../resources.js';
-import type { StickerFormat, StickerKind } from '../../shared/schemas/sticker.js';
+import { STICKER_MAX_GIF_BYTES, type StickerFormat, type StickerKind } from '../../shared/schemas/sticker.js';
 import type { RenderJob, RenderReply } from './sticker-render.js';
 
 export interface StickerConversionRequest {
@@ -23,6 +23,7 @@ export type StickerConverter = (request: StickerConversionRequest, signal: Abort
 const MAX_SOURCE = 8 * 1024 * 1024;
 const MAX_OUTPUT = 10 * 1024 * 1024;
 const DEADLINE_MS = 15_000;
+const GIF_DEADLINE_MS = 60_000;
 const validDimension = (value: number) => Number.isSafeInteger(value) && value > 0 && value <= 512;
 
 // Read only the bounded WebM envelope. Never trust a duration tag alone, or use -t to silently trim it.
@@ -228,7 +229,8 @@ async function decodeVideo(request: StickerConversionRequest, video: NonNullable
 async function render(job: RenderJob, source: StickerConversionRequest, signal: AbortSignal): Promise<ConvertedSticker> {
   if (signal.aborted) throw new AppError(signal.reason === 'TIMEOUT' ? 'TIMEOUT' : 'CANCELLED');
   const worker = fork(new URL(import.meta.url.endsWith('.ts') ? './sticker-worker.ts' : './sticker-worker.js', import.meta.url), [], {
-    execArgv: ['--max-old-space-size=64', '--max-semi-space-size=2'], env: {}, serialization: 'advanced',
+    // Do not inherit debugger/load hooks or impose a small fixed heap on validated codec jobs.
+    execArgv: [], env: {}, serialization: 'advanced',
     stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
   });
   worker.stdout!.resume(); worker.stderr!.resume();
@@ -290,8 +292,8 @@ async function render(job: RenderJob, source: StickerConversionRequest, signal: 
 
 
 export function createStickerConverter(options: { timeoutMs?: number; maxOutputBytes?: number; resources?: Pick<ResourcePolicy, 'tryAcquire'> } = {}): StickerConverter {
-  const timeoutMs = Math.min(options.timeoutMs ?? DEADLINE_MS, DEADLINE_MS);
-  const maxOutputBytes = Math.min(options.maxOutputBytes ?? MAX_OUTPUT, MAX_OUTPUT);
+  const timeoutMs = Math.min(options.timeoutMs ?? GIF_DEADLINE_MS, GIF_DEADLINE_MS);
+  const maxOutputBytes = Math.min(options.maxOutputBytes ?? STICKER_MAX_GIF_BYTES, STICKER_MAX_GIF_BYTES);
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || !Number.isSafeInteger(maxOutputBytes) || maxOutputBytes <= 0) throw new AppError('INVALID_INPUT');
   return async (request, caller) => {
     if (caller.aborted) throw new AppError('CANCELLED');
@@ -299,18 +301,19 @@ export function createStickerConverter(options: { timeoutMs?: number; maxOutputB
       || !validDimension(request.width) || !validDimension(request.height) || typeof request.media !== 'boolean'
       || !(['static', 'animated', 'video'] as const).includes(request.kind)
       || !(request.kind === 'static' ? ['png', 'jpg', 'webp'] : ['png', 'gif']).includes(request.format)) throw new AppError('INVALID_INPUT');
-    // Fixed, validated codecs, not an arbitrary-script sandbox. Keep the full
-    // admission estimate and reject under-budget/busy hosts before spawning.
-    const lease = (options.resources ?? defaultResourcePolicy).tryAcquire('heavy', 96 * 1024 * 1024);
+    const outputLimit = Math.min(maxOutputBytes, request.format === 'gif' ? STICKER_MAX_GIF_BYTES : MAX_OUTPUT);
+    // Only an explicit budget constrains this estimate; default admission just serializes.
+    // Account for the larger GIF buffer plus its assembly/IPC copy, not only source size.
+    const lease = (options.resources ?? defaultResourcePolicy).tryAcquire('heavy', 96 * 1024 * 1024 + 2 * Math.max(0, outputLimit - MAX_OUTPUT));
     if (!lease) throw new AppError('CAPACITY');
     const controller = new AbortController();
     const abort = () => controller.abort('CANCELLED');
-    const timer = setTimeout(() => controller.abort('TIMEOUT'), timeoutMs);
+    const timer = setTimeout(() => controller.abort('TIMEOUT'), Math.min(timeoutMs, request.format === 'gif' ? GIF_DEADLINE_MS : DEADLINE_MS));
     caller.addEventListener('abort', abort, { once: true });
     try {
       if (caller.aborted) abort();
       const video = request.kind === 'video' ? videoJob(request) : undefined;
-      const result = await render({ request: video ? { ...request, data: Buffer.alloc(0) } : request, video, maxOutputBytes }, request, controller.signal);
+      const result = await render({ request: video ? { ...request, data: Buffer.alloc(0) } : request, video, maxOutputBytes: outputLimit }, request, controller.signal);
       if (controller.signal.aborted) throw new AppError(controller.signal.reason === 'TIMEOUT' ? 'TIMEOUT' : 'CANCELLED');
       return result;
     } catch (error) {

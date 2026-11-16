@@ -1,7 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
-import { suggestCommands } from '../src/telegram/commands.js';
+import { suggestCommands, visibleCommands } from '../src/telegram/commands.js';
 
 describe('command spelling suggestions', () => {
+  it('exposes shuo only to configured superadministrators in private chat', () => {
+    expect(visibleCommands(true, true).some(command => command.name === 'shuo')).toBe(true);
+    expect(visibleCommands(false, true).some(command => command.name === 'shuo')).toBe(false);
+    expect(visibleCommands(true, false).some(command => command.name === 'shuo')).toBe(false);
+    expect(suggestCommands('shou', true, true, () => [])).toEqual(['shuo']);
+    expect(suggestCommands('shou', false, true, () => [])).toEqual([]);
+  });
+
   it.each([
     ['hlep', 'help'], ['hepl', 'help'], ['hep', 'help'], ['helpp', 'help'], ['heop', 'help'],
     ['ＨＬＥＰ', 'help'], ['moduels', 'modules'], ['commnads', 'commands'], ['commad', 'commands'],

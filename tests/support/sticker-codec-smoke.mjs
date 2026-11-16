@@ -11,6 +11,7 @@ import { gzipSync } from 'node:zlib';
 
 const MiB = 1024 * 1024;
 const script = fileURLToPath(import.meta.url);
+const complex = process.argv.includes('--complex');
 
 if (process.argv[2] === '--fixtures') {
   // Fixture encoding lives outside the app so Sharp does not remain in its heap.
@@ -23,18 +24,27 @@ if (process.argv[2] === '--fixtures') {
     pixels[i] = i % 4 === 3 ? 255 : seed >>> 24;
   }
   const image = await sharp(pixels, { raw: { width: 512, height: 512, channels: 4 } }).png().toBuffer();
-  const tgs = gzipSync(JSON.stringify({ v: '5.7.4', fr: 60, ip: 0, op: 180, w: 512, h: 512, ddd: 0, assets: [], layers: [{
-    ty: 4, ind: 1, sr: 1, ip: 0, op: 180, st: 0,
-    ks: { o: { a: 0, k: 100 }, r: { a: 0, k: 0 }, p: { a: 0, k: [256, 256, 0] },
+  const frameCount = complex ? 90 : 180;
+  const tgs = gzipSync(JSON.stringify({ v: '5.7.4', fr: frameCount / 3, ip: 0, op: frameCount, w: 512, h: 512, ddd: 0, assets: [], layers: Array.from({ length: complex ? 360 : 1 }, (_, index) => ({
+    ty: 4, ind: index + 1, sr: 1, ip: 0, op: frameCount, st: 0,
+    ks: { o: { a: 0, k: 100 }, r: complex ? { a: 1, k: [
+      { t: 0, s: [index * 15], e: [index * 15 + 180], i: { x: [1], y: [1] }, o: { x: [0], y: [0] } },
+      { t: frameCount, s: [index * 15 + 180] },
+    ] } : { a: 0, k: 0 }, p: { a: 0, k: [256, 256, 0] },
       a: { a: 0, k: [0, 0, 0] }, s: { a: 0, k: [100, 100, 100] } },
-    shapes: [{ ty: 'rc', d: 1, s: { a: 0, k: [256, 256] }, p: { a: 0, k: [0, 0] }, r: { a: 0, k: 0 } },
-      { ty: 'fl', c: { a: 0, k: [1, 0, 0, 1] }, o: { a: 0, k: 50 }, r: 1 }],
-  }] }));
+    shapes: [{ ty: 'rc', d: 1, s: { a: 0, k: Array(2).fill(complex ? 480 - index % 12 * 24 : 256) },
+      p: { a: 0, k: [0, 0] }, r: { a: 0, k: complex ? 16 : 0 } },
+    complex ? { ty: 'gf', o: { a: 0, k: 75 }, r: 1, t: 1, s: { a: 0, k: [-240, -240] }, e: { a: 0, k: [240, 240] },
+      g: { p: 4, k: { a: 0, k: [0, 1, 0, 0, 0.33, 0, 1, 0, 0.67, 0, 0, 1, 1, 1, 1, 0] } } }
+      : { ty: 'fl', c: { a: 0, k: [1, 0, 0, 1] }, o: { a: 0, k: 50 }, r: 1 }],
+  })) }));
   const video = execFileSync('ffmpeg', [
     '-hide_banner', '-loglevel', 'error', '-nostdin', '-filter_threads', '1',
-    '-f', 'lavfi', '-i', 'color=c=red@0.5:s=512x512:r=60:d=3,format=yuva420p',
-    '-an', '-threads', '1', '-c:v', 'libvpx-vp9', '-lossless', '1', '-deadline', 'realtime', '-cpu-used', '8',
-    '-auto-alt-ref', '0', '-lag-in-frames', '0', '-pix_fmt', 'yuva420p', '-f', 'webm', 'pipe:1',
+    '-f', 'lavfi', '-i', complex ? 'color=c=gray:size=512x512:rate=30:duration=3,noise=alls=35:allf=u:all_seed=1234'
+      : 'color=c=red@0.5:s=512x512:r=60:d=3,format=yuva420p',
+    '-an', '-threads', '1', '-c:v', 'libvpx-vp9', ...(complex ? ['-crf', '32', '-b:v', '0'] : ['-lossless', '1']),
+    '-deadline', 'realtime', '-cpu-used', '8', '-auto-alt-ref', '0', '-lag-in-frames', '0',
+    '-pix_fmt', complex ? 'yuv420p' : 'yuva420p', '-f', 'webm', 'pipe:1',
   ], { env: {}, shell: false, timeout: 20_000, maxBuffer: 8 * MiB });
   console.log(JSON.stringify({ static: image.toString('base64'), animated: tgs.toString('base64'), video: video.toString('base64') }));
 } else {
@@ -51,12 +61,13 @@ if (process.argv[2] === '--fixtures') {
     assert.equal(initial['cpu.max'], '100000 100000');
   }
   assert.equal(initial['pids.max'], '64');
-  const encoded = JSON.parse(execFileSync(process.execPath, ['--max-old-space-size=64', '--max-semi-space-size=2', script, '--fixtures'],
+  const encoded = JSON.parse(execFileSync(process.execPath, [script, '--fixtures', ...(complex ? ['--complex'] : [])],
     { env: {}, shell: false, timeout: 30_000, maxBuffer: 8 * MiB }).toString('utf8'));
   const originals = Object.fromEntries(Object.entries(encoded).map(([kind, value]) => [kind, Buffer.from(value, 'base64')]));
   const { Bot } = await import('grammy');
   const { createApplication } = await import('../../dist/src/app.js');
   const { createInvocation } = await import('../../dist/src/actions.js');
+  const { STICKER_CONVERT_TIMEOUT_MS, STICKER_MAX_GIF_BYTES } = await import('../../dist/shared/schemas/sticker.js');
   const { ResourcePolicy } = await import('../../dist/src/resources.js');
   const directory = await mkdtemp('/tmp/sticker-codec-smoke-');
   const token = '12345:OFFLINE_STICKER_SMOKE_TOKEN';
@@ -103,7 +114,8 @@ if (process.argv[2] === '--fixtures') {
   const monitor = setInterval(() => {
     sampling ??= sample().catch(error => { sampleFailure ??= error; }).finally(() => { sampling = undefined; });
   }, 50);
-  const context = () => createInvocation({ actorId: 10, source: 'telegram', botId: 12345, chat: { id: 10, type: 'private' }, language: 'en' });
+  const context = () => createInvocation({ actorId: 10, source: 'telegram', botId: 12345, chat: { id: 10, type: 'private' }, language: 'en',
+    deadline: Date.now() + STICKER_CONVERT_TIMEOUT_MS });
   const convert = (source, format) => app.executor.execute(context(), 'sticker.convert', { source, format, delivery: 'file' });
   try {
     await app.start();
@@ -124,7 +136,11 @@ if (process.argv[2] === '--fixtures') {
         const start = performance.now();
         const result = await convert(source, format);
         assert.equal(result.status, 'succeeded', `${kind}/${format}: ${JSON.stringify(result)}`);
-        assert.ok(Buffer.isBuffer(sent.data) && sent.data.length > 0 && sent.data.length <= 10 * MiB);
+        assert.ok(Buffer.isBuffer(sent.data) && sent.data.length > 0 && sent.data.length <= (format === 'gif' ? STICKER_MAX_GIF_BYTES : 10 * MiB));
+        if (complex && kind === 'video' && format === 'gif') {
+          assert.ok(originals.video.length < 256 * 1024);
+          assert.ok(sent.data.length > 10 * MiB, 'Regression fixture must exceed the former GIF limit');
+        }
         assert.equal(policies.size, 1);
         assert.equal([...policies][0].heavyBytes, undefined);
         sent = undefined;
@@ -145,7 +161,7 @@ if (process.argv[2] === '--fixtures') {
     }
     if (sampleFailure) throw sampleFailure;
     const final = await cgroup();
-    const summary = { kind: 'offline-fixed-codec-smoke', certification: false,
+    const summary = { kind: 'offline-fixed-codec-smoke', certification: false, fixtures: complex ? 'complex' : 'basic',
       memoryLimitBytes: final['memory.max'], cpuQuota: final['cpu.max'], chargedPeakBytes: Number(final['memory.peak']),
       baselineAnonymousBytes: baseline.memoryStat.anon, finalAnonymousBytes: final.memoryStat.anon,
       sampledAnonymousPeakBytes: Math.max(...reports.map(report => report.sampled.cgroupAnonPeakBytes)),
@@ -154,7 +170,8 @@ if (process.argv[2] === '--fixtures') {
         durationMs: report.durationMs, remainingChildren: report.remainingChildren })),
     };
     console.log(JSON.stringify(process.argv.includes('--summary') ? summary : { kind: 'offline-fixed-codec-smoke', certification: false,
-      coverage: '512px static noise; simple 512px TGS and VP9 alpha, 3s/60fps; Actions, contention, originals',
+      coverage: complex ? '512px static noise; 360-layer gradient TGS; small textured VP9 expanding beyond 10MiB GIF; Actions, contention, originals'
+        : '512px static noise; simple 512px TGS and VP9 alpha, 3s/60fps; Actions, contention, originals',
       sampling: '50ms; child RSS sums may double-count shared pages and miss short-lived peaks; kernel memory.peak includes fixture generation and charged filesystem cache',
       initial, baseline, reports, final }, null, 2));
   } finally {
