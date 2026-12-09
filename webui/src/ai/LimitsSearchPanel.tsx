@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  aiInteractiveDailyRuns, resolveSearchEngine,
+  aiDefaults, aiInteractiveDailyRuns, resolveSearchEngine,
   type AiCredentialChange, type AiCredentialState, type AiSearchEngine, type AiSettings,
 } from '../../../shared/schemas/ai';
 import { errorCode } from '../api';
@@ -64,6 +64,27 @@ export function LimitsSearchPanel({
   const meta = searchEngines.find(item => item.id === searchEngine) ?? searchEngines[0]!;
   const currentCredRef = `${credMode}:${credName.trim() || `search-${searchEngine}`}`;
   const existingCred = credentials.find(item => item.ref === currentCredRef);
+  const defaultLimits = aiDefaults().limits;
+  const defaultStorageMb = Math.round(defaultLimits.maxStorageBytes / (1024 * 1024));
+  const defaultDailyRuns = defaultLimits.dailyRuns ?? aiInteractiveDailyRuns;
+  const isDefaultLimits = maxConcurrentRuns === defaultLimits.maxConcurrentRuns
+    && maxQueuedRuns === defaultLimits.maxQueuedRuns
+    && dailyRuns === defaultDailyRuns
+    && maxConversationsPerScope === defaultLimits.maxConversationsPerScope
+    && maxTurnsPerConversation === defaultLimits.maxTurnsPerConversation
+    && maxStorageMb === defaultStorageMb
+    && dailyCostMicros === defaultLimits.dailyCostMicros;
+
+  function resetDefaultLimits() {
+    setMaxConcurrentRuns(defaultLimits.maxConcurrentRuns);
+    setMaxQueuedRuns(defaultLimits.maxQueuedRuns);
+    setDailyRuns(defaultDailyRuns);
+    setMaxConversationsPerScope(defaultLimits.maxConversationsPerScope);
+    setMaxTurnsPerConversation(defaultLimits.maxTurnsPerConversation);
+    setMaxStorageMb(defaultStorageMb);
+    setDailyCostMicros(defaultLimits.dailyCostMicros);
+    setFormError(undefined);
+  }
 
   const dirty = Boolean(maxConcurrentRuns !== settings.limits.maxConcurrentRuns
     || maxQueuedRuns !== settings.limits.maxQueuedRuns
@@ -166,7 +187,10 @@ export function LimitsSearchPanel({
   }
 
   return <form noValidate onSubmit={event => void submit(event)}>
-    <h2>{t('ai.limits.title')}</h2>
+    <div className="section-tools">
+      <h2>{t('ai.limits.title')}</h2>
+      <button type="button" disabled={disabled || isDefaultLimits} onClick={resetDefaultLimits}>{t('ai.limits.resetDefaults')}</button>
+    </div>
     {formError && <p role="alert" className="notice error">{formError}</p>}
     <div className="ai-form-grid">
       <div>

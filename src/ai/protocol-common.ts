@@ -36,6 +36,12 @@ export class OutputCollector {
     this.options.signal.throwIfAborted(); this.text += text;
     await this.options.onText?.(text, this.options.signal);
   }
+  async appendReasoning(value: unknown): Promise<void> {
+    const text = string(value);
+    if (!text) return;
+    this.options.signal.throwIfAborted();
+    await this.options.onReasoning?.(text, this.options.signal);
+  }
   call(id: unknown, name: unknown, args: unknown): void {
     const call = { id: string(id), name: string(name), arguments: argumentsObject(args, this.context) };
     if (!/^[\x21-\x7e]{1,256}$/.test(call.id) || !this.toolNames.has(call.name) || this.calls.some(item => item.id === call.id)) throw new AiProtocolError('INVALID_RESPONSE');

@@ -59,7 +59,7 @@
       "deniedTitle": "黑名單使用者", "addDenied": "加入黑名單", "noDenied": "尚無黑名單使用者。", "invalidUser": "請輸入有效的正整數使用者 ID。"
     },
     "limits": {
-      "title": "執行限額", "maxConcurrentRuns": "最大並行數 (1-4)", "maxQueuedRuns": "最大排隊數 (0-16)",
+      "title": "執行限額", "resetDefaults": "還原預設", "maxConcurrentRuns": "最大並行數 (1-4)", "maxQueuedRuns": "最大排隊數 (0-16)",
       "dailyRuns": "每日執行上限（0 為不限制）", "maxStorageMb": "資料庫容量上限 (MiB)", "maxConversations": "單範圍最大對話數",
       "maxTurns": "單對話最大輪數", "dailyCostMicros": "每日費用上限（微元）",
       "enableSearch": "啟用連網搜尋（純 HTTP，免瀏覽器）", "searchEngine": "搜尋服務", "searchMaxResults": "單次最大搜尋結果數",

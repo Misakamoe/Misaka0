@@ -426,7 +426,7 @@ export class AiService implements AiTelegramPort {
         ? this.options.provider(profile)
         : (await import('./providers.js')).createAiProvider(profile);
       await provider.generate(
-        { messages: [{ role: 'user', content: [{ type: 'text', text: 'ping' }] }], maxOutputTokens: 16 },
+        { messages: [{ role: 'user', content: [{ type: 'text', text: 'Reply with ok' }] }], maxOutputTokens: 256 },
         { signal: controller.signal },
       );
       return { ok: true, latencyMs: Math.max(0, this.now() - started) };
@@ -434,6 +434,7 @@ export class AiService implements AiTelegramPort {
       const latencyMs = Math.max(0, this.now() - started);
       const { AiProtocolError, protocolErrorCode } = await import('./transport.js');
       if (error instanceof AiProtocolError) {
+        if (error.code === 'OUTPUT_LIMIT') return { ok: true, latencyMs };
         return {
           ok: false,
           latencyMs,
@@ -1187,9 +1188,10 @@ export class AiService implements AiTelegramPort {
         if (remainingInput < 1) throw new AppError('AI_CONTEXT_LIMIT');
         if (remainingOutput < 1) throw new AppError('AI_OUTPUT_LIMIT');
         partialText = '';
+        let partialReasoning = '';
         const overheadBytes = Buffer.byteLength(JSON.stringify({ system: prefix.system, tools }));
         const contextBudget = usageMode
-          ? Math.max(MAX_CONTEXT_BYTES, Math.min(128 * 1024, Math.floor(remainingInput * 2.5) - overheadBytes))
+          ? Math.max(1024, Math.min(128 * 1024, remainingInput - overheadBytes - 1024))
           : Math.max(1024, Math.min(MAX_CONTEXT_BYTES, remainingInput - overheadBytes - 512));
         const messages = checkpoint.native ? [] : await this.initialMessages(active, contextBudget);
         const request: GenerationRequest & { maxInputTokens: number; maxOutputTokens: number } = { system: prefix.system, messages, tools,
@@ -1209,6 +1211,12 @@ export class AiService implements AiTelegramPort {
         checkpoint.billingUnknown = true; this.save(active, 'running');
         const generated = await provider.generate(request, { signal: workSignal,
           onFiles: files => { checkpoint.files = json(files, 8192) as AiJsonValue[]; this.save(active, 'running'); },
+          onReasoning: async (delta, effectiveSignal) => {
+            throwIfAborted(workSignal); throwIfAborted(effectiveSignal);
+            const next = partialReasoning + delta;
+            partialReasoning = next.length > 3000 ? next.slice(-3000) : next;
+            if (!partialText) await this.delivery!.reasoning?.(target, partialReasoning, active.controller.signal);
+          },
           onText: async (delta, effectiveSignal) => {
             throwIfAborted(workSignal); throwIfAborted(effectiveSignal);
             const text = partialText + delta;

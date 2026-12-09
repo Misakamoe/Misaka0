@@ -853,11 +853,11 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     if (operation === 'rssrec') {
       const rec = panel.value.recommendations?.[Number(argument)];
       if (!rec) throw new AppError('FORBIDDEN');
+      const promptId = sessions.get(sessionKey(ctx))?.rssInput?.promptMessageId;
       sessions.clearInput(sessionKey(ctx), 'rssInput', panel.id);
-      const t = translator(languageOf(ctx));
-      const added = await resultData(ctx, await executor.execute<{ subscription: RssSubscriptionView }>(invocation(ctx, 'rss-rec-add'), 'rss.add', { url: rec.url }));
-      if (!added) { await showRss(ctx, panel.value.page, panel); return; }
-      await showRss(ctx, 0, panel, t('bot:rss.added', { title: plainValue(added.subscription.title) }), added.subscription.id);
+      if (promptId !== undefined) void bestEffort(() => bot.api.deleteMessage(panel.binding.chatId, promptId));
+      const result = await executor.execute<{ id: string; changed: boolean }>(invocation(ctx, 'rss-rec-add'), 'rss.add', { url: rec.url });
+      await showRss(ctx, 0, panel, rssNotice(ctx, result, 'added'), result.status === 'succeeded' ? result.data.id : undefined);
       return;
     }
     const selected = panel.value.selected;

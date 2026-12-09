@@ -78,6 +78,7 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
           if (block.bytes > context.limits.continuationBytes) throw new AiProtocolError('TOO_LARGE');
           block.value[field] = string(block.value[field] ?? '') + text;
           if (field === 'text') await output.append(text);
+          else if (field === 'thinking') await output.appendReasoning(text);
         } else if (delta.type === 'input_json_delta' && block.value.type === 'tool_use') {
           const text = string(delta.partial_json); block.bytes += Buffer.byteLength(text);
           if (block.bytes > context.limits.toolArgumentsBytes) throw new AiProtocolError('TOO_LARGE');

@@ -59,7 +59,7 @@
       "deniedTitle": "Denied Users", "addDenied": "Deny user", "noDenied": "No denied users.", "invalidUser": "Enter a valid positive user ID."
     },
     "limits": {
-      "title": "Runtime Limits", "maxConcurrentRuns": "Max concurrent runs (1-4)", "maxQueuedRuns": "Max queued runs (0-16)",
+      "title": "Runtime Limits", "resetDefaults": "Reset defaults", "maxConcurrentRuns": "Max concurrent runs (1-4)", "maxQueuedRuns": "Max queued runs (0-16)",
       "dailyRuns": "Daily runs limit (0 = unlimited)", "maxStorageMb": "Storage limit (MiB)", "maxConversations": "Max conversations / scope",
       "maxTurns": "Max turns / conversation", "dailyCostMicros": "Daily cost limit (micro-CNY)",
       "enableSearch": "Enable web search (HTTP only, no browser)", "searchEngine": "Search service", "searchMaxResults": "Max search results",

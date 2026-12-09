@@ -174,8 +174,7 @@ jobs:
               TAGS="${TAGS:+${TAGS},}${IMG}:latest"
             fi
             if [ -n "$VERSION" ]; then
-              SEMVER="${VERSION#v}"
-              TAGS="${TAGS:+${TAGS},}${IMG}:${VERSION},${IMG}:${SEMVER}"
+              TAGS="${TAGS:+${TAGS},}${IMG}:${VERSION}"
             fi
           done
           echo "tags=$TAGS" >> "$GITHUB_OUTPUT"

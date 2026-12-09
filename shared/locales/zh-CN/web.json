@@ -59,7 +59,7 @@
       "deniedTitle": "黑名单用户", "addDenied": "加入黑名单", "noDenied": "暂无黑名单用户。", "invalidUser": "请输入有效的正整数用户 ID。"
     },
     "limits": {
-      "title": "运行限额", "maxConcurrentRuns": "最大并发数 (1-4)", "maxQueuedRuns": "最大排队数 (0-16)",
+      "title": "运行限额", "resetDefaults": "恢复默认", "maxConcurrentRuns": "最大并发数 (1-4)", "maxQueuedRuns": "最大排队数 (0-16)",
       "dailyRuns": "每日运行上限（0 为不限制）", "maxStorageMb": "数据库体积上限 (MiB)", "maxConversations": "单范围最大对话数",
       "maxTurns": "单对话最大轮数", "dailyCostMicros": "每日费用上限（微元）",
       "enableSearch": "启用联网搜索（纯 HTTP，免浏览器）", "searchEngine": "搜索服务", "searchMaxResults": "单次最大搜索结果数",

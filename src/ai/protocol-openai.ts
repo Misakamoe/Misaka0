@@ -96,6 +96,10 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
           ...(usage.input_tokens_details ? { cachedInputTokens: token(object(usage.input_tokens_details).cached_tokens) } : {}), billable: true };
         completed = true; return;
       }
+      if (type === 'response.reasoning_summary_text.delta' || type === 'response.reasoning_text.delta') {
+        if (typeof data.delta === 'string' && data.delta) await output.appendReasoning(data.delta);
+        return;
+      }
       // These events are represented losslessly by the terminal native output records.
       if (['response.created', 'response.in_progress', 'response.output_item.done', 'response.content_part.added', 'response.content_part.done',
         'response.output_text.done', 'response.output_text.annotation.added', 'response.refusal.done', 'response.function_call_arguments.done'].includes(type)
@@ -149,6 +153,7 @@ async function generateChat(context: ProtocolContext, request: GenerationRequest
         const text = string(delta.reasoning_content); reasoningBytes += Buffer.byteLength(text);
         if (reasoningBytes > context.limits.continuationBytes) throw new AiProtocolError('TOO_LARGE');
         reasoning += text;
+        await output.appendReasoning(text);
       }
       for (const value of delta.tool_calls === undefined ? [] : list(delta.tool_calls)) {
         const item = object(value); const key = index(item.index);

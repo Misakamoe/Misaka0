@@ -1209,6 +1209,12 @@ describe('search readiness, accounting and real model roundtrips', () => {
       protocol: 'openai-responses', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4.1-mini', credentialRef: 'vault:nonexistent',
     });
     expect(missingKey).toMatchObject({ status: 'succeeded', data: { ok: false, errorCode: 'AI_PROVIDER_AUTH' } });
+    // Reasoning models that hit OUTPUT_LIMIT on the short probe still prove connectivity & auth succeeded.
+    f.generate.mockRejectedValueOnce(new AiProtocolError('OUTPUT_LIMIT'));
+    const outputLimitProbe = await f.executor.execute(httpAdmin(), 'ai.admin.provider.test', {
+      protocol: 'google-generate-content', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-2.5-pro', apiKey: 'sk-google-probe',
+    });
+    expect(outputLimitProbe).toMatchObject({ status: 'succeeded', data: { ok: true } });
   });
 
   it('allows editing providers without AI_SEARCH_UNAVAILABLE and runs zero-config DuckDuckGo search + generic HTTP fetch', async () => {

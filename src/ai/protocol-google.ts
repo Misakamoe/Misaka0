@@ -22,13 +22,17 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
   if (!records.length) throw new AiProtocolError('INVALID_INPUT', undefined, false);
   const parts: Record<string, unknown>[] = []; let completed = false;
   const modalities = context.profile.capabilities.output.filter(type => type !== 'file').map(type => type.toUpperCase());
+  const maxOutputTokens = request.maxOutputTokens ?? 4096;
   const geminiBudgets = { low: 1024, medium: 4096, high: 16_384, xhigh: 24_576 } as const;
+  const thinkingBudget = context.profile.reasoningEffort && maxOutputTokens > 1024
+    ? Math.min(geminiBudgets[context.profile.reasoningEffort], Math.max(512, maxOutputTokens - 1024))
+    : undefined;
   const body = { contents: records,
       ...(request.system ? { systemInstruction: { parts: [{ text: request.system }] } } : {}),
       ...(request.tools?.length ? { tools: [{ functionDeclarations: request.tools.map(tool => ({ name: tool.name, description: tool.description, parametersJsonSchema: tool.inputSchema })) }] } : {}),
       ...(request.toolChoice ? { toolConfig: { functionCallingConfig: { mode: 'NONE' } } } : {}),
-      generationConfig: { maxOutputTokens: request.maxOutputTokens ?? 4096, candidateCount: 1, responseModalities: modalities,
-        ...(context.profile.reasoningEffort ? { thinkingConfig: { thinkingBudget: geminiBudgets[context.profile.reasoningEffort] } } : {}),
+      generationConfig: { maxOutputTokens, candidateCount: 1, responseModalities: modalities,
+        ...(thinkingBudget !== undefined ? { thinkingConfig: { thinkingBudget } } : {}),
         ...(context.profile.audioVoice ? { speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: context.profile.audioVoice } } } } : {}) } };
   await enforceInputBudget(context, request, body, options);
   await options.assertAuthorized?.();
@@ -67,6 +71,7 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
             const inline = object(part.inlineData); output.artifact(inline.mimeType, inline.data);
           } else if (part.text !== undefined) {
             if (part.thought !== true) await output.append(part.text);
+            else await output.appendReasoning(part.text);
           } else if (!part.thoughtSignature) throw new AiProtocolError('UNSUPPORTED');
           if (parts.length >= 1024) throw new AiProtocolError('TOO_LARGE');
           // Never detach the thought signature from its native part or merge signed parts.

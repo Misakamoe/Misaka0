@@ -136,35 +136,42 @@ export function App() {
 
   return <div className="app-shell">
     <a className="skip-link" href="#main">{t('nav.skip')}</a>
+    <header className="topbar">
+      <div className="topbar-left">
+        <span className="brand topbar-brand"><BrandMark />{t('common:appName')}</span>
+        <div className="user-chip"><span className="user-chip-dot" aria-hidden="true" /><span className="user-name">{auth.me.user.name}</span></div>
+      </div>
+      <div className="topbar-actions">{themeControl}<button onClick={() => setLogout(true)}>{t('common:actions.logout')}</button></div>
+    </header>
     <aside className="sidebar"><div className="brand"><BrandMark />{t('common:appName')}</div><p className="sidebar-caption">{t('tagline')}</p>
       <nav aria-label={t('nav.label')}>{pages.map((item) => <button key={item} aria-current={page === item ? 'page' : undefined} onClick={() => navigate(item)}><NavIcon page={item} /><span>{t(`nav.${item}`)}</span></button>)}</nav>
       <div className="sidebar-bottom"><span className="help">{t(telegram ? 'auth.miniapp' : 'auth.browser')}</span><span className="mono">{auth.me.user.id}</span></div>
     </aside>
-    <div className="workspace"><header className="topbar"><div className="user-chip"><span className="user-chip-dot" aria-hidden="true" /><span className="user-name">{auth.me.user.name}</span></div><div className="topbar-actions">{themeControl}<button onClick={() => setLogout(true)}>{t('common:actions.logout')}</button></div></header>
-      <main id="main" className="main-content" tabIndex={-1}><div className="page-heading"><p className="eyebrow">{t('tagline')}</p><h1>{t(`${page}.title`)}</h1><p>{t(`${page}.description`)}</p></div>
-        {page === 'status' && <StatusPage />}
-        {page === 'groups' && <GroupsPage onDirty={setDirty} />}
-        {page === 'settings' && <div className="settings-stack">
-          <section aria-labelledby="pref-section-title">
-            <h2 id="pref-section-title">{t('preferences.title')}</h2>
-            <p className="help" style={{ marginBottom: 12 }}>{t('preferences.description')}</p>
-            <PreferencesPage onDirty={setDirty} onSaved={(preference) => { setAuth({ state: 'authenticated', me: { ...auth.me, ...preference } }); void i18n.changeLanguage(preference.resolvedLanguage); }} />
-          </section>
-          <section aria-labelledby="core-section-title">
-            <h2 id="core-section-title">{t('settings.title')}</h2>
-            <p className="help" style={{ marginBottom: 12 }}>{t('settings.description')}</p>
-            <SettingsPage onDirty={setDirty} />
-          </section>
-        </div>}
-        {page === 'ai' && <Suspense fallback={<p role="status">{t('state.loading')}</p>}><AiAdminPage onDirty={setDirty} clearSensitive={logout || destination !== undefined} /></Suspense>}
-        {page === 'modules' && (moduleId ? <>
-          <button className="text-button" onClick={() => navigate('modules')}>{t('modules.back')}</button>
-          {nativeModuleConfigs.has(moduleId)
-            ? <Suspense fallback={<p role="status">{t('state.loading')}</p>}><ModuleConfigPage moduleId={moduleId} onDirty={setDirty} /></Suspense>
-            : <SettingsPage moduleId={moduleId} onDirty={setDirty} />}
-        </> : <ModulesPage configure={setModuleId} />)}
-      </main>
-    </div>
+    <main id="main" className="main-content" tabIndex={-1}><div className="page-heading"><p className="eyebrow">{t('tagline')}</p><h1>{t(`${page}.title`)}</h1><p>{t(`${page}.description`)}</p></div>
+      {page === 'status' && <StatusPage />}
+      {page === 'groups' && <GroupsPage onDirty={setDirty} />}
+      {page === 'settings' && <div className="settings-stack">
+        <section aria-labelledby="pref-section-title">
+          <h2 id="pref-section-title">{t('preferences.title')}</h2>
+          <p className="help" style={{ marginBottom: 12 }}>{t('preferences.description')}</p>
+          <PreferencesPage onDirty={setDirty} onSaved={(preference) => { setAuth({ state: 'authenticated', me: { ...auth.me, ...preference } }); void i18n.changeLanguage(preference.resolvedLanguage); }} />
+        </section>
+        <section aria-labelledby="core-section-title">
+          <h2 id="core-section-title">{t('settings.title')}</h2>
+          <p className="help" style={{ marginBottom: 12 }}>{t('settings.description')}</p>
+          <SettingsPage onDirty={setDirty} />
+        </section>
+      </div>}
+      {page === 'ai' && <Suspense fallback={<p role="status">{t('state.loading')}</p>}><AiAdminPage onDirty={setDirty} clearSensitive={logout || destination !== undefined} /></Suspense>}
+      {page === 'modules' && (moduleId ? <>
+        <div className="module-back-bar">
+          <button type="button" onClick={() => navigate('modules')}>&#8592; {t('modules.back')}</button>
+        </div>
+        {nativeModuleConfigs.has(moduleId)
+          ? <Suspense fallback={<p role="status">{t('state.loading')}</p>}><ModuleConfigPage moduleId={moduleId} onDirty={setDirty} /></Suspense>
+          : <SettingsPage moduleId={moduleId} onDirty={setDirty} />}
+      </> : <ModulesPage configure={setModuleId} />)}
+    </main>
     {destination && <ConfirmDialog title={t('state.leaveTitle')} confirm={t('state.discard')} onCancel={() => setDestination(undefined)} onConfirm={() => { setDirty(false); setPage(destination); setModuleId(undefined); setDestination(undefined); }}><p>{t('state.leaveHelp')}</p></ConfirmDialog>}
     {logout && <ConfirmDialog title={t('auth.logoutTitle')} confirm={t('common:actions.logout')} busy={busy} onCancel={() => setLogout(false)} onConfirm={() => {
       if (busy) return; setBusy(true);

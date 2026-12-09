@@ -158,8 +158,6 @@ export function AiAdminPage({ onDirty, clearSensitive }: { onDirty(dirty: boolea
               {t(data.settings.enabled ? 'ai.providers.statusEnabled' : 'ai.providers.statusDisabled')}
             </span>
           </span>
-          <span>{t('ai.tabs.providers')} <strong>{data.settings.providers.length}</strong></span>
-          <span>{t('ai.tabs.presets')} <strong>{data.settings.presets.length}</strong></span>
           <span>{t('ai.pendingRuns')} <strong>{data.status.pendingRuns}</strong></span>
           <span>{t('ai.storageBytes')} <strong>{formatBytes(data.status.storageBytes)}</strong></span>
         </div>

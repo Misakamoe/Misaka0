@@ -59,7 +59,7 @@
       "deniedTitle": "ブロックユーザー", "addDenied": "ブロック追加", "noDenied": "ブロックユーザーはいません。", "invalidUser": "正のユーザー ID を入力してください。"
     },
     "limits": {
-      "title": "実行制限", "maxConcurrentRuns": "最大同時実行数 (1-4)", "maxQueuedRuns": "最大キュー数 (0-16)",
+      "title": "実行制限", "resetDefaults": "初期値に戻す", "maxConcurrentRuns": "最大同時実行数 (1-4)", "maxQueuedRuns": "最大キュー数 (0-16)",
       "dailyRuns": "1日の上限（0 で無制限）", "maxStorageMb": "DB 容量上限 (MiB)", "maxConversations": "範囲あたり最大会話数",
       "maxTurns": "会話あたり最大ターン数", "dailyCostMicros": "1日の費用上限（マイクロ元）",
       "enableSearch": "Web 検索を有効化（HTTP のみ・ブラウザ不要）", "searchEngine": "検索サービス", "searchMaxResults": "最大検索件数",

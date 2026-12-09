@@ -32,7 +32,7 @@ type Proposal = { key: string; runId?: string; expiresAt: number; digest: string
   work?: Promise<void>; failed?: ReturnType<typeof safeError>['code'] };
 type Run = {
   target: AiDeliveryTarget; controller: AbortController; signal: AbortSignal; turnSignal: AbortSignal; detach: () => void;
-  draftId: number; messageId?: number; panel: Panel<Controls>; text: string; hasOutput: boolean;
+  draftId: number; messageId?: number; panel: Panel<Controls>; text: string; reasoning?: string; hasOutput: boolean;
   nextAt: number; timer?: ReturnType<typeof setTimeout>; work?: Promise<void>; retirement?: Promise<void>; finalizing: boolean; uncertain: boolean;
 };
 type Album = { context: InvocationContext; files: AiCapturedFile[]; text: string; replyTo?: number; invalid: boolean; timer: ReturnType<typeof setTimeout> };
@@ -386,7 +386,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     if (run.timer) clearTimeout(run.timer);
     run.timer = undefined;
     run.detach();
-    run.controller.abort(); run.text = ''; run.panel.value.items = [];
+    run.controller.abort(); run.text = ''; run.reasoning = undefined; run.panel.value.items = [];
     const draining: Promise<unknown>[] = run.work ? [run.work] : [];
     for (const entry of proposals.values()) if (entry.runId === run.target.runId && entry.key === scopeKey(run.target)) {
       entry.controller.abort(); if (entry.work) draining.push(entry.work);
@@ -418,7 +418,17 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
   }
   async function preview(run: Run) {
     if (run.finalizing || !live(run.target)) return;
-    const content = run.hasOutput ? await answer(run.text) : rich(run.text);
+    let content: StructuredMessage;
+    if (run.hasOutput) content = await answer(run.text);
+    else if (run.reasoning) {
+      content = {
+        blocks: [
+          { type: 'paragraph', text: { type: 'italic', text: translator(run.target.language)('bot:ai.started') } },
+          { type: 'blockquote', blocks: [{ type: 'paragraph', text: run.reasoning }] },
+        ],
+        skip_entity_detection: true,
+      };
+    } else content = rich(run.text);
     if (run.target.chat.type !== 'private') content.blocks.push(...buttons(run.panel).map(row => ({ type: 'buttons' as const, buttons: row })));
     if (run.target.chat.type === 'private') {
       await api(s => bot.api.sendRichMessageDraft(run.target.chat.id, run.draftId, content, {
@@ -433,10 +443,11 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     if (run.timer || run.work || run.finalizing || !live(run.target)) return;
     run.timer = setTimeout(() => {
       run.timer = undefined;
-      const previous = run.text;
+      const previousText = run.text;
+      const previousReasoning = run.reasoning;
       run.work = track(preview(run).catch(() => undefined).finally(() => {
         run.work = undefined;
-        if (run.text !== previous) schedule(run);
+        if (run.text !== previousText || run.reasoning !== previousReasoning) schedule(run);
       }));
     }, Math.max(0, run.nextAt - Date.now(), backoffUntil - Date.now()));
     run.timer.unref();
@@ -500,6 +511,12 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
         run.uncertain = safeError(error).code === 'OUTCOME_UNKNOWN';
         throw error;
       }
+    },
+    async reasoning(target, text, turnSignal) {
+      const run = live(target, turnSignal);
+      if (!run || run.finalizing || run.hasOutput) return;
+      run.reasoning = text.slice(-3000);
+      schedule(run);
     },
     async progress(target, text, turnSignal) {
       const run = live(target, turnSignal);

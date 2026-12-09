@@ -29,6 +29,7 @@ export type AiOutputFile = {
 
 export interface AiDelivery {
   started(target: AiDeliveryTarget, signal: AbortSignal): Promise<void>;
+  reasoning?(target: AiDeliveryTarget, text: string, signal: AbortSignal): Promise<void>;
   progress(target: AiDeliveryTarget, text: string, signal: AbortSignal): Promise<void>;
   approval(target: AiDeliveryTarget, confirmation: Confirmation, tool: string, signal: AbortSignal, input?: AiJsonValue): Promise<void>;
   completed(target: AiDeliveryTarget, text: string, signal: AbortSignal): Promise<number | undefined>;
