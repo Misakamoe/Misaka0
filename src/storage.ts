@@ -136,10 +136,10 @@ export class JsonDocument<T extends Versioned> {
       throwIfAborted(signal);
       await rename(temporary, path);
       committed = true;
-      // After rename, finish the durability barrier even if the caller cancels.
-      const directory = await open(this.owner.directory, constants.O_RDONLY);
-      try { await directory.sync(); }
-      finally { await directory.close(); }
+      // Best-effort directory sync after atomic rename; some virtual/container filesystems disallow directory fsync.
+      await open(this.owner.directory, constants.O_RDONLY)
+        .then(async directory => { try { await directory.sync(); } finally { await directory.close(); } })
+        .catch(() => undefined);
     } catch (error) {
       if (committed) {
         // A failed durability barrier cannot safely be called a rollback.

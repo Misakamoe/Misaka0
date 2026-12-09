@@ -6,14 +6,14 @@ services:
     init: true
     restart: unless-stopped
     stop_grace_period: 20s
-    pids_limit: 64
+    pids_limit: 256
     read_only: true
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
     tmpfs:
-      - /tmp:rw,noexec,nosuid,size=16m
+      - /tmp:rw,noexec,nosuid,size=64m
     environment:
       MISAKA_BOT_TOKEN: ${MISAKA_BOT_TOKEN:?Provide a separate test bot token}
       MISAKA_ADMIN_IDS: ${MISAKA_ADMIN_IDS:?Provide configured superadministrator IDs}

@@ -342,7 +342,7 @@ describe('AI delivery control lane', () => {
     expect(message.skip_entity_detection).toBe(true);
     expect(richText(message.blocks[0])).toContain(text.trimEnd());
     expect(message.blocks.at(-1)!.text).toContain('AI_OUTPUT_LIMIT');
-    expect(message.blocks.at(-1)!.text).toContain('Incomplete answer');
+    expect(message.blocks.at(-1)!.text).toContain('Incomplete reply');
     expect(richText(message).length).toBeLessThanOrEqual(32_768);
     expect(richText(message)).not.toContain('Output exceeds the safe Telegram message limit');
     if (chat > 0) expect(payload.protect_content).toBe(false);
@@ -384,7 +384,7 @@ describe('AI delivery control lane', () => {
     ] } });
     const id = await f.delivery().completed(target(-100, 9), '# Finished\n\nRendered *answer*.', s);
     expect(id).toBe(first.message_id);
-    await vi.advanceTimersByTimeAsync(600_001);
+    await vi.advanceTimersByTimeAsync(1_800_001);
     expect(f.calls.filter(call => call.method === 'sendRichMessage')).toHaveLength(1);
     expect(f.calls.at(-1)).toMatchObject({ method: 'editMessageText', payload: { rich_message: { blocks: [
       { type: 'paragraph', text: { type: 'bold', text: 'Finished' } },
@@ -403,7 +403,7 @@ describe('AI delivery control lane', () => {
     expect(payload.rich_message).toMatchObject({ skip_entity_detection: true, blocks: [
       { type: 'paragraph', text: ['Intro ', { type: 'bold', text: 'bold' }] },
       { type: 'pre', language: 'js', text: 'console.log("<b>literal</b>");\n**unfinished' },
-      { type: 'paragraph', text: expect.stringContaining('Incomplete answer') },
+      { type: 'paragraph', text: expect.stringContaining('Incomplete reply') },
     ] });
     const blocks = (payload.rich_message as { blocks: { text: string }[] }).blocks;
     expect(blocks[1]!.text).not.toContain('TIMEOUT'); expect(blocks[2]!.text).toContain('TIMEOUT');
@@ -906,12 +906,12 @@ describe('AI private management and download boundary', () => {
     await expect(f.delivery().file(target(-100, undefined, 3, 'export:foreign'), { path, name: 'conversation.json', mimeType: 'application/json' }, f.controller.signal)).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 
-  it('requires a displayed revision when renaming an existing conversation', async () => {
+  it('accepts explicit revision or resolves current revision automatically when renaming a conversation', async () => {
     const f = fixture();
     await f.bot.handleUpdate(update('/chats rename conversation-1 3 New title'));
     expect(f.execute).toHaveBeenCalledWith(expect.objectContaining({ actorId: 3 }), 'ai.conversations.rename', { id: 'conversation-1', revision: 3, title: 'New title' });
-    await f.bot.handleUpdate(update('/chats rename conversation-1 New title'));
-    expect(f.execute).toHaveBeenCalledTimes(1);
+    await f.bot.handleUpdate(update('/chats rename conversation-1 Auto title'));
+    expect(f.execute).toHaveBeenCalledWith(expect.objectContaining({ actorId: 3 }), 'ai.conversations.list', { page: 0 });
   });
 
   it('downloads only the trusted Telegram file path with byte checks and never exports the token URL', async () => {
@@ -982,7 +982,7 @@ describe('AI management panel lifecycle', () => {
     vi.useFakeTimers(); const f = fixture();
     await f.bot.handleUpdate(update('/memory remember tea'));
     const message = f.messages.at(-1)!;
-    await vi.advanceTimersByTimeAsync(600_001);
+    await vi.advanceTimersByTimeAsync(1_800_001);
     expect(richText(message)).toBe(translator('en')('bot:ai.saved'));
     expect(callbacks(message)).toHaveLength(0);
   });
@@ -1018,9 +1018,9 @@ describe('AI management panel lifecycle', () => {
     await f.bot.handleUpdate(click(message, control(message, translator('en')('bot:panels.next'))));
     expect(f.execute.mock.calls.at(-1)![2]).toEqual({ id: conversation.id, page: 10 });
     expect(callbacks(message)).toHaveLength(3);
-    await f.bot.handleUpdate(click(message, control(message, 'First page')));
+    await f.bot.handleUpdate(click(message, control(message, 'First')));
     expect(f.execute.mock.calls.at(-1)![2]).toEqual({ id: conversation.id, page: 0 });
-    await f.bot.handleUpdate(click(message, control(message, 'Your conversations')));
+    await f.bot.handleUpdate(click(message, control(message, 'Conversations')));
     expect(control(message, 'Delete: Tea')).not.toBe(oldDelete);
     await f.bot.handleUpdate(click(message, oldDelete));
     expect(f.execute.mock.calls.map(call => call[1])).toEqual(['ai.conversations.list', 'ai.conversations.history',
@@ -1115,7 +1115,7 @@ describe('AI management panel lifecycle', () => {
     f.execute.mockImplementationOnce(() => gate.promise);
     const read = adapter.callback(f.context(click(message, control(message, 'Refresh'))));
     await vi.advanceTimersByTimeAsync(0);
-    if (reason === 'expired') await vi.advanceTimersByTimeAsync(600_001);
+    if (reason === 'expired') await vi.advanceTimersByTimeAsync(1_800_001);
     else await adapter.cancel(f.context(update('/cancel')));
     gate.resolve(success({ items: [conversation], nextCursor: null })); await read;
     expect(richText(message)).toBe(translator('en')(`bot:ai.${reason}`));
@@ -1131,7 +1131,7 @@ describe('AI management panel lifecycle', () => {
     f.intercept(async method => { if (method === 'editMessageText' && first) { first = false; await gate.promise; } });
     const read = adapter.callback(f.context(click(message, control(message, 'Refresh'))));
     await vi.advanceTimersByTimeAsync(0);
-    await vi.advanceTimersByTimeAsync(600_001);
+    await vi.advanceTimersByTimeAsync(1_800_001);
     gate.resolve(); await read; await vi.advanceTimersByTimeAsync(0);
     expect(richText(message)).toBe(translator('en')('bot:ai.expired'));
     expect(callbacks(message)).toHaveLength(1);
@@ -1169,7 +1169,7 @@ describe('AI management panel lifecycle', () => {
     expect(f.execute.mock.calls.at(-1)![2]).toEqual({ page: 12 });
     await f.bot.handleUpdate(click(message, control(message, 'Refresh')));
     expect(f.execute.mock.calls.at(-1)![2]).toEqual({ page: 12 });
-    await f.bot.handleUpdate(click(message, control(message, 'First page')));
+    await f.bot.handleUpdate(click(message, control(message, 'First')));
     expect(f.execute.mock.calls.at(-1)![2]).toEqual({ page: 0 });
     expect(f.messages).toHaveLength(1);
   });
@@ -1195,7 +1195,7 @@ describe('AI management panel lifecycle', () => {
     const f = fixture(); f.execute.mockResolvedValueOnce(success({ items: [conversation], nextCursor: null }));
     await f.bot.handleUpdate(update('/chats'));
     const message = f.messages.at(-1)!;
-    await f.bot.handleUpdate(click(message, control(message, 'Clear context: Tea')));
+    await f.bot.handleUpdate(click(message, control(message, 'Clear: Tea')));
     expect(f.execute.mock.calls.at(-1)!.slice(1)).toEqual(['ai.conversations.clear', { id: conversation.id, revision: 7 }]);
     expect(richText(message)).toBe(translator('en')('bot:ai.saved'));
   });

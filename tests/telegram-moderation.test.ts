@@ -153,17 +153,13 @@ describe('native moderation integration', () => {
     expect(f.calls.some(call => ['deleteMessage', 'unbanChatMember'].includes(call.method))).toBe(false);
   });
 
-  it('uses owner-bound confirmation for settings and rejects stale/foreign clicks', async () => {
+  it('applies owner-bound settings directly and rejects stale/foreign clicks', async () => {
     const f = await fixture();
     await f.bot.handleUpdate(message('/mod', 4, -100, 9));
     const view = f.latest(), stale = click(view, 'listening');
     await f.bot.handleUpdate(click(view, 'listening', 3));
     expect(f.moderation.snapshot(-100).settings.listening).toBe(false);
     await f.bot.handleUpdate(stale);
-    const approval = f.approval();
-    expect(richText(approval)).toContain('"listening": true');
-    expect(f.moderation.snapshot(-100).settings.listening).toBe(false);
-    await f.bot.handleUpdate(click(approval, 'confirm'));
     expect(f.moderation.snapshot(-100).settings.listening).toBe(true);
     await f.bot.handleUpdate(stale);
     expect(f.moderation.snapshot(-100).settings.listening).toBe(true);
@@ -173,20 +169,18 @@ describe('native moderation integration', () => {
     const f = await fixture(), source = message('Useful message', 10).message!;
     for (const name of ['pin', 'unpin']) {
       await f.bot.handleUpdate(reply(`/${name}`, source, 4));
-      expect(f.calls.filter(call => call.method === (name === 'pin' ? 'pinChatMessage' : 'unpinChatMessage'))).toHaveLength(0);
-      await f.bot.handleUpdate(click(f.approval(), 'confirm'));
     }
     expect(f.calls.find(call => call.method === 'pinChatMessage')?.payload).toMatchObject({ chat_id: -100, message_id: source.message_id, disable_notification: true });
     expect(f.calls.find(call => call.method === 'unpinChatMessage')?.payload).toMatchObject({ chat_id: -100, message_id: source.message_id });
     expect(f.calls.some(call => call.method === 'unpinAllChatMessages')).toBe(false);
   });
   it('closes pending moderation controls on cancel without replaying the mutation', async () => {
-    const f = await fixture();
-    await f.bot.handleUpdate(message('/mod listening on', 4));
+    const f = await fixture(), source = message('Member message', 10).message!;
+    await f.bot.handleUpdate(reply('/kick', source, 4));
     const pending = click(f.approval(), 'confirm');
     await f.bot.handleUpdate(message('/cancel', 4));
     await f.bot.handleUpdate(pending);
-    expect(f.moderation.snapshot(-100).settings.listening).toBe(false);
+    expect(f.calls.some(call => call.method === 'unbanChatMember')).toBe(false);
   });
 
   it('requires current caller permissions and implements kick without a ban round-trip', async () => {
@@ -210,10 +204,8 @@ describe('native moderation integration', () => {
     expect(f.calls.some(call => call.method === 'restrictChatMember')).toBe(false);
     expect(f.messages.some(item => callbacks(item).some(value => value.endsWith(':confirm')))).toBe(false);
     await f.bot.handleUpdate(reply('/mute 10m', source, 4));
-    await f.bot.handleUpdate(click(f.approval(), 'confirm'));
     expect(f.roles.get(10)?.status).toBe('restricted');
     await f.bot.handleUpdate(reply('/unmute', source, 4));
-    await f.bot.handleUpdate(click(f.approval(), 'confirm'));
     expect(f.calls.filter(call => call.method === 'restrictChatMember')).toHaveLength(2);
     expect(f.roles.get(10)?.status).toBe('member');
   });

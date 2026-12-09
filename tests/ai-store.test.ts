@@ -42,8 +42,9 @@ describe('strict AI contracts', () => {
     expect(z.toJSONSchema(aiSettingsSchema, { target: 'draft-7' }).additionalProperties).toBe(false);
     expect(z.toJSONSchema(aiSettingsSnapshotSchema, { target: 'draft-7' }).type).toBe('object');
     expect(aiConversationNewInputSchema.safeParse({ title: 'x', ownerId: 2 }).success).toBe(false);
-    expect(aiSettingsSchema.safeParse({ ...aiDefaults(), limits: { ...aiDefaults().limits, maxConcurrentRuns: 2 } }).success).toBe(false);
-    expect(aiSettingsSchema.safeParse({ ...aiDefaults(), limits: { ...aiDefaults().limits, maxQueuedRuns: 9 } }).success).toBe(false);
+    expect(aiSettingsSchema.safeParse({ ...aiDefaults(), limits: { ...aiDefaults().limits, maxConcurrentRuns: 4 } }).success).toBe(true);
+    expect(aiSettingsSchema.safeParse({ ...aiDefaults(), limits: { ...aiDefaults().limits, maxConcurrentRuns: 5 } }).success).toBe(false);
+    expect(aiSettingsSchema.safeParse({ ...aiDefaults(), limits: { ...aiDefaults().limits, maxQueuedRuns: 17 } }).success).toBe(false);
   });
 
   it.each(['https://user:secret@example.com', 'http://example.com', 'https://example.com?a=token', 'https://example.com#token', 'not a URL'])('rejects unsafe endpoint %s without throwing', baseUrl => {

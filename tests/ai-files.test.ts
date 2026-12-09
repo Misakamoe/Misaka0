@@ -72,8 +72,11 @@ describe('explicit compatible API directories', () => {
   it.each(['//evil.com', 'https://evil.com/v1', '/a/../v1', '/a/./v1', '/v1?key=secret', '/v1#x', '/v1%2fother', '/v1\\other', '/v1//other'])('rejects ambiguous directory %s', basePath => {
     expect(() => createAiProvider({ ...profile('openai-responses'), basePath })).toThrow('UNSAFE_URL');
   });
-  it('pins native directories and binds continuation to its configured directory', async () => {
-    for (const protocol of ['anthropic-messages', 'google-generate-content'] as const) expect(() => createAiProvider({ ...profile(protocol), basePath: '/proxy/v1' })).toThrow('UNSAFE_URL');
+  it('allows custom proxy paths and binds continuation to its configured directory', async () => {
+    for (const protocol of ['anthropic-messages', 'google-generate-content'] as const) {
+      expect(() => createAiProvider({ ...profile(protocol), basePath: '/proxy/v1' })).not.toThrow();
+      expect(() => createAiProvider({ ...profile(protocol), basePath: '/a/../v1' })).toThrow('UNSAFE_URL');
+    }
     const mock = fixture('openai-responses', []);
     const first = await mock.provider.generate(message([{ type: 'text', text: 'Hi' }]), { signal: signal() });
     const other = createAiProvider({ ...profile('openai-responses'), basePath: '/proxy/v1' }, { transport: mock.transport });

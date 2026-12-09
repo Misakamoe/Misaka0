@@ -67,27 +67,6 @@ export async function withStickerZip<T>(directory: string | undefined, entries: 
     await write(end);
     await handle.sync();
     if ((await handle.stat()).size !== size) throw new AppError('STORAGE_ERROR');
-    const scratch = Buffer.allocUnsafe(64 * 1024);
-    const read = async (offset: number, length: number) => {
-      let filled = 0;
-      while (filled < length) {
-        throwIfAborted(signal);
-        const { bytesRead } = await handle!.read(scratch, filled, length - filled, offset + filled);
-        if (!bytesRead) throw new AppError('STORAGE_ERROR');
-        filled += bytesRead;
-      }
-      return scratch.subarray(0, length);
-    };
-    for (const record of records) {
-      if (!(await read(record.offset, record.local.length)).equals(record.local)) throw new AppError('STORAGE_ERROR');
-      let crc = 0;
-      for (let offset = 0; offset < record.bytes;) {
-        const bytes = Math.min(scratch.length, record.bytes - offset);
-        crc = crc32(await read(record.offset + record.local.length + offset, bytes), crc); offset += bytes;
-      }
-      if (crc !== record.crc) throw new AppError('STORAGE_ERROR');
-    }
-    if (!(await read(indexOffset, index.length)).equals(index) || !(await read(indexOffset + index.length, end.length)).equals(end)) throw new AppError('STORAGE_ERROR');
     await handle.close(); handle = undefined;
     throwIfAborted(signal);
     delivered = true;

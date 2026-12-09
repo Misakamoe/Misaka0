@@ -50,7 +50,7 @@ export const aiGrantSchema = z.strictObject({
   presetId: name, expiresAt: timestamp.optional(),
 }).refine(value => value.kind === 'private' ? value.subjectId > 0 : value.subjectId < 0, { message: 'INVALID_INPUT' });
 export const aiLimitsSchema = z.strictObject({
-  maxConcurrentRuns: z.literal(1), maxQueuedRuns: integer.max(8),
+  maxConcurrentRuns: integer.min(1).max(4), maxQueuedRuns: integer.max(16),
   maxConversationsPerScope: integer.min(1).max(10_000), maxTurnsPerConversation: integer.min(1).max(100_000),
   maxStorageBytes: integer.min(1_048_576).max(1_073_741_824), dailyCostMicros: integer.max(1_000_000_000),
   dailyRuns: integer.min(1).max(10_000).optional(),

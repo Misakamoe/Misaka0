@@ -237,7 +237,7 @@ export function createRssPhotoPreparer(fetcher: RssPhotoFetcher = fetchRssPhoto,
       if (!lease) throw new Error('RSS_PHOTO_UNAVAILABLE');
       const data = await new Promise<Buffer>((resolve, reject) => {
         const child = fork(new URL(import.meta.url.endsWith('.ts') ? './rss-photo-worker.ts' : './rss-photo-worker.js', import.meta.url), [], {
-          execArgv: ['--max-old-space-size=32', '--max-semi-space-size=2'], env: {}, serialization: 'advanced', stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+          execArgv: [], env: {}, serialization: 'advanced', stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
         });
         let output: Buffer | undefined;
         let failed = false;

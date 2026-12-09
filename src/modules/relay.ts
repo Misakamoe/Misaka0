@@ -95,7 +95,6 @@ export class RelayService {
   private readonly sources = new Map<string, Source>();
   private readonly modes = new Map<string, Mode>();
   private closed = false;
-  private ownerSuspended = false;
 
   constructor(storage: JsonStorage, private readonly options: RelayOptions) {
     this.file = new JsonDocument(storage, 'relay.json', fileSchema);
@@ -210,12 +209,10 @@ export class RelayService {
       const contact = state.contacts.find(item => item.id === mapping.contactId)!;
       return mapping.expires > this.now() && this.available(state, scope) && contact.status === 'accepted' ? 'reply' : 'blocked';
     }
-    if (state.owner && sameScope(state.owner, scope) && replyToMessageId === undefined) return this.ownerSuspended ? 'none' : 'blocked';
+    if (!this.available(state, scope) || replyToMessageId !== undefined) return 'none';
+    if (state.owner && sameScope(state.owner, scope)) return 'none';
     const contact = state.contacts.find(item => sameScope(item.visitor, scope));
-    if (contact && ['pending', 'accepted'].includes(contact.status)) {
-      if (this.modes.get(contact.id)?.kind === 'suspended') return 'none';
-      return this.active(contact) && this.available(state, scope) && replyToMessageId === undefined ? 'active' : 'blocked';
-    }
+    if (contact && this.active(contact)) return 'active';
     return 'none';
   }
   // Routing-only adapter hook. Other commands/prompts win, including while acceptance is in flight.
@@ -223,16 +220,14 @@ export class RelayService {
   suspend(context: InvocationContext): void {
     const scope = this.scope(context);
     const state = this.file.snapshot();
-    if (state.owner && sameScope(state.owner, scope)) this.ownerSuspended = true;
     const contact = state.contacts.find(item => sameScope(item.visitor, scope));
     if (contact) this.modes.set(contact.id, { kind: 'suspended' });
     for (const source of this.sources.values()) if (sameScope(source.scope, scope)) source.suspended = true;
   }
-  // Selecting the inbox reserves unaddressed text, but still never selects a recipient.
   focus(context: InvocationContext): void {
     const scope = this.scope(context); const state = this.file.snapshot();
     if (!state.owner) return;
-    this.owner(state, scope); this.ownerSuspended = false;
+    this.owner(state, scope);
   }
 
   request(context: InvocationContext, reference: string): Promise<RelayContact> {
@@ -343,7 +338,6 @@ export class RelayService {
       const owner = sameScope(state.owner!, scope);
       if (!this.available(state, scope)) throw new AppError('UNAVAILABLE');
       if (contact.status !== 'accepted' || (mapping ? mapping.expires <= this.now() : owner || !this.active(contact))) throw new AppError('FORBIDDEN');
-      if (owner && !source.suspended) this.ownerSuspended = false;
       const claim = this.modes.get(contact.id);
       const keepActive = claim?.kind === 'active' && claim.expires > this.now();
       const key = `copy:${scopeKey(scope)}:${source.capture.messageId}`;

@@ -49,7 +49,7 @@ export class PanelStore<T> {
     now?: () => number;
     onClose: (panel: Panel<T>, reason: PanelCloseReason) => Promise<void>;
   }) {
-    this.ttlMs = options.ttlMs ?? 10 * 60_000;
+    this.ttlMs = options.ttlMs ?? 30 * 60_000;
     this.capacity = options.capacity ?? 1_000;
     this.now = options.now ?? (() => Date.now());
     this.onClose = options.onClose;

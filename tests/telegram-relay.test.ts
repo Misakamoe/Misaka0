@@ -287,14 +287,13 @@ describe('real Telegram relay actions and transport', () => {
     await f.handle(text('first visitor payload')); const firstCopy = f.last(2, 7);
     await f.handle(text('second visitor payload', 11)); const secondCopy = f.last(2, 7);
     const before = f.copies().length; await f.handle(text('Bare owner message', 2, 7)); expect(f.copies()).toHaveLength(before);
-    expect(f.aiStarts()).toHaveLength(0);
-    expect(richText(f.last(2, 7))).toContain(translator('en')('bot:relay.ownerHint'));
+    expect(f.aiStarts()).toHaveLength(1);
     await f.handle(text('/ai Explicitly choose the assistant', 2, 7));
     await f.handle(text('Assistant follow-up, not a contact reply', 2, 7));
-    expect(f.aiStarts()).toHaveLength(2);
+    expect(f.aiStarts()).toHaveLength(3);
     await f.handle(text('/relay', 2, 7));
-    await f.handle(text('Unaddressed inbox text stays out of AI', 2, 7));
-    expect(f.aiStarts()).toHaveLength(2); expect(f.copies()).toHaveLength(before);
+    await f.handle(text('Unaddressed inbox text goes to AI instead of being hijacked', 2, 7));
+    expect(f.aiStarts()).toHaveLength(4); expect(f.copies()).toHaveLength(before);
     await f.handle(reply('Answer first only', firstCopy, 2, 7)); expect(f.copies().at(-1)?.payload.chat_id).toBe(10);
     await f.handle(reply('Answer second only', secondCopy, 2, 7)); expect(f.copies().at(-1)?.payload.chat_id).toBe(11);
     await f.handle(callback(`rn:${first.contact.id}`, firstCopy, 2)); expect(richText(f.last(2, 7))).toContain('Visitor 10');
@@ -516,12 +515,12 @@ describe('relay album, restart and delivery boundaries', () => {
     expect(f.copies().at(-1)?.payload.chat_id).toBe(10); expect(f.copies()).toHaveLength(before + 1);
   });
 
-  it.each(['expire', 'restart'] as const)('blocks default AI for accepted contacts after %s until explicit resume', async transition => {
+  it.each(['expire', 'restart'] as const)('falls back to default AI for accepted contacts after %s until explicit resume', async transition => {
     const f = await fixture(); await f.enable(); await f.accept();
     if (transition === 'expire') f.expire(); else await f.restart();
     f.ai.available.mockClear(); f.execute.mockClear();
-    await f.handle(text('This is still presumed to be a private relay conversation'));
-    expect(f.copies()).toEqual([]); expect(f.aiStarts()).toEqual([]); expect(f.ai.available).not.toHaveBeenCalled(); expect(f.ai.capture).not.toHaveBeenCalled();
+    await f.handle(text('Ordinary message after relay expires or restarts'));
+    expect(f.copies()).toEqual([]); expect(f.aiStarts()).toHaveLength(1);
     expect(f.relay.status(scope()).contact).toMatchObject({ status: 'accepted', routingActive: false });
     if (transition === 'restart') {
       await f.handle(text('/contact resume')); await f.handle(text('Explicitly resumed after restart')); expect(f.copies()).toHaveLength(1);

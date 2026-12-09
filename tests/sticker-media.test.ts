@@ -594,11 +594,14 @@ describe('conversion budgets and cleanup', () => {
     await Promise.resolve();
     expect(settled).toBe(false);
     expect(fake.kill).toHaveBeenCalledWith('SIGKILL');
-    await expect(convertSticker(request(tgs(), { kind: 'animated' }), signal())).rejects.toMatchObject({ code: 'CAPACITY' });
+    let queuedSettled = false;
+    const queued = convertSticker(request(await sourceImage()), signal()).then(result => { queuedSettled = true; return result; });
+    await Promise.resolve();
+    expect(queuedSettled).toBe(false);
     fake.emit('close', null);
     await checked;
     expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0);
-    await expect(convertSticker(request(await sourceImage()), signal())).resolves.toHaveProperty('data');
+    await expect(queued).resolves.toHaveProperty('data');
   });
 
   it('honors an explicit byte budget without gating the default codec, and uses a clean child environment', async () => {

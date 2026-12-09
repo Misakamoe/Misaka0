@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { aiCredentialChangeSchema, aiCredentialStateSchema, aiCredentialValueSchema, aiEndpointSchema, aiPresetSchema, aiProtocolSchema, aiSafeStatusSchema, aiSettingsSchema } from './ai.js';
+import { errorCodeSchema } from './index.js';
+import { aiCredentialChangeSchema, aiCredentialRefSchema, aiCredentialStateSchema, aiCredentialValueSchema, aiEndpointSchema, aiPresetSchema, aiProtocolSchema, aiSafeStatusSchema, aiSettingsSchema } from './ai.js';
 
 export const aiPersonalSetupSchema = z.strictObject({
   revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), protocol: aiProtocolSchema,
@@ -16,6 +17,29 @@ export const aiAdminSnapshotSchema = z.strictObject({
 });
 export type AiAdminSnapshot = z.infer<typeof aiAdminSnapshotSchema>;
 export const aiAdminSecretUpdateSchema = z.strictObject({ revision: z.number().int().nonnegative(), change: aiCredentialChangeSchema });
+export const aiAdminSettingsUpdateSchema = z.strictObject({
+  revision: z.number().int().nonnegative(),
+  settings: aiSettingsSchema,
+  credentials: z.array(aiCredentialChangeSchema).max(16).optional(),
+});
+export const aiProviderTestInputSchema = z.strictObject({
+  protocol: aiProtocolSchema,
+  baseUrl: aiEndpointSchema,
+  model: aiPresetSchema.shape.model,
+  providerId: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_.-]{0,63}$/).optional(),
+  credentialRef: aiCredentialRefSchema.optional(),
+  apiKey: aiCredentialValueSchema.optional(),
+  anthropicVersion: z.iso.date().optional(),
+  chatTokenLimit: z.enum(['max_tokens', 'max_completion_tokens']).optional(),
+});
+export type AiProviderTestInput = z.infer<typeof aiProviderTestInputSchema>;
+export const aiProviderTestResultSchema = z.strictObject({
+  ok: z.boolean(),
+  latencyMs: z.number().int().nonnegative(),
+  errorCode: errorCodeSchema.optional(),
+  status: z.number().int().min(100).max(599).optional(),
+});
+export type AiProviderTestResult = z.infer<typeof aiProviderTestResultSchema>;
 
 export const aiToolCatalogSchema = z.strictObject({
   items: z.array(z.strictObject({

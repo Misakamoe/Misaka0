@@ -293,7 +293,7 @@ describe('same-origin HTTP server boundary', () => {
 
   it('rejects oversized and malformed bodies without echoing content', async () => {
     const h = await fixture();
-    const huge = await h.inject({ method: 'POST', url: '/auth/miniapp', headers: { origin }, payload: { initData: 'PRIVATE_SENTINEL'.repeat(3000) } });
+    const huge = await h.inject({ method: 'POST', url: '/auth/miniapp', headers: { origin }, payload: { initData: 'PRIVATE_SENTINEL'.repeat(20_000) } });
     expect(huge.statusCode).toBe(400);
     expect(huge.json()).toEqual({ error: { code: 'INVALID_INPUT' } });
     const malformed = await h.inject({ method: 'POST', url: '/auth/miniapp', headers: { origin, 'content-type': 'application/json' }, payload: '{"PRIVATE_SENTINEL"' });

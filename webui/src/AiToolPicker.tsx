@@ -15,15 +15,24 @@ export interface AiToolPickerState {
 
 const groupOrder = ['search', 'rate', 'weather', 'rss', 'sticker', 'subconv', 'memory', 'skills', 'mcp', 'sandbox', 'local', 'automation', 'alias', 'core', 'ai', 'other'];
 
-export function AiToolPicker({ id, value, onChange, disabled, readonly, schema, label, registry, rawErrors }: WidgetProps) {
+export interface AiToolSelectorProps {
+  id: string;
+  value: string[];
+  onChange(tools: string[]): void;
+  disabled?: boolean;
+  limit?: number;
+  label?: string;
+  state?: AiToolPickerState;
+  invalid?: boolean;
+}
+
+export function AiToolSelector({ id, value, onChange, disabled, limit = 64, label, state, invalid }: AiToolSelectorProps) {
   const { t, i18n } = useTranslation();
   const [search, setSearch] = useState('');
   const [selectedOnly, setSelectedOnly] = useState(false);
-  const state = (registry.formContext as { aiTools?: AiToolPickerState }).aiTools;
   const selected: string[] = Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
   const items = state?.catalog?.items ?? [];
-  const limit = typeof schema.maxItems === 'number' ? schema.maxItems : 64;
-  const locked = Boolean(disabled || readonly);
+  const locked = Boolean(disabled);
   const name = (tool: string) => t(`ai.toolPicker.names.${tool.replaceAll('.', '_')}`, { defaultValue: tool });
   const groupName = (group: string) => t(`ai.toolPicker.groups.${group}`, { defaultValue: t('ai.toolPicker.groups.other') });
   const needle = search.trim().toLocaleLowerCase(i18n.resolvedLanguage);
@@ -40,7 +49,7 @@ export function AiToolPicker({ id, value, onChange, disabled, readonly, schema, 
     if (!checked) onChange(selected.filter(item => item !== tool));
     else if (!state?.loading && !state?.error && known.has(tool) && !selected.includes(tool) && selected.length < limit) onChange([...selected, tool]);
   }
-  return <fieldset id={id} className="ai-tool-picker" disabled={locked} aria-describedby={`${id}-help ${id}-count`} aria-invalid={Boolean(rawErrors?.length)}>
+  return <fieldset id={id} className="ai-tool-picker" disabled={locked} aria-describedby={`${id}-help ${id}-count`} aria-invalid={Boolean(invalid)}>
     <legend>{label || t('ai.toolPicker.title')}</legend>
     <p id={`${id}-help`} className="help">{t('ai.toolPicker.help')}</p>
     <div className="ai-tool-search">
@@ -87,4 +96,11 @@ export function AiToolPicker({ id, value, onChange, disabled, readonly, schema, 
       {!state?.loading && !state?.error && !filtered.length && !unknown.length && <p className="help">{t(needle || selectedOnly ? 'ai.toolPicker.noMatches' : 'ai.toolPicker.empty')}</p>}
     </div>
   </fieldset>;
+}
+
+export function AiToolPicker({ id, value, onChange, disabled, readonly, schema, label, registry, rawErrors }: WidgetProps) {
+  const state = (registry.formContext as { aiTools?: AiToolPickerState }).aiTools;
+  const selected: string[] = Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+  const limit = typeof schema.maxItems === 'number' ? schema.maxItems : 64;
+  return <AiToolSelector id={id} value={selected} onChange={onChange} disabled={Boolean(disabled || readonly)} limit={limit} label={label} state={state} invalid={Boolean(rawErrors?.length)} />;
 }

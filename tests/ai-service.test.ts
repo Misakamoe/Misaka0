@@ -301,9 +301,7 @@ describe('real AI service and Action executor boundary', () => {
     try {
       const ticket = await start(f); await vi.waitFor(() => expect(f.generate).toHaveBeenCalledOnce());
       const conversation = f.store.conversationGet(aiScope(alice()), ticket.conversationId)!;
-      const pending = await f.executor.execute(alice(), 'ai.conversations.delete', { id: conversation.id, revision: conversation.revision });
-      if (pending.status !== 'pending_confirmation') throw new Error('Missing delete approval');
-      const deleting = f.executor.confirm(alice(), pending.confirmation.token);
+      const deleting = f.executor.execute(alice(), 'ai.conversations.delete', { id: conversation.id, revision: conversation.revision });
       await vi.waitFor(() => expect(f.generate.mock.calls[0]![1].signal.aborted).toBe(true));
       expect(await f.executor.execute(alice(), 'ai.run.start', { text: 'must not enter a deleting conversation' })).toMatchObject({ error: { code: 'CONFLICT' } });
       release.resolve(final('late data'));
@@ -1175,5 +1173,41 @@ describe('search readiness, accounting and real model roundtrips', () => {
     expect(requests.every(input => input.maxOutputTokens === 8192)).toBe(true);
     expect(f.delivery.completed).toHaveBeenCalledWith(expect.anything(), reply, expect.any(AbortSignal));
     expect(f.store.runGet(aiScope(alice()), ticket.runId)!.continuation).toMatchObject({ calls: 1, costMicros: 5000, billingUnknown: true });
+  });
+
+  it('saves providers with inline vault credentials atomically and tests custom proxy connectivity', async () => {
+    const f = await fixture();
+    const httpAdmin = () => invocation({ source: 'http', actorId: 1, chat: { id: 1, type: 'private' } });
+    const current = f.store.getSettings();
+    const nextSettings: AiSettings = {
+      ...current.settings,
+      providers: [
+        ...current.settings.providers,
+        { id: 'relay_claude', protocol: 'anthropic-messages', baseUrl: 'https://proxy.example.com/claude/v1',
+          allowedOrigins: ['https://proxy.example.com'], credentialRef: 'vault:relay_claude', enabled: true },
+      ],
+    };
+    const updated = await f.executor.execute(httpAdmin(), 'ai.admin.update', {
+      revision: current.revision,
+      settings: nextSettings,
+      credentials: [{ operation: 'replace', ref: 'vault:relay_claude', value: 'sk-ant-proxy-secret' }],
+    });
+    expect(updated.status).toBe('succeeded');
+    if (updated.status !== 'succeeded') throw new Error('Expected succeeded');
+    expect((updated.data as { credentials: { ref: string; hasValue: boolean }[] }).credentials).toContainEqual(
+      expect.objectContaining({ ref: 'vault:relay_claude', hasValue: true }),
+    );
+    f.generate.mockResolvedValueOnce(final('pong'));
+    const ok = await f.executor.execute(httpAdmin(), 'ai.admin.provider.test', {
+      protocol: 'anthropic-messages', baseUrl: 'https://proxy.example.com/claude/v1', model: 'claude-sonnet-4-5', providerId: 'relay_claude',
+    });
+    expect(ok).toMatchObject({ status: 'succeeded', data: { ok: true } });
+    expect(f.provider).toHaveBeenLastCalledWith(expect.objectContaining({
+      protocol: 'anthropic-messages', origin: 'https://proxy.example.com', basePath: '/claude/v1', apiKey: 'sk-ant-proxy-secret',
+    }));
+    const missingKey = await f.executor.execute(httpAdmin(), 'ai.admin.provider.test', {
+      protocol: 'openai-responses', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4.1-mini', credentialRef: 'vault:nonexistent',
+    });
+    expect(missingKey).toMatchObject({ status: 'succeeded', data: { ok: false, errorCode: 'AI_PROVIDER_AUTH' } });
   });
 });

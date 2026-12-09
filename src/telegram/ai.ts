@@ -796,6 +796,19 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     if (!operation || operation === 'list' && parts.length === 1) {
       await view(invocation, name === 'chats' ? 'ai.conversations.list' : name === 'memory' ? 'ai.memory.list' : 'ai.automations.list', {}); return true;
     }
+    async function resolveRevision(listAction: 'ai.conversations.list' | 'ai.memory.list' | 'ai.automations.list', targetId: string): Promise<number | undefined> {
+      let page = 0;
+      for (let i = 0; i < 20; i++) {
+        const result = await execute<AiPage<{ id: string; revision: number }>>(invocation, listAction, { page });
+        if (!result) return undefined;
+        const found = result.items.find(item => item.id === targetId);
+        if (found) return found.revision;
+        if (result.nextCursor === null) break;
+        page = result.nextCursor;
+      }
+      await send(invocation, t('common:errors.NOT_FOUND'));
+      return undefined;
+    }
     if (name === 'chats') {
       if (operation === 'topic') {
         if (!bot.botInfo.has_topics_enabled || !id) { await send(invocation, t('bot:ai.topicUnavailable')); return true; }
@@ -808,21 +821,37 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       }
       if (operation === 'new') await view(invocation, 'ai.conversations.new', { title: parts.slice(1).join(' ') });
       else if (['select', 'export'].includes(operation) && parts.length === 2) await view(invocation, `ai.conversations.${operation}`, { id });
-      else if (operation === 'rename' && parts.length >= 4 && revision !== undefined) await view(invocation, 'ai.conversations.rename', { id, revision, title: parts.slice(3).join(' ') });
+      else if (operation === 'rename' && id && parts.length >= 3) {
+        const rev = revision !== undefined && parts.length >= 4 ? revision : await resolveRevision('ai.conversations.list', id);
+        if (rev !== undefined) await view(invocation, 'ai.conversations.rename', { id, revision: rev, title: parts.slice(revision !== undefined && parts.length >= 4 ? 3 : 2).join(' ') });
+      }
       else if (operation === 'history' && (parts.length === 2 || parts.length === 3 && revision !== undefined)) await view(invocation, 'ai.conversations.history', { id, ...(revision === undefined ? {} : { page: revision }) });
-      else if (['clear', 'delete'].includes(operation) && parts.length === 3 && revision !== undefined) await view(invocation, `ai.conversations.${operation}`, { id, revision });
+      else if (['clear', 'delete'].includes(operation) && id && (parts.length === 2 || parts.length === 3 && revision !== undefined)) {
+        const rev = revision ?? await resolveRevision('ai.conversations.list', id);
+        if (rev !== undefined) await view(invocation, `ai.conversations.${operation}`, { id, revision: rev });
+      }
       else await usage();
     } else if (name === 'memory') {
       if (operation === 'remember' && id) await view(invocation, 'ai.memory.remember', { text: argument.slice(argument.indexOf(' ') + 1).trim() });
-      else if (operation === 'update' && parts.length >= 4 && revision !== undefined) await view(invocation, 'ai.memory.update', { id, revision, text: parts.slice(3).join(' ') });
-      else if (operation === 'delete' && parts.length === 3 && revision !== undefined) await view(invocation, 'ai.memory.delete', { id, revision });
+      else if (operation === 'update' && id && parts.length >= 3) {
+        const explicit = revision !== undefined && parts.length >= 4;
+        const rev = explicit ? revision : await resolveRevision('ai.memory.list', id);
+        if (rev !== undefined) await view(invocation, 'ai.memory.update', { id, revision: rev, text: parts.slice(explicit ? 3 : 2).join(' ') });
+      }
+      else if (operation === 'delete' && id && (parts.length === 2 || parts.length === 3 && revision !== undefined)) {
+        const rev = revision ?? await resolveRevision('ai.memory.list', id);
+        if (rev !== undefined) await view(invocation, 'ai.memory.delete', { id, revision: rev });
+      }
       else await usage();
     } else if (['create', 'update'].includes(operation)) {
       let value: unknown;
       try { value = JSON.parse(argument.slice(argument.indexOf(' ') + 1)); } catch { await usage(); return true; }
       if (!value || typeof value !== 'object' || Array.isArray(value)) { await usage(); return true; }
       await view(invocation, `ai.automations.${operation}`, value as Record<string, unknown>);
-    } else if (['pause', 'remove'].includes(operation) && parts.length === 3 && revision !== undefined) await view(invocation, `ai.automations.${operation}`, { id, revision });
+    } else if (['pause', 'remove'].includes(operation) && id && (parts.length === 2 || parts.length === 3 && revision !== undefined)) {
+      const rev = revision ?? await resolveRevision('ai.automations.list', id);
+      if (rev !== undefined) await view(invocation, `ai.automations.${operation}`, { id, revision: rev });
+    }
     else await usage();
     return true;
   }

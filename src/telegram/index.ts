@@ -69,7 +69,7 @@ type PanelValue = { language: Locale; generation: number; signature?: string; la
   | { kind: 'groups'; page: number; revision: number; groups: { id: number; groupRevision: number }[] }
   | { kind: 'approval'; confirmation: Confirmation }
   | { kind: 'alias'; view: 'main' | 'add' | 'remove' | 'input'; page: number; revision: number; targets: string[]; removals: { command: string; alias: string }[] }
-  | { kind: 'rss'; view: 'list' | 'item' | 'input'; page: number; items: RssSubscriptionView[]; selected?: RssSubscriptionView }
+  | { kind: 'rss'; view: 'list' | 'item' | 'filter' | 'input'; page: number; items: RssSubscriptionView[]; selected?: RssSubscriptionView; filterField?: 'include' | 'exclude' }
   | { kind: 'rate'; view: 'result' | 'currencies'; page: number; result?: RateResult }
   | { kind: 'weather'; view: 'input' | 'locations' | 'result'; mode: 'current' | 'forecast'; days: number; locations: WeatherLocation[]; result?: WeatherResult; defaultRevision?: number }
   | { kind: 'sticker'; info: StickerView; delivery: StickerDelivery; busy: boolean; uncertain: boolean; terminalNotice?: string }
@@ -88,7 +88,7 @@ function panelCallback(data: string) {
     const [operation, argument] = subconv[4]!.split(':');
     return { route: subconv[1]!, id: subconv[2]!, generation: Number(subconv[3]), operation: operation!, argument };
   }
-  const match = /^mk:ui:([scgarfwk]):([a-f0-9]{24}):(0|[1-9]\d{0,5}):(page:(?:0|[1-9]\d{0,5})|pick(?::(?:0|[1-9]\d{0,5}))?|lang:[a-zA-Z-]+|corelang:[a-zA-Z-]+|revoke:-[1-9]\d{0,15}|confirm|aliasadd|aliasremove|aliashome|aliastarget:(?:0|[1-9]\d{0,5})|aliasdelete:(?:0|[1-9]\d{0,5})|rssadd|rsshome|rsssilent|rsspause|rssremove|rssinclude|rssexclude|rssfilterclear|rssclearfield|rssitem:(?:0|[1-9]\d{0,5})|fcurrencies|fswap|fchoose:(?:0|[1-9]\d{0,5})|wcurrent|wforecast|wsave|wclear|wlocation:(?:0|[1-9]\d{0,5})|stmode:(?:media|file)|stformat:(?:original|png|jpg|webp|gif)|stpack|stcancel)$/.exec(data);
+  const match = /^mk:ui:([scgarfwk]):([a-f0-9]{24}):(0|[1-9]\d{0,5}):(page:(?:0|[1-9]\d{0,5})|pick(?::(?:0|[1-9]\d{0,5}))?|lang:[a-zA-Z-]+|corelang:[a-zA-Z-]+|revoke:-[1-9]\d{0,15}|confirm|aliasadd|aliasremove|aliashome|aliastarget:(?:0|[1-9]\d{0,5})|aliasdelete:(?:0|[1-9]\d{0,5})|rssadd|rsshome|rssdetail|rsssilent|rsspause|rssremove|rssinclude|rssexclude|rssfilteradd|rssfilterdel:(?:0|[1-9]\d{0,5})|rssfilterclear|rssclearfield|rssitem:(?:0|[1-9]\d{0,5})|fcurrencies|fswap|fchoose:(?:0|[1-9]\d{0,5})|wcurrent|wforecast|wsave|wclear|wlocation:(?:0|[1-9]\d{0,5})|stmode:(?:media|file)|stformat:(?:original|png|jpg|webp|gif)|stpack|stcancel)$/.exec(data);
   if (!match) return undefined;
   const [operation, argument] = match[4]!.split(':');
   if ((operation === 'page' || operation === 'pick') && Number(argument) > 100_000) return undefined;
@@ -120,7 +120,9 @@ function operationAllowed(panel: CorePanel, operation: string): boolean {
        || operation === 'aliastarget' && panel.value.view === 'add' || operation === 'aliasdelete' && panel.value.view === 'remove';
     case 'rss': return ['rsshome', 'rssadd'].includes(operation)
       || panel.value.view === 'list' && ['page', 'pick', 'rssitem'].includes(operation)
-      || panel.value.view === 'input' && panel.value.selected !== undefined && operation === 'rssclearfield'
+      || panel.value.view === 'filter' && panel.value.selected !== undefined && panel.value.filterField !== undefined
+        && ['rssfilteradd', 'rssfilterdel', 'rssclearfield', 'rssdetail'].includes(operation)
+      || panel.value.view === 'input' && panel.value.selected !== undefined && ['rssclearfield', 'rssdetail'].includes(operation)
       || panel.value.view === 'item' && ['rsssilent', 'rsspause', 'rssremove', 'rssinclude', 'rssexclude', 'rssfilterclear'].includes(operation);
     case 'rate': return operation === 'fcurrencies' || operation === 'page' || operation === 'pick'
       || operation === 'fswap' && panel.value.result?.kind === 'converted' || operation === 'fchoose' && panel.value.result?.kind === 'ambiguous';
@@ -427,8 +429,10 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
 
   function inputReply(ctx: Context, messageId: number): boolean {
     const message = ctx.update.message;
-    const reply = message?.reply_to_message;
-    return !!message && !message.forward_origin && !message.external_reply && !!reply && reply.message_id === messageId
+    if (!message || message.forward_origin || message.external_reply) return false;
+    const reply = message.reply_to_message;
+    if (!reply) return true;
+    return reply.message_id === messageId
       && reply.from?.id === ctx.me.id && reply.from.is_bot && reply.chat.id === message.chat.id
       && messageTopicId(reply) === messageTopicId(message);
   }
@@ -766,6 +770,38 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     await displayPanel(panel, { text, keyboard, entities }, supportedMessage(ctx)!.message_id);
   }
 
+  async function showRssFilter(ctx: Context, panel: CorePanel, field: 'include' | 'exclude', notice?: string): Promise<void> {
+    if (panel.value.kind !== 'rss' || !panel.value.selected) throw new AppError('FORBIDDEN');
+    const current = await executor.execute<RssSubscriptionView>(invocation(ctx, 'rss-filter-view'), 'rss.get', { id: panel.value.selected.id });
+    if (current.status !== 'succeeded') { await panels.close(panel, 'expired'); await resultData(ctx, current); return; }
+    const selected = current.data;
+    const t = translator(languageOf(ctx));
+    refreshGeneration(panel);
+    panel.value.view = 'filter';
+    panel.value.items = [];
+    panel.value.selected = selected;
+    panel.value.filterField = field;
+    panel.value.language = languageOf(ctx);
+    const label = t(field === 'include' ? 'bot:rss.includeKeywords' : 'bot:rss.excludeKeywords');
+    const existing = selected.filters?.[field] ?? [];
+    let text = `${plainValue(selected.title)}\n${label} (${existing.length}/${RSS_MAX_KEYWORDS})\n\n${existing.length ? existing.join('\n') : t('bot:rss.noKeywords')}`;
+    if (notice) text += `\n\n${notice}`;
+    const keyboard = new InlineKeyboard();
+    if (existing.length < RSS_MAX_KEYWORDS) keyboard.text(t('bot:rss.addKeywords'), callbackData(panel, 'rssfilteradd')).success().row();
+    for (let i = 0; i < existing.length; i += 2) {
+      const left = existing[i]!;
+      keyboard.text(`× ${plainValue(left, 24).slice(0, 24)}`, callbackData(panel, `rssfilterdel:${i}`));
+      if (i + 1 < existing.length) {
+        const right = existing[i + 1]!;
+        keyboard.text(`× ${plainValue(right, 24).slice(0, 24)}`, callbackData(panel, `rssfilterdel:${i + 1}`));
+      }
+      keyboard.row();
+    }
+    if (existing.length) keyboard.text(t('bot:rss.clearKeywords'), callbackData(panel, 'rssclearfield')).danger().row();
+    keyboard.text(t('bot:panels.back'), callbackData(panel, 'rssdetail'));
+    await displayPanel(panel, { text, keyboard });
+  }
+
   async function rssCallback(ctx: Context, panel: CorePanel, operation: string, argument?: string): Promise<void> {
     if (panel.value.kind !== 'rss') throw new AppError('FORBIDDEN');
     if (operation === 'rsshome') { await showRss(ctx, panel.value.page, panel); return; }
@@ -783,7 +819,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       if (allowed.status !== 'succeeded') { await panels.close(panel, 'expired'); await resultData(ctx, allowed); return; }
       if (panel.messageId === undefined) throw new AppError('FORBIDDEN');
       refreshGeneration(panel);
-      panel.value.view = 'input'; panel.value.items = []; panel.value.selected = undefined; panel.value.language = languageOf(ctx);
+      panel.value.view = 'input'; panel.value.items = []; panel.value.selected = undefined; panel.value.filterField = undefined; panel.value.language = languageOf(ctx);
       const text = translator(languageOf(ctx))('bot:rss.input');
       await displayPanel(panel, { text, entities: commandEntities(text), keyboard: new InlineKeyboard().text(translator(languageOf(ctx))('common:actions.cancel'), callbackData(panel, 'rsshome')) });
       const promptMessageId = await inputPrompt(ctx, panel, text);
@@ -792,32 +828,53 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     }
     const selected = panel.value.selected;
     if (!selected) throw new AppError('FORBIDDEN');
+    if (operation === 'rssdetail') {
+      sessions.clearInput(sessionKey(ctx), 'rssInput', panel.id);
+      await showRss(ctx, panel.value.page, panel, undefined, selected.id);
+      return;
+    }
     if (operation === 'rssinclude' || operation === 'rssexclude') {
-      const current = await executor.execute<RssSubscriptionView>(invocation(ctx, 'rss-filter-input'), 'rss.get', { id: selected.id });
-      if (current.status !== 'succeeded') { await panels.close(panel, 'expired'); await resultData(ctx, current); return; }
-      if (current.data.revision !== selected.revision) {
-        await showRss(ctx, panel.value.page, panel, translator(languageOf(ctx))('common:errors.CONFLICT'), selected.id); return;
-      }
-      const field = operation === 'rssinclude' ? 'include' : 'exclude';
+      await showRssFilter(ctx, panel, operation === 'rssinclude' ? 'include' : 'exclude');
+      return;
+    }
+    if (operation === 'rssfilteradd') {
+      const field = panel.value.filterField;
+      if (!field) throw new AppError('FORBIDDEN');
       const t = translator(languageOf(ctx));
       refreshGeneration(panel); panel.value.view = 'input'; panel.value.items = [];
       const label = t(field === 'include' ? 'bot:rss.includeKeywords' : 'bot:rss.excludeKeywords');
-      const text = t('bot:rss.filterInput', { kind: label, count: RSS_MAX_KEYWORDS, length: RSS_MAX_KEYWORD_LENGTH });
       const existing = selected.filters?.[field] ?? [];
-      await displayPanel(panel, { text: `${text}\n\n${label}\n${existing.length ? existing.join('\n') : t('bot:rss.noKeywords')}`, keyboard: new InlineKeyboard()
-        .text(t('bot:rss.clearKeywords'), callbackData(panel, 'rssclearfield')).row()
-        .text(t('common:actions.cancel'), callbackData(panel, 'rsshome')) });
+      const text = t('bot:rss.filterInput', { kind: label, count: RSS_MAX_KEYWORDS, length: RSS_MAX_KEYWORD_LENGTH });
+      await displayPanel(panel, {
+        text: `${text}\n\n${label}\n${existing.length ? existing.join('\n') : t('bot:rss.noKeywords')}`,
+        keyboard: new InlineKeyboard()
+          .text(t('common:actions.cancel'), callbackData(panel, 'rssdetail')),
+      });
       const promptMessageId = await inputPrompt(ctx, panel, text);
       sessions.setInput(sessionKey(ctx), 'rssInput', { panelId: panel.id, messageId: panel.messageId!, promptMessageId,
         filter: { field, id: selected.id, revision: selected.revision } });
       return;
     }
-    if (operation === 'rssclearfield') {
-      const pending = sessions.get(sessionKey(ctx))?.rssInput;
-      if (!pending?.filter || pending.panelId !== panel.id || pending.filter.id !== selected.id || pending.filter.revision !== selected.revision) throw new AppError('FORBIDDEN');
-      const filters = { include: selected.filters?.include ?? [], exclude: selected.filters?.exclude ?? [], [pending.filter.field]: [] };
+    if (operation === 'rssfilterdel') {
+      const field = panel.value.filterField;
+      const index = Number(argument);
+      if (!field || !Number.isSafeInteger(index)) throw new AppError('FORBIDDEN');
+      const existing = selected.filters?.[field] ?? [];
+      if (index < 0 || index >= existing.length) throw new AppError('CONFLICT');
+      const updated = existing.filter((_, idx) => idx !== index);
+      const filters = { include: selected.filters?.include ?? [], exclude: selected.filters?.exclude ?? [], [field]: updated };
       const result = await executor.execute(invocation(ctx), 'rss.update', { id: selected.id, revision: selected.revision, filters });
-      await showRss(ctx, panel.value.page, panel, rssNotice(ctx, result), selected.id); return;
+      await showRssFilter(ctx, panel, field, rssNotice(ctx, result));
+      return;
+    }
+    if (operation === 'rssclearfield') {
+      const field = panel.value.filterField ?? sessions.get(sessionKey(ctx))?.rssInput?.filter?.field;
+      if (!field) throw new AppError('FORBIDDEN');
+      sessions.clearInput(sessionKey(ctx), 'rssInput', panel.id);
+      const filters = { include: selected.filters?.include ?? [], exclude: selected.filters?.exclude ?? [], [field]: [] };
+      const result = await executor.execute(invocation(ctx), 'rss.update', { id: selected.id, revision: selected.revision, filters });
+      await showRssFilter(ctx, panel, field, rssNotice(ctx, result));
+      return;
     }
     const input = { id: selected.id, revision: selected.revision,
       ...(operation === 'rsssilent' ? { silent: !selected.silent } : operation === 'rsspause' ? { paused: !selected.paused }
@@ -837,10 +894,14 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     if (pending.filter) {
       const selected = panel.value.selected;
       if (!selected || selected.id !== pending.filter.id || selected.revision !== pending.filter.revision) throw new AppError('CONFLICT');
+      const existing = selected.filters?.[pending.filter.field] ?? [];
+      const incoming = ctx.message.text.split(/\r\n?|\n/).map(word => word.trim()).filter(Boolean);
+      const merged = [...existing];
+      for (const word of incoming) if (!merged.includes(word)) merged.push(word);
       const filters = { include: selected.filters?.include ?? [], exclude: selected.filters?.exclude ?? [],
-        [pending.filter.field]: ctx.message.text.split(/\r\n?|\n/).map(word => word.trim()).filter(Boolean) };
+        [pending.filter.field]: merged };
       const result = await executor.execute(invocation(ctx), 'rss.update', { id: selected.id, revision: pending.filter.revision, filters });
-      await showRss(ctx, panel.value.page, panel, rssNotice(ctx, result), selected.id);
+      await showRssFilter(ctx, panel, pending.filter.field, rssNotice(ctx, result));
       return true;
     }
     const [url, ...title] = ctx.message.text.trim().split(/\s+/);
@@ -1146,7 +1207,12 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
   async function showSticker(ctx: Context, source: StickerCapture, sourceMessageId: number, openingSignal?: AbortSignal): Promise<void> {
     const owner = invocation(ctx);
     const context = openingSignal ? createInvocation({ ...owner, signal: AbortSignal.any([owner.signal!, openingSignal]) }) : owner;
-    const ref = stickers.capture(context, source, sourceMessageId);
+    let ref: string;
+    try { ref = stickers.capture(context, source, sourceMessageId); }
+    catch (error) {
+      await send(ctx, stickerError(context.language, safeError(error).code));
+      return;
+    }
     const result = await executor.execute<StickerView>(context, 'sticker.inspect', { source: ref });
     if (openingSignal?.aborted) { stickers.release(owner, ref); return; }
     if (result.status !== 'succeeded') {
@@ -1861,18 +1927,23 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       }
       const waiting = sessions.get(sessionKey(ctx));
       const replyId = message.reply_to_message?.message_id;
-      const field = replyId === undefined ? undefined : (['aliasInput', 'rssInput', 'weatherInput', 'subconvInput', 'shuoInput'] as const)
-        .find(field => waiting?.[field]?.promptMessageId === replyId);
-      if (field && replyId !== undefined) {
+      const inputFields = ['aliasInput', 'rssInput', 'weatherInput', 'subconvInput', 'shuoInput'] as const;
+      const matchedField = replyId !== undefined
+        ? inputFields.find(field => waiting?.[field]?.promptMessageId === replyId)
+        : inputFields
+            .filter(field => waiting?.[field]?.promptMessageId !== undefined
+              && (Boolean(message.text) || (field === 'weatherInput' && Boolean(message.location))))
+            .sort((a, b) => (waiting![b]!.promptMessageId ?? 0) - (waiting![a]!.promptMessageId ?? 0))[0];
+      const promptId = matchedField ? waiting?.[matchedField]?.promptMessageId : undefined;
+      if (matchedField && promptId !== undefined) {
         suppressAlbum(ctx);
         try {
-          const handled = field === 'shuoInput' ? await shuo?.input(ctx) : await ({ aliasInput, rssInput, weatherInput, subconvInput }[field])(ctx);
+          const handled = matchedField === 'shuoInput' ? await shuo?.input(ctx) : await ({ aliasInput, rssInput, weatherInput, subconvInput }[matchedField])(ctx);
           if (!handled) await sendError(ctx, 'INVALID_INPUT');
         } finally {
           const remaining = sessions.get(sessionKey(ctx));
-          // Removal targets the user, not a prompt; preserve retries and newer module prompts.
-          if (inputReply(ctx, replyId) && !remaining?.[field]
-            && !Object.values(remaining ?? {}).some(input => input?.promptMessageId === undefined || input.promptMessageId >= replyId)) {
+          if (inputReply(ctx, promptId) && !remaining?.[matchedField]
+            && !Object.values(remaining ?? {}).some(input => input?.promptMessageId === undefined || input.promptMessageId >= promptId)) {
             await bestEffort(() => send(ctx, translator(languageOf(ctx))('bot:inputClosed'), { remove_keyboard: true, selective: true }));
           }
         }

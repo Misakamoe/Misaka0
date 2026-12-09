@@ -9,7 +9,7 @@ import { localeSchema, type ActionResult } from '../../shared/schemas/index.js';
 import type { AccessService } from '../access.js';
 import { createInvocation, type ActionExecutor, type Effect, type InvocationContext } from '../actions.js';
 import type { StartupConfig } from '../config.js';
-import { AppError, throwIfAborted } from '../errors.js';
+import { AppError, safeError, throwIfAborted } from '../errors.js';
 import { defaultResourcePolicy, type ResourcePolicy } from '../resources.js';
 import { aiScope, aiScopeId, selectAi, selectAiAudience, type AiSelection } from './policy.js';
 import type { AiStore } from './store.js';
@@ -94,7 +94,7 @@ export class AiService implements AiTelegramPort {
   private moderation?: AiModeration;
   private activeModeration?: { job: ModerationJob; promise: Promise<void> };
   private readonly confirmations = new Map<string, string>();
-  private active?: ActiveRun;
+  private readonly activeRuns = new Map<string, ActiveRun>();
   private wake?: ReturnType<typeof setTimeout>;
   private closed = false;
   private stopping = false;
@@ -331,25 +331,113 @@ export class AiService implements AiTelegramPort {
         reasons: [this.extensions?.safeStatus().localReason ?? 'LOCAL_EXECUTION_NOT_QUALIFIED'] } };
   }
 
-  async updateSettings(context: InvocationContext, settings: AiSettings, revision: number): Promise<AiAdminSnapshot> {
+  async updateSettings(
+    context: InvocationContext,
+    settings: AiSettings,
+    revision: number,
+    credentials?: readonly ({ operation: 'replace'; ref: string; value: string } | { operation: 'delete'; ref: string })[],
+  ): Promise<AiAdminSnapshot> {
     this.admin(context);
     const store = this.data(context);
     if (store.getSettings().revision !== revision || this.configuring) throw new AppError('CONFLICT');
     const parsed = aiSettingsSchema.safeParse(settings);
     if (!parsed.success) throw new AppError('INVALID_INPUT');
+    if (credentials?.length) {
+      if (context.source !== 'http') throw new AppError('FORBIDDEN');
+      if (credentials.some(change => !change.ref.startsWith('vault:'))) throw new AppError('INVALID_INPUT');
+    }
     if (parsed.data.search?.enabled) {
       const provider = parsed.data.providers.find(item => item.id === parsed.data.search!.providerId);
       if (!provider?.enabled || new URL(provider.baseUrl).origin !== 'https://api.deepseek.com') throw new AppError('AI_SEARCH_UNAVAILABLE', ['search.providerId']);
     }
-    if (JSON.stringify(store.getSettings().settings) === JSON.stringify(parsed.data)) return this.admin(context);
+    const settingsUnchanged = JSON.stringify(store.getSettings().settings) === JSON.stringify(parsed.data);
+    if (settingsUnchanged && !credentials?.length) return this.admin(context);
     this.configuring = true;
     try {
       throwIfAborted(context.signal);
       if (this.stopping) throw new AppError('CANCELLED');
-      store.updateSettings(parsed.data, revision);
+      let currentRevision = revision;
+      for (const change of credentials ?? []) {
+        store.changeCredential('instance', change, currentRevision);
+        currentRevision = store.getSettings().revision;
+      }
+      if (!settingsUnchanged) store.updateSettings(parsed.data, currentRevision);
       await this.cancelInvalidated();
       return this.admin(context);
     } finally { this.configuring = false; }
+  }
+
+  async testProvider(
+    context: InvocationContext,
+    input: {
+      protocol: AiSettings['providers'][number]['protocol'];
+      baseUrl: string;
+      model: string;
+      providerId?: string;
+      credentialRef?: string;
+      apiKey?: string;
+      anthropicVersion?: string;
+      chatTokenLimit?: 'max_tokens' | 'max_completion_tokens';
+    },
+  ): Promise<{ ok: boolean; latencyMs: number; errorCode?: ReturnType<typeof safeError>['code']; status?: number }> {
+    this.admin(context);
+    if (context.source !== 'http') throw new AppError('FORBIDDEN');
+    const started = this.now();
+    let apiKey = input.apiKey?.trim();
+    if (!apiKey) {
+      const ref = input.credentialRef
+        ?? (input.providerId ? this.store?.getSettings().settings.providers.find(item => item.id === input.providerId)?.credentialRef : undefined);
+      if (!ref || !this.vault?.state('instance', ref).hasValue) {
+        return { ok: false, latencyMs: Math.max(0, this.now() - started), errorCode: 'AI_PROVIDER_AUTH' };
+      }
+      try { apiKey = this.credential(ref); }
+      catch { return { ok: false, latencyMs: Math.max(0, this.now() - started), errorCode: 'AI_PROVIDER_AUTH' }; }
+    }
+    let destination: URL;
+    try { destination = new URL(input.baseUrl); }
+    catch { return { ok: false, latencyMs: Math.max(0, this.now() - started), errorCode: 'INVALID_INPUT' }; }
+    const basePath = destination.pathname === '/' ? (input.protocol === 'google-generate-content' ? '/v1beta' : '/v1') : destination.pathname.replace(/\/$/, '');
+    const profile: ProviderProfile = {
+      protocol: input.protocol,
+      origin: destination.origin,
+      basePath,
+      model: input.model,
+      apiKey,
+      capabilities: { input: ['text'], output: ['text'] },
+      limits: { timeoutMs: 15_000 },
+      ...(input.anthropicVersion ? { anthropicVersion: input.anthropicVersion } : {}),
+      ...(input.chatTokenLimit ? { chatTokenLimit: input.chatTokenLimit } : {}),
+    };
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    context.signal.addEventListener('abort', abort, { once: true });
+    const timer = setTimeout(() => controller.abort(), 15_000);
+    timer.unref();
+    try {
+      const provider = this.options.provider
+        ? this.options.provider(profile)
+        : (await import('./providers.js')).createAiProvider(profile);
+      await provider.generate(
+        { messages: [{ role: 'user', content: [{ type: 'text', text: 'ping' }] }], maxOutputTokens: 16 },
+        { signal: controller.signal },
+      );
+      return { ok: true, latencyMs: Math.max(0, this.now() - started) };
+    } catch (error) {
+      const latencyMs = Math.max(0, this.now() - started);
+      const { AiProtocolError, protocolErrorCode } = await import('./transport.js');
+      if (error instanceof AiProtocolError) {
+        return {
+          ok: false,
+          latencyMs,
+          errorCode: protocolErrorCode(error),
+          ...(error.status && error.status >= 100 && error.status <= 599 ? { status: error.status } : {}),
+        };
+      }
+      return { ok: false, latencyMs, errorCode: safeError(error).code };
+    } finally {
+      clearTimeout(timer);
+      context.signal.removeEventListener('abort', abort);
+    }
   }
 
   personalSetup(context: InvocationContext, input: AiPersonalSetup): AiAdminSnapshot {
@@ -422,7 +510,7 @@ export class AiService implements AiTelegramPort {
     const retrieval = createDeepSeekRetrieval({ apiKey: this.credential(provider.credentialRef),
       ...(this.options.retrievalNetwork ? { transport: createAiTransport(this.options.retrievalNetwork), lookup: this.options.retrievalNetwork.lookup } : {}) });
     const price = search.costMicrosPerResultRequest ?? 5000;
-    const active = context.aiRunId === this.active?.run.id ? this.active : undefined;
+    const active = context.aiRunId ? this.activeRuns.get(context.aiRunId) : undefined;
     const beforeUnknown = active?.checkpoint.billingUnknown ?? false;
     const id = createHash('sha256').update(`${context.invocationId}:ai.${operation}`).digest('hex');
     if (active) {
@@ -695,7 +783,8 @@ export class AiService implements AiTelegramPort {
     this.approvalDeadlines.delete(run.id); this.scheduleApprovalExpiry();
     const index = this.queue.findIndex(item => item.runId === run.id && aiScopeId(item.scope) === aiScopeId(scope));
     if (index >= 0) this.queue.splice(index, 1);
-    if (this.active?.run.id === run.id) { this.active.controller.abort(); await this.active.promise; }
+    const active = this.activeRuns.get(run.id);
+    if (active) { active.controller.abort(); await active.promise; }
     else {
       const cancelled = this.store!.runUpdate(scope, run.id, { revision: run.revision, state: 'cancelled', continuation: run.continuation });
       await this.releaseStoppedRun(scope, cancelled);
@@ -731,13 +820,19 @@ export class AiService implements AiTelegramPort {
       bytes, mimeType: file.mimeType, filename: file.name.replace(/[^A-Za-z0-9._ -]/g, '_').slice(0, 128) };
   }
 
+  private maxConcurrentRuns(): number {
+    return this.store ? this.store.getSettings().settings.limits.maxConcurrentRuns : 1;
+  }
+
   private kick(): void {
-    if (this.closed || this.stopping || this.active || this.activeModeration || this.wake || !this.queue.length) return;
+    const limit = this.maxConcurrentRuns();
+    if (this.closed || this.stopping || this.activeRuns.size >= limit || this.activeModeration || this.wake || !this.queue.length) return;
     this.wake = setTimeout(() => { this.wake = undefined; this.beginNext(); }, 0); this.wake.unref();
   }
 
   private canQueue(configured: number): boolean {
-    return this.queue.length < Math.min(8, this.active || this.activeModeration ? configured : Math.max(1, configured));
+    const busy = this.activeRuns.size > 0 || Boolean(this.activeModeration);
+    return this.queue.length < Math.min(16, busy ? configured : Math.max(1, configured));
   }
 
   private scheduleApprovalExpiry(): void {
@@ -767,26 +862,31 @@ export class AiService implements AiTelegramPort {
   }
 
   private beginNext(): void {
-    if (this.closed || this.stopping || this.active || this.activeModeration || !this.queue.length) return;
-    const lease = (this.options.resources ?? defaultResourcePolicy).tryAcquire('agent', 8 * 1024 * 1024);
-    if (!lease) { this.wake = setTimeout(() => { this.wake = undefined; this.beginNext(); }, 250); this.wake.unref(); return; }
-    const queued = this.queue.shift()!;
-    if (queued.task) {
-      const active = { job: queued.task, promise: Promise.resolve() };
-      this.activeModeration = active;
-      active.promise = queued.task.start().finally(() => { lease.release(); this.activeModeration = undefined; this.kick(); });
+    if (this.closed || this.stopping || this.activeModeration || !this.queue.length) return;
+    const limit = this.maxConcurrentRuns();
+    while (this.activeRuns.size < limit && this.queue.length && !this.activeModeration) {
+      const next = this.queue[0]!;
+      if (next.task && this.activeRuns.size > 0) return;
+      const lease = (this.options.resources ?? defaultResourcePolicy).tryAcquire('agent', 8 * 1024 * 1024, limit);
+      if (!lease) { this.wake = setTimeout(() => { this.wake = undefined; this.beginNext(); }, 250); this.wake.unref(); return; }
+      const queued = this.queue.shift()!;
+      if (queued.task) {
+        const active = { job: queued.task, promise: Promise.resolve() };
+        this.activeModeration = active;
+        active.promise = queued.task.start().finally(() => { lease.release(); this.activeModeration = undefined; this.kick(); });
+        void active.promise.catch(() => undefined);
+        return;
+      }
+      const run = this.store!.runGet(queued.scope, queued.runId);
+      if (!run || run.state !== 'queued') { lease.release(); continue; }
+      const active: ActiveRun = { scope: queued.scope, run, checkpoint: checkpointSchema.parse(run.continuation), controller: new AbortController(), promise: Promise.resolve() };
+      this.activeRuns.set(run.id, active);
+      active.promise = this.executeRun(active).finally(() => {
+        this.completions.get(active.run.id)?.resolve(active.run.state);
+        lease.release(); this.activeRuns.delete(active.run.id); this.kick();
+      });
       void active.promise.catch(() => undefined);
-      return;
     }
-    const run = this.store!.runGet(queued.scope, queued.runId);
-    if (!run || run.state !== 'queued') { lease.release(); this.kick(); return; }
-    const active: ActiveRun = { scope: queued.scope, run, checkpoint: checkpointSchema.parse(run.continuation), controller: new AbortController(), promise: Promise.resolve() };
-    this.active = active;
-    active.promise = this.executeRun(active).finally(() => {
-      this.completions.get(active.run.id)?.resolve(active.run.state);
-      lease.release(); this.active = undefined; this.kick();
-    });
-    void active.promise.catch(() => undefined);
   }
 
   private context(active: ActiveRun, source: 'ai' | 'telegram' = 'ai', invocationId?: string, signal = active.workSignal ?? active.controller.signal): InvocationContext {
@@ -802,7 +902,7 @@ export class AiService implements AiTelegramPort {
 
   async deliverNative(context: InvocationContext, file: { bytes: Uint8Array; name: string; mimeType: string }, signal?: AbortSignal): Promise<void> {
     this.selection(context);
-    const active = this.active;
+    const active = context.aiRunId ? this.activeRuns.get(context.aiRunId) : undefined;
     if (!active || context.source !== 'ai' || context.aiRunId !== active.run.id || context.actorId !== active.run.actorId
       || aiScopeId(aiScope(context)) !== aiScopeId(active.scope) || !active.checkpoint.started || !this.delivery) throw new AppError('FORBIDDEN');
     throwIfAborted(active.controller.signal);
@@ -1165,7 +1265,11 @@ export class AiService implements AiTelegramPort {
       }
     }
     this.confirmations.clear();
-    if (this.active) { this.active.controller.abort(); await this.active.promise; }
+    if (this.activeRuns.size) {
+      const running = [...this.activeRuns.values()];
+      for (const active of running) active.controller.abort();
+      await Promise.allSettled(running.map(active => active.promise));
+    }
     await moderation;
     await this.activeModeration?.promise;
     if (!this.store) return;

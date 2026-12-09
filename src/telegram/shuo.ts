@@ -500,11 +500,13 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
     },
     async input(ctx: Context): Promise<boolean> {
       const input = ctx.update.message; const reply = input?.reply_to_message;
-      if (!input || !reply || !ownReply(reply)) return false;
+      if (!input || input.forward_origin || input.external_reply) return false;
+      if (reply && !ownReply(reply)) return false;
       if (!eligible(ctx)) return true;
       const key = sessionKey(ctx)!; const pending = deps.sessions.get(key)?.shuoInput;
-      if (!pending || reply.from?.id !== ctx.me.id || reply.chat.id !== input.chat.id || messageTopicId(reply) !== messageTopicId(input)
-        || pending.promptMessageId !== reply.message_id) return true;
+      if (!pending || pending.promptMessageId === undefined) return Boolean(reply);
+      if (reply && (reply.from?.id !== ctx.me.id || reply.chat.id !== input.chat.id || messageTopicId(reply) !== messageTopicId(input)
+        || pending.promptMessageId !== reply.message_id)) return true;
       let panel: ShuoPanel;
       try { panel = panels.get(pending.panelId, { ...binding(ctx), messageId: pending.messageId }); }
       catch { deps.sessions.clearInput(key, 'shuoInput', pending.panelId); return true; }

@@ -33,7 +33,7 @@ export async function createWebServer(deps: WebDependencies): Promise<FastifyIns
   throwIfAborted(deps.signal);
   const app = Fastify({
     logger: false, trustProxy: false,
-    bodyLimit: 32 * 1024, requestTimeout: deps.config.requestTimeout * 1000,
+    bodyLimit: 256 * 1024, requestTimeout: deps.config.requestTimeout * 1000,
     connectionTimeout: 15_000, keepAliveTimeout: 5_000, routerOptions: { maxParamLength: 128 },
     ajv: { customOptions: { removeAdditional: false, coerceTypes: false, useDefaults: false } },
     return503OnClosing: true,

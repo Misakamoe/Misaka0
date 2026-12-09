@@ -130,9 +130,9 @@ describe('RSS Telegram publishing', () => {
     await f.send(target, 'Feed', { kind: 'entry', entry }, 'en', true, new AbortController().signal);
     const table = messageBlocks(f).find(block => block.type === 'table');
     if (!table) throw new Error('Missing native table');
-    expect(table.cells[0]?.map(cell => plainText(cell.text ?? ''))).toEqual(['[Image 1] [Animation 2]', '[Image 1]']);
+    expect(table.cells[0]?.map(cell => plainText(cell.text ?? ''))).toEqual(['[img 1] [gif 2]', '[img 1]']);
     expect(nodes(table, 'url').map(node => node.url)).toEqual([images[0], images[1], images[0]]);
-    expect(JSON.stringify(messageBlocks(f))).not.toContain('Additional images:');
+    expect(JSON.stringify(messageBlocks(f))).not.toContain('Images:');
   });
 
   it('keeps a styled image marker outside the enclosing article link', async () => {
@@ -143,7 +143,7 @@ describe('RSS Telegram publishing', () => {
     };
     await f.send(target, 'Feed', { kind: 'entry', entry }, 'en', true, new AbortController().signal);
     const body = messageBlocks(f)[2]!;
-    expect(blockText([body])).toBe('A [Image 1] B');
+    expect(blockText([body])).toBe('A [img 1] B');
     expect(nodes(body, 'url').map(node => node.url)).toEqual([article, image, article]);
     expect(nodes(body, 'url').filter(node => node.url === article).every(node => !plainText(node.text as RichText).includes('[Image'))).toBe(true);
   });
@@ -159,7 +159,7 @@ describe('RSS Telegram publishing', () => {
     const top = messageBlocks(f); const details = top.find(block => block.type === 'details');
     expect(details?.blocks).toEqual([
       { type: 'pre', text: content, language: 'text' },
-      { type: 'paragraph', text: [{ type: 'url', text: '[Image 1]', url: image }] },
+      { type: 'paragraph', text: [{ type: 'url', text: '[img 1]', url: image }] },
     ]);
     expect(nodes(top[2], 'url')).toEqual([]);
     expect(nodes(details, 'url').map(node => node.url)).toEqual([image]);
@@ -188,10 +188,10 @@ describe('RSS Telegram publishing', () => {
     const first = fixture(); const second = fixture();
     await first.send(target, 'Feed', { kind: 'entry', entry, part: { index: 1, total: 2 } }, 'en', true, new AbortController().signal);
     expect(nodes(messageBlocks(first), 'pre')).toEqual([{ type: 'pre', text: 'AB' }]);
-    expect(nodes(messageBlocks(first), 'url')).toContainEqual({ type: 'url', text: '[Animation 51]', url: images[50] });
+    expect(nodes(messageBlocks(first), 'url')).toContainEqual({ type: 'url', text: '[gif 51]', url: images[50] });
     await second.send(target, 'Feed', { kind: 'entry', entry, part: { index: 2, total: 2 } }, 'en', true, new AbortController().signal);
     expect(nodes(messageBlocks(second), 'pre')).toEqual([]);
-    expect(nodes(messageBlocks(second), 'url').some(node => node.text === '[Animation 51]')).toBe(false);
+    expect(nodes(messageBlocks(second), 'url').some(node => node.text === '[gif 51]')).toBe(false);
     expect(messageBlocks(second)[0]).toMatchObject({ type: 'animation', animation: { media: images[50] } });
   });
 
@@ -221,7 +221,7 @@ describe('RSS Telegram publishing', () => {
     expect(f.calls).toHaveLength(0);
   });
 
-  it.each([['zh-CN', '阅读全文'], ['zh-TW', '閱讀全文'], ['en', 'Read full text'], ['ja', '全文を読む']] as const)('publishes silently with collapsed content in %s and no automatic entities', async (language, readLabel) => {
+  it.each([['zh-CN', '阅读全文'], ['zh-TW', '閱讀全文'], ['en', 'Read more'], ['ja', '全文を読む']] as const)('publishes silently with collapsed content in %s and no automatic entities', async (language, readLabel) => {
     const f = fixture();
     await f.send(target, 'Source @admin', payload, language, true, new AbortController().signal);
     expect(f.calls).toHaveLength(1);
@@ -252,8 +252,8 @@ describe('RSS Telegram publishing', () => {
       { type: 'paragraph', text: { type: 'bold', text: 'Keep this title' } },
       { type: 'paragraph', text: ['前', { type: 'url', text: 'example.com', url: 'https://example.com/' }, '后 ',
         { type: 'url', text: '下载', url: 'https://example.com/download#section' }, '之后普通文字'] },
-      { type: 'blockquote', blocks: [{ type: 'paragraph', text: ['Source: <b>@all /help example.org</b>', ' ',
-        { type: 'button', button: { text: 'Open original', url: entry.url, style: 'primary' } }] }] },
+      { type: 'blockquote', blocks: [{ type: 'paragraph', text: ['From: <b>@all /help example.org</b>', ' ',
+        { type: 'button', button: { text: 'Original', url: entry.url, style: 'primary' } }] }] },
     ] });
   });
   it.each([
@@ -267,7 +267,7 @@ describe('RSS Telegram publishing', () => {
     await f.send(target, 'Feed', { ...payload, entry: { ...payload.entry, publishedAt } }, 'en', true, new AbortController().signal);
     const localTime = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(new Date(publishedAt));
     expect(f.calls[0]!.body.rich_message).toMatchObject({ blocks: expect.arrayContaining([
-      { type: 'blockquote', blocks: [{ type: 'paragraph', text: [localTime, '\n', 'Source: Feed', ' ', { type: 'button', button: { text: 'Open original', url: payload.entry.url, style: 'primary' } }] }] },
+      { type: 'blockquote', blocks: [{ type: 'paragraph', text: [localTime, '\n', 'From: Feed', ' ', { type: 'button', button: { text: 'Original', url: payload.entry.url, style: 'primary' } }] }] },
     ]) });
     expect(JSON.stringify(f.calls[0]!.body)).not.toContain('"type":"date_time"');
     expect(localTime).not.toBe(new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(new Date(publishedAt)));
@@ -345,7 +345,7 @@ describe('RSS Telegram publishing', () => {
     expect(fallback.blocks[0]).toEqual({ type: 'paragraph', text: { type: 'bold', text: payload.entry.title } });
     expect(fallback.blocks).toContainEqual({ type: 'paragraph', text: [{ type: 'url', text: 'Image 1', url: 'https://news.example.com/image.jpg' }] });
     expect(fallback.blocks).toContainEqual({ type: 'blockquote', blocks: [{ type: 'paragraph', text: expect.arrayContaining([
-      'Source: Feed', { type: 'button', button: { text: 'Open original', url: payload.entry.url, style: 'primary' } },
+      'From: Feed', { type: 'button', button: { text: 'Original', url: payload.entry.url, style: 'primary' } },
     ]) }] });
     expect(JSON.stringify(f.calls[0]!.body)).toContain('"type":"photo"');
     expect(JSON.stringify(f.calls[1]!.body)).not.toContain('"type":"photo"');
@@ -362,7 +362,7 @@ describe('RSS Telegram publishing', () => {
     const uploaded = (f.rawCalls[1]!.body.rich_message as Parameters<Bot['api']['sendRichMessage']>[1]).blocks!;
     expect(uploaded[0]).toMatchObject({ type: 'photo', photo: { media: expect.any(InputFile) } });
     expect(JSON.stringify(messageBlocks(f, 1))).toContain(url);
-    expect(JSON.stringify(messageBlocks(f, 1))).toContain('[Image 1]');
+    expect(JSON.stringify(messageBlocks(f, 1))).toContain('[img 1]');
     expect(JSON.stringify(messageBlocks(f, 1))).not.toContain('Images could not be embedded');
     expect(f.calls.every(call => call.body.disable_notification === true)).toBe(true);
   });
@@ -377,7 +377,7 @@ describe('RSS Telegram publishing', () => {
     expect(nodes(uploaded, 'slideshow')).toEqual([]);
     expect(nodes(uploaded, 'animation')).toEqual([]);
     expect(messageBlocks(f, 1)).toContainEqual({ type: 'paragraph', text: [
-      { type: 'url', text: 'Image 1', url: images[0] }, ' | ', { type: 'url', text: 'Animation 3', url: images[2] },
+      { type: 'url', text: 'Image 1', url: images[0] }, ' | ', { type: 'url', text: 'GIF 3', url: images[2] },
     ] });
     expect(messageBlocks(f, 1).slice(4)).toEqual(messageBlocks(f).slice(2));
     expect(f.calls.every(call => call.body.disable_notification === true && call.body.message_thread_id === target.threadId)).toBe(true);
@@ -500,9 +500,9 @@ describe('RSS Telegram publishing', () => {
     const images = Array.from({ length: 53 }, (_, index) => `https://example.com/${index + 1}.${index === 52 ? 'gif' : 'jpg'}`);
     await f.send(target, 'Feed', { ...payload, entry: { ...payload.entry, images }, part: { index: 2, total: 2 } }, 'en', true, new AbortController().signal);
     expect(f.prepare.mock.calls.map(call => call[0])).toEqual(images.slice(50, 52));
-    expect(messageBlocks(f, 1)).toContainEqual({ type: 'paragraph', text: 'Images, part 2/2' });
+    expect(messageBlocks(f, 1)).toContainEqual({ type: 'paragraph', text: 'Images 2/2' });
     expect(messageBlocks(f, 1)).toContainEqual({ type: 'paragraph', text: [
-      { type: 'url', text: 'Image 51', url: images[50] }, ' | ', { type: 'url', text: 'Animation 53', url: images[52] },
+      { type: 'url', text: 'Image 51', url: images[50] }, ' | ', { type: 'url', text: 'GIF 53', url: images[52] },
     ] });
     expect(messageBlocks(f, 1)[0]?.type).toBe('photo');
     expect(nodes(messageBlocks(f, 1), 'url').map(node => node.url)).toEqual([images[50], images[52]]);
@@ -567,7 +567,7 @@ describe('RSS Telegram publishing', () => {
     await f.send(target, 'Feed', { ...payload, entry: { ...payload.entry, images }, part: { index: 2, total: 2 } }, 'en', true, new AbortController().signal);
     const { blocks } = f.calls[0]!.body.rich_message as { blocks: { type: string }[] };
     expect(blocks[1]).toEqual({ type: 'paragraph', text: { type: 'bold', text: payload.entry.title } });
-    expect(blocks[2]).toEqual({ type: 'paragraph', text: 'Images, part 2/2' });
+    expect(blocks[2]).toEqual({ type: 'paragraph', text: 'Images 2/2' });
     expect(blocks.at(-1)).toMatchObject({ type: 'blockquote' });
     expect(blocks.some(block => block.type === 'details')).toBe(false);
     expect(JSON.stringify(blocks)).not.toContain('content content');
@@ -578,7 +578,7 @@ describe('RSS Telegram publishing', () => {
     await f.send(target, 'Feed', { ...payload, entry: { ...payload.entry, images }, part: { index: 2, total: 2 } }, 'en', true, new AbortController().signal);
     expect(f.calls).toHaveLength(2);
     expect(f.calls[1]!.body.rich_message).toMatchObject({ blocks: expect.arrayContaining([
-      { type: 'paragraph', text: 'Images could not be embedded. Open the original images below:' },
+      { type: 'paragraph', text: "Images couldn't be embedded. View them directly:" },
       { type: 'paragraph', text: [{ type: 'url', text: 'Image 51', url: images[50] }, ' | ', { type: 'url', text: 'Image 52', url: images[51] }] },
     ]) });
     expect(JSON.stringify(f.calls[1]!.body)).not.toContain('"type":"slideshow"');
@@ -611,13 +611,13 @@ describe('RSS Telegram publishing', () => {
     await f.send(target, 'Feed', { ...payload, entry: { ...payload.entry, image } }, 'en', true, new AbortController().signal);
     expect(messageBlocks(f)[0]).toEqual({ type: 'animation', animation: { type: 'animation', media: image } });
     expect(JSON.stringify(messageBlocks(f))).not.toContain('[Animation');
-    expect(JSON.stringify(messageBlocks(f))).not.toContain('Additional images:');
+    expect(JSON.stringify(messageBlocks(f))).not.toContain('Images:');
   });
   it.each([
     ['zh-CN', '[图2]', '[动图3]', '附图：'],
     ['zh-TW', '[圖2]', '[動圖3]', '附圖：'],
-    ['en', '[Image 2]', '[Animation 3]', 'Additional images:'],
-    ['ja', '[画像2]', '[アニメーション3]', '追加画像：'],
+    ['en', '[img 2]', '[gif 3]', 'Images:'],
+    ['ja', '[画像2]', '[GIF3]', '画像:'],
   ] as const)('inserts %s body image markers in original order and separates metadata-only images', async (language, photoLabel, animationLabel, attachedLabel) => {
     const f = fixture();
     const entry = parseFeed('<rss xmlns:media="urn:media"><channel><item><title>Article</title><media:thumbnail url="https://example.com/cover.jpg"/><description><![CDATA[A<img src="https://example.com/photo.jpg"/>B<img src="https://example.com/motion.gif"/>C]]></description></item></channel></rss>', 'https://example.com/feed').entries[0]!;
@@ -644,7 +644,7 @@ describe('RSS Telegram publishing', () => {
     expect(messageBlocks(f)[0]?.type).toBe('photo');
     const body = messageBlocks(f)[2];
     if (body?.type !== 'paragraph') throw new Error('Missing body');
-    expect(plainText(body.text)).toBe('A [Image 1] B [Image 1] C');
+    expect(plainText(body.text)).toBe('A [img 1] B [img 1] C');
   });
   it('does not redirect an image marker to an enclosing article hyperlink', async () => {
     const f = fixture();
@@ -652,7 +652,7 @@ describe('RSS Telegram publishing', () => {
     await f.send(target, 'Feed', { kind: 'entry', entry }, 'en', true, new AbortController().signal);
     expect(messageBlocks(f)[2]).toEqual({ type: 'paragraph', text: [
       { type: 'url', text: 'before', url: 'https://example.com/article' }, ' ',
-      { type: 'url', text: '[Image 1]', url: 'https://example.com/photo.jpg' }, ' ',
+      { type: 'url', text: '[img 1]', url: 'https://example.com/photo.jpg' }, ' ',
       { type: 'url', text: 'after', url: 'https://example.com/article' },
     ] });
   });
@@ -666,7 +666,7 @@ describe('RSS Telegram publishing', () => {
     expect(plainText(preview.text)).not.toContain('[Image');
     const details = blocks.find(block => block.type === 'details');
     if (!details || details.blocks[0]?.type !== 'paragraph') throw new Error('Missing full body');
-    expect(plainText(details.blocks[0].text)).toBe('x'.repeat(20) + ' [Image 1] ' + 'y'.repeat(300));
+    expect(plainText(details.blocks[0].text)).toBe('x'.repeat(20) + ' [img 1] ' + 'y'.repeat(300));
   });
   it('keeps global media indexes when full text references an animation beyond the first 50 attachments', async () => {
     const images = Array.from({ length: 51 }, (_, index) => `https://example.com/${index + 1}.${index === 50 ? 'gif' : 'jpg'}`);
@@ -676,12 +676,12 @@ describe('RSS Telegram publishing', () => {
     expect(messageBlocks(first)[0]).toMatchObject({ type: 'slideshow', blocks: expect.arrayContaining([
       { type: 'photo', photo: { type: 'photo', media: images[49] } },
     ]) });
-    expect(JSON.stringify(messageBlocks(first))).toContain('"text":"[Animation 51]"');
+    expect(JSON.stringify(messageBlocks(first))).toContain('"text":"[gif 51]"');
     expect(JSON.stringify(messageBlocks(first))).toContain(images[50]);
     expect(JSON.stringify(messageBlocks(first))).not.toContain('"type":"animation"');
     await second.send(target, 'Feed', { kind: 'entry', entry, part: { index: 2, total: 2 } }, 'en', true, new AbortController().signal);
     expect(messageBlocks(second)[0]).toEqual({ type: 'animation', animation: { type: 'animation', media: images[50] } });
-    expect(JSON.stringify(messageBlocks(second))).not.toContain('[Animation 51]');
+    expect(JSON.stringify(messageBlocks(second))).not.toContain('[gif 51]');
     expect(JSON.stringify(messageBlocks(second))).not.toContain('"text":"AB"');
   });
   it.each([false, true])('bounds maximum-size text with repeated markers and additional images (formatted=%s)', async formatted => {
@@ -697,14 +697,14 @@ describe('RSS Telegram publishing', () => {
     if (!details) throw new Error('Missing full body');
     const text = blockText(details.blocks);
     expect(text.length).toBeLessThan(32768 - 1000);
-    expect(text.match(/\[Animation 1000\]/g)).toHaveLength(1000);
+    expect(text.match(/\[gif 1000\]/g)).toHaveLength(1000);
   });
   it('uses original animation links on definite rejection, without degrading into a static photo', async () => {
     const f = fixture(); f.fail(400);
     const images = ['https://example.com/motion.gif'];
     await f.send(target, 'Feed', { ...payload, entry: { ...payload.entry, images, animationIndices: [0] } }, 'en', true, new AbortController().signal);
     expect(messageBlocks(f)[0]?.type).toBe('animation');
-    expect(messageBlocks(f, 1)).toContainEqual({ type: 'paragraph', text: [{ type: 'url', text: 'Animation 1', url: images[0] }] });
+    expect(messageBlocks(f, 1)).toContainEqual({ type: 'paragraph', text: [{ type: 'url', text: 'GIF 1', url: images[0] }] });
     expect(JSON.stringify(messageBlocks(f, 1))).not.toContain('"type":"photo"');
     expect(JSON.stringify(messageBlocks(f, 1))).not.toContain('"type":"animation"');
   });

@@ -44,7 +44,7 @@ describe('server-owned Telegram panels', () => {
     expect(first.id).toMatch(/^[a-f0-9]{24}$/);
     expect(second.id).not.toBe(first.id);
     expect(first.id).not.toContain(binding.key);
-    expect(first.expiresAt).toBe(601_000);
+    expect(first.expiresAt).toBe(1_801_000);
     expect(first.value.secret).toBe('server-only');
     expect(store.size).toBe(2);
     expect(vi.getTimerCount()).toBe(1);
@@ -109,7 +109,7 @@ describe('server-owned Telegram panels', () => {
     expect(panel.binding.userId).toBe(300);
     expect(store.get(panel.id, callback)).toBe(panel);
     expect(() => store.get(panel.id, { ...callback, key: 'forged-owner' }, () => true)).toThrow('FORBIDDEN');
-    await vi.advanceTimersByTimeAsync(600_000);
+    await vi.advanceTimersByTimeAsync(1_800_000);
     expect(() => store.get(panel.id, other, () => true)).toThrow('CONFIRMATION_EXPIRED');
   });
   it.each([{ botId: 101 }, { chatId: -201 }, { threadId: 5 }, { threadId: undefined }, { messageId: 43 }])('never shares across a mismatched message namespace %j', async mismatch => {

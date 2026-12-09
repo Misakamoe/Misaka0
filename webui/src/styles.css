@@ -185,6 +185,36 @@ th p { margin-bottom: 0; }
 .effective-values { margin: 16px 0 0; }
 .effective-values > div { display: grid; grid-template-columns: 1fr 1fr; padding: 10px 0; border-top: 1px solid var(--line); }
 .effective-values dd { margin: 0; }
+.ai-panel { max-width: 920px; }
+.ai-overview { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 20px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); margin-bottom: 24px; }
+.ai-overview-stats { display: flex; flex-wrap: wrap; gap: 18px; font-size: .84rem; }
+.ai-overview-stats span { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.ai-overview-stats strong { color: var(--text); font-weight: 600; }
+.ai-overview-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.ai-tabs { display: flex; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid var(--line); padding-bottom: 10px; margin-bottom: 24px; }
+.ai-tabs button { border-color: transparent; background: transparent; padding: 8px 14px; min-height: 36px; }
+.ai-tabs button[aria-selected='true'] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.ai-card-list { display: grid; gap: 14px; margin-bottom: 20px; }
+.ai-card { border: 1px solid var(--line); border-radius: 6px; padding: 18px 20px; background: var(--surface); }
+.ai-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.ai-card-title { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.ai-card-title h3 { margin: 0; font-size: .96rem; font-weight: 600; }
+.ai-card-meta { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: .8rem; color: var(--muted); overflow-wrap: anywhere; }
+.ai-pill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: .72rem; background: var(--subtle); color: var(--text); border: 1px solid var(--line); }
+.ai-pill.ok { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.ai-pill.warn { background: var(--danger-soft); border-color: var(--danger); color: var(--danger); }
+.ai-form-card { border: 1px solid var(--accent); border-radius: 6px; padding: 22px; background: var(--bg); margin-bottom: 22px; }
+.ai-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.ai-form-grid .full { grid-column: 1 / -1; }
+.ai-form-grid input:not([type='checkbox']), .ai-form-grid select, .ai-form-grid textarea { width: 100%; }
+.ai-check-row { display: flex; flex-wrap: wrap; gap: 12px 18px; }
+.ai-check-row label { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-weight: 450; }
+.ai-preset-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.ai-preset-chips button { min-height: 32px; padding: 5px 12px; font-size: .78rem; }
+.ai-test-bar { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; padding-top: 14px; border-top: 1px solid var(--line); margin-top: 16px; }
+.ai-test-bar > div { flex: 1; min-width: 180px; }
+.ai-test-bar input { width: 100%; }
+@media (max-width: 700px) { .ai-form-grid { grid-template-columns: 1fr; } }
 summary { cursor: pointer; }
 dialog { border: 1px solid var(--line); border-radius: 6px; padding: 28px; width: min(480px, calc(100vw - 32px)); background: var(--surface); color: var(--text); box-shadow: 0 20px 90px var(--shadow); }
 dialog::backdrop { background: var(--backdrop); backdrop-filter: blur(2px); }

@@ -202,7 +202,7 @@ describe('legacy and frontend isolation', () => {
     expect(dockerfile).toContain('USER node');
     expect(compose).toContain('read_only: true');
     expect(compose).toContain('no-new-privileges:true');
-    expect(compose).toContain('pids_limit: 64');
+    expect(compose).toContain('pids_limit: 256');
     expect(compose).toContain('cap_drop:');
     expect(compose).toContain('- ALL');
     expect(compose).toContain('MISAKA_SHUO_GITHUB_TOKEN: ${MISAKA_SHUO_GITHUB_TOKEN:-}');

@@ -38,6 +38,10 @@ const MAX_FILE_BYTES = 8 * 1024 * 1024;
 const MAX_PACK_BYTES = 20 * 1024 * 1024;
 const MAX_SINGLE_RESULT_BYTES = 10 * 1024 * 1024;
 const SOURCE_TTL = 600_000;
+const MAX_OWNER_SOURCES = 20;
+const MAX_CONCURRENT_JOBS = 2;
+const MAX_OWNER_QUEUED_JOBS = 16;
+const MAX_TOTAL_JOBS = 32;
 const dimensionSchema = z.number().int().min(1).max(512);
 const boundedText = (max: number) => z.string().max(max).refine(value => value.length <= max && !/\p{Cc}/u.test(value));
 const fileSchema = z.strictObject({
@@ -60,7 +64,16 @@ interface Source {
   expires: number;
   set?: StickerSet;
 }
-interface Job { source: string; owner: string; controller: AbortController; promise: Promise<unknown> }
+interface Job {
+  scope: string;
+  source: string;
+  owner: string;
+  controller: AbortController;
+  promise: Promise<unknown>;
+  started: boolean;
+  start: () => void;
+}
+type StickerResources = Pick<ResourcePolicy, 'tryAcquire'> & Partial<Pick<ResourcePolicy, 'acquire'>>;
 
 function formats(kind: StickerKind): StickerFormat[] {
   return kind === 'static' ? ['original', 'png', 'jpg', 'webp'] : ['original', 'png', 'gif'];
@@ -83,12 +96,14 @@ export class StickerService {
   private readonly now: () => number;
   private readonly capacity: number;
   private readonly tempDirectory: string | undefined;
-  private readonly resources: Pick<ResourcePolicy, 'tryAcquire'>;
+  private readonly resources: StickerResources;
   private readonly sources = new Map<string, Source>();
-  private readonly jobs = new Map<string, Job>();
+  private readonly jobs = new Set<Job>();
+  private readonly queue: Job[] = [];
+  private activeJobs = 0;
   private closed = false;
 
-  constructor(options: { transport: StickerTransport; convert?: StickerConverter; now?: () => number; capacity?: number; tempDirectory?: string; resources?: Pick<ResourcePolicy, 'tryAcquire'> }) {
+  constructor(options: { transport: StickerTransport; convert?: StickerConverter; now?: () => number; capacity?: number; tempDirectory?: string; resources?: StickerResources }) {
     this.transport = options.transport;
     this.resources = options.resources ?? defaultResourcePolicy;
     this.converter = options.convert ?? (async (request, signal) => {
@@ -101,7 +116,7 @@ export class StickerService {
     this.now = options.now ?? Date.now;
     this.capacity = options.capacity ?? 200;
     this.tempDirectory = options.tempDirectory;
-    if (!Number.isSafeInteger(this.capacity) || this.capacity < 1 || this.capacity > 200) throw new AppError('INVALID_INPUT');
+    if (!Number.isSafeInteger(this.capacity) || this.capacity < 1 || this.capacity > 1000) throw new AppError('INVALID_INPUT');
   }
 
   capture(context: InvocationContext, source: StickerCapture, sourceMessageId: number): string {
@@ -115,7 +130,13 @@ export class StickerService {
         && JSON.stringify(existing.capture) === JSON.stringify(parsed.data)) return reference;
     }
     const owner = `${context.botId}:${context.actorId}`;
-    if (this.sources.size >= this.capacity || [...this.sources.values()].filter(item => item.owner === owner).length >= 8) throw new AppError('CAPACITY');
+    const ownerLimit = Math.min(MAX_OWNER_SOURCES, this.capacity);
+    while ([...this.sources.values()].filter(item => item.owner === owner).length >= ownerLimit) {
+      if (!this.evictOldestIdle(owner)) throw new AppError('CAPACITY');
+    }
+    while (this.sources.size >= this.capacity) {
+      if (!this.evictOldestIdle()) throw new AppError('CAPACITY');
+    }
     let reference: string;
     do { reference = randomBytes(12).toString('hex'); } while (this.sources.has(reference));
     this.sources.set(reference, {
@@ -197,7 +218,9 @@ export class StickerService {
       let delivery: StickerResult['delivery'] = 'document';
       if (source.capture.kind === 'pack') {
         if (!this.tempDirectory) throw new AppError('UNAVAILABLE');
-        const lease = this.resources.tryAcquire('heavy', 48 * 1024 * 1024);
+        const lease = this.resources.acquire
+          ? await this.resources.acquire('heavy', 48 * 1024 * 1024, signal)
+          : this.resources.tryAcquire('heavy', 48 * 1024 * 1024);
         if (!lease) throw new AppError('CAPACITY');
         try {
           const set = await this.resolveSet(source, input.source, signal);
@@ -238,18 +261,20 @@ export class StickerService {
   }
 
   async cancel(context: InvocationContext, sourceRef?: string): Promise<{ cancelled: boolean }> {
-    const job = this.jobs.get(this.scope(context));
-    if (!job || sourceRef !== undefined && job.source !== sourceRef) return { cancelled: false };
-    job.controller.abort();
-    await Promise.allSettled([job.promise]);
+    const scope = this.scope(context);
+    const matching = [...this.jobs].filter(job => job.scope === scope && (sourceRef === undefined || job.source === sourceRef));
+    if (!matching.length) return { cancelled: false };
+    for (const job of matching) job.controller.abort();
+    await Promise.allSettled(matching.map(job => job.promise));
     return { cancelled: true };
   }
 
   async stop(): Promise<void> {
     this.closed = true;
     this.sources.clear();
-    for (const job of this.jobs.values()) job.controller.abort();
-    await Promise.allSettled([...this.jobs.values()].map(job => job.promise));
+    const all = [...this.jobs];
+    for (const job of all) job.controller.abort();
+    await Promise.allSettled(all.map(job => job.promise));
   }
 
   private scope(context: InvocationContext): string {
@@ -268,11 +293,28 @@ export class StickerService {
     return source;
   }
 
+  private isSourceBusy(reference: string): boolean {
+    for (const job of this.jobs) if (job.source === reference) return true;
+    return false;
+  }
+
+  private evictOldestIdle(owner?: string): boolean {
+    for (const [reference, source] of this.sources) {
+      if (owner !== undefined && source.owner !== owner) continue;
+      if (this.isSourceBusy(reference)) continue;
+      this.sources.delete(reference);
+      return true;
+    }
+    return false;
+  }
+
   private remove(reference: string): void {
     const source = this.sources.get(reference);
     this.sources.delete(reference);
-    const job = source && this.jobs.get(source.scope);
-    if (job?.source === reference) job.controller.abort();
+    if (!source) return;
+    for (const job of this.jobs) {
+      if (job.scope === source.scope && job.source === reference) job.controller.abort();
+    }
   }
 
   private prune(): void {
@@ -284,15 +326,43 @@ export class StickerService {
     if (this.closed || this.sources.get(reference) !== source || source.expires <= this.now()) throw new AppError('CANCELLED');
   }
 
+  private pumpQueue(): void {
+    while (this.activeJobs < MAX_CONCURRENT_JOBS && this.queue.length > 0) {
+      const next = this.queue.shift()!;
+      if (next.started) continue;
+      next.started = true;
+      this.activeJobs++;
+      next.start();
+    }
+  }
+
   private run<T>(context: InvocationContext, source: string, operation: (signal: AbortSignal) => Promise<T>): Promise<T> {
     const scope = this.scope(context);
     const owner = `${context.botId}:${context.actorId}`;
-    if (this.jobs.size >= 2 || [...this.jobs.values()].some(job => job.owner === owner)) throw new AppError('CAPACITY');
+    const ownerJobs = [...this.jobs].filter(job => job.owner === owner).length;
+    if (this.jobs.size >= MAX_TOTAL_JOBS || ownerJobs >= MAX_OWNER_QUEUED_JOBS) throw new AppError('CAPACITY');
     const controller = new AbortController();
     const abort = () => controller.abort();
     context.signal.addEventListener('abort', abort, { once: true });
     if (context.signal.aborted) controller.abort();
-    const promise = Promise.resolve().then(() => {
+
+    let releaseTurn!: () => void;
+    const turnReady = new Promise<void>(resolve => { releaseTurn = resolve; });
+    const onQueuedAbort = () => {
+      const index = this.queue.indexOf(job);
+      if (index >= 0) this.queue.splice(index, 1);
+      releaseTurn();
+    };
+    controller.signal.addEventListener('abort', onQueuedAbort, { once: true });
+
+    const job: Job = {
+      scope, source, owner, controller, promise: Promise.resolve(), started: false,
+      start: () => {
+        controller.signal.removeEventListener('abort', onQueuedAbort);
+        releaseTurn();
+      },
+    };
+    const promise = turnReady.then(() => {
       throwIfAborted(controller.signal);
       return operation(controller.signal);
     }).catch((error: unknown) => {
@@ -301,9 +371,19 @@ export class StickerService {
       throw new AppError(error instanceof AppError ? error.code : 'UNAVAILABLE');
     }).finally(() => {
       context.signal.removeEventListener('abort', abort);
-      this.jobs.delete(scope);
+      controller.signal.removeEventListener('abort', onQueuedAbort);
+      const index = this.queue.indexOf(job);
+      if (index >= 0) this.queue.splice(index, 1);
+      this.jobs.delete(job);
+      if (job.started) {
+        this.activeJobs = Math.max(0, this.activeJobs - 1);
+        this.pumpQueue();
+      }
     });
-    this.jobs.set(scope, { source, owner, controller, promise });
+    job.promise = promise;
+    this.jobs.add(job);
+    this.queue.push(job);
+    this.pumpQueue();
     return promise;
   }
 

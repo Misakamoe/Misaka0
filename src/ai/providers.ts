@@ -95,8 +95,6 @@ export function createAiProvider(input: ProviderProfile, dependencies: AiProvide
   if (!['openai-responses', 'openai-chat-completions', 'anthropic-messages', 'google-generate-content'].includes(profile.protocol)
     || !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/.test(profile.model)
     || !profile.apiKey || profile.apiKey.length > 2048 || /[^\x21-\x7e]/.test(profile.apiKey)) throw new AiProtocolError('INVALID_INPUT', undefined, false);
-  if (profile.protocol === 'anthropic-messages' && profile.origin !== 'https://api.anthropic.com'
-    || profile.protocol === 'google-generate-content' && profile.origin !== 'https://generativelanguage.googleapis.com') throw new AiProtocolError('UNSAFE_URL', undefined, false);
   if (profile.model.startsWith('claude-fable-') && profile.retention !== 'fable-30-days-approved') throw new AiProtocolError('UNSUPPORTED', undefined, false);
   for (const values of [profile.capabilities.input, profile.capabilities.output]) {
     if (!Array.isArray(values) || !values.length || values.some(value => !['text', 'image', 'audio', 'file'].includes(value))) throw new AiProtocolError('UNSUPPORTED', undefined, false);
@@ -235,9 +233,7 @@ export function providerBasePath(protocol: ProviderProtocol, input = ''): string
   const fallback = protocol === 'google-generate-content' ? '/v1beta' : '/v1';
   if (typeof input !== 'string' || input.length > 256 || input && (!/^\/(?:[A-Za-z0-9._~-]+\/?)*$/.test(input)
     || input.split('/').some(segment => segment === '.' || segment === '..'))) throw new AiProtocolError('UNSAFE_URL', undefined, false);
-  const path = !input || input === '/' ? fallback : input.replace(/\/$/, '');
-  if ((protocol === 'anthropic-messages' || protocol === 'google-generate-content') && path !== fallback) throw new AiProtocolError('UNSAFE_URL', undefined, false);
-  return path;
+  return !input || input === '/' ? fallback : input.replace(/\/$/, '');
 }
 export function inlineImageTransport(profile: Pick<ProviderProfile, 'protocol' | 'origin' | 'basePath'>): boolean {
   return profile.protocol === 'openai-chat-completions' || profile.protocol === 'openai-responses'

@@ -104,19 +104,20 @@ describe('production sticker application wiring', () => {
     expect(f.network).not.toHaveBeenCalled();
   });
 
-  it('shares the exact injected application heavy lane and recovers after contention', async () => {
+  it('shares the exact injected application heavy lane and queues until contention clears', async () => {
     const resources = new ResourcePolicy({ heavyBytes: 96 * 1024 * 1024 });
     const f = await fixture(resources);
     const source = await f.capture('static');
     const heavy = resources.tryAcquire('heavy', 64 * 1024 * 1024)!;
     expect(heavy).toBeDefined();
+    let queuedDone = false;
+    const queued = f.convert(source, 'png').then(result => { queuedDone = true; return result; });
     try {
-      expect(await f.convert(source, 'png')).toMatchObject({ status: 'failed', error: { code: 'CAPACITY' } });
-      expect(f.transport.send).not.toHaveBeenCalled();
       expect(await f.convert(source, 'original')).toMatchObject({ status: 'succeeded', data: { format: 'webp' } });
       expect(f.transport.send.mock.calls.at(-1)![1].data).toBe(f.originals.static);
+      expect(queuedDone).toBe(false);
     } finally { heavy.release(); }
-    expect(await f.convert(source, 'png')).toMatchObject({ status: 'succeeded', data: { format: 'png' } });
+    expect(await queued).toMatchObject({ status: 'succeeded', data: { format: 'png' } });
     const available = resources.tryAcquire('heavy', 96 * 1024 * 1024);
     expect(available).toBeDefined();
     available?.release();

@@ -72,7 +72,7 @@ describe('private relay ownership and contracts', () => {
     }
     f.admins.delete(2);
     expect(f.service.status(f.visitor)).toMatchObject({ available: false, contact: { routingActive: false } });
-    expect(f.service.classify(f.visitor)).toBe('blocked');
+    expect(f.service.classify(f.visitor)).toBe('none');
     expect(() => f.service.list(f.owner)).toThrow('FORBIDDEN');
     expect(() => f.service.list(context(1))).toThrow('FORBIDDEN');
     await expect(f.service.send(f.visitor, f.capture(f.visitor, 2))).rejects.toThrow('UNAVAILABLE');
@@ -139,7 +139,7 @@ describe('relay consent and temporary routing', () => {
     const contact = f.service.status(f.visitor).contact!;
     await f.service.resume(f.visitor, { id: contact.id, revision: contact.revision });
     f.advance(10 * 60_000 + 1);
-    expect(f.service.classify(f.visitor)).toBe('blocked');
+    expect(f.service.classify(f.visitor)).toBe('none');
   });
 
   it('deduplicates concurrent pending requests and enforces consent, revisions and cooldown', async () => {
@@ -189,11 +189,11 @@ describe('relay consent and temporary routing', () => {
     await expect(f.service.resume(f.owner, { id: accepted.id, revision: accepted.revision })).rejects.toThrow('FORBIDDEN');
     await expect(f.service.resume(f.visitor, { id: accepted.id, revision: 0 })).rejects.toThrow('CONFLICT');
     expect(await f.service.resume(f.visitor, { id: accepted.id, revision: accepted.revision })).toMatchObject({ routingActive: true });
-    f.advance(600_001); expect(f.service.classify(f.visitor)).toBe('blocked');
+    f.advance(600_001); expect(f.service.classify(f.visitor)).toBe('none');
     expect(f.service.classify(f.visitor, notice)).toBe('reply');
     expect(await f.service.resume(context(10, 9), { id: accepted.id, revision: accepted.revision })).toMatchObject({ routingActive: true });
     const restored = await f.restart();
-    expect(restored.classify(f.visitor)).toBe('blocked');
+    expect(restored.classify(f.visitor)).toBe('none');
     expect(restored.classify(f.visitor, notice)).toBe('reply');
     expect(await restored.resume(context(10, 9), { id: accepted.id, revision: accepted.revision })).toMatchObject({ routingActive: true });
   });
@@ -206,9 +206,9 @@ describe('relay consent and temporary routing', () => {
     expect(f.service.classify(f.visitor)).toBe('none');
     const other = context(11, 9); const otherPending = await f.request(other);
     const restored = await f.restart();
-    expect(restored.classify(other)).toBe('blocked');
+    expect(restored.classify(other)).toBe('none');
     await restored.change(f.owner, 'accept', { id: otherPending.id, revision: otherPending.revision });
-    expect(restored.classify(other)).toBe('blocked');
+    expect(restored.classify(other)).toBe('none');
   });
   it('persists scoped resume consumption without reactivating duplicates after cancellation or restart', async () => {
     const f = await fixture(); await f.enable(); const accepted = await f.accept();
@@ -252,19 +252,19 @@ describe('relay consent and temporary routing', () => {
     const f = await fixture(); await f.enable(); const accepted = await f.accept();
     await f.service.configure(f.owner, { enabled: false, revision: 1 });
     expect(f.service.status(f.visitor)).toMatchObject({ available: false, contact: { id: accepted.id, status: 'accepted', routingActive: false } });
-    await f.enable(); expect(f.service.classify(f.visitor)).toBe('blocked');
+    await f.enable(); expect(f.service.classify(f.visitor)).toBe('none');
     await f.service.resume(f.visitor, { id: accepted.id, revision: accepted.revision }); expect(f.service.classify(f.visitor)).toBe('active');
   });
   it('reserves pending contact messages before acceptance, after expiry and across restart', async () => {
     const f = await fixture(); await f.enable(); const pending = await f.request();
-    expect(f.service.classify(f.visitor)).toBe('blocked');
-    expect(f.service.classify(f.visitor, 90_000)).toBe('blocked');
+    expect(f.service.classify(f.visitor)).toBe('none');
+    expect(f.service.classify(f.visitor, 90_000)).toBe('none');
     expect(f.service.classify(context(10, 8))).toBe('none');
-    f.advance(600_001); expect(f.service.classify(f.visitor)).toBe('blocked');
+    f.advance(600_001); expect(f.service.classify(f.visitor)).toBe('none');
     await f.service.change(f.owner, 'accept', { id: pending.id, revision: pending.revision });
-    expect(f.service.classify(f.visitor)).toBe('blocked');
+    expect(f.service.classify(f.visitor)).toBe('none');
     await expect(f.service.send(f.visitor, f.capture(f.visitor, 2))).rejects.toThrow('FORBIDDEN');
-    const restored = await f.restart(); expect(restored.classify(f.visitor)).toBe('blocked');
+    const restored = await f.restart(); expect(restored.classify(f.visitor)).toBe('none');
     expect(restored.status(f.visitor).contact?.routingActive).toBe(false);
   });
   it('does not promote a pending claim that expires during its acceptance notification', async () => {
@@ -273,7 +273,7 @@ describe('relay consent and temporary routing', () => {
     f.transport.notify.mockImplementationOnce(async () => { entered.resolve(); return release.promise; });
     const accepting = f.service.change(f.owner, 'accept', { id: pending.id, revision: pending.revision });
     await entered.promise; f.advance(600_001); release.resolve(40_000); await accepting;
-    expect(f.service.classify(f.visitor)).toBe('blocked');
+    expect(f.service.classify(f.visitor)).toBe('none');
   });
   it('keeps an explicit suspension across pruning but forgets it on restart without resuming relay', async () => {
     const f = await fixture(); await f.enable(); await f.accept(); f.service.suspend(f.visitor);
@@ -283,7 +283,7 @@ describe('relay consent and temporary routing', () => {
     await expect(f.service.send(f.visitor, f.capture(f.visitor, 2, 90_000))).rejects.toThrow('FORBIDDEN');
     await f.service.configure(f.owner, { enabled: false, revision: 1 }); await f.enable();
     expect(f.service.classify(f.visitor)).toBe('none');
-    const restored = await f.restart(); expect(restored.classify(f.visitor)).toBe('blocked');
+    const restored = await f.restart(); expect(restored.classify(f.visitor)).toBe('none');
     expect(f.transport.copy).not.toHaveBeenCalled();
   });
   it.each(['accept', 'decline', 'close', 'block'] as const)('uses the persisted visitor language hint for %s notifications', async operation => {
@@ -307,9 +307,9 @@ describe('relay exact message routing and delivery', () => {
     const firstHeader = await f.transport.notify.mock.results[0]!.value;
     const second = await f.accept(context(11, 9));
     const secondHeader = await f.transport.notify.mock.results[2]!.value;
-    expect(f.service.classify(f.owner)).toBe('blocked');
+    expect(f.service.classify(f.owner)).toBe('none');
     f.service.suspend(f.owner); expect(f.service.classify(f.owner)).toBe('none');
-    f.service.focus(f.owner); expect(f.service.classify(f.owner)).toBe('blocked');
+    f.service.focus(f.owner); expect(f.service.classify(f.owner)).toBe('none');
     await expect(f.service.send(f.owner, f.capture(f.owner, 100))).rejects.toThrow('FORBIDDEN');
     expect(await f.service.send(f.owner, f.capture(f.owner, 101, firstHeader))).toMatchObject({ id: first.id });
     expect(f.transport.copy.mock.calls.at(-1)?.[1]).toEqual({ botId: 12345, chatId: 10, threadId: 9, replyTo: 1 });
@@ -322,7 +322,7 @@ describe('relay exact message routing and delivery', () => {
     expect(await f.service.send(f.visitor, f.capture(f.visitor, 2, delivered))).toMatchObject({ id: first.id });
     expect(f.transport.copy.mock.calls.at(-1)?.[1]).toEqual({ botId: 12345, chatId: 2, threadId: 7, replyTo: 101,
       contact: { id: first.id, name: 'Visitor 10' } });
-    expect(f.service.classify(context(11, 9), delivered)).toBe('blocked');
+    expect(f.service.classify(context(11, 9), delivered)).toBe('none');
     await expect(f.service.send(context(11, 9), f.capture(context(11, 9), 2, delivered))).rejects.toThrow('FORBIDDEN');
     await expect(f.service.send(context(2, 8), f.capture(context(2, 8), 103, firstHeader))).rejects.toThrow('FORBIDDEN');
     await expect(f.service.send(context(2, 7, { botId: 999 }), f.capture(context(2, 7, { botId: 999 }), 104, firstHeader))).rejects.toThrow('FORBIDDEN');

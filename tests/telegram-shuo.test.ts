@@ -339,7 +339,6 @@ describe('native shuo Telegram management', () => {
     await f.click('input:source', panel); f.before(); const sourcePrompt = f.prompt();
     expect(sourcePrompt.message_id).not.toBe(panel.message_id);
     expect(f.sessions.get(f.key)?.shuoInput?.promptMessageId).toBe(sourcePrompt.message_id);
-    expect(await f.adapter.input(f.context(text('naked source')))).toBe(false);
     expect(await f.reply('navigation reply', panel)).toBe(true);
     expect(await f.reply('wrong topic', sourcePrompt, 1, 10)).toBe(true);
     expect(await f.reply('wrong user', sourcePrompt, 2)).toBe(true);
@@ -364,7 +363,7 @@ describe('native shuo Telegram management', () => {
     await f.click('format:html', panel); await f.click('input:tags', panel); await f.reply('tag');
     await f.click('input:tags', panel); await f.click('clear', panel);
     await f.click('preview', panel);
-    expect(richText(panel)).toContain('Unsafe or unsupported markup');
+    expect(richText(panel)).toContain('Unsafe markup was stripped');
     await expect(f.adapter.callback(f.context(clicked(oldPublish, panel)))).rejects.toThrow('CONFLICT');
     await f.click('publish', panel); await f.click('confirm', panel); await f.drain();
     expect(f.remote()[0]).toMatchObject({ tags: [] });
@@ -528,7 +527,7 @@ describe('native shuo Telegram management', () => {
     expect(prepared.html).toBe(''); expect(prepared.text.length).toBeLessThanOrEqual(16_384);
     expect(f.documents.at(-1)?.protected).toBe(true);
     expect(JSON.parse(f.documents.at(-1)!.content)).toEqual(original);
-    expect(richText(panel)).toContain('panel is not the full preview');
+    expect(richText(panel)).toContain('shuo-public-post.json');
     expect(richText(panel)).toContain(prepared.baseSha);
     expect(f.write).not.toHaveBeenCalled(); await f.click('publish', panel); expect(f.write).not.toHaveBeenCalled();
     const reads = f.execute.mock.calls.filter(call => call[1] === 'shuo.get').length;
@@ -605,7 +604,7 @@ describe('native shuo Telegram management', () => {
     await f.command('uncertain'); const panel = f.lastPanel(); await f.click('publish', panel); await f.click('confirm', panel); await f.drain();
     expect(f.service.status(f.scope()).blocked).toBe(true);
     await f.click('receipt:0', panel); await f.click('reconcile', panel); expect(f.write).toHaveBeenCalledTimes(1);
-    await f.click('review', panel); expect(richText(panel)).toContain('neither republishes nor proves rollback');
+    await f.click('review', panel); expect(richText(panel)).toContain('Check the GitHub repo');
     expect(f.service.status(f.scope()).blocked).toBe(true);
     await f.click('confirm', panel); await f.drain();
     expect(f.service.status(f.scope()).operations[0]!.status).toBe('reviewed'); expect(f.write).toHaveBeenCalledTimes(1);
@@ -651,7 +650,7 @@ describe('native shuo Telegram management', () => {
     expect(previous).toBeDefined();
     await router.handle(text('/shuo new')); const panel = f.lastPanel();
     await router.click('input:source', panel); const prompt = f.prompt();
-    for (const update of [text('unaddressed private source'),
+    for (const update of [
       text('wrong actor', 2, 9, { reply_to_message: replyMessage(prompt) }),
       text('wrong topic', 1, 10, { reply_to_message: replyMessage(prompt) }),
       text('navigation reply', 1, 9, { reply_to_message: replyMessage(panel) }),

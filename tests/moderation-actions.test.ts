@@ -39,8 +39,8 @@ describe('moderation Action boundaries', () => {
     expect(await f.executor.confirm(context, result.confirmation.token)).toMatchObject({ status: 'succeeded' });
     expect(f.service.manage).toHaveBeenCalledTimes(1);
     expect(await f.executor.confirm(context, result.confirmation.token)).toMatchObject({ error: { code: 'CONFIRMATION_EXPIRED' } });
-    expect(await f.executor.execute(f.actor(), 'moderation.settings.update', { revision: 1, settings: moderationSettingsSchema.parse({ reports: { enabled: true } }) })).toMatchObject({ status: 'pending_confirmation' });
-    expect(f.service.update).not.toHaveBeenCalled();
+    expect(await f.executor.execute(f.actor(), 'moderation.settings.update', { revision: 1, settings: moderationSettingsSchema.parse({ reports: { enabled: true } }) })).toMatchObject({ status: 'succeeded' });
+    expect(f.service.update).toHaveBeenCalledTimes(1);
   });
   it('allows a real member report without an administrator approval or fabricated actor', async () => {
     const f = await fixture(); const member = f.actor(20);

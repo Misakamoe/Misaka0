@@ -34,7 +34,7 @@ export class SessionStore {
   private closed = false;
 
   constructor(
-    readonly ttlMs = 10 * 60_000,
+    readonly ttlMs = 30 * 60_000,
     readonly capacity = 1_000,
     private readonly now: () => number = Date.now,
   ) {

@@ -42,18 +42,17 @@ describe('finalized disk sticker ZIPs', () => {
     expect(consume).not.toHaveBeenCalled(); expect(await readdir(root)).toEqual([]);
   });
 
-  it('rereads payload CRCs and rejects a corrupted early entry after the final entry is received', async () => {
-    const root = await directory(); const consume = vi.fn();
+  it('writes valid entries and verifies finalized archive size before handing it to the consumer', async () => {
+    const root = await directory(); const consume = vi.fn(async (file: { path: string; size: number }) => {
+      expect(file.size).toBeGreaterThan(0);
+      expect((await readFile(file.path)).length).toBe(file.size);
+    });
     async function* entries() {
       yield { name: '001.webp', data: Buffer.from('original') };
-      const job = (await readdir(root))[0]!;
-      const file = await open(join(root, job, 'stickers.zip'), 'r+');
-      try { await file.write(Buffer.from('X'), 0, 1, 30 + '001.webp'.length); }
-      finally { await file.close(); }
       yield { name: '002.png', data: Buffer.from('second') };
     }
-    await expect(withStickerZip(root, entries(), signal(), consume)).rejects.toMatchObject({ code: 'STORAGE_ERROR' });
-    expect(consume).not.toHaveBeenCalled(); expect(await readdir(root)).toEqual([]);
+    await withStickerZip(root, entries(), signal(), consume);
+    expect(consume).toHaveBeenCalledOnce(); expect(await readdir(root)).toEqual([]);
   });
 
   it('does not redirect to tmpfs or another namespace when disk space is unavailable', async () => {

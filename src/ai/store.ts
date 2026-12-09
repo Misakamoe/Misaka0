@@ -176,7 +176,7 @@ export class AiStore implements AiCredentialBackend {
   }
 
   private initialize(fresh: boolean): void {
-    this.#db.exec('PRAGMA trusted_schema=OFF; PRAGMA cache_size=-1024; PRAGMA mmap_size=0; PRAGMA temp_store=FILE; PRAGMA busy_timeout=1000;');
+    this.#db.exec('PRAGMA trusted_schema=OFF; PRAGMA cache_size=-4096; PRAGMA mmap_size=0; PRAGMA temp_store=FILE; PRAGMA busy_timeout=1000;');
     if (fresh) {
       this.#databaseId = randomUUID();
       this.#db.exec(`BEGIN IMMEDIATE;

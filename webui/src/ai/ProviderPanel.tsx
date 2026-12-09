@@ -1,0 +1,417 @@
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { AiCredentialChange, AiCredentialState, AiProtocol, AiProvider, AiSettings } from '../../../shared/schemas/ai';
+import { aiProviderTestResultSchema, type AiProviderTestResult } from '../../../shared/schemas/ai-admin';
+import { action, errorCode } from '../api';
+
+interface ProviderTemplate {
+  key: 'openai' | 'anthropic' | 'google' | 'deepseek' | 'custom';
+  protocol: AiProtocol;
+  baseUrl: string;
+  defaultModel: string;
+  suggestedId: string;
+}
+
+const templates: readonly ProviderTemplate[] = [
+  { key: 'openai', protocol: 'openai-responses', baseUrl: 'https://api.openai.com/v1', defaultModel: 'gpt-4.1-mini', suggestedId: 'openai' },
+  { key: 'anthropic', protocol: 'anthropic-messages', baseUrl: 'https://api.anthropic.com/v1', defaultModel: 'claude-sonnet-4-5', suggestedId: 'anthropic' },
+  { key: 'google', protocol: 'google-generate-content', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', defaultModel: 'gemini-2.5-flash', suggestedId: 'google' },
+  { key: 'deepseek', protocol: 'openai-chat-completions', baseUrl: 'https://api.deepseek.com/v1', defaultModel: 'deepseek-chat', suggestedId: 'deepseek' },
+  { key: 'custom', protocol: 'openai-chat-completions', baseUrl: '', defaultModel: 'gpt-4.1-mini', suggestedId: 'custom' },
+];
+
+const protocols: readonly AiProtocol[] = ['openai-responses', 'openai-chat-completions', 'anthropic-messages', 'google-generate-content'];
+
+function parseOrigin(url: string): string | undefined {
+  try {
+    const parsed = new URL(url.trim());
+    return parsed.protocol === 'https:' && !parsed.username && !parsed.password && !parsed.search && !parsed.hash ? parsed.origin : undefined;
+  } catch { return undefined; }
+}
+
+function defaultModelFor(protocol: AiProtocol): string {
+  if (protocol === 'anthropic-messages') return 'claude-sonnet-4-5';
+  if (protocol === 'google-generate-content') return 'gemini-2.5-flash';
+  if (protocol === 'openai-responses') return 'gpt-4.1-mini';
+  return 'deepseek-chat';
+}
+
+function uniqueProviderId(base: string, existing: readonly AiProvider[]): string {
+  const clean = base.replace(/[^a-zA-Z0-9_.-]/g, '') || 'provider';
+  const safe = /^[a-zA-Z]/.test(clean) ? clean : `p_${clean}`;
+  if (!existing.some(item => item.id === safe)) return safe;
+  for (let i = 2; i <= 99; i++) {
+    const candidate = `${safe}_${i}`;
+    if (!existing.some(item => item.id === candidate)) return candidate;
+  }
+  return safe;
+}
+
+export function ProviderPanel({
+  settings, credentials, disabled, clearSensitive, onDirty, onSave,
+}: {
+  settings: AiSettings;
+  credentials: readonly AiCredentialState[];
+  disabled: boolean;
+  clearSensitive: boolean;
+  onDirty(dirty: boolean): void;
+  onSave(next: AiSettings, changes?: AiCredentialChange[]): Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const [editing, setEditing] = useState<'new' | string | null>(null);
+  const [id, setId] = useState('');
+  const [protocol, setProtocol] = useState<AiProtocol>('openai-responses');
+  const [baseUrl, setBaseUrl] = useState('https://api.openai.com/v1');
+  const [extraOrigins, setExtraOrigins] = useState('');
+  const [enabled, setEnabled] = useState(true);
+  const [anthropicVersion, setAnthropicVersion] = useState('');
+  const [credMode, setCredMode] = useState<'vault' | 'env'>('vault');
+  const [credName, setCredName] = useState('');
+  const [clearVaultKey, setClearVaultKey] = useState(false);
+  const [hasTypedKey, setHasTypedKey] = useState(false);
+  const apiKeyRef = useRef<HTMLInputElement>(null);
+  const [formError, setFormError] = useState<string>();
+  const [testModel, setTestModel] = useState('');
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<AiProviderTestResult>();
+
+  useEffect(() => { onDirty(editing !== null); }, [editing, onDirty]);
+  useEffect(() => {
+    if (clearSensitive && apiKeyRef.current) { apiKeyRef.current.value = ''; setHasTypedKey(false); }
+  }, [clearSensitive]);
+  useEffect(() => {
+    const input = apiKeyRef.current;
+    const clear = () => { if (apiKeyRef.current) apiKeyRef.current.value = ''; setHasTypedKey(false); };
+    window.addEventListener('pagehide', clear);
+    return () => { if (input) input.value = ''; window.removeEventListener('pagehide', clear); };
+  }, [editing]);
+
+  const credentialState = (ref: string) => credentials.find(item => item.ref === ref);
+
+  function closeEditor() {
+    if (apiKeyRef.current) apiKeyRef.current.value = '';
+    setHasTypedKey(false);
+    setClearVaultKey(false);
+    setFormError(undefined);
+    setTestResult(undefined);
+    setEditing(null);
+  }
+
+  function startNew(template: ProviderTemplate = templates[0]!) {
+    const suggested = uniqueProviderId(template.suggestedId, settings.providers);
+    setEditing('new');
+    setId(suggested);
+    setProtocol(template.protocol);
+    setBaseUrl(template.baseUrl);
+    setExtraOrigins('');
+    setEnabled(true);
+    setAnthropicVersion('');
+    setCredMode('vault');
+    setCredName(suggested);
+    setClearVaultKey(false);
+    setHasTypedKey(false);
+    setFormError(undefined);
+    setTestModel(template.defaultModel);
+    setTestResult(undefined);
+    if (apiKeyRef.current) apiKeyRef.current.value = '';
+  }
+
+  function startEdit(provider: AiProvider) {
+    const origin = parseOrigin(provider.baseUrl);
+    const extras = provider.allowedOrigins.filter(item => item !== origin);
+    const isEnv = provider.credentialRef.startsWith('env:');
+    const linkedPreset = settings.presets.find(preset => preset.providerId === provider.id);
+    setEditing(provider.id);
+    setId(provider.id);
+    setProtocol(provider.protocol);
+    setBaseUrl(provider.baseUrl);
+    setExtraOrigins(extras.join('\n'));
+    setEnabled(provider.enabled);
+    setAnthropicVersion(provider.anthropicVersion ?? '');
+    setCredMode(isEnv ? 'env' : 'vault');
+    setCredName(provider.credentialRef.slice(isEnv ? 4 : 6));
+    setClearVaultKey(false);
+    setHasTypedKey(false);
+    setFormError(undefined);
+    setTestModel(linkedPreset?.model ?? defaultModelFor(provider.protocol));
+    setTestResult(undefined);
+    if (apiKeyRef.current) apiKeyRef.current.value = '';
+  }
+
+  function applyTemplate(template: ProviderTemplate) {
+    setProtocol(template.protocol);
+    setBaseUrl(template.baseUrl);
+    if (editing === 'new') {
+      const nextId = uniqueProviderId(template.suggestedId, settings.providers);
+      setId(nextId);
+      if (credMode === 'vault') setCredName(nextId);
+    }
+    setTestModel(template.defaultModel);
+    setTestResult(undefined);
+    setFormError(undefined);
+  }
+
+  function buildCandidate(): { provider: AiProvider; changes: AiCredentialChange[] } | undefined {
+    const trimmedId = id.trim();
+    if (!/^[a-zA-Z][a-zA-Z0-9_.-]{0,63}$/.test(trimmedId)) {
+      setFormError(t('ai.providers.invalidId'));
+      return undefined;
+    }
+    if (editing === 'new' && settings.providers.some(item => item.id === trimmedId)) {
+      setFormError(t('ai.providers.duplicateId'));
+      return undefined;
+    }
+    const trimmedUrl = baseUrl.trim();
+    const primaryOrigin = parseOrigin(trimmedUrl);
+    if (!primaryOrigin) {
+      setFormError(t('ai.providers.invalidUrl'));
+      return undefined;
+    }
+    const origins = [primaryOrigin];
+    for (const line of extraOrigins.split(/\r\n?|\n/).map(item => item.trim()).filter(Boolean)) {
+      const parsed = parseOrigin(line);
+      if (!parsed || parsed !== line) { setFormError(t('ai.providers.invalidOrigin')); return undefined; }
+      if (!origins.includes(parsed)) origins.push(parsed);
+    }
+    const keyName = credName.trim() || trimmedId;
+    if (!/^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(keyName)) {
+      setFormError(t('ai.providers.invalidCredentialRef'));
+      return undefined;
+    }
+    const credentialRef = `${credMode}:${keyName}`;
+    const rawKey = apiKeyRef.current?.value.trim() ?? '';
+    const changes: AiCredentialChange[] = [];
+    if (credMode === 'vault') {
+      if (rawKey) changes.push({ operation: 'replace', ref: credentialRef, value: rawKey });
+      else if (clearVaultKey) changes.push({ operation: 'delete', ref: credentialRef });
+    }
+    const provider: AiProvider = {
+      id: trimmedId,
+      protocol,
+      baseUrl: trimmedUrl,
+      allowedOrigins: origins.slice(0, 8),
+      credentialRef,
+      enabled,
+      ...(protocol === 'anthropic-messages' && anthropicVersion.trim() ? { anthropicVersion: anthropicVersion.trim() } : {}),
+    };
+    return { provider, changes };
+  }
+
+  async function submitEditor(event: React.FormEvent) {
+    event.preventDefault();
+    setFormError(undefined);
+    const built = buildCandidate();
+    if (!built) return;
+    const { provider, changes } = built;
+    const providers = editing === 'new'
+      ? [...settings.providers, provider]
+      : settings.providers.map(item => item.id === editing ? provider : item);
+    const next: AiSettings = {
+      ...settings,
+      providers,
+      presets: editing !== 'new' && editing !== provider.id
+        ? settings.presets.map(preset => preset.providerId === editing ? { ...preset, providerId: provider.id } : preset)
+        : settings.presets,
+      search: editing !== 'new' && editing !== provider.id && settings.search?.providerId === editing
+        ? { ...settings.search, providerId: provider.id }
+        : settings.search,
+    };
+    if (apiKeyRef.current) apiKeyRef.current.value = '';
+    setHasTypedKey(false);
+    try {
+      await onSave(next, changes.length ? changes : undefined);
+      closeEditor();
+    } catch (failure) {
+      setFormError(t(`common:errors.${errorCode(failure)}`));
+    }
+  }
+
+  async function runConnectionTest() {
+    setFormError(undefined);
+    setTestResult(undefined);
+    const trimmedUrl = baseUrl.trim();
+    if (!parseOrigin(trimmedUrl)) { setFormError(t('ai.providers.invalidUrl')); return; }
+    const model = testModel.trim();
+    if (!model || /\s/.test(model)) { setFormError(t('ai.providers.testModelRequired')); return; }
+    const rawKey = apiKeyRef.current?.value.trim() ?? '';
+    const keyName = credName.trim() || id.trim();
+    const ref = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(keyName) ? `${credMode}:${keyName}` : undefined;
+    setTesting(true);
+    try {
+      const result = await action<unknown>('/api/ai/providers/test', 'POST', {
+        protocol,
+        baseUrl: trimmedUrl,
+        model,
+        ...(editing && editing !== 'new' ? { providerId: editing } : {}),
+        ...(ref ? { credentialRef: ref } : {}),
+        ...(rawKey ? { apiKey: rawKey } : {}),
+        ...(protocol === 'anthropic-messages' && anthropicVersion.trim() ? { anthropicVersion: anthropicVersion.trim() } : {}),
+      });
+      if (result.status === 'succeeded') {
+        const parsed = aiProviderTestResultSchema.safeParse(result.data);
+        if (parsed.success) setTestResult(parsed.data);
+        else setFormError(t('common:errors.INVALID_OUTPUT'));
+      } else if (result.status === 'failed' || result.status === 'rejected') {
+        setFormError(t(`common:errors.${result.error.code}`));
+      }
+    } catch (failure) {
+      setFormError(t(`common:errors.${errorCode(failure)}`));
+    } finally {
+      setTesting(false);
+    }
+  }
+
+  async function toggleEnabled(provider: AiProvider) {
+    const next: AiSettings = {
+      ...settings,
+      providers: settings.providers.map(item => item.id === provider.id ? { ...item, enabled: !item.enabled } : item),
+    };
+    await onSave(next).catch(() => {});
+  }
+
+  async function removeProvider(provider: AiProvider) {
+    const usedByPreset = settings.presets.some(preset => preset.providerId === provider.id);
+    const usedBySearch = settings.search?.providerId === provider.id;
+    if (usedByPreset || usedBySearch) {
+      setFormError(t('ai.providers.inUse'));
+      return;
+    }
+    const next: AiSettings = {
+      ...settings,
+      providers: settings.providers.filter(item => item.id !== provider.id),
+    };
+    await onSave(next).catch(() => {});
+  }
+
+  const currentCredRef = `${credMode}:${credName.trim() || id.trim()}`;
+  const existingCred = credentialState(currentCredRef);
+
+  return <section aria-labelledby="ai-providers-heading">
+    <div className="section-tools">
+      <h2 id="ai-providers-heading">{t('ai.providers.title')}</h2>
+      {editing === null && <button type="button" className="primary" disabled={disabled || settings.providers.length >= 16} onClick={() => startNew()}>{t('ai.providers.add')}</button>}
+    </div>
+
+    {formError && editing === null && <p role="alert" className="notice error">{formError}</p>}
+
+    {editing !== null && <form className="ai-form-card" noValidate autoComplete="off" onSubmit={event => void submitEditor(event)}>
+      <h3>{t(editing === 'new' ? 'ai.providers.createTitle' : 'ai.providers.editTitle')}</h3>
+      <div className="ai-preset-chips" role="group" aria-label={t('ai.setup.service')}>
+        {templates.map(item => <button key={item.key} type="button" disabled={disabled || testing} onClick={() => applyTemplate(item)}>{t(`ai.setup.services.${item.key}`)}</button>)}
+      </div>
+      {formError && <p role="alert" className="notice error">{formError}</p>}
+      <div className="ai-form-grid">
+        <div>
+          <label htmlFor="ai-provider-id">{t('ai.providers.id')}</label>
+          <input id="ai-provider-id" value={id} disabled={disabled || testing} placeholder="openai" onChange={event => {
+            const value = event.target.value;
+            setId(value);
+            if (editing === 'new' && credMode === 'vault') setCredName(value);
+          }} />
+        </div>
+        <div>
+          <label htmlFor="ai-provider-protocol">{t('ai.setup.protocol')}</label>
+          <select id="ai-provider-protocol" value={protocol} disabled={disabled || testing} onChange={event => setProtocol(event.target.value as AiProtocol)}>
+            {protocols.map(item => <option key={item} value={item}>{t(`ai.protocols.${item}`)}</option>)}
+          </select>
+        </div>
+        <div className="full">
+          <label htmlFor="ai-provider-url">{t('ai.setup.baseUrl')}</label>
+          <input id="ai-provider-url" type="url" value={baseUrl} disabled={disabled || testing} placeholder="https://api.openai.com/v1" onChange={event => setBaseUrl(event.target.value)} />
+          <p className="help">{t('ai.providers.baseUrlHelp')}</p>
+        </div>
+        <div>
+          <label htmlFor="ai-provider-cred-mode">{t('ai.providers.credentialSource')}</label>
+          <select id="ai-provider-cred-mode" value={credMode} disabled={disabled || testing} onChange={event => { setCredMode(event.target.value as 'vault' | 'env'); setClearVaultKey(false); }}>
+            <option value="vault">{t('ai.vault')}</option>
+            <option value="env">{t('ai.environment')}</option>
+          </select>
+        </div>
+        <div>
+          <label htmlFor="ai-provider-cred-name">{t(credMode === 'vault' ? 'ai.providers.vaultName' : 'ai.providers.envName')}</label>
+          <input id="ai-provider-cred-name" value={credName} disabled={disabled || testing} placeholder={credMode === 'vault' ? 'openai' : 'OPENAI'} onChange={event => setCredName(event.target.value)} />
+          <p className="help"><code>{currentCredRef}</code> {existingCred?.hasValue ? `· ${t('ai.present')}` : `· ${t('ai.absent')}`}</p>
+        </div>
+        {credMode === 'vault' && <div className="full">
+          <label htmlFor="ai-provider-key">{t('ai.setup.apiKey')}</label>
+          <input ref={apiKeyRef} id="ai-provider-key" type="password" maxLength={16_384} autoComplete="new-password" disabled={disabled || testing}
+            placeholder={existingCred?.hasValue ? t('ai.providers.keyKeepPlaceholder') : t('ai.providers.keyPlaceholder')}
+            onChange={event => { setHasTypedKey(Boolean(event.target.value.trim())); if (event.target.value) setClearVaultKey(false); }} />
+          {existingCred?.hasValue && !hasTypedKey && <label className="help" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 8 }}>
+            <input type="checkbox" checked={clearVaultKey} disabled={disabled || testing} onChange={event => setClearVaultKey(event.target.checked)} />
+            {t('ai.deleteCredential')}
+          </label>}
+        </div>}
+        <div className="full ai-check-row">
+          <label><input type="checkbox" checked={enabled} disabled={disabled || testing} onChange={event => setEnabled(event.target.checked)} />{t('ai.providers.enabled')}</label>
+        </div>
+      </div>
+
+      <details style={{ marginTop: 14 }}>
+        <summary className="help">{t('ai.providers.moreOptions')}</summary>
+        <div className="ai-form-grid" style={{ marginTop: 12 }}>
+          <div className="full">
+            <label htmlFor="ai-provider-origins">{t('ai.providers.extraOrigins')}</label>
+            <textarea id="ai-provider-origins" rows={2} value={extraOrigins} disabled={disabled || testing} placeholder="https://example.com" onChange={event => setExtraOrigins(event.target.value)} />
+          </div>
+          {protocol === 'anthropic-messages' && <div>
+            <label htmlFor="ai-provider-anth-ver">{t('ai.providers.anthropicVersion')}</label>
+            <input id="ai-provider-anth-ver" value={anthropicVersion} disabled={disabled || testing} placeholder="2023-06-01" onChange={event => setAnthropicVersion(event.target.value)} />
+          </div>}
+        </div>
+      </details>
+
+      <div className="ai-test-bar">
+        <div>
+          <label htmlFor="ai-provider-test-model">{t('ai.providers.testModel')}</label>
+          <input id="ai-provider-test-model" value={testModel} disabled={disabled || testing} placeholder="gpt-4.1-mini" onChange={event => setTestModel(event.target.value)} />
+        </div>
+        <button type="button" disabled={disabled || testing} onClick={() => void runConnectionTest()}>
+          {testing ? t('ai.providers.testing') : t('ai.providers.testConnection')}
+        </button>
+      </div>
+      {testResult && <p role="status" className={testResult.ok ? 'notice' : 'notice error'} style={{ marginTop: 12, marginBottom: 0 }}>
+        {testResult.ok
+          ? t('ai.providers.testOk', { ms: testResult.latencyMs })
+          : t('ai.providers.testFailed', {
+            reason: t(`common:errors.${testResult.errorCode ?? 'UNAVAILABLE'}`),
+            status: testResult.status ? ` (HTTP ${testResult.status})` : '',
+          })}
+      </p>}
+
+      <div className="button-row">
+        <button type="button" disabled={disabled || testing} onClick={closeEditor}>{t('common:actions.cancel')}</button>
+        <button type="submit" className="primary" disabled={disabled || testing}>{t('common:actions.save')}</button>
+      </div>
+    </form>}
+
+    {!settings.providers.length ? <div className="empty-state">
+      <p>{t('ai.providers.empty')}</p>
+    </div> : <div className="ai-card-list">
+      {settings.providers.map(provider => {
+        const cred = credentialState(provider.credentialRef);
+        const presetCount = settings.presets.filter(preset => preset.providerId === provider.id).length;
+        return <article key={provider.id} className="ai-card">
+          <div className="ai-card-head">
+            <div className="ai-card-title">
+              <h3>{provider.id}</h3>
+              <span className={`ai-pill ${provider.enabled ? 'ok' : ''}`}>{t(provider.enabled ? 'ai.providers.statusEnabled' : 'ai.providers.statusDisabled')}</span>
+              <span className="ai-pill">{t(`ai.protocols.${provider.protocol}`)}</span>
+              <span className={`ai-pill ${cred?.hasValue ? 'ok' : 'warn'}`}>{t(cred?.hasValue ? 'ai.present' : 'ai.absent')}</span>
+            </div>
+            <div className="ai-overview-actions">
+              <button type="button" disabled={disabled} onClick={() => startEdit(provider)}>{t('ai.providers.edit')}</button>
+              <button type="button" disabled={disabled} onClick={() => void toggleEnabled(provider)}>{t(provider.enabled ? 'ai.providers.turnOff' : 'ai.providers.turnOn')}</button>
+              <button type="button" className="danger-text" disabled={disabled} onClick={() => void removeProvider(provider)}>{t('common:actions.delete')}</button>
+            </div>
+          </div>
+          <div className="ai-card-meta">
+            <span><code>{provider.baseUrl}</code></span>
+            <span><code>{provider.credentialRef}</code> ({t(`ai.${cred?.source ?? (provider.credentialRef.startsWith('env:') ? 'environment' : 'vault')}`)})</span>
+            <span>{t('ai.providers.presetCount', { count: presetCount })}</span>
+          </div>
+        </article>;
+      })}
+    </div>}
+  </section>;
+}

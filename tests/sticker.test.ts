@@ -110,33 +110,30 @@ describe('scoped ephemeral sticker sources', () => {
     expect(f.transport.download).not.toHaveBeenCalled();
   });
 
-  it('expires at ten minutes without extending expiry on read and frees capacity', async () => {
+  it('expires at ten minutes without extending expiry on read and evicts oldest idle source when full', async () => {
     let now = Date.now();
     const f = fixture({ now: () => now, capacity: 1 });
     const source = f.capture();
     const expiresAt = new Date(now + 600_000).toISOString();
     now += 599_999;
     expect(await f.service.inspect(user(), source)).toMatchObject({ expiresAt });
-    expect(() => f.capture()).toThrow('CAPACITY');
-    now += 1;
+    const replacement = f.capture();
+    expect(replacement).not.toBe(source);
     await expect(f.service.inspect(user(), source)).rejects.toMatchObject({ code: 'NOT_FOUND' });
-    expect(f.capture()).not.toBe(source);
+    now += 600_001;
+    await expect(f.service.inspect(user(), replacement)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(f.capture()).not.toBe(replacement);
   });
 
-  it('caps sources globally and per owner across topics without evicting valid references', async () => {
-    const f = fixture({ capacity: 9 });
+  it('evicts oldest idle sources when per-owner or global capacity is reached', async () => {
+    const f = fixture({ capacity: 25 });
     const first = f.capture();
-    for (let i = 1; i < 8; i++) f.capture(user(1, i));
-    expect(() => f.capture(user(1, 9))).toThrow('CAPACITY');
-    const other = f.capture(user(2));
-    expect(() => f.capture(user(3))).toThrow('CAPACITY');
-    expect(await f.service.inspect(user(), first)).toMatchObject({ source: first });
-    f.service.release(user(2), other);
-    f.capture(user(3));
-    const full = fixture();
-    for (let i = 1; i <= 200; i++) full.capture(user(i));
-    expect(() => full.capture(user(201))).toThrow('CAPACITY');
-    expect(() => fixture({ capacity: 201 })).toThrow('INVALID_INPUT');
+    for (let i = 1; i < 20; i++) f.capture(user(1, i));
+    const latest = f.capture(user(1, 20));
+    expect(latest).not.toBe(first);
+    await expect(f.service.inspect(user(), first)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(await f.service.inspect(user(1, 20), latest)).toMatchObject({ source: latest });
+    expect(() => fixture({ capacity: 1001 })).toThrow('INVALID_INPUT');
   });
 
   it('copies captured metadata and permanently releases sources', async () => {
@@ -151,17 +148,16 @@ describe('scoped ephemeral sticker sources', () => {
     await expect(f.service.inspect(user(), source)).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 
-  it('reuses only identical captures of the same scoped message, without refreshing TTL or consuming capacity', async () => {
+  it('reuses only identical captures of the same scoped message, without refreshing TTL', async () => {
     let now = Date.now(); const f = fixture({ now: () => now, capacity: 1 });
     const source = f.capture(user(), 'static', 100);
     const before = await f.service.inspect(user(), source);
     now += 500_000;
     expect(f.capture(user(), 'static', 100)).toBe(source);
     expect(await f.service.inspect(user(), source)).toEqual(before);
-    expect(() => f.capture(user(), 'static', 101)).toThrow('CAPACITY');
-    expect(() => f.capture(user(), 'animated', 100)).toThrow('CAPACITY');
-    expect(() => f.capture(user(2), 'static', 100)).toThrow('CAPACITY');
-    now += 100_000;
+    const other = f.capture(user(), 'static', 101);
+    expect(other).not.toBe(source);
+    now += 600_000;
     expect(f.capture(user(), 'static', 100)).not.toBe(source);
   });
 
@@ -389,7 +385,7 @@ describe('bounded original sticker packs', () => {
 });
 
 describe('sticker concurrency and actual cancellation', () => {
-  it('permits one active job per person across topics and two users globally with no waiting queue', async () => {
+  it('queues consecutive sticker conversions instead of rejecting with CAPACITY', async () => {
     const f = fixture(); const entered = Promise.withResolvers<void>(); const finish = Promise.withResolvers<void>();
     f.transport.download.mockImplementation(async sticker => {
       if (f.transport.download.mock.calls.length === 2) entered.resolve();
@@ -397,18 +393,17 @@ describe('sticker concurrency and actual cancellation', () => {
       return originals[sticker.kind];
     });
     const first = f.service.convert(user(), input(f.capture()));
-    await expect(f.service.convert(user(1, 8), input(f.capture(user(1, 8))))).rejects.toMatchObject({ code: 'CAPACITY' });
-    await expect(f.service.inspect(user(1, 9), f.pack(user(1, 9)))).rejects.toMatchObject({ code: 'CAPACITY' });
-    const second = f.service.convert(user(2), input(f.capture(user(2))));
+    const second = f.service.convert(user(1, 8), input(f.capture(user(1, 8))));
+    const third = f.service.convert(user(2), input(f.capture(user(2))));
     await entered.promise;
-    await expect(f.service.convert(user(), input(f.capture()))).rejects.toMatchObject({ code: 'CAPACITY' });
-    await expect(f.service.convert(user(3), input(f.capture(user(3))))).rejects.toMatchObject({ code: 'CAPACITY' });
     expect(f.transport.download).toHaveBeenCalledTimes(2);
-    finish.resolve(); await Promise.all([first, second]);
-    await expect(f.service.convert(user(3), input(f.capture(user(3))))).resolves.toMatchObject({ messageId: 99 });
+    finish.resolve();
+    const results = await Promise.all([first, second, third]);
+    expect(results.every(item => item.messageId === 99)).toBe(true);
+    expect(f.transport.download).toHaveBeenCalledTimes(3);
   });
 
-  it('cancels only the exact scope and does not free the slot until the real converter drains', async () => {
+  it('cancels only the exact scope and waits for the real converter to drain', async () => {
     const f = fixture(); const entered = Promise.withResolvers<AbortSignal>(); const finish = Promise.withResolvers<void>();
     f.converter.mockImplementationOnce(async (request, signal) => {
       entered.resolve(signal); await finish.promise;
@@ -425,14 +420,12 @@ describe('sticker concurrency and actual cancellation', () => {
     const cancellation = f.service.cancel(context).then(result => { drained = true; return result; });
     expect(signal.aborted).toBe(true);
     await Promise.resolve(); expect(drained).toBe(false);
-    await expect(f.service.convert(context, input(source))).rejects.toMatchObject({ code: 'CAPACITY' });
-    const nextContext = user(1, 8); const nextSource = f.capture(nextContext);
-    await expect(f.service.convert(nextContext, input(nextSource))).rejects.toMatchObject({ code: 'CAPACITY' });
     finish.resolve();
     expect(await cancellation).toEqual({ cancelled: true });
     await rejected;
     expect(await f.service.cancel(context)).toEqual({ cancelled: false });
     expect(f.transport.send).not.toHaveBeenCalled();
+    const nextContext = user(1, 8); const nextSource = f.capture(nextContext);
     await f.service.convert(nextContext, input(nextSource));
   });
 
@@ -447,12 +440,10 @@ describe('sticker concurrency and actual cancellation', () => {
     expect(signal.aborted).toBe(false);
     f.service.release(user(), source);
     expect(signal.aborted).toBe(true);
-    const nextContext = user(1, 8); const nextSource = f.capture(nextContext);
-    await expect(f.service.convert(nextContext, input(nextSource))).rejects.toMatchObject({ code: 'CAPACITY' });
-    expect(f.transport.download).toHaveBeenCalledTimes(1);
     finish.resolve(); await rejected;
     expect(f.transport.send).not.toHaveBeenCalled();
     await expect(f.service.inspect(user(), source)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    const nextContext = user(1, 8); const nextSource = f.capture(nextContext);
     await expect(f.service.convert(nextContext, input(nextSource))).resolves.toMatchObject({ messageId: 99 });
   });
 

@@ -70,7 +70,7 @@ describe('RSS sender default photo repair', () => {
     expect(uploaded.blocks?.[0]).toMatchObject({ type: 'photo', photo: { media: expect.any(InputFile) } });
     expect(uploaded.blocks?.some(block => block.type === 'animation' || block.type === 'slideshow')).toBe(false);
     expect(uploaded.blocks).toContainEqual({ type: 'paragraph', text: [
-      { type: 'url', text: 'Image 1', url: images[0] }, ' | ', { type: 'url', text: 'Animation 3', url: animation },
+      { type: 'url', text: 'Image 1', url: images[0] }, ' | ', { type: 'url', text: 'GIF 3', url: animation },
     ] });
     expect(uploaded.skip_entity_detection).toBe(true);
   });

@@ -242,7 +242,8 @@ export class ActionExecutor {
       const action = this.find(context, id);
       const input = this.parse(action, rawInput);
       await this.policy(action, context, input);
-      const fingerprint = createHash('sha256').update(canonical(input)).digest('hex');
+      const canonicalInput = canonical(input);
+      const fingerprint = createHash('sha256').update(canonicalInput).digest('hex');
       const key = `${context.botId}:${context.actorId}:${context.source}:${context.chat.id}:${context.chat.threadId ?? 0}:${id}:${context.invocationId}`;
       this.prune();
       const existing = this.executions.get(key);
@@ -252,7 +253,7 @@ export class ActionExecutor {
         return (result.status === 'succeeded' ? { ...result, replayed: true }
           : result.status === 'pending_confirmation' ? structuredClone(result) : result) as ActionResult<T>;
       }
-      const reservedBytes = MAX_ACTION_BYTES + Buffer.byteLength(canonical(input)) + Buffer.byteLength(key) + 256;
+      const reservedBytes = MAX_ACTION_BYTES + Buffer.byteLength(canonicalInput) + Buffer.byteLength(key) + 256;
       const reserve = this.capacity > 16 && this.byteCapacity >= 4 * MAX_ACTION_BYTES && !CONTROL_ACTIONS.has(id);
       const countLimit = this.capacity - (reserve ? Math.min(64, Math.floor(this.capacity / 8)) : 0);
       const byteLimit = this.byteCapacity - (reserve ? Math.min(1_048_576, Math.floor(this.byteCapacity / 4)) : 0);
@@ -487,8 +488,8 @@ export class ActionExecutor {
       try { allowed = await this.services.groupAdmin(context.chat.id, context.actorId, context.signal); }
       catch { throwIfAborted(context.signal); }
       if (!allowed) throw new AppError('FORBIDDEN');
+      this.targetPolicy(action, context, input);
     }
-    this.targetPolicy(action, context, input);
   }
 
   private checkApproval(context: InvocationContext, item: Approval | undefined): asserts item is Approval {

@@ -291,7 +291,7 @@ async function render(job: RenderJob, source: StickerConversionRequest, signal: 
 }
 
 
-export function createStickerConverter(options: { timeoutMs?: number; maxOutputBytes?: number; resources?: Pick<ResourcePolicy, 'tryAcquire'> } = {}): StickerConverter {
+export function createStickerConverter(options: { timeoutMs?: number; maxOutputBytes?: number; resources?: Pick<ResourcePolicy, 'tryAcquire'> & Partial<Pick<ResourcePolicy, 'acquire'>> } = {}): StickerConverter {
   const timeoutMs = Math.min(options.timeoutMs ?? GIF_DEADLINE_MS, GIF_DEADLINE_MS);
   const maxOutputBytes = Math.min(options.maxOutputBytes ?? STICKER_MAX_GIF_BYTES, STICKER_MAX_GIF_BYTES);
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || !Number.isSafeInteger(maxOutputBytes) || maxOutputBytes <= 0) throw new AppError('INVALID_INPUT');
@@ -302,9 +302,10 @@ export function createStickerConverter(options: { timeoutMs?: number; maxOutputB
       || !(['static', 'animated', 'video'] as const).includes(request.kind)
       || !(request.kind === 'static' ? ['png', 'jpg', 'webp'] : ['png', 'gif']).includes(request.format)) throw new AppError('INVALID_INPUT');
     const outputLimit = Math.min(maxOutputBytes, request.format === 'gif' ? STICKER_MAX_GIF_BYTES : MAX_OUTPUT);
-    // Only an explicit budget constrains this estimate; default admission just serializes.
-    // Account for the larger GIF buffer plus its assembly/IPC copy, not only source size.
-    const lease = (options.resources ?? defaultResourcePolicy).tryAcquire('heavy', 96 * 1024 * 1024 + 2 * Math.max(0, outputLimit - MAX_OUTPUT));
+    const resources = options.resources ?? defaultResourcePolicy;
+    const estimate = 96 * 1024 * 1024 + 2 * Math.max(0, outputLimit - MAX_OUTPUT);
+    const lease = resources.tryAcquire('heavy', estimate)
+      ?? (resources.acquire ? await resources.acquire('heavy', estimate, caller) : undefined);
     if (!lease) throw new AppError('CAPACITY');
     const controller = new AbortController();
     const abort = () => controller.abort('CANCELLED');

@@ -11,12 +11,13 @@ export function registerModerationActions(executor: Pick<ActionExecutor, 'regist
   executor.register({ ...common, id: 'moderation.settings.get', input: emptyInputSchema, output: moderationSnapshotSchema,
     effect: 'read', execute: (_input, context) => service.settings(context) });
   executor.register({ ...common, id: 'moderation.settings.update', input: moderationSettingsUpdateSchema, output: moderationSnapshotSchema,
-    effect: 'write', confirmationSubject: () => ({ kind: 'moderation', operation: 'settings' }),
+    effect: 'permission', confirmationSubject: () => ({ kind: 'moderation', operation: 'settings' }),
     execute: (input, context) => service.update(context, input.settings, input.revision) });
   executor.register({ ...common, id: 'moderation.resume', input: z.strictObject({ revision: z.number().int().nonnegative() }), output: moderationSnapshotSchema,
-    effect: 'write', confirmationSubject: () => ({ kind: 'moderation', operation: 'resume' }), execute: (input, context) => service.resume(context, input.revision) });
+    effect: 'permission', confirmationSubject: () => ({ kind: 'moderation', operation: 'resume' }), execute: (input, context) => service.resume(context, input.revision) });
   executor.register({ ...common, id: 'moderation.member.apply', input: moderationMemberInputSchema, output: moderationReceiptSchema,
-    effect: 'destructive', confirmationSubject: input => ({ kind: 'moderation', operation: input.operation,
+    effect: 'permission', confirmation: input => ['kick', 'ban'].includes(input.operation),
+    confirmationSubject: input => ({ kind: 'moderation', operation: input.operation,
       ...(input.userId === undefined ? {} : { userId: input.userId }), ...(input.messageId === undefined ? {} : { messageId: input.messageId }) }),
     execute: (input, context) => service.manage(context, input) });
   executor.register({ ...common, id: 'moderation.warnings.list', input: z.strictObject({ userId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER) }),
