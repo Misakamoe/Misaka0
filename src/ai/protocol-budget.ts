@@ -30,7 +30,7 @@ export async function enforceInputBudget(context: ProtocolContext, request: Gene
   if (protocol === 'openai-responses') {
     if (origin !== 'https://api.openai.com' || basePath !== '/v1') throw new AiProtocolError('UNSUPPORTED', undefined, false);
     path = `${basePath}/responses/input_tokens`; headers = { authorization: `Bearer ${apiKey}` };
-    countBody = { model, input: body.input, tools: body.tools, ...(body.instructions === undefined ? {} : { instructions: body.instructions }), truncation: 'disabled' };
+    countBody = { model, input: body.input, ...(body.tools === undefined ? {} : { tools: body.tools }), ...(body.instructions === undefined ? {} : { instructions: body.instructions }), truncation: 'disabled' };
   } else if (protocol === 'anthropic-messages') {
     path = `${basePath}/messages/count_tokens`; headers = { 'x-api-key': apiKey, 'anthropic-version': context.profile.anthropicVersion ?? '2026-10-21' };
     const originals = new Map<string, Exclude<PreparedContent, { type: 'text' }>>(context.countMedia);
@@ -52,7 +52,7 @@ export async function enforceInputBudget(context: ProtocolContext, request: Gene
         catch { throw new AiProtocolError('INVALID_INPUT', undefined, false); }
       } else block.source = { type: 'base64', media_type: original.mimeType, data: base64(original.bytes) };
     }
-    countBody = { model, messages, tools: body.tools, ...(body.system === undefined ? {} : { system: body.system }) };
+    countBody = { model, messages, ...(body.tools === undefined ? {} : { tools: body.tools }), ...(body.system === undefined ? {} : { system: body.system }) };
   } else if (protocol === 'google-generate-content') {
     path = `${basePath}/models/${encodeURIComponent(model)}:countTokens`; headers = { 'x-goog-api-key': apiKey };
     // contents alone omits system instructions and function declarations. Count the entire native request.

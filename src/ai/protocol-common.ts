@@ -15,6 +15,12 @@ export function token(value: unknown): number | undefined {
   return value;
 }
 export function base64(bytes: Uint8Array): string { return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64'); }
+export function cleanToolSchema(schema: Record<string, unknown>): Record<string, unknown> {
+  if (!Object.hasOwn(schema, '$schema')) return schema;
+  const copy = { ...schema };
+  delete copy.$schema;
+  return copy;
+}
 export function argumentsObject(value: unknown, context: ProtocolContext): Record<string, unknown> {
   if (typeof value === 'string') {
     if (Buffer.byteLength(value) > context.limits.toolArgumentsBytes) throw new AiProtocolError('TOO_LARGE');

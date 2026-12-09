@@ -10,7 +10,8 @@ import {
   subconvBooleanFields, subconvPresets, subconvTargets, subconvTriStateFields,
   type SubconvSettings, type SubconvSnapshot,
 } from '../../shared/schemas/subconv';
-import type { WeatherLocation } from '../../shared/schemas/weather';
+import type { RateProviderConfig } from '../../shared/schemas/rate';
+import type { WeatherLocation, WeatherProviderConfig } from '../../shared/schemas/weather';
 import { action, ApiError, errorCode, query } from './api';
 import { ConfirmDialog } from './ConfirmDialog';
 
@@ -88,7 +89,7 @@ function AliasConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
       <thead><tr><th>{t('moduleConfig.alias.command')}</th><th>{t('moduleConfig.alias.aliases')}</th></tr></thead>
       <tbody>{entries.map(([cmd, list]) => <tr key={cmd}>
         <th scope="row"><code>/{cmd}</code></th>
-        <td><div className="ai-pill-row">{list.map(item => <button key={item} type="button" className="text-button" disabled={busy} onClick={() => void removeAlias(cmd, item)}>/{item} ×</button>)}</div></td>
+        <td><div className="ai-pill-row">{list.map(item => <button key={item} type="button" className="text-button" disabled={busy} onClick={() => void removeAlias(cmd, item)}>/{item} <span className="danger-glyph" aria-hidden="true">×</span></button>)}</div></td>
       </tr>)}</tbody>
     </table></div> : <p className="help">{t('moduleConfig.alias.empty')}</p>}
   </section>;
@@ -275,21 +276,116 @@ function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   </section>;
 }
 
-function WeatherConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
+function RateConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   const { t } = useTranslation();
-  const [current, setCurrent] = useState<{ revision: number; location: WeatherLocation | null }>();
-  const [searchText, setSearchText] = useState('');
-  const [results, setResults] = useState<WeatherLocation[]>([]);
+  const [config, setConfig] = useState<RateProviderConfig>();
+  const [keyInput, setKeyInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [saved, setSaved] = useState(false);
 
   async function load() {
     setError(undefined);
-    try { setCurrent(await query<{ revision: number; location: WeatherLocation | null }>('/api/weather/default')); }
+    try { setConfig(await query<RateProviderConfig>('/api/rate/provider')); }
     catch (failure) { setError(errorCode(failure)); }
   }
   useEffect(() => { void load(); onDirty(false); }, [onDirty]);
+
+  const dirty = Boolean(keyInput.trim());
+  useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
+
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    if (!config || busy || !keyInput.trim()) return;
+    setBusy(true); setError(undefined); setSaved(false);
+    try {
+      const next = await query<RateProviderConfig>('/api/rate/provider', 'PUT', { revision: config.revision, exchangeRateKey: keyInput.trim() });
+      setConfig(next); setKeyInput(''); setSaved(true);
+    } catch (failure) { setError(errorCode(failure)); }
+    finally { setBusy(false); }
+  }
+
+  async function clearSaved() {
+    if (!config || busy || config.exchangeRateSource !== 'saved') return;
+    setBusy(true); setError(undefined); setSaved(false);
+    try {
+      const next = await query<RateProviderConfig>('/api/rate/provider', 'PUT', { revision: config.revision, exchangeRateKey: null });
+      setConfig(next); setKeyInput(''); setSaved(true);
+    } catch (failure) { setError(errorCode(failure)); }
+    finally { setBusy(false); }
+  }
+
+  if (!config) return error
+    ? <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p><button type="button" onClick={() => void load()}>{t('common:actions.retry')}</button></div>
+    : <p className="loading" role="status">{t('state.loading')}</p>;
+
+  return <section className="ai-panel">
+    <h2>{t('rate.name')}</h2>
+    <p className="help">{t('moduleConfig.rate.help')}</p>
+    {error && <p role="alert" className="notice error">{t(`common:errors.${error}`)}</p>}
+    {saved && <p role="status" className="notice">{t('state.saved')}</p>}
+    <p>
+      <strong>{t('moduleConfig.rate.status')}:</strong>{' '}
+      <span className={`state-badge ${config.exchangeRateConfigured ? 'state-running' : ''}`}>
+        {t(`moduleConfig.providerSource.${config.exchangeRateSource}`)}
+      </span>
+    </p>
+    <form noValidate onSubmit={event => void save(event)}>
+      <div className="ai-form-grid">
+        <div className="full">
+          <label htmlFor="rate-api-key">{t('moduleConfig.rate.apiKey')}</label>
+          <input id="rate-api-key" type="password" autoComplete="new-password" value={keyInput} disabled={busy}
+            placeholder={config.exchangeRateConfigured ? t('moduleConfig.providerKeepPlaceholder') : 'ExchangeRate-API Key'}
+            onChange={event => { setKeyInput(event.target.value); setSaved(false); }} />
+          <p className="help">{t('moduleConfig.rate.apiKeyHelp')}</p>
+        </div>
+      </div>
+      <div className="form-footer" data-dirty={dirty ? 'true' : undefined}>
+        <div>
+          {config.exchangeRateSource === 'saved' && <button type="button" className="danger-text" disabled={busy} onClick={() => void clearSaved()}>{t('moduleConfig.providerClearSaved')}</button>}
+        </div>
+        <button type="submit" className="primary" disabled={busy || !dirty}>{t('common:actions.save')}</button>
+      </div>
+    </form>
+  </section>;
+}
+
+function WeatherConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
+  const { t } = useTranslation();
+  const [current, setCurrent] = useState<{ revision: number; location: WeatherLocation | null }>();
+  const [provider, setProvider] = useState<WeatherProviderConfig>();
+  const [searchText, setSearchText] = useState('');
+  const [results, setResults] = useState<WeatherLocation[]>([]);
+  const [qweatherHost, setQweatherHost] = useState('');
+  const [qweatherKey, setQweatherKey] = useState('');
+  const [openWeatherKey, setOpenWeatherKey] = useState('');
+  const [openMeteo, setOpenMeteo] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const [saved, setSaved] = useState(false);
+
+  async function load() {
+    setError(undefined);
+    try {
+      const [def, prov] = await Promise.all([
+        query<{ revision: number; location: WeatherLocation | null }>('/api/weather/default'),
+        query<WeatherProviderConfig>('/api/weather/provider'),
+      ]);
+      setCurrent(def);
+      setProvider(prov);
+      setQweatherHost(prov.qweatherHost);
+      setOpenMeteo(prov.openMeteo);
+    } catch (failure) { setError(errorCode(failure)); }
+  }
+  useEffect(() => { void load(); onDirty(false); }, [onDirty]);
+
+  const providerDirty = Boolean(provider && (
+    qweatherKey.trim() !== ''
+    || openWeatherKey.trim() !== ''
+    || qweatherHost.trim() !== provider.qweatherHost
+    || openMeteo !== provider.openMeteo
+  ));
+  useEffect(() => { onDirty(providerDirty || Boolean(searchText.trim())); }, [providerDirty, searchText, onDirty]);
 
   async function search(event: React.FormEvent) {
     event.preventDefault();
@@ -307,12 +403,41 @@ function WeatherConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
     setBusy(true); setError(undefined); setSaved(false);
     try {
       const next = await query<{ revision: number; location: WeatherLocation | null }>('/api/weather/default', 'PUT', { revision: current.revision, location });
-      setCurrent(next); setResults([]); setSearchText(''); onDirty(false); setSaved(true);
+      setCurrent(next); setResults([]); setSearchText(''); setSaved(true);
     } catch (failure) { setError(errorCode(failure)); }
     finally { setBusy(false); }
   }
 
-  if (!current) return error
+  async function saveProvider(event: React.FormEvent) {
+    event.preventDefault();
+    if (!provider || busy || !providerDirty) return;
+    setBusy(true); setError(undefined); setSaved(false);
+    try {
+      const body: Record<string, unknown> = { revision: provider.revision, openMeteo };
+      if (qweatherKey.trim()) body.qweatherKey = qweatherKey.trim();
+      if (openWeatherKey.trim()) body.openWeatherKey = openWeatherKey.trim();
+      if (qweatherHost.trim() !== provider.qweatherHost) body.qweatherHost = qweatherHost.trim() ? qweatherHost.trim() : null;
+      const next = await query<WeatherProviderConfig>('/api/weather/provider', 'PUT', body);
+      setProvider(next); setQweatherHost(next.qweatherHost); setOpenMeteo(next.openMeteo);
+      setQweatherKey(''); setOpenWeatherKey(''); setSaved(true);
+    } catch (failure) { setError(errorCode(failure)); }
+    finally { setBusy(false); }
+  }
+
+  async function clearProviderField(field: 'openWeatherKey' | 'qweatherKey' | 'qweatherHost') {
+    if (!provider || busy) return;
+    setBusy(true); setError(undefined); setSaved(false);
+    try {
+      const next = await query<WeatherProviderConfig>('/api/weather/provider', 'PUT', { revision: provider.revision, [field]: null });
+      setProvider(next); setQweatherHost(next.qweatherHost); setOpenMeteo(next.openMeteo);
+      if (field === 'qweatherKey') setQweatherKey('');
+      if (field === 'openWeatherKey') setOpenWeatherKey('');
+      setSaved(true);
+    } catch (failure) { setError(errorCode(failure)); }
+    finally { setBusy(false); }
+  }
+
+  if (!current || !provider) return error
     ? <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p><button type="button" onClick={() => void load()}>{t('common:actions.retry')}</button></div>
     : <p className="loading" role="status">{t('state.loading')}</p>;
 
@@ -326,7 +451,7 @@ function WeatherConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
     <form className="ai-form-grid" onSubmit={event => void search(event)}>
       <div>
         <label htmlFor="weather-search-input">{t('moduleConfig.weather.searchLabel')}</label>
-        <input id="weather-search-input" value={searchText} disabled={busy} placeholder="Tokyo / 北京" onChange={event => { setSearchText(event.target.value); onDirty(Boolean(event.target.value.trim())); setSaved(false); }} />
+        <input id="weather-search-input" value={searchText} disabled={busy} placeholder="Tokyo / 北京" onChange={event => { setSearchText(event.target.value); setSaved(false); }} />
       </div>
       <div style={{ alignSelf: 'end' }}>
         <button type="submit" className="primary" disabled={busy || !searchText.trim()}>{t('moduleConfig.weather.searchButton')}</button>
@@ -338,6 +463,50 @@ function WeatherConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
         <td><button type="button" disabled={busy} onClick={() => void applyDefault(loc)}>{t('moduleConfig.weather.setDefault')}</button></td>
       </tr>)}</tbody>
     </table></div>}
+
+    <hr style={{ margin: '24px 0', border: 0, borderTop: '1px solid var(--line)' }} />
+    <h3>{t('moduleConfig.weather.providersTitle')}</h3>
+    <p className="help">{t('moduleConfig.weather.providersHelp')}</p>
+    <form noValidate onSubmit={event => void saveProvider(event)}>
+      <div className="ai-check-row" style={{ marginBottom: 14 }}>
+        <label>
+          <input type="checkbox" checked={openMeteo} disabled={busy} onChange={event => { setOpenMeteo(event.target.checked); setSaved(false); }} />
+          {t('moduleConfig.weather.openMeteo')}
+        </label>
+      </div>
+      <div className="ai-form-grid">
+        <div>
+          <label htmlFor="weather-qw-host">
+            {t('moduleConfig.weather.qweatherHost')} ({t(`moduleConfig.providerSource.${provider.qweatherHostSource}`)})
+          </label>
+          <input id="weather-qw-host" value={qweatherHost} disabled={busy} placeholder="abc.re.qweatherapi.com"
+            onChange={event => { setQweatherHost(event.target.value); setSaved(false); }} />
+          {provider.qweatherHostSource === 'saved' && <button type="button" className="text-button danger-text" disabled={busy} onClick={() => void clearProviderField('qweatherHost')}>{t('moduleConfig.providerClearSaved')}</button>}
+        </div>
+        <div>
+          <label htmlFor="weather-qw-key">
+            {t('moduleConfig.weather.qweatherKey')} ({t(`moduleConfig.providerSource.${provider.qweatherKeySource}`)})
+          </label>
+          <input id="weather-qw-key" type="password" autoComplete="new-password" value={qweatherKey} disabled={busy}
+            placeholder={provider.qweatherKeyConfigured ? t('moduleConfig.providerKeepPlaceholder') : 'QWeather API Key'}
+            onChange={event => { setQweatherKey(event.target.value); setSaved(false); }} />
+          {provider.qweatherKeySource === 'saved' && <button type="button" className="text-button danger-text" disabled={busy} onClick={() => void clearProviderField('qweatherKey')}>{t('moduleConfig.providerClearSaved')}</button>}
+        </div>
+        <div className="full">
+          <label htmlFor="weather-ow-key">
+            {t('moduleConfig.weather.openWeatherKey')} ({t(`moduleConfig.providerSource.${provider.openWeatherSource}`)})
+          </label>
+          <input id="weather-ow-key" type="password" autoComplete="new-password" value={openWeatherKey} disabled={busy}
+            placeholder={provider.openWeatherConfigured ? t('moduleConfig.providerKeepPlaceholder') : 'OpenWeatherMap API Key'}
+            onChange={event => { setOpenWeatherKey(event.target.value); setSaved(false); }} />
+          {provider.openWeatherSource === 'saved' && <button type="button" className="text-button danger-text" disabled={busy} onClick={() => void clearProviderField('openWeatherKey')}>{t('moduleConfig.providerClearSaved')}</button>}
+        </div>
+      </div>
+      <div className="form-footer" data-dirty={providerDirty ? 'true' : undefined}>
+        <span className="help">{providerDirty ? t('state.unsaved') : ''}</span>
+        <button type="submit" className="primary" disabled={busy || !providerDirty}>{t('common:actions.save')}</button>
+      </div>
+    </form>
   </section>;
 }
 
@@ -447,7 +616,7 @@ function SubconvConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
         {t(`moduleConfig.subconv.flags.${field}`)}
       </label>)}
     </div>
-    <div className="form-footer">
+    <div className="form-footer" data-dirty={dirty ? 'true' : undefined}>
       <button type="button" className="danger-text" disabled={busy} onClick={() => void reset()}>{t('moduleConfig.subconv.reset')}</button>
       <button type="submit" className="primary" disabled={busy || !dirty}>{t('common:actions.save')}</button>
     </div>
@@ -497,7 +666,7 @@ function RelayConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
       <label><input type="checkbox" checked={enabled} disabled={busy} onChange={event => { setEnabled(event.target.checked); setSaved(false); }} />{t('moduleConfig.relay.enabled')}</label>
     </div>
     <p className="help">{t(data.ownerBound ? 'moduleConfig.relay.ownerBound' : 'moduleConfig.relay.ownerUnbound')}</p>
-    <div className="form-footer">
+    <div className="form-footer" data-dirty={dirty ? 'true' : undefined}>
       <span className="help">{dirty ? t('state.unsaved') : ''}</span>
       <button type="submit" className="primary" disabled={busy || !dirty}>{t('common:actions.save')}</button>
     </div>
@@ -647,7 +816,7 @@ function ModerationConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
           <input id="mod-exempt" value={exemptText} disabled={busy} placeholder="123456, 789012" onChange={event => setExemptText(event.target.value)} />
         </div>
       </div>
-      <div className="form-footer">
+      <div className="form-footer" data-dirty={dirty ? 'true' : undefined}>
         <span className="help">{dirty ? t('state.unsaved') : ''}</span>
         <button type="submit" className="primary" disabled={busy || !dirty}>{t('common:actions.save')}</button>
       </div>
@@ -737,7 +906,7 @@ function ShuoConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
         <input id="shuo-avatar" type="url" value={draft.avatar} disabled={busy} placeholder="https://example.com/avatar.png" onChange={event => { setDraft({ ...draft, avatar: event.target.value }); setSaved(false); }} />
       </div>
     </div>
-    <div className="form-footer">
+    <div className="form-footer" data-dirty={dirty ? 'true' : undefined}>
       <span className="help">{dirty ? t('state.unsaved') : ''}</span>
       <button type="submit" className="primary" disabled={busy || !dirty}>{t('common:actions.save')}</button>
     </div>
@@ -749,6 +918,7 @@ export function ModuleConfigPage({ moduleId, onDirty }: { moduleId: string; onDi
   switch (moduleId) {
     case 'alias': return <AliasConfig onDirty={onDirty} />;
     case 'rss': return <RssConfig onDirty={onDirty} />;
+    case 'rate': return <RateConfig onDirty={onDirty} />;
     case 'weather': return <WeatherConfig onDirty={onDirty} />;
     case 'subconv': return <SubconvConfig onDirty={onDirty} />;
     case 'relay': return <RelayConfig onDirty={onDirty} />;

@@ -412,7 +412,7 @@ export function ProviderPanel({
           })}
       </p>}
 
-      <div className="button-row">
+      <div className="button-row sticky-save">
         <button type="button" disabled={disabled || testing} onClick={closeEditor}>{t('common:actions.cancel')}</button>
         <button type="submit" className="primary" disabled={disabled || testing}>{t('common:actions.save')}</button>
       </div>

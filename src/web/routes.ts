@@ -147,7 +147,9 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     if (typeof input.page === 'string' && /^(0|[1-9]\d*)$/.test(input.page)) input.page = Number(input.page);
     return sendResult(reply, await deps.executor.execute(context(request), 'rate.currencies', input));
   });
+  app.get('/api/rate/provider', async (request, reply) => sendResult(reply, await deps.executor.execute(context(request), 'rate.provider.get', {})));
   app.get('/api/weather/default', async (request, reply) => sendResult(reply, await deps.executor.execute(context(request), 'weather.default.get', {})));
+  app.get('/api/weather/provider', async (request, reply) => sendResult(reply, await deps.executor.execute(context(request), 'weather.provider.get', {})));
   for (const [method, path, action] of [
     ['PUT', '/api/groups', 'groups.authorize'], ['POST', '/api/groups/revoke', 'groups.revoke'],
     ['POST', '/api/groups/state', 'groups.state'],
@@ -165,7 +167,7 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     ['POST', '/api/ai/admin/extensions/sandbox/local/probe', 'ai.sandbox.local.probe'],
     ['POST', '/api/ai/admin/extensions/mcp/stdio/discover', 'ai.mcp.stdio.discover'],
     ['POST', '/api/rss', 'rss.add'], ['PUT', '/api/rss', 'rss.update'], ['POST', '/api/rss/remove', 'rss.remove'],
-    ['POST', '/api/rate/convert', 'rate.convert'], ['POST', '/api/weather/search', 'weather.search'], ['POST', '/api/weather/query', 'weather.query'], ['PUT', '/api/weather/default', 'weather.default.set'],
+    ['POST', '/api/rate/convert', 'rate.convert'], ['PUT', '/api/rate/provider', 'rate.provider.set'], ['POST', '/api/weather/search', 'weather.search'], ['POST', '/api/weather/query', 'weather.query'], ['PUT', '/api/weather/default', 'weather.default.set'], ['PUT', '/api/weather/provider', 'weather.provider.set'],
     ['POST', '/api/alias/add', 'alias.add'], ['POST', '/api/alias/remove', 'alias.remove'],
     ['PUT', '/api/subconv/settings', 'subconv.settings.set'], ['POST', '/api/subconv/settings/reset', 'subconv.settings.reset'],
     ['PUT', '/api/relay/settings', 'relay.settings.set'],

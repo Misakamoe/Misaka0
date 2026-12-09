@@ -306,7 +306,7 @@ export function PresetPanel({
         <AiToolSelector id="ai-preset-tools" value={selectedTools} onChange={setSelectedTools} disabled={disabled} state={tools} />
       </div>
 
-      <div className="button-row">
+      <div className="button-row sticky-save">
         <button type="button" disabled={disabled} onClick={() => setEditing(null)}>{t('common:actions.cancel')}</button>
         <button type="submit" className="primary" disabled={disabled}>{t('common:actions.save')}</button>
       </div>

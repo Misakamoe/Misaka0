@@ -125,12 +125,16 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
       health.lastApiError = { code: /^[A-Z_0-9]{1,64}$/.test(code) ? code : 'TELEGRAM_ERROR', at: new Date().toISOString() };
     },
   };
-  const status = (): RuntimeStatus => ({
-    ...health, lastApiError: health.lastApiError ? { ...health.lastApiError } : null,
-    uptimeSeconds: Math.max(0, (Date.now() - startedAt) / 1000),
-    authorizedGroupCount: initialized ? access.count() : 0,
-    resources: statusMetrics.snapshot(),
-  });
+  const status = (): RuntimeStatus => {
+    const aiUsage = initialized ? ai.usageSummary() : undefined;
+    return {
+      ...health, lastApiError: health.lastApiError ? { ...health.lastApiError } : null,
+      uptimeSeconds: Math.max(0, (Date.now() - startedAt) / 1000),
+      authorizedGroupCount: initialized ? access.count() : 0,
+      ...(aiUsage ? { ai: aiUsage } : {}),
+      resources: statusMetrics.snapshot(),
+    };
+  };
   let rssSender: Promise<ReturnType<typeof createRssSender>> | undefined;
   const rss = new RssService(storage, {
     allowed: target => target.kind === 'private' || access.isAllowed(target.chatId),

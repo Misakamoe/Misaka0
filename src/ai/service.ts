@@ -229,6 +229,10 @@ export class AiService implements AiTelegramPort {
     try { this.selection(context); return true; } catch { return false; }
   }
 
+  usageSummary(): { requests: number; inputTokens: number; outputTokens: number } | undefined {
+    try { return this.store?.usageSummary(); } catch { return undefined; }
+  }
+
   moderationPort(): ModerationAiPort {
     const botId = Number(this.options.config.botToken.split(':', 1)[0]);
     const cleanupStore = () => {

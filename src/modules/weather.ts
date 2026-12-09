@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { revisionSchema, type Locale } from '../../shared/schemas/index.js';
 import {
-  weatherDefaultInputSchema, weatherDefaultSchema, weatherQueryInputSchema, weatherResultSchema,
-  type WeatherLocation, type WeatherQueryInput, type WeatherResult, type WeatherSearchInput,
+  qweatherHostSchema, weatherDefaultInputSchema, weatherDefaultSchema, weatherProviderKeySchema,
+  weatherProviderUpdateSchema, weatherQueryInputSchema, weatherResultSchema,
+  type WeatherLocation, type WeatherProviderConfig, type WeatherProviderUpdate, type WeatherQueryInput, type WeatherResult, type WeatherSearchInput,
 } from '../../shared/schemas/weather.js';
 import { AppError, throwIfAborted } from '../errors.js';
 import { JsonDocument, type JsonStorage } from '../storage.js';
@@ -10,8 +11,15 @@ import { cancellable, createProviderJson, list, number, object, ProviderError, s
 
 export { weatherMetadata } from './metadata.js';
 export { registerWeatherActions } from './module-actions.js';
+const providerConfigFileSchema = z.strictObject({
+  openWeatherKey: weatherProviderKeySchema.optional(),
+  qweatherKey: weatherProviderKeySchema.optional(),
+  qweatherHost: qweatherHostSchema.optional(),
+  openMeteo: z.boolean().optional(),
+});
 const fileSchema = z.strictObject({ schema_version: z.literal(1), revision: revisionSchema,
   users: z.record(z.string().regex(/^[1-9]\d*$/), weatherDefaultSchema),
+  providerConfig: providerConfigFileSchema.optional(),
 });
 export interface WeatherOptions { qweatherHost?: string; qweatherKey?: string; openWeatherKey?: string; openMeteo?: boolean; json?: ProviderJson; now?: () => number }
 export interface WeatherIntent { query: string; mode: 'current' | 'forecast'; days: number }
@@ -100,7 +108,8 @@ function retainedBytes(value: unknown): number {
 
 export class WeatherService {
   private readonly file: JsonDocument<z.infer<typeof fileSchema>>;
-  private readonly json: ProviderJson;
+  private json: ProviderJson;
+  private jsonHost?: string;
   private readonly now: () => number;
   private readonly abort = new AbortController();
   private readonly cache = new Map<string, { expires: number; value: unknown; bytes: number }>();
@@ -109,8 +118,63 @@ export class WeatherService {
   private readonly cooldown = new Map<string, number>();
   constructor(storage: JsonStorage, private readonly options: WeatherOptions = {}) {
     this.file = new JsonDocument(storage, 'weather.json', fileSchema);
+    this.jsonHost = options.qweatherHost;
     this.json = options.json ?? createProviderJson(['api.openweathermap.org', 'api.open-meteo.com', 'geocoding-api.open-meteo.com', ...(options.qweatherHost ? [options.qweatherHost] : [])]);
     this.now = options.now ?? Date.now;
+  }
+  private effectiveOpenWeatherKey(): string | undefined { return this.file.snapshot().providerConfig?.openWeatherKey || this.options.openWeatherKey; }
+  private effectiveQweatherKey(): string | undefined { return this.file.snapshot().providerConfig?.qweatherKey || this.options.qweatherKey; }
+  private effectiveQweatherHost(): string | undefined { return this.file.snapshot().providerConfig?.qweatherHost || this.options.qweatherHost; }
+  private effectiveOpenMeteo(): boolean { return this.file.snapshot().providerConfig?.openMeteo ?? (this.options.openMeteo !== false); }
+  private fetchJson(url: URL, signal: AbortSignal, headers?: Record<string, string>): Promise<unknown> {
+    if (!this.options.json) {
+      const host = this.effectiveQweatherHost();
+      if (host !== this.jsonHost) {
+        this.jsonHost = host;
+        this.json = createProviderJson(['api.openweathermap.org', 'api.open-meteo.com', 'geocoding-api.open-meteo.com', ...(host ? [host] : [])]);
+      }
+    }
+    return this.json(url, signal, headers);
+  }
+  getProviderConfig(): WeatherProviderConfig {
+    const state = this.file.snapshot();
+    const saved = state.providerConfig;
+    const owSaved = Boolean(saved?.openWeatherKey);
+    const owEnv = Boolean(this.options.openWeatherKey);
+    const qwKeySaved = Boolean(saved?.qweatherKey);
+    const qwKeyEnv = Boolean(this.options.qweatherKey);
+    const qwHostSaved = Boolean(saved?.qweatherHost);
+    const qwHostEnv = Boolean(this.options.qweatherHost);
+    return {
+      revision: state.revision,
+      openWeatherConfigured: owSaved || owEnv,
+      openWeatherSource: owSaved ? 'saved' : owEnv ? 'env' : 'none',
+      qweatherKeyConfigured: qwKeySaved || qwKeyEnv,
+      qweatherKeySource: qwKeySaved ? 'saved' : qwKeyEnv ? 'env' : 'none',
+      qweatherHost: saved?.qweatherHost || this.options.qweatherHost || '',
+      qweatherHostSource: qwHostSaved ? 'saved' : qwHostEnv ? 'env' : 'none',
+      openMeteo: this.effectiveOpenMeteo(),
+    };
+  }
+  async setProviderConfig(input: WeatherProviderUpdate, signal: AbortSignal): Promise<WeatherProviderConfig> {
+    const parsed = weatherProviderUpdateSchema.parse(input);
+    await this.file.update(state => {
+      if (state.revision !== parsed.revision) throw new AppError('CONFLICT');
+      const next = { ...(state.providerConfig ?? {}) };
+      if (parsed.openWeatherKey === null) delete next.openWeatherKey;
+      else if (parsed.openWeatherKey !== undefined) next.openWeatherKey = parsed.openWeatherKey;
+      if (parsed.qweatherKey === null) delete next.qweatherKey;
+      else if (parsed.qweatherKey !== undefined) next.qweatherKey = parsed.qweatherKey;
+      if (parsed.qweatherHost === null) delete next.qweatherHost;
+      else if (parsed.qweatherHost !== undefined) next.qweatherHost = parsed.qweatherHost;
+      if (parsed.openMeteo !== undefined) next.openMeteo = parsed.openMeteo;
+      state.providerConfig = Object.keys(next).length ? next : undefined;
+      state.revision += 1;
+    }, { signal });
+    this.cooldown.clear();
+    this.cache.clear();
+    this.cacheBytes = 0;
+    return this.getProviderConfig();
   }
   async initialize(): Promise<void> { await this.file.load({ schema_version: 1, revision: 0, users: {} }); }
   getDefault(userId: number) { return this.file.snapshot().users[String(userId)] ?? { revision: 0, location: null }; }
@@ -157,10 +221,12 @@ export class WeatherService {
     return new AppError('UNAVAILABLE', [`provider.${error instanceof ProviderError ? error.code : 'NETWORK'}`]);
   }
   private async qweather(path: string, params: Record<string, string>): Promise<Record<string, unknown>> {
-    if (!this.options.qweatherHost || !this.options.qweatherKey) throw new ProviderError('NOT_CONFIGURED');
-    const url = new URL(`https://${this.options.qweatherHost}${path}`);
+    const host = this.effectiveQweatherHost();
+    const key = this.effectiveQweatherKey();
+    if (!host || !key) throw new ProviderError('NOT_CONFIGURED');
+    const url = new URL(`https://${host}${path}`);
     for (const [name, value] of Object.entries(params)) url.searchParams.set(name, value);
-    const value = object(await this.json(url, this.abort.signal, { 'X-QW-Api-Key': this.options.qweatherKey }));
+    const value = object(await this.fetchJson(url, this.abort.signal, { 'X-QW-Api-Key': key }));
     if (value.code && value.code !== '200' && value.code !== '204' && value.code !== '404') throw new ProviderError(['401', '403'].includes(String(value.code)) ? 'AUTH' : ['402', '429'].includes(String(value.code)) ? 'QUOTA' : 'NETWORK');
     return value;
   }
@@ -188,7 +254,7 @@ export class WeatherService {
         const part = geoQuery(query);
         const han = /\p{Script=Han}/u.test(query);
         let last: unknown;
-        if (this.options.qweatherHost && this.options.qweatherKey) {
+        if (this.effectiveQweatherHost() && this.effectiveQweatherKey()) {
           try {
             const data = await this.qweather('/geo/v2/city/lookup', { location: part.name, ...(part.adm ? { adm: part.adm } : {}), number: '10', lang: han && locale !== 'ja' ? 'zh' : language(locale) });
             const locations = list(data.location).map(object).filter(row => !/[区區]$/.test(part.name)
@@ -198,11 +264,12 @@ export class WeatherService {
             if (locations.length) return { locations: locations.slice(0, 10) };
           } catch (error) { throwIfAborted(this.abort.signal); last = error; }
         }
-        if (this.options.openWeatherKey) {
+        const openWeatherKey = this.effectiveOpenWeatherKey();
+        if (openWeatherKey) {
           try {
             const url = new URL('https://api.openweathermap.org/geo/1.0/direct');
-            url.searchParams.set('q', query); url.searchParams.set('limit', '5'); url.searchParams.set('appid', this.options.openWeatherKey);
-            const data = list(await this.json(url, this.abort.signal));
+            url.searchParams.set('q', query); url.searchParams.set('limit', '5'); url.searchParams.set('appid', openWeatherKey);
+            const data = list(await this.fetchJson(url, this.abort.signal));
             const locations = data.map(value => {
               const row = object(value); const names = object(row.local_names);
               return geoLocation({ ...row, name: names[locale === 'zh-CN' || locale === 'zh-TW' ? 'zh' : locale] ?? row.name }, 'openweather');
@@ -210,11 +277,11 @@ export class WeatherService {
             if (locations.length) return { locations };
           } catch (error) { throwIfAborted(this.abort.signal); last = error; }
         }
-        if (this.options.openMeteo === false) { if (last) throw last; return { locations: [] }; }
+        if (!this.effectiveOpenMeteo()) { if (last) throw last; return { locations: [] }; }
         try {
           const url = new URL('https://geocoding-api.open-meteo.com/v1/search');
           url.searchParams.set('name', part.name); url.searchParams.set('count', '10'); url.searchParams.set('language', han ? 'zh' : locale); url.searchParams.set('format', 'json');
-          const data = object(await this.json(url, this.abort.signal));
+          const data = object(await this.fetchJson(url, this.abort.signal));
           const locations = list(data.results).map(value => geoLocation(object(value), 'open-meteo')).filter((row): row is WeatherLocation => Boolean(row))
             .filter(row => (!part.district || relevant(row.name, part.name)) && (!part.adm || relevant(row.label, part.adm)));
           return { locations: locations.slice(0, 10) };
@@ -248,10 +315,11 @@ export class WeatherService {
           precipitation: number(object(rain.amount).value) ?? null, probability: number(rain.probability) === undefined ? null : Math.round(number(rain.probability)! * 100) };
       });
     } else if (provider === 'openweather') {
-      if (!this.options.openWeatherKey) throw new ProviderError('NOT_CONFIGURED');
+      const openWeatherKey = this.effectiveOpenWeatherKey();
+      if (!openWeatherKey) throw new ProviderError('NOT_CONFIGURED');
       const url = new URL(`https://api.openweathermap.org/data/2.5/${input.mode === 'current' ? 'weather' : 'forecast'}`);
-      for (const [key, value] of Object.entries({ lat: String(latitude), lon: String(longitude), units: 'metric', lang: locale === 'zh-CN' ? 'zh_cn' : locale === 'zh-TW' ? 'zh_tw' : locale, appid: this.options.openWeatherKey })) url.searchParams.set(key, value);
-      const data = object(await this.json(url, this.abort.signal));
+      for (const [key, value] of Object.entries({ lat: String(latitude), lon: String(longitude), units: 'metric', lang: locale === 'zh-CN' ? 'zh_cn' : locale === 'zh-TW' ? 'zh_tw' : locale, appid: openWeatherKey })) url.searchParams.set(key, value);
+      const data = object(await this.fetchJson(url, this.abort.signal));
       result.attributions = ['https://openweathermap.org'];
       if (input.mode === 'current') {
         const main = object(data.main);
@@ -285,7 +353,7 @@ export class WeatherService {
         ...(input.mode === 'forecast' ? { forecast_days: String(input.days), daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max' } : {}),
       };
       for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
-      const data = object(await this.json(url, this.abort.signal));
+      const data = object(await this.fetchJson(url, this.abort.signal));
       const current = object(data.current);
       result.temperature = number(current.temperature_2m) ?? null; result.feelsLike = number(current.apparent_temperature) ?? null;
       result.humidity = number(current.relative_humidity_2m) ?? null; result.windKph = number(current.wind_speed_10m) ?? null;
@@ -317,8 +385,8 @@ export class WeatherService {
       weatherQueryInputSchema.parse(input);
       const key = `weather:${input.location.latitude}:${input.location.longitude}:${input.mode}:${input.days}:${locale}:${zone ?? ''}`;
       const value = await this.memo(key, 600_000, async () => {
-        const providers: WeatherResult['provider'][] = [...(this.options.qweatherHost && this.options.qweatherKey ? ['qweather' as const] : []),
-          ...(this.options.openWeatherKey ? ['openweather' as const] : []), ...(this.options.openMeteo === false ? [] : ['open-meteo' as const])];
+        const providers: WeatherResult['provider'][] = [...(this.effectiveQweatherHost() && this.effectiveQweatherKey() ? ['qweather' as const] : []),
+          ...(this.effectiveOpenWeatherKey() ? ['openweather' as const] : []), ...(this.effectiveOpenMeteo() ? ['open-meteo' as const] : [])];
         if (!providers.length) throw new ProviderError('NOT_CONFIGURED');
         let last: unknown;
         for (const [index, provider] of providers.entries()) {

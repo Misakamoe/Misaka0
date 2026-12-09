@@ -60,7 +60,7 @@ describe('shared Action execution and trusted context', () => {
     const ai = data(await f.executor.executeTool(invocation(), 'core.info', {}));
     expect(http).toEqual(telegram);
     expect(ai).toEqual(telegram);
-    expect(ai).toEqual({ runtime: 'grammy', version: '2.0.0', moduleCount: modules.length, aiAvailable: true });
+    expect(ai).toEqual({ runtime: 'grammy', version: '2.0.1', moduleCount: modules.length, aiAvailable: true });
     expect(f.effects.describeGroup).not.toHaveBeenCalled();
     expect(data(await f.executor.execute(invocation(), 'modules.list', {}))).toEqual([aliasMetadata, rssMetadata, rateMetadata, weatherMetadata, stickerMetadata, subconvMetadata, relayMetadata, moderationMetadata, shuoMetadata]);
   });

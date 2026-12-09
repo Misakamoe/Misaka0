@@ -25,6 +25,28 @@ export const weatherResultSchema = z.strictObject({
   })).max(7),
   attributions: z.array(z.url()).min(1).max(8), model: z.boolean(), fallback: z.boolean(),
 });
+export const weatherProviderKeySchema = z.string().regex(/^[A-Za-z0-9_-]{16,128}$/);
+export const qweatherHostSchema = z.string().regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+qweatherapi\.com$/);
+export const weatherProviderSourceSchema = z.enum(['saved', 'env', 'none']);
+export const weatherProviderConfigSchema = z.strictObject({
+  revision: revisionSchema,
+  openWeatherConfigured: z.boolean(),
+  openWeatherSource: weatherProviderSourceSchema,
+  qweatherKeyConfigured: z.boolean(),
+  qweatherKeySource: weatherProviderSourceSchema,
+  qweatherHost: z.string().max(128),
+  qweatherHostSource: weatherProviderSourceSchema,
+  openMeteo: z.boolean(),
+});
+export const weatherProviderUpdateSchema = z.strictObject({
+  revision: revisionSchema,
+  openWeatherKey: weatherProviderKeySchema.nullable().optional(),
+  qweatherKey: weatherProviderKeySchema.nullable().optional(),
+  qweatherHost: qweatherHostSchema.nullable().optional(),
+  openMeteo: z.boolean().optional(),
+});
+export type WeatherProviderConfig = z.infer<typeof weatherProviderConfigSchema>;
+export type WeatherProviderUpdate = z.infer<typeof weatherProviderUpdateSchema>;
 export type WeatherLocation = z.infer<typeof weatherLocationSchema>;
 export type WeatherSearchInput = z.infer<typeof weatherSearchInputSchema>;
 export type WeatherQueryInput = z.infer<typeof weatherQueryInputSchema>;

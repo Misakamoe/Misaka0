@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { AiProtocolError } from './transport.js';
 import type { GenerationOptions, GenerationRequest, GenerationResult, ProtocolContext } from './providers.js';
-import { OutputCollector, list, object, parseJson, string, token } from './protocol-common.js';
+import { OutputCollector, cleanToolSchema, list, object, parseJson, string, token } from './protocol-common.js';
 import { enforceInputBudget } from './protocol-budget.js';
 
 export async function generate(context: ProtocolContext, request: GenerationRequest, options: GenerationOptions): Promise<GenerationResult> {
@@ -29,7 +29,7 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
     : undefined;
   const body = { contents: records,
       ...(request.system ? { systemInstruction: { parts: [{ text: request.system }] } } : {}),
-      ...(request.tools?.length ? { tools: [{ functionDeclarations: request.tools.map(tool => ({ name: tool.name, description: tool.description, parametersJsonSchema: tool.inputSchema })) }] } : {}),
+      ...(request.tools?.length ? { tools: [{ functionDeclarations: request.tools.map(tool => ({ name: tool.name, description: tool.description, parametersJsonSchema: cleanToolSchema(tool.inputSchema) })) }] } : {}),
       ...(request.toolChoice ? { toolConfig: { functionCallingConfig: { mode: 'NONE' } } } : {}),
       generationConfig: { maxOutputTokens, candidateCount: 1, responseModalities: modalities,
         ...(thinkingBudget !== undefined ? { thinkingConfig: { thinkingBudget } } : {}),

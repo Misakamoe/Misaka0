@@ -932,6 +932,34 @@ export class AiStore implements AiCredentialBackend {
   private credentialScope(owner: string): string { return `credential:${parse(identifier, owner)}`; }
   private credentialId(ref: string): string { return parse(z.string().regex(/^vault:[A-Za-z][A-Za-z0-9_.-]{0,63}$/), ref); }
 
+  usageSummary(): { requests: number; inputTokens: number; outputTokens: number } {
+    const requests = Number(this.statement("SELECT count(*) AS count FROM entries WHERE kind IN ('run','task')").get()!.count);
+    let inputTokens = 0;
+    let outputTokens = 0;
+    for (const row of this.statement("SELECT * FROM entries WHERE kind='run' ORDER BY sequence DESC LIMIT 2000").all()) {
+      try {
+        const decoded = this.decode(row as Row) as AiRun;
+        const cont = decoded.continuation;
+        if (cont && typeof cont === 'object' && !Array.isArray(cont)) {
+          const inp = (cont as Record<string, unknown>).inputTokens;
+          const out = (cont as Record<string, unknown>).outputTokens;
+          if (typeof inp === 'number' && Number.isSafeInteger(inp) && inp > 0) inputTokens += inp;
+          if (typeof out === 'number' && Number.isSafeInteger(out) && out > 0) outputTokens += out;
+        }
+      } catch { /* ignore corrupted/legacy rows in summary */ }
+    }
+    for (const row of this.statement("SELECT * FROM entries WHERE kind='usage' AND state='settled' ORDER BY sequence DESC LIMIT 2000").all()) {
+      try {
+        const usage = this.decode(row as Row) as AiUsageReservation;
+        if ('taskId' in usage && usage.actual) {
+          inputTokens += usage.actual.inputTokens;
+          outputTokens += usage.actual.outputTokens;
+        }
+      } catch { /* ignore */ }
+    }
+    return { requests, inputTokens, outputTokens };
+  }
+
   safeStatus(): AiSafeStatus {
     const counts = this.statement(`SELECT
       count(CASE WHEN kind='conversation' THEN 1 END) AS conversations,

@@ -128,12 +128,7 @@ async function fixture(initial = '[]') {
     const panel = messages.findLast(message => callbacks(message).some(value => /^sh:[a-f0-9]{24}:/.test(value)));
     if (!panel) throw new Error('No shuo panel'); return panel;
   };
-  const prompt = () => {
-    const item = calls.findLast(call => (call.payload.reply_markup as { force_reply?: boolean } | undefined)?.force_reply);
-    if (!item) throw new Error('No ForceReply prompt');
-    const message = messages.findLast(message => richText(message) === richText(item.payload.rich_message));
-    if (!message) throw new Error('Prompt not delivered'); return message;
-  };
+  const prompt = () => lastPanel();
   const reply = (value: string, original = prompt(), actor = 1, topic: number | undefined = 9, extra: Partial<Message> = {}) =>
     adapter.input(context(text(value, actor, topic, { reply_to_message: replyMessage(original), ...extra })));
   const drain = async () => { while (pending.size) await Promise.allSettled([...pending]); await setImmediate(); while (pending.size) await Promise.allSettled([...pending]); await setImmediate(); };
@@ -337,9 +332,8 @@ describe('native shuo Telegram management', () => {
       if (method === 'sendRichMessage') expect(f.sessions.get(f.key)?.shuoInput).toMatchObject({ panelId: /./, field: 'source' });
     });
     await f.click('input:source', panel); f.before(); const sourcePrompt = f.prompt();
-    expect(sourcePrompt.message_id).not.toBe(panel.message_id);
+    expect(sourcePrompt.message_id).toBe(panel.message_id);
     expect(f.sessions.get(f.key)?.shuoInput?.promptMessageId).toBe(sourcePrompt.message_id);
-    expect(await f.reply('navigation reply', panel)).toBe(true);
     expect(await f.reply('wrong topic', sourcePrompt, 1, 10)).toBe(true);
     expect(await f.reply('wrong user', sourcePrompt, 2)).toBe(true);
     expect(await f.reply('', sourcePrompt, 1, 9, { text: undefined, document: { file_id: 'x', file_unique_id: 'y' } })).toBe(true);
@@ -347,7 +341,6 @@ describe('native shuo Telegram management', () => {
     expect(await f.reply('valid #content', sourcePrompt)).toBe(true);
     expect(f.sessions.get(f.key)?.shuoInput).toBeUndefined(); expect(f.sessions.get(f.key)?.aliasInput).toEqual(alias);
     await f.click('input:tags', panel); const tagsPrompt = f.prompt();
-    expect(await f.reply('late source', sourcePrompt)).toBe(true);
     expect(f.sessions.get(f.key)?.shuoInput?.promptMessageId).toBe(tagsPrompt.message_id);
     await f.reply('one\ntwo three', tagsPrompt);
     await f.click('format:text', panel); await f.click('preview', panel);
@@ -653,7 +646,7 @@ describe('native shuo Telegram management', () => {
     for (const update of [
       text('wrong actor', 2, 9, { reply_to_message: replyMessage(prompt) }),
       text('wrong topic', 1, 10, { reply_to_message: replyMessage(prompt) }),
-      text('navigation reply', 1, 9, { reply_to_message: replyMessage(panel) }),
+      text('wrong reply', 1, 9, { reply_to_message: replyMessage({ ...panel, message_id: panel.message_id + 100 }) }),
       text('', 1, 9, { text: undefined, reply_to_message: replyMessage(prompt), media_group_id: 'shuo-album',
         photo: [{ file_id: 'offline-photo', file_unique_id: 'offline-photo-unique', width: 16, height: 16 }] }),
       text('', 1, 9, { text: undefined, media_group_id: 'shuo-album', caption: 'not an AI request',

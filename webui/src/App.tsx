@@ -10,7 +10,7 @@ import i18n from './i18n';
 
 const AiAdminPage = lazy(() => import('./AiAdminPage').then((module) => ({ default: module.AiAdminPage })));
 const ModuleConfigPage = lazy(() => import('./ModuleConfigPage').then((module) => ({ default: module.ModuleConfigPage })));
-const nativeModuleConfigs = new Set(['alias', 'rss', 'weather', 'subconv', 'relay', 'moderation', 'shuo']);
+const nativeModuleConfigs = new Set(['alias', 'rss', 'rate', 'weather', 'subconv', 'relay', 'moderation', 'shuo']);
 
 function BrandMark() {
   return <span className="brand-mark" aria-hidden="true">

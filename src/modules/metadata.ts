@@ -7,7 +7,7 @@ export const rssMetadata: ModuleMetadata = {
   id: 'rss', nameKey: 'web:rss.name', descriptionKey: 'web:rss.description', schema_version: 1, configurable: true,
 };
 export const rateMetadata: ModuleMetadata = {
-  id: 'rate', nameKey: 'web:rate.name', descriptionKey: 'web:rate.description', schema_version: 1, configurable: false,
+  id: 'rate', nameKey: 'web:rate.name', descriptionKey: 'web:rate.description', schema_version: 1, configurable: true,
 };
 export const weatherMetadata: ModuleMetadata = {
   id: 'weather', nameKey: 'web:weather.name', descriptionKey: 'web:weather.description', schema_version: 1, configurable: true,

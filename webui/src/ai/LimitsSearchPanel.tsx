@@ -268,7 +268,7 @@ export function LimitsSearchPanel({
       </div>}
     </div>
 
-    <div className="form-footer">
+    <div className="form-footer" data-dirty={dirty ? 'true' : undefined}>
       <span className="help">{dirty ? t('state.unsaved') : ''}</span>
       <button type="submit" className="primary" disabled={disabled || !dirty}>{t('common:actions.save')}</button>
     </div>

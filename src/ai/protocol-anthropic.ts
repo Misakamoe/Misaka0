@@ -1,6 +1,6 @@
 import { AiProtocolError, boundedJson } from './transport.js';
 import type { GenerationOptions, GenerationRequest, GenerationResult, PreparedContent, ProtocolContext } from './providers.js';
-import { OutputCollector, argumentsObject, index, object, parseJson, string, token } from './protocol-common.js';
+import { OutputCollector, argumentsObject, cleanToolSchema, index, object, parseJson, string, token } from './protocol-common.js';
 import { enforceInputBudget } from './protocol-budget.js';
 
 function content(part: PreparedContent, context: ProtocolContext): Record<string, unknown> {
@@ -30,8 +30,9 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
   const maxTokens = request.maxOutputTokens ?? 4096;
   const effortBudgets = { low: 2048, medium: 8192, high: 16_384, xhigh: 24_576 } as const;
   const thinkingBudget = context.profile.reasoningEffort ? Math.min(effortBudgets[context.profile.reasoningEffort], Math.max(1024, maxTokens - 1024)) : undefined;
+  const toolDefinitions = (request.tools ?? []).map(tool => ({ name: tool.name, description: tool.description, input_schema: cleanToolSchema(tool.inputSchema) }));
   const body = { model: context.profile.model, messages: records, ...(request.system ? { system: request.system } : {}),
-    tools: (request.tools ?? []).map(tool => ({ name: tool.name, description: tool.description, input_schema: tool.inputSchema })),
+    ...(toolDefinitions.length ? { tools: toolDefinitions } : {}),
     max_tokens: maxTokens, stream: true,
     ...(thinkingBudget && maxTokens > 1024 ? { thinking: { type: 'enabled', budget_tokens: thinkingBudget } } : {}),
     ...(request.toolChoice ? { tool_choice: { type: 'none' } } : {}) };

@@ -430,11 +430,14 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     }
   }
 
-  async function inputPrompt(ctx: Context, panel: CorePanel, text: string): Promise<number> {
-    const rich = panelContent(text, commandEntities(text));
-    if (supportedMessage(ctx)!.chat.type !== 'private') {
-      rich.blocks.unshift({ type: 'paragraph', text: { type: 'text_mention', user: ctx.from!, text: plainValue(ctx.from!.first_name, 64) } });
+  async function inputPrompt(ctx: Context, panel: CorePanel, _text: string): Promise<number> {
+    if (supportedMessage(ctx)!.chat.type === 'private') {
+      panels.get(panel.id, { ...binding(ctx), messageId: panel.messageId! });
+      return panel.messageId!;
     }
+    const cue = translator(languageOf(ctx))('bot:awaitingReply');
+    const rich = panelContent(cue, commandEntities(cue));
+    rich.blocks.unshift({ type: 'paragraph', text: { type: 'text_mention', user: ctx.from!, text: plainValue(ctx.from!.first_name, 64) } });
     const prompt = await call(() => bot.api.sendRichMessage(panel.binding.chatId, rich, {
       message_thread_id: panel.binding.threadId, reply_markup: { force_reply: true, selective: true },
     }, signal));
@@ -853,9 +856,12 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     if (operation === 'rssrec') {
       const rec = panel.value.recommendations?.[Number(argument)];
       if (!rec) throw new AppError('FORBIDDEN');
-      const promptId = sessions.get(sessionKey(ctx))?.rssInput?.promptMessageId;
+      const rssPending = sessions.get(sessionKey(ctx))?.rssInput;
       sessions.clearInput(sessionKey(ctx), 'rssInput', panel.id);
-      if (promptId !== undefined) void bestEffort(() => bot.api.deleteMessage(panel.binding.chatId, promptId));
+      if (rssPending?.promptMessageId !== undefined && rssPending.promptMessageId !== rssPending.messageId) {
+        const cueId = rssPending.promptMessageId;
+        void bestEffort(() => bot.api.deleteMessage(panel.binding.chatId, cueId));
+      }
       const result = await executor.execute<{ id: string; changed: boolean }>(invocation(ctx, 'rss-rec-add'), 'rss.add', { url: rec.url });
       await showRss(ctx, 0, panel, rssNotice(ctx, result, 'added'), result.status === 'succeeded' ? result.data.id : undefined);
       return;
@@ -1074,6 +1080,18 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     if (current) refreshGeneration(panel);
     Object.assign(panel.value, { language, view: 'input', mode, days, locations: [], result: undefined, defaultRevision: undefined });
     const text = `${t('bot:weather.title')}\n\n${notice ?? t('bot:weather.input')}\n\n${t('bot:weather.privacy')}`;
+    if (!current && supportedMessage(ctx)!.chat.type !== 'private') {
+      const rich = panelContent(text, commandEntities(text));
+      rich.blocks.unshift({ type: 'paragraph', text: { type: 'text_mention', user: ctx.from!, text: plainValue(ctx.from!.first_name, 64) } });
+      const sent = await call(() => bot.api.sendRichMessage(panel.binding.chatId, rich, {
+        message_thread_id: panel.binding.threadId,
+        reply_parameters: { message_id: supportedMessage(ctx)!.message_id, allow_sending_without_reply: true },
+        reply_markup: { force_reply: true, selective: true },
+      }, signal));
+      await panels.attach(panel, sent.message_id);
+      sessions.setInput(sessionKey(ctx), 'weatherInput', { panelId: panel.id, messageId: sent.message_id, promptMessageId: sent.message_id, mode, days });
+      return;
+    }
     await displayPanel(panel, { text, keyboard: new InlineKeyboard(), entities: commandEntities(text) }, supportedMessage(ctx)!.message_id);
     const promptMessageId = await inputPrompt(ctx, panel, text);
     sessions.setInput(sessionKey(ctx), 'weatherInput', { panelId: panel.id, messageId: panel.messageId!, promptMessageId, mode, days });
@@ -1506,22 +1524,9 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       const field = subconvInputFields[Number(argument)]!;
       value.view = 'input'; value.input = field;
       await displayPanel(panel, subconvView(panel));
-      const t = translator(value.language);
-      try {
-        // ForceReply is send-only; never attach it to the editable main panel.
-        const prompt = await call(() => bot.api.sendRichMessage(panel.binding.chatId,
-          panelContent(`${t('bot:subconv.input', { field: t(`bot:subconv.fields.${field}`) })}\n${t('bot:subconv.inputHint')}`), {
-            message_thread_id: panel.binding.threadId,
-            reply_markup: { force_reply: true, input_field_placeholder: t(`bot:subconv.fields.${field}`).slice(0, 64) },
-          }, signal));
-        panels.get(panel.id, { ...binding(ctx), messageId: panel.messageId! });
-        sessions.setInput(sessionKey(ctx), 'subconvInput', { panelId: panel.id, messageId: panel.messageId!,
-          promptMessageId: prompt.message_id, field, revision: value.snapshot.revision, generation: value.generation });
-      } catch (error) {
-        delete value.input; value.view = 'main'; refreshGeneration(panel);
-        await bestEffort(() => displayPanel(panel, subconvView(panel)));
-        throw error;
-      }
+      panels.get(panel.id, { ...binding(ctx), messageId: panel.messageId! });
+      sessions.setInput(sessionKey(ctx), 'subconvInput', { panelId: panel.id, messageId: panel.messageId!,
+        promptMessageId: panel.messageId!, field, revision: value.snapshot.revision, generation: value.generation });
       return;
     }
     delete value.input;
@@ -1980,7 +1985,9 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
             .filter(field => waiting?.[field]?.promptMessageId !== undefined
               && (Boolean(message.text) || (field === 'weatherInput' && Boolean(message.location))))
             .sort((a, b) => (waiting![b]!.promptMessageId ?? 0) - (waiting![a]!.promptMessageId ?? 0))[0];
-      const promptId = matchedField ? waiting?.[matchedField]?.promptMessageId : undefined;
+      const pendingEntry = matchedField ? waiting?.[matchedField] : undefined;
+      const promptId = pendingEntry?.promptMessageId;
+      const panelMessageId = pendingEntry?.messageId;
       if (matchedField && promptId !== undefined) {
         suppressAlbum(ctx);
         try {
@@ -1988,7 +1995,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
           if (!handled) await sendError(ctx, 'INVALID_INPUT');
         } finally {
           const remaining = sessions.get(sessionKey(ctx));
-          if (!remaining?.[matchedField]) {
+          if (!remaining?.[matchedField] && promptId !== panelMessageId) {
             void bestEffort(() => bot.api.deleteMessage(message.chat.id, promptId));
           }
         }

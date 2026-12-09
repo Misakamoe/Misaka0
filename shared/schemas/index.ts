@@ -75,6 +75,11 @@ export const statusSchema = z.strictObject({
   polling: componentStateSchema,
   http: componentStateSchema,
   lastApiError: z.strictObject({ code: z.string(), at: z.iso.datetime() }).nullable(),
+  ai: z.strictObject({
+    requests: z.number().int().nonnegative(),
+    inputTokens: z.number().int().nonnegative(),
+    outputTokens: z.number().int().nonnegative(),
+  }).optional(),
   resources: systemMetricsSchema.optional(),
 });
 export type RuntimeStatus = z.infer<typeof statusSchema>;

@@ -107,6 +107,5 @@ export function ResourceMetrics({ snapshot }: { snapshot?: SystemMetricsSnapshot
         </div>)}
       </dl>
     </section>)}
-    <p className="help section-footnote">{r('qualificationNote')}</p>
   </section>;
 }

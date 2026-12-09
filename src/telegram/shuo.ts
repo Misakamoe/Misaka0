@@ -310,22 +310,16 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
   async function prompt(ctx: Context, panel: ShuoPanel, field: ShuoInputField): Promise<void> {
     const v = panel.value;
     await advance(ctx, panel, { screen: v.composer ? 'compose' : 'config', revision: v.revision, composer: v.composer, settings: v.settings, field });
-    const t = translator(panel.binding.language);
     const input = { panelId: panel.id, messageId: panel.messageId!, field, revision: panel.value.revision, generation: panel.value.generation };
     deps.sessions.setInput(panel.binding.key, 'shuoInput', input);
     try {
       await display(panel);
-      const sent = await call(() => bot.api.sendRichMessage(panel.binding.chatId, { skip_entity_detection: true, blocks: [
-        { type: 'paragraph', text: { type: 'bold', text: '/shuo' } },
-        { type: 'paragraph', text: t('bot:shuo.input', { field: t(field === 'source' || field === 'tags' ? `bot:shuo.fields.${field}` : `web:shuo.fields.${field}`) }) },
-        { type: 'paragraph', text: t(field === 'tags' ? 'bot:shuo.tagsHint' : field === 'source' ? 'bot:shuo.sourceHint' : 'bot:shuo.settingsHint') },
-      ] }, { message_thread_id: panel.binding.threadId, protect_content: true, reply_markup: { force_reply: true, selective: true } }, apiSignal));
       for (const [key, expires] of prompts) if (expires <= Date.now()) prompts.delete(key);
       if (prompts.size >= 256) prompts.delete(prompts.keys().next().value!);
-      prompts.set(`${panel.binding.chatId}:${sent.message_id}`, Date.now() + ttl * 2);
+      prompts.set(`${panel.binding.chatId}:${panel.messageId!}`, Date.now() + ttl * 2);
       const pending = deps.sessions.get(panel.binding.key)?.shuoInput;
       if (pending?.panelId === panel.id && pending.generation === input.generation && panel.value.ready) {
-        deps.sessions.setInput(panel.binding.key, 'shuoInput', { ...input, promptMessageId: sent.message_id });
+        deps.sessions.setInput(panel.binding.key, 'shuoInput', { ...input, promptMessageId: panel.messageId! });
       }
     } catch (error) { deps.sessions.clearInput(panel.binding.key, 'shuoInput', panel.id); throw error; }
   }

@@ -184,11 +184,10 @@ async function aliasInput(f: Awaited<ReturnType<typeof fixture>>, thread?: numbe
   if (!target || !('callback_data' in target)) throw new Error('Missing cached /help alias target');
   await f.bot.handleUpdate(button(target.callback_data, pane));
   const prompt = f.last(1, thread);
-  expect(prompt.message_id).not.toBe(pane.message_id);
-  expect(f.sent().at(-1)).toMatchObject({ method: 'sendRichMessage', payload: { reply_markup: { force_reply: true, selective: true } } });
+  expect(prompt.message_id).toBe(pane.message_id);
   expect(pane.reply_markup?.force_reply).toBeUndefined();
   expect(f.adapter.sessions.get(`${me.id}:1:1:${thread ?? 0}`)?.aliasInput).toMatchObject({
-    messageId: pane.message_id, promptMessageId: prompt.message_id,
+    messageId: pane.message_id, promptMessageId: pane.message_id,
   });
   return pane;
 }
@@ -216,13 +215,8 @@ describe('private native subconv frontend', () => {
   }
   async function enter(f: Awaited<ReturnType<typeof fixture>>, pane: Message, field: number, value: string, actor = 10, thread?: number) {
     await f.bot.handleUpdate(f.click(`uinput:${field}`, pane, actor));
-    const prompt = f.last(actor, thread);
-    expect(prompt.message_id).not.toBe(pane.message_id);
-    const sent = f.calls.findLast(call => call.method === 'sendRichMessage')!;
-    expect(sent.payload.reply_markup).toMatchObject({ force_reply: true, input_field_placeholder: expect.any(String) });
-    expect(sent.payload).not.toHaveProperty('parse_mode');
-    await f.bot.handleUpdate(reply(value, prompt, actor, thread));
-    return prompt;
+    await f.bot.handleUpdate(reply(value, pane, actor, thread));
+    return pane;
   }
   async function ready(f: Awaited<ReturnType<typeof fixture>>, raw = source) {
     const pane = await open(f);
@@ -311,7 +305,8 @@ describe('private native subconv frontend', () => {
     const wrongBot = telegramMessage(prompt); wrongBot.from = { ...me, id: 999 };
     const wrongChat = telegramMessage(prompt); wrongChat.chat = { id: 11, type: 'private', first_name: 'Other' };
     const wrongTopic = telegramMessage(prompt); wrongTopic.message_thread_id = 10;
-    for (const update of [text(source, 10, 10, 9), reply(source, pane, 10, 9), reply(source, prompt, 11, 9),
+    const unrelated = { ...prompt, message_id: prompt.message_id + 1_000_000 };
+    for (const update of [reply(source, unrelated, 10, 9), reply(source, prompt, 11, 9),
       reply(source, prompt, 10, 10), reply(source, wrongBot, 10, 9), reply(source, wrongChat, 10, 9), reply(source, wrongTopic, 10, 9)]) {
       await f.bot.handleUpdate(update);
       expect(f.adapter.sessions.get(key)?.subconvInput).toEqual(pending);
@@ -604,7 +599,7 @@ describe('Telegram with real Actions and persistent services', () => {
     expect(f.adapter.sessions.get(key)?.aliasInput).toEqual(savedAlias);
     const savedRss = f.adapter.sessions.get(key)?.rssInput;
     await f.bot.handleUpdate(text('/weather', 1, 1, 9));
-    const weatherPrompt = f.last(1, 9); const weather = f.messages.at(-2)!;
+    const weatherPrompt = f.last(1, 9); const weather = weatherPrompt;
     const savedWeather = f.adapter.sessions.get(key)?.weatherInput;
     await f.bot.handleUpdate(text('/subconv', 1, 1, 9));
     const subconv = f.last(1, 9);
@@ -617,10 +612,8 @@ describe('Telegram with real Actions and persistent services', () => {
     expect(Object.keys(pending).sort()).toEqual(Object.values(inputFields).sort());
     expect(new Set(Object.values(prompts).map(prompt => prompt.message_id)).size).toBe(4);
     for (const kind of inputKinds) {
-      expect(prompts[kind]).toMatchObject({ from: me, chat: { id: 1 }, message_thread_id: 9, is_topic_message: true,
-        reply_markup: { force_reply: true }, rich_message: { skip_entity_detection: kind === 'subconv' } });
-      expect(prompts[kind].message_id).not.toBe(panels[kind].message_id);
-      expect(panels[kind].reply_markup?.force_reply).toBeUndefined();
+      expect(prompts[kind]).toMatchObject({ from: me, chat: { id: 1 }, message_thread_id: 9, is_topic_message: true });
+      expect(prompts[kind].message_id).toBe(panels[kind].message_id);
       expect(pending[inputFields[kind]]).toMatchObject({ messageId: panels[kind].message_id, promptMessageId: prompts[kind].message_id });
     }
     return { key, panels, prompts, pending };
@@ -648,14 +641,14 @@ describe('Telegram with real Actions and persistent services', () => {
     if (kind === 'subconv') expect(f.subconv.settings(createInvocation({ actorId: 1, botId: me.id, source: 'telegram',
       chat: { id: 1, type: 'private', threadId: 9 }, language: 'en' })).settings.backend).toBe(values.subconv);
     expect(ai.capture).not.toHaveBeenCalled(); expect(ai.available).not.toHaveBeenCalled();
-    expect(f.calls.some(call => call.method === 'deleteMessage' && call.payload.message_id === form.prompts[kind].message_id)).toBe(true);
+    expect(f.calls.some(call => call.method === 'deleteMessage' && call.payload.message_id === form.prompts[kind].message_id)).toBe(false);
     execute.mockClear();
     await f.bot.handleUpdate(formReply(values[kind], form.prompts[kind], 1, 1, 9));
     expect(execute).not.toHaveBeenCalled();
     expect(f.adapter.sessions.get(form.key)?.[inputFields[kind]]).toBeUndefined();
   });
 
-  it('deletes each completed input prompt without sending inputClosed or clearing older forms', async () => {
+  it('completes each private panel input in place without sending inputClosed or clearing older forms', async () => {
     const providers = lookupProviders();
     const f = await fixture({ fetcher: async url => ({ finalUrl: url, notModified: false, feed: { title: 'Feed', entries: [] } }) }, undefined, providers);
     const form = await waitingForms(f);
@@ -663,7 +656,7 @@ describe('Telegram with real Actions and persistent services', () => {
       const before = f.adapter.sessions.get(form.key)!;
       const update = formReply(values[kind], form.prompts[kind], 1, 1, 9);
       await f.bot.handleUpdate(update);
-      expect(f.calls.some(call => call.method === 'deleteMessage' && call.payload.message_id === form.prompts[kind].message_id)).toBe(true);
+      expect(f.calls.some(call => call.method === 'deleteMessage' && call.payload.message_id === form.prompts[kind].message_id)).toBe(false);
       expect(f.sent().some(call => richText(call.payload).includes(translator('en')('bot:inputClosed')))).toBe(false);
       expect(f.adapter.sessions.get(form.key)?.[inputFields[kind]]).toBeUndefined();
       for (const other of inputKinds.filter(other => other !== kind)) {
@@ -680,24 +673,23 @@ describe('Telegram with real Actions and persistent services', () => {
     expect(f.calls.some(call => call.method === 'deleteMessage' && call.payload.message_id === form.prompts.subconv.message_id)).toBe(false);
     await f.bot.handleUpdate(formReply(values.subconv, form.prompts.subconv, 1, 1, 9));
     expect(f.adapter.sessions.get(form.key)?.subconvInput).toBeUndefined();
-    expect(f.calls.some(call => call.method === 'deleteMessage' && call.payload.message_id === form.prompts.subconv.message_id)).toBe(true);
+    expect(f.calls.some(call => call.method === 'deleteMessage' && call.payload.message_id === form.prompts.subconv.message_id)).toBe(false);
   });
 
-  it('does not dismiss the replacement weather ForceReply after an empty search', async () => {
+  it('does not dismiss the replacement weather prompt after an empty search', async () => {
     const providers = lookupProviders(); const f = await fixture({}, undefined, providers);
     await f.bot.handleUpdate(text('/weather', 10, 10, 9)); const original = f.last(10, 9);
     providers.weatherJson.mockResolvedValueOnce({ code: '200', location: [] });
     await f.bot.handleUpdate(formReply('unknown city', original, 10, 10, 9));
     const replacement = f.last(10, 9);
-    expect(replacement.message_id).not.toBe(original.message_id);
-    expect(replacement.reply_markup).toMatchObject({ force_reply: true, selective: true });
+    expect(replacement.message_id).toBe(original.message_id);
     expect(f.adapter.sessions.get(`${me.id}:10:10:9`)?.weatherInput?.promptMessageId).toBe(replacement.message_id);
     expect(f.calls.some(call => call.method === 'deleteMessage' && call.payload.message_id === replacement.message_id)).toBe(false);
     await f.bot.handleUpdate(formReply(values.weather, replacement, 10, 10, 9));
-    expect(f.calls.some(call => call.method === 'deleteMessage' && call.payload.message_id === replacement.message_id)).toBe(true);
+    expect(f.adapter.sessions.get(`${me.id}:10:10:9`)?.weatherInput).toBeUndefined();
   });
 
-  it('deletes the completed group prompt only for the actual replying user and topic', async () => {
+  it('keeps the group weather panel in place and clears only the actual replying user and topic', async () => {
     const f = await fixture({}, undefined, lookupProviders());
     await f.access.authorize(-100, 'Group', 1, 0);
     await f.bot.handleUpdate(text('/weather', 10, -100, 9)); const prompt = f.last(-100, 9);
@@ -707,7 +699,7 @@ describe('Telegram with real Actions and persistent services', () => {
     const otherTopic = f.adapter.sessions.get(`${me.id}:-100:10:10`);
     const update = formReply(values.weather, prompt, 10, -100, 9);
     await f.bot.handleUpdate(update);
-    expect(f.calls.some(call => call.method === 'deleteMessage' && call.payload.chat_id === -100 && call.payload.message_id === prompt.message_id)).toBe(true);
+    expect(f.calls.some(call => call.method === 'deleteMessage' && call.payload.chat_id === -100 && call.payload.message_id === prompt.message_id)).toBe(false);
     expect(f.adapter.sessions.get(`${me.id}:-100:10:9`)).toBeUndefined();
     expect(f.adapter.sessions.get(`${me.id}:-100:11:9`)).toEqual(otherUser);
     expect(f.adapter.sessions.get(`${me.id}:-100:10:10`)).toEqual(otherTopic);
@@ -765,7 +757,7 @@ describe('Telegram with real Actions and persistent services', () => {
     forwarded.message!.forward_origin = { type: 'user', date: 100, sender_user: { id: 2, is_bot: false, first_name: 'Other' } };
     const external = formReply(values[kind], prompt, 1, 1, 9);
     external.message!.external_reply = { origin: { type: 'hidden_user', date: 100, sender_user_name: 'Other' } };
-    const replies = [formReply(values[kind], form.panels[kind], 1, 1, 9), formReply(values[kind], prompt, 2, 2, 9),
+    const replies = [formReply(values[kind], prompt, 2, 2, 9),
       formReply(values[kind], prompt, 2, 1, 9), formReply(values[kind], prompt, 1, 1, 10), forwarded, external];
     for (const fake of [
       { ...prompt, message_id: prompt.message_id + 1_000_000 }, { ...prompt, from: { ...me, id: 999 } },
@@ -1154,9 +1146,7 @@ describe('Telegram with real Actions and persistent services', () => {
     expect(providers.weatherJson).not.toHaveBeenCalled();
     await f.bot.handleUpdate(text('/weather', 10, 10, 9));
     const prompt = f.last(10, 9);
-    const pane = f.messages.at(-2)!;
-    expect(prompt.message_id).not.toBe(pane.message_id);
-    expect(prompt.reply_markup).toMatchObject({ force_reply: true, selective: true });
+    const pane = prompt;
     expect(f.adapter.sessions.get(`${me.id}:10:10:9`)?.weatherInput).toMatchObject({
       messageId: pane.message_id, promptMessageId: prompt.message_id,
     });
@@ -1220,11 +1210,10 @@ describe('Telegram with real Actions and persistent services', () => {
     const pane = f.last(10, 9);
     await f.bot.handleUpdate(f.click('rssadd', pane, 10));
     const prompt = f.last(10, 9);
-    expect(prompt.message_id).not.toBe(pane.message_id);
-    expect(prompt.reply_markup).toMatchObject({ force_reply: true, selective: true });
+    expect(prompt.message_id).toBe(pane.message_id);
     expect(richText(pane)).toContain('RSS or Atom URL');
     await f.bot.handleUpdate(text('https://feeds.example.com/rss', 11, 11, 9));
-    await f.bot.handleUpdate(formReply('https://feeds.example.com/rss', pane, 10, 10, 9));
+    await f.bot.handleUpdate(formReply('https://feeds.example.com/rss', { ...pane, message_id: pane.message_id + 100 }, 10, 10, 9));
     expect(fetcher).not.toHaveBeenCalled();
     await f.bot.handleUpdate(formReply('https://feeds.example.com/rss My feed', prompt, 10, 10, 9));
     expect(fetcher).toHaveBeenCalledOnce();
@@ -1241,7 +1230,7 @@ describe('Telegram with real Actions and persistent services', () => {
     await f.bot.handleUpdate(f.click('rssremove', pane, 10));
     expect(f.rss.list({ kind: 'private', chatId: 10, threadId: 9 }).total).toBe(0);
     expect(richText(pane)).toContain('Unsubscribed');
-    expect(f.calls.filter(call => call.method === 'sendRichMessage' && call.payload.chat_id === 10)).toHaveLength(2);
+    expect(f.calls.filter(call => call.method === 'sendRichMessage' && call.payload.chat_id === 10)).toHaveLength(1);
   });
 
   it.each(['zh-CN', 'zh-TW', 'en', 'ja'] as const)('edits and clears RSS keyword lists through dedicated native prompts in %s', async locale => {
@@ -1258,15 +1247,14 @@ describe('Telegram with real Actions and persistent services', () => {
     await handle(f.click('rssinclude', pane, 10));
     await handle(f.click('rssfilteradd', pane, 10));
     const includePrompt = f.last(10, 9);
-    expect(includePrompt.message_id).not.toBe(pane.message_id);
-    expect(includePrompt.reply_markup).toMatchObject({ force_reply: true, selective: true });
+    expect(includePrompt.message_id).toBe(pane.message_id);
     expect(richText(includePrompt)).toContain(translator(locale)('bot:rss.includeKeywords'));
-    await handle(formReply('Wrong prompt', pane, 10, 10, 9));
+    await handle(formReply('Wrong prompt', { ...pane, message_id: pane.message_id + 100 }, 10, 10, 9));
     expect(f.rss.list(target).items[0]?.filters).toBeUndefined();
     const input = formReply(' NASA \n\n宇宙\n[a-z]+', includePrompt, 10, 10, 9);
     await handle(input);
     expect(f.rss.list(target).items[0]).toMatchObject({ revision: 1, filters: { include: ['NASA', '宇宙', '[a-z]+'], exclude: [] } });
-    expect(f.calls.some(call => call.method === 'deleteMessage' && call.payload.message_id === includePrompt.message_id)).toBe(true);
+    expect(f.calls.some(call => call.method === 'deleteMessage' && call.payload.message_id === includePrompt.message_id)).toBe(false);
     expect(pane.rich_message).toMatchObject({ skip_entity_detection: true });
     expect(richText(pane)).toContain('[a-z]+');
     // Verify incremental delete of one keyword without copying the rest
@@ -1327,7 +1315,7 @@ describe('Telegram with real Actions and persistent services', () => {
     const waiting = f.adapter.sessions.get(key)!.subconvInput;
     await f.bot.handleUpdate(f.click('rssinclude', rss, 10));
     await f.bot.handleUpdate(f.click('rssfilteradd', rss, 10));
-    const prompt = f.last(10, 9);
+    const prompt = rss;
     expect(f.adapter.sessions.get(key)?.subconvInput).toEqual(waiting);
     await f.bot.handleUpdate(formReply('wrong actor', prompt, 11, 11, 9));
     await f.bot.handleUpdate(formReply('wrong topic', prompt, 10, 10, 8));
@@ -1649,8 +1637,6 @@ describe('Telegram with real Actions and persistent services', () => {
     unrelated.message!.reply_to_message = { ...telegramMessage(f.last()), reply_to_message: undefined };
     await f.bot.handleUpdate(unrelated);
     expect(f.aliases.resolve('wrong_reply')).toBeUndefined();
-    await f.bot.handleUpdate(formReply('panel_reply', pane));
-    expect(f.aliases.resolve('panel_reply')).toBeUndefined();
     expect(f.adapter.sessions.get(`${me.id}:1:1:0`)?.aliasInput?.messageId).toBe(pane.message_id);
     const intended = text('right_reply');
     intended.message!.reply_to_message = { ...telegramMessage(prompt), reply_to_message: undefined };
@@ -1736,8 +1722,7 @@ describe('Telegram with real Actions and persistent services', () => {
     if (!target || !('callback_data' in target)) throw new Error('Missing final-page /alias target');
     await f.bot.handleUpdate(button(target.callback_data, pane));
     expect(f.adapter.sessions.get(`${me.id}:1:1:0`)?.aliasInput?.command).toBe('alias');
-    expect(f.sent()).toHaveLength(2);
-    expect(f.sent().at(-1)).toMatchObject({ method: 'sendRichMessage', payload: { reply_markup: { force_reply: true } } });
+    expect(f.sent()).toHaveLength(1);
     expect(callbacks(pane).every(data => Buffer.byteLength(data) <= 64)).toBe(true);
   });
 
@@ -1765,7 +1750,7 @@ describe('Telegram with real Actions and persistent services', () => {
     if (!help || !('callback_data' in help)) throw new Error('Missing refreshed /help alias target');
     await f.bot.handleUpdate(button(help.callback_data, pane));
     expect(f.adapter.sessions.get(`${me.id}:1:1:0`)?.aliasInput?.revision).toBe(1);
-    await f.bot.handleUpdate(formReply('fresh_input', f.last()));
+    await f.bot.handleUpdate(formReply('fresh_input', pane));
     expect(f.aliases.resolve('fresh_input')).toBe('help');
     expect(f.aliases.snapshot().revision).toBe(2);
     expect(execute.mock.calls.filter(call => call[1] === 'alias.add').map(call => call[2]))

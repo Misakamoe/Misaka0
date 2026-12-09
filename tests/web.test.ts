@@ -545,6 +545,39 @@ describe('HTTP adapters share the real Action executor', () => {
     expect(http.status === 'succeeded' && http.data).toEqual(telegram.status === 'succeeded' && telegram.data);
   });
 
+  it('configures rate and weather provider credentials via WebUI without echoing plaintext secrets', async () => {
+    const h = await fixture(); const { headers } = await h.bearer();
+    const rateInitial = await h.inject({ method: 'GET', url: '/api/rate/provider', headers });
+    expect(rateInitial.statusCode).toBe(200);
+    expect(rateInitial.json()).toMatchObject({ data: { revision: 0, exchangeRateConfigured: false, exchangeRateSource: 'none' } });
+    const secretKey = 'test_exchangerate_secret_key_12345';
+    const rateSaved = await h.inject({ method: 'PUT', url: '/api/rate/provider', headers, payload: { revision: 0, exchangeRateKey: secretKey } });
+    expect(rateSaved.statusCode).toBe(200);
+    expect(rateSaved.body).not.toContain(secretKey);
+    expect(rateSaved.json()).toMatchObject({ data: { revision: 1, exchangeRateConfigured: true, exchangeRateSource: 'saved' } });
+    expect((await h.inject({ method: 'PUT', url: '/api/rate/provider', headers, payload: { revision: 0, exchangeRateKey: null } })).statusCode).toBe(409);
+    const rateCleared = await h.inject({ method: 'PUT', url: '/api/rate/provider', headers, payload: { revision: 1, exchangeRateKey: null } });
+    expect(rateCleared.statusCode).toBe(200);
+    expect(rateCleared.json()).toMatchObject({ data: { revision: 2, exchangeRateConfigured: false, exchangeRateSource: 'none' } });
+
+    const weatherInitial = await h.inject({ method: 'GET', url: '/api/weather/provider', headers });
+    expect(weatherInitial.statusCode).toBe(200);
+    expect(weatherInitial.json()).toMatchObject({ data: { revision: 0, openWeatherConfigured: false, qweatherKeyConfigured: false, qweatherHost: '', openMeteo: true } });
+    const qwSecret = 'qweather_secret_key_value_987654';
+    const owSecret = 'openweather_secret_key_val_54321';
+    const weatherSaved = await h.inject({ method: 'PUT', url: '/api/weather/provider', headers, payload: {
+      revision: 0, qweatherHost: 'demo.re.qweatherapi.com', qweatherKey: qwSecret, openWeatherKey: owSecret, openMeteo: false,
+    } });
+    expect(weatherSaved.statusCode).toBe(200);
+    expect(weatherSaved.body).not.toContain(qwSecret);
+    expect(weatherSaved.body).not.toContain(owSecret);
+    expect(weatherSaved.json()).toMatchObject({ data: {
+      revision: 1, openWeatherConfigured: true, openWeatherSource: 'saved',
+      qweatherKeyConfigured: true, qweatherKeySource: 'saved',
+      qweatherHost: 'demo.re.qweatherapi.com', qweatherHostSource: 'saved', openMeteo: false,
+    } });
+  });
+
   it('round-trips per-subscription RSS keyword filters through authenticated Actions without refetching', async () => {
     const fetcher = vi.fn(async url => ({ finalUrl: url, notModified: false, feed: { title: 'Feed', entries: [] } }));
     const h = await fixture({ rss: { fetcher } }); const { headers } = await h.bearer();

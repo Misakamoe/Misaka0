@@ -1,6 +1,6 @@
 import { AiProtocolError } from './transport.js';
 import type { GenerationOptions, GenerationRequest, GenerationResult, PreparedContent, ProtocolContext } from './providers.js';
-import { OutputCollector, index, list, object, parseJson, string, token } from './protocol-common.js';
+import { OutputCollector, cleanToolSchema, index, list, object, parseJson, string, token } from './protocol-common.js';
 import { enforceInputBudget } from './protocol-budget.js';
 
 function content(part: PreparedContent, assistant: boolean, chat: boolean, context: ProtocolContext): Record<string, unknown> {
@@ -21,15 +21,16 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
     ? message.content.map(part => (part as { text: string }).text).join('\n') : message.content.map(part => content(part, message.role === 'assistant', chat, context)) })));
   if (!records.length) throw new AiProtocolError('INVALID_INPUT', undefined, false);
   const tools: Record<string, unknown>[] = (request.tools ?? []).map(tool => chat
-    ? { type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.inputSchema } }
-    : { type: 'function', name: tool.name, description: tool.description, parameters: tool.inputSchema, strict: false });
+    ? { type: 'function', function: { name: tool.name, description: tool.description, parameters: cleanToolSchema(tool.inputSchema) } }
+    : { type: 'function', name: tool.name, description: tool.description, parameters: cleanToolSchema(tool.inputSchema), strict: false });
   if (context.profile.imageGeneration) tools.push({ type: 'image_generation', model: context.profile.imageGeneration.model, output_format: context.profile.imageGeneration.outputFormat });
   if (chat) return generateChat(context, request, options, output, records, tools);
   let completed = false; let final: Record<string, unknown>[] = [];
   const argumentSizes = new Map<number, number>(); const started = new Set<number>();
   const wire = context.files.some(ref => ref.storage === 'inline')
     ? (await import('./protocol-files.js')).materializeInlineImages(context, records) : records;
-  const body = { model: context.profile.model, input: wire, ...(request.system ? { instructions: request.system } : {}), tools,
+  const body = { model: context.profile.model, input: wire, ...(request.system ? { instructions: request.system } : {}),
+    ...(tools.length ? { tools } : {}),
     stream: true, store: false, include: ['reasoning.encrypted_content'], truncation: 'disabled', max_output_tokens: request.maxOutputTokens ?? 4096,
     ...(context.profile.reasoningEffort ? { reasoning: { effort: context.profile.reasoningEffort } } : {}),
     ...(request.toolChoice ? { tool_choice: request.toolChoice } : {}) };
@@ -118,7 +119,7 @@ async function generateChat(context: ProtocolContext, request: GenerationRequest
   const calls = new Map<number, { id: string; name: string; arguments: string; bytes: number }>();
   const wire = context.files.some(ref => ref.storage === 'inline')
     ? (await import('./protocol-files.js')).materializeInlineImages(context, records) : records;
-  const body = { model: context.profile.model, messages: wire, tools, stream: true, stream_options: { include_usage: true },
+  const body = { model: context.profile.model, messages: wire, ...(tools.length ? { tools } : {}), stream: true, stream_options: { include_usage: true },
     [context.profile.chatTokenLimit ?? 'max_tokens']: request.maxOutputTokens ?? 4096,
     ...(context.profile.reasoningEffort ? { reasoning_effort: context.profile.reasoningEffort === 'xhigh' ? 'high' : context.profile.reasoningEffort } : {}),
     ...(request.toolChoice ? { tool_choice: request.toolChoice } : {}) };

@@ -2,8 +2,8 @@ import { z } from 'zod';
 import { emptyInputSchema } from '../../shared/schemas/index.js';
 import { aliasMutationResultSchema, aliasMutationSchema, aliasSnapshotSchema } from '../../shared/schemas/alias.js';
 import { rssAddInputSchema, rssListInputSchema, rssListSchema, rssMutationSchema, rssRecommendationsSchema, rssRemoveInputSchema, rssSubscriptionSchema, rssUpdateInputSchema } from '../../shared/schemas/rss.js';
-import { rateCurrenciesSchema, rateInputSchema, ratePageInputSchema, rateResultSchema } from '../../shared/schemas/rate.js';
-import { weatherDefaultInputSchema, weatherDefaultSchema, weatherQueryInputSchema, weatherResultSchema, weatherSearchInputSchema, weatherSearchSchema } from '../../shared/schemas/weather.js';
+import { rateCurrenciesSchema, rateInputSchema, ratePageInputSchema, rateProviderConfigSchema, rateProviderUpdateSchema, rateResultSchema } from '../../shared/schemas/rate.js';
+import { weatherDefaultInputSchema, weatherDefaultSchema, weatherProviderConfigSchema, weatherProviderUpdateSchema, weatherQueryInputSchema, weatherResultSchema, weatherSearchInputSchema, weatherSearchSchema } from '../../shared/schemas/weather.js';
 import { STICKER_CONVERT_TIMEOUT_MS, stickerCancelInputSchema, stickerCancelResultSchema, stickerConvertInputSchema, stickerInspectInputSchema, stickerResultSchema, stickerViewSchema } from '../../shared/schemas/sticker.js';
 import { subconvGenerateInputSchema, subconvResultSchema, subconvSnapshotSchema } from '../../shared/schemas/subconv.js';
 import { stickerSourcesSchema, subconvGenerateOwnedSchema, subconvOptionsUpdateSchema, subconvOwnedReceiptSchema,
@@ -75,6 +75,10 @@ export function registerRateActions(executor: Pick<ActionExecutor, 'register'>, 
     aiDescription: 'Convert fiat or supported cryptocurrency amounts using native rates. Resolve ambiguous currencies and report stale-rate status and attribution.', execute: (input, context) => service.convert(input, context.signal) });
   executor.register({ ...common, id: 'rate.currencies', input: ratePageInputSchema, output: rateCurrenciesSchema,
     aiDescription: 'List supported currencies in bounded pages for native conversion.', execute: (input, context) => service.currencies(input.page, context.signal) });
+  executor.register({ id: 'rate.provider.get', permission: 'superadmin', scopes: ['private'], sources: ['http'], aiVisible: false, timeoutMs: 15_000, effect: 'read',
+    input: emptyInputSchema, output: rateProviderConfigSchema, execute: () => service.getProviderConfig() });
+  executor.register({ id: 'rate.provider.set', permission: 'superadmin', scopes: ['private'], sources: ['http'], aiVisible: false, timeoutMs: 15_000, effect: 'permission',
+    input: rateProviderUpdateSchema, output: rateProviderConfigSchema, execute: (input, context) => service.setProviderConfig(input, context.signal) });
 }
 
 export function registerWeatherActions(executor: Pick<ActionExecutor, 'register'>, service: WeatherService): void {
@@ -87,6 +91,10 @@ export function registerWeatherActions(executor: Pick<ActionExecutor, 'register'
     aiDescription: 'Read only the current private caller\'s personal weather default and revision. Never available in groups.', execute: (_input, context) => service.getDefault(context.actorId) });
   executor.register({ ...common, id: 'weather.default.set', permission: 'self', scopes: ['private'], effect: 'personal_write', input: weatherDefaultInputSchema, output: weatherDefaultSchema,
     aiDescription: 'Set or clear the current private caller\'s personal weather default at its current revision. Cannot change another user\'s settings.', execute: (input, context) => service.setDefault(context.actorId, input, context.signal) });
+  executor.register({ id: 'weather.provider.get', permission: 'superadmin', scopes: ['private'], sources: ['http'], aiVisible: false, timeoutMs: 15_000, effect: 'read',
+    input: emptyInputSchema, output: weatherProviderConfigSchema, execute: () => service.getProviderConfig() });
+  executor.register({ id: 'weather.provider.set', permission: 'superadmin', scopes: ['private'], sources: ['http'], aiVisible: false, timeoutMs: 15_000, effect: 'permission',
+    input: weatherProviderUpdateSchema, output: weatherProviderConfigSchema, execute: (input, context) => service.setProviderConfig(input, context.signal) });
 }
 
 export function registerStickerActions(executor: Pick<ActionExecutor, 'register'>, service: StickerService): void {

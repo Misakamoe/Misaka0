@@ -202,7 +202,7 @@ export function SchemaForm({ descriptor, snapshot, onSave, onDirty, onReload }: 
         catch (failure) { setError(failure instanceof ApiError ? failure : new ApiError(errorCode(failure))); }
         finally { setBusy(false); }
       }}>
-      <div className="form-footer"><span className="help" aria-live="polite">{t(dirty ? 'state.dirty' : 'state.unchanged')}</span>
+      <div className="form-footer" data-dirty={dirty ? 'true' : undefined}><span className="help" aria-live="polite">{t(dirty ? 'state.dirty' : 'state.unchanged')}</span>
         <button type="submit" className="primary" disabled={busy || !dirty || error?.code === 'CONFLICT'}>{t(busy ? 'common:actions.saving' : 'common:actions.save')}</button>
       </div>
     </Form>

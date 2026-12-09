@@ -31,6 +31,7 @@ export function StatusPage() {
   const { t, i18n } = useTranslation();
   const { data, error, refresh } = useResource<RuntimeStatus>('/api/status');
   if (!data) return <Loading error={error} retry={refresh} />;
+  const num = (value: number) => new Intl.NumberFormat(i18n.language).format(value);
   return <>
     <div className="section-tools"><button onClick={refresh}>{t('common:actions.refresh')}</button></div>
     <div className="surface-card">
@@ -40,11 +41,14 @@ export function StatusPage() {
     </div>
     <dl className="metrics">
       <div><dt>{t('status.uptime')}</dt><dd>{t('status.uptimeValue', { hours: Math.floor(data.uptimeSeconds / 3600), minutes: Math.floor(data.uptimeSeconds / 60) % 60, seconds: Math.floor(data.uptimeSeconds) % 60 })}</dd></div>
-      <div><dt>{t('status.updates')}</dt><dd>{new Intl.NumberFormat(i18n.language).format(data.updateCount)}</dd></div>
-      <div><dt>{t('status.groups')}</dt><dd>{new Intl.NumberFormat(i18n.language).format(data.authorizedGroupCount)}</dd></div>
+      <div><dt>{t('status.updates')}</dt><dd>{num(data.updateCount)}</dd></div>
+      <div><dt>{t('status.groups')}</dt><dd>{num(data.authorizedGroupCount)}</dd></div>
+      {data.ai && <>
+        <div><dt>{t('status.aiRequests')}</dt><dd>{num(data.ai.requests)}</dd></div>
+        <div><dt>{t('status.aiTokens')}</dt><dd>{num(data.ai.inputTokens + data.ai.outputTokens)}<span className="metric-sub">{t('status.aiTokensDetail', { input: num(data.ai.inputTokens), output: num(data.ai.outputTokens) })}</span></dd></div>
+      </>}
     </dl>
     <section className="log-line"><h2>{t('status.lastError')}</h2>{data.lastApiError ? <><p>{t(`common:errors.${data.lastApiError.code}`, { defaultValue: t('common:errors.UNAVAILABLE') })}</p><p className="help">{t('status.errorAt', { time: new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(data.lastApiError.at)) })}</p></> : <p>{t('status.noError')}</p>}</section>
-    <p className="help section-footnote">{t('status.footnote')}</p>
     <ResourceMetrics snapshot={data.resources} />
   </>;
 }
@@ -119,7 +123,6 @@ export function SettingsPage({ onDirty, moduleId }: { onDirty(value: boolean): v
   }, [base, snapshotPath, revision]);
   if (!snapshot || !descriptor) return <Loading error={error} retry={() => setRevision((value) => value + 1)} />;
   return <>
-    <div className="section-tools"><span className="mono help">{t('state.revision', { revision: snapshot.revision })}</span></div>
     {saved && <p role="status" className="notice">{t('state.saved')}</p>}
     <Suspense fallback={<p role="status">{t('state.loading')}</p>}><SchemaForm key={`${base}-${snapshot.revision}-${revision}`} descriptor={descriptor} snapshot={snapshot} onDirty={(dirty) => { onDirty(dirty); if (dirty) setSaved(false); }} onReload={() => setReload(true)} onSave={async (settings) => {
       const result = await action<FormSnapshot>(snapshotPath, 'PUT', { revision: snapshot.revision, settings });
@@ -183,6 +186,6 @@ function PreferenceForm({ initial, onDirty, onSaved }: { initial: Preference; on
     <select id="language-preference" value={language} disabled={busy} aria-describedby="language-help" onChange={(event) => { const next = event.target.value as LanguagePreference; setLanguage(next); onDirty(next !== preference.language); setSaved(false); }}>
       {languagePreferences.map((value) => <option key={value} value={value}>{t(`common:languages.${value}`)}</option>)}
     </select><p className="help" id="language-help">{t('preferences.languageHelp')}</p><p className="help">{t('preferences.resolved', { language: t(`common:languages.${preference.resolvedLanguage}`) })}</p>
-    <div className="form-footer"><span className="help">{t(language === preference.language ? 'state.unchanged' : 'state.dirty')}</span><button className="primary" disabled={busy || (language === preference.language && preference.menuSynced)}>{t(busy ? 'common:actions.saving' : 'common:actions.save')}</button></div>
+    <div className="form-footer" data-dirty={language !== preference.language ? 'true' : undefined}><span className="help">{t(language === preference.language ? 'state.unchanged' : 'state.dirty')}</span><button className="primary" disabled={busy || (language === preference.language && preference.menuSynced)}>{t(busy ? 'common:actions.saving' : 'common:actions.save')}</button></div>
   </form>;
 }

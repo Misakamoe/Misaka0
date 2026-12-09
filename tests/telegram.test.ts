@@ -131,7 +131,7 @@ function fixture() {
   const success = <T>(data: T): ActionResult<T> => ({ status: 'succeeded', invocationId: 'test', data });
   const execute = vi.fn(async (ctx: InvocationContext, id: string, input: unknown): Promise<ActionResult> => {
     switch (id) {
-      case 'core.info': return success({ runtime: 'grammy', version: '2.0.0', moduleCount: 1, aiAvailable: false });
+      case 'core.info': return success({ runtime: 'grammy', version: '2.0.1', moduleCount: 1, aiAvailable: false });
       case 'modules.list': return success([aliasMetadata]);
       case 'core.status': return success({ uptimeSeconds: 12, updateCount: 4, authorizedGroupCount: 1, polling: 'running', http: 'disabled', lastApiError: null });
       case 'preferences.get': return success(getPreference(ctx.actorId, ctx.languageHint));
@@ -1324,7 +1324,7 @@ describe('subconv native admission and recovery', () => {
     const pane = f.last(10);
     await f.bot.handleUpdate(f.click('uinput:0', pane, { user: 10 }));
     const prompt = f.last(10);
-    expect(f.calls.at(-1)?.payload.reply_markup).toMatchObject({ force_reply: true });
+    expect(prompt.message_id).toBe(pane.message_id);
     await vi.advanceTimersByTimeAsync(1_800_000);
     expect(callbacks(pane)).toEqual(['mk:open:u:10']);
     expect(pane.reply_markup?.inline_keyboard).toEqual([]);

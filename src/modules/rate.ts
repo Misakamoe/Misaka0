@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { revisionSchema } from '../../shared/schemas/index.js';
-import type { RateCurrencies, RateInput, RateResult } from '../../shared/schemas/rate.js';
+import { providerApiKeySchema, rateProviderUpdateSchema, type RateCurrencies, type RateInput, type RateProviderConfig, type RateProviderUpdate, type RateResult } from '../../shared/schemas/rate.js';
 import { AppError, throwIfAborted } from '../errors.js';
 import { JsonDocument, type JsonStorage } from '../storage.js';
 import type { CurrencyCatalog, CurrencyDefinition, CurrencyParse } from './currency.js';
@@ -11,7 +11,8 @@ export { registerRateActions } from './module-actions.js';
 const codeSchema = z.string().regex(/^[A-Z]{3}$/);
 const fiatSchema = z.strictObject({ codes: z.array(z.tuple([codeSchema, z.string().max(160)])).max(400), rates: z.record(codeSchema, z.number().positive().max(1e15)), updatedAt: z.number().nonnegative(), nextAt: z.number().nonnegative() });
 const coinSchema = z.strictObject({ usd: z.number().min(1e-18).max(1e15), updatedAt: z.number().nonnegative(), fetchedAt: z.number().nonnegative() });
-const fileSchema = z.strictObject({ schema_version: z.literal(1), revision: revisionSchema, fiat: fiatSchema.nullable(), crypto: z.record(z.string(), coinSchema) });
+const providerConfigFileSchema = z.strictObject({ exchangeRateKey: providerApiKeySchema.optional() });
+const fileSchema = z.strictObject({ schema_version: z.literal(1), revision: revisionSchema, fiat: fiatSchema.nullable(), crypto: z.record(z.string(), coinSchema), providerConfig: providerConfigFileSchema.optional() });
 export interface RateOptions { key?: string; json?: ProviderJson; now?: () => number }
 export class RateService {
   private readonly file: JsonDocument<z.infer<typeof fileSchema>>;
@@ -35,6 +36,26 @@ export class RateService {
   }
   async initialize(): Promise<void> { await this.file.load({ schema_version: 1, revision: 0, fiat: null, crypto: {} }); }
   snapshot() { return this.file.snapshot(); }
+  private effectiveKey(): string | undefined { return this.snapshot().providerConfig?.exchangeRateKey || this.options.key; }
+  getProviderConfig(): RateProviderConfig {
+    const state = this.snapshot();
+    const saved = Boolean(state.providerConfig?.exchangeRateKey);
+    const env = Boolean(this.options.key);
+    return { revision: state.revision, exchangeRateConfigured: saved || env, exchangeRateSource: saved ? 'saved' : env ? 'env' : 'none' };
+  }
+  async setProviderConfig(input: RateProviderUpdate, signal: AbortSignal): Promise<RateProviderConfig> {
+    const parsed = rateProviderUpdateSchema.parse(input);
+    await this.file.update(state => {
+      if (state.revision !== parsed.revision) throw new AppError('CONFLICT');
+      const next = { ...(state.providerConfig ?? {}) };
+      if (parsed.exchangeRateKey === null) delete next.exchangeRateKey;
+      else if (parsed.exchangeRateKey !== undefined) next.exchangeRateKey = parsed.exchangeRateKey;
+      state.providerConfig = Object.keys(next).length ? next : undefined;
+      state.revision += 1;
+    }, { signal });
+    this.fiatRetryAt = 0;
+    return this.getProviderConfig();
+  }
   private runtime() { return this.runtimeTask ??= import('./rate-runtime.js'); }
   private async catalog(): Promise<CurrencyCatalog> {
     const { CurrencyCatalog, englishCurrencyNames } = await this.runtime();
@@ -52,10 +73,11 @@ export class RateService {
   private async refreshFiat(signal: AbortSignal): Promise<void> {
     const cached = this.snapshot().fiat;
     if (cached && this.now() < cached.nextAt) return;
-    if (!this.options.key) throw new ProviderError('NOT_CONFIGURED');
+    const key = this.effectiveKey();
+    if (!key) throw new ProviderError('NOT_CONFIGURED');
     if (this.now() < this.fiatRetryAt) throw this.fiatError;
     if (!this.fiatTask) this.fiatTask = (async () => {
-      const root = `https://v6.exchangerate-api.com/v6/${encodeURIComponent(this.options.key!)}`;
+      const root = `https://v6.exchangerate-api.com/v6/${encodeURIComponent(key)}`;
       const [rawCodes, rawRates] = await Promise.all([
         cached ? Promise.resolve({ result: 'success', supported_codes: cached.codes }) : this.json(new URL(`${root}/codes`), this.abort.signal),
         this.json(new URL(`${root}/latest/USD`), this.abort.signal),
