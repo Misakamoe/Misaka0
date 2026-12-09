@@ -5,10 +5,10 @@ test('browser without OIDC offers localized Telegram instructions instead of a b
   const mock = await mockApi(page, { signedOut: true, oidc: false });
   await page.goto('/');
   for (const [locale, message] of [
-    ['en', 'Browser sign-in is not configured. Open a private chat with this bot in Telegram, send /webui, and open the Mini App.'],
-    ['zh-CN', '尚未配置浏览器登录。请在 Telegram 中私聊此机器人，发送 /webui 并打开小程序。'],
-    ['zh-TW', '尚未設定瀏覽器登入。請在 Telegram 中私訊此機器人，傳送 /webui 並開啟迷你應用程式。'],
-    ['ja', 'ブラウザーログインは未設定です。Telegram でこのボットとの個人チャットを開き、/webui を送信してミニアプリを開いてください。'],
+    ['en', 'Send /webui to the bot in private chat to open the console.'],
+    ['zh-CN', '请在 Telegram 中私聊机器人发送 /webui 打开后台。'],
+    ['zh-TW', '請在 Telegram 中私聊機器人傳送 /webui 開啟後台。'],
+    ['ja', 'ボットとの DM で /webui を送信してください。'],
   ]) {
     await page.locator('#login-language').selectOption(locale!);
     await expect(page.getByText(message!, { exact: true })).toBeVisible();
@@ -48,11 +48,11 @@ test('failed Mini App bootstrap never falls back to browser login or repeats ini
     await route.fulfill({ status: 401, json: { error: { code: 'AUTH_INVALID' } } });
   });
   await page.goto('/');
-  await expect(page.getByText('Close and reopen this Mini App to sign in again.')).toBeVisible();
+  await expect(page.getByText('Reopen the Mini App to sign in.')).toBeVisible();
   await expect(page.getByRole('alert')).toBeVisible();
   await expect(page.locator('a[href="/auth/login"]')).toHaveCount(0);
   await page.locator('#login-language').selectOption('ja');
-  await expect(page.getByText('再度ログインするには、このミニアプリを閉じて開き直してください。')).toBeVisible();
+  await expect(page.getByText('Mini App を開き直してログインしてください。')).toBeVisible();
   expect(exchanges).toBe(1);
   expect(mock.state.calls.some(call => call.path === '/auth/methods' || call.path.startsWith('/api/'))).toBe(false);
   mock.assertClean();

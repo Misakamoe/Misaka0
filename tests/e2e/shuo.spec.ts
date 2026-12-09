@@ -9,9 +9,9 @@ for (const language of supportedLocales) {
     const mock = await mockApi(page, { shuo: true, language });
     const t = translator(language);
     await page.goto('/');
-    await page.getByRole('button', { name: t('web:nav.modules'), exact: true }).click();
+    await page.getByRole('navigation').getByRole('button', { name: t('web:nav.modules'), exact: true }).click();
     await expect(page.getByText(t('web:shuo.name'))).toBeVisible();
-    await page.getByRole('button', { name: t('web:modules.configure'), exact: true }).click();
+    await page.locator('#main').getByRole('button', { name: t('web:modules.configure'), exact: true }).click();
     const repository = page.getByLabel(t('web:shuo.fields.repository'));
     await expect(repository).toHaveValue('');
     await expect(page.getByLabel(t('web:shuo.fields.branch'))).toHaveValue('main');
@@ -40,15 +40,15 @@ for (const language of supportedLocales) {
 test('canceling a shuo settings approval preserves the saved destination', async ({ page }) => {
   const mock = await mockApi(page, { shuo: true });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Modules', exact: true }).click();
-  await page.getByRole('button', { name: 'Configure', exact: true }).click();
-  await page.getByLabel('GitHub repository (owner/name)').fill('owner/next-posts');
-  await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await page.getByRole('navigation').getByRole('button', { name: 'Modules', exact: true }).click();
+  await page.locator('#main').getByRole('button', { name: 'Configure', exact: true }).click();
+  await page.getByLabel('GitHub repository (owner/repo)').fill('owner/next-posts');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(mock.state.snapshot.saved.repository).toBe('');
   expect(mock.state.confirmations).toBe(0);
-  await expect(page.getByLabel('GitHub repository (owner/name)')).toHaveValue('owner/next-posts');
+  await expect(page.getByLabel('GitHub repository (owner/repo)')).toHaveValue('owner/next-posts');
   mock.assertClean();
 });
 
@@ -57,11 +57,11 @@ test('clearing optional shuo author and avatar restores blog defaults', async ({
   mock.state.snapshot.saved = { ...mock.state.snapshot.saved, repository: 'owner/public-posts', author: 'Previous author', avatar: 'https://images.example.org/avatar.png' };
   mock.state.snapshot.effective = { ...mock.state.snapshot.saved };
   await page.goto('/');
-  await page.getByRole('button', { name: 'Modules', exact: true }).click();
-  await page.getByRole('button', { name: 'Configure', exact: true }).click();
+  await page.getByRole('navigation').getByRole('button', { name: 'Modules', exact: true }).click();
+  await page.locator('#main').getByRole('button', { name: 'Configure', exact: true }).click();
   await page.getByLabel('Default author').fill('');
   await page.getByLabel('Default avatar HTTPS URL').fill('');
-  await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(mock.state.snapshot.saved).toMatchObject({ author: '', avatar: '' });
