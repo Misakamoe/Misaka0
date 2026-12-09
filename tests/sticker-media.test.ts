@@ -615,4 +615,28 @@ describe('conversion budgets and cleanup', () => {
     expect(vi.mocked(fork).mock.calls[0]?.[0].toString()).toMatch(/\/sticker-worker\.ts$/);
     expect(vi.mocked(fork).mock.calls[0]?.[2]).toMatchObject({ env: {}, serialization: 'advanced', execArgv: [] });
   });
+
+  it('adapts VP9 GIF conversion and worker heap to constrained vs high-spec hardware', async () => {
+    const video = await webm({ width: 32, height: 16 });
+    const low = createStickerConverter({ hardware: { constrained: true, vp9GifFps: 15, ffmpegThreads: 1, sharpConcurrency: 1, gifEffort: 1, workerMaxOldSpaceMb: 64 } });
+    vi.mocked(fork).mockClear();
+    const lowGif = await low(request(video, { kind: 'video', format: 'gif', width: 16, height: 16 }), signal());
+    expect(fork).not.toHaveBeenCalled();
+    const lowMeta = await sharp(lowGif.data, { animated: true }).metadata();
+    expect(lowMeta).toMatchObject({ width: 16, pageHeight: 8, pages: 15 });
+    expect(lowMeta.delay?.reduce((a, b) => a + b, 0)).toBe(1000);
+
+    await low(request(await sourceImage()), signal());
+    expect(vi.mocked(fork).mock.calls[0]?.[2]).toMatchObject({ execArgv: ['--max-old-space-size=64'] });
+
+    const high = createStickerConverter({ hardware: { constrained: false, vp9GifFps: 30, ffmpegThreads: 4, sharpConcurrency: 4, gifEffort: 2 } });
+    vi.mocked(fork).mockClear();
+    vi.mocked(spawn).mockClear();
+    const highGif = await high(request(video, { kind: 'video', format: 'gif', width: 16, height: 16 }), signal());
+    expect(fork).not.toHaveBeenCalled();
+    expect(vi.mocked(spawn).mock.calls[0]?.[1]).toEqual(expect.arrayContaining(['-threads', '4', '-filter_threads', '4']));
+    const highMeta = await sharp(highGif.data, { animated: true }).metadata();
+    expect(highMeta).toMatchObject({ width: 16, pageHeight: 8, pages: 30 });
+    expect(highMeta.delay?.reduce((a, b) => a + b, 0)).toBe(1000);
+  });
 });

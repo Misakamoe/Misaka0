@@ -10,6 +10,9 @@ const send = (message: unknown) => new Promise<void>((resolve, reject) => {
 });
 
 process.once('message', (job: RenderJob) => {
+  if (job.sharpConcurrency && Number.isSafeInteger(job.sharpConcurrency) && job.sharpConcurrency >= 1 && job.sharpConcurrency <= 4) {
+    sharp.concurrency(job.sharpConcurrency);
+  }
   const frames = async function* () {
     for (;;) {
       const next = new Promise<{ frame?: Uint8Array; end?: boolean }>(resolve => process.once('message', resolve));

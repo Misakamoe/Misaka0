@@ -2,7 +2,10 @@ import sharp from 'sharp';
 
 sharp.cache(false);
 sharp.concurrency(1);
-process.once('message', (job: { source: Buffer; format: string; width: number; height: number; maxPixels: number; maxDimension: number }) => {
+process.once('message', (job: { source: Buffer; format: string; width: number; height: number; maxPixels: number; maxDimension: number; sharpConcurrency?: number }) => {
+  if (job.sharpConcurrency && Number.isSafeInteger(job.sharpConcurrency) && job.sharpConcurrency >= 1 && job.sharpConcurrency <= 4) {
+    sharp.concurrency(job.sharpConcurrency);
+  }
   const image = sharp(job.source, { limitInputPixels: job.maxPixels, failOn: 'warning', unlimited: false, sequentialRead: true }).timeout({ seconds: 10 });
   void (async () => {
     const metadata = await image.metadata();

@@ -1,4 +1,75 @@
+import { readFileSync } from 'node:fs';
+import { availableParallelism, freemem, totalmem } from 'node:os';
 import { AppError, throwIfAborted } from './errors.js';
+
+export type HardwareTier = 'constrained' | 'standard' | 'high';
+
+export interface HardwareProfile {
+  tier: HardwareTier;
+  constrained: boolean;
+  cpus: number;
+  vp9GifFps: 15 | 30;
+  ffmpegThreads: number;
+  sharpConcurrency: number;
+  gifEffort: number;
+  stickerConcurrency: number;
+  sqliteCacheKb: number;
+  metricsIntervalMs: number;
+  workerMaxOldSpaceMb?: number;
+}
+
+function readPositiveInt(path: string): number | undefined {
+  try {
+    const raw = readFileSync(path, 'utf8').trim();
+    if (!/^\d+$/.test(raw)) return undefined;
+    const value = Number(raw);
+    return Number.isSafeInteger(value) && value > 0 ? value : undefined;
+  } catch { return undefined; }
+}
+
+function readLinuxAvailableMemory(): number | undefined {
+  if (process.platform !== 'linux') return undefined;
+  try {
+    const match = /^MemAvailable:\s*(\d+)\s*kB$/m.exec(readFileSync('/proc/meminfo', 'utf8'));
+    if (!match) return undefined;
+    const value = Number(match[1]) * 1024;
+    return Number.isSafeInteger(value) && value > 0 ? value : undefined;
+  } catch { return undefined; }
+}
+
+export function resolveHardwareProfile(sample: { cpus: number; totalBytes: number; availableBytes: number }): HardwareProfile {
+  const cpus = Math.max(1, Math.floor(sample.cpus));
+  const constrained = sample.totalBytes <= 512 * 1024 * 1024 || sample.availableBytes <= 192 * 1024 * 1024;
+  const high = !constrained && cpus >= 4 && sample.totalBytes >= 2 * 1024 * 1024 * 1024;
+  const tier: HardwareTier = constrained ? 'constrained' : high ? 'high' : 'standard';
+  return {
+    tier,
+    constrained,
+    cpus,
+    vp9GifFps: constrained ? 15 : 30,
+    ffmpegThreads: constrained ? 1 : Math.min(4, cpus),
+    sharpConcurrency: constrained ? 1 : Math.min(4, cpus),
+    gifEffort: constrained || cpus <= 2 ? 1 : 2,
+    stickerConcurrency: constrained ? 1 : 2,
+    sqliteCacheKb: constrained ? 1024 : high ? 8192 : 4096,
+    metricsIntervalMs: constrained ? 15_000 : 5_000,
+    ...(constrained ? { workerMaxOldSpaceMb: 64 } : {}),
+  };
+}
+
+export function detectHardwareProfile(): HardwareProfile {
+  let cpus: number;
+  try { cpus = Math.max(1, availableParallelism()); } catch { cpus = 1; }
+  const hostTotal = totalmem();
+  const hostAvailable = readLinuxAvailableMemory() ?? freemem();
+  const cgroupLimit = process.platform === 'linux' ? readPositiveInt('/sys/fs/cgroup/memory.max') : undefined;
+  const cgroupCurrent = cgroupLimit !== undefined ? readPositiveInt('/sys/fs/cgroup/memory.current') : undefined;
+  const totalBytes = cgroupLimit !== undefined ? Math.min(hostTotal, cgroupLimit) : hostTotal;
+  const availableBytes = cgroupLimit !== undefined && cgroupCurrent !== undefined
+    ? Math.min(hostAvailable, Math.max(0, cgroupLimit - cgroupCurrent))
+    : hostAvailable;
+  return resolveHardwareProfile({ cpus, totalBytes, availableBytes });
+}
 
 export type ResourceKind = 'agent' | 'heavy';
 export interface ResourceLease { release(): void }

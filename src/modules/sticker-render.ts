@@ -7,6 +7,8 @@ export interface RenderJob {
   request: StickerConversionRequest;
   maxOutputBytes: number;
   video?: { width: number; height: number; count: number };
+  sharpConcurrency?: number;
+  gifEffort?: number;
 }
 export type RenderReply = { ok: true; result: ConvertedSticker } | { ok: false; code: 'INVALID_INPUT' | 'CAPACITY' | 'UNAVAILABLE' | 'TIMEOUT' };
 
@@ -134,7 +136,7 @@ function staticFormat(data: Buffer): 'png' | 'webp' | 'jpeg' {
 
 // Encode independent full canvases. Each frame gets its own palette: equal dimensions
 // do not imply equal colours. Disposal-to-background prevents transparent ghosting.
-export async function encodeGif(frames: AsyncIterable<{ pixels: Uint8Array; delay: number }>, width: number, height: number, maxBytes: number): Promise<Buffer> {
+export async function encodeGif(frames: AsyncIterable<{ pixels: Uint8Array; delay: number }>, width: number, height: number, maxBytes: number, effort = 2): Promise<Buffer> {
   const chunks: Buffer[] = [];
   let bytes = 0;
   const add = (data: Buffer) => {
@@ -146,13 +148,22 @@ export async function encodeGif(frames: AsyncIterable<{ pixels: Uint8Array; dela
   header.write('GIF89a'); header.writeUInt16LE(width, 6); header.writeUInt16LE(height, 8);
   add(header);
   add(Buffer.from([33, 255, 11, ...Buffer.from('NETSCAPE2.0'), 3, 1, 0, 0, 0]));
+  let lastPixels: Buffer | undefined;
+  let lastEncoded: { descriptor: Buffer; palette: Buffer; payload: Buffer; transparency: number; transparentIndex: number } | undefined;
   for await (const { pixels, delay } of frames) {
+    const view = Buffer.from(pixels.buffer, pixels.byteOffset, pixels.byteLength);
+    if (lastPixels && lastEncoded && view.equals(lastPixels)) {
+      const control = Buffer.from([33, 249, 4, 8 | lastEncoded.transparency, 0, 0, lastEncoded.transparentIndex, 0]);
+      control.writeUInt16LE(Math.max(1, Math.round(delay / 10)), 4);
+      add(control); add(lastEncoded.descriptor); add(lastEncoded.palette); add(lastEncoded.payload);
+      continue;
+    }
     const image = sharp(pixels, { raw: { width, height, channels: 4 }, limitInputPixels: 262144 });
     let frame: Buffer;
     // Explicit quality reduction: at most 128 colours/frame, no dithering, GIF's
     // binary alpha. Reserve an unused transparent index even on opaque frames so
     // disposal-to-background can clear them before the next transparent canvas.
-    try { frame = await image.gif({ colours: 128, dither: 0, effort: 3 }).toBuffer(); }
+    try { frame = await image.gif({ colours: 128, dither: 0, effort }).toBuffer(); }
     finally { image.destroy(); }
     if (frame.toString('ascii', 0, 3) !== 'GIF' || frame.readUInt16LE(6) !== width || frame.readUInt16LE(8) !== height) return invalid();
     let offset = 13;
@@ -223,9 +234,12 @@ export async function encodeGif(frames: AsyncIterable<{ pixels: Uint8Array; dela
       transparency = 1;
     }
     descriptor[9] = 128 | paletteBits;
+    const payload = frame.subarray(offset, -1);
+    lastPixels = Buffer.from(view);
+    lastEncoded = { descriptor, palette, payload, transparency, transparentIndex };
     const control = Buffer.from([33, 249, 4, 8 | transparency, 0, 0, transparentIndex, 0]);
     control.writeUInt16LE(Math.max(1, Math.round(delay / 10)), 4);
-    add(control); add(descriptor); add(palette); add(frame.subarray(offset, -1));
+    add(control); add(descriptor); add(palette); add(payload);
   }
   add(Buffer.from([59]));
   return Buffer.concat(chunks, bytes);
@@ -287,7 +301,7 @@ export async function convert(job: RenderJob, videoFrames?: AsyncIterable<Uint8A
             yield { pixels: buffer, delay: Math.max(10, (Math.round(Math.min(animation.duration, (i + 1) / fps) * 100) - Math.round(i / fps * 100)) * 10) };
           }
         }
-        if (request.format === 'gif') return { data: await encodeGif(frames(), width, height, job.maxOutputBytes), format: 'gif', width, height };
+        if (request.format === 'gif') return { data: await encodeGif(frames(), width, height, job.maxOutputBytes, job.gifEffort), format: 'gif', width, height };
         player.setFrame(0);
         if (!player.buffer || player.buffer.length !== width * height * 4) return invalid();
         pixels = Buffer.from(player.buffer);
@@ -307,7 +321,7 @@ export async function convert(job: RenderJob, videoFrames?: AsyncIterable<Uint8A
         }
         if (count !== video!.count) return invalid();
       }
-      if (request.format === 'gif') return { data: await encodeGif(frames(), width, height, job.maxOutputBytes), format: 'gif', width, height };
+      if (request.format === 'gif') return { data: await encodeGif(frames(), width, height, job.maxOutputBytes, job.gifEffort), format: 'gif', width, height };
       pixels = Buffer.alloc(0);
       for await (const frame of frames()) pixels = Buffer.from(frame.pixels.buffer, frame.pixels.byteOffset, frame.pixels.byteLength);
       if (count !== 1) return invalid();

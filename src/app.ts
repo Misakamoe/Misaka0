@@ -37,7 +37,7 @@ import { createRelayTransport } from './telegram/relay.js';
 import type { WebDependencies } from './web/server.js';
 import { AiService } from './ai/service.js';
 import type { AiProvider, ProviderProfile } from './ai/providers.js';
-import { ResourcePolicy } from './resources.js';
+import { detectHardwareProfile, ResourcePolicy } from './resources.js';
 import { SystemMetrics } from './system-metrics.js';
 
 export const ALLOWED_UPDATES = ['message', 'callback_query', 'my_chat_member', 'stopped_message_generation', 'chat_member', 'chat_join_request', 'edited_message'] as const;
@@ -83,8 +83,9 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
   const storage = new JsonStorage(config.dataDir, options.storage);
   const access = new AccessService(storage, config.adminIds);
   const configuration = new ConfigurationService(storage);
+  const hardware = detectHardwareProfile();
   const resources = options.resources ?? new ResourcePolicy();
-  const statusMetrics = options.statusMetrics ?? new SystemMetrics();
+  const statusMetrics = options.statusMetrics ?? new SystemMetrics({ intervalMs: hardware.metricsIntervalMs });
   const ai = new AiService({ config, access, resources, storageLock: storage.lock, provider: options.aiProvider,
     stickerFile: async (context, reference) => {
       const { file, format, size } = await stickers.agentFile(context, reference);

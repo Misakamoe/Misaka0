@@ -131,7 +131,7 @@ function fixture() {
   const success = <T>(data: T): ActionResult<T> => ({ status: 'succeeded', invocationId: 'test', data });
   const execute = vi.fn(async (ctx: InvocationContext, id: string, input: unknown): Promise<ActionResult> => {
     switch (id) {
-      case 'core.info': return success({ runtime: 'grammy', version: '2.0.1', moduleCount: 1, aiAvailable: false });
+      case 'core.info': return success({ runtime: 'grammy', version: '2.0.2', moduleCount: 1, aiAvailable: false });
       case 'modules.list': return success([aliasMetadata]);
       case 'core.status': return success({ uptimeSeconds: 12, updateCount: 4, authorizedGroupCount: 1, polling: 'running', http: 'disabled', lastApiError: null });
       case 'preferences.get': return success(getPreference(ctx.actorId, ctx.languageHint));

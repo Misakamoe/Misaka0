@@ -1,8 +1,14 @@
 import { fork, spawn } from 'node:child_process';
 import { AppError } from '../errors.js';
-import { defaultResourcePolicy, type ResourcePolicy } from '../resources.js';
+import { defaultResourcePolicy, detectHardwareProfile, type HardwareProfile, type ResourcePolicy } from '../resources.js';
 import { STICKER_MAX_GIF_BYTES, type StickerFormat, type StickerKind } from '../../shared/schemas/sticker.js';
 import type { RenderJob, RenderReply } from './sticker-render.js';
+
+export type StickerHardwareProfile = Pick<HardwareProfile, 'constrained' | 'vp9GifFps' | 'ffmpegThreads' | 'sharpConcurrency' | 'gifEffort' | 'workerMaxOldSpaceMb'>;
+
+export function detectStickerHardware(): StickerHardwareProfile {
+  return detectHardwareProfile();
+}
 
 export interface StickerConversionRequest {
   data: Buffer;
@@ -158,12 +164,108 @@ function inspectVideo(data: Buffer, firstFrame = false): { width: number; height
   return { width, height, duration: Math.max(duration, declaredDuration), firstFrame: single };
 }
 
-function videoJob(request: StickerConversionRequest): NonNullable<RenderJob['video']> {
+function videoJob(request: StickerConversionRequest, fps = 30): NonNullable<RenderJob['video']> {
   const source = inspectVideo(request.data);
   const ratio = Math.min(request.width / source.width, request.height / source.height, 1);
   const width = Math.max(1, Math.round(source.width * ratio));
   const height = Math.max(1, Math.round(source.height * ratio));
-  return { width, height, count: request.format === 'png' ? 1 : Math.round(source.duration * 30) };
+  return { width, height, count: request.format === 'png' ? 1 : Math.max(1, Math.min(fps * 3, Math.round(source.duration * fps))) };
+}
+
+function normalizeGifTiming(data: Buffer, width: number, height: number, fps: number, expectedFrames: number): void {
+  if (data.length < 14 || (data.toString('ascii', 0, 6) !== 'GIF89a' && data.toString('ascii', 0, 6) !== 'GIF87a')
+    || data.readUInt16LE(6) !== width || data.readUInt16LE(8) !== height) throw new AppError('INVALID_INPUT');
+  let offset = 13;
+  if (data[10]! & 0x80) offset += 3 * (2 << (data[10]! & 7));
+  let frameIndex = 0;
+  let pendingDelayOffset: number | undefined;
+  while (offset < data.length) {
+    const marker = data[offset++]!;
+    if (marker === 0x3b) break;
+    if (marker === 0x21) {
+      if (offset >= data.length) throw new AppError('INVALID_INPUT');
+      const label = data[offset++]!;
+      if (label === 0xf9 && data[offset] === 4 && offset + 6 <= data.length) pendingDelayOffset = offset + 2;
+      while (offset < data.length && data[offset]!) offset += data[offset]! + 1;
+      if (offset >= data.length) throw new AppError('INVALID_INPUT');
+      offset++;
+    } else if (marker === 0x2c) {
+      if (offset + 9 > data.length) throw new AppError('INVALID_INPUT');
+      frameIndex++;
+      if (pendingDelayOffset !== undefined) {
+        const centiseconds = Math.max(1, Math.round(frameIndex * 100 / fps) - Math.round((frameIndex - 1) * 100 / fps));
+        data.writeUInt16LE(centiseconds, pendingDelayOffset);
+        pendingDelayOffset = undefined;
+      }
+      const packed = data[offset + 8]!;
+      offset += 9;
+      if (packed & 0x80) offset += 3 * (2 << (packed & 7));
+      if (offset >= data.length) throw new AppError('INVALID_INPUT');
+      offset++;
+      while (offset < data.length && data[offset]!) offset += data[offset]! + 1;
+      if (offset >= data.length) throw new AppError('INVALID_INPUT');
+      offset++;
+    } else {
+      throw new AppError('INVALID_INPUT');
+    }
+  }
+  if (frameIndex !== expectedFrames) throw new AppError('INVALID_INPUT');
+}
+
+async function convertVideoToGif(request: StickerConversionRequest, video: NonNullable<RenderJob['video']>,
+  hardware: StickerHardwareProfile, maxOutputBytes: number, signal: AbortSignal): Promise<ConvertedSticker> {
+  const { width, height, count } = video;
+  const threads = String(hardware.ffmpegThreads);
+  const fps = hardware.vp9GifFps;
+  const vf = `fps=${fps},scale=${width}:${height}:flags=bicubic,setsar=1,split[s0][s1];`
+    + '[s0]palettegen=max_colors=128:reserve_transparent=1:stats_mode=single[p];'
+    + '[s1][p]paletteuse=new=1:dither=none:alpha_threshold=128';
+  const args = [
+    '-hide_banner', '-loglevel', 'error', '-nostdin', '-xerror', '-filter_threads', threads,
+    '-protocol_whitelist', 'pipe', '-f', 'matroska', '-c:v', 'libvpx-vp9', '-threads', threads,
+    '-max_pixels', '262144', '-probesize', '8388608', '-analyzeduration', '4000000',
+    '-i', 'pipe:0', '-map', '0:v:0', '-an', '-sn', '-dn', '-map_metadata', '-1', '-map_chapters', '-1',
+    '-vf', vf, '-frames:v', String(count + 1), '-gifflags', '-offsetting-transdiff', '-loop', '0', '-f', 'gif', 'pipe:1',
+  ];
+  const child = spawn('ffmpeg', args, { shell: false, env: {}, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  let failure: AppError | undefined;
+  const stop = (error: AppError) => { failure ??= error; child.kill('SIGKILL'); };
+  const abort = () => stop(new AppError(signal.reason === 'TIMEOUT' ? 'TIMEOUT' : 'CANCELLED'));
+  const closed = new Promise<void>(resolve => child.once('close', code => {
+    if (code !== 0) failure ??= new AppError('INVALID_INPUT');
+    resolve();
+  }));
+  signal.addEventListener('abort', abort, { once: true });
+  child.on('error', () => { failure ??= new AppError('UNAVAILABLE'); });
+  child.stdin.on('error', () => { /* Exit status determines whether EPIPE was caused by an error or early stop. */ });
+  let stderrBytes = 0;
+  child.stderr.on('data', (chunk: Buffer) => {
+    stderrBytes += chunk.length;
+    if (/Unknown decoder|Unknown encoder|Decoder .* not found|Error loading shared libraries/i.test(chunk.toString('utf8'))) failure ??= new AppError('UNAVAILABLE');
+    if (stderrBytes > 64 * 1024) stop(new AppError('INVALID_INPUT'));
+  });
+  const chunks: Buffer[] = [];
+  let bytes = 0;
+  try {
+    if (signal.aborted) abort();
+    else child.stdin.end(request.data);
+    for await (const value of child.stdout) {
+      const chunk = value as Buffer;
+      bytes += chunk.length;
+      if (bytes > maxOutputBytes) throw new AppError('CAPACITY');
+      chunks.push(chunk);
+    }
+  } catch (error) {
+    stop(error instanceof AppError ? error : new AppError('INVALID_INPUT'));
+  } finally {
+    await closed;
+    signal.removeEventListener('abort', abort);
+  }
+  if (failure) throw failure;
+  if (!bytes || bytes > maxOutputBytes) throw new AppError(bytes > maxOutputBytes ? 'CAPACITY' : 'INVALID_INPUT');
+  const data = Buffer.concat(chunks, bytes);
+  normalizeGifTiming(data, width, height, fps, count);
+  return { data, format: 'gif', width, height };
 }
 
 async function decodeVideo(request: StickerConversionRequest, video: NonNullable<RenderJob['video']>, signal: AbortSignal, frame: (data: Buffer) => Promise<void>): Promise<void> {
@@ -226,11 +328,12 @@ async function decodeVideo(request: StickerConversionRequest, video: NonNullable
   if (failure) throw failure;
 }
 
-async function render(job: RenderJob, source: StickerConversionRequest, signal: AbortSignal): Promise<ConvertedSticker> {
+async function render(job: RenderJob, source: StickerConversionRequest, signal: AbortSignal, workerMaxOldSpaceMb?: number): Promise<ConvertedSticker> {
   if (signal.aborted) throw new AppError(signal.reason === 'TIMEOUT' ? 'TIMEOUT' : 'CANCELLED');
   const worker = fork(new URL(import.meta.url.endsWith('.ts') ? './sticker-worker.ts' : './sticker-worker.js', import.meta.url), [], {
-    // Do not inherit debugger/load hooks or impose a small fixed heap on validated codec jobs.
-    execArgv: [], env: {}, serialization: 'advanced',
+    // Keep standard hosts uncapped; on constrained hosts cap worker heap to avoid OOM-killing the main process.
+    execArgv: workerMaxOldSpaceMb ? [`--max-old-space-size=${workerMaxOldSpaceMb}`] : [],
+    env: {}, serialization: 'advanced',
     stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
   });
   worker.stdout!.resume(); worker.stderr!.resume();
@@ -291,7 +394,12 @@ async function render(job: RenderJob, source: StickerConversionRequest, signal: 
 }
 
 
-export function createStickerConverter(options: { timeoutMs?: number; maxOutputBytes?: number; resources?: Pick<ResourcePolicy, 'tryAcquire'> & Partial<Pick<ResourcePolicy, 'acquire'>> } = {}): StickerConverter {
+export function createStickerConverter(options: {
+  timeoutMs?: number;
+  maxOutputBytes?: number;
+  resources?: Pick<ResourcePolicy, 'tryAcquire'> & Partial<Pick<ResourcePolicy, 'acquire'>>;
+  hardware?: Partial<StickerHardwareProfile>;
+} = {}): StickerConverter {
   const timeoutMs = Math.min(options.timeoutMs ?? GIF_DEADLINE_MS, GIF_DEADLINE_MS);
   const maxOutputBytes = Math.min(options.maxOutputBytes ?? STICKER_MAX_GIF_BYTES, STICKER_MAX_GIF_BYTES);
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || !Number.isSafeInteger(maxOutputBytes) || maxOutputBytes <= 0) throw new AppError('INVALID_INPUT');
@@ -301,9 +409,13 @@ export function createStickerConverter(options: { timeoutMs?: number; maxOutputB
       || !validDimension(request.width) || !validDimension(request.height) || typeof request.media !== 'boolean'
       || !(['static', 'animated', 'video'] as const).includes(request.kind)
       || !(request.kind === 'static' ? ['png', 'jpg', 'webp'] : ['png', 'gif']).includes(request.format)) throw new AppError('INVALID_INPUT');
+    const hardware: StickerHardwareProfile = { ...detectStickerHardware(), ...options.hardware };
     const outputLimit = Math.min(maxOutputBytes, request.format === 'gif' ? STICKER_MAX_GIF_BYTES : MAX_OUTPUT);
     const resources = options.resources ?? defaultResourcePolicy;
-    const estimate = 96 * 1024 * 1024 + 2 * Math.max(0, outputLimit - MAX_OUTPUT);
+    const directVideoGif = request.kind === 'video' && request.format === 'gif';
+    const estimate = directVideoGif
+      ? (hardware.constrained ? 32 * 1024 * 1024 : 64 * 1024 * 1024)
+      : 96 * 1024 * 1024 + 2 * Math.max(0, outputLimit - MAX_OUTPUT);
     const lease = resources.tryAcquire('heavy', estimate)
       ?? (resources.acquire ? await resources.acquire('heavy', estimate, caller) : undefined);
     if (!lease) throw new AppError('CAPACITY');
@@ -313,8 +425,15 @@ export function createStickerConverter(options: { timeoutMs?: number; maxOutputB
     caller.addEventListener('abort', abort, { once: true });
     try {
       if (caller.aborted) abort();
-      const video = request.kind === 'video' ? videoJob(request) : undefined;
-      const result = await render({ request: video ? { ...request, data: Buffer.alloc(0) } : request, video, maxOutputBytes: outputLimit }, request, controller.signal);
+      const video = request.kind === 'video' ? videoJob(request, hardware.vp9GifFps) : undefined;
+      const result = directVideoGif && video
+        ? await convertVideoToGif(request, video, hardware, outputLimit, controller.signal)
+        : await render({
+          request: video ? { ...request, data: Buffer.alloc(0) } : request,
+          video, maxOutputBytes: outputLimit,
+          sharpConcurrency: hardware.sharpConcurrency,
+          gifEffort: hardware.gifEffort,
+        }, request, controller.signal, hardware.workerMaxOldSpaceMb);
       if (controller.signal.aborted) throw new AppError(controller.signal.reason === 'TIMEOUT' ? 'TIMEOUT' : 'CANCELLED');
       return result;
     } catch (error) {

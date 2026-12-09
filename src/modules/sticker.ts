@@ -10,7 +10,7 @@ import type { StickerSources } from '../../shared/schemas/ai-native.js';
 import { AppError, throwIfAborted } from '../errors.js';
 import type { StickerConverter } from './sticker-media.js';
 import { withStickerZip, type StickerZipFile } from './sticker-zip.js';
-import { defaultResourcePolicy, type ResourcePolicy } from '../resources.js';
+import { defaultResourcePolicy, detectHardwareProfile, type ResourcePolicy } from '../resources.js';
 
 export { stickerMetadata } from './metadata.js';
 export { registerStickerActions } from './module-actions.js';
@@ -39,7 +39,6 @@ const MAX_PACK_BYTES = 20 * 1024 * 1024;
 const MAX_SINGLE_RESULT_BYTES = 10 * 1024 * 1024;
 const SOURCE_TTL = 600_000;
 const MAX_OWNER_SOURCES = 20;
-const MAX_CONCURRENT_JOBS = 2;
 const MAX_OWNER_QUEUED_JOBS = 16;
 const MAX_TOTAL_JOBS = 32;
 const dimensionSchema = z.number().int().min(1).max(512);
@@ -327,7 +326,8 @@ export class StickerService {
   }
 
   private pumpQueue(): void {
-    while (this.activeJobs < MAX_CONCURRENT_JOBS && this.queue.length > 0) {
+    const limit = detectHardwareProfile().stickerConcurrency;
+    while (this.activeJobs < limit && this.queue.length > 0) {
       const next = this.queue.shift()!;
       if (next.started) continue;
       next.started = true;

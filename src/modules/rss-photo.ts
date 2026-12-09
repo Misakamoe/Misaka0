@@ -1,7 +1,7 @@
 import { fork } from 'node:child_process';
 import { Parser } from 'htmlparser2';
 import { XMLValidator } from 'fast-xml-parser';
-import { defaultResourcePolicy, type ResourcePolicy } from '../resources.js';
+import { defaultResourcePolicy, detectHardwareProfile, type HardwareProfile, type ResourcePolicy } from '../resources.js';
 import { RSS_PHOTO_MAX_SOURCE_BYTES, type RssPhotoFetcher } from './rss-contract.js';
 
 export const RSS_PHOTO_MAX_OUTPUT_BYTES = 10 * 1024 * 1024;
@@ -207,7 +207,11 @@ function svgPhotoInput(data: Buffer): { source: Buffer; width: number; height: n
 let fetchModule: Promise<typeof import('./rss-feed.js')> | undefined;
 const fetchRssPhoto: RssPhotoFetcher = async (...args) => (await (fetchModule ??= import('./rss-feed.js'))).fetchRssPhoto(...args);
 
-export function createRssPhotoPreparer(fetcher: RssPhotoFetcher = fetchRssPhoto, options: { resources?: Pick<ResourcePolicy, 'tryAcquire'>; timeoutMs?: number } = {}): RssPhotoPreparer {
+export function createRssPhotoPreparer(fetcher: RssPhotoFetcher = fetchRssPhoto, options: {
+  resources?: Pick<ResourcePolicy, 'tryAcquire'>;
+  timeoutMs?: number;
+  hardware?: Partial<Pick<HardwareProfile, 'sharpConcurrency' | 'workerMaxOldSpaceMb'>>;
+} = {}): RssPhotoPreparer {
   const timeoutMs = Math.min(options.timeoutMs ?? RSS_PHOTO_TIMEOUT_MS, RSS_PHOTO_TIMEOUT_MS);
   const resources = options.resources ?? defaultResourcePolicy;
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1) throw new Error('RSS_PHOTO_INVALID');
@@ -235,9 +239,11 @@ export function createRssPhotoPreparer(fetcher: RssPhotoFetcher = fetchRssPhoto,
       lease = undefined;
       lease = resources.tryAcquire('heavy', workingBytes);
       if (!lease) throw new Error('RSS_PHOTO_UNAVAILABLE');
+      const hardware = { ...detectHardwareProfile(), ...options.hardware };
       const data = await new Promise<Buffer>((resolve, reject) => {
         const child = fork(new URL(import.meta.url.endsWith('.ts') ? './rss-photo-worker.ts' : './rss-photo-worker.js', import.meta.url), [], {
-          execArgv: [], env: {}, serialization: 'advanced', stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+          execArgv: hardware.workerMaxOldSpaceMb ? [`--max-old-space-size=${hardware.workerMaxOldSpaceMb}`] : [],
+          env: {}, serialization: 'advanced', stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
         });
         let output: Buffer | undefined;
         let failed = false;
@@ -256,7 +262,7 @@ export function createRssPhotoPreparer(fetcher: RssPhotoFetcher = fetchRssPhoto,
           else resolve(output);
         });
         if (controller.signal.aborted) stop();
-        else child.send({ ...admitted, maxPixels: RSS_PHOTO_MAX_INPUT_PIXELS, maxDimension: RSS_PHOTO_MAX_DIMENSION }, error => { if (error) { failed = true; stop(); } });
+        else child.send({ ...admitted, maxPixels: RSS_PHOTO_MAX_INPUT_PIXELS, maxDimension: RSS_PHOTO_MAX_DIMENSION, sharpConcurrency: hardware.sharpConcurrency }, error => { if (error) { failed = true; stop(); } });
       });
       return { data, sourceBytes: source.length };
     } catch {

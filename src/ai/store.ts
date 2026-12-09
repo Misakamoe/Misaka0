@@ -15,6 +15,7 @@ import {
   type AiTurn, type AiTurnInput,
 } from '../../shared/schemas/ai.js';
 import { AppError } from '../errors.js';
+import { detectHardwareProfile } from '../resources.js';
 import { AiCipher, type AiCredentialBackend } from './vault.js';
 import { aiPersonalSetupSchema, type AiPersonalSetup } from '../../shared/schemas/ai-admin.js';
 import type { InvocationContext } from '../actions.js';
@@ -176,7 +177,8 @@ export class AiStore implements AiCredentialBackend {
   }
 
   private initialize(fresh: boolean): void {
-    this.#db.exec('PRAGMA trusted_schema=OFF; PRAGMA cache_size=-4096; PRAGMA mmap_size=0; PRAGMA temp_store=FILE; PRAGMA busy_timeout=1000;');
+    const cacheKb = detectHardwareProfile().sqliteCacheKb;
+    this.#db.exec(`PRAGMA trusted_schema=OFF; PRAGMA cache_size=-${cacheKb}; PRAGMA mmap_size=0; PRAGMA temp_store=FILE; PRAGMA busy_timeout=1000;`);
     if (fresh) {
       this.#databaseId = randomUUID();
       this.#db.exec(`BEGIN IMMEDIATE;

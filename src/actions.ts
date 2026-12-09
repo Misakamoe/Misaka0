@@ -646,7 +646,7 @@ export class ActionExecutor {
     const common = { scopes: ['private', 'group'], sources: ['telegram', 'http', 'ai'], timeoutMs: 15_000 } as const;
     const humanAdmin = { scopes: ['private'], sources: ['telegram', 'http'], permission: 'superadmin', aiVisible: false, timeoutMs: 30_000 } as const;
     this.register({ ...common, id: 'core.info', input: emptyInputSchema, output: infoSchema, permission: 'any', effect: 'read', aiVisible: true,
-      execute: (_input, context) => ({ runtime: 'grammy' as const, version: '2.0.1', moduleCount: modules.length, aiAvailable: this.aiAvailable(context) }) });
+      execute: (_input, context) => ({ runtime: 'grammy' as const, version: '2.0.2', moduleCount: modules.length, aiAvailable: this.aiAvailable(context) }) });
     this.register({ ...common, id: 'modules.list', input: emptyInputSchema, output: moduleListSchema, permission: 'any', effect: 'read', aiVisible: true,
       execute: () => modules.map(module => module.metadata) });
     this.register({ ...humanAdmin, id: 'core.status', input: emptyInputSchema, output: statusSchema, effect: 'read', execute: () => this.services.status() });
