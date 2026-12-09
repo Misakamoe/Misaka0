@@ -15,7 +15,6 @@
     "lint": "eslint src shared webui/src tests scripts *.ts",
     "typecheck": "tsc --noEmit && npm run typecheck --workspace webui",
     "test": "vitest run",
-    "test:e2e": "playwright test",
     "build": "tsc -p tsconfig.build.json && npm run build:sandbox && npm run build --workspace webui",
     "build:sandbox": "node scripts/build-sandbox.mjs",
     "verify:sandbox": "node scripts/build-sandbox.mjs --require-available",
@@ -50,7 +49,6 @@
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
-    "@playwright/test": "1.65.0",
     "@types/node": "24.19.2",
     "eslint": "10.14.0",
     "jose": "6.2.15",

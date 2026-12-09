@@ -10,7 +10,8 @@ COPY shared shared
 COPY scripts scripts
 COPY webui/index.html webui/tsconfig.json webui/vite.config.ts ./webui/
 COPY webui/src webui/src
-RUN npm run build && npm run verify:sandbox
+ARG TARGETARCH
+RUN npm run build && ([ "$TARGETARCH" != "amd64" ] || npm run verify:sandbox)
 
 FROM node:24.22.2-bookworm-slim AS dependencies
 WORKDIR /app

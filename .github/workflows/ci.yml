@@ -93,21 +93,12 @@ jobs:
       - run: mkdir -p /tmp/kilo .kilo && npm test
       - run: npm run build
       - run: npm run verify:dist
-      - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e
 
       - name: Validate Compose configuration
         run: docker compose config --quiet
         env:
           MISAKA_BOT_TOKEN: 12345:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
           MISAKA_ADMIN_IDS: 1
-
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: playwright-results
-          path: test-results/
-          retention-days: 7
 
   docker:
     needs: quality

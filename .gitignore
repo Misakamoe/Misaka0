@@ -9,8 +9,6 @@ logs/
 *.bak
 *.tmp
 coverage/
-playwright-report/
-test-results/
 *.tsbuildinfo
 .cache/
 .vite/

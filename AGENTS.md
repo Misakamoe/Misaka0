@@ -12,7 +12,7 @@ See `README.md` for user-facing setup, environment variables, and deployment det
   - `shared/` — Shared Zod schemas (`shared/schemas/`) and 4-language i18n bundles (`shared/locales/{zh-CN,zh-TW,en,ja}/{common,bot,web}.json`).
   - `webui/` — Same-origin management console (Telegram Mini App + optional browser OIDC).
   - `scripts/` — Native sandbox build/smoke, dist verification, and resource-envelope scripts.
-  - `tests/` — Vitest unit/integration tests and Playwright E2E tests (`tests/e2e/`).
+  - `tests/` — Vitest unit and integration test suite.
 
 ## Architecture & Security Invariants
 
@@ -49,7 +49,6 @@ Run relevant checks from the repository root before finishing code changes:
 - `npm test` — Vitest suite (requires `ffmpeg` for VP9 sticker tests and `/tmp/kilo` directory).
 - `npm run build` — Compile backend, build native sandbox binary, and build `webui/dist`.
 - `npm run verify:dist` — Verify compiled artifacts, sandbox manifest, and public bundle isolation.
-- `npm run test:e2e` — Playwright desktop/mobile E2E suite (build first; requires Chromium).
 
 ## Operational & Git Safety
 
