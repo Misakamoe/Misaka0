@@ -241,7 +241,7 @@ test('schema extension handles objects, lists, enums, read-only, errors, secrets
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await page.getByLabel('Item', { exact: false }).last().fill('beta');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText('Saved.')).toBeVisible();
+  await expect(page.getByText('Saved.', { exact: true })).toBeVisible();
   const first = mock.state.calls.filter((call) => call.method === 'PUT').at(-1)?.body?.settings as Record<string, unknown>;
   expect(first).toMatchObject({ label: 'Revised', connection: { endpoint: 'new.test' }, tags: ['alpha', 'beta'], mode: 'fast', workers: 2 });
   expect(first).not.toHaveProperty('secret');

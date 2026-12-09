@@ -112,6 +112,9 @@ jobs:
   docker:
     needs: quality
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v4
 
@@ -158,23 +161,41 @@ jobs:
             echo "enabled=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Compute Docker Hub tags
+      - name: Compute multi-registry image tags
         id: tags
-        if: github.event_name != 'pull_request' && steps.dockerhub.outputs.enabled == 'true'
+        if: github.event_name != 'pull_request'
         env:
-          IMAGE: ${{ env.DOCKERHUB_IMAGE }}
+          DOCKERHUB_IMAGE: ${{ env.DOCKERHUB_IMAGE }}
+          DOCKERHUB_ENABLED: ${{ steps.dockerhub.outputs.enabled }}
+          REPO: ${{ github.repository }}
           VERSION: ${{ needs.quality.outputs.version }}
           PRERELEASE: ${{ needs.quality.outputs.prerelease }}
         run: |
+          GHCR_IMAGE="ghcr.io/$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')"
+          IMAGES="$GHCR_IMAGE"
+          if [ "$DOCKERHUB_ENABLED" = "true" ]; then
+            IMAGES="${DOCKERHUB_IMAGE} ${GHCR_IMAGE}"
+          fi
+
           TAGS=""
-          if [ "$PRERELEASE" != "true" ]; then
-            TAGS="${IMAGE}:latest"
-          fi
-          if [ -n "$VERSION" ]; then
-            SEMVER="${VERSION#v}"
-            TAGS="${TAGS:+${TAGS},}${IMAGE}:${VERSION},${IMAGE}:${SEMVER}"
-          fi
+          for IMG in $IMAGES; do
+            if [ "$PRERELEASE" != "true" ]; then
+              TAGS="${TAGS:+${TAGS},}${IMG}:latest"
+            fi
+            if [ -n "$VERSION" ]; then
+              SEMVER="${VERSION#v}"
+              TAGS="${TAGS:+${TAGS},}${IMG}:${VERSION},${IMG}:${SEMVER}"
+            fi
+          done
           echo "tags=$TAGS" >> "$GITHUB_OUTPUT"
+
+      - name: Login to GitHub Container Registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Login to Docker Hub
         if: github.event_name != 'pull_request' && steps.dockerhub.outputs.enabled == 'true'
@@ -183,8 +204,8 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Build and push multi-arch image to Docker Hub
-        if: github.event_name != 'pull_request' && steps.dockerhub.outputs.enabled == 'true'
+      - name: Build and push multi-arch image (amd64 & arm64)
+        if: github.event_name != 'pull_request'
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -215,6 +236,7 @@ jobs:
           IMAGE: ${{ env.DOCKERHUB_IMAGE }}
           REPO: ${{ github.repository }}
         run: |
+          GHCR_IMAGE="ghcr.io/$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')"
           PREV_TAG="$(git describe --tags --abbrev=0 --exclude "$VERSION" "${GITHUB_SHA}^" 2>/dev/null || true)"
           if [ -n "$PREV_TAG" ]; then
             RANGE="${PREV_TAG}..${GITHUB_SHA}"
@@ -241,8 +263,9 @@ jobs:
               echo "- ... and $((TOTAL - 15)) more commits"
             fi
             echo ""
-            echo "### Docker"
-            echo "\`docker pull ${IMAGE}:${VERSION}\`"
+            echo "### Docker (linux/amd64, linux/arm64)"
+            echo "- \`docker pull ${IMAGE}:${VERSION}\`"
+            echo "- \`docker pull ${GHCR_IMAGE}:${VERSION}\`"
             if [ -n "$PREV_TAG" ]; then
               echo ""
               echo "**Full Changelog**: https://github.com/${REPO}/compare/${PREV_TAG}...${VERSION}"
@@ -259,3 +282,36 @@ jobs:
           body_path: release-notes.md
           draft: false
           prerelease: ${{ needs.quality.outputs.prerelease == 'true' }}
+
+  cleanup:
+    needs: [quality, docker, release]
+    if: always() && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      packages: write
+    steps:
+      - name: Delete old completed workflow runs (keep latest 10)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
+        run: |
+          RUN_IDS="$(gh api "repos/${REPO}/actions/runs?per_page=100" \
+            --jq "[.workflow_runs[] | select(.status == \"completed\" and (.id | tostring) != \"${CURRENT_RUN_ID}\") | .id] | .[10:] | .[]")"
+          for ID in $RUN_IDS; do
+            gh api -X DELETE "repos/${REPO}/actions/runs/${ID}" || true
+          done
+
+      - name: Prune old untagged GHCR package versions (keep latest 5)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+          PKG: ${{ github.event.repository.name }}
+        run: |
+          PKG_LOWER="$(printf '%s' "$PKG" | tr '[:upper:]' '[:lower:]')"
+          VERSIONS="$(gh api "users/${OWNER}/packages/container/${PKG_LOWER}/versions?per_page=100" \
+            --jq '[.[] | select((.metadata.container.tags // []) | length == 0) | .id] | .[5:] | .[]' 2>/dev/null || true)"
+          for VID in $VERSIONS; do
+            gh api -X DELETE "users/${OWNER}/packages/container/${PKG_LOWER}/versions/${VID}" 2>/dev/null || true
+          done
