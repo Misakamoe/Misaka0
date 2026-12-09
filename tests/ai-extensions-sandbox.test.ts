@@ -58,6 +58,8 @@ describe('local sandbox qualification is not caller attestation', () => {
 
   it('uses only fixed unprivileged argv, empty-secret environment and ignored fds for probing', async () => {
     const child = new EventEmitter();
+    vi.mocked(fs.realpath).mockImplementation(async (path) => String(path));
+    vi.mocked(fs.lstat).mockResolvedValue({ isFile: () => true, uid: 0, mode: 0o100755 } as never);
     vi.mocked(spawn).mockImplementationOnce(() => {
       queueMicrotask(() => child.emit('close', 1));
       return child as ReturnType<typeof spawn>;
@@ -75,6 +77,7 @@ describe('local sandbox qualification is not caller attestation', () => {
     vi.mocked(spawn).mockImplementationOnce(() => { queueMicrotask(() => child.emit('close', 0)); return child as ReturnType<typeof spawn>; });
     vi.mocked(fs.statfs).mockResolvedValueOnce({ type: 0x63677270 } as never);
     vi.mocked(fs.realpath).mockImplementation(async (path) => String(path));
+    vi.mocked(fs.lstat).mockResolvedValue({ isFile: () => true, uid: 0, mode: 0o100755 } as never);
     vi.mocked(fs.access).mockResolvedValue(undefined);
     vi.mocked(fs.mkdir).mockResolvedValue(undefined);
     vi.mocked(fs.rmdir).mockResolvedValue(undefined);

@@ -90,7 +90,7 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
-      - run: mkdir -p /tmp/kilo && npm test
+      - run: mkdir -p /tmp/kilo .kilo && npm test
       - run: npm run build
       - run: npm run verify:dist
       - run: npx playwright install --with-deps chromium
