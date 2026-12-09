@@ -134,7 +134,7 @@ export function LimitsSearchPanel({
         maxTurnsPerConversation: Math.max(1, Math.min(100_000, Math.round(maxTurnsPerConversation))),
         maxStorageBytes: Math.max(1, Math.min(1024, Math.round(maxStorageMb))) * 1024 * 1024,
         dailyCostMicros: Math.max(0, Math.min(1_000_000_000, Math.round(dailyCostMicros))),
-        dailyRuns: Math.max(1, Math.min(10_000, Math.round(dailyRuns))),
+        dailyRuns: Math.max(0, Math.min(1_000_000, Math.round(dailyRuns))),
       },
       ...(searchEnabled ? {
         search: {
@@ -179,7 +179,7 @@ export function LimitsSearchPanel({
       </div>
       <div>
         <label htmlFor="ai-limit-daily">{t('ai.limits.dailyRuns')}</label>
-        <input id="ai-limit-daily" type="number" min={1} max={10_000} value={dailyRuns} disabled={disabled} onChange={event => setDailyRuns(Number(event.target.value))} />
+        <input id="ai-limit-daily" type="number" min={0} max={1_000_000} value={dailyRuns} disabled={disabled} onChange={event => setDailyRuns(Number(event.target.value))} />
       </div>
       <div>
         <label htmlFor="ai-limit-storage">{t('ai.limits.maxStorageMb')}</label>

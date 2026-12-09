@@ -1,16 +1,18 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { supportedLocales, type GroupPage, type Locale } from '../../shared/schemas';
+import { supportedLocales, type Confirmation, type GroupPage, type Locale } from '../../shared/schemas';
 import type { AliasSnapshot } from '../../shared/schemas/alias';
 import type { ModerationSettings, ModerationSnapshot } from '../../shared/schemas/moderation';
 import type { RelaySettings } from '../../shared/schemas/relay';
-import type { RssList, RssSubscriptionView } from '../../shared/schemas/rss';
+import type { RssList, RssRecommendations, RssSubscriptionView } from '../../shared/schemas/rss';
+import type { ShuoSettings, ShuoSettingsSnapshot } from '../../shared/schemas/shuo';
 import {
   subconvBooleanFields, subconvPresets, subconvTargets, subconvTriStateFields,
   type SubconvSettings, type SubconvSnapshot,
 } from '../../shared/schemas/subconv';
 import type { WeatherLocation } from '../../shared/schemas/weather';
-import { errorCode, query } from './api';
+import { action, ApiError, errorCode, query } from './api';
+import { ConfirmDialog } from './ConfirmDialog';
 
 const commonCommands = ['start', 'help', 'status', 'lang', 'rss', 'rate', 'weather', 'sticker', 'subconv', 'relay', 'shuo', 'mod', 'ai', 'alias'];
 
@@ -96,6 +98,7 @@ function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   const { t } = useTranslation();
   const [page, setPage] = useState(0);
   const [data, setData] = useState<RssList>();
+  const [recs, setRecs] = useState<RssRecommendations['items']>([]);
   const [url, setUrl] = useState('');
   const [title, setTitle] = useState('');
   const [silent, setSilent] = useState(true);
@@ -110,10 +113,26 @@ function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
 
   async function load(targetPage = page) {
     setError(undefined);
-    try { setData(await query<RssList>(`/api/rss?page=${targetPage}`)); }
-    catch (failure) { setError(errorCode(failure)); }
+    try {
+      const [list, recommended] = await Promise.all([
+        query<RssList>(`/api/rss?page=${targetPage}`),
+        query<RssRecommendations>('/api/rss/recommendations').catch(() => ({ items: [] })),
+      ]);
+      setData(list);
+      setRecs(recommended.items);
+    } catch (failure) { setError(errorCode(failure)); }
   }
   useEffect(() => { void load(page); onDirty(false); }, [page, onDirty]);
+
+  async function quickAdd(feedUrl: string) {
+    if (busy) return;
+    setBusy(true); setError(undefined); setSaved(false);
+    try {
+      await query('/api/rss', 'POST', { url: feedUrl, silent });
+      setSaved(true); await load(0); setPage(0);
+    } catch (failure) { setError(errorCode(failure)); }
+    finally { setBusy(false); }
+  }
 
   async function addFeed(event: React.FormEvent) {
     event.preventDefault();
@@ -204,6 +223,13 @@ function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
         <button type="submit" className="primary" disabled={busy || !url.trim()}>{t('moduleConfig.rss.add')}</button>
       </div>
     </form>
+
+    {recs.length > 0 && <div className="log-line" style={{ marginTop: 16 }}>
+      <p className="help" style={{ marginBottom: 10 }}>{t('moduleConfig.rss.recommended')}</p>
+      <div className="ai-preset-chips" style={{ marginBottom: 0 }}>
+        {recs.map(rec => <button key={rec.url} type="button" disabled={busy} onClick={() => void quickAdd(rec.url)}>+ {rec.title}</button>)}
+      </div>
+    </div>}
 
     {editing && <form className="ai-form-grid log-line" style={{ paddingInline: 0 }} onSubmit={event => void saveFilters(event)}>
       <div className="full"><strong>{t('moduleConfig.rss.editFilters', { title: editing.title || editing.url })}</strong></div>
@@ -629,6 +655,96 @@ function ModerationConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   </section>;
 }
 
+function ShuoConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
+  const { t } = useTranslation();
+  const [snapshot, setSnapshot] = useState<ShuoSettingsSnapshot>();
+  const [draft, setDraft] = useState<ShuoSettings>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const [saved, setSaved] = useState(false);
+  const [pending, setPending] = useState<Confirmation>();
+
+  async function load() {
+    setError(undefined);
+    try {
+      const value = await query<ShuoSettingsSnapshot>('/api/modules/shuo/config');
+      setSnapshot(value); setDraft(structuredClone(value.saved));
+    } catch (failure) { setError(errorCode(failure)); }
+  }
+  useEffect(() => { void load(); onDirty(false); }, [onDirty]);
+
+  const dirty = Boolean(snapshot && draft && JSON.stringify(snapshot.saved) !== JSON.stringify(draft));
+  useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
+
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    if (!snapshot || !draft || busy) return;
+    setBusy(true); setError(undefined); setSaved(false);
+    try {
+      const result = await action<ShuoSettingsSnapshot>('/api/modules/shuo/config', 'PUT', { revision: snapshot.revision, settings: draft });
+      if (result.status === 'succeeded') {
+        setSnapshot(result.data); setDraft(structuredClone(result.data.saved)); setSaved(true);
+      } else if (result.status === 'pending_confirmation') {
+        setPending(result.confirmation);
+      }
+    } catch (failure) { setError(errorCode(failure)); }
+    finally { setBusy(false); }
+  }
+
+  async function confirmSave() {
+    if (!pending || busy) return;
+    setBusy(true); setError(undefined);
+    try {
+      const next = await query<ShuoSettingsSnapshot>('/api/confirm', 'POST', { token: pending.token });
+      setSnapshot(next); setDraft(structuredClone(next.saved)); setSaved(true); setPending(undefined);
+    } catch (failure) {
+      setError(failure instanceof ApiError ? failure.code : errorCode(failure));
+      setPending(undefined);
+    } finally { setBusy(false); }
+  }
+
+  if (!snapshot || !draft) return error
+    ? <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p><button type="button" onClick={() => void load()}>{t('common:actions.retry')}</button></div>
+    : <p className="loading" role="status">{t('state.loading')}</p>;
+
+  return <form className="ai-panel" noValidate onSubmit={event => void save(event)}>
+    <h2>{t('shuo.name')}</h2>
+    <p className="help">{t('shuo.description')}</p>
+    {error && <p role="alert" className="notice error">{t(`common:errors.${error}`)}</p>}
+    {saved && <p role="status" className="notice">{t('state.saved')}</p>}
+    <div className="ai-form-grid">
+      <div className="ai-check-row full">
+        <label><input type="checkbox" checked={draft.enabled} disabled={busy} onChange={event => { setDraft({ ...draft, enabled: event.target.checked }); setSaved(false); }} />{t('shuo.fields.enabled')}</label>
+      </div>
+      <div>
+        <label htmlFor="shuo-repo">{t('shuo.fields.repository')}</label>
+        <input id="shuo-repo" value={draft.repository} disabled={busy} placeholder="owner/repo" onChange={event => { setDraft({ ...draft, repository: event.target.value }); setSaved(false); }} />
+      </div>
+      <div>
+        <label htmlFor="shuo-branch">{t('shuo.fields.branch')}</label>
+        <input id="shuo-branch" value={draft.branch} disabled={busy} placeholder="main" onChange={event => { setDraft({ ...draft, branch: event.target.value }); setSaved(false); }} />
+      </div>
+      <div className="full">
+        <label htmlFor="shuo-path">{t('shuo.fields.path')}</label>
+        <input id="shuo-path" value={draft.path} disabled={busy} placeholder="shuoshuo.json" onChange={event => { setDraft({ ...draft, path: event.target.value }); setSaved(false); }} />
+      </div>
+      <div>
+        <label htmlFor="shuo-author">{t('shuo.fields.author')}</label>
+        <input id="shuo-author" value={draft.author} disabled={busy} onChange={event => { setDraft({ ...draft, author: event.target.value }); setSaved(false); }} />
+      </div>
+      <div>
+        <label htmlFor="shuo-avatar">{t('shuo.fields.avatar')}</label>
+        <input id="shuo-avatar" type="url" value={draft.avatar} disabled={busy} placeholder="https://example.com/avatar.png" onChange={event => { setDraft({ ...draft, avatar: event.target.value }); setSaved(false); }} />
+      </div>
+    </div>
+    <div className="form-footer">
+      <span className="help">{dirty ? t('state.unsaved') : ''}</span>
+      <button type="submit" className="primary" disabled={busy || !dirty}>{t('common:actions.save')}</button>
+    </div>
+    {pending && <ConfirmDialog title={t('confirmation.settingsTitle')} danger busy={busy} onCancel={() => setPending(undefined)} onConfirm={() => void confirmSave()}><p>{t('confirmation.settingsHelp')}</p></ConfirmDialog>}
+  </form>;
+}
+
 export function ModuleConfigPage({ moduleId, onDirty }: { moduleId: string; onDirty(dirty: boolean): void }) {
   switch (moduleId) {
     case 'alias': return <AliasConfig onDirty={onDirty} />;
@@ -637,6 +753,7 @@ export function ModuleConfigPage({ moduleId, onDirty }: { moduleId: string; onDi
     case 'subconv': return <SubconvConfig onDirty={onDirty} />;
     case 'relay': return <RelayConfig onDirty={onDirty} />;
     case 'moderation': return <ModerationConfig onDirty={onDirty} />;
+    case 'shuo': return <ShuoConfig onDirty={onDirty} />;
     default: return null;
   }
 }

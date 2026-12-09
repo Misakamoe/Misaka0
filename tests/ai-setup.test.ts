@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { aiPersonalSetupSchema, type AiPersonalSetup } from '../shared/schemas/ai-admin.js';
-import { aiDefaults, aiInteractiveBudget, aiInteractiveDailyRuns, aiProtocolSchema } from '../shared/schemas/ai.js';
+import { aiDefaults, aiDefaultTools, aiInteractiveBudget, aiInteractiveDailyRuns, aiProtocolSchema } from '../shared/schemas/ai.js';
 import { ActionExecutor } from '../src/actions.js';
 import { AiService } from '../src/ai/service.js';
 import { AiStore } from '../src/ai/store.js';
@@ -115,7 +115,7 @@ describe('automatic durable AI master key', () => {
 });
 
 describe('fresh personal setup transaction', () => {
-  it.each([['openai-responses', 8192], ['openai-chat-completions', 8192], ['openai-responses', 2048]] as const)('enforces real persona/catalog and unknown-usage read-roundtrip budgets: %s/%i', async (protocol, outputLimit) => {
+  it.each([['openai-responses', 16_384], ['openai-chat-completions', 16_384], ['openai-responses', 2048]] as const)('enforces real persona/catalog and unknown-usage read-roundtrip budgets: %s/%i', async (protocol, outputLimit) => {
     const weatherJson = vi.fn(async () => ({ results: [{ id: 1, name: 'Tokyo', country: 'Japan', latitude: 35.68, longitude: 139.69, timezone: 'Asia/Tokyo' }] }));
     const rateJson = vi.fn(async () => { throw new Error('No rate network in same-currency conversion'); });
     const f = await fixture({ weather: { json: weatherJson }, rate: { json: rateJson } });
@@ -166,7 +166,7 @@ describe('fresh personal setup transaction', () => {
     expect(requests).toHaveLength(2); expect(post).toHaveBeenCalledTimes(2);
     expect(requests[0]!.system).toContain(buildMisakaSystemInstructions());
     expect(Buffer.byteLength(requests[0]!.system!)).toBeGreaterThan(2000);
-    expect(requests[0]!.tools!.map(tool => tool.name).sort()).toEqual(['rate.convert', 'rate.currencies', 'weather.search', 'weather.query'].map(providerToolName).sort());
+    expect(requests[0]!.tools!.map(tool => tool.name).sort()).toEqual([...aiDefaultTools].map(providerToolName).sort());
     expect(requests[0]!.tools!.find(tool => tool.name === providerToolName('weather.query'))!.inputSchema).toHaveProperty('properties.location.properties.latitude');
     expect(requests[1]!.system).toBe(requests[0]!.system); expect(requests[1]!.tools).toEqual(requests[0]!.tools);
     expect(requests[1]!.toolResults).toMatchObject([{ id: 'read-rate', result: { status: 'succeeded', data: { kind: 'converted', amount: '2', result: '2' } } },
@@ -191,7 +191,7 @@ describe('fresh personal setup transaction', () => {
     const snapshot = f.ai.admin(admin());
     expect(snapshot.settings.providers[0]).toMatchObject({ protocol, baseUrl: input.baseUrl, allowedOrigins: ['https://provider.invalid'] });
     expect(snapshot.settings.presets[0]).toMatchObject({ budgetMode: 'usage', inputCapabilities: ['text'], outputCapabilities: ['text'],
-      tools: ['rate.convert', 'rate.currencies', 'weather.search', 'weather.query'] });
+      tools: [...aiDefaultTools] });
     expect(snapshot.settings.presets[0]?.pricing).toBeUndefined();
     expect(snapshot.settings.grants).toMatchObject([{ kind: 'private', subjectId: 1 }, { kind: 'group', subjectId: -100 }]);
     expect(snapshot.credentials).toMatchObject([{ source: 'vault', hasValue: true }]);

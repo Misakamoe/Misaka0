@@ -188,6 +188,25 @@ export class RssService {
     if (this.closed) throw new AppError('CANCELLED');
     if (!targetSchema.safeParse(target).success || !this.options.allowed(target)) throw new AppError('FORBIDDEN');
   }
+  recommendations(target: RssTarget, includeParameterized = false): { items: { title: string; url: string }[] } {
+    this.assertTarget(target);
+    const state = this.snapshot();
+    const subscribed = new Set(state.subscriptions.filter(sub => sameTarget(sub.target, target)).map(sub => sub.sourceId));
+    const activeElsewhere = new Set(state.subscriptions.filter(sub => !sameTarget(sub.target, target)).map(sub => sub.sourceId));
+    const items: { title: string; url: string }[] = [];
+    for (const source of state.sources) {
+      if (subscribed.has(source.id) || !activeElsewhere.has(source.id)) continue;
+      if (!includeParameterized) {
+        try {
+          const parsed = new URL(source.url);
+          if (parsed.search) continue;
+        } catch { continue; }
+      }
+      items.push({ title: source.title || source.url, url: source.url });
+      if (items.length >= 8) break;
+    }
+    return { items };
+  }
   list(target: RssTarget, page = 0): RssList {
     this.assertTarget(target);
     rssListInputSchema.parse({ page });

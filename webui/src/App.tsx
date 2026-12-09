@@ -10,7 +10,7 @@ import i18n from './i18n';
 
 const AiAdminPage = lazy(() => import('./AiAdminPage').then((module) => ({ default: module.AiAdminPage })));
 const ModuleConfigPage = lazy(() => import('./ModuleConfigPage').then((module) => ({ default: module.ModuleConfigPage })));
-const nativeModuleConfigs = new Set(['alias', 'rss', 'weather', 'subconv', 'relay', 'moderation']);
+const nativeModuleConfigs = new Set(['alias', 'rss', 'weather', 'subconv', 'relay', 'moderation', 'shuo']);
 
 function BrandMark() {
   return <span className="brand-mark" aria-hidden="true">
@@ -30,13 +30,12 @@ function NavIcon({ page }: { page: Page }) {
     case 'settings': return <svg {...props}><circle cx="10" cy="10" r="2.6" /><path d="M10 3v1.8M10 15.2V17M3 10h1.8M15.2 10H17M5 5l1.3 1.3M13.7 13.7L15 15M15 5l-1.3 1.3M6.3 13.7L5 15" /></svg>;
     case 'ai': return <svg {...props}><path d="M10 2.8l1.6 4.4 4.4 1.6-4.4 1.6L10 14.8l-1.6-4.4L4 8.8l4.4-1.6L10 2.8z" /><path d="M15.5 14l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7.7-1.8z" /></svg>;
     case 'modules': return <svg {...props}><rect x="3" y="3" width="5.5" height="5.5" rx="1.2" /><rect x="11.5" y="3" width="5.5" height="5.5" rx="1.2" /><rect x="3" y="11.5" width="5.5" height="5.5" rx="1.2" /><rect x="11.5" y="11.5" width="5.5" height="5.5" rx="1.2" /></svg>;
-    case 'preferences': return <svg {...props}><path d="M4 6h12M4 10h12M4 14h12" /><circle cx="7.5" cy="6" r="1.5" fill="var(--bg)" /><circle cx="13" cy="10" r="1.5" fill="var(--bg)" /><circle cx="9" cy="14" r="1.5" fill="var(--bg)" /></svg>;
   }
 }
 
-type Page = 'status' | 'groups' | 'settings' | 'modules' | 'ai' | 'preferences';
+type Page = 'status' | 'groups' | 'ai' | 'modules' | 'settings';
 type Auth = { state: 'checking' } | { state: 'signedOut'; reason?: string } | { state: 'authenticated'; me: Me };
-const pages: Page[] = ['status', 'groups', 'settings', 'modules', 'ai', 'preferences'];
+const pages: Page[] = ['status', 'groups', 'ai', 'modules', 'settings'];
 
 // One credential exchange per document. A failed/expired Mini App must be reopened, not replayed.
 let bootstrap: Promise<Me> | undefined;
@@ -145,7 +144,18 @@ export function App() {
       <main id="main" className="main-content" tabIndex={-1}><div className="page-heading"><p className="eyebrow">{t('tagline')}</p><h1>{t(`${page}.title`)}</h1><p>{t(`${page}.description`)}</p></div>
         {page === 'status' && <StatusPage />}
         {page === 'groups' && <GroupsPage onDirty={setDirty} />}
-        {page === 'settings' && <SettingsPage onDirty={setDirty} />}
+        {page === 'settings' && <div className="settings-stack">
+          <section aria-labelledby="pref-section-title">
+            <h2 id="pref-section-title">{t('preferences.title')}</h2>
+            <p className="help" style={{ marginBottom: 12 }}>{t('preferences.description')}</p>
+            <PreferencesPage onDirty={setDirty} onSaved={(preference) => { setAuth({ state: 'authenticated', me: { ...auth.me, ...preference } }); void i18n.changeLanguage(preference.resolvedLanguage); }} />
+          </section>
+          <section aria-labelledby="core-section-title">
+            <h2 id="core-section-title">{t('settings.title')}</h2>
+            <p className="help" style={{ marginBottom: 12 }}>{t('settings.description')}</p>
+            <SettingsPage onDirty={setDirty} />
+          </section>
+        </div>}
         {page === 'ai' && <Suspense fallback={<p role="status">{t('state.loading')}</p>}><AiAdminPage onDirty={setDirty} clearSensitive={logout || destination !== undefined} /></Suspense>}
         {page === 'modules' && (moduleId ? <>
           <button className="text-button" onClick={() => navigate('modules')}>{t('modules.back')}</button>
@@ -153,7 +163,6 @@ export function App() {
             ? <Suspense fallback={<p role="status">{t('state.loading')}</p>}><ModuleConfigPage moduleId={moduleId} onDirty={setDirty} /></Suspense>
             : <SettingsPage moduleId={moduleId} onDirty={setDirty} />}
         </> : <ModulesPage configure={setModuleId} />)}
-        {page === 'preferences' && <PreferencesPage onDirty={setDirty} onSaved={(preference) => { setAuth({ state: 'authenticated', me: { ...auth.me, ...preference } }); void i18n.changeLanguage(preference.resolvedLanguage); }} />}
       </main>
     </div>
     {destination && <ConfirmDialog title={t('state.leaveTitle')} confirm={t('state.discard')} onCancel={() => setDestination(undefined)} onConfirm={() => { setDirty(false); setPage(destination); setModuleId(undefined); setDestination(undefined); }}><p>{t('state.leaveHelp')}</p></ConfirmDialog>}

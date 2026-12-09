@@ -2,21 +2,21 @@
   /* 御坂ゼロ palette: Tokiwadai cream sweater, crisp shirt ivory, military goggle green, black cat charcoal, ribbon terracotta. */
   font-family: Inter, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   color-scheme: light;
-  --bg: #f5efe4;
-  --surface: #fffdf9;
-  --subtle: #ece3d4;
-  --text: #2a2d30;
-  --muted: #59524b;
-  --line: #dfd5c5;
-  --control-line: #877c6f;
-  --accent: #387533;
-  --accent-hover: #2b5e27;
-  --accent-soft: #e8f5e4;
-  --accent-glow: #6ec45e;
-  --danger: #a84640;
-  --danger-hover: #893631;
-  --danger-soft: #fae7e5;
-  --focus: #387985;
+  --bg: #f5f0e8;
+  --surface: #fdfbf7;
+  --subtle: #ece5d9;
+  --text: #2e3133;
+  --muted: #5c5650;
+  --line: #dfd7ca;
+  --control-line: #877f74;
+  --accent: #476c45;
+  --accent-hover: #385736;
+  --accent-soft: #ebf1e9;
+  --accent-glow: #7ca877;
+  --danger: #944e4a;
+  --danger-hover: #7a3e3b;
+  --danger-soft: #f6ebe9;
+  --focus: #46727c;
   --chestnut: #9c7559;
   --badge-gold: #c99b49;
   --shadow-sm: 0 1px 2px rgba(42, 45, 48, .05), 0 2px 8px rgba(74, 58, 42, .05);
@@ -38,21 +38,21 @@
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --bg: #171b1c;
-  --surface: #202627;
-  --subtle: #2a3233;
-  --text: #f0ebe1;
-  --muted: #b0a89b;
-  --line: #343e3c;
-  --control-line: #7a867e;
-  --accent: #82cf74;
-  --accent-hover: #99dc8c;
-  --accent-soft: #223823;
-  --accent-glow: #72c962;
-  --danger: #e48e87;
-  --danger-hover: #eea6a0;
-  --danger-soft: #3d2424;
-  --focus: #7dc7d1;
+  --bg: #191d1e;
+  --surface: #222829;
+  --subtle: #2c3334;
+  --text: #ede8df;
+  --muted: #aea79c;
+  --line: #363f3d;
+  --control-line: #7a857e;
+  --accent: #95ba8e;
+  --accent-hover: #a8caa2;
+  --accent-soft: #263526;
+  --accent-glow: #84b37d;
+  --danger: #d69891;
+  --danger-hover: #e2aea8;
+  --danger-soft: #3c2727;
+  --focus: #8cb9c2;
   --chestnut: #c39c7e;
   --badge-gold: #dfb668;
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, .28);
@@ -472,6 +472,33 @@ th p { margin-bottom: 0; }
 .metrics dt { color: var(--muted); font-size: .76rem; font-weight: 560; margin-bottom: 10px; }
 .metrics dd { margin: 0; font-size: clamp(1.3rem, 2.2vw, 1.65rem); font-weight: 650; letter-spacing: -.04em; color: var(--text); }
 
+/* SVG Resource Gauges */
+.gauge-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+.gauge-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  min-width: 0;
+}
+.gauge-ring { flex-shrink: 0; }
+.gauge-info { min-width: 0; flex: 1; }
+.gauge-label { font-size: .74rem; color: var(--muted); font-weight: 560; margin-bottom: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gauge-value { font-size: .96rem; font-weight: 640; color: var(--text); overflow-wrap: anywhere; }
+.gauge-sub { font-size: .73rem; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
+.resource-dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 14px; margin: 12px 0 0; }
+.resource-dl > div { min-width: 0; }
+.resource-dl dd { margin: 4px 0 0; overflow-wrap: anywhere; font-size: .84rem; line-height: 1.55; }
+.settings-stack { display: grid; gap: 24px; }
+
 /* Module Cards Grid */
 .modules-grid {
   display: grid;
@@ -831,52 +858,64 @@ dialog::backdrop { background: var(--backdrop); backdrop-filter: blur(4px); }
 }
 
 @media (max-width: 700px) {
-  .app-shell { display: flex; flex-direction: column; }
+  .app-shell { display: flex; flex-direction: column; overflow-x: clip; }
   .sidebar {
     position: static;
     max-height: none;
-    padding: 14px 16px 0;
+    padding: 12px 14px 10px;
     border-right: 0;
     border-bottom: 1px solid var(--line);
   }
-  .sidebar .brand { padding: 0; font-size: 1.08rem; }
+  .sidebar .brand { padding: 0; font-size: 1.05rem; }
   .sidebar-caption, .sidebar-bottom { display: none; }
   nav {
+    display: flex;
     flex-direction: row;
-    gap: 4px;
-    overflow-x: auto;
-    padding: 12px 0 10px;
-    scrollbar-width: none;
+    flex-wrap: wrap;
+    gap: 6px;
+    overflow: visible;
+    padding: 10px 0 0;
   }
-  nav::-webkit-scrollbar { display: none; }
   nav button {
-    padding: 7px 11px;
+    padding: 7px 10px;
     font-size: .78rem;
-    flex: 0 0 auto;
+    flex: 1 1 auto;
+    justify-content: center;
     white-space: nowrap;
     min-height: 36px;
     gap: 6px;
   }
   nav button[aria-current='page'] { box-shadow: inset 0 -2px 0 var(--accent); }
   .nav-icon { width: 15px; height: 15px; }
-  .topbar { min-height: 54px; padding: 10px 16px; }
-  .topbar-actions { gap: 8px; }
+  .topbar { min-height: 52px; padding: 10px 14px; gap: 8px; }
+  .user-chip { max-width: 145px; padding: 4px 9px; }
+  .topbar-actions { gap: 6px; }
   .topbar-actions button { padding: 6px 10px; font-size: .76rem; }
   .theme-control > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .main-content { padding: 22px 16px 44px; }
-  .page-heading { margin-bottom: 22px; }
+  .main-content { padding: 20px 14px 44px; }
+  .page-heading { margin-bottom: 20px; }
   .page-heading > p:last-child { font-size: .84rem; }
   .page-heading .eyebrow { font-size: .62rem; margin-bottom: 8px; }
-  th, td { padding: 12px 10px; }
+  .table-scroll { overflow-x: visible; border: 0; box-shadow: none; background: transparent; }
+  .table-scroll table { min-width: 0; display: block; }
+  .table-scroll thead { display: none; }
+  .table-scroll tbody { display: grid; gap: 10px; }
+  .table-scroll tr { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--bg); }
+  .table-scroll th, .table-scroll td { display: block; padding: 0; border: 0; overflow-wrap: anywhere; }
+  .surface-card th, .surface-card td { padding: 12px 12px; }
   .metrics { grid-template-columns: 1fr; gap: 10px; }
   .metrics > div { display: flex; align-items: baseline; justify-content: space-between; padding: 14px 16px; }
   .metrics dt { margin-bottom: 0; }
   .metrics dd { font-size: 1.15rem; }
+  .gauge-grid { grid-template-columns: 1fr; }
   .modules-grid { grid-template-columns: 1fr; }
+  .ai-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); width: 100%; }
+  .ai-tabs button { width: 100%; padding: 7px 8px; font-size: .78rem; }
   .ai-form-grid { grid-template-columns: 1fr; }
+  .ai-overview { padding: 14px 16px; }
   .authorize-form { flex-direction: column; gap: 12px; padding: 16px; }
   .authorize-form > div { width: 100%; max-width: none; }
-  .authorize-form button { margin-top: 0; }
+  .authorize-form button { margin-top: 0; width: 100%; }
   .schema-editor, .preferences-form, .ai-form-card { padding: 16px; }
   .empty-state { padding: 38px 16px; }
   .pagination { flex-wrap: wrap; }
@@ -885,9 +924,9 @@ dialog::backdrop { background: var(--backdrop); backdrop-filter: blur(4px); }
   .array-row { flex-direction: column; align-items: stretch; }
   .ai-tool-search { flex-direction: column; align-items: stretch; }
   .form-footer { gap: 10px; flex-wrap: wrap; }
-  .login-layout { padding: max(20px, env(safe-area-inset-top), var(--tg-inset-top)) max(16px, env(safe-area-inset-right), var(--tg-inset-right)) max(20px, env(safe-area-inset-bottom), var(--tg-inset-bottom)) max(16px, env(safe-area-inset-left), var(--tg-inset-left)); }
-  .login-main { padding: 26px 22px; }
-  dialog { padding: 22px; }
+  .login-layout { padding: max(20px, env(safe-area-inset-top), var(--tg-inset-top)) max(14px, env(safe-area-inset-right), var(--tg-inset-right)) max(20px, env(safe-area-inset-bottom), var(--tg-inset-bottom)) max(14px, env(safe-area-inset-left), var(--tg-inset-left)); }
+  .login-main { padding: 24px 18px; }
+  dialog { padding: 20px; }
 }
 
 @media (prefers-reduced-motion: no-preference) {

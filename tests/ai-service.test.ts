@@ -172,9 +172,9 @@ describe('real AI service and Action executor boundary', () => {
       skills: ['ai.skills.list', 'ai.skills.load'],
       local: ['ai.mcp.stdio.call', 'ai.mcp.stdio.list', 'ai.mcp.stdio.read', 'ai.mcp.stdio.resource', 'ai.sandbox.local.execute'],
       mcp: ['ai.mcp.call', 'ai.mcp.list', 'ai.mcp.read', 'ai.mcp.resource'], sandbox: ['ai.sandbox.execute'],
-      ai: ['ai.extensions.list', 'ai.files.from_sticker'],
+      ai: ['ai.extensions.list', 'ai.files.from_sticker', 'ai.preset.invoke'],
     });
-    expect(catalog.items).toHaveLength(49);
+    expect(catalog.items).toHaveLength(50);
     for (const locale of Object.values(locales)) for (const item of catalog.items) {
       const copy = locale.web.ai.toolPicker;
       expect(Object.hasOwn(copy.names, item.id.replaceAll('.', '_')), item.id).toBe(true);
@@ -932,10 +932,10 @@ describe('usage budgets and scoped policy invalidation', () => {
     const f = await fixture({ settings: selected }); register(f, 'fixture.read', () => true);
     const text = 'A full answer with evidence. '.repeat(700);
     f.generate.mockImplementationOnce(async request => {
-      expect(request.maxOutputTokens).toBe(8192);
+      expect(request.maxOutputTokens).toBe(16_384);
       return { ...calls(request, [{ action: 'fixture.read' }]), usage: { billable: 'unknown' } };
     }).mockImplementationOnce(async (request, options) => {
-      expect(request).toMatchObject({ maxInputTokens: 65_536, maxOutputTokens: 8192, toolChoice: 'none' });
+      expect(request).toMatchObject({ maxInputTokens: 128_000, maxOutputTokens: 16_384, toolChoice: 'none' });
       await options.onText!(text, options.signal); return { ...final(text), usage: { billable: 'unknown' } };
     });
     const ticket = await start(f); await settled(f, ticket.runId);
@@ -1170,7 +1170,7 @@ describe('search readiness, accounting and real model roundtrips', () => {
     });
     const ticket = await start(f); await settled(f, ticket.runId);
     expect(request).toHaveBeenCalledOnce(); expect(post).toHaveBeenCalledTimes(2);
-    expect(requests.every(input => input.maxOutputTokens === 8192)).toBe(true);
+    expect(requests.every(input => input.maxOutputTokens === 16_384)).toBe(true);
     expect(f.delivery.completed).toHaveBeenCalledWith(expect.anything(), reply, expect.any(AbortSignal));
     expect(f.store.runGet(aiScope(alice()), ticket.runId)!.continuation).toMatchObject({ calls: 1, costMicros: 5000, billingUnknown: true });
   });

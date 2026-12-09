@@ -78,7 +78,7 @@
   "moderation": {
     "title": "群組管理", "groupOnly": "請在已授權的超級群組中使用。",
     "usage": "群組管理員可使用 /mod 開啟設定面板；回覆成員訊息傳送 /warn、/mute [10m]、/unmute、/kick、/ban、/unban、/pin、/unpin。\n群組成員可回覆廣告訊息傳送 /report 檢舉。",
-    "settingsHelp": "/mod config\n/mod history\n/mod listening|rules|verification|reports|digest|cleanup on|off\n/mod keywords 詞1 & 詞2 | 詞3（或 clear）\n/mod block|allow domain.example ...（或 clear）\n/mod exempt 使用者ID ...（或 clear）\n/mod invites on|off\n/mod cutoff HH:mm\n/mod timezone Area/City（或 bot）\n/mod topic here|general\n/mod language en|zh-CN|zh-TW|ja（或 bot）",
+    "settingsHelp": "【基礎管理】\n/mod config — 檢視目前設定\n/mod history — 最近管理紀錄\n/mod listening|rules|verification|reports|digest|cleanup on|off\n\n【反廣告規則】\n/mod keywords 詞1 & 詞2 | 詞3（或 clear）\n/mod block|allow domain.example（或 clear）\n/mod exempt 使用者ID（或 clear）\n/mod invites on|off\n\n【摘要與語言】\n/mod cutoff HH:mm\n/mod timezone Asia/Taipei（或 bot）\n/mod topic here|general\n/mod language zh-TW|zh-CN|en|ja（或 bot）",
     "settingsSummary": "群組 {{chatId}}（v{{revision}}）\n監聽：{{listening}} · 反廣告規則：{{rules}}\n入群驗證：{{verification}} · AI 檢舉：{{reports}}\n群組摘要：{{digest}} · 清理暫時訊息：{{cleanup}}\n摘要時間：{{time}}（{{zone}}）· 話題：{{topic}}\n關鍵字組：{{keywords}} · 封鎖網域：{{blocked}} · 放行網域：{{allowed}}\n待審核：{{pending}} · 有效警告：{{warnings}}",
     "listening": "監聽訊息", "rules": "規則反廣告", "verification": "入群驗證", "reports": "AI 檢舉", "digest": "每日摘要", "cleanup": "清理暫時訊息",
     "on": "開啟", "off": "關閉", "inherit": "跟隨預設", "general": "預設", "refresh": "重新整理", "help": "指令說明", "resume": "恢復自動處理", "paused": "自動處理已暫停，檢查無誤後可點擊恢復。",
@@ -216,6 +216,7 @@
     "detail": "{{title}}\nID：{{id}}\n網址：{{url}}\n{{status}} · {{notification}}",
     "health": "間隔：{{interval}} 分鐘 · 待發：{{pending}} · 未確認：{{uncertain}}\n上次檢查：{{lastCheck}} · 上次成功：{{lastSuccess}}\n連續失敗：{{failures}} · 累計：{{checks}} 次檢查 / {{totalFailures}} 次失敗",
     "input": "請傳送 RSS 或 Atom 網址（空白後可接自訂名稱），/cancel 取消。",
+    "recommended": "或點擊下方按鈕一鍵複用其他對話已有的訂閱：",
     "includeKeywords": "包含關鍵字", "excludeKeywords": "排除關鍵字",
     "editInclude": "管理包含關鍵字", "editExclude": "管理排除關鍵字", "addKeywords": "+ 新增關鍵字", "clearFilters": "清空全部過濾", "clearKeywords": "清空目前列表",
     "noKeywords": "無", "filterSummary": "包含：{{include}}\n排除：{{exclude}}", "moreKeywords": "（另有 {{count}} 項）",

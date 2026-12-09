@@ -5,7 +5,7 @@
   "weather": { "name": "天氣查詢", "description": "查詢城市天氣與預報，支援儲存私聊預設地點（/weather）。" },
   "rss": { "name": "RSS 訂閱", "description": "依聊天/話題管理 RSS/Atom 訂閱與關鍵字過濾（/rss）。" },
   "tagline": "管理後台",
-  "nav": { "label": "主導覽", "status": "狀態", "groups": "授權群組", "settings": "核心設定", "modules": "模組", "ai": "AI 管理", "preferences": "個人偏好", "skip": "跳至主要內容" },
+  "nav": { "label": "主導覽", "status": "狀態", "groups": "授權群組", "settings": "設定", "modules": "模組", "ai": "AI 管理", "preferences": "個人偏好", "skip": "跳至主要內容" },
   "ai": {
     "enable": "啟用 AI",
     "manualSetup": "略過精靈，手動設定供應商與預設",
@@ -21,7 +21,9 @@
       "id": "供應商識別碼", "baseUrlHelp": "支援官方網址或自訂 HTTPS 中轉/代理網址。",
       "credentialSource": "金鑰來源", "vaultName": "金鑰名稱", "envName": "環境變數名稱",
       "keyPlaceholder": "輸入 API Key（加密儲存，不回顯）", "keyKeepPlaceholder": "留空保持目前金鑰不變，輸入則替換",
-      "enabled": "啟用此供應商", "moreOptions": "進階選項（允許來源 / Anthropic 版本）", "extraOrigins": "額外允許的 HTTPS 來源（每行一個，可選）",
+      "enabled": "啟用此供應商", "moreOptions": "進階選項（自訂請求標頭 / 允許來源 / Anthropic 版本）",
+      "customHeaders": "自訂請求標頭（每行一筆 Name: Value，可選）", "customHeadersHelp": "例如 HTTP-Referer 或中轉站附加標頭，最多 16 筆。", "invalidHeaders": "自訂請求標頭格式有誤（須為 Name: Value，不可包含系統保留標頭）。",
+      "extraOrigins": "額外允許的 HTTPS 來源（每行一個，可選）",
       "anthropicVersion": "Anthropic 版本日期（可選）", "testModel": "測試用模型 ID", "testConnection": "測試連線", "testing": "測試中...",
       "testOk": "連線正常（耗時 {{ms}} ms）。", "testFailed": "連線失敗：{{reason}}{{status}}",
       "testModelRequired": "請填寫測試用的模型 ID。", "statusEnabled": "已啟用", "statusDisabled": "已停用",
@@ -39,7 +41,15 @@
       "maxToolCalls": "最大工具呼叫次數", "maxCostMicros": "單次費用上限（微元）", "chatTokenLimit": "Token 上限欄位", "tokenFieldDefault": "預設 (max_tokens)",
       "toolsCount": "工具：{{count}} 個", "empty": "尚無模型預設。", "needProvider": "請先在「供應商」頁新增至少一個供應商。",
       "invalidId": "預設識別碼格式不正確。", "duplicateId": "此預設識別碼已存在。", "selectProvider": "請選擇供應商。", "invalidModel": "請填寫有效的模型 ID。",
-      "inUse": "此預設正被存取授權使用，請先解除授權後再刪除。"
+      "inUse": "此預設正被存取授權使用，請先解除授權後再刪除。",
+      "callable": "允許被其他 AI 預設呼叫（如專用生圖或專業模型）",
+      "callableDescription": "給對話 AI 看的用途說明",
+      "callablePlaceholder": "例如：根據提示詞產生高畫質插畫圖片",
+      "callableBadge": "可被 AI 呼叫",
+      "fetchModels": "取得模型", "fetchingModels": "取得中...", "modelsLoaded": "已取得 {{count}} 個可用模型。", "modelsEmpty": "未回傳可用模型，請手動填寫。",
+      "pickModel": "從可用模型中選擇", "pickModelPlaceholder": "選擇模型...",
+      "reasoningEffort": "思考等級（可選）",
+      "reasoningLevels": { "default": "預設（不指定）", "low": "低 (low)", "medium": "中 (medium)", "high": "高 (high)", "xhigh": "極高 (xhigh)" }
     },
     "grants": {
       "title": "存取授權", "kind": "授權對象", "private": "私聊使用者", "group": "群組", "preset": "使用預設",
@@ -50,7 +60,7 @@
     },
     "limits": {
       "title": "執行限額", "maxConcurrentRuns": "最大並行數 (1-4)", "maxQueuedRuns": "最大排隊數 (0-16)",
-      "dailyRuns": "每日執行上限 (UTC)", "maxStorageMb": "資料庫容量上限 (MiB)", "maxConversations": "單範圍最大對話數",
+      "dailyRuns": "每日執行上限（0 為不限制）", "maxStorageMb": "資料庫容量上限 (MiB)", "maxConversations": "單範圍最大對話數",
       "maxTurns": "單對話最大輪數", "dailyCostMicros": "每日費用上限（微元）",
       "enableSearch": "啟用連網搜尋（純 HTTP，免瀏覽器）", "searchEngine": "搜尋服務", "searchMaxResults": "單次最大搜尋結果數",
       "searchBaseUrl": "搜尋服務網址 (HTTPS)", "searchUrlRequired": "SearXNG 需要填寫 HTTPS 服務網址。",
@@ -90,7 +100,7 @@
         "sticker_cancel": "取消轉換", "sticker_convert": "轉換貼圖", "sticker_inspect": "貼圖資訊", "sticker_sources": "貼圖列表",
         "subconv_generate_owned": "產生轉換連結", "subconv_options_set": "修改轉換選項", "subconv_settings_get": "讀取轉換設定", "subconv_sources": "訂閱來源",
         "relay_settings_get": "讀取替身開關", "relay_settings_set": "開關替身模式",
-        "ai_fetch": "擷取網頁", "ai_search": "連網搜尋", "ai_memory_forget": "刪除記憶", "ai_memory_propose": "記錄記憶", "ai_memory_read": "讀取記憶", "ai_memory_revise": "修改記憶",
+        "ai_fetch": "擷取網頁", "ai_search": "連網搜尋", "ai_preset_invoke": "呼叫子模型預設", "ai_memory_forget": "刪除記憶", "ai_memory_propose": "記錄記憶", "ai_memory_read": "讀取記憶", "ai_memory_revise": "修改記憶",
         "ai_automations_create": "建立任務", "ai_automations_list": "任務列表", "ai_automations_pause": "暫停任務", "ai_automations_remove": "刪除任務", "ai_automations_update": "修改任務",
         "ai_skills_list": "技能列表", "ai_skills_load": "載入技能", "ai_mcp_stdio_call": "呼叫本地 MCP", "ai_mcp_stdio_list": "本地 MCP 列表", "ai_mcp_stdio_read": "讀取本地 MCP", "ai_mcp_stdio_resource": "本地 MCP 資源", "ai_sandbox_local_execute": "本地沙箱執行",
         "ai_mcp_call": "呼叫 MCP", "ai_mcp_list": "MCP 列表", "ai_mcp_read": "讀取 MCP", "ai_mcp_resource": "MCP 資源", "ai_sandbox_execute": "遠端沙箱執行", "ai_extensions_list": "擴充列表", "ai_files_from_sticker": "匯入貼圖檔案"
@@ -169,7 +179,7 @@
   "confirmation": { "settingsTitle": "確認變更？", "settingsHelp": "請確認儲存此次敏感設定變更。" },
   "moduleConfig": {
     "alias": { "command": "目標指令", "name": "別名", "add": "新增別名", "aliases": "已綁定別名", "empty": "尚無自訂別名。" },
-    "rss": { "help": "管理目前超管私聊中的 RSS 訂閱與關鍵字過濾（群組訂閱請在對應群組使用 /rss）。", "url": "訂閱網址", "title": "自訂標題（可選）", "silent": "靜默推播", "unmute": "取消靜默", "include": "包含關鍵字（逗號分隔）", "exclude": "排除關鍵字（逗號分隔）", "add": "新增訂閱", "editFilters": "編輯關鍵字過濾：{{title}}", "feed": "訂閱來源", "filters": "關鍵字", "pause": "暫停", "resume": "恢復", "empty": "尚無訂閱。" },
+    "rss": { "help": "管理目前超管私聊中的 RSS 訂閱與關鍵字過濾（群組訂閱請在對應群組使用 /rss）。", "url": "訂閱網址", "title": "自訂標題（可選）", "silent": "靜默推播", "unmute": "取消靜默", "include": "包含關鍵字（逗號分隔）", "exclude": "排除關鍵字（逗號分隔）", "add": "新增訂閱", "recommended": "快速複用其他群組/對話已有訂閱（點擊一鍵新增）：", "editFilters": "編輯關鍵字過濾：{{title}}", "feed": "訂閱來源", "filters": "關鍵字", "pause": "暫停", "resume": "恢復", "empty": "尚無訂閱。" },
     "weather": { "help": "設定個人預設天氣城市，私聊直接傳送 /weather 或詢問 AI 天氣時生效。", "current": "目前預設地點", "none": "未設定", "clear": "清除預設地點", "searchLabel": "搜尋城市", "searchButton": "搜尋", "setDefault": "設為預設" },
     "subconv": {
       "backend": "後端網址", "target": "目標用戶端", "preset": "快速填入預設規則", "customPreset": "自訂", "remoteConfig": "遠端規則網址",

@@ -5,7 +5,7 @@
   "weather": { "name": "Weather", "description": "Check weather and forecasts with optional default location (/weather)." },
   "rss": { "name": "RSS Feeds", "description": "Chat/topic-scoped RSS/Atom feeds with keyword filters (/rss)." },
   "tagline": "Console",
-  "nav": { "label": "Navigation", "status": "Status", "groups": "Groups", "settings": "Core Settings", "modules": "Modules", "ai": "AI", "preferences": "Preferences", "skip": "Skip to main content" },
+  "nav": { "label": "Navigation", "status": "Status", "groups": "Groups", "settings": "Settings", "modules": "Modules", "ai": "AI", "preferences": "Preferences", "skip": "Skip to main content" },
   "ai": {
     "enable": "Enable AI",
     "manualSetup": "Skip wizard and configure providers manually",
@@ -21,7 +21,9 @@
       "id": "Provider ID", "baseUrlHelp": "Supports official endpoints or custom HTTPS proxies/relays.",
       "credentialSource": "Credential source", "vaultName": "Vault key name", "envName": "Environment variable",
       "keyPlaceholder": "Enter API key (stored encrypted, never shown)", "keyKeepPlaceholder": "Leave blank to keep existing key, or enter new key",
-      "enabled": "Enable provider", "moreOptions": "Advanced (allowed origins / Anthropic version)", "extraOrigins": "Extra allowed HTTPS origins (one per line, optional)",
+      "enabled": "Enable provider", "moreOptions": "Advanced (custom headers / origins / Anthropic version)",
+      "customHeaders": "Custom HTTP headers (one Name: Value per line, optional)", "customHeadersHelp": "e.g. HTTP-Referer or relay headers, up to 16 entries.", "invalidHeaders": "Invalid custom headers (use Name: Value; reserved headers are not allowed).",
+      "extraOrigins": "Extra allowed HTTPS origins (one per line, optional)",
       "anthropicVersion": "Anthropic version date (optional)", "testModel": "Model ID for test", "testConnection": "Test connection", "testing": "Testing...",
       "testOk": "Connected ({{ms}} ms).", "testFailed": "Failed: {{reason}}{{status}}",
       "testModelRequired": "Enter a model ID to test.", "statusEnabled": "Enabled", "statusDisabled": "Disabled",
@@ -39,7 +41,15 @@
       "maxToolCalls": "Max tool calls", "maxCostMicros": "Max cost (micro-CNY)", "chatTokenLimit": "Token limit field", "tokenFieldDefault": "Default (max_tokens)",
       "toolsCount": "Tools: {{count}}", "empty": "No presets yet.", "needProvider": "Add at least one provider first.",
       "invalidId": "Invalid preset ID.", "duplicateId": "Preset ID already exists.", "selectProvider": "Select a provider.", "invalidModel": "Enter a valid model ID.",
-      "inUse": "This preset is referenced by a grant. Remove grants first."
+      "inUse": "This preset is referenced by a grant. Remove grants first.",
+      "callable": "Allow other AI presets to invoke this preset (e.g. image generation)",
+      "callableDescription": "Description shown to chat AI",
+      "callablePlaceholder": "e.g. Generate high-quality illustrations from a prompt",
+      "callableBadge": "AI Callable",
+      "fetchModels": "Fetch models", "fetchingModels": "Fetching...", "modelsLoaded": "Loaded {{count}} models.", "modelsEmpty": "No models returned; enter a model ID manually.",
+      "pickModel": "Pick from available models", "pickModelPlaceholder": "Select a model...",
+      "reasoningEffort": "Reasoning effort (optional)",
+      "reasoningLevels": { "default": "Default (unset)", "low": "Low", "medium": "Medium", "high": "High", "xhigh": "Extra high" }
     },
     "grants": {
       "title": "Access Grants", "kind": "Target type", "private": "Private user", "group": "Group", "preset": "Preset",
@@ -50,7 +60,7 @@
     },
     "limits": {
       "title": "Runtime Limits", "maxConcurrentRuns": "Max concurrent runs (1-4)", "maxQueuedRuns": "Max queued runs (0-16)",
-      "dailyRuns": "Daily runs limit (UTC)", "maxStorageMb": "Storage limit (MiB)", "maxConversations": "Max conversations / scope",
+      "dailyRuns": "Daily runs limit (0 = unlimited)", "maxStorageMb": "Storage limit (MiB)", "maxConversations": "Max conversations / scope",
       "maxTurns": "Max turns / conversation", "dailyCostMicros": "Daily cost limit (micro-CNY)",
       "enableSearch": "Enable web search (HTTP only, no browser)", "searchEngine": "Search service", "searchMaxResults": "Max search results",
       "searchBaseUrl": "Search service URL (HTTPS)", "searchUrlRequired": "SearXNG requires an HTTPS base URL.",
@@ -90,7 +100,7 @@
         "sticker_cancel": "Cancel sticker", "sticker_convert": "Convert sticker", "sticker_inspect": "Inspect sticker", "sticker_sources": "List stickers",
         "subconv_generate_owned": "Generate subconv link", "subconv_options_set": "Update subconv options", "subconv_settings_get": "Get subconv settings", "subconv_sources": "List subconv sources",
         "relay_settings_get": "Get relay status", "relay_settings_set": "Toggle relay mode",
-        "ai_fetch": "Fetch web page", "ai_search": "Web search", "ai_memory_forget": "Delete memory", "ai_memory_propose": "Save memory", "ai_memory_read": "Read memory", "ai_memory_revise": "Update memory",
+        "ai_fetch": "Fetch web page", "ai_search": "Web search", "ai_preset_invoke": "Invoke model preset", "ai_memory_forget": "Delete memory", "ai_memory_propose": "Save memory", "ai_memory_read": "Read memory", "ai_memory_revise": "Update memory",
         "ai_automations_create": "Create task", "ai_automations_list": "List tasks", "ai_automations_pause": "Pause task", "ai_automations_remove": "Delete task", "ai_automations_update": "Update task",
         "ai_skills_list": "List skills", "ai_skills_load": "Load skill", "ai_mcp_stdio_call": "Call local MCP", "ai_mcp_stdio_list": "List local MCP", "ai_mcp_stdio_read": "Read local MCP", "ai_mcp_stdio_resource": "Local MCP resource", "ai_sandbox_local_execute": "Run local sandbox",
         "ai_mcp_call": "Call MCP", "ai_mcp_list": "List MCP", "ai_mcp_read": "Read MCP", "ai_mcp_resource": "MCP resource", "ai_sandbox_execute": "Run remote sandbox", "ai_extensions_list": "List extensions", "ai_files_from_sticker": "Import sticker file"
@@ -169,7 +179,7 @@
   "confirmation": { "settingsTitle": "Confirm changes?", "settingsHelp": "Confirm to save these changes." },
   "moduleConfig": {
     "alias": { "command": "Command", "name": "Alias", "add": "Add alias", "aliases": "Bound aliases", "empty": "No custom aliases yet." },
-    "rss": { "help": "Manage private RSS feeds and keyword filters (use /rss inside a group for group feeds).", "url": "Feed URL", "title": "Custom title (optional)", "silent": "Silent", "unmute": "Unmute", "include": "Include keywords (comma-separated)", "exclude": "Exclude keywords (comma-separated)", "add": "Add feed", "editFilters": "Edit keyword filters: {{title}}", "feed": "Feed", "filters": "Keywords", "pause": "Pause", "resume": "Resume", "empty": "No feeds yet." },
+    "rss": { "help": "Manage private RSS feeds and keyword filters (use /rss inside a group for group feeds).", "url": "Feed URL", "title": "Custom title (optional)", "silent": "Silent", "unmute": "Unmute", "include": "Include keywords (comma-separated)", "exclude": "Exclude keywords (comma-separated)", "add": "Add feed", "recommended": "Reuse feeds from other chats (click to add):", "editFilters": "Edit keyword filters: {{title}}", "feed": "Feed", "filters": "Keywords", "pause": "Pause", "resume": "Resume", "empty": "No feeds yet." },
     "weather": { "help": "Set your personal default weather location for private /weather and AI queries.", "current": "Current default", "none": "Not set", "clear": "Clear default", "searchLabel": "Search city", "searchButton": "Search", "setDefault": "Set as default" },
     "subconv": {
       "backend": "Backend URL", "target": "Target client", "preset": "Quick preset config", "customPreset": "Custom", "remoteConfig": "Remote config URL",

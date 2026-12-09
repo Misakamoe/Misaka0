@@ -22,17 +22,21 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
   if (!records.length) throw new AiProtocolError('INVALID_INPUT', undefined, false);
   const parts: Record<string, unknown>[] = []; let completed = false;
   const modalities = context.profile.capabilities.output.filter(type => type !== 'file').map(type => type.toUpperCase());
+  const geminiBudgets = { low: 1024, medium: 4096, high: 16_384, xhigh: 24_576 } as const;
   const body = { contents: records,
       ...(request.system ? { systemInstruction: { parts: [{ text: request.system }] } } : {}),
       ...(request.tools?.length ? { tools: [{ functionDeclarations: request.tools.map(tool => ({ name: tool.name, description: tool.description, parametersJsonSchema: tool.inputSchema })) }] } : {}),
       ...(request.toolChoice ? { toolConfig: { functionCallingConfig: { mode: 'NONE' } } } : {}),
       generationConfig: { maxOutputTokens: request.maxOutputTokens ?? 4096, candidateCount: 1, responseModalities: modalities,
+        ...(context.profile.reasoningEffort ? { thinkingConfig: { thinkingBudget: geminiBudgets[context.profile.reasoningEffort] } } : {}),
         ...(context.profile.audioVoice ? { speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: context.profile.audioVoice } } } } : {}) } };
   await enforceInputBudget(context, request, body, options);
   await options.assertAuthorized?.();
   options.signal.throwIfAborted(); context.inferenceStarted = true;
+  const customHeaders = context.profile.headers;
   await context.transport.post({ origin: context.profile.origin, path: `${context.profile.basePath}/models/${encodeURIComponent(context.profile.model)}:streamGenerateContent?alt=sse`,
-    headers: { 'x-goog-api-key': context.profile.apiKey }, body }, {
+    headers: { ...(customHeaders ?? {}), 'x-goog-api-key': context.profile.apiKey },
+    ...(customHeaders && Object.keys(customHeaders).length ? { allowCustomHeaders: true } : {}), body }, {
     signal: options.signal, limits: context.limits, onEvent: async event => {
       const data = object(parseJson(event.data));
       if (data.error) throw new AiProtocolError('NETWORK');

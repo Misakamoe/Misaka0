@@ -82,8 +82,11 @@ export function createModerationAdapter(bot: Bot, options: {
     if (stopped || panel.messageId === undefined) return;
     const t = translator(panel.binding.language);
     try {
+      const body = reason === 'used'
+        ? t('bot:moderation.title')
+        : `${t('bot:moderation.title')}\n${t(reason === 'expired' ? 'bot:moderation.expired' : 'bot:moderation.cancelled')}`;
       await telegramCall(health, signal, () => bot.api.editMessageText(panel.binding.chatId, panel.messageId!,
-        panelContent(`${t('bot:moderation.title')}\n${t(reason === 'expired' ? 'bot:moderation.expired' : reason === 'used' ? 'bot:operationUsed' : 'bot:moderation.cancelled')}`),
+        panelContent(body),
         { reply_markup: { inline_keyboard: [] } }, telegramSignal(signal)));
     } catch (error) { if (signal.aborted) throw error; }
   } });

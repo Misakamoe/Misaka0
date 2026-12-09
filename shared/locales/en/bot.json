@@ -78,7 +78,7 @@
   "moderation": {
     "title": "Moderation", "groupOnly": "Use this command in an authorized supergroup.",
     "usage": "Group admins can use /mod for settings, or reply with /warn, /mute [10m], /unmute, /kick, /ban, /unban, /pin, /unpin.\nMembers can reply with /report to flag spam.",
-    "settingsHelp": "/mod config\n/mod history\n/mod listening|rules|verification|reports|digest|cleanup on|off\n/mod keywords word1 & word2 | word3 (or clear)\n/mod block|allow domain.example ... (or clear)\n/mod exempt userId ... (or clear)\n/mod invites on|off\n/mod cutoff HH:mm\n/mod timezone Area/City (or bot)\n/mod topic here|general\n/mod language en|zh-CN|zh-TW|ja (or bot)",
+    "settingsHelp": "[Basics]\n/mod config — Show settings\n/mod history — Recent actions\n/mod listening|rules|verification|reports|digest|cleanup on|off\n\n[Anti-Spam Rules]\n/mod keywords word1 & word2 | word3 (or clear)\n/mod block|allow domain.example (or clear)\n/mod exempt userId (or clear)\n/mod invites on|off\n\n[Digest & Language]\n/mod cutoff HH:mm\n/mod timezone Area/City (or bot)\n/mod topic here|general\n/mod language en|zh-CN|zh-TW|ja (or bot)",
     "settingsSummary": "Group {{chatId}} (v{{revision}})\nListening: {{listening}} · Rules: {{rules}}\nVerification: {{verification}} · AI Reports: {{reports}}\nDigest: {{digest}} · Cleanup: {{cleanup}}\nCutoff: {{time}} ({{zone}}) · Topic: {{topic}}\nKeywords: {{keywords}} · Blocked: {{blocked}} · Allowed: {{allowed}}\nPending: {{pending}} · Warnings: {{warnings}}",
     "listening": "Listening", "rules": "Anti-spam rules", "verification": "Join verification", "reports": "AI reports", "digest": "Daily digest", "cleanup": "Cleanup",
     "on": "On", "off": "Off", "inherit": "Default", "general": "General", "refresh": "Refresh", "help": "Help", "resume": "Resume auto-actions", "paused": "Auto-actions paused. Tap Resume when ready.",
@@ -216,6 +216,7 @@
     "detail": "{{title}}\nID: {{id}}\nURL: {{url}}\n{{status}} · {{notification}}",
     "health": "Interval: {{interval}}m · Queued: {{pending}} · Uncertain: {{uncertain}}\nLast check: {{lastCheck}} · Last OK: {{lastSuccess}}\nStreak: {{failures}} · Total: {{checks}} checks / {{totalFailures}} fails",
     "input": "Send the RSS or Atom URL (optional title after space). /cancel to cancel.",
+    "recommended": "Or tap below to reuse a feed from another chat:",
     "includeKeywords": "Include keywords", "excludeKeywords": "Exclude keywords",
     "editInclude": "Manage include keywords", "editExclude": "Manage exclude keywords", "addKeywords": "+ Add keywords", "clearFilters": "Clear all filters", "clearKeywords": "Clear list",
     "noKeywords": "None", "filterSummary": "Include: {{include}}\nExclude: {{exclude}}", "moreKeywords": " (+{{count}} more)",

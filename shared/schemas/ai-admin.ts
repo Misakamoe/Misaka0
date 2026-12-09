@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { errorCodeSchema } from './index.js';
-import { aiCredentialChangeSchema, aiCredentialRefSchema, aiCredentialStateSchema, aiCredentialValueSchema, aiEndpointSchema, aiPresetSchema, aiProtocolSchema, aiSafeStatusSchema, aiSettingsSchema } from './ai.js';
+import { aiCredentialChangeSchema, aiCredentialRefSchema, aiCredentialStateSchema, aiCredentialValueSchema, aiCustomHeadersSchema, aiEndpointSchema, aiPresetSchema, aiProtocolSchema, aiSafeStatusSchema, aiSettingsSchema } from './ai.js';
 
 export const aiPersonalSetupSchema = z.strictObject({
   revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), protocol: aiProtocolSchema,
@@ -31,6 +31,7 @@ export const aiProviderTestInputSchema = z.strictObject({
   apiKey: aiCredentialValueSchema.optional(),
   anthropicVersion: z.iso.date().optional(),
   chatTokenLimit: z.enum(['max_tokens', 'max_completion_tokens']).optional(),
+  headers: aiCustomHeadersSchema.optional(),
 });
 export type AiProviderTestInput = z.infer<typeof aiProviderTestInputSchema>;
 export const aiProviderTestResultSchema = z.strictObject({
@@ -40,6 +41,15 @@ export const aiProviderTestResultSchema = z.strictObject({
   status: z.number().int().min(100).max(599).optional(),
 });
 export type AiProviderTestResult = z.infer<typeof aiProviderTestResultSchema>;
+
+export const aiProviderModelsInputSchema = z.strictObject({
+  providerId: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_.-]{0,63}$/),
+});
+export type AiProviderModelsInput = z.infer<typeof aiProviderModelsInputSchema>;
+export const aiProviderModelsResultSchema = z.strictObject({
+  models: z.array(z.string().min(1).max(256)).max(500),
+});
+export type AiProviderModelsResult = z.infer<typeof aiProviderModelsResultSchema>;
 
 export const aiToolCatalogSchema = z.strictObject({
   items: z.array(z.strictObject({

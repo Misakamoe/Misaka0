@@ -5,7 +5,7 @@
   "weather": { "name": "天气查询", "description": "查询城市天气与预报，支持保存私聊默认地点（/weather）。" },
   "rss": { "name": "RSS 订阅", "description": "按聊天/话题管理 RSS/Atom 订阅与关键词过滤（/rss）。" },
   "tagline": "管理后台",
-  "nav": { "label": "主导航", "status": "状态", "groups": "授权群", "settings": "核心设置", "modules": "模块", "ai": "AI 管理", "preferences": "个人偏好", "skip": "跳到主内容" },
+  "nav": { "label": "主导航", "status": "状态", "groups": "授权群", "settings": "设置", "modules": "模块", "ai": "AI 管理", "preferences": "个人偏好", "skip": "跳到主内容" },
   "ai": {
     "enable": "启用 AI",
     "manualSetup": "跳过向导，手动配置供应商与预设",
@@ -21,7 +21,9 @@
       "id": "供应商标识", "baseUrlHelp": "支持官方地址或自定义 HTTPS 中转/代理地址。",
       "credentialSource": "密钥来源", "vaultName": "密钥名称", "envName": "环境变量名",
       "keyPlaceholder": "输入 API Key（加密保存，不回显）", "keyKeepPlaceholder": "留空保持当前密钥不变，输入则替换",
-      "enabled": "启用该供应商", "moreOptions": "高级选项（允许来源 / Anthropic 版本）", "extraOrigins": "额外允许的 HTTPS 来源（每行一个，可选）",
+      "enabled": "启用该供应商", "moreOptions": "高级选项（自定义请求头 / 允许来源 / Anthropic 版本）",
+      "customHeaders": "自定义请求头（每行一条 Name: Value，可选）", "customHeadersHelp": "例如 HTTP-Referer 或中转站附加头，最多 16 条。", "invalidHeaders": "自定义请求头格式有误（须为 Name: Value，不可包含系统保留头）。",
+      "extraOrigins": "额外允许的 HTTPS 来源（每行一个，可选）",
       "anthropicVersion": "Anthropic 版本日期（可选）", "testModel": "测试用模型 ID", "testConnection": "测试连接", "testing": "测试中...",
       "testOk": "连接正常（耗时 {{ms}} ms）。", "testFailed": "连接失败：{{reason}}{{status}}",
       "testModelRequired": "请填写测试用的模型 ID。", "statusEnabled": "已启用", "statusDisabled": "已停用",
@@ -39,7 +41,15 @@
       "maxToolCalls": "最大工具调用次数", "maxCostMicros": "单次费用上限（微元）", "chatTokenLimit": "Token 上限字段", "tokenFieldDefault": "默认 (max_tokens)",
       "toolsCount": "工具：{{count}} 个", "empty": "暂无模型预设。", "needProvider": "请先在「供应商」页添加至少一个供应商。",
       "invalidId": "预设标识格式不正确。", "duplicateId": "该预设标识已存在。", "selectProvider": "请选择供应商。", "invalidModel": "请填写有效的模型 ID。",
-      "inUse": "该预设正被访问授权使用，请先解除授权后再删除。"
+      "inUse": "该预设正被访问授权使用，请先解除授权后再删除。",
+      "callable": "允许被其他 AI 预设调用（如专用生图或专业模型）",
+      "callableDescription": "给对话 AI 看的用途说明",
+      "callablePlaceholder": "例如：根据提示词生成高清插画图片",
+      "callableBadge": "可被 AI 调用",
+      "fetchModels": "获取模型", "fetchingModels": "获取中...", "modelsLoaded": "已获取 {{count}} 个可用模型。", "modelsEmpty": "未返回可用模型，请手动填写。",
+      "pickModel": "从可用模型中选择", "pickModelPlaceholder": "选择模型...",
+      "reasoningEffort": "思考等级（可选）",
+      "reasoningLevels": { "default": "默认（不指定）", "low": "低 (low)", "medium": "中 (medium)", "high": "高 (high)", "xhigh": "极高 (xhigh)" }
     },
     "grants": {
       "title": "访问授权", "kind": "授权对象", "private": "私聊用户", "group": "群聊", "preset": "使用预设",
@@ -50,7 +60,7 @@
     },
     "limits": {
       "title": "运行限额", "maxConcurrentRuns": "最大并发数 (1-4)", "maxQueuedRuns": "最大排队数 (0-16)",
-      "dailyRuns": "每日运行上限 (UTC)", "maxStorageMb": "数据库体积上限 (MiB)", "maxConversations": "单范围最大对话数",
+      "dailyRuns": "每日运行上限（0 为不限制）", "maxStorageMb": "数据库体积上限 (MiB)", "maxConversations": "单范围最大对话数",
       "maxTurns": "单对话最大轮数", "dailyCostMicros": "每日费用上限（微元）",
       "enableSearch": "启用联网搜索（纯 HTTP，免浏览器）", "searchEngine": "搜索服务", "searchMaxResults": "单次最大搜索结果数",
       "searchBaseUrl": "搜索服务地址 (HTTPS)", "searchUrlRequired": "SearXNG 需要填写 HTTPS 服务地址。",
@@ -90,7 +100,7 @@
         "sticker_cancel": "取消转换", "sticker_convert": "转换贴纸", "sticker_inspect": "贴纸信息", "sticker_sources": "贴纸列表",
         "subconv_generate_owned": "生成转换链接", "subconv_options_set": "修改转换选项", "subconv_settings_get": "读取转换设置", "subconv_sources": "订阅来源",
         "relay_settings_get": "读取替身开关", "relay_settings_set": "开关替身模式",
-        "ai_fetch": "抓取网页", "ai_search": "联网搜索", "ai_memory_forget": "删除记忆", "ai_memory_propose": "记录记忆", "ai_memory_read": "读取记忆", "ai_memory_revise": "修改记忆",
+        "ai_fetch": "抓取网页", "ai_search": "联网搜索", "ai_preset_invoke": "调用子模型预设", "ai_memory_forget": "删除记忆", "ai_memory_propose": "记录记忆", "ai_memory_read": "读取记忆", "ai_memory_revise": "修改记忆",
         "ai_automations_create": "创建任务", "ai_automations_list": "任务列表", "ai_automations_pause": "暂停任务", "ai_automations_remove": "删除任务", "ai_automations_update": "修改任务",
         "ai_skills_list": "技能列表", "ai_skills_load": "加载技能", "ai_mcp_stdio_call": "调用本地 MCP", "ai_mcp_stdio_list": "本地 MCP 列表", "ai_mcp_stdio_read": "读取本地 MCP", "ai_mcp_stdio_resource": "本地 MCP 资源", "ai_sandbox_local_execute": "本地沙箱执行",
         "ai_mcp_call": "调用 MCP", "ai_mcp_list": "MCP 列表", "ai_mcp_read": "读取 MCP", "ai_mcp_resource": "MCP 资源", "ai_sandbox_execute": "远程沙箱执行", "ai_extensions_list": "扩展列表", "ai_files_from_sticker": "导入贴纸文件"
@@ -169,7 +179,7 @@
   "confirmation": { "settingsTitle": "确认更改？", "settingsHelp": "请确认保存此次敏感设置变更。" },
   "moduleConfig": {
     "alias": { "command": "目标命令", "name": "别名", "add": "添加别名", "aliases": "已绑定别名", "empty": "暂无自定义别名。" },
-    "rss": { "help": "管理当前超管私聊中的 RSS 订阅与关键词过滤（群内订阅请在对应群使用 /rss）。", "url": "订阅地址", "title": "自定义标题（可选）", "silent": "静默推送", "unmute": "取消静默", "include": "包含关键词（逗号分隔）", "exclude": "排除关键词（逗号分隔）", "add": "添加订阅", "editFilters": "编辑关键词过滤：{{title}}", "feed": "订阅源", "filters": "关键词", "pause": "暂停", "resume": "恢复", "empty": "暂无订阅。" },
+    "rss": { "help": "管理当前超管私聊中的 RSS 订阅与关键词过滤（群内订阅请在对应群使用 /rss）。", "url": "订阅地址", "title": "自定义标题（可选）", "silent": "静默推送", "unmute": "取消静默", "include": "包含关键词（逗号分隔）", "exclude": "排除关键词（逗号分隔）", "add": "添加订阅", "recommended": "快捷复用其他群/对话已有订阅（点击一键添加）：", "editFilters": "编辑关键词过滤：{{title}}", "feed": "订阅源", "filters": "关键词", "pause": "暂停", "resume": "恢复", "empty": "暂无订阅。" },
     "weather": { "help": "设置个人默认天气城市，私聊直接发送 /weather 或询问 AI 天气时生效。", "current": "当前默认地点", "none": "未设置", "clear": "清除默认地点", "searchLabel": "搜索城市", "searchButton": "搜索", "setDefault": "设为默认" },
     "subconv": {
       "backend": "后端地址", "target": "目标客户端", "preset": "快速填充预设规则", "customPreset": "自定义", "remoteConfig": "远程规则地址",

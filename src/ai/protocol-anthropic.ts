@@ -27,15 +27,22 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
     if (usage.output_tokens !== undefined) output.usage.outputTokens = token(usage.output_tokens);
     if (cacheRead) output.usage.cachedInputTokens = cacheRead;
   };
+  const maxTokens = request.maxOutputTokens ?? 4096;
+  const effortBudgets = { low: 2048, medium: 8192, high: 16_384, xhigh: 24_576 } as const;
+  const thinkingBudget = context.profile.reasoningEffort ? Math.min(effortBudgets[context.profile.reasoningEffort], Math.max(1024, maxTokens - 1024)) : undefined;
   const body = { model: context.profile.model, messages: records, ...(request.system ? { system: request.system } : {}),
     tools: (request.tools ?? []).map(tool => ({ name: tool.name, description: tool.description, input_schema: tool.inputSchema })),
-    max_tokens: request.maxOutputTokens ?? 4096, stream: true, ...(request.toolChoice ? { tool_choice: { type: 'none' } } : {}) };
+    max_tokens: maxTokens, stream: true,
+    ...(thinkingBudget && maxTokens > 1024 ? { thinking: { type: 'enabled', budget_tokens: thinkingBudget } } : {}),
+    ...(request.toolChoice ? { tool_choice: { type: 'none' } } : {}) };
   await enforceInputBudget(context, request, body, options);
   await options.assertAuthorized?.();
   options.signal.throwIfAborted(); context.inferenceStarted = true;
+  const customHeaders = context.profile.headers;
   await context.transport.post({ origin: context.profile.origin, path: `${context.profile.basePath}/messages`, headers: {
+    ...(customHeaders ?? {}),
     'x-api-key': context.profile.apiKey, 'anthropic-version': context.profile.anthropicVersion ?? '2026-10-21',
-  }, body }, {
+  }, ...(customHeaders && Object.keys(customHeaders).length ? { allowCustomHeaders: true } : {}), body }, {
     signal: options.signal, limits: context.limits, onEvent: async event => {
       if (completed) throw new AiProtocolError('INVALID_RESPONSE');
       const data = object(parseJson(event.data)); const type = string(data.type);

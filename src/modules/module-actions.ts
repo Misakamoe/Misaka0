@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { emptyInputSchema } from '../../shared/schemas/index.js';
 import { aliasMutationResultSchema, aliasMutationSchema, aliasSnapshotSchema } from '../../shared/schemas/alias.js';
-import { rssAddInputSchema, rssListInputSchema, rssListSchema, rssMutationSchema, rssRemoveInputSchema, rssSubscriptionSchema, rssUpdateInputSchema } from '../../shared/schemas/rss.js';
+import { rssAddInputSchema, rssListInputSchema, rssListSchema, rssMutationSchema, rssRecommendationsSchema, rssRemoveInputSchema, rssSubscriptionSchema, rssUpdateInputSchema } from '../../shared/schemas/rss.js';
 import { rateCurrenciesSchema, rateInputSchema, ratePageInputSchema, rateResultSchema } from '../../shared/schemas/rate.js';
 import { weatherDefaultInputSchema, weatherDefaultSchema, weatherQueryInputSchema, weatherResultSchema, weatherSearchInputSchema, weatherSearchSchema } from '../../shared/schemas/weather.js';
 import { STICKER_CONVERT_TIMEOUT_MS, stickerCancelInputSchema, stickerCancelResultSchema, stickerConvertInputSchema, stickerInspectInputSchema, stickerResultSchema, stickerViewSchema } from '../../shared/schemas/sticker.js';
@@ -56,6 +56,8 @@ export function registerRssActions(executor: Pick<ActionExecutor, 'register'>, s
   executor.register({ ...common, id: 'rss.list', input: rssListInputSchema, output: rssListSchema, effect: 'read',
     aiOutput: rssListSchema.extend({ items: z.array(modelSubscription).max(5) }), modelOutput: output => ({ ...output, items: output.items.map(project) }),
     aiDescription: 'List scoped RSS IDs, titles, keyword filters and health. Group callers must be chat managers. Source URLs are withheld from the model.', execute: (input, context) => service.list(target(context), input.page) });
+  executor.register({ ...common, sources: ['telegram', 'http'], aiVisible: false, id: 'rss.recommendations', input: emptyInputSchema, output: rssRecommendationsSchema, effect: 'read',
+    execute: (_input, context) => service.recommendations(target(context), false) });
   executor.register({ ...common, id: 'rss.get', input: rssRemoveInputSchema.pick({ id: true }), output: rssSubscriptionSchema, effect: 'read',
     aiOutput: modelSubscription, modelOutput: project,
     aiDescription: 'Read scoped RSS metadata, keyword filters and revision. Source URLs are withheld from the model.', execute: (input, context) => service.get(target(context), input.id) });

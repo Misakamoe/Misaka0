@@ -78,7 +78,7 @@
   "moderation": {
     "title": "グループ管理", "groupOnly": "許可されたスーパーグループで使用してください。",
     "usage": "管理者は /mod で設定、返信で /warn, /mute [10m], /unmute, /kick, /ban, /unban, /pin, /unpin が使えます。\nメンバーはスパムに返信して /report で通報できます。",
-    "settingsHelp": "/mod config\n/mod history\n/mod listening|rules|verification|reports|digest|cleanup on|off\n/mod keywords 語1 & 語2 | 語3（または clear）\n/mod block|allow domain.example ...（または clear）\n/mod exempt ユーザーID ...（または clear）\n/mod invites on|off\n/mod cutoff HH:mm\n/mod timezone Area/City（または bot）\n/mod topic here|general\n/mod language en|zh-CN|zh-TW|ja（または bot）",
+    "settingsHelp": "【基本設定】\n/mod config — 設定を表示\n/mod history — 最近の履歴\n/mod listening|rules|verification|reports|digest|cleanup on|off\n\n【スパム対策ルール】\n/mod keywords 語1 & 語2 | 語3（または clear）\n/mod block|allow domain.example（または clear）\n/mod exempt ユーザーID（または clear）\n/mod invites on|off\n\n【要約と言語】\n/mod cutoff HH:mm\n/mod timezone Asia/Tokyo（または bot）\n/mod topic here|general\n/mod language ja|zh-CN|zh-TW|en（または bot）",
     "settingsSummary": "グループ {{chatId}} (v{{revision}})\n監視: {{listening}} · ルール: {{rules}}\n認証: {{verification}} · AI 通報: {{reports}}\n要約: {{digest}} · 一時削除: {{cleanup}}\n区切り: {{time}} ({{zone}}) · トピック: {{topic}}\nキーワード: {{keywords}} · 拒否ドメイン: {{blocked}} · 許可: {{allowed}}\n保留: {{pending}} · 警告: {{warnings}}",
     "listening": "監視", "rules": "スパムルール", "verification": "参加認証", "reports": "AI 通報", "digest": "日次要約", "cleanup": "一時メッセージ削除",
     "on": "オン", "off": "オフ", "inherit": "デフォルト", "general": "一般", "refresh": "更新", "help": "ヘルプ", "resume": "自動処理を再開", "paused": "自動処理は一時停止中です。",
@@ -216,6 +216,7 @@
     "detail": "{{title}}\nID: {{id}}\nURL: {{url}}\n{{status}} · {{notification}}",
     "health": "間隔: {{interval}}分 · 待機: {{pending}} · 未確認: {{uncertain}}\n最終確認: {{lastCheck}} · 成功: {{lastSuccess}}\n連続失敗: {{failures}} · 累計: {{checks}} 回 / {{totalFailures}} 失敗",
     "input": "RSS または Atom の URL を送信してください（スペース後に名前指定可）。/cancel で中止。",
+    "recommended": "または下のボタンから他チャットの購読を再利用:",
     "includeKeywords": "含むキーワード", "excludeKeywords": "除外キーワード",
     "editInclude": "含むキーワードを管理", "editExclude": "除外キーワードを管理", "addKeywords": "+ キーワード追加", "clearFilters": "フィルタ全削除", "clearKeywords": "一覧をクリア",
     "noKeywords": "なし", "filterSummary": "含む: {{include}}\n除外: {{exclude}}", "moreKeywords": "（他 {{count}} 件）",

@@ -6,7 +6,7 @@ import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { z } from 'zod';
 import {
   aiArtifactPayloadSchema, aiConversationNewInputSchema, aiConversationSchema, aiCredentialChangeSchema, aiCredentialValueSchema,
-  aiDefaults, aiInteractiveBudget, aiInteractiveDailyRuns, aiJsonValueSchema, aiMemoryPutInputSchema, aiMemorySchema,
+  aiDefaults, aiDefaultTools, aiInteractiveBudget, aiInteractiveDailyRuns, aiJsonValueSchema, aiMemoryPutInputSchema, aiMemorySchema,
   aiPageInputSchema, aiRecordKindSchema, aiRecordPutInputSchema, aiRecordSchema, aiRunCreateInputSchema,
   aiRunSchema, aiRunUpdateInputSchema, aiSafeStatusSchema, aiScopeSchema, aiSettingsSchema,
   aiSettingsSnapshotSchema, aiTurnInputSchema, aiTurnSchema,
@@ -417,11 +417,12 @@ export class AiStore implements AiCredentialBackend {
       const settings = parse(aiSettingsSchema, { ...current.settings, enabled: true,
         providers: [{ id: providerId, enabled: true, protocol: valid.protocol, baseUrl: valid.baseUrl,
           allowedOrigins: [new URL(valid.baseUrl).origin], credentialRef: ref }],
-        presets: [{ id: presetId, providerId, model: valid.model, tools: ['rate.convert', 'rate.currencies', 'weather.search', 'weather.query'],
+        presets: [{ id: presetId, providerId, model: valid.model, tools: [...aiDefaultTools],
           inputCapabilities: ['text'], outputCapabilities: ['text'], budgetMode: 'usage',
           budget: aiInteractiveBudget() }],
         grants: [{ id: `owner-${suffix}`, kind: 'private', subjectId: ownerId, presetId },
           ...valid.groupIds.map((subjectId, index) => ({ id: `group-${index}-${suffix}`, kind: 'group', subjectId, presetId }))],
+        search: current.settings.search ?? { enabled: true, engine: 'duckduckgo', maxResults: 5 },
         limits: { ...current.settings.limits, dailyRuns: current.settings.limits.dailyRuns ?? aiInteractiveDailyRuns },
       });
       this.insert(this.credentialScope('instance'), 'credential', { value: valid.apiKey }, { id: ref });
@@ -557,8 +558,8 @@ export class AiStore implements AiCredentialBackend {
   }
   assertRunCapacity(): void {
     const settings = this.getSettings().settings;
-    const limit = settings.limits.dailyRuns ?? (settings.presets.some(preset => preset.budgetMode === 'usage') ? aiInteractiveDailyRuns : undefined);
-    if (limit === undefined) return;
+    const limit = settings.limits.dailyRuns;
+    if (!limit) return;
     const date = this.timestamp().slice(0, 10);
     if (this.dailyRunCount(date) >= limit) throw new AppError('AI_DAILY_LIMIT');
   }

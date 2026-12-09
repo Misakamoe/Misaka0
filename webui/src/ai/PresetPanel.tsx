@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { aiInteractiveBudget, type AiPreset, type AiSettings } from '../../../shared/schemas/ai';
+import { aiDefaultTools, aiInteractiveBudget, type AiPreset, type AiReasoningEffort, type AiSettings } from '../../../shared/schemas/ai';
+import { aiProviderModelsResultSchema } from '../../../shared/schemas/ai-admin';
 import { AiToolSelector, type AiToolPickerState } from '../AiToolPicker';
-import { errorCode } from '../api';
+import { errorCode, query } from '../api';
 
 const inputCaps = ['text', 'image', 'audio', 'document'] as const;
 const outputCaps = ['text', 'image', 'audio', 'file'] as const;
@@ -43,6 +44,12 @@ export function PresetPanel({
   const [maxDurationSec, setMaxDurationSec] = useState(180);
   const [maxCostMicros, setMaxCostMicros] = useState(100_000);
   const [chatTokenLimit, setChatTokenLimit] = useState<'' | 'max_tokens' | 'max_completion_tokens'>('');
+  const [reasoningEffort, setReasoningEffort] = useState<'' | AiReasoningEffort>('');
+  const [callable, setCallable] = useState(false);
+  const [callableDescription, setCallableDescription] = useState('');
+  const [availableModels, setAvailableModels] = useState<string[]>([]);
+  const [loadingModels, setLoadingModels] = useState(false);
+  const [modelsNotice, setModelsNotice] = useState<string>();
   const [formError, setFormError] = useState<string>();
 
   useEffect(() => { onDirty(editing !== null); }, [editing, onDirty]);
@@ -55,7 +62,7 @@ export function PresetPanel({
     setProviderId(defaultProvider?.id ?? '');
     setModel('');
     setSystem('');
-    setSelectedTools(['rate.convert', 'weather.query']);
+    setSelectedTools([...aiDefaultTools]);
     setInputs(['text']);
     setOutputs(['text']);
     setBudgetMode('usage');
@@ -65,6 +72,11 @@ export function PresetPanel({
     setMaxDurationSec(Math.round(budget.maxDurationMs / 1000));
     setMaxCostMicros(budget.maxCostMicros);
     setChatTokenLimit('');
+    setReasoningEffort('');
+    setCallable(false);
+    setCallableDescription('');
+    setAvailableModels([]);
+    setModelsNotice(undefined);
     setFormError(undefined);
   }
 
@@ -84,7 +96,29 @@ export function PresetPanel({
     setMaxDurationSec(Math.round(preset.budget.maxDurationMs / 1000));
     setMaxCostMicros(preset.budget.maxCostMicros);
     setChatTokenLimit(preset.chatTokenLimit ?? '');
+    setReasoningEffort(preset.reasoningEffort ?? '');
+    setCallable(Boolean(preset.callable));
+    setCallableDescription(preset.callableDescription ?? '');
+    setAvailableModels([]);
+    setModelsNotice(undefined);
     setFormError(undefined);
+  }
+
+  async function fetchModels() {
+    if (!providerId || loadingModels) return;
+    setLoadingModels(true); setModelsNotice(undefined); setFormError(undefined);
+    try {
+      const raw = await query<unknown>('/api/ai/providers/models', 'POST', { providerId });
+      const parsed = aiProviderModelsResultSchema.safeParse(raw);
+      if (!parsed.success) { setFormError(t('common:errors.INVALID_OUTPUT')); return; }
+      setAvailableModels(parsed.data.models);
+      setModelsNotice(parsed.data.models.length
+        ? t('ai.presets.modelsLoaded', { count: parsed.data.models.length })
+        : t('ai.presets.modelsEmpty'));
+      if (!model.trim() && parsed.data.models[0]) setModel(parsed.data.models[0]);
+    } catch (failure) {
+      setFormError(t(`common:errors.${errorCode(failure)}`));
+    } finally { setLoadingModels(false); }
   }
 
   function toggleCap<T extends string>(list: T[], value: T, setter: (next: T[]) => void) {
@@ -119,12 +153,14 @@ export function PresetPanel({
       budgetMode,
       budget: {
         maxInputTokens: Math.max(1, Math.min(131_072, Math.round(maxInputTokens))),
-        maxOutputTokens: Math.max(1, Math.min(8192, Math.round(maxOutputTokens))),
+        maxOutputTokens: Math.max(1, Math.min(32_768, Math.round(maxOutputTokens))),
         maxToolCalls: Math.max(0, Math.min(16, Math.round(maxToolCalls))),
         maxDurationMs: Math.max(1000, Math.min(600_000, Math.round(maxDurationSec * 1000))),
         maxCostMicros: Math.max(0, Math.min(1_000_000_000, Math.round(maxCostMicros))),
       },
       ...(selectedProvider?.protocol === 'openai-chat-completions' && chatTokenLimit ? { chatTokenLimit } : {}),
+      ...(reasoningEffort ? { reasoningEffort } : {}),
+      ...(callable ? { callable: true, ...(callableDescription.trim() ? { callableDescription: callableDescription.trim() } : {}) } : {}),
     };
     const presets = editing === 'new'
       ? [...settings.presets, preset]
@@ -169,13 +205,29 @@ export function PresetPanel({
         </div>
         <div>
           <label htmlFor="ai-preset-provider">{t('ai.presets.provider')}</label>
-          <select id="ai-preset-provider" value={providerId} disabled={disabled} onChange={event => setProviderId(event.target.value)}>
+          <select id="ai-preset-provider" value={providerId} disabled={disabled} onChange={event => { setProviderId(event.target.value); setAvailableModels([]); setModelsNotice(undefined); }}>
             {settings.providers.map(provider => <option key={provider.id} value={provider.id}>{provider.id} ({t(`ai.protocols.${provider.protocol}`)})</option>)}
           </select>
         </div>
         <div className="full">
           <label htmlFor="ai-preset-model">{t('ai.setup.model')}</label>
-          <input id="ai-preset-model" value={model} disabled={disabled} placeholder="gpt-4.1-mini" onChange={event => setModel(event.target.value)} />
+          <div className="ai-test-bar" style={{ borderTop: 0, marginTop: 0, paddingTop: 0 }}>
+            <div>
+              <input id="ai-preset-model" value={model} disabled={disabled} placeholder="gpt-4.1-mini" onChange={event => setModel(event.target.value)} />
+            </div>
+            <button type="button" disabled={disabled || loadingModels || !providerId} onClick={() => void fetchModels()}>
+              {loadingModels ? t('ai.presets.fetchingModels') : t('ai.presets.fetchModels')}
+            </button>
+          </div>
+          {modelsNotice && <p className="help" style={{ marginTop: 6, marginBottom: 0 }}>{modelsNotice}</p>}
+          {availableModels.length > 0 && <div style={{ marginTop: 8 }}>
+            <label htmlFor="ai-preset-model-select">{t('ai.presets.pickModel')}</label>
+            <select id="ai-preset-model-select" value={availableModels.includes(model) ? model : ''} disabled={disabled}
+              onChange={event => { if (event.target.value) setModel(event.target.value); }}>
+              <option value="">{t('ai.presets.pickModelPlaceholder')}</option>
+              {availableModels.map(item => <option key={item} value={item}>{item}</option>)}
+            </select>
+          </div>}
         </div>
         <div className="full">
           <label htmlFor="ai-preset-system">{t('ai.presets.system')}</label>
@@ -210,7 +262,17 @@ export function PresetPanel({
         </div>
         <div>
           <label htmlFor="ai-preset-out-tokens">{t('ai.presets.maxOutputTokens')}</label>
-          <input id="ai-preset-out-tokens" type="number" min={1} max={8192} value={maxOutputTokens} disabled={disabled} onChange={event => setMaxOutputTokens(Number(event.target.value))} />
+          <input id="ai-preset-out-tokens" type="number" min={1} max={32_768} value={maxOutputTokens} disabled={disabled} onChange={event => setMaxOutputTokens(Number(event.target.value))} />
+        </div>
+        <div>
+          <label htmlFor="ai-preset-reasoning">{t('ai.presets.reasoningEffort')}</label>
+          <select id="ai-preset-reasoning" value={reasoningEffort} disabled={disabled} onChange={event => setReasoningEffort(event.target.value as '' | AiReasoningEffort)}>
+            <option value="">{t('ai.presets.reasoningLevels.default')}</option>
+            <option value="low">{t('ai.presets.reasoningLevels.low')}</option>
+            <option value="medium">{t('ai.presets.reasoningLevels.medium')}</option>
+            <option value="high">{t('ai.presets.reasoningLevels.high')}</option>
+            <option value="xhigh">{t('ai.presets.reasoningLevels.xhigh')}</option>
+          </select>
         </div>
         <div>
           <label htmlFor="ai-preset-tool-calls">{t('ai.presets.maxToolCalls')}</label>
@@ -228,6 +290,16 @@ export function PresetPanel({
             <option value="max_completion_tokens">max_completion_tokens</option>
           </select>
         </div>}
+        <div className="full">
+          <div className="ai-check-row">
+            <label><input type="checkbox" checked={callable} disabled={disabled} onChange={event => setCallable(event.target.checked)} />{t('ai.presets.callable')}</label>
+          </div>
+          {callable && <div style={{ marginTop: 10 }}>
+            <label htmlFor="ai-preset-callable-desc">{t('ai.presets.callableDescription')}</label>
+            <input id="ai-preset-callable-desc" value={callableDescription} disabled={disabled}
+              placeholder={t('ai.presets.callablePlaceholder')} onChange={event => setCallableDescription(event.target.value)} />
+          </div>}
+        </div>
       </div>
 
       <div style={{ marginTop: 16 }}>
@@ -249,6 +321,8 @@ export function PresetPanel({
             <h3>{preset.id}</h3>
             <span className="ai-pill">{preset.providerId}</span>
             <span className="ai-pill"><code>{preset.model}</code></span>
+            {preset.reasoningEffort && <span className="ai-pill">{t(`ai.presets.reasoningLevels.${preset.reasoningEffort}`)}</span>}
+            {preset.callable && <span className="ai-pill ok">{t('ai.presets.callableBadge')}</span>}
           </div>
           <div className="ai-overview-actions">
             <button type="button" disabled={disabled} onClick={() => startEdit(preset)}>{t('ai.providers.edit')}</button>

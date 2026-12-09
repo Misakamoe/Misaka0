@@ -24,6 +24,10 @@ export interface ProviderProfile {
   audioVoice?: string;
   /** Compatible chat defaults to max_tokens; newer OpenAI chat models can explicitly select the alternate field. */
   chatTokenLimit?: 'max_tokens' | 'max_completion_tokens';
+  /** Optional reasoning / thinking effort level. */
+  reasoningEffort?: 'low' | 'medium' | 'high' | 'xhigh';
+  /** Optional admin-configured custom HTTP request headers. */
+  headers?: Record<string, string>;
   /** Bounded usage permits media without a preflight token counter; strict budgets do not. */
   mediaTokenPolicy?: 'strict' | 'bounded';
 }
@@ -86,7 +90,7 @@ export interface AiProviderDependencies {
 }
 
 export function createAiProvider(input: ProviderProfile, dependencies: AiProviderDependencies = {}): AiProvider {
-  keys(input, ['protocol', 'origin', 'basePath', 'model', 'apiKey', 'capabilities', 'limits', 'anthropicVersion', 'retention', 'imageGeneration', 'audioVoice', 'chatTokenLimit', 'mediaTokenPolicy']);
+  keys(input, ['protocol', 'origin', 'basePath', 'model', 'apiKey', 'capabilities', 'limits', 'anthropicVersion', 'retention', 'imageGeneration', 'audioVoice', 'chatTokenLimit', 'reasoningEffort', 'headers', 'mediaTokenPolicy']);
   keys(input.capabilities, ['input', 'output']);
   // Snapshot the reviewed settings so mutation during a stream cannot change the credential destination.
   const profile = structuredClone(input);

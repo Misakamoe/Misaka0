@@ -5,7 +5,7 @@
   "weather": { "name": "天気", "description": "現在の天気・予報とデフォルト地点（/weather）。" },
   "rss": { "name": "RSS 購読", "description": "チャット/トピック別の RSS/Atom 購読とフィルタ（/rss）。" },
   "tagline": "管理画面",
-  "nav": { "label": "ナビゲーション", "status": "ステータス", "groups": "グループ", "settings": "基本設定", "modules": "モジュール", "ai": "AI 管理", "preferences": "個人設定", "skip": "本文へ移動" },
+  "nav": { "label": "ナビゲーション", "status": "ステータス", "groups": "グループ", "settings": "設定", "modules": "モジュール", "ai": "AI 管理", "preferences": "個人設定", "skip": "本文へ移動" },
   "ai": {
     "enable": "AI を有効化",
     "manualSetup": "ウィザードをスキップして手動設定",
@@ -21,7 +21,9 @@
       "id": "プロバイダー ID", "baseUrlHelp": "公式エンドポイントまたはカスタム HTTPS プロキシ URL に対応。",
       "credentialSource": "キーの保存先", "vaultName": "Vault キー名", "envName": "環境変数名",
       "keyPlaceholder": "API キーを入力（暗号化保存・非表示）", "keyKeepPlaceholder": "空欄で維持、入力で上書き",
-      "enabled": "有効にする", "moreOptions": "詳細（許可オリジン / Anthropic バージョン）", "extraOrigins": "追加の許可 HTTPS オリジン（1行1件・任意）",
+      "enabled": "有効にする", "moreOptions": "詳細（カスタムヘッダー / オリジン / Anthropic バージョン）",
+      "customHeaders": "カスタム HTTP ヘッダー（1行1件 Name: Value・任意）", "customHeadersHelp": "例: HTTP-Referer やプロキシ用ヘッダー（最大 16 件）。", "invalidHeaders": "ヘッダー形式が無効です（Name: Value 形式、予約ヘッダー不可）。",
+      "extraOrigins": "追加の許可 HTTPS オリジン（1行1件・任意）",
       "anthropicVersion": "Anthropic バージョン日付（任意）", "testModel": "テスト用モデル ID", "testConnection": "接続テスト", "testing": "テスト中...",
       "testOk": "接続成功（{{ms}} ms）。", "testFailed": "接続失敗: {{reason}}{{status}}",
       "testModelRequired": "テスト用のモデル ID を入力してください。", "statusEnabled": "有効", "statusDisabled": "無効",
@@ -39,7 +41,15 @@
       "maxToolCalls": "最大ツール回数", "maxCostMicros": "1回の上限（マイクロ元）", "chatTokenLimit": "トークン上限パラメータ", "tokenFieldDefault": "デフォルト (max_tokens)",
       "toolsCount": "ツール: {{count}}", "empty": "プリセットはありません。", "needProvider": "先にプロバイダーを追加してください。",
       "invalidId": "プリセット ID が無効です。", "duplicateId": "そのプリセット ID は既に存在します。", "selectProvider": "プロバイダーを選択してください。", "invalidModel": "モデル ID を入力してください。",
-      "inUse": "アクセス権限で使用中のため削除できません。"
+      "inUse": "アクセス権限で使用中のため削除できません。",
+      "callable": "他の AI プリセットからツールとして呼び出しを許可（画像生成など）",
+      "callableDescription": "チャット AI 向けの用途説明",
+      "callablePlaceholder": "例: プロンプトから高品質な画像を生成する",
+      "callableBadge": "AI 呼出可",
+      "fetchModels": "モデル取得", "fetchingModels": "取得中...", "modelsLoaded": "{{count}} 件のモデルを取得しました。", "modelsEmpty": "モデル一覧が空でした。手動で入力してください。",
+      "pickModel": "取得したモデルから選択", "pickModelPlaceholder": "モデルを選択...",
+      "reasoningEffort": "思考レベル（任意）",
+      "reasoningLevels": { "default": "既定（未指定）", "low": "低 (low)", "medium": "中 (medium)", "high": "高 (high)", "xhigh": "最高 (xhigh)" }
     },
     "grants": {
       "title": "アクセス権限", "kind": "対象種別", "private": "個人ユーザー", "group": "グループ", "preset": "プリセット",
@@ -50,7 +60,7 @@
     },
     "limits": {
       "title": "実行制限", "maxConcurrentRuns": "最大同時実行数 (1-4)", "maxQueuedRuns": "最大キュー数 (0-16)",
-      "dailyRuns": "1日の上限 (UTC)", "maxStorageMb": "DB 容量上限 (MiB)", "maxConversations": "範囲あたり最大会話数",
+      "dailyRuns": "1日の上限（0 で無制限）", "maxStorageMb": "DB 容量上限 (MiB)", "maxConversations": "範囲あたり最大会話数",
       "maxTurns": "会話あたり最大ターン数", "dailyCostMicros": "1日の費用上限（マイクロ元）",
       "enableSearch": "Web 検索を有効化（HTTP のみ・ブラウザ不要）", "searchEngine": "検索サービス", "searchMaxResults": "最大検索件数",
       "searchBaseUrl": "検索サービス URL (HTTPS)", "searchUrlRequired": "SearXNG には HTTPS URL が必要です。",
@@ -90,7 +100,7 @@
         "sticker_cancel": "変換中止", "sticker_convert": "スタンプ変換", "sticker_inspect": "スタンプ情報", "sticker_sources": "スタンプ一覧",
         "subconv_generate_owned": "変換リンク生成", "subconv_options_set": "オプション更新", "subconv_settings_get": "設定取得", "subconv_sources": "ソース一覧",
         "relay_settings_get": "中継状態取得", "relay_settings_set": "中継切替",
-        "ai_fetch": "Web ページ取得", "ai_search": "Web 検索", "ai_memory_forget": "メモリ削除", "ai_memory_propose": "メモリ保存", "ai_memory_read": "メモリ読取", "ai_memory_revise": "メモリ更新",
+        "ai_fetch": "Web ページ取得", "ai_search": "Web 検索", "ai_preset_invoke": "モデルプリセット呼出", "ai_memory_forget": "メモリ削除", "ai_memory_propose": "メモリ保存", "ai_memory_read": "メモリ読取", "ai_memory_revise": "メモリ更新",
         "ai_automations_create": "タスク作成", "ai_automations_list": "タスク一覧", "ai_automations_pause": "タスク停止", "ai_automations_remove": "タスク削除", "ai_automations_update": "タスク更新",
         "ai_skills_list": "スキル一覧", "ai_skills_load": "スキル読込", "ai_mcp_stdio_call": "ローカル MCP 実行", "ai_mcp_stdio_list": "ローカル MCP 一覧", "ai_mcp_stdio_read": "ローカル MCP 読取", "ai_mcp_stdio_resource": "ローカル MCP リソース", "ai_sandbox_local_execute": "ローカル実行",
         "ai_mcp_call": "MCP 実行", "ai_mcp_list": "MCP 一覧", "ai_mcp_read": "MCP 読取", "ai_mcp_resource": "MCP リソース", "ai_sandbox_execute": "リモート実行", "ai_extensions_list": "拡張一覧", "ai_files_from_sticker": "スタンプ取込"
@@ -169,7 +179,7 @@
   "confirmation": { "settingsTitle": "変更を確認しますか？", "settingsHelp": "確認して変更を保存してください。" },
   "moduleConfig": {
     "alias": { "command": "対象コマンド", "name": "エイリアス", "add": "追加", "aliases": "登録済みエイリアス", "empty": "エイリアスはまだありません。" },
-    "rss": { "help": "管理者 DM の RSS 購読とキーワードフィルタを管理します（グループ購読は対象グループで /rss を使用）。", "url": "フィード URL", "title": "カスタムタイトル（任意）", "silent": "サイレント配信", "unmute": "通知オン", "include": "含むキーワード（カンマ区切り）", "exclude": "除外キーワード（カンマ区切り）", "add": "購読追加", "editFilters": "キーワード編集: {{title}}", "feed": "フィード", "filters": "キーワード", "pause": "一時停止", "resume": "再開", "empty": "購読はまだありません。" },
+    "rss": { "help": "管理者 DM の RSS 購読とキーワードフィルタを管理します（グループ購読は対象グループで /rss を使用）。", "url": "フィード URL", "title": "カスタムタイトル（任意）", "silent": "サイレント配信", "unmute": "通知オン", "include": "含むキーワード（カンマ区切り）", "exclude": "除外キーワード（カンマ区切り）", "add": "購読追加", "recommended": "他チャットの購読を再利用（クリックで追加）:", "editFilters": "キーワード編集: {{title}}", "feed": "フィード", "filters": "キーワード", "pause": "一時停止", "resume": "再開", "empty": "購読はまだありません。" },
     "weather": { "help": "DM の /weather や AI 質問で使うデフォルト地点を設定します。", "current": "現在のデフォルト", "none": "未設定", "clear": "デフォルト解除", "searchLabel": "都市を検索", "searchButton": "検索", "setDefault": "デフォルトに設定" },
     "subconv": {
       "backend": "バックエンド URL", "target": "対象クライアント", "preset": "プリセットルール適用", "customPreset": "カスタム", "remoteConfig": "リモート設定 URL",

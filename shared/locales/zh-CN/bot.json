@@ -78,7 +78,7 @@
   "moderation": {
     "title": "群管理", "groupOnly": "请在已授权的超级群中使用。",
     "usage": "群管理员可使用 /mod 打开设置面板；回复成员消息发送 /warn、/mute [10m]、/unmute、/kick、/ban、/unban、/pin、/unpin。\n群成员可回复广告消息发送 /report 举报。",
-    "settingsHelp": "/mod config\n/mod history\n/mod listening|rules|verification|reports|digest|cleanup on|off\n/mod keywords 词1 & 词2 | 词3（或 clear）\n/mod block|allow domain.example ...（或 clear）\n/mod exempt 用户ID ...（或 clear）\n/mod invites on|off\n/mod cutoff HH:mm\n/mod timezone Area/City（或 bot）\n/mod topic here|general\n/mod language en|zh-CN|zh-TW|ja（或 bot）",
+    "settingsHelp": "【基础管理】\n/mod config — 查看当前设置\n/mod history — 最近管理记录\n/mod listening|rules|verification|reports|digest|cleanup on|off\n\n【反广告规则】\n/mod keywords 词1 & 词2 | 词3（或 clear）\n/mod block|allow domain.example（或 clear）\n/mod exempt 用户ID（或 clear）\n/mod invites on|off\n\n【摘要与语言】\n/mod cutoff HH:mm\n/mod timezone Asia/Shanghai（或 bot）\n/mod topic here|general\n/mod language zh-CN|zh-TW|en|ja（或 bot）",
     "settingsSummary": "群 {{chatId}}（v{{revision}}）\n监听：{{listening}} · 反广告规则：{{rules}}\n入群验证：{{verification}} · AI 举报：{{reports}}\n群摘要：{{digest}} · 清理临时消息：{{cleanup}}\n摘要时间：{{time}}（{{zone}}）· 话题：{{topic}}\n关键词组：{{keywords}} · 屏蔽域名：{{blocked}} · 放行域名：{{allowed}}\n待审核：{{pending}} · 有效警告：{{warnings}}",
     "listening": "监听消息", "rules": "规则反广告", "verification": "入群验证", "reports": "AI 举报", "digest": "每日摘要", "cleanup": "清理临时消息",
     "on": "开启", "off": "关闭", "inherit": "跟随默认", "general": "默认", "refresh": "刷新", "help": "命令说明", "resume": "恢复自动处理", "paused": "自动处理已暂停，检查无误后可点击恢复。",
@@ -216,6 +216,7 @@
     "detail": "{{title}}\nID：{{id}}\n地址：{{url}}\n{{status}} · {{notification}}",
     "health": "间隔：{{interval}} 分钟 · 待发：{{pending}} · 未确认：{{uncertain}}\n上次检查：{{lastCheck}} · 上次成功：{{lastSuccess}}\n连续失败：{{failures}} · 累计：{{checks}} 次检查 / {{totalFailures}} 次失败",
     "input": "请发送 RSS 或 Atom 地址（空格后可跟自定义名称），/cancel 取消。",
+    "recommended": "或点击下方按钮一键复用其他对话已有的订阅：",
     "includeKeywords": "包含关键词", "excludeKeywords": "排除关键词",
     "editInclude": "管理包含关键词", "editExclude": "管理排除关键词", "addKeywords": "+ 添加关键词", "clearFilters": "清空全部过滤", "clearKeywords": "清空当前列表",
     "noKeywords": "无", "filterSummary": "包含：{{include}}\n排除：{{exclude}}", "moreKeywords": "（另有 {{count}} 项）",

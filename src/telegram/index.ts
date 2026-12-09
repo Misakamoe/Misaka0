@@ -69,7 +69,7 @@ type PanelValue = { language: Locale; generation: number; signature?: string; la
   | { kind: 'groups'; page: number; revision: number; groups: { id: number; groupRevision: number }[] }
   | { kind: 'approval'; confirmation: Confirmation }
   | { kind: 'alias'; view: 'main' | 'add' | 'remove' | 'input'; page: number; revision: number; targets: string[]; removals: { command: string; alias: string }[] }
-  | { kind: 'rss'; view: 'list' | 'item' | 'filter' | 'input'; page: number; items: RssSubscriptionView[]; selected?: RssSubscriptionView; filterField?: 'include' | 'exclude' }
+  | { kind: 'rss'; view: 'list' | 'item' | 'filter' | 'input'; page: number; items: RssSubscriptionView[]; selected?: RssSubscriptionView; filterField?: 'include' | 'exclude'; recommendations?: { title: string; url: string }[] }
   | { kind: 'rate'; view: 'result' | 'currencies'; page: number; result?: RateResult }
   | { kind: 'weather'; view: 'input' | 'locations' | 'result'; mode: 'current' | 'forecast'; days: number; locations: WeatherLocation[]; result?: WeatherResult; defaultRevision?: number }
   | { kind: 'sticker'; info: StickerView; delivery: StickerDelivery; busy: boolean; uncertain: boolean; terminalNotice?: string }
@@ -88,7 +88,7 @@ function panelCallback(data: string) {
     const [operation, argument] = subconv[4]!.split(':');
     return { route: subconv[1]!, id: subconv[2]!, generation: Number(subconv[3]), operation: operation!, argument };
   }
-  const match = /^mk:ui:([scgarfwk]):([a-f0-9]{24}):(0|[1-9]\d{0,5}):(page:(?:0|[1-9]\d{0,5})|pick(?::(?:0|[1-9]\d{0,5}))?|lang:[a-zA-Z-]+|corelang:[a-zA-Z-]+|revoke:-[1-9]\d{0,15}|confirm|aliasadd|aliasremove|aliashome|aliastarget:(?:0|[1-9]\d{0,5})|aliasdelete:(?:0|[1-9]\d{0,5})|rssadd|rsshome|rssdetail|rsssilent|rsspause|rssremove|rssinclude|rssexclude|rssfilteradd|rssfilterdel:(?:0|[1-9]\d{0,5})|rssfilterclear|rssclearfield|rssitem:(?:0|[1-9]\d{0,5})|fcurrencies|fswap|fchoose:(?:0|[1-9]\d{0,5})|wcurrent|wforecast|wsave|wclear|wlocation:(?:0|[1-9]\d{0,5})|stmode:(?:media|file)|stformat:(?:original|png|jpg|webp|gif)|stpack|stcancel)$/.exec(data);
+  const match = /^mk:ui:([scgarfwk]):([a-f0-9]{24}):(0|[1-9]\d{0,5}):(page:(?:0|[1-9]\d{0,5})|pick(?::(?:0|[1-9]\d{0,5}))?|lang:[a-zA-Z-]+|corelang:[a-zA-Z-]+|revoke:-[1-9]\d{0,15}|confirm|aliasadd|aliasremove|aliashome|aliastarget:(?:0|[1-9]\d{0,5})|aliasdelete:(?:0|[1-9]\d{0,5})|rssadd|rsshome|rssdetail|rsssilent|rsspause|rssremove|rssinclude|rssexclude|rssfilteradd|rssfilterdel:(?:0|[1-9]\d{0,5})|rssfilterclear|rssclearfield|rssitem:(?:0|[1-9]\d{0,5})|rssrec:(?:0|[1-9]\d{0,5})|fcurrencies|fswap|fchoose:(?:0|[1-9]\d{0,5})|wcurrent|wforecast|wsave|wclear|wlocation:(?:0|[1-9]\d{0,5})|stmode:(?:media|file)|stformat:(?:original|png|jpg|webp|gif)|stpack|stcancel)$/.exec(data);
   if (!match) return undefined;
   const [operation, argument] = match[4]!.split(':');
   if ((operation === 'page' || operation === 'pick') && Number(argument) > 100_000) return undefined;
@@ -123,6 +123,7 @@ function operationAllowed(panel: CorePanel, operation: string): boolean {
       || panel.value.view === 'filter' && panel.value.selected !== undefined && panel.value.filterField !== undefined
         && ['rssfilteradd', 'rssfilterdel', 'rssclearfield', 'rssdetail'].includes(operation)
       || panel.value.view === 'input' && panel.value.selected !== undefined && ['rssclearfield', 'rssdetail'].includes(operation)
+      || panel.value.view === 'input' && panel.value.selected === undefined && operation === 'rssrec'
       || panel.value.view === 'item' && ['rsssilent', 'rsspause', 'rssremove', 'rssinclude', 'rssexclude', 'rssfilterclear'].includes(operation);
     case 'rate': return operation === 'fcurrencies' || operation === 'page' || operation === 'pick'
       || operation === 'fswap' && panel.value.result?.kind === 'converted' || operation === 'fchoose' && panel.value.result?.kind === 'ambiguous';
@@ -832,12 +833,31 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       const allowed = await executor.execute(invocation(ctx, 'rss-input'), 'rss.list', { page: 0 });
       if (allowed.status !== 'succeeded') { await panels.close(panel, 'expired'); await resultData(ctx, allowed); return; }
       if (panel.messageId === undefined) throw new AppError('FORBIDDEN');
+      const recRes = await executor.execute<{ items: { title: string; url: string }[] }>(invocation(ctx, 'rss-rec'), 'rss.recommendations', {});
+      const recs = recRes.status === 'succeeded' ? recRes.data.items : [];
       refreshGeneration(panel);
-      panel.value.view = 'input'; panel.value.items = []; panel.value.selected = undefined; panel.value.filterField = undefined; panel.value.language = languageOf(ctx);
-      const text = translator(languageOf(ctx))('bot:rss.input');
-      await displayPanel(panel, { text, entities: commandEntities(text), keyboard: new InlineKeyboard().text(translator(languageOf(ctx))('common:actions.cancel'), callbackData(panel, 'rsshome')) });
-      const promptMessageId = await inputPrompt(ctx, panel, text);
+      panel.value.view = 'input'; panel.value.items = []; panel.value.selected = undefined; panel.value.filterField = undefined; panel.value.recommendations = recs; panel.value.language = languageOf(ctx);
+      const t = translator(languageOf(ctx));
+      const baseText = t('bot:rss.input');
+      const text = recs.length ? `${baseText}\n\n${t('bot:rss.recommended')}` : baseText;
+      const kb = new InlineKeyboard();
+      for (const [index, rec] of recs.entries()) {
+        kb.text(`+ ${plainValue(rec.title).slice(0, 44)}`, callbackData(panel, `rssrec:${index}`)).row();
+      }
+      kb.text(t('common:actions.cancel'), callbackData(panel, 'rsshome'));
+      await displayPanel(panel, { text, entities: commandEntities(baseText), keyboard: kb });
+      const promptMessageId = await inputPrompt(ctx, panel, baseText);
       sessions.setInput(sessionKey(ctx), 'rssInput', { panelId: panel.id, messageId: panel.messageId!, promptMessageId });
+      return;
+    }
+    if (operation === 'rssrec') {
+      const rec = panel.value.recommendations?.[Number(argument)];
+      if (!rec) throw new AppError('FORBIDDEN');
+      sessions.clearInput(sessionKey(ctx), 'rssInput', panel.id);
+      const t = translator(languageOf(ctx));
+      const added = await resultData(ctx, await executor.execute<{ subscription: RssSubscriptionView }>(invocation(ctx, 'rss-rec-add'), 'rss.add', { url: rec.url }));
+      if (!added) { await showRss(ctx, panel.value.page, panel); return; }
+      await showRss(ctx, 0, panel, t('bot:rss.added', { title: plainValue(added.subscription.title) }), added.subscription.id);
       return;
     }
     const selected = panel.value.selected;
@@ -1607,11 +1627,14 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         const modules = await resultData(ctx, await executor.execute<ModuleMetadata[]>(invocation(ctx), 'modules.list', {}));
         if (!modules) return;
         if (!modules.length) { await send(ctx, t('bot:modulesEmpty')); return; }
-        const text: RichText = [{ type: 'bold', text: t('bot:modulesTitle', { count: modules.length }) }];
-        for (const module of modules) {
-          text.push('\n• ', { type: 'bold', text: t(module.nameKey) }, ` — ${t(module.descriptionKey)}`);
-        }
-        await call(() => bot.api.sendRichMessage(message.chat.id, { blocks: [{ type: 'paragraph', text }], skip_entity_detection: true }, {
+        const blocks: InputRichMessage['blocks'] = [
+          { type: 'paragraph', text: [{ type: 'bold', text: t('bot:modulesTitle', { count: modules.length }) }] },
+          ...modules.map(module => ({
+            type: 'paragraph' as const,
+            text: [{ type: 'bold' as const, text: t(module.nameKey) }, `\n${t(module.descriptionKey)}`],
+          })),
+        ];
+        await call(() => bot.api.sendRichMessage(message.chat.id, { blocks, skip_entity_detection: true }, {
           message_thread_id: messageTopicId(message), reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true },
         }, signal));
         return;

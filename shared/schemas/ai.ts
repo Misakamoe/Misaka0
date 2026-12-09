@@ -23,13 +23,24 @@ export const aiOriginSchema = aiEndpointSchema.refine(value => {
 function allowedEndpoint(endpoint: string, origins: string[]): boolean {
   try { return origins.includes(new URL(endpoint).origin); } catch { return false; }
 }
+const forbiddenCustomHeaders = new Set(['host', 'content-length', 'transfer-encoding', 'connection', 'cookie', 'content-type', 'accept-encoding']);
+export const aiCustomHeadersSchema = z.record(
+  z.string().min(1).max(64).regex(/^[A-Za-z0-9-]+$/),
+  z.string().min(1).max(1024).regex(/^[\x20-\x7e]+$/),
+).refine(record => {
+  const entries = Object.entries(record);
+  return entries.length <= 16 && entries.every(([key]) => !forbiddenCustomHeaders.has(key.toLowerCase()));
+}, { message: 'INVALID_INPUT' });
+export const aiReasoningEffortSchema = z.enum(['low', 'medium', 'high', 'xhigh']);
+export type AiReasoningEffort = z.infer<typeof aiReasoningEffortSchema>;
 export const aiProviderSchema = z.strictObject({
   id: name, protocol: aiProtocolSchema, baseUrl: aiEndpointSchema,
   allowedOrigins: z.array(aiOriginSchema).min(1).max(8).refine(unique),
   credentialRef: aiCredentialRefSchema, enabled: z.boolean(), anthropicVersion: z.iso.date().optional(),
+  headers: aiCustomHeadersSchema.optional(),
 }).refine(value => allowedEndpoint(value.baseUrl, value.allowedOrigins), { message: 'INVALID_INPUT' });
 export const aiBudgetSchema = z.strictObject({
-  maxInputTokens: integer.min(1).max(131_072), maxOutputTokens: integer.min(1).max(8192),
+  maxInputTokens: integer.min(1).max(131_072), maxOutputTokens: integer.min(1).max(32_768),
   maxToolCalls: integer.max(16), maxDurationMs: integer.min(1000).max(600_000),
   maxCostMicros: integer.max(1_000_000_000),
 });
@@ -44,6 +55,9 @@ export const aiPresetSchema = z.strictObject({
   imageGeneration: z.strictObject({ model: z.string().min(1).max(100).regex(/^[A-Za-z0-9._-]+$/), outputFormat: z.enum(['png', 'jpeg', 'webp']) }).optional(),
   audioVoice: z.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/).optional(),
   chatTokenLimit: z.enum(['max_tokens', 'max_completion_tokens']).optional(),
+  reasoningEffort: aiReasoningEffortSchema.optional(),
+  callable: z.boolean().optional(),
+  callableDescription: z.string().max(512).optional(),
 });
 export const aiGrantSchema = z.strictObject({
   id: name, kind: z.enum(['private', 'group']), subjectId: z.number().int().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER),
@@ -53,7 +67,7 @@ export const aiLimitsSchema = z.strictObject({
   maxConcurrentRuns: integer.min(1).max(4), maxQueuedRuns: integer.max(16),
   maxConversationsPerScope: integer.min(1).max(10_000), maxTurnsPerConversation: integer.min(1).max(100_000),
   maxStorageBytes: integer.min(1_048_576).max(1_073_741_824), dailyCostMicros: integer.max(1_000_000_000),
-  dailyRuns: integer.min(1).max(10_000).optional(),
+  dailyRuns: integer.min(0).max(1_000_000).optional(),
 });
 export const aiSearchEngineSchema = z.enum(['duckduckgo', 'searxng', 'tavily', 'brave', 'serper', 'exa', 'deepseek']);
 export type AiSearchEngine = z.infer<typeof aiSearchEngineSchema>;
@@ -109,14 +123,24 @@ export type AiGrant = z.infer<typeof aiGrantSchema>;
 export type AiLimits = z.infer<typeof aiLimitsSchema>;
 export type AiSettings = z.infer<typeof aiSettingsSchema>;
 export const aiOutputTextLimits = Object.freeze({ characters: 30_720, bytes: 60_000 });
-export const aiInteractiveDailyRuns = 500;
+export const aiInteractiveDailyRuns = 0;
+export const aiDefaultTools: readonly string[] = Object.freeze([
+  'ai.search', 'ai.fetch', 'ai.preset.invoke',
+  'ai.memory.read', 'ai.memory.propose', 'ai.memory.revise', 'ai.memory.forget',
+  'rate.convert', 'rate.currencies',
+  'weather.query', 'weather.search', 'weather.default.get', 'weather.default.set',
+  'rss.list', 'rss.get', 'rss.add', 'rss.update', 'rss.remove',
+  'alias.list', 'alias.add', 'alias.remove',
+  'ai.automations.list', 'ai.automations.create', 'ai.automations.update', 'ai.automations.pause', 'ai.automations.remove',
+  'core.info', 'modules.list',
+]);
 export function aiInteractiveBudget(): AiBudget {
-  return { maxInputTokens: 65_536, maxOutputTokens: 8192, maxToolCalls: 8, maxDurationMs: 180_000, maxCostMicros: 100_000 };
+  return { maxInputTokens: 128_000, maxOutputTokens: 16_384, maxToolCalls: 16, maxDurationMs: 180_000, maxCostMicros: 100_000 };
 }
 export function aiDefaults(): AiSettings {
   return { enabled: false, providers: [], presets: [], grants: [], deniedUserIds: [], limits: {
     maxConcurrentRuns: 1, maxQueuedRuns: 8, maxConversationsPerScope: 100, maxTurnsPerConversation: 10_000,
-    maxStorageBytes: 67_108_864, dailyCostMicros: 1_000_000,
+    maxStorageBytes: 67_108_864, dailyCostMicros: 1_000_000, dailyRuns: 0,
   } };
 }
 

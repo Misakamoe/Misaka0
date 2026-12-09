@@ -38,11 +38,13 @@ export function statusMessage(status: RuntimeStatus, language: Locale): InputRic
   const { process, system, cgroup } = snapshot;
   const date = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'medium', timeZone: 'UTC' }).format(new Date(snapshot.sampledAt)) + ' UTC';
   section(r('process'), [
-    `${r('cpu')}: ${cpu(process.cpuPercent)} · ${r('rss')}: ${bytes(process.rssBytes)}`,
+    row('cpu', cpu(process.cpuPercent)),
+    row('rss', bytes(process.rssBytes)),
     row('heap', r('heapValue', { used: bytes(process.heapUsedBytes), total: bytes(process.heapTotalBytes), limit: bytes(process.heapLimitBytes) })),
   ]);
   section(r('system'), [
-    `${r('cpu')}: ${system.logicalCpus === null ? r('unavailable') : cpu(system.cpuPercent)} · ${r('cpus')}: ${r('cpusValue', { logical: numeric(system.logicalCpus), available: numeric(system.availableCpus) })}`,
+    row('cpu', system.logicalCpus === null ? r('unavailable') : cpu(system.cpuPercent)),
+    row('cpus', r('cpusValue', { logical: numeric(system.logicalCpus), available: numeric(system.availableCpus) })),
     row('memory', r('memoryValue', { available: bytes(system.memoryAvailableBytes), total: bytes(system.memoryTotalBytes) })),
   ]);
   if (cgroup.version !== 'v2' || cgroup.state === 'unavailable') {

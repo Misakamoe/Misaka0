@@ -1,6 +1,30 @@
 import { useTranslation } from 'react-i18next';
 import type { SystemMetricsSnapshot } from '../../shared/schemas/system-metrics';
 
+function GaugeCard({ label, ratio, value, sub }: { label: string; ratio: number | null; value: string; sub: string }) {
+  const clamped = ratio === null ? null : Math.max(0, Math.min(1, ratio));
+  const warn = clamped !== null && clamped >= 0.8;
+  const radius = 22;
+  const circumference = 2 * Math.PI * radius;
+  const dash = clamped === null ? 0 : clamped * circumference;
+  return <div className="gauge-card">
+    <svg className="gauge-ring" width="56" height="56" viewBox="0 0 56 56" aria-hidden="true">
+      <circle cx="28" cy="28" r={radius} fill="none" stroke="var(--subtle)" strokeWidth="6" />
+      {clamped !== null && <circle cx="28" cy="28" r={radius} fill="none"
+        stroke={warn ? 'var(--danger)' : 'var(--accent)'} strokeWidth="6" strokeLinecap="round"
+        strokeDasharray={`${dash} ${circumference}`} transform="rotate(-90 28 28)" />}
+      <text x="28" y="31" textAnchor="middle" fontSize="11" fontWeight="600" fill="var(--text)">
+        {clamped === null ? '--' : `${Math.round(clamped * 100)}%`}
+      </text>
+    </svg>
+    <div className="gauge-info">
+      <div className="gauge-label">{label}</div>
+      <div className="gauge-value mono">{value}</div>
+      <div className="gauge-sub">{sub}</div>
+    </div>
+  </div>;
+}
+
 export function ResourceMetrics({ snapshot }: { snapshot?: SystemMetricsSnapshot }) {
   const { t, i18n } = useTranslation();
   const r = (key: string, parameters: Record<string, unknown> = {}) => t(`common:resources.${key}`, parameters);
@@ -20,6 +44,17 @@ export function ResourceMetrics({ snapshot }: { snapshot?: SystemMetricsSnapshot
   const limit = (state: 'limited' | 'unlimited' | 'unavailable', value: number | null, format = bytes) =>
     state !== 'limited' ? r(state) : r('limited', { value: format(value) });
   const { process, system, cgroup } = snapshot;
+
+  const heapRatio = process.heapLimitBytes > 0 ? process.heapUsedBytes / process.heapLimitBytes : null;
+  const sysCpuRatio = system.logicalCpus && system.cpuPercent !== null ? system.cpuPercent / 100 : null;
+  const sysMemUsed = system.memoryTotalBytes !== null && system.memoryAvailableBytes !== null
+    ? Math.max(0, system.memoryTotalBytes - system.memoryAvailableBytes) : null;
+  const sysMemRatio = sysMemUsed !== null && system.memoryTotalBytes ? sysMemUsed / system.memoryTotalBytes : null;
+  const cgMemRatio = cgroup.version === 'v2' && cgroup.memoryLimit === 'limited' && cgroup.memoryCurrentBytes !== null && cgroup.memoryLimitBytes
+    ? cgroup.memoryCurrentBytes / cgroup.memoryLimitBytes : null;
+  const cgPidRatio = cgroup.version === 'v2' && cgroup.pidsLimitState === 'limited' && cgroup.pidsCurrent !== null && cgroup.pidsLimit
+    ? cgroup.pidsCurrent / cgroup.pidsLimit : null;
+
   const groups: { key: string; note?: string; rows: [string, string][] }[] = [
     { key: 'process', note: r('cpuNote'), rows: [
       ['cpu', cpu(process.cpuPercent)], ['rss', bytes(process.rssBytes)],
@@ -48,17 +83,27 @@ export function ResourceMetrics({ snapshot }: { snapshot?: SystemMetricsSnapshot
         ['pids', r('pidsValue', { current: numeric(cgroup.pidsCurrent), limit: limit(cgroup.pidsLimitState, cgroup.pidsLimit, numeric), scope: r(`scopes.${cgroup.pidsScope}`) })],
       ] },
   ];
+
   return <section aria-labelledby="resource-title">
-    <div className="log-line"><h2 id="resource-title">{r('title')}</h2>
-      <p className="help">{r('sampledAt')}: <time dateTime={snapshot.sampledAt}>{new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'medium', timeZone: 'UTC' }).format(new Date(snapshot.sampledAt))} UTC</time></p>
-      <p className="help">{r('window')}: {seconds(snapshot.intervalSeconds)}</p>
+    <div className="log-line">
+      <h2 id="resource-title">{r('title')}</h2>
+      <p className="help">{r('sampledAt')}: <time dateTime={snapshot.sampledAt}>{new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'medium', timeZone: 'UTC' }).format(new Date(snapshot.sampledAt))} UTC</time> · {r('window')}: {seconds(snapshot.intervalSeconds)}</p>
+      <div className="gauge-grid">
+        <GaugeCard label={`${r('process')} · ${r('heap')}`} ratio={heapRatio} value={bytes(process.heapUsedBytes)} sub={`/ ${bytes(process.heapLimitBytes)}`} />
+        <GaugeCard label={`${r('system')} · ${r('cpu')}`} ratio={sysCpuRatio} value={system.logicalCpus === null ? r('unavailable') : cpu(system.cpuPercent)} sub={`${numeric(system.logicalCpus)} CPU`} />
+        <GaugeCard label={`${r('system')} · ${r('memory')}`} ratio={sysMemRatio} value={bytes(sysMemUsed)} sub={`/ ${bytes(system.memoryTotalBytes)}`} />
+        {cgroup.version === 'v2' && cgroup.state !== 'unavailable' && <>
+          <GaugeCard label={`${r('cgroup')} · ${r('memory')}`} ratio={cgMemRatio} value={bytes(cgroup.memoryCurrentBytes)} sub={limit(cgroup.memoryLimit, cgroup.memoryLimitBytes)} />
+          <GaugeCard label={`${r('cgroup')} · ${r('pids')}`} ratio={cgPidRatio} value={numeric(cgroup.pidsCurrent)} sub={limit(cgroup.pidsLimitState, cgroup.pidsLimit, numeric)} />
+        </>}
+      </div>
     </div>
     {groups.map(group => <section className="log-line" key={group.key} aria-labelledby={`resource-${group.key}`}>
       <h2 id={`resource-${group.key}`}>{r(group.key)}</h2>
       {group.note && <p className="help">{group.note}</p>}
-      <dl style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 16rem), 1fr))', gap: '16px', marginBottom: 0 }}>
-        {group.rows.map(([key, value]) => <div key={key} style={{ minWidth: 0 }}>
-          <dt className="help">{r(key)}</dt><dd style={{ margin: 0, overflowWrap: 'anywhere', fontSize: '.84rem', lineHeight: 1.65 }}>{value}</dd>
+      <dl className="resource-dl">
+        {group.rows.map(([key, value]) => <div key={key}>
+          <dt className="help">{r(key)}</dt><dd>{value}</dd>
         </div>)}
       </dl>
     </section>)}

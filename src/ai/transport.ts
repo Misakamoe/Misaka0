@@ -136,7 +136,7 @@ export interface AiTransportDependencies {
   lookup?: (hostname: string, signal: AbortSignal) => Promise<LookupAddress[]>;
 }
 export type MultipartPart = { name: string; value: string } | { name: string; filename: string; mimeType: string; bytes: Uint8Array };
-export interface AiPostRequest { origin: string; path: string; headers: Record<string, string>; body?: unknown; multipart?: readonly MultipartPart[] }
+export interface AiPostRequest { origin: string; path: string; headers: Record<string, string>; body?: unknown; multipart?: readonly MultipartPart[]; allowCustomHeaders?: boolean }
 export interface AiPostOptions { signal: AbortSignal; limits?: Partial<ProtocolLimits>; onEvent?: (event: SseEvent) => void | Promise<void> }
 export interface AiRequest extends AiPostRequest { method: 'POST' | 'GET' | 'DELETE'; raw?: Uint8Array; contentType?: string; headersOnly?: boolean; mcp?: boolean }
 export interface AiResponse { status: number; headers: NetworkResponse['headers']; value: unknown }
@@ -200,9 +200,12 @@ export function createAiTransport(dependencies: AiTransportDependencies = {}): A
       const mcpHeader = input.mcp && (key.toLowerCase() === 'mcp-session-id' && /^[\x21-\x7e]{1,128}$/.test(value)
         || key.toLowerCase() === 'mcp-protocol-version' && /^\d{4}-\d{2}-\d{2}$/.test(value)
         || key.toLowerCase() === 'accept' && value === 'application/json, text/event-stream');
-      if (!uploadHeader && !mcpHeader && !['authorization', 'x-api-key', 'x-goog-api-key', 'x-subscription-token', 'anthropic-version', 'anthropic-beta'].includes(key.toLowerCase())
+      const lower = key.toLowerCase();
+      const customHeader = Boolean(input.allowCustomHeaders) && /^[a-z0-9-]{1,64}$/.test(lower)
+        && !['host', 'content-length', 'transfer-encoding', 'connection', 'cookie', 'content-type', 'accept-encoding'].includes(lower);
+      if (!uploadHeader && !mcpHeader && !customHeader && !['authorization', 'x-api-key', 'x-goog-api-key', 'x-subscription-token', 'anthropic-version', 'anthropic-beta'].includes(lower)
         || typeof value !== 'string' || value.length > 4096 || /[^\x20-\x7e]/.test(value)) throw new AiProtocolError('INVALID_INPUT', undefined, false);
-      headers[key.toLowerCase()] = value;
+      headers[lower] = value;
     }
     if (options.signal.aborted) throw new AiProtocolError('CANCELLED', undefined, false);
     if (activeRequests >= 4) throw new AiProtocolError('CAPACITY', undefined, false);

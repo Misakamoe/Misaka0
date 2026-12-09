@@ -63,6 +63,7 @@ export function ProviderPanel({
   const [protocol, setProtocol] = useState<AiProtocol>('openai-responses');
   const [baseUrl, setBaseUrl] = useState('https://api.openai.com/v1');
   const [extraOrigins, setExtraOrigins] = useState('');
+  const [customHeadersText, setCustomHeadersText] = useState('');
   const [enabled, setEnabled] = useState(true);
   const [anthropicVersion, setAnthropicVersion] = useState('');
   const [credMode, setCredMode] = useState<'vault' | 'env'>('vault');
@@ -104,6 +105,7 @@ export function ProviderPanel({
     setProtocol(template.protocol);
     setBaseUrl(template.baseUrl);
     setExtraOrigins('');
+    setCustomHeadersText('');
     setEnabled(true);
     setAnthropicVersion('');
     setCredMode('vault');
@@ -126,6 +128,7 @@ export function ProviderPanel({
     setProtocol(provider.protocol);
     setBaseUrl(provider.baseUrl);
     setExtraOrigins(extras.join('\n'));
+    setCustomHeadersText(Object.entries(provider.headers ?? {}).map(([k, v]) => `${k}: ${v}`).join('\n'));
     setEnabled(provider.enabled);
     setAnthropicVersion(provider.anthropicVersion ?? '');
     setCredMode(isEnv ? 'env' : 'vault');
@@ -149,6 +152,24 @@ export function ProviderPanel({
     setTestModel(template.defaultModel);
     setTestResult(undefined);
     setFormError(undefined);
+  }
+
+  function parseCustomHeaders(): Record<string, string> | null {
+    const result: Record<string, string> = {};
+    const forbidden = new Set(['host', 'content-length', 'transfer-encoding', 'connection', 'cookie', 'content-type', 'accept-encoding']);
+    const lines = customHeadersText.split(/\r\n?|\n/).map(line => line.trim()).filter(Boolean);
+    if (lines.length > 16) { setFormError(t('ai.providers.invalidHeaders')); return null; }
+    for (const line of lines) {
+      const idx = line.indexOf(':');
+      if (idx <= 0) { setFormError(t('ai.providers.invalidHeaders')); return null; }
+      const key = line.slice(0, idx).trim();
+      const val = line.slice(idx + 1).trim();
+      if (!/^[A-Za-z0-9-]{1,64}$/.test(key) || forbidden.has(key.toLowerCase()) || !val || val.length > 1024 || /[^\x20-\x7e]/.test(val)) {
+        setFormError(t('ai.providers.invalidHeaders')); return null;
+      }
+      result[key] = val;
+    }
+    return result;
   }
 
   function buildCandidate(): { provider: AiProvider; changes: AiCredentialChange[] } | undefined {
@@ -185,6 +206,8 @@ export function ProviderPanel({
       if (rawKey) changes.push({ operation: 'replace', ref: credentialRef, value: rawKey });
       else if (clearVaultKey) changes.push({ operation: 'delete', ref: credentialRef });
     }
+    const headers = parseCustomHeaders();
+    if (!headers) return undefined;
     const provider: AiProvider = {
       id: trimmedId,
       protocol,
@@ -193,6 +216,7 @@ export function ProviderPanel({
       credentialRef,
       enabled,
       ...(protocol === 'anthropic-messages' && anthropicVersion.trim() ? { anthropicVersion: anthropicVersion.trim() } : {}),
+      ...(Object.keys(headers).length ? { headers } : {}),
     };
     return { provider, changes };
   }
@@ -236,6 +260,8 @@ export function ProviderPanel({
     const rawKey = apiKeyRef.current?.value.trim() ?? '';
     const keyName = credName.trim() || id.trim();
     const ref = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(keyName) ? `${credMode}:${keyName}` : undefined;
+    const headers = parseCustomHeaders();
+    if (!headers) return;
     setTesting(true);
     try {
       const result = await action<unknown>('/api/ai/providers/test', 'POST', {
@@ -246,6 +272,7 @@ export function ProviderPanel({
         ...(ref ? { credentialRef: ref } : {}),
         ...(rawKey ? { apiKey: rawKey } : {}),
         ...(protocol === 'anthropic-messages' && anthropicVersion.trim() ? { anthropicVersion: anthropicVersion.trim() } : {}),
+        ...(Object.keys(headers).length ? { headers } : {}),
       });
       if (result.status === 'succeeded') {
         const parsed = aiProviderTestResultSchema.safeParse(result.data);
@@ -350,6 +377,12 @@ export function ProviderPanel({
       <details style={{ marginTop: 14 }}>
         <summary className="help">{t('ai.providers.moreOptions')}</summary>
         <div className="ai-form-grid" style={{ marginTop: 12 }}>
+          <div className="full">
+            <label htmlFor="ai-provider-headers">{t('ai.providers.customHeaders')}</label>
+            <textarea id="ai-provider-headers" rows={3} value={customHeadersText} disabled={disabled || testing}
+              placeholder={'HTTP-Referer: https://example.com\nX-Title: Misaka'} onChange={event => setCustomHeadersText(event.target.value)} />
+            <p className="help">{t('ai.providers.customHeadersHelp')}</p>
+          </div>
           <div className="full">
             <label htmlFor="ai-provider-origins">{t('ai.providers.extraOrigins')}</label>
             <textarea id="ai-provider-origins" rows={2} value={extraOrigins} disabled={disabled || testing} placeholder="https://example.com" onChange={event => setExtraOrigins(event.target.value)} />

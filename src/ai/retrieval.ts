@@ -134,6 +134,53 @@ export function parseDuckDuckGoHtml(html: string, limit: number): RawItem[] {
   return items;
 }
 
+export function parseDuckDuckGoLiteHtml(html: string, limit: number): RawItem[] {
+  const items: RawItem[] = [];
+  const seen = new Set<string>();
+  const linkRegex = /<a\b[^>]*class="[^"]*\bresult-link\b[^"]*"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+  const matches = [...html.matchAll(linkRegex)];
+  for (let index = 0; index < matches.length && items.length < limit; index++) {
+    const current = matches[index]!;
+    const url = safeUrl(unwrapDuckDuckGoUrl(current[1] ?? ''));
+    const title = stripTags(current[2] ?? '');
+    if (!url || !title || seen.has(url)) continue;
+    seen.add(url);
+    const sliceStart = (current.index ?? 0) + current[0].length;
+    const sliceEnd = index + 1 < matches.length ? (matches[index + 1]!.index ?? sliceStart + 2000) : Math.min(html.length, sliceStart + 2500);
+    const segment = html.slice(sliceStart, sliceEnd);
+    const snippetMatch = /<td\b[^>]*class="[^"]*\bresult-snippet\b[^"]*"[^>]*>([\s\S]*?)<\/td>/i.exec(segment);
+    const snippet = snippetMatch ? stripTags(snippetMatch[1]!) : '';
+    items.push({ title, url, snippet, summary: '', content: '' });
+  }
+  return items;
+}
+
+function unwrapXmlText(raw: string): string {
+  const unwrapped = raw.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1');
+  return stripTags(unwrapped);
+}
+
+export function parseBingRss(xml: string, limit: number): RawItem[] {
+  const items: RawItem[] = [];
+  const seen = new Set<string>();
+  const itemRegex = /<item\b[^>]*>([\s\S]*?)<\/item>/gi;
+  for (const match of xml.matchAll(itemRegex)) {
+    if (items.length >= limit) break;
+    const block = match[1] ?? '';
+    const titleMatch = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(block);
+    const linkMatch = /<link\b[^>]*>([\s\S]*?)<\/link>/i.exec(block);
+    const descMatch = /<description\b[^>]*>([\s\S]*?)<\/description>/i.exec(block);
+    const title = titleMatch ? unwrapXmlText(titleMatch[1]!) : '';
+    const rawUrl = linkMatch ? decodeHtmlEntities(linkMatch[1]!.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')).trim() : '';
+    const url = safeUrl(rawUrl);
+    if (!url || !title || seen.has(url)) continue;
+    seen.add(url);
+    const snippet = descMatch ? unwrapXmlText(descMatch[1]!) : '';
+    items.push({ title, url, snippet, summary: '', content: '' });
+  }
+  return items;
+}
+
 async function resolvePublicHost(
   hostname: string,
   signal: AbortSignal,
@@ -319,13 +366,31 @@ export function createWebRetrieval(settings: {
       const { query, count, needContent } = parsed.data;
 
       if (settings.engine === 'duckduckgo') {
-        const target = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
-        const response = await safeHttpGet(target, {
-          signal, http: settings.http, lookup: settings.lookup,
-          headers: { 'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8' },
-        });
-        const html = new TextDecoder('utf-8', { fatal: false }).decode(response.body);
-        const items = parseDuckDuckGoHtml(html, count);
+        const browserHeaders = {
+          'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+          'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8',
+        };
+        const encoded = encodeURIComponent(query);
+        const attempts: { url: string; parse: (body: string) => RawItem[] }[] = [
+          { url: `https://html.duckduckgo.com/html/?q=${encoded}`, parse: body => parseDuckDuckGoHtml(body, count) },
+          { url: `https://lite.duckduckgo.com/lite/?q=${encoded}`, parse: body => parseDuckDuckGoLiteHtml(body, count) },
+          { url: `https://www.bing.com/search?q=${encoded}&format=rss`, parse: body => parseBingRss(body, count) },
+        ];
+        let items: RawItem[] = [];
+        let lastError: unknown;
+        for (const attempt of attempts) {
+          if (signal.aborted) break;
+          try {
+            const response = await safeHttpGet(attempt.url, { signal, http: settings.http, lookup: settings.lookup, headers: browserHeaders });
+            const decoded = new TextDecoder('utf-8', { fatal: false }).decode(response.body);
+            items = attempt.parse(decoded);
+            if (items.length > 0) { lastError = undefined; break; }
+          } catch (error) {
+            if (signal.aborted) throw error;
+            lastError = error;
+          }
+        }
+        if (!items.length && lastError) throw lastError;
         if (needContent && items.length) {
           for (const item of items.slice(0, 2)) {
             if (signal.aborted) break;
