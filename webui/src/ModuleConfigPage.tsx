@@ -232,7 +232,7 @@ function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
       </div>
     </div>}
 
-    {editing && <form className="ai-form-grid log-line" style={{ paddingInline: 0 }} onSubmit={event => void saveFilters(event)}>
+    {editing && <form className="ai-form-grid log-line" style={{ marginTop: 16 }} onSubmit={event => void saveFilters(event)}>
       <div className="full"><strong>{t('moduleConfig.rss.editFilters', { title: editing.title || editing.url })}</strong></div>
       <div>
         <label htmlFor="rss-edit-inc">{t('moduleConfig.rss.include')}</label>
@@ -274,6 +274,13 @@ function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
       <button type="button" disabled={(page + 1) * data.pageSize >= data.total || busy} onClick={() => setPage(v => v + 1)}>{t('common:actions.next')}</button>
     </div>
   </section>;
+}
+
+function ProviderSourceBadge({ source }: { source: 'saved' | 'env' | 'none' }) {
+  const { t } = useTranslation();
+  return <span className={`state-badge ${source === 'none' ? '' : 'state-running'}`}>
+    {t(`moduleConfig.providerSource.${source}`)}
+  </span>;
 }
 
 function RateConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
@@ -324,16 +331,13 @@ function RateConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
     <p className="help">{t('moduleConfig.rate.help')}</p>
     {error && <p role="alert" className="notice error">{t(`common:errors.${error}`)}</p>}
     {saved && <p role="status" className="notice">{t('state.saved')}</p>}
-    <p>
-      <strong>{t('moduleConfig.rate.status')}:</strong>{' '}
-      <span className={`state-badge ${config.exchangeRateConfigured ? 'state-running' : ''}`}>
-        {t(`moduleConfig.providerSource.${config.exchangeRateSource}`)}
-      </span>
-    </p>
     <form noValidate onSubmit={event => void save(event)}>
       <div className="ai-form-grid">
         <div className="full">
-          <label htmlFor="rate-api-key">{t('moduleConfig.rate.apiKey')}</label>
+          <label className="field-label-row" htmlFor="rate-api-key">
+            <span>{t('moduleConfig.rate.apiKey')}</span>
+            <ProviderSourceBadge source={config.exchangeRateSource} />
+          </label>
           <input id="rate-api-key" type="password" autoComplete="new-password" value={keyInput} disabled={busy}
             placeholder={config.exchangeRateConfigured ? t('moduleConfig.providerKeepPlaceholder') : 'ExchangeRate-API Key'}
             onChange={event => { setKeyInput(event.target.value); setSaved(false); }} />
@@ -476,16 +480,18 @@ function WeatherConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
       </div>
       <div className="ai-form-grid">
         <div>
-          <label htmlFor="weather-qw-host">
-            {t('moduleConfig.weather.qweatherHost')} ({t(`moduleConfig.providerSource.${provider.qweatherHostSource}`)})
+          <label className="field-label-row" htmlFor="weather-qw-host">
+            <span>{t('moduleConfig.weather.qweatherHost')}</span>
+            <ProviderSourceBadge source={provider.qweatherHostSource} />
           </label>
           <input id="weather-qw-host" value={qweatherHost} disabled={busy} placeholder="abc.re.qweatherapi.com"
             onChange={event => { setQweatherHost(event.target.value); setSaved(false); }} />
           {provider.qweatherHostSource === 'saved' && <button type="button" className="text-button danger-text" disabled={busy} onClick={() => void clearProviderField('qweatherHost')}>{t('moduleConfig.providerClearSaved')}</button>}
         </div>
         <div>
-          <label htmlFor="weather-qw-key">
-            {t('moduleConfig.weather.qweatherKey')} ({t(`moduleConfig.providerSource.${provider.qweatherKeySource}`)})
+          <label className="field-label-row" htmlFor="weather-qw-key">
+            <span>{t('moduleConfig.weather.qweatherKey')}</span>
+            <ProviderSourceBadge source={provider.qweatherKeySource} />
           </label>
           <input id="weather-qw-key" type="password" autoComplete="new-password" value={qweatherKey} disabled={busy}
             placeholder={provider.qweatherKeyConfigured ? t('moduleConfig.providerKeepPlaceholder') : 'QWeather API Key'}
@@ -493,8 +499,9 @@ function WeatherConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
           {provider.qweatherKeySource === 'saved' && <button type="button" className="text-button danger-text" disabled={busy} onClick={() => void clearProviderField('qweatherKey')}>{t('moduleConfig.providerClearSaved')}</button>}
         </div>
         <div className="full">
-          <label htmlFor="weather-ow-key">
-            {t('moduleConfig.weather.openWeatherKey')} ({t(`moduleConfig.providerSource.${provider.openWeatherSource}`)})
+          <label className="field-label-row" htmlFor="weather-ow-key">
+            <span>{t('moduleConfig.weather.openWeatherKey')}</span>
+            <ProviderSourceBadge source={provider.openWeatherSource} />
           </label>
           <input id="weather-ow-key" type="password" autoComplete="new-password" value={openWeatherKey} disabled={busy}
             placeholder={provider.openWeatherConfigured ? t('moduleConfig.providerKeepPlaceholder') : 'OpenWeatherMap API Key'}

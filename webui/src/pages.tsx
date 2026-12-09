@@ -9,7 +9,7 @@ import { ResourceMetrics } from './ResourceMetrics';
 
 const SchemaForm = lazy(() => import('./SchemaForm').then((module) => ({ default: module.SchemaForm })));
 
-function useResource<T>(path: string) {
+function useResource<T>(path: string, externalVersion = 0) {
   const [data, setData] = useState<T>();
   const [error, setError] = useState<string>();
   const [version, setVersion] = useState(0);
@@ -18,7 +18,7 @@ function useResource<T>(path: string) {
     setError(undefined); setData(undefined);
     void query<T>(path).then((value) => { if (current) setData(value); }).catch((failure: unknown) => { if (current) setError(errorCode(failure)); });
     return () => { current = false; };
-  }, [path, version]);
+  }, [path, version, externalVersion]);
   return { data, error, refresh: () => setVersion((value) => value + 1) };
 }
 
@@ -27,13 +27,12 @@ function Loading({ error, retry }: { error?: string; retry(): void }) {
   return error ? <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p><button onClick={retry}>{t('common:actions.retry')}</button></div> : <p className="loading" role="status">{t('state.loading')}</p>;
 }
 
-export function StatusPage() {
+export function StatusPage({ refreshSignal = 0 }: { refreshSignal?: number }) {
   const { t, i18n } = useTranslation();
-  const { data, error, refresh } = useResource<RuntimeStatus>('/api/status');
+  const { data, error, refresh } = useResource<RuntimeStatus>('/api/status', refreshSignal);
   if (!data) return <Loading error={error} retry={refresh} />;
   const num = (value: number) => new Intl.NumberFormat(i18n.language).format(value);
   return <>
-    <div className="section-tools"><button onClick={refresh}>{t('common:actions.refresh')}</button></div>
     <div className="surface-card">
       <table className="status-table"><thead><tr><th>{t('status.component')}</th><th>{t('status.state')}</th></tr></thead>
         <tbody>{(['http', 'polling'] as const).map((key) => <tr key={key}><th scope="row">{t(`status.${key}`)}</th><td><span className={`state-badge state-${data[key]}`}>{t(`common:states.${data[key]}`)}</span></td></tr>)}</tbody>

@@ -299,6 +299,25 @@ describe('native provider protocols', () => {
     expect(requestBody(mock.request).max_tokens).toBe(4096);
     expect(requestBody(mock.request)).not.toHaveProperty('max_completion_tokens');
   });
+  it('accepts New-API / One-API Chat Completions trailing empty-delta usage chunks and reasoning aliases', async () => {
+    const wire = event({ choices: [{ index: 0, delta: { role: 'assistant', reasoning: 'step 1', content: '' }, finish_reason: '' }] })
+      + event({ choices: [{ index: 0, delta: { content: '你好', tool_calls: null, annotations: [] } }] })
+      + event({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })
+      + event({ choices: [{ index: 0, delta: {} }], usage: { prompt_tokens: 9, completion_tokens: 8, total_tokens: 17 } })
+      + 'data: [DONE]\n\n';
+    const mock = mockTransport(wire); const onText = vi.fn(); const onReasoning = vi.fn();
+    const result = await createAiProvider(profile('openai-chat-completions'), { transport: mock.transport }).generate({ ...initial, tools: [] }, { signal: signal(), onText, onReasoning });
+    expect(result.text).toBe('你好');
+    expect(result.usage).toMatchObject({ inputTokens: 9, outputTokens: 8, totalTokens: 17, billable: true });
+    expect(onText).toHaveBeenCalledExactlyOnceWith('你好', expect.any(AbortSignal));
+    expect(onReasoning).toHaveBeenCalledExactlyOnceWith('step 1', expect.any(AbortSignal));
+    // Reject non-empty payload emitted after finish_reason.
+    const badWire = event({ choices: [{ index: 0, delta: { content: 'ok' }, finish_reason: 'stop' }] })
+      + event({ choices: [{ index: 0, delta: { content: 'extra' } }] })
+      + 'data: [DONE]\n\n';
+    await expect(createAiProvider(profile('openai-chat-completions'), { transport: mockTransport(badWire).transport }).generate({ ...initial, tools: [] }, { signal: signal() }))
+      .rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+  });
   it('rejects unsupported input options and nonportable tool names before a provider request', async () => {
     const mock = mockTransport(openaiText()); const provider = createAiProvider(profile('openai-responses'), { transport: mock.transport });
     await expect(provider.generate({ ...initial, temperature: 0 } as GenerationRequest, { signal: signal() })).rejects.toMatchObject({ code: 'INVALID_INPUT' });

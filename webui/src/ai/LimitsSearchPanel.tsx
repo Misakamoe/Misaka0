@@ -223,7 +223,7 @@ export function LimitsSearchPanel({
       </div>
     </div>
 
-    <div className="log-line" style={{ paddingInline: 0 }}>
+    <div className="log-line" style={{ marginTop: 20 }}>
       <h2>{t('ai.searchStatus.title')}</h2>
       <p className="help" style={{ marginBottom: 12 }}>{t('ai.searchStatus.help')}</p>
       <div className="ai-check-row" style={{ marginBottom: 14 }}>

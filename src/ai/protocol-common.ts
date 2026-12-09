@@ -10,7 +10,7 @@ export function string(value: unknown): string { if (typeof value !== 'string') 
 export function parseJson(value: string): unknown { try { return JSON.parse(value) as unknown; } catch { throw new AiProtocolError('INVALID_RESPONSE'); } }
 export function index(value: unknown): number { if (!Number.isSafeInteger(value) || (value as number) < 0 || (value as number) > 1024) throw new AiProtocolError('INVALID_RESPONSE'); return value as number; }
 export function token(value: unknown): number | undefined {
-  if (value === undefined) return undefined;
+  if (value === undefined || value === null) return undefined;
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new AiProtocolError('INVALID_RESPONSE');
   return value;
 }

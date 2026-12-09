@@ -375,9 +375,25 @@ nav button[aria-current='page'] .nav-icon { opacity: 1; }
   padding: 36px 40px 72px;
   margin: 0 auto;
 }
-.page-heading { max-width: 740px; margin-bottom: 16px; }
+.page-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.page-heading-copy { max-width: 740px; min-width: 0; }
 .page-heading h1 { margin-bottom: 6px; }
-.page-heading > p:last-child { color: var(--muted); font-size: .9rem; margin: 0; max-width: 640px; }
+.page-heading-copy > p:last-child { color: var(--muted); font-size: .9rem; margin: 0; max-width: 640px; }
+.page-heading-action { flex-shrink: 0; }
+.field-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.field-label-row .state-badge { font-size: .72rem; padding: 2px 8px; }
 
 .section-tools {
   display: flex;
@@ -936,7 +952,7 @@ dialog::backdrop { background: var(--backdrop); backdrop-filter: blur(4px); }
   .theme-control > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .main-content { padding: 16px 14px 44px; }
   .page-heading { margin-bottom: 12px; }
-  .page-heading > p:last-child { font-size: .84rem; }
+  .page-heading-copy > p:last-child { font-size: .84rem; }
   .page-heading .eyebrow { font-size: .62rem; margin-bottom: 8px; }
   .table-scroll { overflow-x: visible; border: 0; box-shadow: none; background: transparent; }
   .table-scroll table { min-width: 0; display: block; }

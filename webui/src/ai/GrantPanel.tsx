@@ -154,9 +154,9 @@ export function GrantPanel({
       </article>)}
     </div>}
 
-    <div className="log-line" style={{ paddingInline: 0 }}>
+    <div className="log-line" style={{ marginTop: 16 }}>
       <h3>{t('ai.grants.deniedTitle')}</h3>
-      <form className="authorize-form" style={{ borderBlock: 0, paddingBlock: 10, marginBottom: 10 }} noValidate onSubmit={event => void addDenied(event)}>
+      <form className="authorize-form" style={{ border: 0, padding: '10px 0', boxShadow: 'none', background: 'transparent', marginBottom: 10 }} noValidate onSubmit={event => void addDenied(event)}>
         <div>
           <label htmlFor="ai-denied-user">{t('ai.grants.userId')}</label>
           <input id="ai-denied-user" inputMode="numeric" value={deniedInput} disabled={disabled} placeholder="123456789" onChange={event => setDeniedInput(event.target.value)} />

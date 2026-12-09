@@ -55,33 +55,51 @@ export function ResourceMetrics({ snapshot }: { snapshot?: SystemMetricsSnapshot
   const cgPidRatio = cgroup.version === 'v2' && cgroup.pidsLimitState === 'limited' && cgroup.pidsCurrent !== null && cgroup.pidsLimit
     ? cgroup.pidsCurrent / cgroup.pidsLimit : null;
 
+  const cgroupActive = cgroup.version === 'v2' && cgroup.state !== 'unavailable';
+  const cgroupCpuAvailable = cgroupActive && cgroup.cpuScope !== 'unavailable' && !(cgroup.state === 'partial' && cgroup.cpuPercent === null);
+  const cgroupMemoryAvailable = cgroupActive && cgroup.memoryCurrentBytes !== null;
+  const cgroupSwapAvailable = cgroupActive && cgroup.swapCurrentBytes !== null;
+  const cgroupPidsAvailable = cgroupActive && cgroup.pidsCurrent !== null;
+  const systemCpuAvailable = system.logicalCpus !== null && !(system.cpuPercent === null && snapshot.intervalSeconds !== null);
+  const systemMemoryAvailable = system.memoryAvailableBytes !== null && system.memoryTotalBytes !== null;
+
+  const systemRows: [string, string][] = [
+    ...(systemCpuAvailable ? [['cpu', cpu(system.cpuPercent)] as [string, string]] : []),
+    ...(system.logicalCpus !== null || system.availableCpus !== null
+      ? [['cpus', r('cpusValue', { logical: numeric(system.logicalCpus), available: numeric(system.availableCpus) })] as [string, string]] : []),
+    ...(system.loadAverage !== null ? [['load', r('loadValue', {
+      one: numeric(system.loadAverage[0]), five: numeric(system.loadAverage[1]), fifteen: numeric(system.loadAverage[2]),
+    })] as [string, string]] : []),
+    ...(systemMemoryAvailable ? [['memory', r('memoryValue', { available: bytes(system.memoryAvailableBytes), total: bytes(system.memoryTotalBytes) })] as [string, string]] : []),
+  ];
+
+  const cgroupMetricRows: [string, string][] = cgroupActive ? [
+    ...(cgroupCpuAvailable ? [
+      ['cpu', r('cgroupCpuValue', { usage: cpu(cgroup.cpuPercent, cgroup.cpuIntervalSeconds),
+        quota: limit(cgroup.cpuLimit, cgroup.cpuQuotaCores, value => r('cores', { value: numeric(value) })), scope: r(`scopes.${cgroup.cpuScope}`) })] as [string, string],
+      ['window', seconds(cgroup.cpuIntervalSeconds)] as [string, string],
+    ] : []),
+    ...(cgroupMemoryAvailable ? [['memory', cgroup.memoryPeakBytes !== null
+      ? r('cgroupMemoryValue', { current: bytes(cgroup.memoryCurrentBytes), peak: bytes(cgroup.memoryPeakBytes),
+        limit: limit(cgroup.memoryLimit, cgroup.memoryLimitBytes), scope: r(`scopes.${cgroup.memoryScope}`) })
+      : r('pidsValue', { current: bytes(cgroup.memoryCurrentBytes),
+        limit: limit(cgroup.memoryLimit, cgroup.memoryLimitBytes), scope: r(`scopes.${cgroup.memoryScope}`) })] as [string, string]] : []),
+    ...(cgroupSwapAvailable ? [['swap', r('boundedValue', { current: bytes(cgroup.swapCurrentBytes), limit: limit(cgroup.swapLimit, cgroup.swapLimitBytes) })] as [string, string]] : []),
+    ...(cgroupPidsAvailable ? [['pids', r('pidsValue', { current: numeric(cgroup.pidsCurrent), limit: limit(cgroup.pidsLimitState, cgroup.pidsLimit, numeric), scope: r(`scopes.${cgroup.pidsScope}`) })] as [string, string]] : []),
+  ] : [];
+
   const groups: { key: string; note?: string; rows: [string, string][] }[] = [
     { key: 'process', note: r('cpuNote'), rows: [
-      ['cpu', cpu(process.cpuPercent)], ['rss', bytes(process.rssBytes)],
+      ...(process.cpuPercent !== null || snapshot.intervalSeconds === null ? [['cpu', cpu(process.cpuPercent)] as [string, string]] : []),
+      ['rss', bytes(process.rssBytes)],
       ['heap', r('heapValue', { used: bytes(process.heapUsedBytes), total: bytes(process.heapTotalBytes), limit: bytes(process.heapLimitBytes) })],
       ['buffers', r('buffersValue', { external: bytes(process.externalBytes), buffers: bytes(process.arrayBuffersBytes) })],
     ] },
-    { key: 'system', note: r('systemNote'), rows: [
-      ['cpu', system.logicalCpus === null ? r('unavailable') : cpu(system.cpuPercent)],
-      ['cpus', r('cpusValue', { logical: numeric(system.logicalCpus), available: numeric(system.availableCpus) })],
-      ['load', system.loadAverage === null ? r('unavailable') : r('loadValue', {
-        one: numeric(system.loadAverage[0]), five: numeric(system.loadAverage[1]), fifteen: numeric(system.loadAverage[2]),
-      })],
-      ['memory', r('memoryValue', { available: bytes(system.memoryAvailableBytes), total: bytes(system.memoryTotalBytes) })],
-    ] },
-    cgroup.version !== 'v2' || cgroup.state === 'unavailable'
-      ? { key: 'cgroup', rows: [['availability', r(cgroup.version === 'v1' ? 'v1Unavailable' : 'unavailable')]] }
-      : { key: 'cgroup', note: r('cgroupNote'), rows: [
-        ['availability', r(`states.${cgroup.state}`)],
-        ['cpu', r('cgroupCpuValue', { usage: cgroup.cpuScope === 'unavailable' || cgroup.state === 'partial' && cgroup.cpuPercent === null
-          ? r('unavailable') : cpu(cgroup.cpuPercent, cgroup.cpuIntervalSeconds),
-          quota: limit(cgroup.cpuLimit, cgroup.cpuQuotaCores, value => r('cores', { value: numeric(value) })), scope: r(`scopes.${cgroup.cpuScope}`) })],
-        ['window', cgroup.cpuScope === 'unavailable' || cgroup.state === 'partial' && cgroup.cpuPercent === null ? r('unavailable') : seconds(cgroup.cpuIntervalSeconds)],
-        ['memory', r('cgroupMemoryValue', { current: bytes(cgroup.memoryCurrentBytes), peak: bytes(cgroup.memoryPeakBytes),
-          limit: limit(cgroup.memoryLimit, cgroup.memoryLimitBytes), scope: r(`scopes.${cgroup.memoryScope}`) })],
-        ['swap', r('boundedValue', { current: bytes(cgroup.swapCurrentBytes), limit: limit(cgroup.swapLimit, cgroup.swapLimitBytes) })],
-        ['pids', r('pidsValue', { current: numeric(cgroup.pidsCurrent), limit: limit(cgroup.pidsLimitState, cgroup.pidsLimit, numeric), scope: r(`scopes.${cgroup.pidsScope}`) })],
-      ] },
+    ...(systemRows.length ? [{ key: 'system', note: r('systemNote'), rows: systemRows }] : []),
+    ...(cgroupMetricRows.length ? [{ key: 'cgroup', note: r('cgroupNote'), rows: [
+      ['availability', r(`states.${cgroup.state}`)] as [string, string],
+      ...cgroupMetricRows,
+    ] }] : []),
   ];
 
   return <section aria-labelledby="resource-title">
@@ -90,12 +108,10 @@ export function ResourceMetrics({ snapshot }: { snapshot?: SystemMetricsSnapshot
       <p className="help">{r('sampledAt')}: <time dateTime={snapshot.sampledAt}>{new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'medium', timeZone: 'UTC' }).format(new Date(snapshot.sampledAt))} UTC</time> · {r('window')}: {seconds(snapshot.intervalSeconds)}</p>
       <div className="gauge-grid">
         <GaugeCard label={`${r('process')} · ${r('heap')}`} ratio={heapRatio} value={bytes(process.heapUsedBytes)} sub={`/ ${bytes(process.heapLimitBytes)}`} />
-        <GaugeCard label={`${r('system')} · ${r('cpu')}`} ratio={sysCpuRatio} value={system.logicalCpus === null ? r('unavailable') : cpu(system.cpuPercent)} sub={`${numeric(system.logicalCpus)} CPU`} />
-        <GaugeCard label={`${r('system')} · ${r('memory')}`} ratio={sysMemRatio} value={bytes(sysMemUsed)} sub={`/ ${bytes(system.memoryTotalBytes)}`} />
-        {cgroup.version === 'v2' && cgroup.state !== 'unavailable' && <>
-          <GaugeCard label={`${r('cgroup')} · ${r('memory')}`} ratio={cgMemRatio} value={bytes(cgroup.memoryCurrentBytes)} sub={limit(cgroup.memoryLimit, cgroup.memoryLimitBytes)} />
-          <GaugeCard label={`${r('cgroup')} · ${r('pids')}`} ratio={cgPidRatio} value={numeric(cgroup.pidsCurrent)} sub={limit(cgroup.pidsLimitState, cgroup.pidsLimit, numeric)} />
-        </>}
+        {systemCpuAvailable && <GaugeCard label={`${r('system')} · ${r('cpu')}`} ratio={sysCpuRatio} value={cpu(system.cpuPercent)} sub={`${numeric(system.logicalCpus)} CPU`} />}
+        {systemMemoryAvailable && <GaugeCard label={`${r('system')} · ${r('memory')}`} ratio={sysMemRatio} value={bytes(sysMemUsed)} sub={`/ ${bytes(system.memoryTotalBytes)}`} />}
+        {cgroupMemoryAvailable && <GaugeCard label={`${r('cgroup')} · ${r('memory')}`} ratio={cgMemRatio} value={bytes(cgroup.memoryCurrentBytes)} sub={limit(cgroup.memoryLimit, cgroup.memoryLimitBytes)} />}
+        {cgroupPidsAvailable && <GaugeCard label={`${r('cgroup')} · ${r('pids')}`} ratio={cgPidRatio} value={numeric(cgroup.pidsCurrent)} sub={limit(cgroup.pidsLimitState, cgroup.pidsLimit, numeric)} />}
       </div>
     </div>
     {groups.map(group => <section className="log-line" key={group.key} aria-labelledby={`resource-${group.key}`}>

@@ -140,39 +140,52 @@ async function generateChat(context: ProtocolContext, request: GenerationRequest
         const usage = object(data.usage);
         output.usage = { inputTokens: token(usage.prompt_tokens), outputTokens: token(usage.completion_tokens), totalTokens: token(usage.total_tokens), billable: true };
       }
-      const choices = list(data.choices);
+      const choices = data.choices === undefined || data.choices === null ? [] : list(data.choices);
       if (choices.length > 1) throw new AiProtocolError('UNSUPPORTED');
       if (!choices.length) return;
       const choice = object(choices[0]);
-      if (choice.index !== 0 || finish) throw new AiProtocolError('INVALID_RESPONSE');
-      const delta = object(choice.delta);
-      if (Object.keys(delta).some(key => !['role', 'content', 'tool_calls', 'reasoning_content', 'refusal'].includes(key))) throw new AiProtocolError('UNSUPPORTED');
-      if (delta.role !== undefined && delta.role !== 'assistant') throw new AiProtocolError('INVALID_RESPONSE');
+      if (choice.index !== 0) throw new AiProtocolError('INVALID_RESPONSE');
+      const delta = choice.delta === undefined || choice.delta === null ? {} : object(choice.delta);
+      const finishReason = choice.finish_reason === undefined || choice.finish_reason === null || choice.finish_reason === '' ? undefined : string(choice.finish_reason);
+      if (finish) {
+        // Relays (e.g. New-API / One-API) emit a trailing usage chunk with an empty choice delta after finish_reason.
+        const hasPayload = Object.entries(delta).some(([key, value]) => {
+          if (key === 'role' && (value === undefined || value === null || value === '' || value === 'assistant')) return false;
+          return value !== undefined && value !== null && value !== '' && !(Array.isArray(value) && value.length === 0);
+        });
+        if (hasPayload || finishReason !== undefined) throw new AiProtocolError('INVALID_RESPONSE');
+        return;
+      }
+      if (Object.entries(delta).some(([key, value]) => !['role', 'content', 'tool_calls', 'reasoning_content', 'reasoning', 'refusal', 'obfuscation'].includes(key)
+        && value !== undefined && value !== null && !(Array.isArray(value) && value.length === 0))) throw new AiProtocolError('UNSUPPORTED');
+      if (delta.role !== undefined && delta.role !== null && delta.role !== '' && delta.role !== 'assistant') throw new AiProtocolError('INVALID_RESPONSE');
       if (delta.content !== undefined && delta.content !== null) await output.append(delta.content);
       if (delta.refusal !== undefined && delta.refusal !== null) await output.append(delta.refusal);
-      if (delta.reasoning_content !== undefined && delta.reasoning_content !== null) {
-        const text = string(delta.reasoning_content); reasoningBytes += Buffer.byteLength(text);
+      const reasoningDelta = delta.reasoning_content !== undefined && delta.reasoning_content !== null ? delta.reasoning_content
+        : delta.reasoning !== undefined && delta.reasoning !== null ? delta.reasoning : undefined;
+      if (reasoningDelta !== undefined) {
+        const text = string(reasoningDelta); reasoningBytes += Buffer.byteLength(text);
         if (reasoningBytes > context.limits.continuationBytes) throw new AiProtocolError('TOO_LARGE');
         reasoning += text;
         await output.appendReasoning(text);
       }
-      for (const value of delta.tool_calls === undefined ? [] : list(delta.tool_calls)) {
+      for (const value of delta.tool_calls === undefined || delta.tool_calls === null ? [] : list(delta.tool_calls)) {
         const item = object(value); const key = index(item.index);
         let call = calls.get(key);
         if (!call) {
           if (calls.size >= context.limits.toolCalls) throw new AiProtocolError('TOO_LARGE');
           call = { id: '', name: '', arguments: '', bytes: 0 }; calls.set(key, call);
         }
-        if (item.type !== undefined && item.type !== 'function') throw new AiProtocolError('UNSUPPORTED');
-        if (item.id !== undefined) call.id += string(item.id);
-        const fn = item.function === undefined ? {} : object(item.function);
-        if (Object.keys(fn).some(key => !['name', 'arguments'].includes(key))) throw new AiProtocolError('UNSUPPORTED');
-        if (fn.name !== undefined) call.name += string(fn.name);
-        if (fn.arguments !== undefined) { const text = string(fn.arguments); call.bytes += Buffer.byteLength(text); call.arguments += text; }
+        if (item.type !== undefined && item.type !== null && item.type !== '' && item.type !== 'function') throw new AiProtocolError('UNSUPPORTED');
+        if (item.id !== undefined && item.id !== null) call.id += string(item.id);
+        const fn = item.function === undefined || item.function === null ? {} : object(item.function);
+        if (Object.entries(fn).some(([key, value]) => !['name', 'arguments'].includes(key) && value !== undefined && value !== null)) throw new AiProtocolError('UNSUPPORTED');
+        if (fn.name !== undefined && fn.name !== null) call.name += string(fn.name);
+        if (fn.arguments !== undefined && fn.arguments !== null) { const text = string(fn.arguments); call.bytes += Buffer.byteLength(text); call.arguments += text; }
         if (call.id.length > 256 || call.name.length > 64 || call.bytes > context.limits.toolArgumentsBytes) throw new AiProtocolError('TOO_LARGE');
       }
-      if (choice.finish_reason !== undefined && choice.finish_reason !== null) {
-        finish = string(choice.finish_reason);
+      if (finishReason !== undefined) {
+        finish = finishReason;
         if (!['stop', 'tool_calls'].includes(finish)) throw new AiProtocolError(finish === 'length' ? 'OUTPUT_LIMIT' : 'UNSUPPORTED');
       }
     },
