@@ -4,13 +4,14 @@
 
 轻量、单进程的 Telegram Bot 与内置 AI Agent，附带现代同源 Web 管理后台（支持 Telegram Mini App 与浏览器 OIDC 登录）。
 
-[![Docker Hub](https://img.shields.io/badge/Docker%20Hub-misakamoe%2Fmisaka0-476c45?style=flat-square&logo=docker&logoColor=white)](https://hub.docker.com/r/misakamoe/misaka0)
-[![Node.js](https://img.shields.io/badge/Node.js-24%20LTS-476c45?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-ESM-3178c6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![grammY](https://img.shields.io/badge/Bot-grammY-5c5650?style=flat-square&logo=telegram&logoColor=white)](https://grammy.dev/)
-[![Fastify](https://img.shields.io/badge/Server-Fastify%205-2e3133?style=flat-square&logo=fastify&logoColor=white)](https://fastify.dev/)
-[![React](https://img.shields.io/badge/WebUI-React%20%2B%20Vite-46727c?style=flat-square&logo=react&logoColor=white)](https://react.dev/)
-[![i18n](https://img.shields.io/badge/Languages-简%20%7C%20繁%20%7C%20EN%20%7C%20日本語-9c7559?style=flat-square)](#内置功能与模块)
+[![Release](https://img.shields.io/github/v/release/Misakamoe/Misaka0?style=flat-square&label=Release&labelColor=2e3133&color=385736&logo=github&logoColor=f5f0e8)](https://github.com/Misakamoe/Misaka0/releases)
+[![Docker Hub](https://img.shields.io/badge/Docker%20Hub-misakamoe%2Fmisaka0-2e5660?style=flat-square&labelColor=2e3133&logo=docker&logoColor=f5f0e8)](https://hub.docker.com/r/misakamoe/misaka0)
+[![Node.js](https://img.shields.io/badge/Node.js-24%20LTS-385736?style=flat-square&labelColor=2e3133&logo=node.js&logoColor=f5f0e8)](https://nodejs.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-ESM-2e5660?style=flat-square&labelColor=2e3133&logo=typescript&logoColor=f5f0e8)](https://www.typescriptlang.org/)
+[![grammY](https://img.shields.io/badge/Bot-grammY-6e4c34?style=flat-square&labelColor=2e3133&logo=telegram&logoColor=f5f0e8)](https://grammy.dev/)
+[![Fastify](https://img.shields.io/badge/Server-Fastify%205-7a3e3b?style=flat-square&labelColor=2e3133&logo=fastify&logoColor=f5f0e8)](https://fastify.dev/)
+[![React](https://img.shields.io/badge/WebUI-React%20%2B%20Vite-2e5660?style=flat-square&labelColor=2e3133&logo=react&logoColor=f5f0e8)](https://react.dev/)
+[![i18n](https://img.shields.io/badge/Languages-简%20%7C%20繁%20%7C%20EN%20%7C%20日本語-6e4c34?style=flat-square&labelColor=2e3133)](#内置功能与模块)
 
 </div>
 
@@ -222,7 +223,6 @@ server {
 - **数据备份**：所有持久化状态（JSON 文件、`ai.sqlite` 与自动生成的 `ai-master.key`）均存放在 `MISAKA_DATA_DIR`（Docker 默认为 `misaka_data` 卷）。定期备份该目录即可完整迁移；请勿让多个实例同时挂载同一数据目录。
 - **为什么扩展页提示本地沙箱不可用（`CGROUP_DELEGATION_FAILED`）？**
   这不是硬件限制。在标准只读、非特权 Docker 容器中，`/sys/fs/cgroup` 默认只读且未向容器委派可写 cgroup v2 子树，本地代码执行沙箱为保障隔离安全会自动禁用。AI 对话、联网搜索、所有内置模块以及远程沙箱/MCP 均不受任何影响。
-- **历史归档**：早期 Python 版本作为只读归档保留在 `legacy/ptb/`，不参与当前运行。
 
 ---
 

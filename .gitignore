@@ -4,7 +4,6 @@ dist/
 .env.*
 !.env.example
 data/
-config/*.json
 logs/
 *.log
 *.bak
@@ -15,11 +14,7 @@ test-results/
 *.tsbuildinfo
 .cache/
 .vite/
-.kilo/plans/
-.kilo/agent-manager.json
-__pycache__/
-*.py[cod]
-venv/
+.kilo/
 .idea/
 .vscode/
 .DS_Store

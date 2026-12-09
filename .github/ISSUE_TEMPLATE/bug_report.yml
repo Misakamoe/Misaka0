@@ -1,75 +1,91 @@
-name: Bug Report
-description: Report a bug to help us improve
-title: "[BUG] "
+name: Bug Report / 问题反馈
+description: Report a bug or unexpected behavior / 反馈错误或异常行为
+title: "[Bug] "
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Report issues in the Node.js core or WebUI. Archived Python modules are not connected.
-        Never include bot tokens, cookies, initData, authorization codes, or raw configuration files.
+        Thanks for reporting a bug! Please remove all sensitive data (Bot Token, API keys, cookies, `initData`, `.env`) before submitting.
+        感谢反馈问题！提交前请务必移除所有敏感信息（Bot Token、API 密钥、Cookie、`initData`、`.env`）。
 
-  - type: input
-    id: module-name
+  - type: dropdown
+    id: area
     attributes:
-      label: Component
-      description: Which native component has the issue?
-      placeholder: e.g. core, Telegram commands, WebUI, authentication
-    validations:
-      required: true
-
-  - type: input
-    id: module-version
-    attributes:
-      label: Node.js Version
-      description: The Node.js 24 version used by the runtime
-      placeholder: e.g. 24.22.2
-    validations:
-      required: true
-
-  - type: textarea
-    id: description
-    attributes:
-      label: Issue Description
-      description: Describe what's happening and what you expected instead
-      placeholder: When I use the command, X happens instead of Y...
-    validations:
-      required: true
-
-  - type: textarea
-    id: reproduce
-    attributes:
-      label: How to Reproduce
-      description: Steps to reproduce the behavior
-      placeholder: How can we reproduce this issue?
+      label: Area / 所属范围
+      description: |
+        Select the part where the issue occurred.
+        选择问题所在的模块或范围。
+      options:
+        - Telegram Bot / 机器人交互
+        - AI / AI 对话与面板
+        - WebUI / 管理后台与登录
+        - RSS / 订阅推送
+        - Moderation / 群管理
+        - Modules / 其他内置模块（天气、汇率、贴纸等）
+        - Deployment / Docker 与部署
     validations:
       required: true
 
   - type: dropdown
     id: deployment
     attributes:
-      label: Deployment
-      description: How are you running the bot?
+      label: Deployment / 部署方式
       options:
-        - Docker
-        - Docker Compose
-        - Node.js / npm
-        - Other
+        - Docker / Docker Compose
+        - Source (Node.js 24) / 源码部署
+        - Other / 其他
     validations:
       required: true
 
   - type: input
-    id: bot-version
+    id: version
     attributes:
-      label: Bot Version
-      description: Version or commit hash of the bot
-      placeholder: e.g. v1.0.0 or commit hash like 7a2d3f5
+      label: Version / 版本
+      description: |
+        Release tag or image tag you are running.
+        当前运行的发行版或镜像标签。
+      placeholder: e.g. v2.0.0 / latest
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Description / 问题描述
+      description: |
+        Explain what happened and what you expected instead.
+        请描述实际现象以及你预期的正常行为。
+      placeholder: |
+        Actual / 实际表现:
+        Expected / 预期表现:
     validations:
       required: true
 
   - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce / 复现步骤
+      description: |
+        Optional. Minimal steps to trigger the issue.
+        可选，触发该问题的最简操作步骤。
+      placeholder: |
+        1. ...
+        2. ...
+
+  - type: textarea
     id: logs
     attributes:
-      label: Logs/Screenshots
-      description: Add only sanitized logs or screenshots, with all credentials and personal data removed
+      label: Logs or Screenshots / 日志或截图
+      description: |
+        Optional. Paste sanitized logs or attach screenshots.
+        可选，粘贴脱敏后的日志或直接拖入截图。
       render: shell
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Checklist / 提交前确认
+      options:
+        - label: I have removed all tokens, API keys, and personal data. / 我已移除所有密钥与隐私信息。
+          required: true
+        - label: I have tested on the latest release/image. / 我已在最新版本或镜像上复现。
+          required: false

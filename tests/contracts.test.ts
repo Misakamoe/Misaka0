@@ -1,6 +1,5 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createInstance } from 'i18next';
@@ -173,11 +172,7 @@ describe('legacy and frontend isolation', () => {
     expect(rules).not.toContain('!legacy/');
   });
 
-  it('retains exact archived bytes and registers only explicitly migrated native modules', async () => {
-    const manifest = JSON.parse(await readFile('legacy/ptb/manifest.json', 'utf8')) as { files: { path: string; archive: string | null; sha256: string }[] };
-    const archived = manifest.files.filter(file => file.archive);
-    expect(archived).toHaveLength(39);
-    for (const file of archived) expect(createHash('sha256').update(await readFile(file.archive!)).digest('hex'), file.path).toBe(file.sha256);
+  it('registers only explicitly declared native modules and keeps dependencies lean', async () => {
     expect(modules).toEqual([{ metadata: {
       id: 'alias', nameKey: 'web:modules.aliasName', descriptionKey: 'web:modules.aliasDescription',
       schema_version: 1, configurable: true,

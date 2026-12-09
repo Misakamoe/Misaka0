@@ -1,37 +1,107 @@
-name: Node Core Checks
+name: CI, Docker & Release
+
 on:
   push:
+    branches: [main, master]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (optional, e.g. v2.0.0)"
+        required: false
+        default: ""
+      prerelease:
+        description: "Mark release as prerelease"
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
+env:
+  DOCKERHUB_IMAGE: misakamoe/misaka0
+
 jobs:
   quality:
     runs-on: ubuntu-latest
+    outputs:
+      should_release: ${{ steps.version.outputs.should_release }}
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect release version
+        id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+          INPUT_PRERELEASE: ${{ github.event.inputs.prerelease }}
+        run: |
+          VERSION=""
+          PRERELEASE="false"
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "$INPUT_VERSION" ]; then
+            VERSION="$INPUT_VERSION"
+          elif [ "$EVENT_NAME" = "push" ] && [ "$REF_TYPE" = "tag" ]; then
+            if printf '%s\n' "$REF_NAME" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+              VERSION="$REF_NAME"
+            fi
+          elif [ "$EVENT_NAME" = "push" ]; then
+            COMMIT_SUBJECT="$(git log -1 --pretty=format:%s)"
+            VERSION="$(printf '%s\n' "$COMMIT_SUBJECT" | grep -Eo 'v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?' | head -n 1 || true)"
+          fi
+
+          if [ -n "$VERSION" ]; then
+            case "$VERSION" in
+              v*) ;;
+              *) VERSION="v$VERSION" ;;
+            esac
+            if [ "$INPUT_PRERELEASE" = "true" ] || printf '%s\n' "$VERSION" | grep -q '-'; then
+              PRERELEASE="true"
+            fi
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+            echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+            echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            echo "version=" >> "$GITHUB_OUTPUT"
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-      - name: Install video sticker codec
+
+      - name: Install ffmpeg for video sticker tests
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
-      - run: npm test
+      - run: mkdir -p /tmp/kilo && npm test
       - run: npm run build
       - run: npm run verify:dist
-      - run: npm run verify:archive
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
-      - name: Validate Compose without printing expanded configuration
+
+      - name: Validate Compose configuration
         run: docker compose config --quiet
         env:
           MISAKA_BOT_TOKEN: 12345:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
           MISAKA_ADMIN_IDS: 1
+
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -39,18 +109,153 @@ jobs:
           path: test-results/
           retention-days: 7
 
-  image:
+  docker:
     needs: quality
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build only, never publish
-        run: docker build -t misaka-core:ci .
-      - name: Verify runtime isolation without network or credentials
+
+      - name: Set up QEMU
+        if: github.event_name != 'pull_request'
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build linux/amd64 image for offline smoke verification
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: misaka0:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Verify hardened offline runtime image
         run: >-
-          docker run --rm --network none --entrypoint node misaka-core:ci
-          --input-type=module -e
-          'import {existsSync} from "node:fs";
-          for (const p of ["legacy","src",".git",".env","bot.py","requirements.txt","node_modules/typescript","/usr/bin/python3"])
-          if (existsSync(p)) throw new Error(`Unexpected runtime path: ${p}`);
-          await import("./dist/src/app.js");'
+          docker run --rm -i --network none --read-only
+          --tmpfs /tmp:rw,noexec,nosuid,size=64m
+          --cap-drop ALL --security-opt no-new-privileges:true
+          --pids-limit 256 --memory 256m --cpus 1
+          --entrypoint node misaka0:ci --input-type=module -
+          < tests/support/runtime-image-smoke.mjs
+
+      - name: Check Docker Hub credentials
+        id: dockerhub
+        if: github.event_name != 'pull_request'
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          elif [ "$REPO" = "Misakamoe/Misaka0" ]; then
+            echo "::error::Missing DOCKERHUB_USERNAME or DOCKERHUB_TOKEN secret."
+            exit 1
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Compute Docker Hub tags
+        id: tags
+        if: github.event_name != 'pull_request' && steps.dockerhub.outputs.enabled == 'true'
+        env:
+          IMAGE: ${{ env.DOCKERHUB_IMAGE }}
+          VERSION: ${{ needs.quality.outputs.version }}
+          PRERELEASE: ${{ needs.quality.outputs.prerelease }}
+        run: |
+          TAGS=""
+          if [ "$PRERELEASE" != "true" ]; then
+            TAGS="${IMAGE}:latest"
+          fi
+          if [ -n "$VERSION" ]; then
+            SEMVER="${VERSION#v}"
+            TAGS="${TAGS:+${TAGS},}${IMAGE}:${VERSION},${IMAGE}:${SEMVER}"
+          fi
+          echo "tags=$TAGS" >> "$GITHUB_OUTPUT"
+
+      - name: Login to Docker Hub
+        if: github.event_name != 'pull_request' && steps.dockerhub.outputs.enabled == 'true'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push multi-arch image to Docker Hub
+        if: github.event_name != 'pull_request' && steps.dockerhub.outputs.enabled == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ needs.quality.outputs.version || github.sha }}
+
+  release:
+    needs: [quality, docker]
+    if: github.event_name != 'pull_request' && needs.quality.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Generate concise release notes
+        env:
+          VERSION: ${{ needs.quality.outputs.version }}
+          IMAGE: ${{ env.DOCKERHUB_IMAGE }}
+          REPO: ${{ github.repository }}
+        run: |
+          PREV_TAG="$(git describe --tags --abbrev=0 --exclude "$VERSION" "${GITHUB_SHA}^" 2>/dev/null || true)"
+          if [ -n "$PREV_TAG" ]; then
+            RANGE="${PREV_TAG}..${GITHUB_SHA}"
+          else
+            RANGE="${GITHUB_SHA}"
+          fi
+
+          ALL_COMMITS="$(git log --no-merges --pretty=format:'- %s (%h)' "$RANGE")"
+          ESCAPED_VERSION="$(printf '%s' "$VERSION" | sed 's/[.[\*^$()+?{|]/\\&/g')"
+          FILTERED="$(printf '%s\n' "$ALL_COMMITS" | grep -Ev "^- (chore|release)(\([^)]+\))?:.*${ESCAPED_VERSION}" || true)"
+          if [ -n "$FILTERED" ]; then
+            COMMITS="$FILTERED"
+          else
+            COMMITS="$ALL_COMMITS"
+          fi
+
+          TOTAL="$(printf '%s\n' "$COMMITS" | sed '/^$/d' | wc -l | tr -d ' ')"
+          SHOWN="$(printf '%s\n' "$COMMITS" | sed '/^$/d' | head -n 15)"
+
+          {
+            echo "### Changes"
+            printf '%s\n' "$SHOWN"
+            if [ "$TOTAL" -gt 15 ]; then
+              echo "- ... and $((TOTAL - 15)) more commits"
+            fi
+            echo ""
+            echo "### Docker"
+            echo "\`docker pull ${IMAGE}:${VERSION}\`"
+            if [ -n "$PREV_TAG" ]; then
+              echo ""
+              echo "**Full Changelog**: https://github.com/${REPO}/compare/${PREV_TAG}...${VERSION}"
+            fi
+          } > release-notes.md
+
+          cat release-notes.md
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.quality.outputs.version }}
+          name: ${{ needs.quality.outputs.version }}
+          body_path: release-notes.md
+          draft: false
+          prerelease: ${{ needs.quality.outputs.prerelease == 'true' }}

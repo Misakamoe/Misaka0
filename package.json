@@ -1,6 +1,6 @@
 {
   "name": "misaka-core",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -22,7 +22,6 @@
     "check:resources": "node scripts/check-resource-envelope.mjs",
     "verify:resources": "node scripts/check-resource-envelope.mjs --require-limit",
     "start": "node dist/src/index.js",
-    "verify:archive": "node scripts/verify-archive.mjs",
     "verify:dist": "node scripts/verify-dist.mjs"
   },
   "dependencies": {

@@ -12,5 +12,5 @@
     "types": ["node"]
   },
   "include": ["src/**/*.ts", "shared/**/*.ts", "tests/**/*.ts", "*.ts"],
-  "exclude": ["legacy", "node_modules", "dist", "webui"]
+  "exclude": ["node_modules", "dist", "webui"]
 }

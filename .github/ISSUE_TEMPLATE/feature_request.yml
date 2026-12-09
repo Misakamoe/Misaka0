@@ -1,25 +1,43 @@
-name: Feature Request
-description: Suggest an idea for this project
-title: "[FEATURE] "
+name: Feature Request / 功能建议
+description: Propose a new feature or improvement / 提出新功能或体验改进建议
+title: "[Feature] "
 labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for suggesting a new feature!
+        Have an idea to improve Misaka0? Share the use case below.
+        欢迎提出关于 御坂ゼロ (Misaka0) 的功能或体验建议。
 
-  - type: textarea
-    id: description
+  - type: dropdown
+    id: category
     attributes:
-      label: Feature Description
-      description: Describe what you want and why it would be useful
-      placeholder: I would like to see...
+      label: Category / 功能分类
+      options:
+        - AI / AI 能力与控制面板
+        - WebUI / 管理后台
+        - Telegram Bot / 机器人交互
+        - Built-in Modules / 内置模块
+        - Deployment / 部署与文档
     validations:
       required: true
 
   - type: textarea
-    id: context
+    id: goal
     attributes:
-      label: Additional Context
-      description: Any other context, screenshots, or examples
-      placeholder: More details, examples, or screenshots...
+      label: Problem or Goal / 需求背景
+      description: |
+        What problem does this solve, or what workflow would it improve?
+        希望解决什么问题，或改善什么使用场景？
+      placeholder: Describe the scenario and why this would help...
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Suggested Solution / 期望方案
+      description: |
+        Optional. Describe how you imagine it working, or share references.
+        可选，描述你期望的交互方式、配置项或参考案例。
+      placeholder: Optional design notes, examples, or screenshots...

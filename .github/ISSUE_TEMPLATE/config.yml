@@ -1,1 +1,5 @@
 blank_issues_enabled: false
+contact_links:
+  - name: README / 部署与使用文档
+    url: https://github.com/Misakamoe/Misaka0#readme
+    about: Check setup, Docker Compose, reverse proxy, and FAQ first / 查阅部署指南、反代配置与常见问题

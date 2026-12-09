@@ -1,25 +1,43 @@
-name: Question
-description: Ask a question about this project
-title: "[QUESTION] "
+name: Question / 使用咨询
+description: Ask a question about deployment, configuration, or usage / 咨询部署、配置或使用问题
+title: "[Question] "
 labels: ["question"]
 body:
   - type: markdown
     attributes:
       value: |
-        Use this template if you have questions about how to use the project, its features, or other aspects.
+        Please check the README first, and never include Bot Tokens, API keys, or `.env` secrets.
+        提问前请先查阅 README，切勿泄露 Bot Token、API 密钥或 `.env` 内容。
 
-  - type: textarea
-    id: question
+  - type: dropdown
+    id: topic
     attributes:
-      label: Your Question
-      description: What would you like to know?
-      placeholder: I'd like to understand how to...
+      label: Topic / 咨询主题
+      options:
+        - Deployment & Reverse Proxy / 部署与反向代理
+        - AI & Web Search Setup / AI 与联网搜索配置
+        - WebUI & Login / 管理后台与登录
+        - Modules & Commands / 内置模块与命令
+        - Other / 其他
     validations:
       required: true
 
   - type: textarea
-    id: attempted
+    id: question
     attributes:
-      label: What I've Tried
-      description: Have you tried anything to solve your problem?
-      placeholder: I've already looked at...
+      label: Your Question / 问题描述
+      description: |
+        What would you like to know?
+        请清楚描述你遇到的问题或想了解的内容。
+      placeholder: How do I configure...
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Context / 补充说明
+      description: |
+        Optional. Share what you already tried or a sanitized config snippet.
+        可选，说明已尝试的方法或提供脱敏配置片段。
+      placeholder: Optional context...
