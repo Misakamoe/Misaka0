@@ -52,8 +52,16 @@
       "title": "运行限额", "maxConcurrentRuns": "最大并发数 (1-4)", "maxQueuedRuns": "最大排队数 (0-16)",
       "dailyRuns": "每日运行上限 (UTC)", "maxStorageMb": "数据库体积上限 (MiB)", "maxConversations": "单范围最大对话数",
       "maxTurns": "单对话最大轮数", "dailyCostMicros": "每日费用上限（微元）",
-      "enableSearch": "启用 DeepSeek 联网搜索", "searchMaxResults": "单次最大搜索结果数",
-      "needDeepSeek": "联网搜索需要一个指向 https://api.deepseek.com 的供应商。"
+      "enableSearch": "启用联网搜索（纯 HTTP，免浏览器）", "searchEngine": "搜索服务", "searchMaxResults": "单次最大搜索结果数",
+      "searchBaseUrl": "搜索服务地址 (HTTPS)", "searchUrlRequired": "SearXNG 需要填写 HTTPS 服务地址。",
+      "searchUrlHelpRequired": "填写自建 SearXNG 的 HTTPS 地址，例如 https://search.example.com。",
+      "searchUrlHelpOptional": "留空使用官方默认地址，也可填写自建或中转 HTTPS 地址。",
+      "searchKeyHelp": "填写对应搜索服务商的 API Key，仅加密保存在本地密钥库。",
+      "engines": {
+        "duckduckgo": "DuckDuckGo（免配置・免费）", "searxng": "SearXNG（自建・免费）",
+        "tavily": "Tavily (API Key)", "brave": "Brave Search (API Key)",
+        "serper": "Serper (API Key)", "exa": "Exa (API Key)", "deepseek": "DeepSeek (API Key)"
+      }
     },
     "media": {
       "inputHelp": "图片理解属于输入能力，需同时勾选文本与图片。",
@@ -67,10 +75,10 @@
       "loading": "加载工具列表中...", "loadFailed": "工具列表加载失败。", "atLimit": "最多选择 {{limit}} 个工具。",
       "unknown": "其他已保存工具", "unknownHelp": "不在当前目录中的工具标识，如需移除请取消勾选。",
       "saved": "已选工具", "savedHelp": "工具目录暂不可用，保留现有配置。", "empty": "暂无可用工具。", "noMatches": "没有匹配的工具。",
-      "searchSetup": "需在「限额与搜索」中启用 DeepSeek 搜索。",
+      "searchSetup": "需在「限额与搜索」中启用联网搜索。",
       "localSetup": "当前主机未启用本地沙箱。",
       "extensionSetup": "需先在「扩展」页完成对应配置。",
-      "groups": { "search": "联网搜索", "rate": "汇率", "weather": "天气", "rss": "RSS", "sticker": "贴纸", "subconv": "订阅转换", "memory": "记忆", "skills": "技能", "mcp": "MCP", "sandbox": "远程沙箱", "local": "本地执行", "automation": "定时任务", "alias": "别名", "core": "基础信息", "ai": "AI 工具", "other": "其他" },
+      "groups": { "search": "联网搜索", "rate": "汇率", "weather": "天气", "rss": "RSS", "sticker": "贴纸", "subconv": "订阅转换", "relay": "替身联系", "memory": "记忆", "skills": "技能", "mcp": "MCP", "sandbox": "远程沙箱", "local": "本地执行", "automation": "定时任务", "alias": "别名", "core": "基础信息", "ai": "AI 工具", "other": "其他" },
       "effects": { "read": "读取", "personal_write": "个人写入", "write": "写入", "destructive": "删除", "permission": "管理" },
       "scopes": { "private": "私聊", "group": "群聊", "both": "私聊/群聊" },
       "permissions": { "self": "本人", "superadmin": "超管", "group_admin": "群管", "chat_manager": "管理员" },
@@ -81,6 +89,7 @@
         "rate_convert": "汇率换算", "rate_currencies": "币种列表", "weather_default_get": "读取默认地点", "weather_default_set": "设置默认地点", "weather_query": "查询天气", "weather_search": "搜索地点",
         "sticker_cancel": "取消转换", "sticker_convert": "转换贴纸", "sticker_inspect": "贴纸信息", "sticker_sources": "贴纸列表",
         "subconv_generate_owned": "生成转换链接", "subconv_options_set": "修改转换选项", "subconv_settings_get": "读取转换设置", "subconv_sources": "订阅来源",
+        "relay_settings_get": "读取替身开关", "relay_settings_set": "开关替身模式",
         "ai_fetch": "抓取网页", "ai_search": "联网搜索", "ai_memory_forget": "删除记忆", "ai_memory_propose": "记录记忆", "ai_memory_read": "读取记忆", "ai_memory_revise": "修改记忆",
         "ai_automations_create": "创建任务", "ai_automations_list": "任务列表", "ai_automations_pause": "暂停任务", "ai_automations_remove": "删除任务", "ai_automations_update": "修改任务",
         "ai_skills_list": "技能列表", "ai_skills_load": "加载技能", "ai_mcp_stdio_call": "调用本地 MCP", "ai_mcp_stdio_list": "本地 MCP 列表", "ai_mcp_stdio_read": "读取本地 MCP", "ai_mcp_stdio_resource": "本地 MCP 资源", "ai_sandbox_local_execute": "本地沙箱执行",
@@ -89,7 +98,7 @@
     },
     "dailyRunLimit": "每日运行上限：{{limit}} 次 (UTC)",
     "applyRecommended": "应用推荐限额", "recommendedHelp": "将用量预设提升到推荐上限并将每日次数提高至 500。",
-    "searchStatus": { "title": "联网搜索", "disabled": "未启用", "provider": "需配置 DeepSeek 供应商", "credential": "缺少密钥", "noTools": "未在预设中勾选搜索工具", "configured": "已配置", "help": "使用 DeepSeek 官方接口提供网页搜索与抓取。", "open": "前往配置" },
+    "searchStatus": { "title": "联网搜索", "disabled": "未启用", "provider": "搜索服务配置不完整", "credential": "缺少密钥", "noTools": "未在预设中勾选搜索工具", "configured": "已配置", "help": "默认使用免配置、免费的 DuckDuckGo 纯 HTTP 搜索与网页抓取，不依赖对话供应商，无需 Chromium。", "open": "前往配置" },
     "advanced": "高级设置", "advancedHelp": "管理供应商、预设、授权与扩展。", "localExecution": "本地沙箱状态", "ready": "AI 已就绪。", "unpriced": "部分预设未填写单价，仅统计用量。",
     "setup": {
       "title": "快速开始配置 AI", "help": "选择服务商、填入 API Key 和模型名即可启用。",
@@ -140,12 +149,12 @@
       "executors": "配置远程或本地代码执行器。", "executionLimits": "单次沙箱运行的资源上限。", "localProfiles": "本地沙箱执行配置。", "stdioProfiles": "本地 stdio MCP 配置。", "files": "包内相对路径与文本内容，总大小不超过 32 KiB。",
       "scope": "目标 Bot 与聊天范围。", "scopes": "允许访问的范围列表。", "credentialAuthority": "密钥归属模式。", "readTools": "只读工具白名单。", "remoteSandbox": "远程执行器配置。", "profiles": "沙箱配置项。", "reviewedDigest": "配置内容 SHA-256 摘要。", "remoteLimits": "远程执行资源上限。",
       "inputCapabilities": "模型支持的输入类型。", "outputCapabilities": "模型支持的输出类型。", "pricing": "每百万 Token 单价（微元，金额模式使用）。", "retention": "数据保留策略。",
-      "providers": "配置上游 AI API 供应商。", "presets": "将供应商、模型、工具和限额组合为预设。", "grants": "授予私聊用户或群聊使用指定预设的权限。", "deniedUserIds": "禁止使用 AI 的用户 ID。", "limits": "实例级并发、队列与存储上限。", "search": "使用 DeepSeek 提供网页搜索。", "skills": "已审核的技能包。", "mcp": "外部 MCP 服务配置。", "sandbox": "本地沙箱配置。", "credentialRef": "格式为 vault:name 或 env:name。", "allowedOrigins": "允许请求的 HTTPS 域名列表。", "tools": "预设可调用的工具列表。",
+      "providers": "配置上游 AI API 供应商。", "presets": "将供应商、模型、工具和限额组合为预设。", "grants": "授予私聊用户或群聊使用指定预设的权限。", "deniedUserIds": "禁止使用 AI 的用户 ID。", "limits": "实例级并发、队列与存储上限。", "search": "联网搜索与网页抓取（默认免配置 DuckDuckGo）。", "skills": "已审核的技能包。", "mcp": "外部 MCP 服务配置。", "sandbox": "本地沙箱配置。", "credentialRef": "格式为 vault:name 或 env:name。", "allowedOrigins": "允许请求的 HTTPS 域名列表。", "tools": "预设可调用的工具列表。",
       "budget": "单次请求的 Token、工具调用与时长上限。", "expiresAt": "可选的过期时间（UTC）。", "system": "附加给模型的系统提示词。"
     },
     "options": { "cost": "金额模式", "usage": "用量模式", "service": "服务凭据", "owner": "用户凭据", "javascript": "JavaScript", "python": "Python", "standard": "标准", "fable-30-days-approved": "Fable 30 天保留", "png": "PNG", "jpeg": "JPEG", "webp": "WebP", "max_tokens": "max_tokens", "max_completion_tokens": "max_completion_tokens", "openai-responses": "OpenAI Responses", "anthropic-messages": "Anthropic Messages", "google-generate-content": "Google Gemini", "openai-chat-completions": "OpenAI Chat Completions", "text": "文本", "image": "图片", "audio": "音频", "document": "文档", "file": "文件", "private": "私聊用户", "group": "群聊", "false": "禁用" }
   },
-  "auth": { "title": "Misaka 管理后台", "description": "管理运行状态、群授权、AI 供应商与模块设置。", "login": "使用 Telegram 登录", "checking": "正在验证登录状态...", "browser": "浏览器登录", "miniapp": "Telegram Mini App", "expired": "登录已过期，请重新登录。", "loggedOut": "已退出登录。", "reopen": "请重新打开 Mini App 登录。", "openTelegram": "请在 Telegram 中私聊机器人发送 /webui 打开后台。", "logoutTitle": "退出登录？", "logoutHelp": "确认退出当前管理会话？", "logoutFailed": "退出请求未确认，请关闭此页面。" },
+  "auth": { "title": "御坂ゼロ 管理后台", "description": "管理运行状态、群授权、AI 供应商与模块设置。", "login": "使用 Telegram 登录", "checking": "正在验证登录状态...", "browser": "浏览器登录", "miniapp": "Telegram Mini App", "expired": "登录已过期，请重新登录。", "loggedOut": "已退出登录。", "reopen": "请重新打开 Mini App 登录。", "openTelegram": "请在 Telegram 中私聊机器人发送 /webui 打开后台。", "logoutTitle": "退出登录？", "logoutHelp": "确认退出当前管理会话？", "logoutFailed": "退出请求未确认，请关闭此页面。" },
   "theme": { "label": "主题", "auto": "跟随系统", "light": "浅色", "dark": "深色" },
   "state": { "loading": "加载中...", "saved": "已保存。", "dirty": "有未保存更改", "unsaved": "有未保存更改", "unchanged": "已是最新", "leaveTitle": "放弃更改？", "leaveHelp": "当前有未保存的编辑，确定离开？", "discard": "放弃", "reload": "重新加载", "reloadHelp": "重新加载会放弃未保存的编辑。", "revision": "v{{revision}}", "noValue": "未设置", "required": "必填", "validation": "请检查标出的字段。", "fieldError": "格式有误。" },
   "status": { "title": "运行状态", "description": "实时查看机器人各组件状态与资源占用。", "component": "组件", "state": "状态", "http": "Web 服务", "polling": "Telegram 轮询", "uptime": "运行时长", "uptimeValue": "{{hours}}时 {{minutes}}分 {{seconds}}秒", "updates": "已处理更新", "groups": "已授权群", "lastError": "最近错误", "noError": "无", "errorAt": "发生于 {{time}}", "footnote": "显示当前进程运行数据。" },
@@ -157,5 +166,23 @@
   "preferences": { "title": "个人偏好", "description": "界面语言设置与 Telegram 同步。", "language": "语言", "languageHelp": "自动模式跟随 Telegram 或浏览器语言。", "menuPending": "已保存，命令菜单同步稍有延迟。", "resolved": "当前显示：{{language}}。" },
   "form": { "item": "项", "emptyArray": "暂无内容。", "errors": "输入有误", "copy": "复制", "expand": "展开", "now": "现在", "clear": "清空", "date": "选择日期", "preview": "预览", "decrease": "减 1", "increase": "加 1", "optionalAdd": "添加", "optionalRemove": "移除", "optionalEmpty": "未设置", "type": "类型", "value": "值", "option": "选项 {{index}}", "key": "{{label}} 键", "unsupported": "暂不支持在此编辑。", "invalid": "格式无效。", "required": "必填项。", "enum": "请选择一个选项。", "minLength": "至少 {{limit}} 个字符。", "maxLength": "最多 {{limit}} 个字符。", "minimum": "不能小于 {{limit}}。", "maximum": "不能大于 {{limit}}。", "minItems": "至少 {{limit}} 项。", "maxItems": "最多 {{limit}} 项。", "pattern": "格式不正确。", "uniqueItems": "不能重复。" },
   "fixture": { "title": "扩展设置", "description": "设置项", "label": "标签", "connection": "连接", "endpoint": "端点", "tags": "标签", "secret": "密钥", "mode": "模式", "safe": "安全", "fast": "快速", "identity": "标识", "workers": "工作数" },
-  "confirmation": { "settingsTitle": "确认更改？", "settingsHelp": "请确认保存此次敏感设置变更。" }
+  "confirmation": { "settingsTitle": "确认更改？", "settingsHelp": "请确认保存此次敏感设置变更。" },
+  "moduleConfig": {
+    "alias": { "command": "目标命令", "name": "别名", "add": "添加别名", "aliases": "已绑定别名", "empty": "暂无自定义别名。" },
+    "rss": { "help": "管理当前超管私聊中的 RSS 订阅与关键词过滤（群内订阅请在对应群使用 /rss）。", "url": "订阅地址", "title": "自定义标题（可选）", "silent": "静默推送", "unmute": "取消静默", "include": "包含关键词（逗号分隔）", "exclude": "排除关键词（逗号分隔）", "add": "添加订阅", "editFilters": "编辑关键词过滤：{{title}}", "feed": "订阅源", "filters": "关键词", "pause": "暂停", "resume": "恢复", "empty": "暂无订阅。" },
+    "weather": { "help": "设置个人默认天气城市，私聊直接发送 /weather 或询问 AI 天气时生效。", "current": "当前默认地点", "none": "未设置", "clear": "清除默认地点", "searchLabel": "搜索城市", "searchButton": "搜索", "setDefault": "设为默认" },
+    "subconv": {
+      "backend": "后端地址", "target": "目标客户端", "preset": "快速填充预设规则", "customPreset": "自定义", "remoteConfig": "远程规则地址",
+      "include": "仅包含节点正则", "exclude": "排除节点正则", "filename": "导出文件名", "triDefault": "默认", "reset": "恢复默认设置",
+      "flags": { "emoji": "Emoji", "nodeList": "仅节点列表", "scv": "跳过证书校验", "expand": "展开规则", "sort": "节点排序", "appendType": "附加节点类型", "insert": "插入默认节点", "newName": "Clash 新字段名", "surgeDoh": "Surge DoH", "clashDoh": "Clash DoH" }
+    },
+    "relay": { "enabled": "启用替身模式（允许访客通过私聊 /contact 联系主人）", "ownerBound": "已绑定当前主人账号。", "ownerUnbound": "尚未绑定主人，启用后会自动绑定。" },
+    "moderation": {
+      "noGroups": "暂无已授权群聊，请先在「授权群聊」中添加。", "group": "选择群聊", "paused": "该群自动群管已暂停。", "resume": "恢复群管",
+      "listening": "启用消息监听", "rules": "启用规则过滤", "blockInvites": "拦截群邀请链接", "verification": "启用入群验证",
+      "reports": "启用 AI 举报审核", "digest": "启用每日群摘要", "cleanup": "自动清理服务消息",
+      "language": "群提示语言", "verifyTimeout": "入群验证超时 (30-240 秒)", "digestTime": "摘要发送时间 (HH:MM)", "digestTimeZone": "时区（留空沿用默认）",
+      "keywords": "违禁关键词组（每行一组，组内逗号分隔）", "blockedDomains": "拦截域名（逗号分隔）", "allowedDomains": "白名单域名（逗号分隔）", "exemptUsers": "豁免用户 ID（逗号分隔）"
+    }
+  }
 }

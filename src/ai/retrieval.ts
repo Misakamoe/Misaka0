@@ -1,7 +1,8 @@
 import type { LookupAddress } from 'node:dns';
 import { isIP } from 'node:net';
 import { z } from 'zod';
-import { abortable, normalizePublicUrl, publicAddress, resolveFeedAddresses } from '../network.js';
+import type { AiSearchEngine } from '../../shared/schemas/ai.js';
+import { abortable, networkGet, NetworkError, normalizePublicUrl, publicAddress, readBody, resolveFeedAddresses, type NetworkTransport } from '../network.js';
 import { AiProtocolError, createAiTransport, type AiTransport } from './transport.js';
 
 // Official contract checked 2026-11-11: https://api-docs.deepseek.com/zh-cn/guides/search/
@@ -14,25 +15,227 @@ export const deepSeekFetchInputSchema = z.strictObject({ url: z.string().min(1).
 export type DeepSeekSearchInput = z.input<typeof deepSeekSearchInputSchema>;
 export type DeepSeekFetchInput = z.input<typeof deepSeekFetchInputSchema>;
 export interface RetrievalCitation { id: string; url: string; title: string }
-export interface RetrievalUsage { billable: boolean; requests: 1; provider: 'deepseek'; operation: 'search' | 'fetch' }
+export interface RetrievalUsage { billable: boolean; requests: 1; provider: AiSearchEngine; operation: 'search' | 'fetch' }
 export interface RetrievalResult {
   trust: 'untrusted'; citations: RetrievalCitation[]; truncated: boolean; usage: RetrievalUsage;
   results: { citationId: string; title: string; url: string; snippet: string; summary: string; content: string }[];
 }
-export interface DeepSeekRetrieval {
+export interface WebRetrieval {
   search(input: DeepSeekSearchInput, options: { signal: AbortSignal }): Promise<RetrievalResult>;
   fetch(input: DeepSeekFetchInput, options: { signal: AbortSignal }): Promise<RetrievalResult>;
 }
+export type DeepSeekRetrieval = WebRetrieval;
+
+type RawItem = { title: string; url: string; snippet: string; summary: string; content: string };
+
 function safeUrl(value: string): string | undefined {
   try {
     if (/[\p{Cc}\p{Cf}]/u.test(value)) return;
     return normalizePublicUrl(value);
   } catch { return; }
 }
+
+function project(provider: AiSearchEngine, operation: 'search' | 'fetch', values: RawItem[], billable: boolean): RetrievalResult {
+  const result: RetrievalResult = { trust: 'untrusted', results: [], citations: [], truncated: false,
+    usage: { provider, operation, requests: 1, billable } };
+  let remaining = 128 * 1024;
+  const bounded = (value: string, limit: number): string => {
+    const clean = value.replace(/[\p{Cc}\p{Cf}]/gu, character => ['\n', '\t'].includes(character) ? character : '');
+    const bytes = Buffer.from(clean); const length = Math.min(remaining, limit, bytes.length);
+    let end = length;
+    while (end > 0 && end < bytes.length && (bytes[end]! & 0xc0) === 0x80) end--;
+    remaining -= end;
+    if (end !== bytes.length || clean !== value) result.truncated = true;
+    return bytes.subarray(0, end).toString('utf8');
+  };
+  for (const value of values) {
+    const url = safeUrl(value.url);
+    if (!url) { result.truncated = true; continue; }
+    const title = bounded(value.title, 1024); const citationId = `source-${result.results.length + 1}`;
+    result.citations.push({ id: citationId, url, title });
+    result.results.push({ citationId, title, url, snippet: bounded(value.snippet, 2048), summary: bounded(value.summary, 8192), content: bounded(value.content, operation === 'fetch' ? 120 * 1024 : 16 * 1024) });
+  }
+  return result;
+}
+
+function decodeHtmlEntities(input: string): string {
+  return input
+    .replace(/&#x([0-9a-fA-F]{1,6});/g, (_, hex: string) => {
+      const code = Number.parseInt(hex, 16);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
+    })
+    .replace(/&#(\d{1,7});/g, (_, dec: string) => {
+      const code = Number.parseInt(dec, 10);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
+    })
+    .replace(/&(amp|lt|gt|quot|apos|nbsp);/gi, (match, name: string) => {
+      switch (name.toLowerCase()) {
+        case 'amp': return '&';
+        case 'lt': return '<';
+        case 'gt': return '>';
+        case 'quot': return '"';
+        case 'apos': return '\'';
+        case 'nbsp': return ' ';
+        default: return match;
+      }
+    });
+}
+
+function stripTags(html: string): string {
+  return decodeHtmlEntities(html.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+}
+
+export function extractHtmlText(html: string): { title: string; content: string } {
+  const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
+  const title = titleMatch ? stripTags(titleMatch[1]!) : '';
+  const cleaned = html
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<(script|style|noscript|svg|iframe|template|head)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<\/?(?:p|div|section|article|main|header|footer|aside|nav|li|tr|h[1-6]|br|hr|blockquote|pre)[^>]*>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ');
+  const content = decodeHtmlEntities(cleaned)
+    .replace(/[ \t\r\f\v]+/g, ' ')
+    .replace(/\n[ \t]+/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return { title, content };
+}
+
+function unwrapDuckDuckGoUrl(raw: string): string {
+  const trimmed = decodeHtmlEntities(raw).trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed.startsWith('//') ? `https:${trimmed}` : trimmed, 'https://html.duckduckgo.com');
+    const uddg = parsed.searchParams.get('uddg');
+    if (uddg) return uddg;
+    return parsed.href;
+  } catch { return ''; }
+}
+
+export function parseDuckDuckGoHtml(html: string, limit: number): RawItem[] {
+  const items: RawItem[] = [];
+  const seen = new Set<string>();
+  const linkRegex = /<a\b[^>]*class="[^"]*\bresult__a\b[^"]*"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+  const matches = [...html.matchAll(linkRegex)];
+  for (let index = 0; index < matches.length && items.length < limit; index++) {
+    const current = matches[index]!;
+    const rawHref = current[1] ?? '';
+    const title = stripTags(current[2] ?? '');
+    const url = safeUrl(unwrapDuckDuckGoUrl(rawHref));
+    if (!url || !title || seen.has(url)) continue;
+    seen.add(url);
+    const sliceStart = (current.index ?? 0) + current[0].length;
+    const sliceEnd = index + 1 < matches.length ? (matches[index + 1]!.index ?? sliceStart + 2000) : Math.min(html.length, sliceStart + 2500);
+    const segment = html.slice(sliceStart, sliceEnd);
+    const snippetMatch = /<(?:a|div|span)\b[^>]*class="[^"]*\bresult__snippet\b[^"]*"[^>]*>([\s\S]*?)<\/(?:a|div|span)>/i.exec(segment);
+    const snippet = snippetMatch ? stripTags(snippetMatch[1]!) : '';
+    items.push({ title, url, snippet, summary: '', content: '' });
+  }
+  return items;
+}
+
+async function resolvePublicHost(
+  hostname: string,
+  signal: AbortSignal,
+  lookup?: (hostname: string, signal: AbortSignal) => Promise<LookupAddress[]>,
+): Promise<LookupAddress[]> {
+  const clean = hostname.replace(/^\[|\]$/g, '');
+  const addresses = isIP(clean) ? [{ address: clean, family: isIP(clean) }] : await abortable((lookup ?? resolveFeedAddresses)(clean, signal), signal);
+  if (!addresses.length || addresses.length > 32 || addresses.some(item => !publicAddress(item.address) || isIP(item.address) !== item.family)) {
+    throw new AiProtocolError('UNSAFE_URL', undefined, false);
+  }
+  return addresses;
+}
+
+async function safeHttpGet(
+  target: string,
+  options: {
+    headers?: Record<string, string>;
+    signal: AbortSignal;
+    http?: NetworkTransport;
+    lookup?: (hostname: string, signal: AbortSignal) => Promise<LookupAddress[]>;
+    maxBytes?: number;
+    maxRedirects?: number;
+  },
+): Promise<{ finalUrl: string; status: number; contentType: string; body: Buffer }> {
+  const http = options.http ?? networkGet;
+  const maxBytes = options.maxBytes ?? 1024 * 1024;
+  const maxRedirects = options.maxRedirects ?? 3;
+  let current = safeUrl(target);
+  if (!current) throw new AiProtocolError('UNSAFE_URL', undefined, false);
+  const timer = new AbortController();
+  const deadline = setTimeout(() => timer.abort(), 20_000);
+  deadline.unref();
+  const signal = AbortSignal.any([options.signal, timer.signal]);
+  try {
+    for (let hop = 0; hop <= maxRedirects; hop++) {
+      signal.throwIfAborted();
+      const parsed = new URL(current);
+      const addresses = await resolvePublicHost(parsed.hostname, signal, options.lookup);
+      signal.throwIfAborted();
+      const response = await abortable(http(parsed, {
+        addresses,
+        headers: {
+          'user-agent': 'Mozilla/5.0 (compatible; Misaka/0.1; +https://github.com/Misakamoe/Misaka0)',
+          'accept-encoding': 'gzip, deflate, br',
+          accept: 'text/html, application/xhtml+xml, application/json, text/plain;q=0.9, */*;q=0.1',
+          ...options.headers,
+        },
+        signal,
+      }), signal);
+      if ([301, 302, 303, 307, 308].includes(response.status) && response.headers.location && hop < maxRedirects) {
+        response.body.destroy();
+        let nextHref: string;
+        try { nextHref = new URL(response.headers.location, parsed).href; } catch { throw new AiProtocolError('UNSAFE_URL', undefined, false); }
+        const checked = safeUrl(nextHref);
+        if (!checked) throw new AiProtocolError('UNSAFE_URL', undefined, false);
+        current = checked;
+        continue;
+      }
+      if (response.status !== 200) {
+        response.body.destroy();
+        throw new AiProtocolError(response.status === 401 || response.status === 403 ? 'AUTH' : response.status === 429 ? 'QUOTA' : 'NETWORK', response.status, false);
+      }
+      const contentType = response.headers['content-type']?.split(';', 1)[0]?.trim().toLowerCase() ?? 'text/plain';
+      const body = await readBody(response, signal, maxBytes);
+      return { finalUrl: current, status: response.status, contentType, body };
+    }
+    throw new AiProtocolError('NETWORK', undefined, false);
+  } catch (error) {
+    if (error instanceof AiProtocolError) throw error;
+    if (error instanceof NetworkError) {
+      if (error.code === 'UNSAFE_URL') throw new AiProtocolError('UNSAFE_URL', undefined, false);
+      if (error.code === 'TOO_LARGE') throw new AiProtocolError('TOO_LARGE', undefined, false);
+      if (error.code === 'TIMEOUT') throw new AiProtocolError(options.signal.aborted ? 'CANCELLED' : 'TIMEOUT', undefined, false);
+      throw new AiProtocolError('NETWORK', error.status, false);
+    }
+    if (signal.aborted) throw new AiProtocolError(options.signal.aborted ? 'CANCELLED' : 'TIMEOUT', undefined, false);
+    throw new AiProtocolError('NETWORK', undefined, false);
+  } finally {
+    clearTimeout(deadline);
+  }
+}
+
+async function fetchPublicPage(
+  input: DeepSeekFetchInput,
+  provider: AiSearchEngine,
+  options: { signal: AbortSignal; http?: NetworkTransport; lookup?: (hostname: string, signal: AbortSignal) => Promise<LookupAddress[]> },
+): Promise<RetrievalResult> {
+  const parsed = deepSeekFetchInputSchema.safeParse(input);
+  if (!parsed.success) throw new AiProtocolError('INVALID_INPUT', undefined, false);
+  const { finalUrl, contentType, body } = await safeHttpGet(parsed.data.url, options);
+  const textType = contentType.startsWith('text/') || ['application/json', 'application/xml', 'application/xhtml+xml'].includes(contentType);
+  if (!textType) throw new AiProtocolError('UNSUPPORTED', undefined, false);
+  const raw = new TextDecoder('utf-8', { fatal: false }).decode(body);
+  const extracted = contentType.includes('html') ? extractHtmlText(raw) : { title: '', content: raw.trim() };
+  return project(provider, 'fetch', [{ url: finalUrl, title: extracted.title, snippet: '', summary: '', content: extracted.content }], false);
+}
+
 const searchResponseSchema = z.object({ results: z.array(z.object({
   title: z.string(), url: z.string(), snippet: z.string(), summary: z.string(), content: z.string(),
 })).max(50) });
 const fetchResponseSchema = z.object({ title: z.string(), content: z.string() });
+
 export function createDeepSeekRetrieval(settings: {
   apiKey: string; transport?: AiTransport; lookup?: (hostname: string, signal: AbortSignal) => Promise<LookupAddress[]>;
 }): DeepSeekRetrieval {
@@ -50,28 +253,6 @@ export function createDeepSeekRetrieval(settings: {
       throw error;
     }
   };
-  function project(operation: 'search' | 'fetch', values: { title: string; url: string; snippet: string; summary: string; content: string }[]): RetrievalResult {
-    const result: RetrievalResult = { trust: 'untrusted', results: [], citations: [], truncated: false,
-      usage: { provider: 'deepseek', operation, requests: 1, billable: operation === 'search' ? values.length > 0 : values.some(value => value.content.length > 0) } };
-    let remaining = 128 * 1024;
-    const bounded = (value: string, limit: number): string => {
-      const clean = value.replace(/[\p{Cc}\p{Cf}]/gu, character => ['\n', '\t'].includes(character) ? character : '');
-      const bytes = Buffer.from(clean); const length = Math.min(remaining, limit, bytes.length);
-      let end = length;
-      while (end > 0 && end < bytes.length && (bytes[end]! & 0xc0) === 0x80) end--;
-      remaining -= end;
-      if (end !== bytes.length || clean !== value) result.truncated = true;
-      return bytes.subarray(0, end).toString('utf8');
-    };
-    for (const value of values) {
-      const url = safeUrl(value.url);
-      if (!url) { result.truncated = true; continue; }
-      const title = bounded(value.title, 1024); const citationId = `source-${result.results.length + 1}`;
-      result.citations.push({ id: citationId, url, title });
-      result.results.push({ citationId, title, url, snippet: bounded(value.snippet, 2048), summary: bounded(value.summary, 8192), content: bounded(value.content, operation === 'fetch' ? 120 * 1024 : 16 * 1024) });
-    }
-    return result;
-  }
   return {
     async search(input, { signal }) {
       const parsed = deepSeekSearchInputSchema.safeParse(input);
@@ -79,7 +260,7 @@ export function createDeepSeekRetrieval(settings: {
       const { query, count, needContent } = parsed.data;
       const response = searchResponseSchema.safeParse(await post('search', { query, count, need_content: needContent }, signal));
       if (!response.success || response.data.results.length > count) throw new AiProtocolError('INVALID_RESPONSE');
-      return project('search', response.data.results);
+      return project('deepseek', 'search', response.data.results, response.data.results.length > 0);
     },
     async fetch(input, { signal: caller }) {
       const parsed = deepSeekFetchInputSchema.safeParse(input);
@@ -91,18 +272,154 @@ export function createDeepSeekRetrieval(settings: {
       let submitted = false;
       try {
         signal.throwIfAborted();
-        const hostname = new URL(url).hostname.replace(/^\[|\]$/g, '');
-        const addresses = isIP(hostname) ? [{ address: hostname, family: isIP(hostname) }] : await abortable((settings.lookup ?? resolveFeedAddresses)(hostname, signal), signal);
-        if (!addresses.length || addresses.length > 32 || addresses.some(item => !publicAddress(item.address) || isIP(item.address) !== item.family)) throw new AiProtocolError('UNSAFE_URL', undefined, false);
+        await resolvePublicHost(new URL(url).hostname, signal, settings.lookup);
         signal.throwIfAborted(); submitted = true;
         const response = fetchResponseSchema.safeParse(await post('fetch', { url }, signal));
         if (!response.success) throw new AiProtocolError('INVALID_RESPONSE');
-        return project('fetch', [{ url, ...response.data, snippet: '', summary: '' }]);
+        return project('deepseek', 'fetch', [{ url, ...response.data, snippet: '', summary: '' }], response.data.content.length > 0);
       } catch (error) {
         if (signal.aborted) throw new AiProtocolError(caller.aborted ? 'CANCELLED' : 'TIMEOUT', undefined, submitted ? 'unknown' : false);
         if (error instanceof AiProtocolError) throw error;
         throw new AiProtocolError('NETWORK', undefined, submitted ? 'unknown' : false);
       } finally { clearTimeout(deadline); }
+    },
+  };
+}
+
+function endpointParts(raw: string, fallbackOrigin: string, fallbackPath: string): { origin: string; basePath: string } {
+  if (!raw) return { origin: fallbackOrigin, basePath: fallbackPath };
+  const parsed = new URL(raw);
+  const path = parsed.pathname.replace(/\/+$/, '');
+  return { origin: parsed.origin, basePath: path };
+}
+
+function asString(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
+export function createWebRetrieval(settings: {
+  engine: AiSearchEngine;
+  apiKey?: string;
+  baseUrl?: string;
+  transport?: AiTransport;
+  http?: NetworkTransport;
+  lookup?: (hostname: string, signal: AbortSignal) => Promise<LookupAddress[]>;
+}): WebRetrieval {
+  if (settings.engine === 'deepseek') {
+    return createDeepSeekRetrieval({ apiKey: settings.apiKey ?? '', transport: settings.transport, lookup: settings.lookup });
+  }
+  const transport = settings.transport ?? createAiTransport({ lookup: settings.lookup });
+  const apiKey = settings.apiKey?.trim() ?? '';
+  if (apiKey && (apiKey.length > 2048 || /[^\x21-\x7e]/.test(apiKey))) throw new AiProtocolError('INVALID_INPUT', undefined, false);
+
+  return {
+    async search(input, { signal }) {
+      const parsed = deepSeekSearchInputSchema.safeParse(input);
+      if (!parsed.success) throw new AiProtocolError('INVALID_INPUT', undefined, false);
+      const { query, count, needContent } = parsed.data;
+
+      if (settings.engine === 'duckduckgo') {
+        const target = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
+        const response = await safeHttpGet(target, {
+          signal, http: settings.http, lookup: settings.lookup,
+          headers: { 'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8' },
+        });
+        const html = new TextDecoder('utf-8', { fatal: false }).decode(response.body);
+        const items = parseDuckDuckGoHtml(html, count);
+        if (needContent && items.length) {
+          for (const item of items.slice(0, 2)) {
+            if (signal.aborted) break;
+            try {
+              const fetched = await fetchPublicPage({ url: item.url }, 'duckduckgo', { signal, http: settings.http, lookup: settings.lookup });
+              const first = fetched.results[0];
+              if (first?.content) item.content = first.content;
+            } catch { /* Individual page fetch failure does not fail the search result list. */ }
+          }
+        }
+        return project('duckduckgo', 'search', items, false);
+      }
+
+      if (settings.engine === 'searxng') {
+        if (!settings.baseUrl) throw new AiProtocolError('INVALID_INPUT', undefined, false);
+        const { origin, basePath } = endpointParts(settings.baseUrl, '', '');
+        const url = `${origin}${basePath}/search?q=${encodeURIComponent(query)}&format=json`;
+        const response = await safeHttpGet(url, {
+          signal, http: settings.http, lookup: settings.lookup,
+          headers: { accept: 'application/json', ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) },
+        });
+        let data: unknown;
+        try { data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(response.body)); }
+        catch { throw new AiProtocolError('INVALID_RESPONSE', undefined, false); }
+        const list = Array.isArray((data as { results?: unknown }).results) ? (data as { results: unknown[] }).results : [];
+        const items: RawItem[] = list.slice(0, count).map(entry => {
+          const obj = entry && typeof entry === 'object' ? entry as Record<string, unknown> : {};
+          return { title: asString(obj.title), url: asString(obj.url), snippet: asString(obj.content), summary: '', content: '' };
+        });
+        return project('searxng', 'search', items, false);
+      }
+
+      if (!apiKey) throw new AiProtocolError('AUTH', undefined, false);
+
+      if (settings.engine === 'tavily') {
+        const { origin, basePath } = endpointParts(settings.baseUrl ?? '', 'https://api.tavily.com', '');
+        const raw = await transport.post({
+          origin, path: `${basePath}/search`, headers: {},
+          body: { api_key: apiKey, query, max_results: count, include_raw_content: needContent },
+        }, { signal, limits: { requestBytes: 16_384, responseBytes: 1024 * 1024, timeoutMs: 25_000 } });
+        const list = Array.isArray((raw as { results?: unknown })?.results) ? (raw as { results: unknown[] }).results : [];
+        const items: RawItem[] = list.slice(0, count).map(entry => {
+          const obj = entry && typeof entry === 'object' ? entry as Record<string, unknown> : {};
+          return { title: asString(obj.title), url: asString(obj.url), snippet: asString(obj.content), summary: '', content: asString(obj.raw_content) };
+        });
+        return project('tavily', 'search', items, items.length > 0);
+      }
+
+      if (settings.engine === 'brave') {
+        const { origin, basePath } = endpointParts(settings.baseUrl ?? '', 'https://api.search.brave.com', '/res/v1');
+        if (!transport.request) throw new AiProtocolError('UNSUPPORTED', undefined, false);
+        const res = await transport.request({
+          method: 'GET', origin, path: `${basePath}/web/search?q=${encodeURIComponent(query)}&count=${count}`,
+          headers: { 'x-subscription-token': apiKey },
+        }, { signal, limits: { requestBytes: 16_384, responseBytes: 1024 * 1024, timeoutMs: 25_000 } });
+        const web = (res.value as { web?: { results?: unknown } })?.web;
+        const list = Array.isArray(web?.results) ? web.results : [];
+        const items: RawItem[] = list.slice(0, count).map(entry => {
+          const obj = entry && typeof entry === 'object' ? entry as Record<string, unknown> : {};
+          return { title: asString(obj.title), url: asString(obj.url), snippet: asString(obj.description), summary: '', content: '' };
+        });
+        return project('brave', 'search', items, items.length > 0);
+      }
+
+      if (settings.engine === 'serper') {
+        const { origin, basePath } = endpointParts(settings.baseUrl ?? '', 'https://google.serper.dev', '');
+        const raw = await transport.post({
+          origin, path: `${basePath}/search`, headers: { 'x-api-key': apiKey },
+          body: { q: query, num: count },
+        }, { signal, limits: { requestBytes: 16_384, responseBytes: 1024 * 1024, timeoutMs: 25_000 } });
+        const list = Array.isArray((raw as { organic?: unknown })?.organic) ? (raw as { organic: unknown[] }).organic : [];
+        const items: RawItem[] = list.slice(0, count).map(entry => {
+          const obj = entry && typeof entry === 'object' ? entry as Record<string, unknown> : {};
+          return { title: asString(obj.title), url: asString(obj.link), snippet: asString(obj.snippet), summary: '', content: '' };
+        });
+        return project('serper', 'search', items, items.length > 0);
+      }
+
+      // exa
+      const { origin, basePath } = endpointParts(settings.baseUrl ?? '', 'https://api.exa.ai', '');
+      const raw = await transport.post({
+        origin, path: `${basePath}/search`, headers: { 'x-api-key': apiKey },
+        body: { query, numResults: count, ...(needContent ? { contents: { text: true } } : {}) },
+      }, { signal, limits: { requestBytes: 16_384, responseBytes: 1024 * 1024, timeoutMs: 25_000 } });
+      const list = Array.isArray((raw as { results?: unknown })?.results) ? (raw as { results: unknown[] }).results : [];
+      const items: RawItem[] = list.slice(0, count).map(entry => {
+        const obj = entry && typeof entry === 'object' ? entry as Record<string, unknown> : {};
+        return { title: asString(obj.title), url: asString(obj.url), snippet: asString(obj.text).slice(0, 500), summary: '', content: asString(obj.text) };
+      });
+      return project('exa', 'search', items, items.length > 0);
+    },
+
+    async fetch(input, { signal }) {
+      return fetchPublicPage(input, settings.engine, { signal, http: settings.http, lookup: settings.lookup });
     },
   };
 }

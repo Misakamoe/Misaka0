@@ -52,8 +52,16 @@
       "title": "Runtime Limits", "maxConcurrentRuns": "Max concurrent runs (1-4)", "maxQueuedRuns": "Max queued runs (0-16)",
       "dailyRuns": "Daily runs limit (UTC)", "maxStorageMb": "Storage limit (MiB)", "maxConversations": "Max conversations / scope",
       "maxTurns": "Max turns / conversation", "dailyCostMicros": "Daily cost limit (micro-CNY)",
-      "enableSearch": "Enable DeepSeek web search", "searchMaxResults": "Max search results",
-      "needDeepSeek": "Web search requires a provider pointing to https://api.deepseek.com."
+      "enableSearch": "Enable web search (HTTP only, no browser)", "searchEngine": "Search service", "searchMaxResults": "Max search results",
+      "searchBaseUrl": "Search service URL (HTTPS)", "searchUrlRequired": "SearXNG requires an HTTPS base URL.",
+      "searchUrlHelpRequired": "Enter your self-hosted SearXNG HTTPS URL, e.g. https://search.example.com.",
+      "searchUrlHelpOptional": "Leave blank for the official endpoint, or enter a custom HTTPS URL.",
+      "searchKeyHelp": "Enter the API key for the selected search provider (stored encrypted).",
+      "engines": {
+        "duckduckgo": "DuckDuckGo (Zero-config, Free)", "searxng": "SearXNG (Self-hosted, Free)",
+        "tavily": "Tavily (API Key)", "brave": "Brave Search (API Key)",
+        "serper": "Serper (API Key)", "exa": "Exa (API Key)", "deepseek": "DeepSeek (API Key)"
+      }
     },
     "media": {
       "inputHelp": "Vision is an input capability: keep text enabled and add image.",
@@ -67,10 +75,10 @@
       "loading": "Loading tools...", "loadFailed": "Failed to load tools.", "atLimit": "Maximum {{limit}} tools allowed.",
       "unknown": "Other saved tools", "unknownHelp": "Saved tool IDs not in the current catalog.",
       "saved": "Saved tools", "savedHelp": "Catalog unavailable; keeping saved selection.", "empty": "No tools available.", "noMatches": "No matching tools.",
-      "searchSetup": "Enable DeepSeek search in Limits & Search.",
+      "searchSetup": "Enable web search in Limits & Search.",
       "localSetup": "Local sandbox is not available on this host.",
       "extensionSetup": "Configure this extension in the Extensions tab first.",
-      "groups": { "search": "Web Search", "rate": "Rates", "weather": "Weather", "rss": "RSS", "sticker": "Stickers", "subconv": "Subconv", "memory": "Memory", "skills": "Skills", "mcp": "MCP", "sandbox": "Remote Sandbox", "local": "Local Execution", "automation": "Tasks", "alias": "Aliases", "core": "Core", "ai": "AI Tools", "other": "Other" },
+      "groups": { "search": "Web Search", "rate": "Rates", "weather": "Weather", "rss": "RSS", "sticker": "Stickers", "subconv": "Subconv", "relay": "Relay", "memory": "Memory", "skills": "Skills", "mcp": "MCP", "sandbox": "Remote Sandbox", "local": "Local Execution", "automation": "Tasks", "alias": "Aliases", "core": "Core", "ai": "AI Tools", "other": "Other" },
       "effects": { "read": "Read", "personal_write": "Personal write", "write": "Write", "destructive": "Delete", "permission": "Admin" },
       "scopes": { "private": "Private", "group": "Group", "both": "Private/Group" },
       "permissions": { "self": "Self", "superadmin": "Admin", "group_admin": "Group admin", "chat_manager": "Manager" },
@@ -81,6 +89,7 @@
         "rate_convert": "Convert currency", "rate_currencies": "List currencies", "weather_default_get": "Get default location", "weather_default_set": "Set default location", "weather_query": "Check weather", "weather_search": "Search location",
         "sticker_cancel": "Cancel sticker", "sticker_convert": "Convert sticker", "sticker_inspect": "Inspect sticker", "sticker_sources": "List stickers",
         "subconv_generate_owned": "Generate subconv link", "subconv_options_set": "Update subconv options", "subconv_settings_get": "Get subconv settings", "subconv_sources": "List subconv sources",
+        "relay_settings_get": "Get relay status", "relay_settings_set": "Toggle relay mode",
         "ai_fetch": "Fetch web page", "ai_search": "Web search", "ai_memory_forget": "Delete memory", "ai_memory_propose": "Save memory", "ai_memory_read": "Read memory", "ai_memory_revise": "Update memory",
         "ai_automations_create": "Create task", "ai_automations_list": "List tasks", "ai_automations_pause": "Pause task", "ai_automations_remove": "Delete task", "ai_automations_update": "Update task",
         "ai_skills_list": "List skills", "ai_skills_load": "Load skill", "ai_mcp_stdio_call": "Call local MCP", "ai_mcp_stdio_list": "List local MCP", "ai_mcp_stdio_read": "Read local MCP", "ai_mcp_stdio_resource": "Local MCP resource", "ai_sandbox_local_execute": "Run local sandbox",
@@ -89,7 +98,7 @@
     },
     "dailyRunLimit": "Daily limit: {{limit}} runs (UTC)",
     "applyRecommended": "Apply recommended limits", "recommendedHelp": "Raise usage presets and daily limit to recommended defaults.",
-    "searchStatus": { "title": "Web Search", "disabled": "Disabled", "provider": "Requires DeepSeek provider", "credential": "Missing API key", "noTools": "Search tools not enabled on any preset", "configured": "Configured", "help": "Uses DeepSeek API for web search and page fetching.", "open": "Configure" },
+    "searchStatus": { "title": "Web Search", "disabled": "Disabled", "provider": "Incomplete search config", "credential": "Missing API key", "noTools": "Search tools not enabled on any preset", "configured": "Configured", "help": "Defaults to zero-config free DuckDuckGo HTTP search and page fetching without Chromium or chat provider coupling.", "open": "Configure" },
     "advanced": "Advanced", "advancedHelp": "Manage providers, presets, grants, and extensions.", "localExecution": "Local Sandbox", "ready": "AI is enabled.", "unpriced": "Some presets have no pricing set.",
     "setup": {
       "title": "Quick AI Setup", "help": "Choose a provider, enter your API key and model ID to get started.",
@@ -140,12 +149,12 @@
       "executors": "Configure remote or local code executors.", "executionLimits": "Per-run sandbox resource limits.", "localProfiles": "Local sandbox profiles.", "stdioProfiles": "Local stdio MCP profiles.", "files": "Relative paths and text content (up to 32 KiB).",
       "scope": "Target bot and chat scope.", "scopes": "Allowed scopes.", "credentialAuthority": "Credential ownership mode.", "readTools": "Read-only tool allowlist.", "remoteSandbox": "Remote executor settings.", "profiles": "Executor profiles.", "reviewedDigest": "SHA-256 digest.", "remoteLimits": "Remote execution limits.",
       "inputCapabilities": "Supported input types.", "outputCapabilities": "Supported output types.", "pricing": "Price per 1M tokens in micro-CNY.", "retention": "Data retention policy.",
-      "providers": "Upstream AI API providers.", "presets": "Combine provider, model, tools, and limits.", "grants": "Grant private users or groups access to a preset.", "deniedUserIds": "Users blocked from using AI.", "limits": "Instance concurrency, queue, and storage caps.", "search": "DeepSeek web search integration.", "skills": "Reviewed skill bundles.", "mcp": "External MCP servers.", "sandbox": "Local sandbox settings.", "credentialRef": "Format: vault:name or env:name.", "allowedOrigins": "Allowed HTTPS origins.", "tools": "Tools available to this preset.",
+      "providers": "Upstream AI API providers.", "presets": "Combine provider, model, tools, and limits.", "grants": "Grant private users or groups access to a preset.", "deniedUserIds": "Users blocked from using AI.", "limits": "Instance concurrency, queue, and storage caps.", "search": "Web search and page fetching (defaults to zero-config DuckDuckGo).", "skills": "Reviewed skill bundles.", "mcp": "External MCP servers.", "sandbox": "Local sandbox settings.", "credentialRef": "Format: vault:name or env:name.", "allowedOrigins": "Allowed HTTPS origins.", "tools": "Tools available to this preset.",
       "budget": "Per-request token, tool, and time limits.", "expiresAt": "Optional UTC expiration.", "system": "Optional system instructions."
     },
     "options": { "cost": "Cost mode", "usage": "Usage mode", "service": "Service credential", "owner": "Owner credential", "javascript": "JavaScript", "python": "Python", "standard": "Standard", "fable-30-days-approved": "Fable 30-day retention", "png": "PNG", "jpeg": "JPEG", "webp": "WebP", "max_tokens": "max_tokens", "max_completion_tokens": "max_completion_tokens", "openai-responses": "OpenAI Responses", "anthropic-messages": "Anthropic Messages", "google-generate-content": "Google Gemini", "openai-chat-completions": "OpenAI Chat Completions", "text": "Text", "image": "Image", "audio": "Audio", "document": "Document", "file": "File", "private": "Private user", "group": "Group", "false": "Disabled" }
   },
-  "auth": { "title": "Misaka Console", "description": "Manage bot status, authorized groups, AI providers, and modules.", "login": "Sign in with Telegram", "checking": "Checking session...", "browser": "Browser login", "miniapp": "Telegram Mini App", "expired": "Session expired. Please sign in again.", "loggedOut": "Signed out.", "reopen": "Reopen the Mini App to sign in.", "openTelegram": "Send /webui to the bot in private chat to open the console.", "logoutTitle": "Sign out?", "logoutHelp": "End your current console session?", "logoutFailed": "Sign-out could not be confirmed. Close this tab." },
+  "auth": { "title": "御坂ゼロ Console", "description": "Manage bot status, authorized groups, AI providers, and modules.", "login": "Sign in with Telegram", "checking": "Checking session...", "browser": "Browser login", "miniapp": "Telegram Mini App", "expired": "Session expired. Please sign in again.", "loggedOut": "Signed out.", "reopen": "Reopen the Mini App to sign in.", "openTelegram": "Send /webui to the bot in private chat to open the console.", "logoutTitle": "Sign out?", "logoutHelp": "End your current console session?", "logoutFailed": "Sign-out could not be confirmed. Close this tab." },
   "theme": { "label": "Theme", "auto": "System", "light": "Light", "dark": "Dark" },
   "state": { "loading": "Loading...", "saved": "Saved.", "dirty": "Unsaved changes", "unsaved": "Unsaved changes", "unchanged": "Up to date", "leaveTitle": "Discard changes?", "leaveHelp": "You have unsaved edits. Leave anyway?", "discard": "Discard", "reload": "Reload", "reloadHelp": "Reloading will discard unsaved edits.", "revision": "v{{revision}}", "noValue": "Not set", "required": "Required", "validation": "Check the highlighted fields.", "fieldError": "Invalid value." },
   "status": { "title": "Status", "description": "Live component status and resource usage.", "component": "Component", "state": "State", "http": "Web server", "polling": "Telegram polling", "uptime": "Uptime", "uptimeValue": "{{hours}}h {{minutes}}m {{seconds}}s", "updates": "Updates", "groups": "Authorized groups", "lastError": "Last error", "noError": "None", "errorAt": "at {{time}}", "footnote": "Current process metrics." },
@@ -157,5 +166,23 @@
   "preferences": { "title": "Preferences", "description": "Language synced with Telegram.", "language": "Language", "languageHelp": "Auto follows Telegram or browser language.", "menuPending": "Saved; command menu sync delayed.", "resolved": "Active: {{language}}." },
   "form": { "item": "Item", "emptyArray": "No items yet.", "errors": "Validation errors", "copy": "Copy", "expand": "Expand", "now": "Now", "clear": "Clear", "date": "Pick date", "preview": "Preview", "decrease": "Decrease", "increase": "Increase", "optionalAdd": "Add", "optionalRemove": "Remove", "optionalEmpty": "Not set", "type": "Type", "value": "Value", "option": "Option {{index}}", "key": "{{label}} key", "unsupported": "Not editable here.", "invalid": "Invalid value.", "required": "Required.", "enum": "Choose an option.", "minLength": "At least {{limit}} characters.", "maxLength": "At most {{limit}} characters.", "minimum": "Minimum {{limit}}.", "maximum": "Maximum {{limit}}.", "minItems": "At least {{limit}} items.", "maxItems": "At most {{limit}} items.", "pattern": "Invalid format.", "uniqueItems": "Items must be unique." },
   "fixture": { "title": "Extension Settings", "description": "Settings", "label": "Label", "connection": "Connection", "endpoint": "Endpoint", "tags": "Tags", "secret": "Secret", "mode": "Mode", "safe": "Safe", "fast": "Fast", "identity": "Identity", "workers": "Workers" },
-  "confirmation": { "settingsTitle": "Confirm changes?", "settingsHelp": "Confirm to save these changes." }
+  "confirmation": { "settingsTitle": "Confirm changes?", "settingsHelp": "Confirm to save these changes." },
+  "moduleConfig": {
+    "alias": { "command": "Command", "name": "Alias", "add": "Add alias", "aliases": "Bound aliases", "empty": "No custom aliases yet." },
+    "rss": { "help": "Manage private RSS feeds and keyword filters (use /rss inside a group for group feeds).", "url": "Feed URL", "title": "Custom title (optional)", "silent": "Silent", "unmute": "Unmute", "include": "Include keywords (comma-separated)", "exclude": "Exclude keywords (comma-separated)", "add": "Add feed", "editFilters": "Edit keyword filters: {{title}}", "feed": "Feed", "filters": "Keywords", "pause": "Pause", "resume": "Resume", "empty": "No feeds yet." },
+    "weather": { "help": "Set your personal default weather location for private /weather and AI queries.", "current": "Current default", "none": "Not set", "clear": "Clear default", "searchLabel": "Search city", "searchButton": "Search", "setDefault": "Set as default" },
+    "subconv": {
+      "backend": "Backend URL", "target": "Target client", "preset": "Quick preset config", "customPreset": "Custom", "remoteConfig": "Remote config URL",
+      "include": "Include node regex", "exclude": "Exclude node regex", "filename": "Output filename", "triDefault": "Default", "reset": "Reset defaults",
+      "flags": { "emoji": "Emoji", "nodeList": "Node list only", "scv": "Skip cert verify", "expand": "Expand rules", "sort": "Sort nodes", "appendType": "Append node type", "insert": "Insert default nodes", "newName": "Clash new field names", "surgeDoh": "Surge DoH", "clashDoh": "Clash DoH" }
+    },
+    "relay": { "enabled": "Enable relay mode (allow visitors to message the owner via /contact)", "ownerBound": "Owner account is bound.", "ownerUnbound": "Not bound yet; binds automatically when enabled." },
+    "moderation": {
+      "noGroups": "No authorized groups yet. Authorize a group first.", "group": "Select group", "paused": "Moderation is paused for this group.", "resume": "Resume moderation",
+      "listening": "Message listening", "rules": "Rule filtering", "blockInvites": "Block group invites", "verification": "Join verification",
+      "reports": "AI report review", "digest": "Daily digest", "cleanup": "Auto-delete service messages",
+      "language": "Group language", "verifyTimeout": "Verification timeout (30-240s)", "digestTime": "Digest time (HH:MM)", "digestTimeZone": "Timezone (blank for default)",
+      "keywords": "Blocked keyword groups (one group per line, comma-separated)", "blockedDomains": "Blocked domains (comma-separated)", "allowedDomains": "Allowed domains (comma-separated)", "exemptUsers": "Exempt user IDs (comma-separated)"
+    }
+  }
 }

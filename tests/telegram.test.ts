@@ -13,7 +13,6 @@ import { subconvDefaults } from '../shared/schemas/subconv.js';
 import { normalizeLocale } from '../shared/locales/normalize.js';
 import { translator } from '../src/i18n.js';
 import { aliasMetadata } from '../src/modules/alias.js';
-import { modules } from '../src/modules/index.js';
 import { buttonRows, callbacks, liveCallbacks, recordContent, richText, telegramMessage } from './support/telegram.js';
 import { offlineStickers } from './support/core.js';
 import { SessionStore } from '../src/telegram/session.js';
@@ -290,7 +289,7 @@ describe('offline Telegram admission and commands', () => {
     expect(rich.method).toBe('sendRichMessage');
     expect(rich.payload).toMatchObject({ chat_id: -100, message_thread_id: 9, reply_parameters: { allow_sending_without_reply: true } });
     const markdown = (rich.payload.rich_message as { markdown: string }).markdown;
-    expect(markdown).toContain('**Misaka');
+    expect(markdown).toContain('**御坂ゼロ');
     expect(markdown).not.toMatch(/^#{1,6}\s/m);
     expect(markdown).toMatch(/\|.+\|/);
     expect(markdown).not.toContain('| /help |');
@@ -299,7 +298,7 @@ describe('offline Telegram admission and commands', () => {
     expect(markdown).not.toContain('/shuo');
     for (const command of ['/ai', '/chats', '/memory', '/tasks']) expect(markdown).toContain(command);
     expect(markdown).not.toMatch(/^\/\w+/m);
-    expect(markdown).toContain(`Loaded modules: ${modules.length}`);
+    expect(markdown).toContain('御坂ゼロ');
     expect(markdown).not.toContain('Untrusted');
     expect(rich.payload).not.toHaveProperty('parse_mode');
     expect(f.adapter.sessions.size).toBe(0);
@@ -1508,6 +1507,8 @@ describe('Unicode aliases and safe panel reopen', () => {
     expect(fresh.rich_message).toEqual(markup);
     expectClosed(closed, 'c');
     expect(f.adapter.panels.size).toBe(1);
+    expect(vi.getTimerCount()).toBe(command === '/cancel' ? 1 : 0);
+    await vi.advanceTimersByTimeAsync(8_000);
     expect(vi.getTimerCount()).toBe(0);
     expect(f.execute).not.toHaveBeenCalled();
   });

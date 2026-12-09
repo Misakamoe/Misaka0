@@ -27,7 +27,7 @@
   },
   "commands": {
     "shuo": "Manage GitHub Shuo posts (admin private)",
-    "ai": "Chat with Misaka", "chats": "Manage conversations", "memory": "Manage personal memory", "tasks": "Manage scheduled tasks", "aiconfig": "View or disable AI",
+    "ai": "Chat with 御坂ゼロ", "chats": "Manage conversations", "memory": "Manage personal memory", "tasks": "Manage scheduled tasks", "aiconfig": "View or disable AI",
     "rate": "Currency converter", "weather": "Current weather", "forecast": "Weather forecast",
     "rss": "Manage RSS feeds",
     "sticker": "Convert stickers or download packs (private)",
@@ -48,21 +48,21 @@
     "start": "Get started", "help": "Help", "id": "Show user & chat IDs", "modules": "List modules", "commands": "List commands", "cancel": "Cancel current action", "stats": "Bot status", "addgroup": "Authorize group", "listgroups": "Authorized groups", "settings": "Language settings", "webui": "Open WebUI", "alias": "Manage command aliases"
   },
   "help": {
-    "intro": "**Misaka**\n\nBuilt-in features: AI chat, RSS feeds, currency rates, weather, sticker conversion, subscription links, relay contact, group moderation, Shuo posts, and aliases.\nRun /commands for the full list.",
-    "table": "**Quick Start**\n\n| Feature | Command |\n| --- | --- |\n| All commands | /commands |\n| Language | /settings (private) |\n| AI chat & memory | /ai, /chats, /memory, /tasks |\n| RSS & filters | /rss |\n| Rates & weather | /rate, /weather, /forecast |\n| Sticker tools | /sticker or send a sticker (private) |\n| Subscription links | /subconv (private) |\n| Contact owner | /contact (private) |\n| Group moderation | /mod, /report, /warn, /mute |\n",
-    "details": "**Notes**\n\n- Built-in tools work directly in private chat; AI requires a configured provider and grant in WebUI.\n- Groups require /addgroup authorization. In groups, use /ai, @mention, or reply to the bot.\n- Group moderation (/mod) supports join verification, anti-spam rules, AI reports, and daily digests.\n\nLoaded modules: {{count}}",
-    "adminPrivate": "**Admin**\n\n- /webui: Open admin console (AI providers, presets, grants)\n- /stats: Runtime status\n- /addgroup, /listgroups: Group access\n- /alias: Command aliases\n- /relay: Relay inbox (reply to visitor messages to respond)\n- /shuo: GitHub Shuo posts",
-    "adminGroup": "**Group Access**\n\nSend /addgroup to authorize this group, then use /mod to configure moderation."
+    "intro": "**御坂ゼロ**\n\nBuilt-in AI chat, RSS, currency rates, weather, stickers, subconv, relay, moderation, Shuo, and aliases.\nRun /commands for all commands.",
+    "table": "**Quick Start**\n\n| Feature | Command |\n| --- | --- |\n| All commands | /commands |\n| Language | /settings (private) |\n| AI chat | /ai, /chats, /memory, /tasks |\n| RSS | /rss |\n| Rates / Weather | /rate, /weather, /forecast |\n| Stickers | Send a sticker or pack link (private) |\n| Subconv | /subconv (private) |\n| Contact owner | /contact (private) |\n| Moderation | /mod, /report, /warn, /mute |\n",
+    "details": "**Tips**\n\n- Built-in tools work directly in private chat; AI requires a provider and grant in WebUI.\n- Groups require /addgroup first; trigger AI via /ai, @mention, or reply.",
+    "adminPrivate": "**Admin**\n\n/webui (console) · /stats (status) · /addgroup, /listgroups (groups) · /alias · /relay · /shuo",
+    "adminGroup": "**Group Access**\n\nSend /addgroup to authorize this group, then use /mod."
   },
-  "catalog": { "heading": "Commands ({{total}}) {{page}}/{{pages}}", "hint": "Use /help for a quick overview." },
-  "panels": { "previous": "\u25c1 Prev", "next": "Next \u25b7", "page": "{{page}}/{{pages}}", "selectPage": "Select page ({{page}}/{{pages}})", "back": "Back", "updated": "Panel updated.", "reopen": "Reopen /{{command}}" },
-  "start": "Hi, I'm Misaka.\n\nSend a sticker here to convert it, check /weather, convert currencies with /rate, manage /rss feeds, or chat directly once AI is enabled.\nUse /help for commands or /settings to change language.",
+  "catalog": { "heading": "Commands ({{total}}) {{page}}/{{pages}}", "hint": "Use /help for an overview." },
+  "panels": { "previous": "\u25c1 Prev", "next": "Next \u25b7", "page": "{{page}}/{{pages}}", "selectPage": "Select page ({{page}}/{{pages}})", "back": "Back", "updated": "Updated.", "reopen": "Reopen /{{command}}" },
+  "start": "Hi, I'm 御坂ゼロ.\n\nSend a sticker to convert it, use /weather, /rate, /rss, or chat directly once AI is enabled.\n/help for guide · /settings for language.",
   "ai": {
     "rssSubject": "RSS: {{title}}\nID: ",
-    "pendingOutcome": "Working on it...",
-    "busy": "Still processing the previous action.", "used": "Already handled.", "cancelled": "Cancelled.", "pending": "Please confirm below.", "approvalAccepted": "Confirmed, continuing...", "operationFailed": "Failed: {{error}}", "unknown": "Outcome uncertain. Check status before retrying.", "refresh": "Refresh", "firstPage": "First",
+    "pendingOutcome": "Working...",
+    "busy": "Still processing the previous action.", "used": "Already handled.", "cancelled": "Cancelled.", "pending": "Confirm below.", "approvalAccepted": "Confirmed, continuing...", "operationFailed": "Failed: {{error}}", "unknown": "Outcome uncertain. Check status first.", "refresh": "Refresh", "firstPage": "First",
     "proposal": "Parameters:", "largeProposal": "See proposed-action.json above for full parameters.", "approvalScope": "Scope: user {{actorId}} · {{chatType}} {{chatId}} · topic {{threadId}} (bot {{botId}})", "approvalExpiry": "Expires: ", "approvalRevision": "v{{revision}}",
-    "title": "Misaka", "unavailable": "AI is not enabled for this chat.",
+    "title": "御坂ゼロ", "unavailable": "AI is not enabled for this chat.",
     "usage": "Usage: /ai <message>, /ai stop [runId], /ai status <runId>, or send text, images, or files directly.",
     "blockedReply": "That prompt is no longer active. Run the command again.", "unsupported": "Unsupported file type or file too large.",
     "started": "Thinking...", "stop": "Stop", "stopped": "Stopped.", "status": "Run {{id}}: {{state}}", "approval": "Allow {{tool}}? (target: {{target}})", "expired": "Control expired. Open the command again.", "saved": "Saved.", "empty": "Nothing here yet.",

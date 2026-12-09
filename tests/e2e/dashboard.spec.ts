@@ -3,8 +3,8 @@ import { mockApi } from './mock.js';
 import { languagePreferences, supportedLocales } from '../../shared/schemas/index.js';
 
 for (const [scheme, palette] of Object.entries({
-  light: { bg: '#efe8dc', surface: '#faf6ee', accent: '#52684a', danger: '#845b4f' },
-  dark: { bg: '#232a2c', surface: '#2c3436', accent: '#aabd99', danger: '#d0a28c' },
+  light: { bg: '#f5efe4', surface: '#fffdf9', accent: '#387533', danger: '#a84640' },
+  dark: { bg: '#171b1c', surface: '#202627', accent: '#82cf74', danger: '#e48e87' },
 })) {
   test(`${scheme} Sisters-inspired Morandi palette keeps controls, text and states readable`, async ({ page }, testInfo) => {
     const mock = await mockApi(page);

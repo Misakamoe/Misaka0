@@ -104,9 +104,10 @@ export class RelayService {
     await this.file.load({ schema_version: 1, revision: 0, settingsRevision: 0, enabled: false, owner: null,
       contacts: [], attempts: [], mappings: [], requests: { at: 0, count: 0 } });
   }
-  private scope(context: InvocationContext): Scope {
+  private scope(context: InvocationContext, allowSettingsSources = false): Scope {
     if (this.closed) throw new AppError('CANCELLED');
-    if (context.source !== 'telegram' || context.chat.type !== 'private') throw new AppError('FORBIDDEN');
+    const sourceAllowed = context.source === 'telegram' || (allowSettingsSources && (context.source === 'http' || context.source === 'ai'));
+    if (!sourceAllowed || context.chat.type !== 'private') throw new AppError('FORBIDDEN');
     const result = scopeSchema.safeParse({ botId: context.botId, userId: context.actorId, chatId: context.chat.id,
       ...(context.chat.threadId === undefined ? {} : { threadId: context.chat.threadId }) });
     if (!result.success) throw new AppError('FORBIDDEN');
@@ -115,8 +116,11 @@ export class RelayService {
   private available(state: State, scope: Scope): boolean {
     return Boolean(state.enabled && state.owner && state.owner.botId === scope.botId && this.options.isAdmin(state.owner.userId));
   }
-  private owner(state: State, scope: Scope, unbound = false): void {
-    if (!this.options.isAdmin(scope.userId) || (state.owner ? !sameScope(state.owner, scope) : !unbound)) throw new AppError('FORBIDDEN');
+  private owner(state: State, scope: Scope, unbound = false, allowAnyThread = false): void {
+    const matches = state.owner
+      ? (allowAnyThread ? state.owner.botId === scope.botId && state.owner.userId === scope.userId : sameScope(state.owner, scope))
+      : unbound;
+    if (!this.options.isAdmin(scope.userId) || !matches) throw new AppError('FORBIDDEN');
   }
   private ownedContact(state: State, scope: Scope, id: string): Contact {
     const contact = state.contacts.find(item => item.id === id);
@@ -137,14 +141,15 @@ export class RelayService {
       ...(contact.username === undefined ? {} : { username: contact.username }) } };
   }
   settings(context: InvocationContext): RelaySettings {
-    const scope = this.scope(context); const state = this.file.snapshot(); this.owner(state, scope, true);
+    const scope = this.scope(context, true); const state = this.file.snapshot(); this.owner(state, scope, true, context.source === 'http');
     return { revision: state.settingsRevision, enabled: state.enabled, ownerBound: state.owner !== null };
   }
   configure(context: InvocationContext, raw: RelaySettingsInput): Promise<RelaySettings> {
-    return this.run(context, async (scope, signal) => {
+    const scope = this.scope(context, true);
+    return this.runScope(scope, context.signal, async signal => {
       const input = relaySettingsInputSchema.safeParse(raw); if (!input.success) throw new AppError('INVALID_INPUT');
       await this.file.update(state => {
-        this.owner(state, scope, true);
+        this.owner(state, scope, true, context.source === 'http');
         if (state.settingsRevision !== input.data.revision) throw new AppError('CONFLICT');
         if (!state.owner && input.data.enabled) state.owner = scope;
         if (state.enabled === input.data.enabled) return false;
@@ -418,16 +423,19 @@ export class RelayService {
   private run<T>(context: InvocationContext, work: (scope: Scope, signal: AbortSignal) => Promise<T>): Promise<T> {
     let scope: Scope;
     try { scope = this.scope(context); } catch (error) { return Promise.reject(error); }
+    return this.runScope(scope, context.signal, signal => work(scope, signal));
+  }
+  private runScope<T>(scope: Scope, callerSignal: AbortSignal, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
     if (this.tasks.size >= 32) return Promise.reject(new AppError('CAPACITY'));
     const controller = new AbortController();
-    const signal = AbortSignal.any([context.signal, this.abort.signal, controller.signal]);
+    const signal = AbortSignal.any([callerSignal, this.abort.signal, controller.signal]);
     const result = Promise.withResolvers<T>(); let started = false;
     const job: Task = { scope, controller, result: result.promise, finished: false };
     const onAbort = () => { if (!started) { job.finished = true; result.reject(new AppError('CANCELLED')); } };
     signal.addEventListener('abort', onAbort, { once: true });
     const task = this.mutex.run(async () => {
       started = true;
-      try { const value = await work(scope, signal); job.finished = true; result.resolve(value); }
+      try { const value = await work(signal); job.finished = true; result.resolve(value); }
       catch (error) { job.finished = true; result.reject(error); }
     }, signal);
     // Cancel queued callers immediately, but retain their queue slots until drained to bound memory.

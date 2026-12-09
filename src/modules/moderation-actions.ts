@@ -8,12 +8,13 @@ import type { ModerationService } from './moderation.js';
 export function registerModerationActions(executor: Pick<ActionExecutor, 'register'>, service: ModerationService): void {
   const target = (_input: unknown, context: InvocationContext) => ({ kind: 'chat' as const, id: context.chat.id });
   const common = { permission: 'chat_manager', scopes: ['group'], sources: ['telegram'], aiVisible: false, timeoutMs: 60_000, target } as const;
-  executor.register({ ...common, id: 'moderation.settings.get', input: emptyInputSchema, output: moderationSnapshotSchema,
+  const settings = { ...common, sources: ['telegram', 'http'] } as const;
+  executor.register({ ...settings, id: 'moderation.settings.get', input: emptyInputSchema, output: moderationSnapshotSchema,
     effect: 'read', execute: (_input, context) => service.settings(context) });
-  executor.register({ ...common, id: 'moderation.settings.update', input: moderationSettingsUpdateSchema, output: moderationSnapshotSchema,
+  executor.register({ ...settings, id: 'moderation.settings.update', input: moderationSettingsUpdateSchema, output: moderationSnapshotSchema,
     effect: 'permission', confirmationSubject: () => ({ kind: 'moderation', operation: 'settings' }),
     execute: (input, context) => service.update(context, input.settings, input.revision) });
-  executor.register({ ...common, id: 'moderation.resume', input: z.strictObject({ revision: z.number().int().nonnegative() }), output: moderationSnapshotSchema,
+  executor.register({ ...settings, id: 'moderation.resume', input: z.strictObject({ revision: z.number().int().nonnegative() }), output: moderationSnapshotSchema,
     effect: 'permission', confirmationSubject: () => ({ kind: 'moderation', operation: 'resume' }), execute: (input, context) => service.resume(context, input.revision) });
   executor.register({ ...common, id: 'moderation.member.apply', input: moderationMemberInputSchema, output: moderationReceiptSchema,
     effect: 'permission', confirmation: input => ['kick', 'ban'].includes(input.operation),

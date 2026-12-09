@@ -381,27 +381,41 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     });
   }
 
-  async function send(ctx: Context, text: string, keyboard?: InlineKeyboard | ReplyKeyboardRemove, entities?: MessageEntity[]): Promise<void> {
+  const ephemeralTimers = new Set<ReturnType<typeof setTimeout>>();
+  function scheduleDelete(chatId: number, messageId: number | undefined, delayMs = 8_000): void {
+    if (stopped || messageId === undefined) return;
+    const timer = setTimeout(() => {
+      ephemeralTimers.delete(timer);
+      if (!stopped) void bestEffort(() => bot.api.deleteMessage(chatId, messageId));
+    }, delayMs);
+    timer.unref();
+    ephemeralTimers.add(timer);
+  }
+
+  async function send(ctx: Context, text: string, keyboard?: InlineKeyboard | ReplyKeyboardRemove, entities?: MessageEntity[]): Promise<number | undefined> {
     const message = supportedMessage(ctx);
     if (!message) return;
     if (text.length > 4096) { text = translator(languageOf(ctx))('bot:outputTooLong'); entities = undefined; }
     if (keyboard) {
       const rows = 'inline_keyboard' in keyboard ? richButtonRows(keyboard) : undefined;
-      await call(() => bot.api.sendRichMessage(message.chat.id, panelContent(text, entities, rows), {
+      const sent = await call(() => bot.api.sendRichMessage(message.chat.id, panelContent(text, entities, rows), {
         message_thread_id: messageTopicId(message), reply_markup: rows === undefined ? keyboard : { inline_keyboard: [] },
         reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true },
       }, signal));
-      return;
+      return sent?.message_id;
     }
-    await call(() => bot.api.sendMessage(message.chat.id, text, {
+    const sent = await call(() => bot.api.sendMessage(message.chat.id, text, {
       message_thread_id: messageTopicId(message),
       entities,
       reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true },
     }, signal));
+    return sent?.message_id;
   }
 
   async function sendError(ctx: Context, code: string): Promise<void> {
-    await send(ctx, translator(languageOf(ctx))(code === 'CONFIRMATION_EXPIRED' ? 'bot:expired' : `common:errors.${code}`));
+    const message = supportedMessage(ctx);
+    const id = await send(ctx, translator(languageOf(ctx))(code === 'CONFIRMATION_EXPIRED' ? 'bot:expired' : `common:errors.${code}`));
+    if (message) scheduleDelete(message.chat.id, id);
   }
 
   const suppressedAlbums = new Map<string, number>();
@@ -1591,8 +1605,15 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       }
       case 'modules': {
         const modules = await resultData(ctx, await executor.execute<ModuleMetadata[]>(invocation(ctx), 'modules.list', {}));
-        if (modules) await send(ctx, modules.length ? [t('bot:modulesTitle', { count: modules.length }),
-          ...modules.map(module => `${t(module.nameKey)}\n${t(module.descriptionKey)}`)].join('\n\n') : t('bot:modulesEmpty'));
+        if (!modules) return;
+        if (!modules.length) { await send(ctx, t('bot:modulesEmpty')); return; }
+        const text: RichText = [{ type: 'bold', text: t('bot:modulesTitle', { count: modules.length }) }];
+        for (const module of modules) {
+          text.push('\n• ', { type: 'bold', text: t(module.nameKey) }, ` — ${t(module.descriptionKey)}`);
+        }
+        await call(() => bot.api.sendRichMessage(message.chat.id, { blocks: [{ type: 'paragraph', text }], skip_entity_detection: true }, {
+          message_thread_id: messageTopicId(message), reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true },
+        }, signal));
         return;
       }
       case 'alias': await aliasCommand(ctx, argument); return;
@@ -1606,7 +1627,9 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
           return panel.value.kind !== 'approval';
         });
         await Promise.all([closed, aiCancelled, relay.cancel(ctx), moderation.cancel(ctx), shuo?.cancel(ctx), ...(privateChat ? [executor.execute(invocation(ctx), 'sticker.cancel', {})] : [])]);
-        await send(ctx, t('bot:cancelled'), { remove_keyboard: true, selective: true }); return;
+        const cancelledId = await send(ctx, t('bot:cancelled'), { remove_keyboard: true, selective: true });
+        scheduleDelete(message.chat.id, cancelledId);
+        return;
       }
       case 'stats': {
         const status = await resultData(ctx, await executor.execute<RuntimeStatus>(invocation(ctx), 'core.status', {}));
@@ -1942,9 +1965,8 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
           if (!handled) await sendError(ctx, 'INVALID_INPUT');
         } finally {
           const remaining = sessions.get(sessionKey(ctx));
-          if (inputReply(ctx, promptId) && !remaining?.[matchedField]
-            && !Object.values(remaining ?? {}).some(input => input?.promptMessageId === undefined || input.promptMessageId >= promptId)) {
-            await bestEffort(() => send(ctx, translator(languageOf(ctx))('bot:inputClosed'), { remove_keyboard: true, selective: true }));
+          if (!remaining?.[matchedField]) {
+            void bestEffort(() => bot.api.deleteMessage(message.chat.id, promptId));
           }
         }
         return;
@@ -1997,6 +2019,8 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     },
     async stop(): Promise<void> {
       suppressedAlbums.clear();
+      for (const timer of ephemeralTimers) clearTimeout(timer);
+      ephemeralTimers.clear();
       stopped = true;
       shutdown.abort();
       sessions.stop();

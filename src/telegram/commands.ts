@@ -1,32 +1,31 @@
 import type { BotCommand } from 'grammy/types';
 import type { Locale } from '../../shared/schemas/index.js';
 import { translator } from '../i18n.js';
-import { modules } from '../modules/index.js';
 
 export const commands = [
   { name: 'start', admin: false, private: false },
-  { name: 'help', admin: false, private: false },
+  { name: 'help', admin: false, private: false, menu: true },
   { name: 'id', admin: false, private: false },
   { name: 'modules', admin: false, private: false },
   { name: 'commands', admin: false, private: false },
-  { name: 'cancel', admin: false, private: false },
-  { name: 'settings', admin: false, private: true },
-  { name: 'stats', admin: true, private: true },
+  { name: 'cancel', admin: false, private: false, menuPrivateOnly: true },
+  { name: 'settings', admin: false, private: true, menu: true },
+  { name: 'stats', admin: true, private: true, menu: true },
   { name: 'addgroup', admin: true, private: false },
   { name: 'listgroups', admin: true, private: true },
-  { name: 'webui', admin: true, private: true },
+  { name: 'webui', admin: true, private: true, menu: true },
   { name: 'alias', admin: true, private: true },
-  { name: 'rss', admin: false, private: false },
-  { name: 'rate', admin: false, private: false },
-  { name: 'weather', admin: false, private: false },
+  { name: 'rss', admin: false, private: false, menu: true },
+  { name: 'rate', admin: false, private: false, menu: true },
+  { name: 'weather', admin: false, private: false, menu: true },
   { name: 'forecast', admin: false, private: false },
   { name: 'sticker', admin: false, private: true },
-  { name: 'subconv', admin: false, private: true },
+  { name: 'subconv', admin: false, private: true, menu: true },
   { name: 'contact', admin: false, private: true },
-  { name: 'relay', admin: true, private: true },
-  { name: 'shuo', admin: true, private: true },
-  { name: 'mod', admin: false, private: false, group: true },
-  { name: 'report', admin: false, private: false, group: true },
+  { name: 'relay', admin: true, private: true, menu: true },
+  { name: 'shuo', admin: true, private: true, menu: true },
+  { name: 'mod', admin: false, private: false, group: true, menu: true },
+  { name: 'report', admin: false, private: false, group: true, menu: true },
   { name: 'warn', admin: false, private: false, group: true },
   { name: 'warnings', admin: false, private: false, group: true },
   { name: 'unwarn', admin: false, private: false, group: true },
@@ -37,7 +36,7 @@ export const commands = [
   { name: 'unban', admin: false, private: false, group: true },
   { name: 'pin', admin: false, private: false, group: true },
   { name: 'unpin', admin: false, private: false, group: true },
-  { name: 'ai', admin: false, private: false },
+  { name: 'ai', admin: false, private: false, menu: true },
   { name: 'chats', admin: false, private: true },
   { name: 'memory', admin: false, private: true },
   { name: 'tasks', admin: false, private: false },
@@ -82,9 +81,9 @@ export function suggestCommands(name: string, admin: boolean, privateChat: boole
 
 export function menuCommands(language: Locale, admin: boolean, privateChat: boolean): BotCommand[] {
   const t = translator(language);
-  return visibleCommands(admin, privateChat).map(command => ({
-    command: command.name, description: t(`bot:commands.${command.name}`),
-  }));
+  return visibleCommands(admin, privateChat)
+    .filter(command => ('menu' in command && command.menu) || (privateChat && 'menuPrivateOnly' in command && command.menuPrivateOnly))
+    .map(command => ({ command: command.name, description: t(`bot:commands.${command.name}`) }));
 }
 
 export function menuLanguages(defaultLanguage: Locale): readonly (readonly ['' | 'en' | 'zh' | 'ja', Locale])[] {
@@ -93,7 +92,7 @@ export function menuLanguages(defaultLanguage: Locale): readonly (readonly ['' |
 
 export function helpMarkdown(language: Locale, admin: boolean, privateChat: boolean): string {
   const t = translator(language);
-  return [t('bot:help.intro'), t('bot:help.table'), t('bot:help.details', { count: modules.length }),
+  return [t('bot:help.intro'), t('bot:help.table'), t('bot:help.details'),
     ...(admin ? [t(privateChat ? 'bot:help.adminPrivate' : 'bot:help.adminGroup')] : []),
   ].join('\n\n');
 }

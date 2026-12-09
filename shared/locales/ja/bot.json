@@ -27,7 +27,7 @@
   },
   "commands": {
     "shuo": "GitHub つぶやき管理（管理者DM）",
-    "ai": "御坂とチャット", "chats": "会話管理", "memory": "個人メモリ管理", "tasks": "定期タスク管理", "aiconfig": "AI の状態と停止",
+    "ai": "御坂ゼロとチャット", "chats": "会話管理", "memory": "個人メモリ管理", "tasks": "定期タスク管理", "aiconfig": "AI の状態と停止",
     "rate": "為替換算", "weather": "天気を確認", "forecast": "天気予報",
     "rss": "RSS 購読管理",
     "sticker": "スタンプ変換・ZIP ダウンロード（DM）",
@@ -48,21 +48,21 @@
     "start": "はじめる", "help": "ヘルプ", "id": "ユーザー・チャット ID を表示", "modules": "有効モジュール一覧", "commands": "コマンド一覧", "cancel": "操作をキャンセル", "stats": "稼働状況", "addgroup": "グループを許可", "listgroups": "許可グループ一覧", "settings": "言語設定", "webui": "管理画面を開く", "alias": "エイリアス管理"
   },
   "help": {
-    "intro": "**Misaka**\n\nAI チャット、RSS、為替換算、天気、スタンプ変換、サブスク変換、リレー連絡、グループ管理、つぶやき公開、エイリアスに対応しています。\n全コマンドは /commands で確認できます。",
-    "table": "**よく使う機能**\n\n| 機能 | コマンド |\n| --- | --- |\n| コマンド一覧 | /commands |\n| 言語設定 | /settings（DM） |\n| AI・メモリ | /ai, /chats, /memory, /tasks |\n| RSS・フィルタ | /rss |\n| 為替・天気 | /rate, /weather, /forecast |\n| スタンプ変換 | /sticker またはスタンプ送信（DM） |\n| サブスク変換 | /subconv（DM） |\n| オーナー連絡 | /contact（DM） |\n| グループ管理 | /mod, /report, /warn, /mute |\n",
-    "details": "**補足**\n\n- 通常ツールは DM ですぐ使えます。AI は管理画面でプロバイダー設定後に利用できます。\n- グループは /addgroup で許可後、/ai・メンション・返信で会話できます。\n- グループ管理（/mod）は参加認証・スパム対策・AI 通報・日次要約に対応しています。\n\n有効モジュール数: {{count}}",
-    "adminPrivate": "**管理者メニュー**\n\n- /webui: 管理画面（AI プロバイダー・プリセット設定）\n- /stats: 稼働状況\n- /addgroup, /listgroups: グループ許可\n- /alias: エイリアス管理\n- /relay: リレー受信箱（転送メッセージに返信で返答）\n- /shuo: GitHub つぶやき管理",
-    "adminGroup": "**グループ許可**\n\n/addgroup を送信してこのグループを許可すると /mod が使えます。"
+    "intro": "**御坂ゼロ**\n\nAI チャット、RSS、為替、天気、スタンプ変換、サブスク変換、リレー、グループ管理、つぶやき、エイリアスに対応。\n全コマンドは /commands で確認できます。",
+    "table": "**よく使うコマンド**\n\n| 機能 | コマンド |\n| --- | --- |\n| コマンド一覧 | /commands |\n| 言語設定 | /settings（DM） |\n| AI チャット | /ai, /chats, /memory, /tasks |\n| RSS | /rss |\n| 為替 / 天気 | /rate, /weather, /forecast |\n| スタンプ変換 | スタンプやパック URL を送信（DM） |\n| サブスク変換 | /subconv（DM） |\n| オーナー連絡 | /contact（DM） |\n| グループ管理 | /mod, /report, /warn, /mute |\n",
+    "details": "**ヒント**\n\n- 通常ツールは DM ですぐ使えます。AI は管理画面でプロバイダー設定後に利用できます。\n- グループは /addgroup で許可後、/ai・メンション・返信で会話できます。",
+    "adminPrivate": "**管理者**\n\n/webui（管理画面）· /stats（状態）· /addgroup, /listgroups（グループ）· /alias · /relay · /shuo",
+    "adminGroup": "**グループ許可**\n\n/addgroup でこのグループを許可すると /mod が使えます。"
   },
-  "catalog": { "heading": "コマンド一覧（{{total}} 件） {{page}}/{{pages}}", "hint": "使い方は /help をご覧ください。" },
+  "catalog": { "heading": "コマンド一覧（{{total}}） {{page}}/{{pages}}", "hint": "概要は /help をご覧ください。" },
   "panels": { "previous": "\u25c1 前へ", "next": "次へ \u25b7", "page": "{{page}}/{{pages}}", "selectPage": "ページ選択（{{page}}/{{pages}}）", "back": "戻る", "updated": "更新しました。", "reopen": "/{{command}} を再表示" },
-  "start": "こんにちは、Misaka です。\n\nスタンプをそのまま送ると変換でき、/weather で天気、/rate で為替、/rss で購読管理が使えます。AI を有効にするとそのまま会話できます。\n/help で一覧、/settings で言語を変更できます。",
+  "start": "こんにちは、御坂ゼロです。\n\nスタンプ送信で変換、/weather・/rate・/rss が使え、AI 有効後はそのまま会話できます。\n/help で一覧 · /settings で言語変更。",
   "ai": {
     "rssSubject": "RSS: {{title}}\nID: ",
     "pendingOutcome": "処理中...",
-    "busy": "前の操作を処理中です。", "used": "処理済みです。", "cancelled": "キャンセルしました。", "pending": "下で操作を確認してください。", "approvalAccepted": "承認しました。続行中...", "operationFailed": "失敗しました: {{error}}", "unknown": "結果未確認です。状態を確認してください。", "refresh": "更新", "firstPage": "先頭",
+    "busy": "前の操作を処理中です。", "used": "処理済みです。", "cancelled": "キャンセルしました。", "pending": "下で確認してください。", "approvalAccepted": "承認しました。続行中...", "operationFailed": "失敗: {{error}}", "unknown": "結果未確認です。状態を確認してください。", "refresh": "更新", "firstPage": "先頭",
     "proposal": "パラメータ:", "largeProposal": "詳細は上の proposed-action.json を参照してください。", "approvalScope": "範囲: ユーザー {{actorId}} · {{chatType}} {{chatId}} · トピック {{threadId}} (Bot {{botId}})", "approvalExpiry": "期限: ", "approvalRevision": "v{{revision}}",
-    "title": "御坂", "unavailable": "このチャットでは AI が無効です。",
+    "title": "御坂ゼロ", "unavailable": "このチャットでは AI が無効です。",
     "usage": "使い方: /ai <内容>、/ai stop [実行 ID]、/ai status <実行 ID>。テキスト・画像・ファイルを直接送信しても会話できます。",
     "blockedReply": "この入力はすでに無効です。コマンドをやり直してください。", "unsupported": "非対応のファイル形式かサイズ超過です。",
     "started": "考え中...", "stop": "停止", "stopped": "停止しました。", "status": "実行 {{id}}: {{state}}", "approval": "{{tool}} の実行を許可しますか？（対象: {{target}}）", "expired": "期限切れです。コマンドを開き直してください。", "saved": "保存しました。", "empty": "記録はありません。",

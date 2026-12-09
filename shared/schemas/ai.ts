@@ -55,11 +55,23 @@ export const aiLimitsSchema = z.strictObject({
   maxStorageBytes: integer.min(1_048_576).max(1_073_741_824), dailyCostMicros: integer.max(1_000_000_000),
   dailyRuns: integer.min(1).max(10_000).optional(),
 });
+export const aiSearchEngineSchema = z.enum(['duckduckgo', 'searxng', 'tavily', 'brave', 'serper', 'exa', 'deepseek']);
+export type AiSearchEngine = z.infer<typeof aiSearchEngineSchema>;
+export function resolveSearchEngine(search?: { engine?: AiSearchEngine; providerId?: string }): AiSearchEngine {
+  return search?.engine ?? (search?.providerId ? 'deepseek' : 'duckduckgo');
+}
 export const aiSettingsSchema = z.strictObject({
   enabled: z.boolean(), providers: z.array(aiProviderSchema).max(16), presets: z.array(aiPresetSchema).max(64),
   grants: z.array(aiGrantSchema).max(1000), deniedUserIds: z.array(positiveId).max(1000).refine(unique), limits: aiLimitsSchema,
-  search: z.strictObject({ enabled: z.boolean(), providerId: name, maxResults: integer.min(1).max(10),
-    currency: z.literal('CNY').optional(), costMicrosPerResultRequest: integer.max(1_000_000_000).optional(),
+  search: z.strictObject({
+    enabled: z.boolean(),
+    engine: aiSearchEngineSchema.optional(),
+    providerId: name.optional(),
+    baseUrl: aiEndpointSchema.optional(),
+    credentialRef: aiCredentialRefSchema.optional(),
+    maxResults: integer.min(1).max(10),
+    currency: z.literal('CNY').optional(),
+    costMicrosPerResultRequest: integer.max(1_000_000_000).optional(),
   }).optional(),
   skills: z.array(aiSkillSettingSchema).max(32).optional(),
   mcp: z.array(aiMcpSettingSchema).max(16).optional(),
@@ -67,11 +79,12 @@ export const aiSettingsSchema = z.strictObject({
 }).superRefine((settings, context) => {
   const providers = new Set(settings.providers.map(item => item.id));
   const presets = new Set(settings.presets.map(item => item.id));
+  const searchEngine = settings.search ? resolveSearchEngine(settings.search) : undefined;
   if (providers.size !== settings.providers.length || presets.size !== settings.presets.length
     || !unique(settings.grants.map(item => item.id)) || !unique(settings.grants.map(item => `${item.kind}:${item.subjectId}`))
     || !unique((settings.skills ?? []).map(item => item.id)) || !unique((settings.mcp ?? []).map(item => item.id))
     || settings.presets.some(item => !providers.has(item.providerId)) || settings.grants.some(item => !presets.has(item.presetId))
-    || settings.search && !providers.has(settings.search.providerId)) context.addIssue({ code: 'custom', message: 'INVALID_INPUT' });
+    || (searchEngine === 'deepseek' && settings.search?.providerId && !providers.has(settings.search.providerId))) context.addIssue({ code: 'custom', message: 'INVALID_INPUT' });
   for (const preset of settings.presets) {
     const protocol = settings.providers.find(provider => provider.id === preset.providerId)?.protocol;
     if (preset.imageGeneration && (protocol !== 'openai-responses' || !preset.outputCapabilities.includes('image'))

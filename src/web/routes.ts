@@ -96,11 +96,11 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     return reply.code(204).send();
   });
 
-  const context = (request: FastifyRequest) => {
+  const context = (request: FastifyRequest, chat?: { id: number; type: 'private' | 'group' | 'supergroup' }) => {
     const session = request.webSession!;
     const languageHint = session.languageHint ?? request.headers['accept-language']?.slice(0, 256);
     return createInvocation({
-      actorId: session.id, source: 'http', botId: deps.botId(), chat: { id: session.id, type: 'private' },
+      actorId: session.id, source: 'http', botId: deps.botId(), chat: chat ?? { id: session.id, type: 'private' },
       language: deps.configuration.resolveLanguage(session.id, languageHint), languageHint,
       signal: request.invocationSignal, deadline: request.invocationDeadline,
     });
@@ -123,6 +123,9 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     ['/api/modules', 'modules.list'], ['/api/ai/admin', 'ai.admin.get'],
     ['/api/ai/admin/tools', 'ai.admin.tools'],
     ['/api/ai/admin/extensions/status', 'ai.extensions.status'],
+    ['/api/alias', 'alias.list'],
+    ['/api/subconv/settings', 'subconv.settings.get'],
+    ['/api/relay/settings', 'relay.settings.get'],
   ]) {
     app.get(path!, async (request, reply) => sendResult(reply, await deps.executor.execute(context(request), action!, request.query)));
   }
@@ -161,8 +164,23 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     ['POST', '/api/ai/admin/extensions/mcp/stdio/discover', 'ai.mcp.stdio.discover'],
     ['POST', '/api/rss', 'rss.add'], ['PUT', '/api/rss', 'rss.update'], ['POST', '/api/rss/remove', 'rss.remove'],
     ['POST', '/api/rate/convert', 'rate.convert'], ['POST', '/api/weather/search', 'weather.search'], ['POST', '/api/weather/query', 'weather.query'], ['PUT', '/api/weather/default', 'weather.default.set'],
+    ['POST', '/api/alias/add', 'alias.add'], ['POST', '/api/alias/remove', 'alias.remove'],
+    ['PUT', '/api/subconv/settings', 'subconv.settings.set'], ['POST', '/api/subconv/settings/reset', 'subconv.settings.reset'],
+    ['PUT', '/api/relay/settings', 'relay.settings.set'],
   ] as const) {
     app.route({ method, url: path, handler: async (request, reply) => sendResult(reply, await deps.executor.execute(context(request), action, request.body)) });
+  }
+  for (const [method, path, action] of [
+    ['GET', '/api/moderation/:chatId/settings', 'moderation.settings.get'],
+    ['PUT', '/api/moderation/:chatId/settings', 'moderation.settings.update'],
+    ['POST', '/api/moderation/:chatId/resume', 'moderation.resume'],
+  ] as const) {
+    app.route({ method, url: path, handler: async (request, reply) => {
+      const { chatId } = request.params as { chatId: string };
+      const parsed = /^-\d+$/.test(chatId) ? Number(chatId) : NaN;
+      if (!Number.isSafeInteger(parsed) || parsed >= 0) throw new AppError('INVALID_INPUT');
+      return sendResult(reply, await deps.executor.execute(context(request, { id: parsed, type: 'supergroup' }), action, method === 'GET' ? request.query : request.body));
+    } });
   }
   app.post('/api/confirm', async (request, reply) => {
     const invocation = context(request);

@@ -1210,4 +1210,48 @@ describe('search readiness, accounting and real model roundtrips', () => {
     });
     expect(missingKey).toMatchObject({ status: 'succeeded', data: { ok: false, errorCode: 'AI_PROVIDER_AUTH' } });
   });
+
+  it('allows editing providers without AI_SEARCH_UNAVAILABLE and runs zero-config DuckDuckGo search + generic HTTP fetch', async () => {
+    const httpAdmin = () => invocation({ source: 'http', actorId: 1, chat: { id: 1, type: 'private' } });
+    const lookup = async () => [{ address: '8.8.8.8', family: 4 }];
+    const ddgHtml = `<div class="result"><a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fdocs.example.org%2Fguide">Zero Config Guide</a><a class="result__snippet">Lightweight HTTP search without Chromium.</a></div>`;
+    const pageHtml = `<html><head><title>Guide Page</title><style>body{color:red}</style></head><body><main><h1>Hello</h1><p>Pure HTTP body.</p></main><script>evil()</script></body></html>`;
+    const request = vi.fn<AiHttpTransport>(async (url) => {
+      if (url.hostname === 'html.duckduckgo.com') {
+        return { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' }, body: Readable.from([Buffer.from(ddgHtml)]) };
+      }
+      return { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' }, body: Readable.from([Buffer.from(pageHtml)]) };
+    });
+    const initial = settings(['ai.search', 'ai.fetch', 'core.info']);
+    initial.search = { enabled: true, engine: 'duckduckgo', maxResults: 3 };
+    const f = await fixture({ settings: initial, retrievalNetwork: { request, lookup } });
+    // Editing the chat provider to a custom relay URL must not trigger AI_SEARCH_UNAVAILABLE.
+    const current = f.store.getSettings();
+    const edited = await f.executor.execute(httpAdmin(), 'ai.admin.update', {
+      revision: current.revision,
+      settings: {
+        ...current.settings,
+        providers: current.settings.providers.map(p => ({ ...p, baseUrl: 'https://proxy.example.org/v1', allowedOrigins: ['https://proxy.example.org'] })),
+      },
+    });
+    expect(edited.status).toBe('succeeded');
+    // Zero-config DuckDuckGo search works without any API key and charges 0 cost.
+    const searchRes = data(await f.executor.execute(alice(), 'ai.search', { query: 'zero config', count: 5 })) as {
+      results: { title: string; url: string; snippet: string }[]; usage: { provider: string; billable: boolean };
+    };
+    expect(searchRes.usage).toEqual({ provider: 'duckduckgo', operation: 'search', requests: 1, billable: false });
+    expect(searchRes.results).toHaveLength(1);
+    expect(searchRes.results[0]).toMatchObject({ title: 'Zero Config Guide', url: 'https://docs.example.org/guide', snippet: 'Lightweight HTTP search without Chromium.' });
+    // Generic pure-HTTP fetch extracts title and readable text, stripping scripts/styles.
+    const fetchRes = data(await f.executor.execute(alice(), 'ai.fetch', { url: 'https://docs.example.org/guide' })) as {
+      results: { title: string; content: string }[]; usage: { provider: string; billable: boolean };
+    };
+    expect(fetchRes.usage).toEqual({ provider: 'duckduckgo', operation: 'fetch', requests: 1, billable: false });
+    expect(fetchRes.results[0]?.title).toBe('Guide Page');
+    expect(fetchRes.results[0]?.content).toContain('Pure HTTP body.');
+    expect(fetchRes.results[0]?.content).not.toContain('evil()');
+    expect(f.store.safeStatus().settledCostMicros).toBe(0);
+    // Private IP fetch is blocked before network dispatch.
+    expect(await f.executor.execute(alice(), 'ai.fetch', { url: 'http://127.0.0.1/secret' })).toMatchObject({ error: { code: 'INVALID_INPUT' } });
+  });
 });

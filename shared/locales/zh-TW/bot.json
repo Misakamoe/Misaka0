@@ -27,7 +27,7 @@
   },
   "commands": {
     "shuo": "管理 GitHub 說說（超管私聊）",
-    "ai": "和御坂聊天", "chats": "管理對話", "memory": "管理個人記憶", "tasks": "管理排程任務", "aiconfig": "檢視或停用 AI",
+    "ai": "和御坂ゼロ聊天", "chats": "管理對話", "memory": "管理個人記憶", "tasks": "管理排程任務", "aiconfig": "檢視或停用 AI",
     "rate": "匯率換算", "weather": "查天氣", "forecast": "查天氣預報",
     "rss": "管理 RSS 訂閱",
     "sticker": "貼圖轉圖/GIF 或打包下載（私聊）",
@@ -48,21 +48,21 @@
     "start": "開始使用", "help": "使用說明", "id": "檢視使用者與聊天 ID", "modules": "檢視已啟用模組", "commands": "檢視所有指令", "cancel": "取消目前操作", "stats": "檢視執行狀態", "addgroup": "授權群組", "listgroups": "已授權群組列表", "settings": "語言設定", "webui": "開啟管理後台", "alias": "管理指令別名"
   },
   "help": {
-    "intro": "**Misaka**\n\n內建功能：AI 對話、RSS 訂閱、匯率換算、天氣查詢、貼圖轉換、訂閱連結產生、替身聯絡、群組管理、說說發佈與指令別名。\n傳送 /commands 檢視完整指令列表。",
-    "table": "**常用功能**\n\n| 功能 | 指令 |\n| --- | --- |\n| 檢視全部指令 | /commands |\n| 切換語言 | 私聊 /settings |\n| AI 對話與記憶 | /ai、/chats、/memory、/tasks |\n| RSS 訂閱與過濾 | /rss |\n| 匯率與天氣 | /rate、/weather、/forecast |\n| 貼圖轉換 / 整包下載 | 私聊 /sticker 或直接傳貼圖 |\n| 訂閱連結產生 | 私聊 /subconv |\n| 聯絡主人 | 私聊 /contact |\n| 群組管理與檢舉 | 群內 /mod、/report、/warn、/mute 等 |",
-    "details": "**說明**\n\n- 私聊可直接使用常用工具；AI 需在後台設定供應商並授權後使用。\n- 群組需由管理員透過 /addgroup 授權後啟用，群內使用 /ai、@提及或回覆機器人觸發對話。\n- 群組管理（/mod）支援入群驗證、規則反廣告、AI 廣告檢舉與每日群組摘要，皆依需求開啟。\n\n目前已載入模組：{{count}}",
-    "adminPrivate": "**管理員指令**\n\n- /webui：開啟 Web 管理後台（含 AI 供應商與預設設定）\n- /stats：檢視執行狀態\n- /addgroup、/listgroups：管理群組授權\n- /alias：管理指令別名\n- /relay：開關替身收件匣（直接回覆訪客訊息即可回信）\n- /shuo：管理 GitHub 說說發佈",
-    "adminGroup": "**群組授權**\n\n傳送 /addgroup 即可授權目前群組，授權後可使用 /mod 管理群組設定。"
+    "intro": "**御坂ゼロ**\n\n內建 AI 對話、RSS、匯率、天氣、貼圖轉換、訂閱轉換、替身聯絡、群組管理、說說與別名。\n傳送 /commands 檢視全部指令。",
+    "table": "**常用指令**\n\n| 功能 | 指令 |\n| --- | --- |\n| 全部指令 | /commands |\n| 語言設定 | 私聊 /settings |\n| AI 對話 | /ai、/chats、/memory、/tasks |\n| RSS 訂閱 | /rss |\n| 匯率 / 天氣 | /rate、/weather、/forecast |\n| 貼圖轉換 | 私聊直接傳貼圖或貼圖包連結 |\n| 訂閱轉換 | 私聊 /subconv |\n| 聯絡主人 | 私聊 /contact |\n| 群組管理 | 群內 /mod、/report、/warn、/mute |",
+    "details": "**提示**\n\n- 私聊可直接使用常用工具；AI 需在後台設定供應商並授權。\n- 群組需先透過 /addgroup 授權，群內可用 /ai、@提及或回覆觸發對話。",
+    "adminPrivate": "**管理員**\n\n/webui（後台）· /stats（狀態）· /addgroup、/listgroups（群授權）· /alias（別名）· /relay（替身）· /shuo（說說）",
+    "adminGroup": "**群組授權**\n\n傳送 /addgroup 授權目前群組後可使用 /mod 管理群組設定。"
   },
-  "catalog": { "heading": "指令列表（共 {{total}} 個） {{page}}/{{pages}}", "hint": "傳送 /help 檢視功能說明。" },
-  "panels": { "previous": "\u25c1 上一頁", "next": "下一頁 \u25b7", "page": "{{page}}/{{pages}}", "selectPage": "選擇頁碼（{{page}}/{{pages}}）", "back": "返回", "updated": "面板已重新整理。", "reopen": "重新開啟 /{{command}}" },
-  "start": "你好，我是 Misaka。\n\n可以直接私聊傳送貼圖轉換格式、查天氣（/weather）、換算匯率（/rate）、管理 RSS（/rss），或在設定 AI 後直接發訊息聊天。\n傳送 /help 檢視說明，傳送 /settings 切換語言。",
+  "catalog": { "heading": "指令列表（{{total}}） {{page}}/{{pages}}", "hint": "傳送 /help 檢視簡介。" },
+  "panels": { "previous": "\u25c1 上一頁", "next": "下一頁 \u25b7", "page": "{{page}}/{{pages}}", "selectPage": "選擇頁碼（{{page}}/{{pages}}）", "back": "返回", "updated": "已重新整理。", "reopen": "重新開啟 /{{command}}" },
+  "start": "你好，我是御坂ゼロ。\n\n直接傳貼圖可轉圖/GIF，也可使用 /weather、/rate、/rss，設定 AI 後直接發訊息即可對話。\n/help 檢視說明 · /settings 切換語言。",
   "ai": {
     "rssSubject": "RSS 訂閱：{{title}}\nID：",
-    "pendingOutcome": "正在執行，請稍候...",
-    "busy": "正在處理上一筆操作，請稍候。", "used": "已處理。", "cancelled": "已取消。", "pending": "請在下方確認操作。", "approvalAccepted": "已確認，繼續執行中...", "operationFailed": "執行失敗：{{error}}", "unknown": "操作結果未確認，請先檢查狀態。", "refresh": "重新整理", "firstPage": "首頁",
-    "proposal": "待確認參數：", "largeProposal": "完整參數見上方 proposed-action.json。", "approvalScope": "範圍：使用者 {{actorId}} · {{chatType}} {{chatId}} · 話題 {{threadId}}（Bot {{botId}}）", "approvalExpiry": "過期時間：", "approvalRevision": "版本：{{revision}}",
-    "title": "御坂", "unavailable": "目前聊天未啟用 AI。",
+    "pendingOutcome": "處理中...",
+    "busy": "正在處理上一筆操作。", "used": "已處理。", "cancelled": "已取消。", "pending": "請在下方確認。", "approvalAccepted": "已確認，繼續執行...", "operationFailed": "執行失敗：{{error}}", "unknown": "結果未確認，請先檢查狀態。", "refresh": "重新整理", "firstPage": "首頁",
+    "proposal": "待確認參數：", "largeProposal": "完整參數見上方 proposed-action.json。", "approvalScope": "範圍：使用者 {{actorId}} · {{chatType}} {{chatId}} · 話題 {{threadId}}（Bot {{botId}}）", "approvalExpiry": "過期：", "approvalRevision": "v{{revision}}",
+    "title": "御坂ゼロ", "unavailable": "目前聊天未啟用 AI。",
     "usage": "用法：/ai <內容>、/ai stop [執行 ID]、/ai status <執行 ID>，也可直接傳送文字、圖片或檔案。",
     "blockedReply": "這則回覆對應的操作已失效，請重新傳送指令。", "unsupported": "不支援此檔案類型或檔案過大。",
     "started": "思考中...", "stop": "停止", "stopped": "已停止。", "status": "執行 {{id}}：{{state}}", "approval": "允許呼叫 {{tool}}？（目標：{{target}}）", "expired": "按鈕已過期，請重新開啟指令。", "saved": "已儲存。", "empty": "尚無紀錄。",

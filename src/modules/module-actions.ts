@@ -111,10 +111,10 @@ export function registerSubconvActions(executor: Pick<ActionExecutor, 'register'
     ...subconvSafeOptionsSchema.parse(Object.fromEntries(Object.keys(subconvSafeOptionsSchema.shape)
       .map(key => [key, output.settings.options[key as keyof typeof output.settings.options]]))),
   }) };
-  executor.register({ ...visible, ...projection, id: 'subconv.settings.get', input: emptyInputSchema, output: subconvSnapshotSchema, effect: 'read',
+  executor.register({ ...visible, ...projection, sources: ['telegram', 'http', 'ai'], id: 'subconv.settings.get', input: emptyInputSchema, output: subconvSnapshotSchema, effect: 'read',
     aiDescription: 'Read only whether the private owner configured subscription conversion, its revision, target and nonsecret options. Backend, source URLs, filters and remote configuration are hidden.', execute: (_input, context) => service.settings(context) });
-  executor.register({ ...common, id: 'subconv.settings.set', input: subconvUpdateSchema, output: subconvSnapshotSchema, effect: 'personal_write', execute: (input, context) => service.update(context, input.settings, input.revision) });
-  executor.register({ ...common, id: 'subconv.settings.reset', input: subconvResetSchema, output: subconvSnapshotSchema, effect: 'personal_write', execute: (input, context) => service.reset(context, input.revision) });
+  executor.register({ ...common, sources: ['telegram', 'http'], id: 'subconv.settings.set', input: subconvUpdateSchema, output: subconvSnapshotSchema, effect: 'personal_write', execute: (input, context) => service.update(context, input.settings, input.revision) });
+  executor.register({ ...common, sources: ['telegram', 'http'], id: 'subconv.settings.reset', input: subconvResetSchema, output: subconvSnapshotSchema, effect: 'personal_write', execute: (input, context) => service.reset(context, input.revision) });
   executor.register({ ...common, id: 'subconv.generate', input: subconvGenerateInputSchema, output: subconvResultSchema, effect: 'read', execute: (input, context) => service.generate(context, input) });
   executor.register({ ...visible, ...projection, id: 'subconv.options.set', input: subconvOptionsUpdateSchema, output: subconvSnapshotSchema, effect: 'personal_write',
     aiDescription: 'Change only nonsecret conversion options at the current revision. Hidden backend, source, remote configuration, filename and private filters remain unchanged.', execute: (input, context) => service.updateOptions(context, input) });

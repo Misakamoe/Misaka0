@@ -33,9 +33,11 @@ export function StatusPage() {
   if (!data) return <Loading error={error} retry={refresh} />;
   return <>
     <div className="section-tools"><button onClick={refresh}>{t('common:actions.refresh')}</button></div>
-    <table className="status-table"><thead><tr><th>{t('status.component')}</th><th>{t('status.state')}</th></tr></thead>
-      <tbody>{(['http', 'polling'] as const).map((key) => <tr key={key}><th scope="row">{t(`status.${key}`)}</th><td><span className={`state-badge state-${data[key]}`}>{t(`common:states.${data[key]}`)}</span></td></tr>)}</tbody>
-    </table>
+    <div className="surface-card">
+      <table className="status-table"><thead><tr><th>{t('status.component')}</th><th>{t('status.state')}</th></tr></thead>
+        <tbody>{(['http', 'polling'] as const).map((key) => <tr key={key}><th scope="row">{t(`status.${key}`)}</th><td><span className={`state-badge state-${data[key]}`}>{t(`common:states.${data[key]}`)}</span></td></tr>)}</tbody>
+      </table>
+    </div>
     <dl className="metrics">
       <div><dt>{t('status.uptime')}</dt><dd>{t('status.uptimeValue', { hours: Math.floor(data.uptimeSeconds / 3600), minutes: Math.floor(data.uptimeSeconds / 60) % 60, seconds: Math.floor(data.uptimeSeconds) % 60 })}</dd></div>
       <div><dt>{t('status.updates')}</dt><dd>{new Intl.NumberFormat(i18n.language).format(data.updateCount)}</dd></div>
@@ -140,7 +142,19 @@ export function ModulesPage({ configure }: { configure(id: string): void }) {
   const { data, error, refresh } = useResource<ModuleMetadata[]>('/api/modules');
   if (!data) return <Loading error={error} retry={refresh} />;
   if (!data.length) return <div className="empty-state modules-empty"><span className="empty-mark" aria-hidden="true">[ ]</span><h2>{t('modules.empty')}</h2><p>{t('modules.emptyHelp')}</p></div>;
-  return <div className="table-scroll"><table><thead><tr><th>{t('modules.name')}</th><th>{t('modules.version')}</th><th>{t('groups.actions')}</th></tr></thead><tbody>{data.map((module) => <tr key={module.id}><th scope="row">{t(module.nameKey)}<p className="help">{t(module.descriptionKey)}</p></th><td>{module.schema_version}</td><td>{module.configurable && <button onClick={() => configure(module.id)}>{t('modules.configure')}</button>}</td></tr>)}</tbody></table></div>;
+  return <div className="modules-grid">{data.map((module) => <article key={module.id} className="module-card">
+    <div>
+      <div className="module-card-head">
+        <h2>{t(module.nameKey)}</h2>
+        <span className="module-card-id mono">{module.id}</span>
+      </div>
+      <p>{t(module.descriptionKey)}</p>
+    </div>
+    <div className="module-card-foot">
+      <span className="help mono">v{module.schema_version}</span>
+      {module.configurable && <button type="button" className="primary" onClick={() => configure(module.id)}>{t('modules.configure')}</button>}
+    </div>
+  </article>)}</div>;
 }
 
 export function PreferencesPage({ onDirty, onSaved }: { onDirty(value: boolean): void; onSaved(preference: Preference): void }) {

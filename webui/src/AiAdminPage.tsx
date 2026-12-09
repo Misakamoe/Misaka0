@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Confirmation } from '../../shared/schemas';
-import type { AiCredentialChange, AiSettings } from '../../shared/schemas/ai';
+import { resolveSearchEngine, type AiCredentialChange, type AiSettings } from '../../shared/schemas/ai';
 import { aiAdminSnapshotSchema, aiToolCatalogSchema, type AiAdminSnapshot, type AiToolCatalog } from '../../shared/schemas/ai-admin';
 import { action, ApiError, errorCode, query } from './api';
 import { AiSetupForm } from './AiSetupForm';
@@ -121,10 +121,17 @@ export function AiAdminPage({ onDirty, clearSensitive }: { onDirty(dirty: boolea
   const locked = busy || Boolean(pending) || extensionBusy || !data.status.available;
   const fresh = !skipQuickSetup && !data.settings.enabled && !data.settings.providers.length && !data.settings.presets.length && !data.settings.grants.length;
   const search = data.settings.search;
+  const searchEngine = search ? resolveSearchEngine(search) : undefined;
+  const hasCred = (ref?: string) => Boolean(ref && data.credentials.some(credential => credential.ref === ref && credential.hasValue));
   const searchProvider = data.settings.providers.find(provider => provider.id === search?.providerId);
-  const searchConfigured = Boolean(search?.enabled && searchProvider?.enabled
-    && (() => { try { return new URL(searchProvider.baseUrl).origin === 'https://api.deepseek.com'; } catch { return false; } })()
-    && data.credentials.some(credential => credential.ref === searchProvider.credentialRef && credential.hasValue));
+  const searchConfigured = Boolean(search?.enabled && (
+    searchEngine === 'duckduckgo'
+    || (searchEngine === 'searxng' && Boolean(search.baseUrl))
+    || (searchEngine === 'deepseek' && (search.credentialRef
+      ? hasCred(search.credentialRef)
+      : Boolean(searchProvider?.enabled && (() => { try { return new URL(searchProvider.baseUrl).origin === 'https://api.deepseek.com'; } catch { return false; } })() && hasCred(searchProvider.credentialRef))))
+    || (searchEngine !== undefined && ['tavily', 'brave', 'serper', 'exa'].includes(searchEngine) && hasCred(search.credentialRef))
+  ));
 
   const tabs: { id: AiTab; label: string }[] = [
     { id: 'providers', label: `${t('ai.tabs.providers')} (${data.settings.providers.length})` },
@@ -188,7 +195,8 @@ export function AiAdminPage({ onDirty, clearSensitive }: { onDirty(dirty: boolea
 
       {tab === 'grants' && <GrantPanel key={`grants-${data.revision}-${version}`} settings={data.settings} disabled={locked} onSave={next => saveSettings(next)} />}
 
-      {tab === 'limits' && <LimitsSearchPanel key={`limits-${data.revision}-${version}`} settings={data.settings} disabled={locked} onDirty={setChildDirty} onSave={next => saveSettings(next)} />}
+      {tab === 'limits' && <LimitsSearchPanel key={`limits-${data.revision}-${version}`} settings={data.settings} credentials={data.credentials}
+        disabled={locked} clearSensitive={clearSensitive} onDirty={setChildDirty} onSave={saveSettings} />}
 
       {tab === 'extensions' && <Suspense fallback={<p role="status">{t('state.loading')}</p>}>
         <AiExtensionPanel key={`extensions-${data.revision}-${version}`} settings={data.settings} available={data.status.available}

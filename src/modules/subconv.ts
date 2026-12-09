@@ -51,8 +51,11 @@ export class SubconvService {
   }
   async initialize(): Promise<void> { await this.file.load({ schema_version: 1, revision: 0, users: {} }); }
 
-  private user(context: InvocationContext, ai = false): string {
-    if ((context.source !== 'telegram' && !(ai && context.source === 'ai' && context.aiRunId)) || context.chat.type !== 'private' || context.chat.id !== context.actorId
+  private user(context: InvocationContext, options: { ai?: boolean; http?: boolean } = {}): string {
+    const allowed = context.source === 'telegram'
+      || (Boolean(options.http) && context.source === 'http')
+      || (Boolean(options.ai) && context.source === 'ai' && Boolean(context.aiRunId));
+    if (!allowed || context.chat.type !== 'private' || context.chat.id !== context.actorId
       || context.dataScope.kind !== 'user' || context.dataScope.id !== context.actorId
       || !Number.isSafeInteger(context.actorId) || context.actorId <= 0) throw new AppError('FORBIDDEN');
     throwIfAborted(context.signal);
@@ -60,11 +63,11 @@ export class SubconvService {
     return String(context.actorId);
   }
   settings(context: InvocationContext): SubconvSnapshot {
-    const user = this.user(context, true);
+    const user = this.user(context, { ai: true, http: true });
     return structuredClone(this.file.snapshot().users[user] ?? { revision: 0, settings: subconvDefaults() });
   }
   async update(context: InvocationContext, settings: SubconvSettings, revision: number): Promise<SubconvSnapshot> {
-    const user = this.user(context);
+    const user = this.user(context, { http: true });
     const parsed = subconvUpdateSchema.safeParse({ revision, settings });
     if (!parsed.success) throw new AppError('INVALID_INPUT', ['settings', 'revision']);
     return this.commit(user, parsed.data.revision, () => parsed.data.settings, context.signal);
@@ -80,7 +83,7 @@ export class SubconvService {
     return structuredClone(result.snapshot.users[user]!);
   }
   updateOptions(context: InvocationContext, input: SubconvOptionsUpdate): Promise<SubconvSnapshot> {
-    const user = this.user(context, true);
+    const user = this.user(context, { ai: true });
     const parsed = subconvOptionsUpdateSchema.safeParse(input);
     if (!parsed.success) throw new AppError('INVALID_INPUT', ['options', 'revision']);
     return this.commit(user, parsed.data.revision, settings => ({ ...settings, options: { ...settings.options, ...parsed.data.options } }), context.signal);
@@ -138,7 +141,7 @@ export class SubconvService {
   }
 
   listSources(context: InvocationContext): SubconvSources {
-    this.user(context, true);
+    this.user(context, { ai: true });
     this.pruneSources();
     const scope = this.scope(context);
     return { items: [...this.#sources.entries()].filter(([, source]) => source.scope === scope).slice(-8).reverse()
@@ -146,7 +149,7 @@ export class SubconvService {
   }
 
   async generateOwned(context: InvocationContext, input: SubconvGenerateOwned, deliver?: SubconvNativeDelivery): Promise<SubconvOwnedReceipt> {
-    this.user(context, true);
+    this.user(context, { ai: true });
     const parsed = subconvGenerateOwnedSchema.safeParse(input);
     if (!parsed.success) throw new AppError('INVALID_INPUT', ['sourceRef', 'revision']);
     this.pruneSources();

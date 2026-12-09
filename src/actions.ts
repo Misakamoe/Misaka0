@@ -334,7 +334,7 @@ export class ActionExecutor {
       const root = action.id.includes('.') ? action.id.split('.')[0]! : '';
       let group = 'other';
       if (root === 'core' || root === 'modules') group = 'core';
-      else if (['alias', 'rss', 'rate', 'weather', 'sticker', 'subconv'].includes(root)) group = root;
+      else if (['alias', 'rss', 'rate', 'weather', 'sticker', 'subconv', 'relay'].includes(root)) group = root;
       else if (action.id === 'ai.search' || action.id === 'ai.fetch') group = 'search';
       else if (action.id.startsWith('ai.memory.')) group = 'memory';
       else if (action.id.startsWith('ai.automation') || action.id.startsWith('ai.jobs')) group = 'automation';

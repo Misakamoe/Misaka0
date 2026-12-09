@@ -1,28 +1,28 @@
 import type { ModuleMetadata } from '../../shared/schemas/index.js';
 
 export const aliasMetadata: ModuleMetadata = {
-  id: 'alias', nameKey: 'web:modules.aliasName', descriptionKey: 'web:modules.aliasDescription', schema_version: 1, configurable: false,
+  id: 'alias', nameKey: 'web:modules.aliasName', descriptionKey: 'web:modules.aliasDescription', schema_version: 1, configurable: true,
 };
 export const rssMetadata: ModuleMetadata = {
-  id: 'rss', nameKey: 'web:rss.name', descriptionKey: 'web:rss.description', schema_version: 1, configurable: false,
+  id: 'rss', nameKey: 'web:rss.name', descriptionKey: 'web:rss.description', schema_version: 1, configurable: true,
 };
 export const rateMetadata: ModuleMetadata = {
   id: 'rate', nameKey: 'web:rate.name', descriptionKey: 'web:rate.description', schema_version: 1, configurable: false,
 };
 export const weatherMetadata: ModuleMetadata = {
-  id: 'weather', nameKey: 'web:weather.name', descriptionKey: 'web:weather.description', schema_version: 1, configurable: false,
+  id: 'weather', nameKey: 'web:weather.name', descriptionKey: 'web:weather.description', schema_version: 1, configurable: true,
 };
 export const stickerMetadata: ModuleMetadata = {
   id: 'sticker', nameKey: 'web:modules.stickerName', descriptionKey: 'web:modules.stickerDescription', schema_version: 1, configurable: false,
 };
 export const subconvMetadata: ModuleMetadata = {
-  id: 'subconv', nameKey: 'web:subconv.name', descriptionKey: 'web:subconv.description', schema_version: 1, configurable: false,
+  id: 'subconv', nameKey: 'web:subconv.name', descriptionKey: 'web:subconv.description', schema_version: 1, configurable: true,
 };
 export const relayMetadata: ModuleMetadata = {
-  id: 'relay', nameKey: 'web:modules.relayName', descriptionKey: 'web:modules.relayDescription', schema_version: 1, configurable: false,
+  id: 'relay', nameKey: 'web:modules.relayName', descriptionKey: 'web:modules.relayDescription', schema_version: 1, configurable: true,
 };
 export const moderationMetadata: ModuleMetadata = {
-  id: 'moderation', nameKey: 'web:modules.moderationName', descriptionKey: 'web:modules.moderationDescription', schema_version: 1, configurable: false,
+  id: 'moderation', nameKey: 'web:modules.moderationName', descriptionKey: 'web:modules.moderationDescription', schema_version: 1, configurable: true,
 };
 export const shuoMetadata: ModuleMetadata = {
   id: 'shuo', nameKey: 'web:shuo.name', descriptionKey: 'web:shuo.description', schema_version: 1, configurable: true,

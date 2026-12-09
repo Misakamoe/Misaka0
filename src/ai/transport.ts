@@ -200,7 +200,7 @@ export function createAiTransport(dependencies: AiTransportDependencies = {}): A
       const mcpHeader = input.mcp && (key.toLowerCase() === 'mcp-session-id' && /^[\x21-\x7e]{1,128}$/.test(value)
         || key.toLowerCase() === 'mcp-protocol-version' && /^\d{4}-\d{2}-\d{2}$/.test(value)
         || key.toLowerCase() === 'accept' && value === 'application/json, text/event-stream');
-      if (!uploadHeader && !mcpHeader && !['authorization', 'x-api-key', 'x-goog-api-key', 'anthropic-version', 'anthropic-beta'].includes(key.toLowerCase())
+      if (!uploadHeader && !mcpHeader && !['authorization', 'x-api-key', 'x-goog-api-key', 'x-subscription-token', 'anthropic-version', 'anthropic-beta'].includes(key.toLowerCase())
         || typeof value !== 'string' || value.length > 4096 || /[^\x20-\x7e]/.test(value)) throw new AiProtocolError('INVALID_INPUT', undefined, false);
       headers[key.toLowerCase()] = value;
     }

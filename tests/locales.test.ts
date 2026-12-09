@@ -120,14 +120,12 @@ describe.each(supportedLocales)('%s translations', locale => {
     expect(t('bot:modulesTitle', { count: 1 })).toContain('1');
   });
 
-  it('keeps rich help at normal font size with the actual installed count', () => {
+  it('keeps rich help at normal font size without heading syntax', () => {
     for (const value of Object.values(resources[locale].bot.help)) {
       expect(value).not.toMatch(/(?:^|\n)\s*#{1,6}\s/);
       expect(value).toMatch(/^\*\*[^\n]+\*\*/);
     }
-    expect(resources[locale].bot.help.details).toContain('{{count}}');
-    expect(translator(locale)('bot:help.details', { count: 1 })).toContain('1');
-    expect(translator(locale)('bot:help.details', { count: 7 })).toContain('7');
+    expect(translator(locale)('bot:help.details')).not.toContain('{{');
   });
 
   it('renders count-based messages for every locale plural category', () => {

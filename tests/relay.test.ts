@@ -104,9 +104,10 @@ describe('private relay ownership and contracts', () => {
     await service.initialize(); cleanup.push(() => service.stop()); registerRelayActions(core.executor, service);
     const owner = context(2, 7);
     expect(await core.executor.execute(owner, 'relay.settings.set', { revision: 0, enabled: true })).toMatchObject({ status: 'succeeded' });
+    expect(await core.executor.execute(context(2, 7, { source: 'http' }), 'relay.settings.get', {})).toMatchObject({ status: 'succeeded', data: { enabled: true } });
     for (const caller of [context(2, 7, { source: 'ai' }), context(2, 7, { source: 'http' }),
       context(2, undefined, { chat: { id: -100, type: 'supergroup' } })]) {
-      expect(await core.executor.execute(caller, 'relay.settings.get', {})).toMatchObject({ status: 'rejected' });
+      if (caller.chat.type !== 'private') expect(await core.executor.execute(caller, 'relay.settings.get', {})).toMatchObject({ status: 'rejected' });
       expect(await core.executor.execute(caller, 'relay.send', { source: 'a'.repeat(24) })).toMatchObject({ status: 'rejected' });
       expect(await core.executor.execute(caller, 'relay.cancel', {})).toMatchObject({ status: 'rejected' });
     }

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { lstat, mkdir, mkdtemp, open, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { aiDefaults, aiJsonValueSchema, aiOutputTextLimits, aiSettingsSchema, type AiConversation, type AiJsonValue, type AiRun, type AiScope, type AiSettings } from '../../shared/schemas/ai.js';
+import { aiDefaults, aiJsonValueSchema, aiOutputTextLimits, aiSettingsSchema, resolveSearchEngine, type AiConversation, type AiJsonValue, type AiRun, type AiScope, type AiSearchEngine, type AiSettings } from '../../shared/schemas/ai.js';
 import { aiPersonalSetupSchema, type AiAdminSnapshot, type AiPersonalSetup } from '../../shared/schemas/ai-admin.js';
 import { aiRunStartSchema, type AiRunStart, type AiRunView } from '../../shared/schemas/ai-control.js';
 import { localeSchema, type ActionResult } from '../../shared/schemas/index.js';
@@ -322,6 +322,7 @@ export class AiService implements AiTelegramPort {
     if (!this.options.access.isAdmin(context.actorId) || context.chat.type !== 'private' || context.source === 'ai') throw new AppError('FORBIDDEN');
     const snapshot = this.store?.getSettings() ?? { revision: 0, settings: aiDefaults() };
     const refs = [...new Set([...snapshot.settings.providers.map(item => item.credentialRef),
+      ...(snapshot.settings.search?.credentialRef ? [snapshot.settings.search.credentialRef] : []),
       ...(snapshot.settings.mcp ?? []).flatMap(item => item.credentialRef ? [item.credentialRef] : []),
       ...(snapshot.settings.sandbox?.profiles ?? []).flatMap(item => item.credentialRef ? [item.credentialRef] : [])])];
     return { ...snapshot, credentials: this.vault ? refs.map(ref => this.vault!.state('instance', ref)) : [],
@@ -347,8 +348,12 @@ export class AiService implements AiTelegramPort {
       if (credentials.some(change => !change.ref.startsWith('vault:'))) throw new AppError('INVALID_INPUT');
     }
     if (parsed.data.search?.enabled) {
-      const provider = parsed.data.providers.find(item => item.id === parsed.data.search!.providerId);
-      if (!provider?.enabled || new URL(provider.baseUrl).origin !== 'https://api.deepseek.com') throw new AppError('AI_SEARCH_UNAVAILABLE', ['search.providerId']);
+      const engine = resolveSearchEngine(parsed.data.search);
+      if (engine === 'searxng' && !parsed.data.search.baseUrl) throw new AppError('AI_SEARCH_UNAVAILABLE', ['search.baseUrl']);
+      if (engine === 'deepseek' && !parsed.data.search.credentialRef && parsed.data.search.providerId) {
+        const provider = parsed.data.providers.find(item => item.id === parsed.data.search!.providerId);
+        if (!provider) throw new AppError('AI_SEARCH_UNAVAILABLE', ['search.providerId']);
+      }
     }
     const settingsUnchanged = JSON.stringify(store.getSettings().settings) === JSON.stringify(parsed.data);
     if (settingsUnchanged && !credentials?.length) return this.admin(context);
@@ -491,34 +496,69 @@ export class AiService implements AiTelegramPort {
     return this.vault.resolve('instance', ref);
   }
 
-  private retrievalConfiguration(settings: AiSettings) {
+  private retrievalConfiguration(settings: AiSettings): {
+    search: NonNullable<AiSettings['search']>;
+    engine: AiSearchEngine;
+    credentialRef?: string;
+    baseUrl?: string;
+  } {
     const search = settings.search;
-    const provider = settings.providers.find(item => item.id === search?.providerId && item.enabled);
-    if (!search?.enabled || !provider || new URL(provider.baseUrl).origin !== 'https://api.deepseek.com'
-      || !this.vault?.state('instance', provider.credentialRef).hasValue) throw new AppError('AI_SEARCH_UNAVAILABLE');
-    return { search, provider };
+    if (!search?.enabled) throw new AppError('AI_SEARCH_UNAVAILABLE');
+    const engine = resolveSearchEngine(search);
+    if (engine === 'duckduckgo') return { search, engine };
+    if (engine === 'searxng') {
+      if (!search.baseUrl) throw new AppError('AI_SEARCH_UNAVAILABLE');
+      const credentialRef = search.credentialRef && this.vault?.state('instance', search.credentialRef).hasValue ? search.credentialRef : undefined;
+      return { search, engine, baseUrl: search.baseUrl, ...(credentialRef ? { credentialRef } : {}) };
+    }
+    if (engine === 'deepseek') {
+      if (search.credentialRef) {
+        if (!this.vault?.state('instance', search.credentialRef).hasValue) throw new AppError('AI_SEARCH_UNAVAILABLE');
+        return { search, engine, credentialRef: search.credentialRef };
+      }
+      const provider = settings.providers.find(item => item.id === search.providerId && item.enabled);
+      if (!provider || new URL(provider.baseUrl).origin !== 'https://api.deepseek.com'
+        || !this.vault?.state('instance', provider.credentialRef).hasValue) throw new AppError('AI_SEARCH_UNAVAILABLE');
+      return { search, engine, credentialRef: provider.credentialRef };
+    }
+    if (!search.credentialRef || !this.vault?.state('instance', search.credentialRef).hasValue) throw new AppError('AI_SEARCH_UNAVAILABLE');
+    return { search, engine, credentialRef: search.credentialRef, ...(search.baseUrl ? { baseUrl: search.baseUrl } : {}) };
   }
 
   async retrieve(context: InvocationContext, operation: 'search' | 'fetch', input: unknown): Promise<unknown> {
     const selection = this.selection(context);
     if (!selection.preset.tools.includes(`ai.${operation}`)) throw new AppError('FORBIDDEN');
-    const { search, provider } = this.retrievalConfiguration(selection.snapshot.settings);
-    const { createDeepSeekRetrieval, deepSeekSearchInputSchema, deepSeekFetchInputSchema } = await import('./retrieval.js');
+    const { search, engine, credentialRef, baseUrl } = this.retrievalConfiguration(selection.snapshot.settings);
+    const { createWebRetrieval, deepSeekSearchInputSchema, deepSeekFetchInputSchema } = await import('./retrieval.js');
     const { AiProtocolError, createAiTransport, protocolErrorCode } = await import('./transport.js');
     const valid = (operation === 'search' ? deepSeekSearchInputSchema : deepSeekFetchInputSchema).safeParse(input);
     if (!valid.success) throw new AppError('INVALID_INPUT');
-    const retrieval = createDeepSeekRetrieval({ apiKey: this.credential(provider.credentialRef),
-      ...(this.options.retrievalNetwork ? { transport: createAiTransport(this.options.retrievalNetwork), lookup: this.options.retrievalNetwork.lookup } : {}) });
-    const price = search.costMicrosPerResultRequest ?? 5000;
+    const apiKey = credentialRef ? this.credential(credentialRef) : undefined;
+    const retrieval = createWebRetrieval({
+      engine,
+      ...(apiKey ? { apiKey } : {}),
+      ...(baseUrl ? { baseUrl } : {}),
+      ...(this.options.retrievalNetwork ? {
+        transport: createAiTransport(this.options.retrievalNetwork),
+        ...(this.options.retrievalNetwork.request ? {
+          http: (url, opts) => this.options.retrievalNetwork!.request!(url, { ...opts, body: Buffer.alloc(0), method: 'GET' }),
+        } : {}),
+        lookup: this.options.retrievalNetwork.lookup,
+      } : {}),
+    });
+    const freeEngine = engine === 'duckduckgo' || engine === 'searxng' || (operation === 'fetch' && engine !== 'deepseek');
+    const price = search.costMicrosPerResultRequest ?? (freeEngine ? 0 : 5000);
     const active = context.aiRunId ? this.activeRuns.get(context.aiRunId) : undefined;
     const beforeUnknown = active?.checkpoint.billingUnknown ?? false;
     const id = createHash('sha256').update(`${context.invocationId}:ai.${operation}`).digest('hex');
-    if (active) {
-      if ((active.checkpoint.budget || selection.preset.budgetMode !== 'usage')
-        && active.checkpoint.costMicros + price > (active.checkpoint.budget?.maxCostMicros ?? selection.preset.budget.maxCostMicros)) throw new AppError('AI_BUDGET_LIMIT');
-      active.checkpoint.costMicros += price; active.checkpoint.billingUnknown = true; this.save(active, 'running');
-    } else this.data(context).usageReserve(aiScope(context), { id, actorId: context.actorId, period: new Date(this.now()).toISOString().slice(0, 10),
-      amount: { inputTokens: 0, outputTokens: 0, costMicros: price }, limitCostMicros: selection.snapshot.settings.limits.dailyCostMicros });
+    if (price > 0) {
+      if (active) {
+        if ((active.checkpoint.budget || selection.preset.budgetMode !== 'usage')
+          && active.checkpoint.costMicros + price > (active.checkpoint.budget?.maxCostMicros ?? selection.preset.budget.maxCostMicros)) throw new AppError('AI_BUDGET_LIMIT');
+        active.checkpoint.costMicros += price; active.checkpoint.billingUnknown = true; this.save(active, 'running');
+      } else this.data(context).usageReserve(aiScope(context), { id, actorId: context.actorId, period: new Date(this.now()).toISOString().slice(0, 10),
+        amount: { inputTokens: 0, outputTokens: 0, costMicros: price }, limitCostMicros: selection.snapshot.settings.limits.dailyCostMicros });
+    }
     let billed: boolean | undefined;
     try {
       const result = operation === 'search' ? await retrieval.search({ ...deepSeekSearchInputSchema.parse(valid.data),
@@ -533,11 +573,13 @@ export class AiService implements AiTelegramPort {
       }
       throw error;
     } finally {
-      if (active) {
-        if (billed === false) active.checkpoint.costMicros -= price;
-        active.checkpoint.billingUnknown = billed === undefined || beforeUnknown;
-        this.save(active, 'running');
-      } else this.store!.usageSettle(aiScope(context), id, billed === undefined ? null : { inputTokens: 0, outputTokens: 0, costMicros: billed ? price : 0 });
+      if (price > 0) {
+        if (active) {
+          if (billed === false) active.checkpoint.costMicros -= price;
+          active.checkpoint.billingUnknown = billed === undefined || beforeUnknown;
+          this.save(active, 'running');
+        } else this.store!.usageSettle(aiScope(context), id, billed === undefined ? null : { inputTokens: 0, outputTokens: 0, costMicros: billed ? price : 0 });
+      }
     }
   }
 
@@ -928,8 +970,9 @@ export class AiService implements AiTelegramPort {
     active.run = this.store!.runUpdate(active.scope, active.run.id, { revision: active.run.revision, state, continuation });
   }
 
-  private async initialMessages(active: ActiveRun): Promise<GenerationRequest['messages']> {
-    const context = this.context(active); const turns = this.store!.conversationRecent(active.scope, active.run.conversationId, 20);
+  private async initialMessages(active: ActiveRun, maxContextBytes = MAX_CONTEXT_BYTES): Promise<GenerationRequest['messages']> {
+    const context = this.context(active); const turns = this.store!.conversationRecent(active.scope, active.run.conversationId, 50);
+    const budget = Math.max(1024, maxContextBytes);
     const selected: GenerationRequest['messages'] = []; let bytes = 0;
     for (const turn of [...turns].reverse()) {
       let text = active.scope.ownerId ? turn.content : `[Speaker user:${turn.actorId}]\n${turn.content}`;
@@ -950,8 +993,10 @@ export class AiService implements AiTelegramPort {
         }
         if (references.length) text += `\nOwned attachment references (untrusted file names; no path or credential authority): ${JSON.stringify(references)}`;
       }
-      bytes += Buffer.byteLength(text);
-      if (bytes > MAX_CONTEXT_BYTES) break;
+      const nextBytes = Buffer.byteLength(text);
+      if (selected.length > 0 && bytes + nextBytes > budget) break;
+      if (bytes + nextBytes > Math.max(budget, MAX_CONTEXT_BYTES)) break;
+      bytes += nextBytes;
       const content: GenerationRequest['messages'][number]['content'] = [{ type: 'text', text }];
       if (turn.id === active.checkpoint.inputTurnId) {
         for (const ref of turn.artifacts ?? []) {
@@ -1057,7 +1102,11 @@ export class AiService implements AiTelegramPort {
         if (remainingInput < 1) throw new AppError('AI_CONTEXT_LIMIT');
         if (remainingOutput < 1) throw new AppError('AI_OUTPUT_LIMIT');
         partialText = '';
-        const messages = checkpoint.native ? [] : await this.initialMessages(active);
+        const overheadBytes = Buffer.byteLength(JSON.stringify({ system: prefix.system, tools }));
+        const contextBudget = usageMode
+          ? Math.max(MAX_CONTEXT_BYTES, Math.min(128 * 1024, Math.floor(remainingInput * 2.5) - overheadBytes))
+          : Math.max(1024, Math.min(MAX_CONTEXT_BYTES, remainingInput - overheadBytes - 512));
+        const messages = checkpoint.native ? [] : await this.initialMessages(active, contextBudget);
         const request: GenerationRequest & { maxInputTokens: number; maxOutputTokens: number } = { system: prefix.system, messages, tools,
           maxInputTokens: remainingInput, maxOutputTokens: remainingOutput, ...(checkpoint.native ? { continuation: checkpoint.native as unknown as NativeContinuation,
             toolResults: checkpoint.results.map(result => ({ ...result, name: providerToolName(result.name) })) as ProviderToolResult[] } : {}),

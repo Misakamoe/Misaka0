@@ -9,6 +9,30 @@ import { telegram, useTheme, type Theme } from './platform';
 import i18n from './i18n';
 
 const AiAdminPage = lazy(() => import('./AiAdminPage').then((module) => ({ default: module.AiAdminPage })));
+const ModuleConfigPage = lazy(() => import('./ModuleConfigPage').then((module) => ({ default: module.ModuleConfigPage })));
+const nativeModuleConfigs = new Set(['alias', 'rss', 'weather', 'subconv', 'relay', 'moderation']);
+
+function BrandMark() {
+  return <span className="brand-mark" aria-hidden="true">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+      <rect x="2.5" y="6.5" width="19" height="11" rx="3" stroke="currentColor" strokeWidth="1.8" />
+      <rect x="5.5" y="9.5" width="13" height="2" rx="1" fill="currentColor" />
+      <rect x="5.5" y="13" width="13" height="2" rx="1" fill="currentColor" opacity=".8" />
+    </svg>
+  </span>;
+}
+
+function NavIcon({ page }: { page: Page }) {
+  const props = { className: 'nav-icon', viewBox: '0 0 20 20', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true as const };
+  switch (page) {
+    case 'status': return <svg {...props}><path d="M3 10.5h3l2-5 3.2 9 2.3-4H17" /></svg>;
+    case 'groups': return <svg {...props}><circle cx="7.5" cy="7" r="2.6" /><path d="M3 15.5c.5-2.4 2.4-3.7 4.5-3.7s4 1.3 4.5 3.7" /><circle cx="14" cy="7.5" r="2" /><path d="M13.5 11.8c1.7.2 3 1.4 3.5 3.7" /></svg>;
+    case 'settings': return <svg {...props}><circle cx="10" cy="10" r="2.6" /><path d="M10 3v1.8M10 15.2V17M3 10h1.8M15.2 10H17M5 5l1.3 1.3M13.7 13.7L15 15M15 5l-1.3 1.3M6.3 13.7L5 15" /></svg>;
+    case 'ai': return <svg {...props}><path d="M10 2.8l1.6 4.4 4.4 1.6-4.4 1.6L10 14.8l-1.6-4.4L4 8.8l4.4-1.6L10 2.8z" /><path d="M15.5 14l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7.7-1.8z" /></svg>;
+    case 'modules': return <svg {...props}><rect x="3" y="3" width="5.5" height="5.5" rx="1.2" /><rect x="11.5" y="3" width="5.5" height="5.5" rx="1.2" /><rect x="3" y="11.5" width="5.5" height="5.5" rx="1.2" /><rect x="11.5" y="11.5" width="5.5" height="5.5" rx="1.2" /></svg>;
+    case 'preferences': return <svg {...props}><path d="M4 6h12M4 10h12M4 14h12" /><circle cx="7.5" cy="6" r="1.5" fill="var(--bg)" /><circle cx="13" cy="10" r="1.5" fill="var(--bg)" /><circle cx="9" cy="14" r="1.5" fill="var(--bg)" /></svg>;
+  }
+}
 
 type Page = 'status' | 'groups' | 'settings' | 'modules' | 'ai' | 'preferences';
 type Auth = { state: 'checking' } | { state: 'signedOut'; reason?: string } | { state: 'authenticated'; me: Me };
@@ -101,7 +125,7 @@ export function App() {
   }, [auth.state, page, moduleId, dirty]);
 
   const themeControl = <label className="theme-control"><span>{t('theme.label')}</span><select value={theme} onChange={(event) => setTheme(event.target.value as Theme)}>{(['auto', 'light', 'dark'] as const).map((value) => <option key={value} value={value}>{t(`theme.${value}`)}</option>)}</select></label>;
-  if (auth.state !== 'authenticated') return <div className="login-layout"><header className="login-header"><span className="brand">{t('common:appName')}<span className="brand-dot" /></span>{themeControl}</header>
+  if (auth.state !== 'authenticated') return <div className="login-layout"><header className="login-header"><span className="brand"><BrandMark />{t('common:appName')}</span>{themeControl}</header>
     <main className="login-main"><p className="eyebrow">{t(telegram ? 'auth.miniapp' : 'auth.browser')}</p><h1>{t('auth.title')}</h1><p className="login-description">{t('auth.description')}</p>
       {auth.state === 'checking' ? <p role="status">{t('auth.checking')}</p> : <>
         {auth.reason && <p className="notice" role="alert">{t(['expired', 'loggedOut', 'logoutFailed'].includes(auth.reason) ? `auth.${auth.reason}` : `common:errors.${auth.reason}`)}</p>}
@@ -113,17 +137,22 @@ export function App() {
 
   return <div className="app-shell">
     <a className="skip-link" href="#main">{t('nav.skip')}</a>
-    <aside className="sidebar"><div className="brand">{t('common:appName')}<span className="brand-dot" /></div><p className="sidebar-caption">{t('tagline')}</p>
-      <nav aria-label={t('nav.label')}>{pages.map((item, index) => <button key={item} aria-current={page === item ? 'page' : undefined} onClick={() => navigate(item)}><span className="nav-index" aria-hidden="true">0{index + 1}</span><span>{t(`nav.${item}`)}</span></button>)}</nav>
+    <aside className="sidebar"><div className="brand"><BrandMark />{t('common:appName')}</div><p className="sidebar-caption">{t('tagline')}</p>
+      <nav aria-label={t('nav.label')}>{pages.map((item) => <button key={item} aria-current={page === item ? 'page' : undefined} onClick={() => navigate(item)}><NavIcon page={item} /><span>{t(`nav.${item}`)}</span></button>)}</nav>
       <div className="sidebar-bottom"><span className="help">{t(telegram ? 'auth.miniapp' : 'auth.browser')}</span><span className="mono">{auth.me.user.id}</span></div>
     </aside>
-    <div className="workspace"><header className="topbar"><span className="user-name">{auth.me.user.name}</span><div className="topbar-actions">{themeControl}<button onClick={() => setLogout(true)}>{t('common:actions.logout')}</button></div></header>
+    <div className="workspace"><header className="topbar"><div className="user-chip"><span className="user-chip-dot" aria-hidden="true" /><span className="user-name">{auth.me.user.name}</span></div><div className="topbar-actions">{themeControl}<button onClick={() => setLogout(true)}>{t('common:actions.logout')}</button></div></header>
       <main id="main" className="main-content" tabIndex={-1}><div className="page-heading"><p className="eyebrow">{t('tagline')}</p><h1>{t(`${page}.title`)}</h1><p>{t(`${page}.description`)}</p></div>
         {page === 'status' && <StatusPage />}
         {page === 'groups' && <GroupsPage onDirty={setDirty} />}
         {page === 'settings' && <SettingsPage onDirty={setDirty} />}
         {page === 'ai' && <Suspense fallback={<p role="status">{t('state.loading')}</p>}><AiAdminPage onDirty={setDirty} clearSensitive={logout || destination !== undefined} /></Suspense>}
-        {page === 'modules' && (moduleId ? <><button className="text-button" onClick={() => navigate('modules')}>{t('modules.back')}</button><SettingsPage moduleId={moduleId} onDirty={setDirty} /></> : <ModulesPage configure={setModuleId} />)}
+        {page === 'modules' && (moduleId ? <>
+          <button className="text-button" onClick={() => navigate('modules')}>{t('modules.back')}</button>
+          {nativeModuleConfigs.has(moduleId)
+            ? <Suspense fallback={<p role="status">{t('state.loading')}</p>}><ModuleConfigPage moduleId={moduleId} onDirty={setDirty} /></Suspense>
+            : <SettingsPage moduleId={moduleId} onDirty={setDirty} />}
+        </> : <ModulesPage configure={setModuleId} />)}
         {page === 'preferences' && <PreferencesPage onDirty={setDirty} onSaved={(preference) => { setAuth({ state: 'authenticated', me: { ...auth.me, ...preference } }); void i18n.changeLanguage(preference.resolvedLanguage); }} />}
       </main>
     </div>

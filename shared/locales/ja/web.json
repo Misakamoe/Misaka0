@@ -52,8 +52,16 @@
       "title": "実行制限", "maxConcurrentRuns": "最大同時実行数 (1-4)", "maxQueuedRuns": "最大キュー数 (0-16)",
       "dailyRuns": "1日の上限 (UTC)", "maxStorageMb": "DB 容量上限 (MiB)", "maxConversations": "範囲あたり最大会話数",
       "maxTurns": "会話あたり最大ターン数", "dailyCostMicros": "1日の費用上限（マイクロ元）",
-      "enableSearch": "DeepSeek Web 検索を有効化", "searchMaxResults": "最大検索件数",
-      "needDeepSeek": "https://api.deepseek.com のプロバイダーが必要です。"
+      "enableSearch": "Web 検索を有効化（HTTP のみ・ブラウザ不要）", "searchEngine": "検索サービス", "searchMaxResults": "最大検索件数",
+      "searchBaseUrl": "検索サービス URL (HTTPS)", "searchUrlRequired": "SearXNG には HTTPS URL が必要です。",
+      "searchUrlHelpRequired": "自前 SearXNG の HTTPS URL を入力してください（例: https://search.example.com）。",
+      "searchUrlHelpOptional": "空欄で公式エンドポイントを使用します。独自 HTTPS URL も指定可能です。",
+      "searchKeyHelp": "選択した検索サービスの API キーを入力してください（暗号化保存されます）。",
+      "engines": {
+        "duckduckgo": "DuckDuckGo（設定不要・無料）", "searxng": "SearXNG（自前・無料）",
+        "tavily": "Tavily (API Key)", "brave": "Brave Search (API Key)",
+        "serper": "Serper (API Key)", "exa": "Exa (API Key)", "deepseek": "DeepSeek (API Key)"
+      }
     },
     "media": {
       "inputHelp": "画像認識は入力機能です。テキストと画像の両方を有効にしてください。",
@@ -67,10 +75,10 @@
       "loading": "読み込み中...", "loadFailed": "読み込みに失敗しました。", "atLimit": "最大 {{limit}} 個までです。",
       "unknown": "その他の保存済みツール", "unknownHelp": "現在の一覧にないツール ID です。",
       "saved": "保存済みツール", "savedHelp": "一覧を取得できないため既存設定を維持します。", "empty": "ツールがありません。", "noMatches": "一致するツールがありません。",
-      "searchSetup": "「制限・検索」で DeepSeek 検索を有効にしてください。",
+      "searchSetup": "「制限・検索」で Web 検索を有効にしてください。",
       "localSetup": "このホストではローカルサンドボックスを利用できません。",
       "extensionSetup": "「拡張機能」タブで設定してください。",
-      "groups": { "search": "Web 検索", "rate": "為替", "weather": "天気", "rss": "RSS", "sticker": "スタンプ", "subconv": "サブスク", "memory": "メモリ", "skills": "スキル", "mcp": "MCP", "sandbox": "リモート実行", "local": "ローカル実行", "automation": "定期タスク", "alias": "エイリアス", "core": "基本情報", "ai": "AI ツール", "other": "その他" },
+      "groups": { "search": "Web 検索", "rate": "為替", "weather": "天気", "rss": "RSS", "sticker": "スタンプ", "subconv": "サブスク", "relay": "中継連絡", "memory": "メモリ", "skills": "スキル", "mcp": "MCP", "sandbox": "リモート実行", "local": "ローカル実行", "automation": "定期タスク", "alias": "エイリアス", "core": "基本情報", "ai": "AI ツール", "other": "その他" },
       "effects": { "read": "読取", "personal_write": "個人書込", "write": "書込", "destructive": "削除", "permission": "管理" },
       "scopes": { "private": "DM", "group": "グループ", "both": "DM/グループ" },
       "permissions": { "self": "本人", "superadmin": "管理者", "group_admin": "グループ管理", "chat_manager": "管理者" },
@@ -81,6 +89,7 @@
         "rate_convert": "為替換算", "rate_currencies": "通貨一覧", "weather_default_get": "デフォルト地点取得", "weather_default_set": "デフォルト地点設定", "weather_query": "天気取得", "weather_search": "地点検索",
         "sticker_cancel": "変換中止", "sticker_convert": "スタンプ変換", "sticker_inspect": "スタンプ情報", "sticker_sources": "スタンプ一覧",
         "subconv_generate_owned": "変換リンク生成", "subconv_options_set": "オプション更新", "subconv_settings_get": "設定取得", "subconv_sources": "ソース一覧",
+        "relay_settings_get": "中継状態取得", "relay_settings_set": "中継切替",
         "ai_fetch": "Web ページ取得", "ai_search": "Web 検索", "ai_memory_forget": "メモリ削除", "ai_memory_propose": "メモリ保存", "ai_memory_read": "メモリ読取", "ai_memory_revise": "メモリ更新",
         "ai_automations_create": "タスク作成", "ai_automations_list": "タスク一覧", "ai_automations_pause": "タスク停止", "ai_automations_remove": "タスク削除", "ai_automations_update": "タスク更新",
         "ai_skills_list": "スキル一覧", "ai_skills_load": "スキル読込", "ai_mcp_stdio_call": "ローカル MCP 実行", "ai_mcp_stdio_list": "ローカル MCP 一覧", "ai_mcp_stdio_read": "ローカル MCP 読取", "ai_mcp_stdio_resource": "ローカル MCP リソース", "ai_sandbox_local_execute": "ローカル実行",
@@ -89,7 +98,7 @@
     },
     "dailyRunLimit": "1日の上限: {{limit}} 回 (UTC)",
     "applyRecommended": "推奨制限を適用", "recommendedHelp": "推奨トークン上限と1日500回に設定します。",
-    "searchStatus": { "title": "Web 検索", "disabled": "無効", "provider": "DeepSeek プロバイダーが必要", "credential": "API キー未設定", "noTools": "検索ツールが未選択", "configured": "設定済み", "help": "DeepSeek API を利用した Web 検索と取得。", "open": "設定へ" },
+    "searchStatus": { "title": "Web 検索", "disabled": "無効", "provider": "検索設定が不完全です", "credential": "API キー未設定", "noTools": "検索ツールが未選択", "configured": "設定済み", "help": "既定で設定不要・無料の DuckDuckGo 純 HTTP 検索とページ取得を使用します（Chromium 不要）。", "open": "設定へ" },
     "advanced": "詳細設定", "advancedHelp": "プロバイダー・プリセット・権限・拡張を管理。", "localExecution": "ローカルサンドボックス", "ready": "AI は有効です。", "unpriced": "一部プリセットに単価が未設定です。",
     "setup": {
       "title": "クイック AI 設定", "help": "サービスを選び、API キーとモデル ID を入力するだけで有効化できます。",
@@ -140,12 +149,12 @@
       "executors": "リモートまたはローカル実行器を設定します。", "executionLimits": "1回の実行リソース上限。", "localProfiles": "ローカル設定。", "stdioProfiles": "ローカル stdio MCP 設定。", "files": "32 KiB 以下のテキストファイル。",
       "scope": "対象 Bot とチャット。", "scopes": "許可された範囲。", "credentialAuthority": "キーの所有モード。", "readTools": "読取専用ツール。", "remoteSandbox": "リモート設定。", "profiles": "設定項目。", "reviewedDigest": "SHA-256 ダイジェスト。", "remoteLimits": "リモート制限。",
       "inputCapabilities": "対応する入力タイプ。", "outputCapabilities": "対応する出力タイプ。", "pricing": "100万トークンあたりの単価。", "retention": "データ保持ポリシー。",
-      "providers": "AI API プロバイダー設定。", "presets": "プロバイダー・モデル・ツール・制限の組み合わせ。", "grants": "ユーザーやグループへのアクセス許可。", "deniedUserIds": "AI 利用を禁止するユーザー。", "limits": "同時実行・キュー・容量の上限。", "search": "DeepSeek Web 検索。", "skills": "スキルパッケージ。", "mcp": "外部 MCP サーバー。", "sandbox": "ローカルサンドボックス。", "credentialRef": "vault:name または env:name。", "allowedOrigins": "許可された HTTPS オリジン。", "tools": "許可ツール一覧。",
+      "providers": "AI API プロバイダー設定。", "presets": "プロバイダー・モデル・ツール・制限の組み合わせ。", "grants": "ユーザーやグループへのアクセス許可。", "deniedUserIds": "AI 利用を禁止するユーザー。", "limits": "同時実行・キュー・容量の上限。", "search": "Web 検索とページ取得（既定は設定不要の DuckDuckGo）。", "skills": "スキルパッケージ。", "mcp": "外部 MCP サーバー。", "sandbox": "ローカルサンドボックス。", "credentialRef": "vault:name または env:name。", "allowedOrigins": "許可された HTTPS オリジン。", "tools": "許可ツール一覧。",
       "budget": "1回あたりのトークン・ツール・時間上限。", "expiresAt": "任意の期限（UTC）。", "system": "任意のシステム指示。"
     },
     "options": { "cost": "金額モード", "usage": "使用量モード", "service": "サービスキー", "owner": "ユーザーキー", "javascript": "JavaScript", "python": "Python", "standard": "標準", "fable-30-days-approved": "Fable 30日保持", "png": "PNG", "jpeg": "JPEG", "webp": "WebP", "max_tokens": "max_tokens", "max_completion_tokens": "max_completion_tokens", "openai-responses": "OpenAI Responses", "anthropic-messages": "Anthropic Messages", "google-generate-content": "Google Gemini", "openai-chat-completions": "OpenAI Chat Completions", "text": "テキスト", "image": "画像", "audio": "音声", "document": "ドキュメント", "file": "ファイル", "private": "個人", "group": "グループ", "false": "無効" }
   },
-  "auth": { "title": "Misaka 管理画面", "description": "稼働状況、グループ権限、AI プロバイダー、モジュールを管理します。", "login": "Telegram でログイン", "checking": "セッション確認中...", "browser": "ブラウザログイン", "miniapp": "Telegram Mini App", "expired": "セッションが切れました。再ログインしてください。", "loggedOut": "ログアウトしました。", "reopen": "Mini App を開き直してログインしてください。", "openTelegram": "ボットとの DM で /webui を送信してください。", "logoutTitle": "ログアウトしますか？", "logoutHelp": "現在の管理セッションを終了しますか？", "logoutFailed": "ログアウトを確認できませんでした。タブを閉じてください。" },
+  "auth": { "title": "御坂ゼロ 管理画面", "description": "稼働状況、グループ権限、AI プロバイダー、モジュールを管理します。", "login": "Telegram でログイン", "checking": "セッション確認中...", "browser": "ブラウザログイン", "miniapp": "Telegram Mini App", "expired": "セッションが切れました。再ログインしてください。", "loggedOut": "ログアウトしました。", "reopen": "Mini App を開き直してログインしてください。", "openTelegram": "ボットとの DM で /webui を送信してください。", "logoutTitle": "ログアウトしますか？", "logoutHelp": "現在の管理セッションを終了しますか？", "logoutFailed": "ログアウトを確認できませんでした。タブを閉じてください。" },
   "theme": { "label": "テーマ", "auto": "システム", "light": "ライト", "dark": "ダーク" },
   "state": { "loading": "読み込み中...", "saved": "保存しました。", "dirty": "未保存の変更", "unsaved": "未保存の変更", "unchanged": "最新", "leaveTitle": "変更を破棄しますか？", "leaveHelp": "未保存の変更があります。移動しますか？", "discard": "破棄", "reload": "再読み込み", "reloadHelp": "未保存の変更は破棄されます。", "revision": "v{{revision}}", "noValue": "未設定", "required": "必須", "validation": "入力内容を確認してください。", "fieldError": "入力が無効です。" },
   "status": { "title": "稼働状況", "description": "各コンポーネントの状態とリソース使用量。", "component": "コンポーネント", "state": "状態", "http": "Web サーバー", "polling": "Telegram ポーリング", "uptime": "稼働時間", "uptimeValue": "{{hours}}時間 {{minutes}}分 {{seconds}}秒", "updates": "処理済み更新", "groups": "許可グループ", "lastError": "直近エラー", "noError": "なし", "errorAt": "{{time}}", "footnote": "現在プロセスの計測値。" },
@@ -157,5 +166,23 @@
   "preferences": { "title": "個人設定", "description": "Telegram と同期される表示言語。", "language": "言語", "languageHelp": "自動は Telegram またはブラウザ言語に従います。", "menuPending": "保存しましたがメニュー同期に遅延があります。", "resolved": "現在: {{language}}" },
   "form": { "item": "項目", "emptyArray": "項目がありません。", "errors": "入力エラー", "copy": "コピー", "expand": "展開", "now": "現在", "clear": "クリア", "date": "日付を選択", "preview": "プレビュー", "decrease": "1 減らす", "increase": "1 増やす", "optionalAdd": "追加", "optionalRemove": "削除", "optionalEmpty": "未設定", "type": "型", "value": "値", "option": "選択肢 {{index}}", "key": "{{label}} キー", "unsupported": "ここでは編集できません。", "invalid": "値が無効です。", "required": "必須項目です。", "enum": "選択してください。", "minLength": "{{limit}} 文字以上入力してください。", "maxLength": "{{limit}} 文字以内で入力してください。", "minimum": "{{limit}} 以上にしてください。", "maximum": "{{limit}} 以下にしてください。", "minItems": "{{limit}} 件以上追加してください。", "maxItems": "{{limit}} 件以内にしてください。", "pattern": "形式が正しくありません。", "uniqueItems": "重複しないようにしてください。" },
   "fixture": { "title": "拡張設定", "description": "設定", "label": "ラベル", "connection": "接続", "endpoint": "エンドポイント", "tags": "タグ", "secret": "シークレット", "mode": "モード", "safe": "安全", "fast": "高速", "identity": "ID", "workers": "ワーカー数" },
-  "confirmation": { "settingsTitle": "変更を確認しますか？", "settingsHelp": "確認して変更を保存してください。" }
+  "confirmation": { "settingsTitle": "変更を確認しますか？", "settingsHelp": "確認して変更を保存してください。" },
+  "moduleConfig": {
+    "alias": { "command": "対象コマンド", "name": "エイリアス", "add": "追加", "aliases": "登録済みエイリアス", "empty": "エイリアスはまだありません。" },
+    "rss": { "help": "管理者 DM の RSS 購読とキーワードフィルタを管理します（グループ購読は対象グループで /rss を使用）。", "url": "フィード URL", "title": "カスタムタイトル（任意）", "silent": "サイレント配信", "unmute": "通知オン", "include": "含むキーワード（カンマ区切り）", "exclude": "除外キーワード（カンマ区切り）", "add": "購読追加", "editFilters": "キーワード編集: {{title}}", "feed": "フィード", "filters": "キーワード", "pause": "一時停止", "resume": "再開", "empty": "購読はまだありません。" },
+    "weather": { "help": "DM の /weather や AI 質問で使うデフォルト地点を設定します。", "current": "現在のデフォルト", "none": "未設定", "clear": "デフォルト解除", "searchLabel": "都市を検索", "searchButton": "検索", "setDefault": "デフォルトに設定" },
+    "subconv": {
+      "backend": "バックエンド URL", "target": "対象クライアント", "preset": "プリセットルール適用", "customPreset": "カスタム", "remoteConfig": "リモート設定 URL",
+      "include": "含めるノード正規表現", "exclude": "除外ノード正規表現", "filename": "出力ファイル名", "triDefault": "既定", "reset": "初期設定に戻す",
+      "flags": { "emoji": "絵文字", "nodeList": "ノードのみ", "scv": "証明書検証スキップ", "expand": "ルール展開", "sort": "ノード並び替え", "appendType": "タイプ追記", "insert": "既定ノード挿入", "newName": "Clash 新フィールド名", "surgeDoh": "Surge DoH", "clashDoh": "Clash DoH" }
+    },
+    "relay": { "enabled": "中継モードを有効化（訪問者が /contact で連絡可能）", "ownerBound": "オーナーアカウント連携済み。", "ownerUnbound": "未連携。有効化すると自動で連携されます。" },
+    "moderation": {
+      "noGroups": "許可されたグループがありません。先にグループを許可してください。", "group": "グループを選択", "paused": "このグループの管理は一時停止中です。", "resume": "管理を再開",
+      "listening": "メッセージ監視", "rules": "ルールフィルタ", "blockInvites": "招待リンクをブロック", "verification": "参加認証",
+      "reports": "AI 通報審査", "digest": "日次サマリー", "cleanup": "サービスメッセージ自動削除",
+      "language": "グループ言語", "verifyTimeout": "認証タイムアウト (30-240秒)", "digestTime": "サマリー時刻 (HH:MM)", "digestTimeZone": "タイムゾーン（空欄で既定）",
+      "keywords": "禁止キーワード組（1行1組、カンマ区切り）", "blockedDomains": "ブロック対象ドメイン（カンマ区切り）", "allowedDomains": "許可ドメイン（カンマ区切り）", "exemptUsers": "除外ユーザー ID（カンマ区切り）"
+    }
+  }
 }

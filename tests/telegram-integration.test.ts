@@ -28,7 +28,6 @@ import { buttonRows, callbacks, liveCallbacks, recordContent, richText, telegram
 import { offlineStickers } from './support/core.js';
 import { ResourcePolicy } from '../src/resources.js';
 import type { AiTelegramPort } from '../src/ai/telegram-port.js';
-import { modules } from '../src/modules/index.js';
 
 const me: UserFromGetMe = {
   id: 12345, is_bot: true, first_name: 'Offline', username: 'offline_bot',
@@ -369,7 +368,7 @@ describe('private native subconv frontend', () => {
     native(pane);
     expect(execute.mock.calls.map(call => call[1])).toEqual(['subconv.generate']);
     expect(network).not.toHaveBeenCalled();
-    expect(f.calls.every(call => ['sendRichMessage', 'editMessageText', 'answerCallbackQuery'].includes(call.method))).toBe(true);
+    expect(f.calls.every(call => ['sendRichMessage', 'editMessageText', 'answerCallbackQuery', 'deleteMessage'].includes(call.method))).toBe(true);
     await f.bot.handleUpdate(f.click('uhome', pane, 10));
     expect(JSON.stringify(pane.rich_message)).not.toMatch(/PRIVATE_|CUSTOM_SECRET/);
   });
@@ -649,14 +648,14 @@ describe('Telegram with real Actions and persistent services', () => {
     if (kind === 'subconv') expect(f.subconv.settings(createInvocation({ actorId: 1, botId: me.id, source: 'telegram',
       chat: { id: 1, type: 'private', threadId: 9 }, language: 'en' })).settings.backend).toBe(values.subconv);
     expect(ai.capture).not.toHaveBeenCalled(); expect(ai.available).not.toHaveBeenCalled();
-    expect(keyboardRemovals(f)).toHaveLength(kind === 'subconv' ? 1 : 0);
+    expect(f.calls.some(call => call.method === 'deleteMessage' && call.payload.message_id === form.prompts[kind].message_id)).toBe(true);
     execute.mockClear();
     await f.bot.handleUpdate(formReply(values[kind], form.prompts[kind], 1, 1, 9));
     expect(execute).not.toHaveBeenCalled();
     expect(f.adapter.sessions.get(form.key)?.[inputFields[kind]]).toBeUndefined();
   });
 
-  it('dismisses each completed ForceReply with a selective acknowledgment without clearing older forms', async () => {
+  it('deletes each completed input prompt without sending inputClosed or clearing older forms', async () => {
     const providers = lookupProviders();
     const f = await fixture({ fetcher: async url => ({ finalUrl: url, notModified: false, feed: { title: 'Feed', entries: [] } }) }, undefined, providers);
     const form = await waitingForms(f);
@@ -664,17 +663,13 @@ describe('Telegram with real Actions and persistent services', () => {
       const before = f.adapter.sessions.get(form.key)!;
       const update = formReply(values[kind], form.prompts[kind], 1, 1, 9);
       await f.bot.handleUpdate(update);
-      expect(f.sent().at(-1)).toMatchObject({ method: 'sendRichMessage', payload: {
-        chat_id: 1, message_thread_id: 9, reply_parameters: { message_id: update.message!.message_id },
-        reply_markup: { remove_keyboard: true, selective: true },
-      } });
-      expect(richText(f.last(1, 9))).toBe(translator('en')('bot:inputClosed'));
+      expect(f.calls.some(call => call.method === 'deleteMessage' && call.payload.message_id === form.prompts[kind].message_id)).toBe(true);
+      expect(f.sent().some(call => richText(call.payload).includes(translator('en')('bot:inputClosed')))).toBe(false);
       expect(f.adapter.sessions.get(form.key)?.[inputFields[kind]]).toBeUndefined();
       for (const other of inputKinds.filter(other => other !== kind)) {
         expect(f.adapter.sessions.get(form.key)?.[inputFields[other]]).toEqual(before[inputFields[other]]);
       }
     }
-    expect(keyboardRemovals(f)).toHaveLength(4);
   });
 
   it('does not dismiss a retained invalid subconv input before a corrected reply', async () => {
@@ -682,10 +677,10 @@ describe('Telegram with real Actions and persistent services', () => {
     const form = await waitingForms(f);
     await f.bot.handleUpdate(formReply('not a backend URL', form.prompts.subconv, 1, 1, 9));
     expect(f.adapter.sessions.get(form.key)).toEqual(form.pending);
-    expect(keyboardRemovals(f)).toHaveLength(0);
+    expect(f.calls.some(call => call.method === 'deleteMessage' && call.payload.message_id === form.prompts.subconv.message_id)).toBe(false);
     await f.bot.handleUpdate(formReply(values.subconv, form.prompts.subconv, 1, 1, 9));
     expect(f.adapter.sessions.get(form.key)?.subconvInput).toBeUndefined();
-    expect(keyboardRemovals(f)).toHaveLength(1);
+    expect(f.calls.some(call => call.method === 'deleteMessage' && call.payload.message_id === form.prompts.subconv.message_id)).toBe(true);
   });
 
   it('does not dismiss the replacement weather ForceReply after an empty search', async () => {
@@ -697,12 +692,12 @@ describe('Telegram with real Actions and persistent services', () => {
     expect(replacement.message_id).not.toBe(original.message_id);
     expect(replacement.reply_markup).toMatchObject({ force_reply: true, selective: true });
     expect(f.adapter.sessions.get(`${me.id}:10:10:9`)?.weatherInput?.promptMessageId).toBe(replacement.message_id);
-    expect(keyboardRemovals(f)).toHaveLength(0);
+    expect(f.calls.some(call => call.method === 'deleteMessage' && call.payload.message_id === replacement.message_id)).toBe(false);
     await f.bot.handleUpdate(formReply(values.weather, replacement, 10, 10, 9));
-    expect(keyboardRemovals(f)).toHaveLength(1);
+    expect(f.calls.some(call => call.method === 'deleteMessage' && call.payload.message_id === replacement.message_id)).toBe(true);
   });
 
-  it('targets group keyboard removal to the actual replying user and topic', async () => {
+  it('deletes the completed group prompt only for the actual replying user and topic', async () => {
     const f = await fixture({}, undefined, lookupProviders());
     await f.access.authorize(-100, 'Group', 1, 0);
     await f.bot.handleUpdate(text('/weather', 10, -100, 9)); const prompt = f.last(-100, 9);
@@ -712,29 +707,24 @@ describe('Telegram with real Actions and persistent services', () => {
     const otherTopic = f.adapter.sessions.get(`${me.id}:-100:10:10`);
     const update = formReply(values.weather, prompt, 10, -100, 9);
     await f.bot.handleUpdate(update);
-    expect(keyboardRemovals(f)).toHaveLength(1);
-    expect(keyboardRemovals(f)[0]!.payload).toMatchObject({ chat_id: -100, message_thread_id: 9,
-      reply_parameters: { message_id: update.message!.message_id }, reply_markup: { remove_keyboard: true, selective: true } });
+    expect(f.calls.some(call => call.method === 'deleteMessage' && call.payload.chat_id === -100 && call.payload.message_id === prompt.message_id)).toBe(true);
     expect(f.adapter.sessions.get(`${me.id}:-100:10:9`)).toBeUndefined();
     expect(f.adapter.sessions.get(`${me.id}:-100:11:9`)).toEqual(otherUser);
     expect(f.adapter.sessions.get(`${me.id}:-100:10:10`)).toEqual(otherTopic);
   });
 
-  it('does not replay a saved input when reply-keyboard cleanup fails', async () => {
+  it('does not replay a saved input when prompt cleanup fails', async () => {
     const f = await fixture(); const pane = await aliasInput(f, 9); const prompt = f.last(1, 9);
     const execute = vi.spyOn(f.executor, 'execute');
-    f.fail(call => (call.payload.reply_markup as { remove_keyboard?: boolean } | undefined)?.remove_keyboard === true);
+    f.fail(call => call.method === 'deleteMessage' && call.payload.message_id === prompt.message_id);
     const update = formReply('cleanup_safe_alias', prompt, 1, 1, 9);
     await f.bot.handleUpdate(update);
     expect(f.aliases.resolve('cleanup_safe_alias')).toBe('help');
     expect(richText(pane)).toContain('cleanup_safe_alias');
     expect(f.adapter.sessions.get(`${me.id}:1:1:9`)).toBeUndefined();
-    expect(keyboardRemovals(f)).toHaveLength(1);
-    expect(f.health.recordApiError).toHaveBeenCalledOnce();
     await f.bot.handleUpdate(update);
     expect(execute.mock.calls.filter(call => call[1] === 'alias.add')).toHaveLength(1);
     expect(f.aliases.snapshot().revision).toBe(1);
-    expect(keyboardRemovals(f)).toHaveLength(1);
   });
 
   it.each([false, true])('dismisses ForceReply on /cancel even when its input has expired: %s', async expired => {
@@ -1251,8 +1241,7 @@ describe('Telegram with real Actions and persistent services', () => {
     await f.bot.handleUpdate(f.click('rssremove', pane, 10));
     expect(f.rss.list({ kind: 'private', chatId: 10, threadId: 9 }).total).toBe(0);
     expect(richText(pane)).toContain('Unsubscribed');
-    expect(f.calls.filter(call => call.method === 'sendRichMessage' && call.payload.chat_id === 10)).toHaveLength(3);
-    expect(keyboardRemovals(f)).toHaveLength(1);
+    expect(f.calls.filter(call => call.method === 'sendRichMessage' && call.payload.chat_id === 10)).toHaveLength(2);
   });
 
   it.each(['zh-CN', 'zh-TW', 'en', 'ja'] as const)('edits and clears RSS keyword lists through dedicated native prompts in %s', async locale => {
@@ -1277,9 +1266,7 @@ describe('Telegram with real Actions and persistent services', () => {
     const input = formReply(' NASA \n\n宇宙\n[a-z]+', includePrompt, 10, 10, 9);
     await handle(input);
     expect(f.rss.list(target).items[0]).toMatchObject({ revision: 1, filters: { include: ['NASA', '宇宙', '[a-z]+'], exclude: [] } });
-    expect(f.sent().at(-1)!.payload).toMatchObject({ reply_parameters: { message_id: input.message!.message_id },
-      reply_markup: { remove_keyboard: true, selective: true } });
-    expect(richText(f.last(10, 9))).toBe(translator(locale)('bot:inputClosed'));
+    expect(f.calls.some(call => call.method === 'deleteMessage' && call.payload.message_id === includePrompt.message_id)).toBe(true);
     expect(pane.rich_message).toMatchObject({ skip_entity_detection: true });
     expect(richText(pane)).toContain('[a-z]+');
     // Verify incremental delete of one keyword without copying the rest
@@ -1420,9 +1407,8 @@ describe('Telegram with real Actions and persistent services', () => {
     expect(fetcher).not.toHaveBeenCalled();
     expect(f.rss.snapshot().subscriptions).toEqual([]);
     expectClosed(pane, 'r', 10);
-    expect(richText(f.messages.at(-2)!)).toMatch(/permission/i);
-    expect(keyboardRemovals(f)).toHaveLength(1);
-    expect(richText(f.last(-100, 9))).toBe(translator('en')('bot:inputClosed'));
+    expect(richText(f.last(-100, 9))).toMatch(/permission/i);
+    expect(f.calls.some(call => call.method === 'deleteMessage' && call.payload.message_id === prompt.message_id)).toBe(true);
   });
 
   it('does not let RSS controls cross users, topics or subscription revisions', async () => {
@@ -1546,7 +1532,7 @@ describe('Telegram with real Actions and persistent services', () => {
     const alias = text('/新别名@offline_bot trailing argument', 10);
     delete alias.message!.entities;
     await f.bot.handleUpdate(alias);
-    expect(f.sent().at(-1)!).toMatchObject({ method: 'sendRichMessage', payload: { chat_id: 10, rich_message: { markdown: expect.stringContaining('**Misaka**') } } });
+    expect(f.sent().at(-1)!).toMatchObject({ method: 'sendRichMessage', payload: { chat_id: 10, rich_message: { markdown: expect.stringContaining('**御坂ゼロ**') } } });
     await f.bot.handleUpdate(text('/commands', 10));
     expect(richText(f.last(10))).toContain('/新别名');
     expectNativeCommands(f.sent().at(-1)!.payload.rich_message,
@@ -1601,11 +1587,12 @@ describe('Telegram with real Actions and persistent services', () => {
     expect(richText(f.last(10))).toContain('Stickers');
     expect(richText(f.last(10))).toContain(translator('en')('web:subconv.name'));
     expect(richText(f.last(10))).not.toMatch(/hug|reminder|echo/i);
-    expect(menuCommands('en', true, true).map(command => command.command)).toEqual(commands.filter(command => !('group' in command && command.group)).map(command => command.name));
+    expect(menuCommands('en', true, true).map(command => command.command)).toEqual(
+      commands.filter(command => !('group' in command && command.group) && (('menu' in command && command.menu) || ('menuPrivateOnly' in command && command.menuPrivateOnly))).map(command => command.name));
     await f.bot.handleUpdate(text('/help', 10));
-    expect(richText(f.last(10))).toContain('/sticker');
+    expect(richText(f.last(10))).toContain('御坂ゼロ');
     expect(richText(f.last(10))).toContain('/subconv');
-    expect(richText(f.last(10))).toContain(`Loaded modules: ${modules.length}`);
+    expect(richText(f.last(10))).not.toContain('Loaded modules:');
   });
 
   it('binds alias text entry to its owner/topic and gives recognized commands priority without fabricating updates', async () => {

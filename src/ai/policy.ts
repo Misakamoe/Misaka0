@@ -52,6 +52,7 @@ export function aiPolicyDependencies(context: Pick<InvocationContext, 'actorId' 
     && scope.audience.threadId === context.chat.threadId;
   if (tools.some(tool => ['ai.search', 'ai.fetch'].includes(tool))) {
     keys.push('search');
+    if (settings.search?.credentialRef) keys.push(`credential:${settings.search.credentialRef}`);
     const search = settings.providers.find(item => item.id === settings.search?.providerId);
     if (search) keys.push(`provider:${search.id}`, `credential:${search.credentialRef}`);
   }

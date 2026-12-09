@@ -93,7 +93,7 @@ describe('alias schemas', () => {
 describe('native command alias service', () => {
   it('publishes metadata and only canonical-dependent multilingual defaults', async () => {
     expect(moduleMetadataSchema.parse(aliasMetadata)).toEqual({ id: 'alias', nameKey: 'web:modules.aliasName',
-      descriptionKey: 'web:modules.aliasDescription', schema_version: 1, configurable: false });
+      descriptionKey: 'web:modules.aliasDescription', schema_version: 1, configurable: true });
     const f = await fixture();
     expect(f.service.snapshot()).toEqual({ schema_version: 1, revision: 0, aliases: {
       help: ['\u5e2e\u52a9', '\u5e6b\u52a9', '\u30d8\u30eb\u30d7'],

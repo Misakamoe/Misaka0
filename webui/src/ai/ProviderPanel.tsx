@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { AiCredentialChange, AiCredentialState, AiProtocol, AiProvider, AiSettings } from '../../../shared/schemas/ai';
+import { resolveSearchEngine, type AiCredentialChange, type AiCredentialState, type AiProtocol, type AiProvider, type AiSettings } from '../../../shared/schemas/ai';
 import { aiProviderTestResultSchema, type AiProviderTestResult } from '../../../shared/schemas/ai-admin';
 import { action, errorCode } from '../api';
 
@@ -271,7 +271,7 @@ export function ProviderPanel({
 
   async function removeProvider(provider: AiProvider) {
     const usedByPreset = settings.presets.some(preset => preset.providerId === provider.id);
-    const usedBySearch = settings.search?.providerId === provider.id;
+    const usedBySearch = Boolean(settings.search && resolveSearchEngine(settings.search) === 'deepseek' && !settings.search.credentialRef && settings.search.providerId === provider.id);
     if (usedByPreset || usedBySearch) {
       setFormError(t('ai.providers.inUse'));
       return;

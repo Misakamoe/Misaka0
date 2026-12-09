@@ -1,15 +1,37 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { aiInteractiveDailyRuns, type AiSettings } from '../../../shared/schemas/ai';
+import {
+  aiInteractiveDailyRuns, resolveSearchEngine,
+  type AiCredentialChange, type AiCredentialState, type AiSearchEngine, type AiSettings,
+} from '../../../shared/schemas/ai';
 import { errorCode } from '../api';
 
+const searchEngines: readonly { id: AiSearchEngine; needsKey: boolean; optionalKey?: boolean; needsUrl?: boolean; optionalUrl?: boolean; urlPlaceholder?: string }[] = [
+  { id: 'duckduckgo', needsKey: false },
+  { id: 'searxng', needsKey: false, optionalKey: true, needsUrl: true, urlPlaceholder: 'https://search.example.com' },
+  { id: 'tavily', needsKey: true, optionalUrl: true, urlPlaceholder: 'https://api.tavily.com' },
+  { id: 'brave', needsKey: true, optionalUrl: true, urlPlaceholder: 'https://api.search.brave.com/res/v1' },
+  { id: 'serper', needsKey: true, optionalUrl: true, urlPlaceholder: 'https://google.serper.dev' },
+  { id: 'exa', needsKey: true, optionalUrl: true, urlPlaceholder: 'https://api.exa.ai' },
+  { id: 'deepseek', needsKey: true },
+];
+
+function validHttps(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'https:' && !parsed.username && !parsed.password && !parsed.search && !parsed.hash && Boolean(parsed.hostname);
+  } catch { return false; }
+}
+
 export function LimitsSearchPanel({
-  settings, disabled, onDirty, onSave,
+  settings, credentials, disabled, clearSensitive, onDirty, onSave,
 }: {
   settings: AiSettings;
+  credentials: readonly AiCredentialState[];
   disabled: boolean;
+  clearSensitive: boolean;
   onDirty(dirty: boolean): void;
-  onSave(next: AiSettings): Promise<void>;
+  onSave(next: AiSettings, credentials?: AiCredentialChange[]): Promise<void>;
 }) {
   const { t } = useTranslation();
   const [maxConcurrentRuns, setMaxConcurrentRuns] = useState(settings.limits.maxConcurrentRuns);
@@ -20,15 +42,30 @@ export function LimitsSearchPanel({
   const [maxStorageMb, setMaxStorageMb] = useState(Math.round(settings.limits.maxStorageBytes / (1024 * 1024)));
   const [dailyCostMicros, setDailyCostMicros] = useState(settings.limits.dailyCostMicros);
 
-  const deepseekProviders = settings.providers.filter(item => {
-    try { return new URL(item.baseUrl).origin === 'https://api.deepseek.com'; } catch { return false; }
-  });
+  const initialEngine = resolveSearchEngine(settings.search);
   const [searchEnabled, setSearchEnabled] = useState(Boolean(settings.search?.enabled));
-  const [searchProviderId, setSearchProviderId] = useState(settings.search?.providerId ?? deepseekProviders[0]?.id ?? '');
+  const [searchEngine, setSearchEngine] = useState<AiSearchEngine>(initialEngine);
+  const [searchBaseUrl, setSearchBaseUrl] = useState(settings.search?.baseUrl ?? '');
   const [searchMaxResults, setSearchMaxResults] = useState(settings.search?.maxResults ?? 5);
+  const initialRef = settings.search?.credentialRef ?? `vault:search-${initialEngine}`;
+  const [credMode, setCredMode] = useState<'vault' | 'env'>(initialRef.startsWith('env:') ? 'env' : 'vault');
+  const [credName, setCredName] = useState(initialRef.replace(/^(?:vault|env):/, '') || `search-${initialEngine}`);
+  const [hasTypedKey, setHasTypedKey] = useState(false);
+  const apiKeyRef = useRef<HTMLInputElement>(null);
   const [formError, setFormError] = useState<string>();
 
-  const dirty = maxConcurrentRuns !== settings.limits.maxConcurrentRuns
+  useEffect(() => {
+    if (clearSensitive && apiKeyRef.current) {
+      apiKeyRef.current.value = '';
+      setHasTypedKey(false);
+    }
+  }, [clearSensitive]);
+
+  const meta = searchEngines.find(item => item.id === searchEngine) ?? searchEngines[0]!;
+  const currentCredRef = `${credMode}:${credName.trim() || `search-${searchEngine}`}`;
+  const existingCred = credentials.find(item => item.ref === currentCredRef);
+
+  const dirty = Boolean(maxConcurrentRuns !== settings.limits.maxConcurrentRuns
     || maxQueuedRuns !== settings.limits.maxQueuedRuns
     || dailyRuns !== (settings.limits.dailyRuns ?? aiInteractiveDailyRuns)
     || maxConversationsPerScope !== settings.limits.maxConversationsPerScope
@@ -36,17 +73,58 @@ export function LimitsSearchPanel({
     || maxStorageMb !== Math.round(settings.limits.maxStorageBytes / (1024 * 1024))
     || dailyCostMicros !== settings.limits.dailyCostMicros
     || searchEnabled !== Boolean(settings.search?.enabled)
-    || (searchEnabled && (searchProviderId !== (settings.search?.providerId ?? '') || searchMaxResults !== (settings.search?.maxResults ?? 5)));
+    || hasTypedKey
+    || (searchEnabled && (
+      searchEngine !== initialEngine
+      || searchBaseUrl.trim() !== (settings.search?.baseUrl ?? '')
+      || searchMaxResults !== (settings.search?.maxResults ?? 5)
+      || ((meta.needsKey || meta.optionalKey) && currentCredRef !== (settings.search?.credentialRef ?? ''))
+    )));
 
   useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
+
+  function onEngineChange(nextEngine: AiSearchEngine) {
+    setSearchEngine(nextEngine);
+    setFormError(undefined);
+    if (credMode === 'vault' && credName.startsWith('search-')) {
+      setCredName(`search-${nextEngine}`);
+    }
+  }
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setFormError(undefined);
-    if (searchEnabled && !deepseekProviders.some(item => item.id === searchProviderId)) {
-      setFormError(t('ai.limits.needDeepSeek'));
-      return;
+    const trimmedUrl = searchBaseUrl.trim();
+    const rawKey = apiKeyRef.current?.value.trim() ?? '';
+    const changes: AiCredentialChange[] = [];
+
+    if (searchEnabled) {
+      if (meta.needsUrl && !trimmedUrl) {
+        setFormError(t('ai.limits.searchUrlRequired'));
+        return;
+      }
+      if (trimmedUrl && !validHttps(trimmedUrl)) {
+        setFormError(t('ai.providers.invalidUrl'));
+        return;
+      }
+      if (meta.needsKey || (meta.optionalKey && (rawKey || credMode === 'env'))) {
+        const keyName = credName.trim() || `search-${searchEngine}`;
+        if (!/^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(keyName)) {
+          setFormError(t('ai.providers.invalidCredentialRef'));
+          return;
+        }
+        const ref = `${credMode}:${keyName}`;
+        if (credMode === 'vault' && rawKey) {
+          changes.push({ operation: 'replace', ref, value: rawKey });
+        } else if (meta.needsKey && credMode === 'vault' && !credentials.some(item => item.ref === ref && item.hasValue)) {
+          setFormError(t('ai.providers.keyRequired'));
+          return;
+        }
+      }
     }
+
+    const useCred = searchEnabled && (meta.needsKey || (meta.optionalKey && (Boolean(rawKey) || Boolean(existingCred?.hasValue) || credMode === 'env')));
+    const finalCredRef = `${credMode}:${credName.trim() || `search-${searchEngine}`}`;
     const next: AiSettings = {
       ...settings,
       limits: {
@@ -61,15 +139,27 @@ export function LimitsSearchPanel({
       ...(searchEnabled ? {
         search: {
           enabled: true,
-          providerId: searchProviderId,
+          engine: searchEngine,
           maxResults: Math.max(1, Math.min(10, Math.round(searchMaxResults))),
+          ...(trimmedUrl ? { baseUrl: trimmedUrl } : {}),
+          ...(useCred ? { credentialRef: finalCredRef } : {}),
           ...(settings.search?.currency ? { currency: settings.search.currency } : {}),
           ...(settings.search?.costMicrosPerResultRequest !== undefined ? { costMicrosPerResultRequest: settings.search.costMicrosPerResultRequest } : {}),
         },
-      } : settings.search ? { search: { ...settings.search, enabled: false } } : {}),
+      } : settings.search ? {
+        search: {
+          ...settings.search,
+          enabled: false,
+          engine: searchEngine,
+          providerId: undefined,
+        },
+      } : {}),
     };
+
+    if (apiKeyRef.current) apiKeyRef.current.value = '';
+    setHasTypedKey(false);
     try {
-      await onSave(next);
+      await onSave(next, changes.length ? changes : undefined);
     } catch (failure) {
       setFormError(t(`common:errors.${errorCode(failure)}`));
     }
@@ -111,24 +201,46 @@ export function LimitsSearchPanel({
 
     <div className="log-line" style={{ paddingInline: 0 }}>
       <h2>{t('ai.searchStatus.title')}</h2>
+      <p className="help" style={{ marginBottom: 12 }}>{t('ai.searchStatus.help')}</p>
       <div className="ai-check-row" style={{ marginBottom: 14 }}>
-        <label><input type="checkbox" checked={searchEnabled} disabled={disabled || !deepseekProviders.length} onChange={event => {
-          setSearchEnabled(event.target.checked);
-          if (event.target.checked && !searchProviderId && deepseekProviders[0]) setSearchProviderId(deepseekProviders[0].id);
-        }} />{t('ai.limits.enableSearch')}</label>
+        <label><input type="checkbox" checked={searchEnabled} disabled={disabled} onChange={event => setSearchEnabled(event.target.checked)} />{t('ai.limits.enableSearch')}</label>
       </div>
-      {!deepseekProviders.length && <p className="help">{t('ai.limits.needDeepSeek')}</p>}
       {searchEnabled && <div className="ai-form-grid">
         <div>
-          <label htmlFor="ai-search-provider">{t('ai.presets.provider')}</label>
-          <select id="ai-search-provider" value={searchProviderId} disabled={disabled} onChange={event => setSearchProviderId(event.target.value)}>
-            {deepseekProviders.map(item => <option key={item.id} value={item.id}>{item.id}</option>)}
+          <label htmlFor="ai-search-engine">{t('ai.limits.searchEngine')}</label>
+          <select id="ai-search-engine" value={searchEngine} disabled={disabled} onChange={event => onEngineChange(event.target.value as AiSearchEngine)}>
+            {searchEngines.map(item => <option key={item.id} value={item.id}>{t(`ai.limits.engines.${item.id}`)}</option>)}
           </select>
         </div>
         <div>
           <label htmlFor="ai-search-max">{t('ai.limits.searchMaxResults')}</label>
           <input id="ai-search-max" type="number" min={1} max={10} value={searchMaxResults} disabled={disabled} onChange={event => setSearchMaxResults(Number(event.target.value))} />
         </div>
+        {(meta.needsUrl || meta.optionalUrl) && <div className="full">
+          <label htmlFor="ai-search-url">{t('ai.limits.searchBaseUrl')}</label>
+          <input id="ai-search-url" type="url" value={searchBaseUrl} placeholder={meta.urlPlaceholder} disabled={disabled} onChange={event => setSearchBaseUrl(event.target.value)} />
+          <p className="help">{t(meta.needsUrl ? 'ai.limits.searchUrlHelpRequired' : 'ai.limits.searchUrlHelpOptional')}</p>
+        </div>}
+        {(meta.needsKey || meta.optionalKey) && <>
+          <div>
+            <label htmlFor="ai-search-cred-mode">{t('ai.providers.credentialSource')}</label>
+            <select id="ai-search-cred-mode" value={credMode} disabled={disabled} onChange={event => setCredMode(event.target.value as 'vault' | 'env')}>
+              <option value="vault">{t('ai.providers.credVault')}</option>
+              <option value="env">{t('ai.providers.credEnv')}</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="ai-search-cred-name">{t(credMode === 'vault' ? 'ai.providers.vaultName' : 'ai.providers.envName')}</label>
+            <input id="ai-search-cred-name" value={credName} disabled={disabled} onChange={event => setCredName(event.target.value)} />
+          </div>
+          {credMode === 'vault' && <div className="full">
+            <label htmlFor="ai-search-apikey">{t('ai.providers.apiKey')}</label>
+            <input id="ai-search-apikey" ref={apiKeyRef} type="password" autoComplete="off" spellCheck={false} disabled={disabled}
+              placeholder={existingCred?.hasValue ? t('ai.providers.apiKeyKeep') : t('ai.providers.apiKeyPlaceholder')}
+              onChange={event => setHasTypedKey(Boolean(event.target.value.trim()))} />
+            <p className="help">{existingCred?.hasValue ? t('ai.providers.keySaved', { ref: currentCredRef }) : t('ai.limits.searchKeyHelp')}</p>
+          </div>}
+        </>}
       </div>}
     </div>
 

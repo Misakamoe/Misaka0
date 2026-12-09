@@ -13,8 +13,8 @@ export function statusMessage(status: RuntimeStatus, language: Locale): InputRic
     apiError: status.lastApiError ? plainValue(status.lastApiError.code, 64) : t('bot:noError'),
   });
   const blocks: InputRichMessage['blocks'] = [...panelContent(core).blocks];
-  const section = (title: string, rows: string[], note?: string) => {
-    const text: RichText = [{ type: 'bold', text: title }, '\n' + rows.join('\n'), ...(note ? ['\n', { type: 'italic' as const, text: note }] : [])];
+  const section = (title: string, rows: string[]) => {
+    const text: RichText = [{ type: 'bold', text: title }, '\n' + rows.join('\n')];
     blocks.push({ type: 'paragraph', text });
   };
   const snapshot = status.resources;
@@ -32,46 +32,37 @@ export function statusMessage(status: RuntimeStatus, language: Locale): InputRic
     return `${number.format(value / 1024 ** exponent)} ${units[exponent]}`;
   };
   const cpu = (value: number | null, interval = snapshot.intervalSeconds) => value === null ? r(interval === null ? 'warmup' : 'unavailable') : percent.format(value / 100);
-  const seconds = (value: number | null) => value === null ? r('warmup')
-    : new Intl.NumberFormat(language, { style: 'unit', unit: 'second', maximumFractionDigits: 2 }).format(value);
   const limit = (state: 'limited' | 'unlimited' | 'unavailable', value: number | null, format = bytes) =>
     state !== 'limited' ? r(state) : r('limited', { value: format(value) });
   const row = (key: string, value: string) => `${r(key)}: ${value}`;
   const { process, system, cgroup } = snapshot;
   const date = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'medium', timeZone: 'UTC' }).format(new Date(snapshot.sampledAt)) + ' UTC';
-  blocks.push({ type: 'paragraph', text: [
-    { type: 'bold', text: r('title') }, '\n', r('sampledAt') + ': ',
-    { type: 'date_time', text: date, unix_time: Math.floor(Date.parse(snapshot.sampledAt) / 1000), date_time_format: 'DT' },
-    '\n' + row('window', seconds(snapshot.intervalSeconds)),
-  ] });
   section(r('process'), [
-    row('cpu', cpu(process.cpuPercent)), row('rss', bytes(process.rssBytes)),
+    `${r('cpu')}: ${cpu(process.cpuPercent)} · ${r('rss')}: ${bytes(process.rssBytes)}`,
     row('heap', r('heapValue', { used: bytes(process.heapUsedBytes), total: bytes(process.heapTotalBytes), limit: bytes(process.heapLimitBytes) })),
-    row('buffers', r('buffersValue', { external: bytes(process.externalBytes), buffers: bytes(process.arrayBuffersBytes) })),
-  ], r('cpuNote'));
+  ]);
   section(r('system'), [
-    row('cpu', system.logicalCpus === null ? r('unavailable') : cpu(system.cpuPercent)),
-    row('cpus', r('cpusValue', { logical: numeric(system.logicalCpus), available: numeric(system.availableCpus) })),
-    row('load', system.loadAverage === null ? r('unavailable') : r('loadValue', {
-      one: numeric(system.loadAverage[0]), five: numeric(system.loadAverage[1]), fifteen: numeric(system.loadAverage[2]),
-    })),
+    `${r('cpu')}: ${system.logicalCpus === null ? r('unavailable') : cpu(system.cpuPercent)} · ${r('cpus')}: ${r('cpusValue', { logical: numeric(system.logicalCpus), available: numeric(system.availableCpus) })}`,
     row('memory', r('memoryValue', { available: bytes(system.memoryAvailableBytes), total: bytes(system.memoryTotalBytes) })),
-  ], r('systemNote'));
+  ]);
   if (cgroup.version !== 'v2' || cgroup.state === 'unavailable') {
-    section(r('cgroup'), [r(cgroup.version === 'v1' ? 'v1Unavailable' : 'unavailable')]);
+    blocks.push({ type: 'paragraph', text: [
+      { type: 'bold', text: r('cgroup') }, '\n', r(cgroup.version === 'v1' ? 'v1Unavailable' : 'unavailable'),
+      '\n', r('sampledAt') + ': ', { type: 'date_time', text: date, unix_time: Math.floor(Date.parse(snapshot.sampledAt) / 1000), date_time_format: 'DT' },
+    ] });
   } else {
-    section(r('cgroup'), [
-      row('availability', r(`states.${cgroup.state}`)),
+    const cgroupRows = [
       row('cpu', r('cgroupCpuValue', { usage: cgroup.cpuScope === 'unavailable' || cgroup.state === 'partial' && cgroup.cpuPercent === null
         ? r('unavailable') : cpu(cgroup.cpuPercent, cgroup.cpuIntervalSeconds),
         quota: limit(cgroup.cpuLimit, cgroup.cpuQuotaCores, value => r('cores', { value: numeric(value) })), scope: r(`scopes.${cgroup.cpuScope}`) })),
-      row('window', cgroup.cpuScope === 'unavailable' || cgroup.state === 'partial' && cgroup.cpuPercent === null ? r('unavailable') : seconds(cgroup.cpuIntervalSeconds)),
       row('memory', r('cgroupMemoryValue', { current: bytes(cgroup.memoryCurrentBytes), peak: bytes(cgroup.memoryPeakBytes),
         limit: limit(cgroup.memoryLimit, cgroup.memoryLimitBytes), scope: r(`scopes.${cgroup.memoryScope}`) })),
-      row('swap', r('boundedValue', { current: bytes(cgroup.swapCurrentBytes), limit: limit(cgroup.swapLimit, cgroup.swapLimitBytes) })),
       row('pids', r('pidsValue', { current: numeric(cgroup.pidsCurrent), limit: limit(cgroup.pidsLimitState, cgroup.pidsLimit, numeric), scope: r(`scopes.${cgroup.pidsScope}`) })),
-    ], r('cgroupNote'));
+    ];
+    blocks.push({ type: 'paragraph', text: [
+      { type: 'bold', text: r('cgroup') }, '\n', cgroupRows.join('\n'),
+      '\n', r('sampledAt') + ': ', { type: 'date_time', text: date, unix_time: Math.floor(Date.parse(snapshot.sampledAt) / 1000), date_time_format: 'DT' },
+    ] });
   }
-  blocks.push({ type: 'paragraph', text: { type: 'italic', text: r('qualificationNote') } });
   return { blocks, skip_entity_detection: true };
 }

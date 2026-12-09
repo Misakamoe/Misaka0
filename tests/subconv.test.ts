@@ -70,7 +70,7 @@ describe('subconv public contracts', () => {
       sort: false, udp: null, tfo: null, appendType: false, newName: true, surgeDoh: false, clashDoh: false } });
     defaults.options.emoji = false;
     expect(subconvDefaults().options.emoji).toBe(true);
-    expect(subconvMetadata).toEqual({ id: 'subconv', nameKey: 'web:subconv.name', descriptionKey: 'web:subconv.description', schema_version: 1, configurable: false });
+    expect(subconvMetadata).toEqual({ id: 'subconv', nameKey: 'web:subconv.name', descriptionKey: 'web:subconv.description', schema_version: 1, configurable: true });
   });
   it('exports strict representable schemas without example URLs, defaults or actor parameters', () => {
     for (const schema of [subconvOptionsSchema, subconvSettingsSchema, subconvSnapshotSchema, subconvGenerateInputSchema, subconvResultSchema]) {
@@ -433,9 +433,15 @@ describe('personal subconv storage and private Actions', () => {
       ['subconv.options.set', 'personal_write'], ['subconv.sources', 'read'], ['subconv.generate_owned', 'personal_write'],
     ]);
     const visible = ['subconv.settings.get', 'subconv.options.set', 'subconv.sources', 'subconv.generate_owned'];
+    const httpCapable = ['subconv.settings.get', 'subconv.settings.set', 'subconv.settings.reset'];
     for (const definition of definitions) {
+      const expectedSources = [
+        'telegram',
+        ...(httpCapable.includes(definition.id) ? ['http'] : []),
+        ...(visible.includes(definition.id) ? ['ai'] : []),
+      ];
       expect(definition).toMatchObject({ permission: 'self', scopes: ['private'],
-        sources: visible.includes(definition.id) ? ['telegram', 'ai'] : ['telegram'], aiVisible: visible.includes(definition.id) });
+        sources: expectedSources, aiVisible: visible.includes(definition.id) });
       expect(inputJsonSchema(definition.input)).toMatchObject({ additionalProperties: false });
       if (['subconv.settings.get', 'subconv.options.set'].includes(definition.id)) {
         expect(definition.aiOutput).toBeDefined();
@@ -475,7 +481,8 @@ describe('personal subconv storage and private Actions', () => {
     expect(JSON.stringify(inputJsonSchema(subconvSettingsSchema))).not.toContain('TEST_ONLY');
     expect(f.subconv.settings(owner()).revision).toBe(1);
     await expect(f.subconv.update(owner(), { ...settings, backend: 'TEST_ONLY_INVALID_BACKEND' }, 1)).rejects.toThrow('INVALID_INPUT');
-    expect(() => f.subconv.settings(invocation({ source: 'http' }))).toThrow('FORBIDDEN');
+    expect(f.subconv.settings(invocation({ source: 'http', actorId: 10, chat: { id: 10, type: 'private' } })).revision).toBe(1);
+    expect(() => f.subconv.generate(invocation({ source: 'http', actorId: 10, chat: { id: 10, type: 'private' } }), { revision: 1, source, customParams: [] })).toThrow('FORBIDDEN');
     expect(() => f.subconv.settings(invocation({ chat: { id: -100, type: 'supergroup' } }))).toThrow('FORBIDDEN');
   });
 });

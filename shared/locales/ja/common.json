@@ -1,5 +1,5 @@
 {
-  "appName": "Misaka",
+  "appName": "御坂ゼロ",
   "resources": {
     "title": "リソース使用量", "sampledAt": "計測時刻", "window": "CPU 計測間隔",
     "unavailable": "利用不可", "warmup": "計測中", "unlimited": "無制限", "limited": "{{value}}（制限あり）", "cores": "{{value}} コア",
@@ -25,7 +25,7 @@
   "languages": { "auto": "自動", "zh-CN": "简体中文", "zh-TW": "繁體中文", "en": "English", "ja": "日本語" },
   "actions": { "save": "保存", "saving": "保存中...", "cancel": "キャンセル", "confirm": "確認", "close": "閉じる", "retry": "再試行", "previous": "前へ", "next": "次へ", "add": "追加", "remove": "削除", "delete": "削除", "moveUp": "上へ", "moveDown": "下へ", "logout": "ログアウト", "refresh": "更新" },
   "errors": {
-    "AI_SEARCH_UNAVAILABLE": "Web 検索が未設定か DeepSeek プロバイダーがありません。",
+    "AI_SEARCH_UNAVAILABLE": "Web 検索が無効か、検索サービスの設定が不完全です。",
     "AI_PROVIDER_AUTH": "API キーが無効または権限不足です。設定を確認してください。",
     "AI_PROVIDER_QUOTA": "プロバイダーのレート制限または残高不足です。",
     "AI_PROVIDER_UNSUPPORTED": "現在のプロトコルはこの入出力に対応していません。",
