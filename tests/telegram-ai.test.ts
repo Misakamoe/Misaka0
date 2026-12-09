@@ -255,9 +255,12 @@ describe('AI Telegram routing and owned input', () => {
     await f.bot.handleUpdate(update('/chats'));
     await f.bot.handleUpdate(update('/memory'));
     expect(f.execute.mock.calls.map(call => call[1])).toEqual(['ai.run.stop', 'ai.conversations.list', 'ai.memory.list']);
-    await f.bot.handleUpdate(update('/chats', { chat: -100 }));
+    await f.bot.handleUpdate(update('/memory', { chat: -100 }));
+    await f.bot.handleUpdate(update('/chats topic Work', { chat: -100 }));
     await f.bot.handleUpdate(update('/aiconfig'));
     expect(f.execute).toHaveBeenCalledTimes(3);
+    await f.bot.handleUpdate(update('/chats', { chat: -100 }));
+    expect(f.execute).toHaveBeenLastCalledWith(expect.objectContaining({ chat: { id: -100, type: 'supergroup' } }), 'ai.conversations.list', {});
     await f.bot.handleUpdate(update('/cancel'));
     expect(f.execute.mock.calls.some(call => call[1] === 'ai.run.stop')).toBe(true);
   });

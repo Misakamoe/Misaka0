@@ -1379,4 +1379,99 @@ describe('search readiness, accounting and real model roundtrips', () => {
     expect(f.delivery.file).toHaveBeenCalledTimes(1);
     expect(f.delivery.file.mock.calls[0]![1]).toMatchObject({ name: 'N-1.png', mimeType: 'image/png', bytes: pngBytes, protectContent: false });
   });
+
+  it('queues concurrent group runs FIFO per conversation and hides [Speaker user:...] from assistant history and replies', async () => {
+    const f = await fixture();
+    const firstEntered = Promise.withResolvers<void>();
+    const releaseFirst = Promise.withResolvers<void>();
+    let callCount = 0;
+    f.generate.mockImplementation(async (req, opts) => {
+      callCount++;
+      if (callCount === 1) {
+        firstEntered.resolve();
+        await releaseFirst.promise;
+        await opts.onText?.('[Speaker user:3]\n', opts.signal);
+        await opts.onText?.('First group reply.', opts.signal);
+        return final('[Speaker user:3]\nFirst group reply.');
+      }
+      return final('[Speaker user:4]\nSecond group reply.');
+    });
+    const first = await start(f, group(3), { text: 'First question' });
+    await firstEntered.promise;
+    // Concurrent request in the same group conversation must queue instead of failing with CONFLICT.
+    const second = await start(f, group(4), { text: 'Second question' });
+    expect(second.conversationId).toBe(first.conversationId);
+    expect(f.generate).toHaveBeenCalledTimes(1);
+    releaseFirst.resolve();
+    await settled(f, first.runId, group(3));
+    await settled(f, second.runId, group(4));
+    expect(f.generate).toHaveBeenCalledTimes(2);
+    // Assistant history turn must not carry [Speaker user:...], while user turns still distinguish speakers.
+    const secondMessages = f.generate.mock.calls[1]![0].messages;
+    expect(secondMessages.map(m => m.role)).toEqual(['user', 'assistant', 'user']);
+    expect((secondMessages[0]!.content[0] as { text: string }).text).toBe('[Speaker user:3]\nFirst question');
+    expect((secondMessages[1]!.content[0] as { text: string }).text).toBe('First group reply.');
+    expect((secondMessages[2]!.content[0] as { text: string }).text).toBe('[Speaker user:4]\nSecond question');
+    // Echoed [Speaker user:...] prefixes must be stripped from both streamed progress and final replies.
+    expect(f.delivery.progress.mock.calls.every(call => !call[1].includes('[Speaker user:'))).toBe(true);
+    expect(f.delivery.completed.mock.calls[0]![1]).toBe('First group reply.');
+    expect(f.delivery.completed.mock.calls[1]![1]).toBe('Second group reply.');
+  });
+
+  it('forwards owned image attachments to /v1/images/edits for image-to-image preset invocation', async () => {
+    const lookup = async () => [{ address: '8.8.8.8', family: 4 }];
+    // Valid minimal PNG header + 16x16 IHDR (>= 33 bytes)
+    const inputPng = Buffer.alloc(40, 0);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52]).copy(inputPng, 0);
+    inputPng.writeUInt32BE(16, 16);
+    inputPng.writeUInt32BE(16, 20);
+    const editedPng = Buffer.alloc(40, 1);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(editedPng, 0);
+    const seen: { url: string; contentType: string; bodyText: string }[] = [];
+    const request = vi.fn<AiHttpTransport>(async (url, opts) => {
+      seen.push({ url: url.toString(), contentType: opts.headers['content-type'] ?? '', bodyText: opts.body.toString('latin1') });
+      return {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+        body: Readable.from([Buffer.from(JSON.stringify({ data: [{ b64_json: editedPng.toString('base64') }] }))]),
+      };
+    });
+    const base = settings(['ai.preset.invoke']);
+    base.providers.push({
+      id: 'relay',
+      protocol: 'openai-chat-completions',
+      baseUrl: 'https://relay.example.org',
+      allowedOrigins: ['https://relay.example.org'],
+      credentialRef: 'env:MOCK_PROVIDER',
+      enabled: true,
+    });
+    base.presets.push({
+      id: 'I',
+      providerId: 'relay',
+      model: 'gpt-image-2.6-sunburst',
+      inputCapabilities: ['text', 'image'],
+      outputCapabilities: ['text', 'image'],
+      callable: true,
+      tools: [],
+      budget: { maxInputTokens: 8192, maxOutputTokens: 2048, maxToolCalls: 0, maxDurationMs: 60_000, maxCostMicros: 50_000 },
+    });
+    const f = await fixture({ settings: base, imageNetwork: { request, lookup } });
+    f.download.mockResolvedValue(inputPng);
+    const ref = await f.ai.capture(alice(), {
+      fileId: 'tg-photo-1', uniqueId: 'u-photo-1', kind: 'image', mimeType: 'image/png', name: 'portrait.png', size: inputPng.byteLength,
+    });
+    f.generate
+      .mockImplementationOnce(async req => calls(req, [{ action: 'ai.preset.invoke', arguments: { presetId: 'I', prompt: 'watercolor style', attachments: [ref] } }]))
+      .mockResolvedValueOnce(final('Edited avatar delivered.'));
+    const ticket = await start(f, alice(), { text: 'turn this photo into watercolor', attachments: [ref] });
+    await settled(f, ticket.runId);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.url).toBe('https://relay.example.org/v1/images/edits');
+    expect(seen[0]!.contentType).toMatch(/^multipart\/form-data; boundary=/);
+    expect(seen[0]!.bodyText).toContain('name="model"\r\n\r\ngpt-image-2.6-sunburst');
+    expect(seen[0]!.bodyText).toContain('name="prompt"\r\n\r\nwatercolor style');
+    expect(seen[0]!.bodyText).toContain('name="image"; filename="portrait.png"');
+    expect(f.delivery.file).toHaveBeenCalledTimes(1);
+    expect(f.delivery.file.mock.calls[0]![1]).toMatchObject({ name: 'I-1.png', mimeType: 'image/png', bytes: editedPng, protectContent: false });
+  });
 });

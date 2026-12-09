@@ -37,7 +37,7 @@ export const commands = [
   { name: 'pin', admin: false, private: false, group: true },
   { name: 'unpin', admin: false, private: false, group: true },
   { name: 'ai', admin: false, private: false, menu: true },
-  { name: 'chats', admin: false, private: true },
+  { name: 'chats', admin: false, private: false },
   { name: 'memory', admin: false, private: true },
   { name: 'tasks', admin: false, private: false },
   { name: 'aiconfig', admin: true, private: true },

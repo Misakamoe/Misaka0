@@ -130,7 +130,11 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
   });
   executor.register({
     id: 'ai.preset.invoke',
-    input: z.strictObject({ presetId: z.string().min(1).max(64), prompt: z.string().min(1).max(8192) }),
+    input: z.strictObject({
+      presetId: z.string().min(1).max(64),
+      prompt: z.string().min(1).max(8192),
+      attachments: z.array(z.string().min(1).max(128)).max(4).optional(),
+    }),
     output: presetInvokeOutput,
     permission: 'self',
     scopes: ['private', 'group'],
@@ -138,7 +142,7 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
     effect: 'read',
     timeoutMs: 120_000,
     aiVisible: true,
-    aiDescription: 'Invoke an admin-approved callable model preset (such as a dedicated image generation or specialist model). Generated images/files are delivered directly to the chat.',
+    aiDescription: 'Invoke an admin-approved callable model preset (such as a dedicated image generation/editing or specialist model). Pass owned image attachment references in attachments when editing or transforming user-provided images. Generated images/files are delivered directly to the chat.',
     execute: async (input, context) => presetInvokeOutput.parse(await service.invokePreset(context, input)),
   });
 }

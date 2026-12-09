@@ -42,7 +42,7 @@ describe('command spelling suggestions', () => {
     expect(suggestCommands('aiconfg', false, true, aliasesFor)).toEqual([]);
     expect(aliasesFor).not.toHaveBeenCalledWith('aiconfig');
     expect(suggestCommands('aiconfg', true, false, aliasesFor)).toEqual([]);
-    expect(suggestCommands('chatss', true, false, aliasesFor)).toEqual([]);
+    expect(suggestCommands('chatss', true, false, aliasesFor)).toEqual(['chats']);
     expect(suggestCommands('memroy', false, false, aliasesFor)).toEqual([]);
     expect(suggestCommands('taks', false, false, aliasesFor)).toEqual(['tasks']);
   });

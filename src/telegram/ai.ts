@@ -718,7 +718,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
         text += '\n\n' + t('bot:ai.conversation', { title: item.title, id: item.id, revision: item.revision });
         controls.push({ label: `${t('bot:ai.select')}: ${item.title.slice(0, 40) || item.id}`, action: 'ai.conversations.select', input: { id: item.id } },
           { label: `${t('bot:ai.history')}: ${item.title.slice(0, 40) || item.id}`, action: 'ai.conversations.history', input: { id: item.id } },
-          { label: `${t('bot:ai.export')}: ${item.title.slice(0, 40) || item.id}`, action: 'ai.conversations.export', input: { id: item.id } },
+          ...(ctx.chat.type === 'private' ? [{ label: `${t('bot:ai.export')}: ${item.title.slice(0, 40) || item.id}`, action: 'ai.conversations.export', input: { id: item.id } }] : []),
           { label: `${t('bot:ai.clear')}: ${item.title.slice(0, 40) || item.id}`, action: 'ai.conversations.clear', input: { id: item.id, revision: item.revision } },
           { label: `${t('bot:ai.delete')}: ${item.title.slice(0, 40) || item.id}`, action: 'ai.conversations.delete', input: { id: item.id, revision: item.revision } });
       }
@@ -742,12 +742,12 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       return;
     }
     if (action === 'ai.conversations.history') {
-      if (ctx.chat.type !== 'private' || ctx.actorId !== ctx.chat.id) throw new AppError('FORBIDDEN');
+      if (ctx.chat.type === 'private' && ctx.actorId !== ctx.chat.id) throw new AppError('FORBIDDEN');
       const page = data as AiPage<AiTurn>;
       const next = [...paging(page), reopen!];
       const text = page.items.map(item => `${item.role} (${item.actorId})\n${item.content}`).join('\n\n');
       if (text.length > maxText) {
-        await api(s => bot.api.sendDocument(ctx.actorId, new InputFile(Buffer.from(text), 'history.txt'), {
+        await api(s => bot.api.sendDocument(ctx.chat.id, new InputFile(Buffer.from(text), 'history.txt'), {
           message_thread_id: ctx.chat.threadId, protect_content: true,
         }, s), ctx.signal, true);
         await display(t('bot:ai.history'), next);
@@ -788,7 +788,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
   async function command(ctx: Context, name: string, argument: string): Promise<boolean> {
     if (!['ai', 'chats', 'memory', 'tasks', 'aiconfig'].includes(name)) return false;
     const invocation = context(ctx); const t = translator(invocation.language);
-    if (['chats', 'memory', 'aiconfig'].includes(name) && invocation.chat.type !== 'private') { await send(invocation, t('bot:privateOnly')); return true; }
+    if (['memory', 'aiconfig'].includes(name) && invocation.chat.type !== 'private') { await send(invocation, t('bot:privateOnly')); return true; }
     if (name === 'aiconfig' && !deps.access.isAdmin(invocation.actorId)) { await send(invocation, t('common:errors.FORBIDDEN')); return true; }
     const parts = argument.trim().split(/\s+/).filter(Boolean);
     const operation = parts[0];
@@ -829,6 +829,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     }
     if (name === 'chats') {
       if (operation === 'topic') {
+        if (invocation.chat.type !== 'private') { await send(invocation, t('bot:privateOnly')); return true; }
         if (!bot.botInfo.has_topics_enabled || !id) { await send(invocation, t('bot:ai.topicUnavailable')); return true; }
         if (!deps.ai?.available(invocation)) { await send(invocation, t('bot:ai.unavailable')); return true; }
         const title = parts.slice(1).join(' ');
@@ -837,6 +838,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
         const topicContext = createInvocation({ ...invocation, chat: { ...invocation.chat, threadId: topic.message_thread_id } });
         await view(topicContext, 'ai.conversations.new', { title }); return true;
       }
+      if (operation === 'export' && invocation.chat.type !== 'private') { await send(invocation, t('bot:privateOnly')); return true; }
       if (operation === 'new') await view(invocation, 'ai.conversations.new', { title: parts.slice(1).join(' ') });
       else if (['select', 'export'].includes(operation) && parts.length === 2) await view(invocation, `ai.conversations.${operation}`, { id });
       else if (operation === 'rename' && id && parts.length >= 3) {

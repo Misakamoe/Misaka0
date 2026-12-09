@@ -484,6 +484,12 @@ export class AiStore implements AiCredentialBackend {
     return Boolean(this.statement("SELECT 1 FROM entries WHERE scope=? AND kind='run' AND parent=? AND state IN ('queued','running','waiting-approval','unknown') LIMIT 1").get(key, conversationId));
   }
 
+  hasBlockingRun(scope: AiScope, conversationId: string): boolean {
+    const key = scopeKey(scope);
+    parse(identifier, conversationId);
+    return Boolean(this.statement("SELECT 1 FROM entries WHERE scope=? AND kind='run' AND parent=? AND state IN ('waiting-approval','unknown') LIMIT 1").get(key, conversationId));
+  }
+
   conversationHistory(scope: AiScope, id: string, input: AiPageInput = {}): AiPage<AiTurn> {
     const key = scopeKey(scope);
     this.requiredRow(key, 'conversation', id);
