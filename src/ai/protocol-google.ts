@@ -70,8 +70,18 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
           } else if (part.inlineData) {
             const inline = object(part.inlineData); output.artifact(inline.mimeType, inline.data);
           } else if (part.text !== undefined) {
-            if (part.thought !== true) await output.append(part.text);
-            else await output.appendReasoning(part.text);
+            if (part.thought !== true) {
+              const text = string(part.text);
+              if (context.profile.capabilities.output.includes('image') && text.includes('data:image/')) {
+                const remaining = text.replace(/!\[[^\]]*\]\(data:(image\/(?:png|jpeg|jpg|webp));base64,([A-Za-z0-9+/=\s]+)\)/gi,
+                  (_match, mime: string, b64: string) => {
+                    const normalized = mime.toLowerCase() === 'image/jpg' ? 'image/jpeg' : mime.toLowerCase();
+                    output.artifact(normalized, b64.replace(/\s+/g, ''));
+                    return '';
+                  }).trim();
+                if (remaining) await output.append(remaining);
+              } else await output.append(text);
+            } else await output.appendReasoning(part.text);
           } else if (!part.thoughtSignature) throw new AiProtocolError('UNSUPPORTED');
           if (parts.length >= 1024) throw new AiProtocolError('TOO_LARGE');
           // Never detach the thought signature from its native part or merge signed parts.

@@ -22,6 +22,7 @@ import { panelContent } from './rich.js';
 import { downloadTelegramAiFile } from './ai-photo.js';
 
 const maxBytes = 1_048_576;
+const maxOutputFileBytes = 10 * 1024 * 1024;
 const maxText = 32_768;
 const maxProposalBytes = 32 * 1024;
 type StructuredMessage = { blocks: NonNullable<InputRichMessageWithoutUpload['blocks']>; skip_entity_detection?: boolean };
@@ -587,7 +588,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       }
       const run = live(target, turnSignal);
       if (!run || run.finalizing || turnSignal.aborted) return;
-      if (!file.bytes.byteLength || file.bytes.byteLength > maxBytes || !file.name || file.name.length > 128
+      if (!file.bytes.byteLength || file.bytes.byteLength > maxOutputFileBytes || !file.name || file.name.length > 128
         || Array.from(file.name).some(c => c.charCodeAt(0) < 32 || '/\\'.includes(c))) throw new AppError('INVALID_OUTPUT');
       const input = new InputFile(file.bytes, file.name);
       const options = { message_thread_id: target.chat.threadId, protect_content: file.protectContent !== false };

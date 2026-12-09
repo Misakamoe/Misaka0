@@ -391,4 +391,29 @@ describe('independent DeepSeek retrieval', () => {
     await expect(createDeepSeekRetrieval({ apiKey: 'TEST_ONLY_SECRET', transport: mock.transport, lookup: async () => [{ address: '10.0.0.1', family: 4 }] }).fetch({ url: 'https://www.wikipedia.org/' }, { signal: signal() })).rejects.toMatchObject({ code: 'UNSAFE_URL' });
     expect(mock.request).toHaveBeenCalledTimes(1);
   });
+
+  it('extracts markdown data-URI images from Google Gemini relay responses without exceeding text limits', async () => {
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
+    const sse = `data: ${JSON.stringify({
+      candidates: [{
+        content: { role: 'model', parts: [{ text: `![media](data:image/jpeg;base64,${jpeg.toString('base64')})` }] },
+        finishReason: 'STOP',
+        index: 0,
+      }],
+      usageMetadata: { promptTokenCount: 8, candidatesTokenCount: 100, totalTokenCount: 108 },
+    })}\n\n`;
+    const mock = mockTransport(sse);
+    const result = await createAiProvider({
+      protocol: 'google-generate-content',
+      origin: 'https://relay.example.org',
+      basePath: '/v1beta',
+      model: 'nano-banana-2.1',
+      apiKey: 'TEST_ONLY_SECRET',
+      capabilities: { input: ['text'], output: ['text', 'image'] },
+    }, { transport: mock.transport }).generate({ ...initial, tools: [] }, { signal: signal() });
+    expect(result.text).toBe('');
+    expect(result.artifacts).toHaveLength(1);
+    expect(result.artifacts![0]).toMatchObject({ type: 'image', mimeType: 'image/jpeg' });
+    expect(Buffer.from(result.artifacts![0]!.bytes)).toEqual(jpeg);
+  });
 });

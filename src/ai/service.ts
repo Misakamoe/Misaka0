@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, mkdtemp, open, rm } from 'node:fs/promises';
+import { isIP } from 'node:net';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { aiDefaults, aiJsonValueSchema, aiOutputTextLimits, aiSettingsSchema, resolveSearchEngine, type AiConversation, type AiJsonValue, type AiRun, type AiScope, type AiSearchEngine, type AiSettings } from '../../shared/schemas/ai.js';
@@ -10,6 +11,7 @@ import type { AccessService } from '../access.js';
 import { createInvocation, type ActionExecutor, type Effect, type InvocationContext } from '../actions.js';
 import type { StartupConfig } from '../config.js';
 import { AppError, safeError, throwIfAborted } from '../errors.js';
+import { abortable, networkGet, normalizePublicUrl, publicAddress, readBody, resolveFeedAddresses } from '../network.js';
 import { defaultResourcePolicy, type ResourcePolicy } from '../resources.js';
 import { aiScope, aiScopeId, selectAi, selectAiAudience, type AiSelection } from './policy.js';
 import type { AiStore } from './store.js';
@@ -52,6 +54,71 @@ const fileSchema = z.strictObject({ fileId: z.string().min(1).max(512), uniqueId
 const capturedSchema = z.strictObject({ transport: z.literal('telegram'), file: fileSchema, actorId: z.number().int().positive(), expires: z.number().int() });
 const MAX_CONTEXT_BYTES = 24_576;
 const MAX_FILE_BYTES = 1_048_576;
+const MAX_GENERATED_FILE_BYTES = 10 * 1024 * 1024;
+
+function detectImageMimeStrict(bytes: Buffer): string | undefined {
+  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
+    && bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a) return 'image/png';
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  if (bytes.length >= 12 && bytes.subarray(0, 4).toString('ascii') === 'RIFF'
+    && bytes.subarray(8, 12).toString('ascii') === 'WEBP') return 'image/webp';
+  if (bytes.length >= 6 && (bytes.subarray(0, 6).toString('ascii') === 'GIF87a'
+    || bytes.subarray(0, 6).toString('ascii') === 'GIF89a')) return 'image/gif';
+  return undefined;
+}
+
+function detectImageMime(bytes: Buffer, hint?: unknown): string {
+  const detected = detectImageMimeStrict(bytes);
+  if (detected) return detected;
+  if (hint === 'jpeg' || hint === 'jpg') return 'image/jpeg';
+  if (hint === 'webp') return 'image/webp';
+  return 'image/png';
+}
+
+function decodeBase64Image(raw: string): Buffer | undefined {
+  const trimmed = raw.trim();
+  const dataUri = /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=\s]+)$/i.exec(trimmed);
+  const payload = (dataUri ? dataUri[1]! : trimmed).replace(/\s+/g, '');
+  if (!payload) return undefined;
+  const bytes = Buffer.from(payload, 'base64');
+  return bytes.byteLength > 0 && bytes.byteLength <= MAX_GENERATED_FILE_BYTES ? bytes : undefined;
+}
+
+async function downloadGeneratedImage(rawUrl: string, signal: AbortSignal, network?: AiTransportDependencies): Promise<{ mimeType: string; bytes: Buffer } | undefined> {
+  const timeout = AbortSignal.timeout(30_000);
+  const combined = AbortSignal.any([signal, timeout]);
+  let current = rawUrl;
+  for (let hops = 0; hops < 3; hops++) {
+    let url: URL;
+    try {
+      url = new URL(normalizePublicUrl(current));
+    } catch { return undefined; }
+    if (url.protocol !== 'https:') return undefined;
+    const hostname = url.hostname.replace(/^\[|\]$/g, '');
+    const addresses = isIP(hostname) ? [{ address: hostname, family: isIP(hostname) }]
+      : await abortable((network?.lookup ?? resolveFeedAddresses)(hostname, combined), combined);
+    if (!addresses.length || addresses.length > 32 || addresses.some(item => !publicAddress(item.address) || isIP(item.address) !== item.family)) return undefined;
+    const headers = { accept: 'image/*', 'user-agent': 'Misaka/0.1' };
+    const response = await abortable(
+      network?.request
+        ? network.request(url, { addresses, headers, body: Buffer.alloc(0), signal: combined, method: 'GET' })
+        : networkGet(url, { addresses, headers, signal: combined }),
+      combined,
+    );
+    if ([301, 302, 303, 307, 308].includes(response.status) && typeof response.headers.location === 'string') {
+      response.body.destroy();
+      try { current = new URL(response.headers.location, url).href; } catch { return undefined; }
+      continue;
+    }
+    if (response.status !== 200) { response.body.destroy(); return undefined; }
+    if (Number(response.headers['content-length']) > MAX_GENERATED_FILE_BYTES) { response.body.destroy(); return undefined; }
+    const bytes = await readBody(response, combined, MAX_GENERATED_FILE_BYTES);
+    const mimeType = detectImageMimeStrict(bytes);
+    if (!mimeType || !bytes.byteLength) return undefined;
+    return { mimeType, bytes };
+  }
+  return undefined;
+}
 
 function providerToolName(id: string): string { return `action_${createHash('sha256').update(id).digest('hex').slice(0, 56)}`; }
 
@@ -80,6 +147,7 @@ export interface AiServiceOptions {
   isMember?: (chatId: number, userId: number, signal: AbortSignal) => Promise<boolean>;
   extensionNetwork?: AiTransportDependencies;
   retrievalNetwork?: AiTransportDependencies;
+  imageNetwork?: AiTransportDependencies;
   stickerFile?: (context: InvocationContext, reference: string) => Promise<AiCapturedFile>;
   storageLock?: Pick<AsyncMutex, 'run'>;
 }
@@ -603,36 +671,81 @@ export class AiService implements AiTelegramPort {
     const targetProvider = selection.snapshot.settings.providers.find(item => item.id === targetPreset.providerId && item.enabled);
     if (!targetProvider) throw new AppError('UNAVAILABLE');
     const apiKey = this.credential(targetProvider.credentialRef);
-    const { createAiProvider } = await import('./providers.js');
+    const { createAiProvider, providerBasePath } = await import('./providers.js');
     const { AiProtocolError, createAiTransport, protocolErrorCode } = await import('./transport.js');
     const targetProfile = this.profile({ preset: targetPreset, provider: targetProvider });
     targetProfile.mediaTokenPolicy = 'bounded';
     let text = '';
     const artifacts: { mimeType: string; bytes: Buffer }[] = [];
     try {
-      // Support standard OpenAI /images/generations for chat-completions image presets (DALL-E / gpt-image / Flux relays).
-      if (targetProvider.protocol === 'openai-chat-completions' && targetPreset.outputCapabilities.includes('image')) {
+      // Support standard OpenAI /images/generations for image-output presets (DALL-E / gpt-image / Flux relays).
+      if ((targetProvider.protocol === 'openai-chat-completions'
+        || targetProvider.protocol === 'openai-responses' && !targetPreset.imageGeneration)
+        && targetPreset.outputCapabilities.includes('image')) {
         const parsedUrl = new URL(targetProvider.baseUrl);
-        const basePath = parsedUrl.pathname.replace(/\/+$/, '');
-        const transport = createAiTransport();
-        const raw = await transport.post({
+        const basePath = providerBasePath(targetProvider.protocol, parsedUrl.pathname);
+        const customHeaders = targetProvider.headers && Object.keys(targetProvider.headers).length ? targetProvider.headers : undefined;
+        const transport = createAiTransport(this.options.imageNetwork);
+        const postImage = (body: Record<string, unknown>) => transport.post({
           origin: parsedUrl.origin,
           path: `${basePath}/images/generations`,
-          headers: { authorization: `Bearer ${apiKey}` },
-          body: { model: targetPreset.model, prompt: input.prompt, n: 1, response_format: 'b64_json' },
-        }, { signal: context.signal, limits: { requestBytes: 32_768, responseBytes: 24 * 1024 * 1024, timeoutMs: 90_000 } });
+          headers: { ...(customHeaders ?? {}), authorization: `Bearer ${apiKey}` },
+          ...(customHeaders ? { allowCustomHeaders: true } : {}),
+          body,
+        }, { signal: context.signal, limits: { requestBytes: 32_768, responseBytes: 16 * 1024 * 1024, timeoutMs: 90_000 } });
+        let raw: unknown;
+        try {
+          raw = await postImage({ model: targetPreset.model, prompt: input.prompt, n: 1, response_format: 'b64_json' });
+        } catch (error) {
+          // Newer OpenAI gpt-image-* endpoints reject response_format and always return b64_json.
+          if (error instanceof AiProtocolError && error.status === 400) {
+            raw = await postImage({ model: targetPreset.model, prompt: input.prompt, n: 1 });
+          } else throw error;
+        }
         const entries = Array.isArray((raw as { data?: unknown })?.data) ? (raw as { data: unknown[] }).data : [];
         for (const entry of entries.slice(0, 3)) {
-          const item = entry && typeof entry === 'object' ? entry as { b64_json?: unknown; revised_prompt?: unknown } : {};
+          const item = entry && typeof entry === 'object'
+            ? entry as { b64_json?: unknown; url?: unknown; revised_prompt?: unknown; output_format?: unknown; text?: unknown } : {};
           if (typeof item.b64_json === 'string' && item.b64_json.length) {
-            const bytes = Buffer.from(item.b64_json, 'base64');
-            if (bytes.byteLength > 0 && bytes.byteLength <= MAX_FILE_BYTES) {
-              artifacts.push({ mimeType: 'image/png', bytes });
+            const bytes = decodeBase64Image(item.b64_json);
+            if (bytes) artifacts.push({ mimeType: detectImageMime(bytes, item.output_format), bytes });
+          } else if (typeof item.url === 'string' && item.url.startsWith('https://')) {
+            const downloaded = await downloadGeneratedImage(item.url, context.signal, this.options.imageNetwork).catch(() => undefined);
+            if (downloaded) artifacts.push(downloaded);
+          } else if (typeof item.text === 'string' && item.text.length) {
+            const dataMatch = /!\[[^\]]*\]\((data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\s]+)\)/i.exec(item.text);
+            const urlMatch = !dataMatch ? /!\[[^\]]*\]\((https:\/\/[^\s)]+)\)/i.exec(item.text) : null;
+            if (dataMatch) {
+              const bytes = decodeBase64Image(dataMatch[1]!);
+              if (bytes) artifacts.push({ mimeType: detectImageMime(bytes, item.output_format), bytes });
+            } else if (urlMatch) {
+              const downloaded = await downloadGeneratedImage(urlMatch[1]!, context.signal, this.options.imageNetwork).catch(() => undefined);
+              if (downloaded) artifacts.push(downloaded);
             }
           }
           if (!text && typeof item.revised_prompt === 'string') text = item.revised_prompt;
         }
+        if (!artifacts.length && typeof (raw as { output_text?: unknown })?.output_text === 'string') {
+          const outputText = (raw as { output_text: string }).output_text;
+          const dataMatch = /!\[[^\]]*\]\((data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\s]+)\)/i.exec(outputText);
+          const urlMatch = !dataMatch ? /!\[[^\]]*\]\((https:\/\/[^\s)]+)\)/i.exec(outputText) : null;
+          if (dataMatch) {
+            const bytes = decodeBase64Image(dataMatch[1]!);
+            if (bytes) artifacts.push({ mimeType: detectImageMime(bytes), bytes });
+          } else if (urlMatch) {
+            const downloaded = await downloadGeneratedImage(urlMatch[1]!, context.signal, this.options.imageNetwork).catch(() => undefined);
+            if (downloaded) artifacts.push(downloaded);
+          }
+        }
       } else {
+        if (targetPreset.outputCapabilities.includes('image')) {
+          targetProfile.limits = {
+            ...targetProfile.limits,
+            responseBytes: 16 * 1024 * 1024,
+            eventBytes: 16 * 1024 * 1024,
+            artifactBytes: MAX_GENERATED_FILE_BYTES,
+          };
+        }
         const runner = this.options.provider ? this.options.provider(targetProfile) : createAiProvider(targetProfile);
         const generated = await runner.generate({
           system: targetPreset.system ?? '',
@@ -643,7 +756,7 @@ export class AiService implements AiTelegramPort {
         }, { signal: context.signal });
         text = generated.text.slice(0, 8192);
         for (const file of (generated.artifacts ?? []).slice(0, 3)) {
-          if (file.bytes.byteLength > 0 && file.bytes.byteLength <= MAX_FILE_BYTES) {
+          if (file.bytes.byteLength > 0 && file.bytes.byteLength <= MAX_GENERATED_FILE_BYTES) {
             artifacts.push({ mimeType: file.mimeType, bytes: Buffer.from(file.bytes) });
           }
         }

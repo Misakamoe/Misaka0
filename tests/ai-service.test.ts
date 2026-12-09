@@ -76,7 +76,7 @@ function calls(request: GenerationRequest, inputs: { action: string; arguments?:
 }
 
 async function fixture(options: { settings?: AiSettings; now?: () => number; groupAdmin?: ActionServices['groupAdmin']; retrievalNetwork?: AiTransportDependencies;
-  extensionNetwork?: AiTransportDependencies; telegram?: boolean; realProvider?: boolean } = {}) {
+  extensionNetwork?: AiTransportDependencies; imageNetwork?: AiTransportDependencies; telegram?: boolean; realProvider?: boolean } = {}) {
   const core = await coreFixture({
     rss: { fetcher: vi.fn(async () => { throw new Error('Unexpected RSS network'); }) },
     rate: { json: vi.fn(async () => { throw new Error('Unexpected rate network'); }) },
@@ -89,7 +89,7 @@ async function fixture(options: { settings?: AiSettings; now?: () => number; gro
   const provider = vi.fn<(profile: ProviderProfile) => AiProvider>(() => ({ generate }));
   const resources = new ResourcePolicy({ heavyBytes: 16 * 1024 * 1024 });
   const ai = new AiService({ config, access: core.access, provider: options.realProvider ? undefined : provider, resources, now: options.now,
-    retrievalNetwork: options.retrievalNetwork, extensionNetwork: options.extensionNetwork });
+    retrievalNetwork: options.retrievalNetwork, extensionNetwork: options.extensionNetwork, imageNetwork: options.imageNetwork });
   const executor = new ActionExecutor({ ...core.services, ai, now: options.now,
     aiPolicy: { available: context => ai.available(context), authorize: (context, id, effect) => ai.authorize(context, id, effect),
       approvalExempt: (context, id) => ai.approvalExempt(context, id) },
@@ -1259,5 +1259,124 @@ describe('search readiness, accounting and real model roundtrips', () => {
     expect(f.store.safeStatus().settledCostMicros).toBe(0);
     // Private IP fetch is blocked before network dispatch.
     expect(await f.executor.execute(alice(), 'ai.fetch', { url: 'http://127.0.0.1/secret' })).toMatchObject({ error: { code: 'INVALID_INPUT' } });
+  });
+
+  it('invokes callable image presets via /v1/images/generations, delivers >1MiB images, and retries without response_format on 400', async () => {
+    const lookup = async () => [{ address: '8.8.8.8', family: 4 }];
+    // 1.5 MiB PNG payload (exceeds 1 MiB MAX_FILE_BYTES, must still be delivered).
+    const largePng = Buffer.alloc(1_500_000, 0x2a);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(largePng, 0);
+    const jpegBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
+    const callsMade: { url: string; headers: Record<string, string>; body: Record<string, unknown> }[] = [];
+    let attempt = 0;
+    const request = vi.fn<AiHttpTransport>(async (url, opts) => {
+      const parsed = JSON.parse(opts.body.toString('utf8')) as Record<string, unknown>;
+      callsMade.push({ url: url.toString(), headers: opts.headers, body: parsed });
+      attempt++;
+      if (attempt === 1) {
+        return {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+          body: Readable.from([Buffer.from(JSON.stringify({ data: [{ b64_json: largePng.toString('base64'), revised_prompt: 'rendered png' }] }))]),
+        };
+      }
+      if (attempt === 2) {
+        return {
+          status: 400,
+          headers: { 'content-type': 'application/json' },
+          body: Readable.from([Buffer.from(JSON.stringify({ error: { message: 'Unknown parameter: response_format' } }))]),
+        };
+      }
+      return {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+        body: Readable.from([Buffer.from(JSON.stringify({ data: [{ b64_json: jpegBytes.toString('base64') }] }))]),
+      };
+    });
+    const base = settings(['ai.preset.invoke']);
+    base.providers.push({
+      id: 'relay',
+      protocol: 'openai-chat-completions',
+      baseUrl: 'https://relay.example.org',
+      allowedOrigins: ['https://relay.example.org'],
+      credentialRef: 'env:MOCK_PROVIDER',
+      headers: { 'x-relay-tag': 'img' },
+      enabled: true,
+    });
+    base.presets.push({
+      id: 'I',
+      providerId: 'relay',
+      model: 'gpt-image-2.6-sunburst',
+      inputCapabilities: ['text', 'image'],
+      outputCapabilities: ['text', 'image'],
+      callable: true,
+      tools: [],
+      budget: { maxInputTokens: 8192, maxOutputTokens: 2048, maxToolCalls: 0, maxDurationMs: 60_000, maxCostMicros: 50_000 },
+    });
+    const f = await fixture({ settings: base, imageNetwork: { request, lookup } });
+    f.generate
+      .mockImplementationOnce(async req => calls(req, [{ action: 'ai.preset.invoke', arguments: { presetId: 'I', prompt: 'draw a cat' } }]))
+      .mockImplementationOnce(async req => calls(req, [{ action: 'ai.preset.invoke', arguments: { presetId: 'I', prompt: 'draw a dog' } }]))
+      .mockResolvedValueOnce(final('Both images delivered.'));
+    const ticket = await start(f, alice(), { text: 'generate two images' });
+    await settled(f, ticket.runId);
+    expect(callsMade).toHaveLength(3);
+    expect(callsMade[0]!.url).toBe('https://relay.example.org/v1/images/generations');
+    expect(callsMade[0]!.headers['x-relay-tag']).toBe('img');
+    expect(callsMade[0]!.body).toEqual({ model: 'gpt-image-2.6-sunburst', prompt: 'draw a cat', n: 1, response_format: 'b64_json' });
+    expect(callsMade[1]!.body).toEqual({ model: 'gpt-image-2.6-sunburst', prompt: 'draw a dog', n: 1, response_format: 'b64_json' });
+    expect(callsMade[2]!.body).toEqual({ model: 'gpt-image-2.6-sunburst', prompt: 'draw a dog', n: 1 });
+    expect(f.delivery.file).toHaveBeenCalledTimes(2);
+    expect(f.delivery.file.mock.calls[0]![1]).toMatchObject({ name: 'I-1.png', mimeType: 'image/png', bytes: largePng, protectContent: false });
+    expect(f.delivery.file.mock.calls[1]![1]).toMatchObject({ name: 'I-1.jpeg', mimeType: 'image/jpeg', bytes: jpegBytes, protectContent: false });
+  });
+
+  it('downloads public HTTPS data[].url images from /images/generations and ignores unsafe URLs', async () => {
+    const lookup = async () => [{ address: '8.8.8.8', family: 4 }];
+    const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
+    const request = vi.fn<AiHttpTransport>(async (url, opts) => {
+      if (opts.method === 'POST') {
+        return {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+          body: Readable.from([Buffer.from(JSON.stringify({
+            data: [
+              { url: 'https://cdn.example.org/generated/nano.png', revised_prompt: null },
+              { url: 'https://127.0.0.1/private.png' },
+            ],
+          }))]),
+        };
+      }
+      expect(url.toString()).toBe('https://cdn.example.org/generated/nano.png');
+      expect(opts.headers.authorization).toBeUndefined();
+      return { status: 200, headers: { 'content-type': 'image/png' }, body: Readable.from([pngBytes]) };
+    });
+    const base = settings(['ai.preset.invoke']);
+    base.providers.push({
+      id: 'relay',
+      protocol: 'openai-chat-completions',
+      baseUrl: 'https://relay.example.org',
+      allowedOrigins: ['https://relay.example.org'],
+      credentialRef: 'env:MOCK_PROVIDER',
+      enabled: true,
+    });
+    base.presets.push({
+      id: 'N',
+      providerId: 'relay',
+      model: 'nano-banana-2.1',
+      inputCapabilities: ['text', 'image'],
+      outputCapabilities: ['text', 'image'],
+      callable: true,
+      tools: [],
+      budget: { maxInputTokens: 8192, maxOutputTokens: 2048, maxToolCalls: 0, maxDurationMs: 60_000, maxCostMicros: 50_000 },
+    });
+    const f = await fixture({ settings: base, imageNetwork: { request, lookup } });
+    f.generate
+      .mockImplementationOnce(async req => calls(req, [{ action: 'ai.preset.invoke', arguments: { presetId: 'N', prompt: 'red dot' } }]))
+      .mockResolvedValueOnce(final('Done.'));
+    const ticket = await start(f, alice(), { text: 'draw with nano-banana' });
+    await settled(f, ticket.runId);
+    expect(f.delivery.file).toHaveBeenCalledTimes(1);
+    expect(f.delivery.file.mock.calls[0]![1]).toMatchObject({ name: 'N-1.png', mimeType: 'image/png', bytes: pngBytes, protectContent: false });
   });
 });
