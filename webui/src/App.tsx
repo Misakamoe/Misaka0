@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Me } from '../../shared/schemas';
 import { errorCodeSchema, supportedLocales } from '../../shared/schemas';
+import { DEFAULT_BOT_TIME_ZONE } from '../../shared/time';
 import { ApiError, clearSession, errorCode, establishSession, exchangeMiniApp, loginMethods, request } from './api';
 import { ConfirmDialog } from './ConfirmDialog';
 import { GroupsPage, ModulesPage, PreferencesPage, SettingsPage, StatusPage } from './pages';
@@ -152,8 +153,8 @@ export function App() {
       <div className="page-heading-copy"><p className="eyebrow">{t('tagline')}</p><h1>{t(`${page}.title`)}</h1><p>{t(`${page}.description`)}</p></div>
       {page === 'status' && <button type="button" className="page-heading-action" onClick={() => setStatusRefresh((value) => value + 1)}>{t('common:actions.refresh')}</button>}
     </div>
-      {page === 'status' && <StatusPage refreshSignal={statusRefresh} />}
-      {page === 'groups' && <GroupsPage onDirty={setDirty} />}
+      {page === 'status' && <StatusPage refreshSignal={statusRefresh} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} />}
+      {page === 'groups' && <GroupsPage onDirty={setDirty} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} />}
       {page === 'settings' && <div className="settings-stack">
         <section aria-labelledby="pref-section-title">
           <h2 id="pref-section-title">{t('preferences.title')}</h2>

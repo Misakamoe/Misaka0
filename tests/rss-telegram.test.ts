@@ -1,6 +1,7 @@
 import { Bot, InputFile } from 'grammy';
 import type { RichText } from 'grammy/types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { resolveBotTimeZone } from '../shared/time.js';
 import { RSS_PHOTO_MAX_SOURCE_BYTES, parseFeed, type FeedEntry } from '../src/modules/rss-feed.js';
 import { clipFeedContentFormat, type FeedContentFormat } from '../src/modules/rss-format.js';
 import { RSS_PHOTO_MAX_REPAIR_BYTES, type RssPhotoPreparer } from '../src/modules/rss-photo.js';
@@ -231,7 +232,7 @@ describe('RSS Telegram publishing', () => {
         { type: 'paragraph', text: { type: 'bold', text: payload.entry.title } },
         { type: 'details', summary: { type: 'marked', text: { type: 'bold', text: readLabel } }, blocks: [{ type: 'paragraph', text: payload.entry.content }] },
         { type: 'blockquote', blocks: [{ type: 'paragraph', text: [
-          new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(payload.entry.publishedAt!)), '\n',
+          new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short', timeZone: resolveBotTimeZone(process.env.TZ) }).format(new Date(payload.entry.publishedAt!)), '\n',
           expect.stringContaining('Source @admin'), ' ',
           { type: 'button', button: { text: expect.any(String), url: payload.entry.url, style: 'primary' } },
         ] }] },

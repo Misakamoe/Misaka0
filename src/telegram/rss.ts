@@ -1,6 +1,7 @@
 import { GrammyError, InputFile, type Bot } from 'grammy';
 import type { RichText } from 'grammy/types';
 import { translator } from '../i18n.js';
+import { resolveBotTimeZone } from '../../shared/time.js';
 import { FEED_MAX_IMAGES, RSS_PHOTO_MAX_SOURCE_BYTES, contentLinkUrl, findFeedLinks, isGifImageUrl, type FeedEntry, type FeedLink } from '../modules/rss-feed.js';
 import { RSS_PHOTO_MAX_OUTPUT_BYTES, RSS_PHOTO_MAX_REPAIR_BYTES, createRssPhotoPreparer, type RssPhotoPreparer } from '../modules/rss-photo.js';
 import { feedContentFormatSchema, isValidFeedContentFormat, type FeedContentBlock, type FeedRange, type FeedTextRange } from '../modules/rss-format.js';
@@ -157,7 +158,7 @@ function formattedBody(entry: FeedEntry, links: readonly FeedLink[], images: rea
 }
 
 export function createRssSender(bot: Bot, options: Partial<ApiHealth> & { resources?: Pick<ResourcePolicy, 'tryAcquire'> } = {}, prepare: RssPhotoPreparer = createRssPhotoPreparer(undefined, options)): RssOptions['send'] {
-  const timeZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const timeZone = resolveBotTimeZone(process.env.TZ);
   return async (target, source, payload, language, silent, signal) => {
     const t = translator(language);
     const blocks: NonNullable<Parameters<Bot['api']['sendRichMessage']>[1]['blocks']> = [];

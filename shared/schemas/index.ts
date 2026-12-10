@@ -81,6 +81,7 @@ export const statusSchema = z.strictObject({
     outputTokens: z.number().int().nonnegative(),
   }).optional(),
   resources: systemMetricsSchema.optional(),
+  botTimeZone: z.string().min(1).max(64).optional(),
 });
 export type RuntimeStatus = z.infer<typeof statusSchema>;
 
@@ -135,6 +136,7 @@ export interface Me {
   csrfToken: string | null;
   expiresAt: string;
   method: 'oidc' | 'miniapp';
+  botTimeZone?: string;
 }
 
 export function inputJsonSchema(schema: z.ZodType): Record<string, unknown> {

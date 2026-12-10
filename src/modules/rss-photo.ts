@@ -1,7 +1,7 @@
 import { fork } from 'node:child_process';
 import { Parser } from 'htmlparser2';
 import { XMLValidator } from 'fast-xml-parser';
-import { defaultResourcePolicy, detectHardwareProfile, type HardwareProfile, type ResourcePolicy } from '../resources.js';
+import { defaultResourcePolicy, detectHardwareProfile, maybeReclaimMemory, type HardwareProfile, type ResourcePolicy } from '../resources.js';
 import { RSS_PHOTO_MAX_SOURCE_BYTES, type RssPhotoFetcher } from './rss-contract.js';
 
 export const RSS_PHOTO_MAX_OUTPUT_BYTES = 10 * 1024 * 1024;
@@ -225,9 +225,11 @@ export function createRssPhotoPreparer(fetcher: RssPhotoFetcher = fetchRssPhoto,
     const abort = () => controller.abort('CANCELLED');
     const timer = setTimeout(() => controller.abort('TIMEOUT'), timeoutMs);
     signal.addEventListener('abort', abort, { once: true });
+    let reclaimBytes = 0;
     try {
       // No race: even a misbehaving injected fetcher must drain before its lease is released.
       const source = await fetcher(url, controller.signal, maxBytes);
+      if (Buffer.isBuffer(source)) reclaimBytes = source.length;
       if (controller.signal.aborted) throw new Error('RSS_PHOTO_ABORTED');
       if (!Buffer.isBuffer(source) || !source.length || source.length > maxBytes) throw new Error('RSS_PHOTO_INVALID');
       const admitted = inspectPhotoInput(source);
@@ -272,6 +274,7 @@ export function createRssPhotoPreparer(fetcher: RssPhotoFetcher = fetchRssPhoto,
       clearTimeout(timer);
       signal.removeEventListener('abort', abort);
       lease?.release();
+      if (reclaimBytes > 0) maybeReclaimMemory(reclaimBytes);
     }
   };
 }

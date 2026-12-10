@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Confirmation, GroupPage, GroupState, LanguagePreference, ModuleMetadata, Preference, RuntimeStatus, SettingsDescriptor } from '../../shared/schemas';
 import { languagePreferences } from '../../shared/schemas';
+import { DEFAULT_BOT_TIME_ZONE, formatDateTime } from '../../shared/time';
 import { action, ApiError, errorCode, query } from './api';
 import { ConfirmDialog } from './ConfirmDialog';
 import type { FormSnapshot } from './SchemaForm';
@@ -27,11 +28,12 @@ function Loading({ error, retry }: { error?: string; retry(): void }) {
   return error ? <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p><button onClick={retry}>{t('common:actions.retry')}</button></div> : <p className="loading" role="status">{t('state.loading')}</p>;
 }
 
-export function StatusPage({ refreshSignal = 0 }: { refreshSignal?: number }) {
+export function StatusPage({ refreshSignal = 0, timeZone = DEFAULT_BOT_TIME_ZONE }: { refreshSignal?: number; timeZone?: string }) {
   const { t, i18n } = useTranslation();
   const { data, error, refresh } = useResource<RuntimeStatus>('/api/status', refreshSignal);
   if (!data) return <Loading error={error} retry={refresh} />;
   const num = (value: number) => new Intl.NumberFormat(i18n.language).format(value);
+  const resolvedZone = data.botTimeZone ?? timeZone;
   return <>
     <div className="surface-card">
       <table className="status-table"><thead><tr><th>{t('status.component')}</th><th>{t('status.state')}</th></tr></thead>
@@ -47,12 +49,12 @@ export function StatusPage({ refreshSignal = 0 }: { refreshSignal?: number }) {
         <div><dt>{t('status.aiTokens')}</dt><dd>{num(data.ai.inputTokens + data.ai.outputTokens)}<span className="metric-sub">{t('status.aiTokensDetail', { input: num(data.ai.inputTokens), output: num(data.ai.outputTokens) })}</span></dd></div>
       </>}
     </dl>
-    <section className="log-line"><h2>{t('status.lastError')}</h2>{data.lastApiError ? <><p>{t(`common:errors.${data.lastApiError.code}`, { defaultValue: t('common:errors.UNAVAILABLE') })}</p><p className="help">{t('status.errorAt', { time: new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(data.lastApiError.at)) })}</p></> : <p>{t('status.noError')}</p>}</section>
-    <ResourceMetrics snapshot={data.resources} />
+    <section className="log-line"><h2>{t('status.lastError')}</h2>{data.lastApiError ? <><p>{t(`common:errors.${data.lastApiError.code}`, { defaultValue: t('common:errors.UNAVAILABLE') })}</p><p className="help">{t('status.errorAt', { time: formatDateTime(data.lastApiError.at, i18n.language, resolvedZone, { dateStyle: 'medium', timeStyle: 'short', showZone: true }) })}</p></> : <p>{t('status.noError')}</p>}</section>
+    <ResourceMetrics snapshot={data.resources} timeZone={resolvedZone} />
   </>;
 }
 
-export function GroupsPage({ onDirty }: { onDirty(value: boolean): void }) {
+export function GroupsPage({ onDirty, timeZone = DEFAULT_BOT_TIME_ZONE }: { onDirty(value: boolean): void; timeZone?: string }) {
   const { t, i18n } = useTranslation();
   const [page, setPage] = useState(0);
   const { data, error: loadError, refresh } = useResource<GroupPage>(`/api/groups?page=${page}`);
@@ -61,7 +63,7 @@ export function GroupsPage({ onDirty }: { onDirty(value: boolean): void }) {
   const [busy, setBusy] = useState(false);
   const [confirmation, setConfirmation] = useState<Confirmation>();
   const [notice, setNotice] = useState<string>();
-  const date = (value: string) => new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
+  const date = (value: string) => formatDateTime(value, i18n.language, timeZone, { dateStyle: 'medium', timeStyle: 'short', showZone: true });
   async function mutate(operation: () => Promise<void>) {
     if (busy) return;
     setBusy(true); setError(undefined); setNotice(undefined);

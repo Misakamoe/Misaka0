@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import type { SystemMetricsSnapshot } from '../../shared/schemas/system-metrics';
+import { DEFAULT_BOT_TIME_ZONE, formatDateTime } from '../../shared/time';
 
 function GaugeCard({ label, ratio, value, sub }: { label: string; ratio: number | null; value: string; sub: string }) {
   const clamped = ratio === null ? null : Math.max(0, Math.min(1, ratio));
@@ -25,7 +26,7 @@ function GaugeCard({ label, ratio, value, sub }: { label: string; ratio: number 
   </div>;
 }
 
-export function ResourceMetrics({ snapshot }: { snapshot?: SystemMetricsSnapshot }) {
+export function ResourceMetrics({ snapshot, timeZone = DEFAULT_BOT_TIME_ZONE }: { snapshot?: SystemMetricsSnapshot; timeZone?: string }) {
   const { t, i18n } = useTranslation();
   const r = (key: string, parameters: Record<string, unknown> = {}) => t(`common:resources.${key}`, parameters);
   if (!snapshot) return <section className="log-line"><h2>{r('title')}</h2><p>{r('unavailable')}</p></section>;
@@ -105,7 +106,7 @@ export function ResourceMetrics({ snapshot }: { snapshot?: SystemMetricsSnapshot
   return <section aria-labelledby="resource-title">
     <div className="log-line">
       <h2 id="resource-title">{r('title')}</h2>
-      <p className="help">{r('sampledAt')}: <time dateTime={snapshot.sampledAt}>{new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'medium', timeZone: 'UTC' }).format(new Date(snapshot.sampledAt))} UTC</time> · {r('window')}: {seconds(snapshot.intervalSeconds)}</p>
+      <p className="help">{r('sampledAt')}: <time dateTime={snapshot.sampledAt}>{formatDateTime(snapshot.sampledAt, i18n.language, timeZone, { dateStyle: 'medium', timeStyle: 'medium', showZone: true })}</time> · {r('window')}: {seconds(snapshot.intervalSeconds)}</p>
       <div className="gauge-grid">
         <GaugeCard label={`${r('process')} · ${r('heap')}`} ratio={heapRatio} value={bytes(process.heapUsedBytes)} sub={`/ ${bytes(process.heapLimitBytes)}`} />
         {systemCpuAvailable && <GaugeCard label={`${r('system')} · ${r('cpu')}`} ratio={sysCpuRatio} value={cpu(system.cpuPercent)} sub={`${numeric(system.logicalCpus)} CPU`} />}

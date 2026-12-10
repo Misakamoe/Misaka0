@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { ActionResult, Me, Preference } from '../../shared/schemas/index.js';
+import { resolveBotTimeZone } from '../../shared/time.js';
 import { createInvocation } from '../actions.js';
 import { AppError, httpStatus } from '../errors.js';
 import { LOGIN_COOKIE, SESSION_COOKIE, secretEqual, type Session, type WebAuth } from './auth.js';
@@ -114,6 +115,7 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
       user: { id: session.id, name: session.name }, language: result.data.language,
       resolvedLanguage: result.data.resolvedLanguage, csrfToken: session.csrfToken,
       expiresAt: new Date(session.expiresAt).toISOString(), method: session.method,
+      botTimeZone: resolveBotTimeZone(process.env.TZ),
     };
     return reply.send(me);
   });

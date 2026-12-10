@@ -38,6 +38,7 @@ import type { WebDependencies } from './web/server.js';
 import { AiService } from './ai/service.js';
 import type { AiProvider, ProviderProfile } from './ai/providers.js';
 import { detectHardwareProfile, ResourcePolicy } from './resources.js';
+import { resolveBotTimeZone } from '../shared/time.js';
 import { SystemMetrics } from './system-metrics.js';
 
 export const ALLOWED_UPDATES = ['message', 'callback_query', 'my_chat_member', 'stopped_message_generation', 'chat_member', 'chat_join_request', 'edited_message'] as const;
@@ -134,6 +135,7 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
       authorizedGroupCount: initialized ? access.count() : 0,
       ...(aiUsage ? { ai: aiUsage } : {}),
       resources: statusMetrics.snapshot(),
+      botTimeZone: resolveBotTimeZone(process.env.TZ),
     };
   };
   let rssSender: Promise<ReturnType<typeof createRssSender>> | undefined;

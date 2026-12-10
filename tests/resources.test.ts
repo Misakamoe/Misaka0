@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { defaultResourcePolicy, ResourcePolicy } from '../src/resources.js';
+import { describe, expect, it, vi } from 'vitest';
+import { defaultResourcePolicy, MemoryReclaimer, resolveHardwareProfile, ResourcePolicy } from '../src/resources.js';
+import { DEFAULT_BOT_TIME_ZONE, formatDateTime, resolveBotTimeZone } from '../shared/time.js';
 
 describe('shared resource admission', () => {
   it('reserves one slot per lane and leaves the control/agent lane independent of heavy work', () => {
@@ -39,5 +40,46 @@ describe('shared resource admission', () => {
     expect(() => policy.tryAcquire('heavy', bytes)).toThrow('INVALID_INPUT');
     expect(() => new ResourcePolicy({ heavyBytes: bytes })).toThrow('INVALID_INPUT');
     expect(policy.tryAcquire('heavy')).toBeDefined();
+  });
+
+  it('reclaims memory aggressively on constrained hardware and respects cooldown', async () => {
+    const constrained = resolveHardwareProfile({ cpus: 1, totalBytes: 256 * 1024 * 1024, availableBytes: 128 * 1024 * 1024 });
+    const high = resolveHardwareProfile({ cpus: 8, totalBytes: 8 * 1024 * 1024 * 1024, availableBytes: 4 * 1024 * 1024 * 1024 });
+    expect(constrained.memoryReclaimThresholdBytes).toBeLessThan(high.memoryReclaimThresholdBytes);
+    expect(constrained.memoryReclaimCooldownMs).toBeLessThan(high.memoryReclaimCooldownMs);
+
+    vi.useFakeTimers();
+    try {
+      let now = 10_000;
+      const gc = vi.fn();
+      const reclaimer = new MemoryReclaimer({ profile: () => constrained, gc, now: () => now });
+      expect(reclaimer.request(100 * 1024)).toBe(false);
+      expect(reclaimer.request(200 * 1024)).toBe(true);
+      await vi.advanceTimersByTimeAsync(30);
+      expect(gc).toHaveBeenCalledTimes(1);
+
+      // Cooldown prevents immediate second Full GC, then triggers once cooldown elapses.
+      now += 500;
+      expect(reclaimer.request(constrained.memoryReclaimThresholdBytes)).toBe(true);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(gc).toHaveBeenCalledTimes(1);
+      now += constrained.memoryReclaimCooldownMs;
+      await vi.advanceTimersByTimeAsync(constrained.memoryReclaimCooldownMs);
+      expect(gc).toHaveBeenCalledTimes(2);
+      reclaimer.cancel();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('resolves bot timezone with Asia/Shanghai default and formats consistently', () => {
+    expect(DEFAULT_BOT_TIME_ZONE).toBe('Asia/Shanghai');
+    expect(resolveBotTimeZone(undefined)).toBe('Asia/Shanghai');
+    expect(resolveBotTimeZone('not/a_zone')).toBe('Asia/Shanghai');
+    expect(resolveBotTimeZone('Asia/Tokyo')).toBe('Asia/Tokyo');
+    expect(resolveBotTimeZone('UTC')).toBe('UTC');
+    const formatted = formatDateTime('2026-12-09T16:30:00.000Z', 'en', 'Asia/Shanghai', { dateStyle: 'medium', timeStyle: 'short', showZone: true });
+    expect(formatted).toContain('Asia/Shanghai');
+    expect(formatted).toContain('Dec 10, 2026');
   });
 });

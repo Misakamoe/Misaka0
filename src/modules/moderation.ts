@@ -2,6 +2,7 @@ import { randomBytes, randomInt } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import type { Locale } from '../../shared/schemas/index.js';
+import { resolveBotTimeZone } from '../../shared/time.js';
 import {
   moderationDigestSchema, moderationMemberInputSchema, moderationSettingsSchema, moderationVerdictSchema,
   type ModerationMemberInput, type ModerationReceipt, type ModerationReportTicket, type ModerationSettings,
@@ -79,7 +80,7 @@ export class ModerationService {
   constructor(storage: JsonStorage, private readonly options: ModerationOptions) {
     this.file = new JsonDocument(storage, 'moderation.json', moderationStateSchema);
     this.now = options.now ?? Date.now;
-    this.botTimeZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+    this.botTimeZone = resolveBotTimeZone(process.env.TZ);
   }
 
   async initialize(): Promise<void> {

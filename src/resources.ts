@@ -15,6 +15,8 @@ export interface HardwareProfile {
   stickerConcurrency: number;
   sqliteCacheKb: number;
   metricsIntervalMs: number;
+  memoryReclaimThresholdBytes: number;
+  memoryReclaimCooldownMs: number;
   workerMaxOldSpaceMb?: number;
 }
 
@@ -53,6 +55,8 @@ export function resolveHardwareProfile(sample: { cpus: number; totalBytes: numbe
     stickerConcurrency: constrained ? 1 : 2,
     sqliteCacheKb: constrained ? 1024 : high ? 8192 : 4096,
     metricsIntervalMs: constrained ? 15_000 : 5_000,
+    memoryReclaimThresholdBytes: constrained ? 256 * 1024 : high ? 8 * 1024 * 1024 : 2 * 1024 * 1024,
+    memoryReclaimCooldownMs: constrained ? 3_000 : high ? 30_000 : 15_000,
     ...(constrained ? { workerMaxOldSpaceMb: 64 } : {}),
   };
 }
@@ -158,3 +162,49 @@ export class ResourcePolicy {
 }
 
 export const defaultResourcePolicy = new ResourcePolicy();
+
+export class MemoryReclaimer {
+  private lastReclaimAt = 0;
+  private scheduled?: ReturnType<typeof setTimeout>;
+  private pendingBytes = 0;
+
+  constructor(private readonly options: {
+    profile?: () => Pick<HardwareProfile, 'memoryReclaimThresholdBytes' | 'memoryReclaimCooldownMs'>;
+    gc?: (() => void) | undefined;
+    now?: () => number;
+  } = {}) {}
+
+  request(bytes: number): boolean {
+    if (!Number.isFinite(bytes) || bytes <= 0) return false;
+    const gc = this.options.gc ?? (typeof globalThis.gc === 'function' ? globalThis.gc : undefined);
+    if (!gc) return false;
+    const profile = (this.options.profile ?? detectHardwareProfile)();
+    this.pendingBytes += bytes;
+    if (this.pendingBytes < profile.memoryReclaimThresholdBytes) return false;
+    if (this.scheduled) return true;
+    const now = (this.options.now ?? Date.now)();
+    const wait = Math.max(0, profile.memoryReclaimCooldownMs - (now - this.lastReclaimAt));
+    // Defer past the current call frame so transient Buffers/strings become unreachable before GC runs.
+    const delay = Math.max(wait, 25);
+    this.scheduled = setTimeout(() => {
+      this.scheduled = undefined;
+      this.pendingBytes = 0;
+      this.lastReclaimAt = (this.options.now ?? Date.now)();
+      try { gc(); } catch { /* Best-effort reclamation never breaks request handling. */ }
+    }, delay);
+    this.scheduled.unref();
+    return true;
+  }
+
+  cancel(): void {
+    if (this.scheduled) clearTimeout(this.scheduled);
+    this.scheduled = undefined;
+    this.pendingBytes = 0;
+  }
+}
+
+export const defaultMemoryReclaimer = new MemoryReclaimer();
+
+export function maybeReclaimMemory(bytes: number): boolean {
+  return defaultMemoryReclaimer.request(bytes);
+}

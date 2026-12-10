@@ -1,5 +1,6 @@
 import type { InputRichMessage, RichText } from 'grammy/types';
 import type { Locale, RuntimeStatus } from '../../shared/schemas/index.js';
+import { formatDateTime, resolveBotTimeZone } from '../../shared/time.js';
 import { translator } from '../i18n.js';
 import { plainValue } from './effects.js';
 import { panelContent } from './rich.js';
@@ -36,7 +37,8 @@ export function statusMessage(status: RuntimeStatus, language: Locale): InputRic
     state !== 'limited' ? r(state) : r('limited', { value: format(value) });
   const row = (key: string, value: string) => `${r(key)}: ${value}`;
   const { process, system, cgroup } = snapshot;
-  const date = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'medium', timeZone: 'UTC' }).format(new Date(snapshot.sampledAt)) + ' UTC';
+  const timeZone = status.botTimeZone ?? resolveBotTimeZone(globalThis.process.env.TZ);
+  const date = formatDateTime(snapshot.sampledAt, language, timeZone, { dateStyle: 'medium', timeStyle: 'medium', showZone: true });
   section(r('process'), [
     row('cpu', cpu(process.cpuPercent)),
     row('rss', bytes(process.rssBytes)),

@@ -12,7 +12,7 @@ import { createInvocation, type ActionExecutor, type Effect, type InvocationCont
 import type { StartupConfig } from '../config.js';
 import { AppError, safeError, throwIfAborted } from '../errors.js';
 import { abortable, networkGet, normalizePublicUrl, publicAddress, readBody, resolveFeedAddresses } from '../network.js';
-import { defaultResourcePolicy, type ResourcePolicy } from '../resources.js';
+import { defaultResourcePolicy, maybeReclaimMemory, type ResourcePolicy } from '../resources.js';
 import { aiScope, aiScopeId, selectAi, selectAiAudience, type AiSelection } from './policy.js';
 import type { AiStore } from './store.js';
 import type { AiVault } from './vault.js';
@@ -703,6 +703,7 @@ export class AiService implements AiTelegramPort {
     targetProfile.mediaTokenPolicy = 'bounded';
     let text = '';
     const artifacts: { mimeType: string; bytes: Buffer }[] = [];
+    let reclaimBytes = inputImages.reduce((sum, image) => sum + image.bytes.byteLength, 0);
     try {
       // Support standard OpenAI /images/generations & /images/edits for image-output presets (DALL-E / gpt-image / Flux / Nano Banana relays).
       if ((targetProvider.protocol === 'openai-chat-completions'
@@ -777,6 +778,7 @@ export class AiService implements AiTelegramPort {
             if (downloaded) artifacts.push(downloaded);
           }
         }
+        raw = undefined;
       } else {
         if (targetPreset.outputCapabilities.includes('image')) {
           targetProfile.limits = {
@@ -809,23 +811,28 @@ export class AiService implements AiTelegramPort {
           }
         }
       }
+      for (const file of artifacts) reclaimBytes += file.bytes.byteLength;
+      const deliveredFiles: { name: string; mimeType: string; size: number }[] = [];
+      const active = context.aiRunId ? this.activeRuns.get(context.aiRunId) : undefined;
+      if (artifacts.length && active && this.delivery) {
+        const target = this.target(active);
+        for (const [index, file] of artifacts.entries()) {
+          throwIfAborted(context.signal);
+          const ext = file.mimeType.split('/')[1]?.replace(/[^a-z0-9]/g, '') || 'png';
+          const name = `${targetPreset.id}-${index + 1}.${ext}`;
+          await this.delivery.file(target, { name, mimeType: file.mimeType, bytes: file.bytes, protectContent: false }, context.signal);
+          deliveredFiles.push({ name, mimeType: file.mimeType, size: file.bytes.byteLength });
+        }
+      }
+      return { presetId: targetPreset.id, text: text || (deliveredFiles.length ? 'Generated and delivered.' : ''), deliveredFiles };
     } catch (error) {
       if (error instanceof AiProtocolError) throw new AppError(protocolErrorCode(error));
       throw error;
+    } finally {
+      inputImages.length = 0;
+      artifacts.length = 0;
+      if (reclaimBytes > 0) maybeReclaimMemory(reclaimBytes);
     }
-    const deliveredFiles: { name: string; mimeType: string; size: number }[] = [];
-    const active = context.aiRunId ? this.activeRuns.get(context.aiRunId) : undefined;
-    if (artifacts.length && active && this.delivery) {
-      const target = this.target(active);
-      for (const [index, file] of artifacts.entries()) {
-        throwIfAborted(context.signal);
-        const ext = file.mimeType.split('/')[1]?.replace(/[^a-z0-9]/g, '') || 'png';
-        const name = `${targetPreset.id}-${index + 1}.${ext}`;
-        await this.delivery.file(target, { name, mimeType: file.mimeType, bytes: file.bytes, protectContent: false }, context.signal);
-        deliveredFiles.push({ name, mimeType: file.mimeType, size: file.bytes.byteLength });
-      }
-    }
-    return { presetId: targetPreset.id, text: text || (deliveredFiles.length ? 'Generated and delivered.' : ''), deliveredFiles };
   }
 
   current(context: InvocationContext): AiConversation {
@@ -1625,6 +1632,7 @@ export class AiService implements AiTelegramPort {
     store.turnAppend(active.scope, active.run.conversationId, [{ actorId: active.run.actorId, role: 'assistant', content: deliveredText }]);
     const outbox = store.recordCreate(active.scope, 'outbox', `delivery:${active.run.id}`, {
       payload: { runId: active.run.id }, state: 'sending', conversationId: active.run.conversationId });
+    const artifactBytes = (generated.artifacts ?? []).reduce((sum, file) => sum + file.bytes.byteLength, 0);
     try {
       for (const [index, file] of (generated.artifacts ?? []).entries()) {
         throwIfAborted(signal);
@@ -1640,6 +1648,7 @@ export class AiService implements AiTelegramPort {
       store.recordPut(active.scope, 'outbox', { id: outbox.id, expectedRevision: outbox.revision, payload: { runId: active.run.id }, state: 'sent', conversationId: active.run.conversationId });
       if (messageId) store.recordCreate(active.scope, 'receipt', `message:${messageId}`, { payload: { conversationId: active.run.conversationId, runId: active.run.id }, state: 'delivered' });
     } catch { throw new AppError('OUTCOME_UNKNOWN'); }
+    finally { if (artifactBytes > 0) maybeReclaimMemory(artifactBytes); }
   }
 
   async cancelAll(): Promise<void> {

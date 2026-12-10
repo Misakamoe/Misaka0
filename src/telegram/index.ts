@@ -2,6 +2,7 @@ import { Bot, Context, GrammyError, InlineKeyboard } from 'grammy';
 import type { ChatMember, InputRichMessage, Message, MessageEntity, ReplyKeyboardRemove, RichMessageButton, RichText } from 'grammy/types';
 import { sequentialize } from '@grammyjs/runner';
 import { languagePreferences, supportedLocales } from '../../shared/schemas/index.js';
+import { formatDateTime, resolveBotTimeZone } from '../../shared/time.js';
 import { aliasNameSchema, type AliasSnapshot, type AliasMutationResult } from '../../shared/schemas/alias.js';
 import { RSS_MAX_KEYWORDS, RSS_MAX_KEYWORD_LENGTH, rssIdSchema, type RssList, type RssSubscriptionView } from '../../shared/schemas/rss.js';
 import type { RateCurrencies, RateInput, RateResult } from '../../shared/schemas/rate.js';
@@ -544,7 +545,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     let text = data.total ? t('bot:groups.heading', { page: bounds.page + 1, pages: bounds.pages, total: data.total }) : t('bot:groups.empty');
     const entities: MessageEntity[] = [];
     for (const group of data.items) {
-      const at = new Intl.DateTimeFormat(languageOf(ctx), { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(new Date(group.authorizedAt)) + ' UTC';
+      const at = formatDateTime(group.authorizedAt, languageOf(ctx), resolveBotTimeZone(process.env.TZ), { dateStyle: 'medium', timeStyle: 'short', showZone: true });
       const row = t('bot:groups.row', { title: plainValue(group.title), chatId: group.id, at, present: t(group.present ? 'common:yes' : 'common:no') });
       entities.push({ type: 'date_time', offset: text.length + 2 + row.lastIndexOf(at), length: at.length,
         unix_time: Math.floor(Date.parse(group.authorizedAt) / 1000), date_time_format: 'Dt' });
@@ -751,7 +752,8 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     const status = (item: RssSubscriptionView) => t(item.paused ? 'bot:rss.paused' : 'bot:rss.active');
     const sound = (item: RssSubscriptionView) => t(item.silent ? 'bot:rss.silent' : 'bot:rss.normal');
     if (selected) {
-      const at = (time: number | null) => time === null ? t('bot:rss.never') : new Intl.DateTimeFormat(language, { dateStyle: 'short', timeStyle: 'short', timeZone: 'UTC' }).format(time) + ' UTC';
+      const zone = resolveBotTimeZone(process.env.TZ);
+      const at = (time: number | null) => time === null ? t('bot:rss.never') : formatDateTime(time, language, zone, { dateStyle: 'short', timeStyle: 'short', showZone: true });
       const url = plainValue(selected.url, 2048);
       // Locate the URL slot, not a matching URL that may also occur in the feed title.
       const detail = t('bot:rss.detail', { title: plainValue(selected.title), id: selected.id, url: '\0', status: status(selected), notification: sound(selected) });
@@ -1016,7 +1018,8 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       text += `\n\n${result.amount} ${currencyLabel(result.from, language)}\n≈ ${quoteNumber(result.result)} ${currencyLabel(result.to, language)}`;
       text += '\n\n' + t('bot:rate.unitRate', { from: result.from.code, rate: quoteNumber(result.unitRate), to: result.to.code });
       if (result.stale) text += '\n\n' + t('bot:rate.stale');
-      for (const source of result.sources) text += '\n\n' + t('bot:rate.source', { source: source.name, at: new Intl.DateTimeFormat(language, { dateStyle: 'short', timeStyle: 'short', timeZone: 'UTC' }).format(new Date(source.updatedAt)) + ' UTC' });
+      const zone = resolveBotTimeZone(process.env.TZ);
+      for (const source of result.sources) text += '\n\n' + t('bot:rate.source', { source: source.name, at: formatDateTime(source.updatedAt, language, zone, { dateStyle: 'short', timeStyle: 'short', showZone: true }) });
       text += '\n\n' + t('bot:rate.disclaimer');
       keyboard.text(t('bot:rate.swap'), callbackData(panel, 'fswap')).row();
     } else if (result?.kind === 'ambiguous') {

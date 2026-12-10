@@ -22,7 +22,10 @@ RUN npm pkg delete devDependencies && npm ci --omit=dev --omit=peer --workspaces
 
 FROM node:24.22.2-bookworm-slim AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
-ENV NODE_ENV=production
+ENV NODE_ENV=production \
+    TZ=Asia/Shanghai \
+    MALLOC_ARENA_MAX=2 \
+    MALLOC_TRIM_THRESHOLD_=131072
 WORKDIR /app
 COPY --from=dependencies --chown=root:root /app/node_modules ./node_modules
 COPY --chown=root:root package.json LICENSE ./
@@ -31,4 +34,4 @@ COPY --from=build --chown=root:root /app/webui/dist ./webui/dist
 RUN mkdir -p /app/data/misaka && chown node:node /app/data/misaka && chmod 700 /app/data/misaka
 USER node
 EXPOSE 8080
-CMD ["node", "dist/src/index.js"]
+CMD ["node", "--expose-gc", "dist/src/index.js"]
