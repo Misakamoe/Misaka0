@@ -5,6 +5,7 @@ import { languagePreferences } from '../../shared/schemas';
 import { DEFAULT_BOT_TIME_ZONE, formatDateTime } from '../../shared/time';
 import { action, ApiError, errorCode, query } from './api';
 import { ConfirmDialog } from './ConfirmDialog';
+import { FabStack } from './FabStack';
 import { MiuixSelect } from './MiuixSelect';
 import { telegram } from './platform';
 import type { FormSnapshot } from './SchemaForm';
@@ -85,17 +86,16 @@ export function StatusPage({ refreshSignal = 0, timeZone = DEFAULT_BOT_TIME_ZONE
       {data.lastApiError ? <><p>{t(`common:errors.${data.lastApiError.code}`, { defaultValue: t('common:errors.UNAVAILABLE') })}</p><p className="help">{t('status.errorAt', { time: formatDateTime(data.lastApiError.at, i18n.language, resolvedZone, { dateStyle: 'medium', timeStyle: 'short' }) })}</p></> : <p>{t('status.noError')}</p>}
     </section>
     <ResourceMetrics snapshot={data.resources} timeZone={resolvedZone} />
-    <div className="fab-stack">
+    <FabStack>
       <button type="button" className="fab-btn" disabled={exporting} title={t(exporting ? 'status.exportingLogs' : 'status.exportLogs')} aria-label={t(exporting ? 'status.exportingLogs' : 'status.exportLogs')} onClick={() => void exportLogs()}>
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 3.2v9.2M6.5 9.2L10 12.7l3.5-3.5M4 15.8h12" /></svg>
       </button>
       <button type="button" className="fab-btn" title={t('common:actions.refresh')} aria-label={t('common:actions.refresh')} onClick={refresh}>
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M16.2 10a6.2 6.2 0 1 1-1.6-4.2" /><path d="M16.2 3.8v3.4h-3.4" /></svg>
       </button>
-    </div>
-    {exportedLog && <ConfirmDialog title={exportedLog.filename} confirm={t(logCopied ? 'ai.extensions.copied' : 'common:actions.close')} onCancel={() => setExportedLog(undefined)} onConfirm={() => {
-      void navigator.clipboard?.writeText(exportedLog.content).then(() => setLogCopied(true)).catch(() => setExportedLog(undefined));
-      if (logCopied) setExportedLog(undefined);
+    </FabStack>
+    {exportedLog && <ConfirmDialog title={exportedLog.filename} cancel={t('common:actions.close')} confirm={t(logCopied ? 'ai.extensions.copied' : 'form.copy')} onCancel={() => setExportedLog(undefined)} onConfirm={() => {
+      void navigator.clipboard?.writeText(exportedLog.content).then(() => setLogCopied(true)).catch(() => {});
     }}>
       <textarea readOnly rows={10} className="mono" style={{ width: '100%', fontSize: '.76rem' }} value={exportedLog.content} onFocus={event => event.target.select()} />
     </ConfirmDialog>}
@@ -141,11 +141,11 @@ export function GroupsPage({ onDirty, timeZone = DEFAULT_BOT_TIME_ZONE }: { onDi
       }); }}>{t('groups.revoke')}</button></td></tr>)}
     </tbody></table></div> : <div className="empty-state"><span className="empty-mark" aria-hidden="true">[ ]</span><h2>{t('groups.empty')}</h2><p>{t('groups.emptyHelp')}</p></div>}
     <div className="pagination"><button disabled={page === 0 || busy} onClick={() => setPage((value) => value - 1)}>{t('common:actions.previous')}</button><span>{t('groups.page', { page: page + 1, pages: Math.max(1, Math.ceil(data.total / data.pageSize)) })}</span><button disabled={(page + 1) * data.pageSize >= data.total || busy} onClick={() => setPage((value) => value + 1)}>{t('common:actions.next')}</button></div>
-    <div className="fab-stack">
+    <FabStack>
       <button type="button" className="fab-btn" disabled={busy} title={t('common:actions.refresh')} aria-label={t('common:actions.refresh')} onClick={refresh}>
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M16.2 10a6.2 6.2 0 1 1-1.6-4.2" /><path d="M16.2 3.8v3.4h-3.4" /></svg>
       </button>
-    </div>
+    </FabStack>
     {confirmation && <ConfirmDialog title={t('groups.revokeTitle')} danger busy={busy} confirm={t('groups.revoke')} onCancel={() => { setConfirmation(undefined); setError(undefined); }} onConfirm={() => { void mutate(async () => {
       try {
         const result = await query<{ notificationSent: boolean; left: boolean }>('/api/confirm', 'POST', { token: confirmation.token });
@@ -194,6 +194,10 @@ export function SettingsPage({ onDirty, moduleId }: { onDirty(value: boolean): v
   </>;
 }
 
+const moduleOrder: readonly string[] = [
+  'remind', 'rss', 'moderation', 'shuo', 'relay', 'alias', 'subconv', 'weather', 'rate', 'sticker',
+];
+
 export function ModulesPage({ configure, restoreScrollY = 0, onScrollRestored }: { configure(id: string): void; restoreScrollY?: number; onScrollRestored?(): void }) {
   const { t } = useTranslation();
   const { data, error, refresh } = useResource<ModuleMetadata[]>('/api/modules');
@@ -207,7 +211,13 @@ export function ModulesPage({ configure, restoreScrollY = 0, onScrollRestored }:
   }, [data, restoreScrollY, onScrollRestored]);
   if (!data) return <Loading error={error} retry={refresh} />;
   if (!data.length) return <div className="empty-state modules-empty"><span className="empty-mark" aria-hidden="true">[ ]</span><h2>{t('modules.empty')}</h2><p>{t('modules.emptyHelp')}</p></div>;
-  return <div className="modules-grid">{data.map((module) => <article key={module.id} className="module-card">
+  const rank = (module: ModuleMetadata) => {
+    const idx = moduleOrder.indexOf(module.id);
+    if (idx !== -1) return idx;
+    return module.configurable ? moduleOrder.length : moduleOrder.length + 1;
+  };
+  const ordered = [...data].sort((left, right) => rank(left) - rank(right));
+  return <div className="modules-grid">{ordered.map((module) => <article key={module.id} className="module-card">
     <div>
       <div className="module-card-head">
         <h2>{t(module.nameKey)}</h2>

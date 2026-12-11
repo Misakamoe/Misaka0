@@ -4,6 +4,7 @@ import { aiDefaultTools, aiInteractiveBudget, type AiPreset, type AiReasoningEff
 import { aiProviderModelsResultSchema } from '../../../shared/schemas/ai-admin';
 import { AiToolSelector, type AiToolPickerState } from '../AiToolPicker';
 import { errorCode, query } from '../api';
+import { NumberInput } from '../NumberInput';
 
 const inputCaps = ['text', 'image', 'audio', 'document'] as const;
 const outputCaps = ['text', 'image', 'audio', 'file'] as const;
@@ -254,15 +255,15 @@ export function PresetPanel({
         </div>
         <div>
           <label htmlFor="ai-preset-duration">{t('ai.presets.maxDurationSec')}</label>
-          <input id="ai-preset-duration" type="number" min={1} max={600} value={maxDurationSec} disabled={disabled} onChange={event => setMaxDurationSec(Number(event.target.value))} />
+          <NumberInput id="ai-preset-duration" min={1} max={600} value={maxDurationSec} disabled={disabled} onValueChange={setMaxDurationSec} />
         </div>
         <div>
           <label htmlFor="ai-preset-in-tokens">{t('ai.presets.maxInputTokens')}</label>
-          <input id="ai-preset-in-tokens" type="number" min={1} max={131_072} value={maxInputTokens} disabled={disabled} onChange={event => setMaxInputTokens(Number(event.target.value))} />
+          <NumberInput id="ai-preset-in-tokens" min={1} max={131_072} value={maxInputTokens} disabled={disabled} onValueChange={setMaxInputTokens} />
         </div>
         <div>
           <label htmlFor="ai-preset-out-tokens">{t('ai.presets.maxOutputTokens')}</label>
-          <input id="ai-preset-out-tokens" type="number" min={1} max={32_768} value={maxOutputTokens} disabled={disabled} onChange={event => setMaxOutputTokens(Number(event.target.value))} />
+          <NumberInput id="ai-preset-out-tokens" min={1} max={32_768} value={maxOutputTokens} disabled={disabled} onValueChange={setMaxOutputTokens} />
         </div>
         <div>
           <label htmlFor="ai-preset-reasoning">{t('ai.presets.reasoningEffort')}</label>
@@ -276,11 +277,11 @@ export function PresetPanel({
         </div>
         <div>
           <label htmlFor="ai-preset-tool-calls">{t('ai.presets.maxToolCalls')}</label>
-          <input id="ai-preset-tool-calls" type="number" min={0} max={16} value={maxToolCalls} disabled={disabled} onChange={event => setMaxToolCalls(Number(event.target.value))} />
+          <NumberInput id="ai-preset-tool-calls" min={0} max={16} value={maxToolCalls} disabled={disabled} onValueChange={setMaxToolCalls} />
         </div>
         {budgetMode === 'cost' && <div>
           <label htmlFor="ai-preset-cost">{t('ai.presets.maxCostMicros')}</label>
-          <input id="ai-preset-cost" type="number" min={0} max={1_000_000_000} value={maxCostMicros} disabled={disabled} onChange={event => setMaxCostMicros(Number(event.target.value))} />
+          <NumberInput id="ai-preset-cost" min={0} max={1_000_000_000} value={maxCostMicros} disabled={disabled} onValueChange={setMaxCostMicros} />
         </div>}
         {chosenProvider?.protocol === 'openai-chat-completions' && <div>
           <label htmlFor="ai-preset-token-field">{t('ai.presets.chatTokenLimit')}</label>

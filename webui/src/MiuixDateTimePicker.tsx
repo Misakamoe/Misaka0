@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
 const pad = (value: number) => String(value).padStart(2, '0');
@@ -66,38 +67,62 @@ export function MiuixDateTimePicker({
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const [dropUp, setDropUp] = useState(false);
+  const [pos, setPos] = useState<{ top: number; left: number; width: number; up: boolean }>({ top: 0, left: 0, width: 312, up: false });
   const rootRef = useRef<HTMLDivElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const dt = parseDateTime(value);
   const tm = mode === 'time' ? parseTime(value) : { hour: dt.hour, minute: dt.minute };
   const [viewYear, setViewYear] = useState(dt.year);
   const [viewMonth, setViewMonth] = useState(dt.month);
 
+  const updatePosition = useCallback(() => {
+    const trigger = rootRef.current;
+    if (!trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    const width = Math.min(312, window.innerWidth - 24);
+    const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
+    const popHeight = popoverRef.current?.offsetHeight || (mode === 'datetime' ? 390 : 140);
+    const topSafe = 12;
+    const bottomSafe = window.innerWidth <= 700 ? 84 : 16;
+    const spaceBelow = window.innerHeight - rect.bottom - bottomSafe - 8;
+    const spaceAbove = rect.top - topSafe - 8;
+    const up = spaceBelow < popHeight && spaceAbove > spaceBelow;
+    const rawTop = up ? rect.top - popHeight - 8 : rect.bottom + 8;
+    const top = Math.max(topSafe, Math.min(rawTop, window.innerHeight - bottomSafe - popHeight));
+    setPos({ top, left, width, up });
+  }, [mode]);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    updatePosition();
+  }, [open, updatePosition, viewYear, viewMonth]);
+
   useEffect(() => {
     if (!open) return;
     function handlePointer(event: PointerEvent) {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+      const target = event.target as Node;
+      if (!rootRef.current?.contains(target) && !popoverRef.current?.contains(target)) {
+        setOpen(false);
+      }
     }
     function handleKey(event: KeyboardEvent) {
       if (event.key === 'Escape') setOpen(false);
     }
     window.addEventListener('pointerdown', handlePointer);
     window.addEventListener('keydown', handleKey);
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
     return () => {
       window.removeEventListener('pointerdown', handlePointer);
       window.removeEventListener('keydown', handleKey);
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
     };
-  }, [open]);
+  }, [open, updatePosition]);
 
   function openPopover() {
     if (disabled) return;
-    if (!open && rootRef.current) {
-      const rect = rootRef.current.getBoundingClientRect();
-      const needed = mode === 'datetime' ? 390 : 140;
-      const bottomSafe = window.innerWidth <= 700 ? 84 : 16;
-      setDropUp(rect.bottom + needed > window.innerHeight - bottomSafe && rect.top > needed * 0.65);
-    }
-    if (mode === 'datetime') {
+    if (!open && mode === 'datetime') {
       const parsed = parseDateTime(value);
       setViewYear(parsed.year);
       setViewMonth(parsed.month);
@@ -120,14 +145,13 @@ export function MiuixDateTimePicker({
   const weekdays = [0, 1, 2, 3, 4, 5, 6].map(day => t(`moduleConfig.remind.wd${day}`));
   const cells = mode === 'datetime' ? buildCalendar(viewYear, viewMonth) : [];
 
-  return <div ref={rootRef} className={`miuix-dt${open ? ' open' : ''}${dropUp ? ' up' : ''}`}>
-    <button id={id} type="button" className="miuix-dt-trigger" disabled={disabled} aria-expanded={open} onClick={openPopover}>
-      <span>{display}</span>
-      {mode === 'datetime'
-        ? <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="14" height="12.5" rx="2.5" /><path d="M6.5 2.8v3M13.5 2.8v3M3 8.5h14" /></svg>
-        : <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7" /><path d="M10 6.2V10l2.6 1.8" /></svg>}
-    </button>
-    {open && <div className="miuix-dt-popover" role="dialog">
+  const popover = open && typeof document !== 'undefined' ? createPortal(
+    <div
+      ref={popoverRef}
+      className={`miuix-dt-popover${pos.up ? ' up' : ''}`}
+      role="dialog"
+      style={{ top: pos.top, left: pos.left, width: pos.width }}
+    >
       {mode === 'datetime' && <>
         <div className="miuix-cal-head">
           <button type="button" className="miuix-cal-nav" aria-label={t('common:actions.previous')} onClick={() => shiftMonth(-1)}>&#8249;</button>
@@ -168,6 +192,17 @@ export function MiuixDateTimePicker({
       <div className="miuix-dt-foot">
         <button type="button" className="primary" onClick={() => setOpen(false)}>{t('common:actions.confirm')}</button>
       </div>
-    </div>}
+    </div>,
+    document.body,
+  ) : null;
+
+  return <div ref={rootRef} className={`miuix-dt${open ? ' open' : ''}`}>
+    <button id={id} type="button" className="miuix-dt-trigger" disabled={disabled} aria-expanded={open} onClick={openPopover}>
+      <span>{display}</span>
+      {mode === 'datetime'
+        ? <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="14" height="12.5" rx="2.5" /><path d="M6.5 2.8v3M13.5 2.8v3M3 8.5h14" /></svg>
+        : <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7" /><path d="M10 6.2V10l2.6 1.8" /></svg>}
+    </button>
+    {popover}
   </div>;
 }

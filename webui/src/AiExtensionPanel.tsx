@@ -229,7 +229,7 @@ export function AiExtensionPanel({ settings, available, disabled, onDirty, onBus
         <button type="button" className="primary" disabled={locked || dirty || localReview && !status?.localEnabled} onClick={() => { void activateReviewed(); }}>{t('ai.extensions.activate')}</button>
       </section>}
     </details>
-    {replacement && <ConfirmDialog title={t('state.leaveTitle')} onCancel={() => setReplacement(undefined)} onConfirm={() => { reset(replacement); setReplacement(undefined); }}><p>{t('state.leaveHelp')}</p></ConfirmDialog>}
+    {replacement && <ConfirmDialog title={t('state.leaveTitle')} confirm={t('state.discard')} onCancel={() => setReplacement(undefined)} onConfirm={() => { reset(replacement); setReplacement(undefined); }}><p>{t('state.leaveHelp')}</p></ConfirmDialog>}
     {pending && <ConfirmDialog title={t('ai.extensions.approveTitle')} danger busy={busy} onCancel={() => setPending(undefined)} onConfirm={() => {
       if (sending.current) return;
       sending.current = true; setBusy(true);

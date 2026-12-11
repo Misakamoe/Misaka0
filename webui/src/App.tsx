@@ -5,6 +5,7 @@ import { errorCodeSchema, supportedLocales } from '../../shared/schemas';
 import { DEFAULT_BOT_TIME_ZONE } from '../../shared/time';
 import { ApiError, clearSession, errorCode, establishSession, exchangeMiniApp, loginMethods, request } from './api';
 import { ConfirmDialog } from './ConfirmDialog';
+import { FabStack } from './FabStack';
 import { MiuixSelect } from './MiuixSelect';
 import { GroupsPage, ModulesPage, PreferencesPage, SettingsPage, StatusPage } from './pages';
 import { telegram, useTheme, type Theme } from './platform';
@@ -176,11 +177,11 @@ export function App() {
         {nativeModuleConfigs.has(moduleId)
           ? <Suspense fallback={<p role="status">{t('state.loading')}</p>}><ModuleConfigPage moduleId={moduleId} onDirty={setDirty} /></Suspense>
           : <SettingsPage moduleId={moduleId} onDirty={setDirty} />}
-        <div className="fab-stack">
+        <FabStack>
           <button type="button" className="fab-btn" title={t('modules.back')} aria-label={t('modules.back')} onClick={() => navigate('modules')}>
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15.5 10h-11M9 5.5L4.5 10 9 14.5" /></svg>
           </button>
-        </div>
+        </FabStack>
       </> : <ModulesPage configure={openModule} restoreScrollY={modulesScrollY.current} onScrollRestored={() => { modulesScrollY.current = 0; }} />)}
     </main>
     {destination && <ConfirmDialog title={t('state.leaveTitle')} confirm={t('state.discard')} onCancel={() => setDestination(undefined)} onConfirm={() => { setDirty(false); setPage(destination); setModuleId(undefined); setDestination(undefined); }}><p>{t('state.leaveHelp')}</p></ConfirmDialog>}

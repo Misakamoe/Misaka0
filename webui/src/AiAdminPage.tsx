@@ -6,6 +6,7 @@ import { aiAdminSnapshotSchema, aiToolCatalogSchema, type AiAdminSnapshot, type 
 import { action, ApiError, errorCode, query } from './api';
 import { AiSetupForm } from './AiSetupForm';
 import { ConfirmDialog } from './ConfirmDialog';
+import { FabStack } from './FabStack';
 import { ProviderPanel } from './ai/ProviderPanel';
 import { PresetPanel } from './ai/PresetPanel';
 import { GrantPanel } from './ai/GrantPanel';
@@ -97,10 +98,12 @@ export function AiAdminPage({ onDirty, clearSensitive }: { onDirty(dirty: boolea
   }
 
   function reload() {
+    setData(undefined);
     setChildDirty(false);
     setSaved(false);
     setError(undefined);
     setVersion(value => value + 1);
+    setToolsVersion(value => value + 1);
   }
 
   async function saveSettings(next: AiSettings, credentials?: AiCredentialChange[]) {
@@ -217,10 +220,10 @@ export function AiAdminPage({ onDirty, clearSensitive }: { onDirty(dirty: boolea
         .catch((failure: unknown) => pending.reject(failure instanceof ApiError ? failure : new ApiError(errorCode(failure))))
         .finally(() => { setPending(undefined); setBusy(false); });
     }}><p>{t('ai.confirmHelp')}</p></ConfirmDialog>}
-    <div className="fab-stack">
+    <FabStack>
       <button type="button" className="fab-btn" disabled={busy || Boolean(pending) || extensionBusy} title={t('common:actions.refresh')} aria-label={t('common:actions.refresh')} onClick={reload}>
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M16.2 10a6.2 6.2 0 1 1-1.6-4.2" /><path d="M16.2 3.8v3.4h-3.4" /></svg>
       </button>
-    </div>
+    </FabStack>
   </div>;
 }

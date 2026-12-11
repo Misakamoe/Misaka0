@@ -9,7 +9,7 @@ import { AiProtocolError, createAiTransport, type AiTransport } from './transpor
 // Intentionally excludes ori_question and localization (IP). No raw prompt forwarding.
 export const deepSeekSearchInputSchema = z.strictObject({
   query: z.string().min(1).max(256).refine(value => [...value].length <= 128 && value.trim().length > 0 && !/[\p{Cc}\p{Cf}]/u.test(value)),
-  count: z.number().int().min(1).max(10).default(5), needContent: z.boolean().default(false),
+  count: z.number().int().min(1).max(50).default(5), needContent: z.boolean().default(false),
 });
 export const deepSeekFetchInputSchema = z.strictObject({
   url: z.string().min(1).max(2048),

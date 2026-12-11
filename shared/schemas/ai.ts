@@ -83,7 +83,7 @@ export const aiSettingsSchema = z.strictObject({
     providerId: name.optional(),
     baseUrl: aiEndpointSchema.optional(),
     credentialRef: aiCredentialRefSchema.optional(),
-    maxResults: integer.min(1).max(10),
+    maxResults: integer.min(1).max(50),
     currency: z.literal('CNY').optional(),
     costMicrosPerResultRequest: integer.max(1_000_000_000).optional(),
   }).optional(),

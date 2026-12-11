@@ -5,6 +5,7 @@ import {
   type AiCredentialChange, type AiCredentialState, type AiSearchEngine, type AiSettings,
 } from '../../../shared/schemas/ai';
 import { errorCode } from '../api';
+import { NumberInput } from '../NumberInput';
 
 const searchEngines: readonly { id: AiSearchEngine; needsKey: boolean; optionalKey?: boolean; needsUrl?: boolean; optionalUrl?: boolean; urlPlaceholder?: string }[] = [
   { id: 'duckduckgo', needsKey: false },
@@ -155,7 +156,7 @@ export function LimitsSearchPanel({
       dailyCostMicros: Math.max(0, Math.min(1_000_000_000, Math.round(dailyCostMicros))),
       dailyRuns: Math.max(0, Math.min(1_000_000, Math.round(dailyRuns))),
     };
-    const clampedMaxResults = Math.max(1, Math.min(10, Math.round(searchMaxResults)));
+    const clampedMaxResults = Math.max(1, Math.min(50, Math.round(searchMaxResults)));
     setMaxConcurrentRuns(clampedLimits.maxConcurrentRuns);
     setMaxQueuedRuns(clampedLimits.maxQueuedRuns);
     setMaxConversationsPerScope(clampedLimits.maxConversationsPerScope);
@@ -206,31 +207,31 @@ export function LimitsSearchPanel({
     <div className="ai-form-grid">
       <div>
         <label htmlFor="ai-limit-concurrent">{t('ai.limits.maxConcurrentRuns')}</label>
-        <input id="ai-limit-concurrent" type="number" min={1} max={4} value={maxConcurrentRuns} disabled={disabled} onChange={event => setMaxConcurrentRuns(Number(event.target.value))} />
+        <NumberInput id="ai-limit-concurrent" min={1} max={4} value={maxConcurrentRuns} disabled={disabled} onValueChange={setMaxConcurrentRuns} />
       </div>
       <div>
         <label htmlFor="ai-limit-queued">{t('ai.limits.maxQueuedRuns')}</label>
-        <input id="ai-limit-queued" type="number" min={0} max={16} value={maxQueuedRuns} disabled={disabled} onChange={event => setMaxQueuedRuns(Number(event.target.value))} />
+        <NumberInput id="ai-limit-queued" min={0} max={16} value={maxQueuedRuns} disabled={disabled} onValueChange={setMaxQueuedRuns} />
       </div>
       <div>
         <label htmlFor="ai-limit-daily">{t('ai.limits.dailyRuns')}</label>
-        <input id="ai-limit-daily" type="number" min={0} max={1_000_000} value={dailyRuns} disabled={disabled} onChange={event => setDailyRuns(Number(event.target.value))} />
+        <NumberInput id="ai-limit-daily" min={0} max={1_000_000} value={dailyRuns} disabled={disabled} onValueChange={setDailyRuns} />
       </div>
       <div>
         <label htmlFor="ai-limit-storage">{t('ai.limits.maxStorageMb')}</label>
-        <input id="ai-limit-storage" type="number" min={1} max={1024} value={maxStorageMb} disabled={disabled} onChange={event => setMaxStorageMb(Number(event.target.value))} />
+        <NumberInput id="ai-limit-storage" min={1} max={1024} value={maxStorageMb} disabled={disabled} onValueChange={setMaxStorageMb} />
       </div>
       <div>
         <label htmlFor="ai-limit-convs">{t('ai.limits.maxConversations')}</label>
-        <input id="ai-limit-convs" type="number" min={1} max={10_000} value={maxConversationsPerScope} disabled={disabled} onChange={event => setMaxConversationsPerScope(Number(event.target.value))} />
+        <NumberInput id="ai-limit-convs" min={1} max={10_000} value={maxConversationsPerScope} disabled={disabled} onValueChange={setMaxConversationsPerScope} />
       </div>
       <div>
         <label htmlFor="ai-limit-turns">{t('ai.limits.maxTurns')}</label>
-        <input id="ai-limit-turns" type="number" min={1} max={100_000} value={maxTurnsPerConversation} disabled={disabled} onChange={event => setMaxTurnsPerConversation(Number(event.target.value))} />
+        <NumberInput id="ai-limit-turns" min={1} max={100_000} value={maxTurnsPerConversation} disabled={disabled} onValueChange={setMaxTurnsPerConversation} />
       </div>
       <div>
         <label htmlFor="ai-limit-cost">{t('ai.limits.dailyCostMicros')}</label>
-        <input id="ai-limit-cost" type="number" min={0} max={1_000_000_000} value={dailyCostMicros} disabled={disabled} onChange={event => setDailyCostMicros(Number(event.target.value))} />
+        <NumberInput id="ai-limit-cost" min={0} max={1_000_000_000} value={dailyCostMicros} disabled={disabled} onValueChange={setDailyCostMicros} />
       </div>
     </div>
 
@@ -249,7 +250,7 @@ export function LimitsSearchPanel({
         </div>
         <div>
           <label htmlFor="ai-search-max">{t('ai.limits.searchMaxResults')}</label>
-          <input id="ai-search-max" type="number" min={1} max={10} value={searchMaxResults} disabled={disabled} onChange={event => setSearchMaxResults(Number(event.target.value))} />
+          <NumberInput id="ai-search-max" min={1} max={50} value={searchMaxResults} disabled={disabled} onValueChange={setSearchMaxResults} />
         </div>
         {(meta.needsUrl || meta.optionalUrl) && <div className="full">
           <label htmlFor="ai-search-url">{t('ai.limits.searchBaseUrl')}</label>

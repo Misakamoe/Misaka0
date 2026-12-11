@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { NumberInput } from './NumberInput';
 import { supportedLocales, type Confirmation, type GroupPage, type Locale } from '../../shared/schemas';
 import type { AliasSnapshot } from '../../shared/schemas/alias';
 import type { ModerationSettings, ModerationSnapshot } from '../../shared/schemas/moderation';
@@ -715,7 +716,7 @@ function ModerationConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
             {supportedLocales.map(loc => <option key={loc} value={loc}>{t(`common:languages.${loc}`)}</option>)}
           </select>
         </div>
-        <div><label htmlFor="mod-verify-timeout">{t('moduleConfig.moderation.verifyTimeout')}</label><input id="mod-verify-timeout" type="number" min={30} max={240} value={draft.verification.timeoutSeconds} disabled={busy} onChange={event => setDraft({ ...draft, verification: { ...draft.verification, timeoutSeconds: Math.max(30, Math.min(240, Number(event.target.value) || 120)) } })} /></div>
+        <div><label htmlFor="mod-verify-timeout">{t('moduleConfig.moderation.verifyTimeout')}</label><NumberInput id="mod-verify-timeout" min={30} max={240} value={draft.verification.timeoutSeconds} disabled={busy} onValueChange={timeoutSeconds => setDraft({ ...draft, verification: { ...draft.verification, timeoutSeconds } })} /></div>
         <div><label htmlFor="mod-digest-time">{t('moduleConfig.moderation.digestTime')}</label><input id="mod-digest-time" value={draft.digest.time} placeholder="23:00" disabled={busy} onChange={event => setDraft({ ...draft, digest: { ...draft.digest, time: event.target.value } })} /></div>
         <div><label htmlFor="mod-digest-tz">{t('moduleConfig.moderation.digestTimeZone')}</label><input id="mod-digest-tz" value={draft.digest.timeZone ?? ''} placeholder={snapshot.botTimeZone} disabled={busy} onChange={event => setDraft({ ...draft, digest: { ...draft.digest, timeZone: event.target.value.trim() || null } })} /></div>
         <div className="full"><label htmlFor="mod-keywords">{t('moduleConfig.moderation.keywords')}</label><textarea id="mod-keywords" rows={3} value={keywordsText} disabled={busy} placeholder="广告, 代购" onChange={event => setKeywordsText(event.target.value)} /></div>

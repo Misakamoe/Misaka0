@@ -1,8 +1,8 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-export function ConfirmDialog({ title, children, confirm, onConfirm, onCancel, busy = false, danger = false }: {
-  title: string; children: ReactNode; confirm?: string; onConfirm(): void; onCancel(): void; busy?: boolean; danger?: boolean;
+export function ConfirmDialog({ title, children, confirm, cancel, onConfirm, onCancel, busy = false, danger = false }: {
+  title: string; children: ReactNode; confirm?: string; cancel?: string; onConfirm(): void; onCancel(): void; busy?: boolean; danger?: boolean;
 }) {
   const { t } = useTranslation();
   const ref = useRef<HTMLDialogElement>(null);
@@ -15,7 +15,7 @@ export function ConfirmDialog({ title, children, confirm, onConfirm, onCancel, b
     <h2 id="confirmation-title">{title}</h2>
     <div className="dialog-body">{children}</div>
     <div className="button-row">
-      <button type="button" autoFocus disabled={busy} onClick={onCancel}>{t('common:actions.cancel')}</button>
+      <button type="button" autoFocus disabled={busy} onClick={onCancel}>{cancel ?? t('common:actions.cancel')}</button>
       <button type="button" className={danger ? 'danger' : 'primary'} disabled={busy} onClick={onConfirm}>
         {busy ? t('common:actions.saving') : confirm ?? t('common:actions.confirm')}
       </button>
