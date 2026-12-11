@@ -221,6 +221,16 @@ select {
     box-shadow: var(--shadow-md);
     padding: 6px;
     margin-top: 6px;
+    max-height: 280px;
+    overflow-y: auto;
+  }
+  .miuix-time-bar select::picker(select) {
+    max-height: 196px;
+  }
+  .miuix-time-bar select option {
+    padding: 5px 10px;
+    font-size: .82rem;
+    border-radius: 8px;
   }
   select option {
     border-radius: 12px;
@@ -235,13 +245,13 @@ select {
     font-weight: 600;
   }
 }
-input:hover:not(:disabled):not([readonly]),
+input:not([type='checkbox']):hover:not(:disabled):not([readonly]),
 select:hover:not(:disabled),
 textarea:hover:not(:disabled) {
   background-color: var(--subtle-hover);
 }
-input:focus, select:focus, textarea:focus,
-input:focus-visible, select:focus-visible, textarea:focus-visible {
+input:not([type='checkbox']):focus, select:focus, textarea:focus,
+input:not([type='checkbox']):focus-visible, select:focus-visible, textarea:focus-visible {
   background-color: var(--surface);
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
@@ -273,13 +283,21 @@ input[type='checkbox'] {
   display: inline-grid;
   place-content: center;
 }
-input[type='checkbox']:hover:not(:disabled) {
+input[type='checkbox']:hover:not(:disabled):not(:checked) {
   border-color: var(--accent);
-  background: var(--surface);
+  background: var(--subtle);
 }
 input[type='checkbox']:checked {
   background: var(--accent);
   border-color: var(--accent);
+}
+input[type='checkbox']:checked:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+label[for] {
+  pointer-events: none;
+  cursor: default;
 }
 input[type='checkbox']:checked::after {
   content: '';
@@ -302,6 +320,7 @@ input[type='checkbox']:focus-visible {
   min-width: 136px;
 }
 .preferences-form .miuix-select,
+.schema-editor .miuix-select,
 .ai-form-grid .miuix-select { display: block; width: 100%; }
 .miuix-select-trigger {
   width: 100%;
@@ -1072,16 +1091,18 @@ th p { margin-bottom: 0; }
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 12px;
-  padding-top: 12px;
+  margin-top: 8px;
+  padding-top: 8px;
   border-top: 1px solid var(--line);
 }
 .miuix-time-bar.solo { margin-top: 0; padding-top: 0; border-top: 0; }
 .miuix-time-bar select {
   flex: 1;
-  min-height: 36px;
-  padding: 6px 28px 6px 10px;
-  font-size: .86rem;
+  height: 30px;
+  min-height: 30px;
+  padding: 2px 24px 2px 10px;
+  font-size: .84rem;
+  line-height: 1.2;
   font-variant-numeric: tabular-nums;
   background-color: var(--surface);
   border: 1px solid var(--control-line);
@@ -1090,7 +1111,7 @@ th p { margin-bottom: 0; }
 .miuix-dt-foot {
   display: flex;
   justify-content: flex-end;
-  margin-top: 10px;
+  margin-top: 8px;
 }
 .miuix-dt-foot button { min-height: 32px; padding: 4px 14px; font-size: .8rem; }
 

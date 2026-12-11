@@ -7,6 +7,7 @@ import type { SettingsDescriptor, SettingFieldMetadata } from '../../shared/sche
 import { secretChangeSchema } from '../../shared/schemas';
 import { ApiError, errorCode } from './api';
 import { ConfirmDialog } from './ConfirmDialog';
+import { MiuixSelect } from './MiuixSelect';
 
 type Values = Record<string, unknown>;
 export interface FormSnapshot { revision: number; saved: Values; effective: Values; requiresRestart: boolean }
@@ -85,6 +86,23 @@ function SecretWidget({ id, value, disabled, readonly, onChange, options, rawErr
     {confirm && <ConfirmDialog title={t('settings.secretTitle')} danger onCancel={() => setConfirm(false)}
       onConfirm={() => { onChange(null); setConfirm(false); }}><p>{t('settings.secretHelp')}</p></ConfirmDialog>}
   </div>;
+}
+
+function SelectWidget({ id, value, disabled, readonly, required, options, onChange }: WidgetProps) {
+  const enumOptions = (options.enumOptions ?? []) as { value: unknown; label: string }[];
+  const items = enumOptions.map((item) => ({ value: String(item.value), label: item.label }));
+  const current = value === undefined || value === null ? '' : String(value);
+  const effective = items.some((item) => item.value === current) ? current : (required ? (items[0]?.value ?? '') : '');
+  return <MiuixSelect
+    id={id}
+    value={effective}
+    disabled={disabled || readonly}
+    options={items}
+    onChange={(next) => {
+      const matched = enumOptions.find((item) => String(item.value) === next);
+      onChange(matched ? matched.value : next);
+    }}
+  />;
 }
 
 export function SchemaForm({ descriptor, snapshot, onSave, onDirty, onReload }: {
@@ -183,7 +201,7 @@ export function SchemaForm({ descriptor, snapshot, onSave, onDirty, onReload }: 
     {invalid && <p role="alert" className="error-text">{t('state.validation')}</p>}
     <Form schema={schema} uiSchema={uiSchema} validator={validator} formData={data} disabled={busy}
       extraErrors={fieldErrors.ErrorSchema}
-      widgets={{ Secret: SecretWidget }} noHtml5Validate showErrorList={false}
+      widgets={{ Secret: SecretWidget, SelectWidget }} noHtml5Validate showErrorList={false}
       templates={{ FieldTemplate, ArrayFieldItemTemplate: ArrayItemTemplate, ButtonTemplates: buttonTemplates, DescriptionFieldTemplate: ({ id, description }) => description ? <p id={id} className="help">{description}</p> : null }}
       translateString={(key, params) => {
         if (key === TranslatableString.OptionPrefix || key === TranslatableString.TitleOptionPrefix) return t('form.option', { index: params?.at(-1) });
