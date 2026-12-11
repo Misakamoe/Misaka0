@@ -2,27 +2,25 @@ import { useTranslation } from 'react-i18next';
 import type { SystemMetricsSnapshot } from '../../shared/schemas/system-metrics';
 import { DEFAULT_BOT_TIME_ZONE, formatDateTime } from '../../shared/time';
 
+const SEGMENTS = 24;
+
 function GaugeCard({ label, ratio, value, sub }: { label: string; ratio: number | null; value: string; sub: string }) {
   const clamped = ratio === null ? null : Math.max(0, Math.min(1, ratio));
-  const warn = clamped !== null && clamped >= 0.8;
-  const elevated = clamped !== null && clamped >= 0.6 && !warn;
-  const radius = 22;
-  const circumference = 2 * Math.PI * radius;
-  const dash = clamped === null ? 0 : clamped * circumference;
-  return <div className="gauge-card">
-    <svg className="gauge-ring" width="56" height="56" viewBox="0 0 56 56" aria-hidden="true">
-      <circle cx="28" cy="28" r={radius} fill="none" stroke="var(--subtle)" strokeWidth="6" />
-      {clamped !== null && <circle cx="28" cy="28" r={radius} fill="none"
-        stroke={warn ? 'var(--danger)' : elevated ? 'var(--railgun-orange)' : 'var(--goggle)'} strokeWidth="6" strokeLinecap="round"
-        strokeDasharray={`${dash} ${circumference}`} transform="rotate(-90 28 28)" />}
-      <text x="28" y="31" textAnchor="middle" fontSize="11" fontWeight="600" fill="var(--text)">
-        {clamped === null ? '--' : `${Math.round(clamped * 100)}%`}
-      </text>
-    </svg>
-    <div className="gauge-info">
-      <div className="gauge-label">{label}</div>
-      <div className="gauge-value mono">{value}</div>
-      <div className="gauge-sub">{sub}</div>
+  const tone = clamped === null ? 'idle' : clamped >= 0.8 ? 'danger' : clamped >= 0.6 ? 'warn' : 'ok';
+  const lit = clamped === null ? 0 : clamped === 0 ? 0 : Math.max(1, Math.round(clamped * SEGMENTS));
+  return <div className={`gauge-card gauge-${tone}`}>
+    <div className="gauge-head">
+      <span className="gauge-label">{label}</span>
+      <span className="gauge-pct mono">{clamped === null ? '--' : `${Math.round(clamped * 100)}%`}</span>
+    </div>
+    <div className="seg-meter" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={clamped === null ? undefined : Math.round(clamped * 100)}>
+      {Array.from({ length: SEGMENTS }, (_, index) => (
+        <span key={index} className={`seg-bar${index < lit ? ' lit' : ''}`} />
+      ))}
+    </div>
+    <div className="gauge-foot">
+      <span className="gauge-value mono">{value}</span>
+      <span className="gauge-sub mono">{sub}</span>
     </div>
   </div>;
 }

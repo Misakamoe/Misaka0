@@ -65,22 +65,81 @@ export function StatusPage({ refreshSignal = 0, timeZone = DEFAULT_BOT_TIME_ZONE
     } catch (failure) { setExportError(errorCode(failure)); }
     finally { setExporting(false); }
   }
+  const uptimeHours = Math.floor(data.uptimeSeconds / 3600);
+  const uptimeMinutes = Math.floor(data.uptimeSeconds / 60) % 60;
+  const uptimeSeconds = Math.floor(data.uptimeSeconds) % 60;
+  const pad2 = (value: number) => String(value).padStart(2, '0');
+  const aiTotalTokens = data.ai ? data.ai.inputTokens + data.ai.outputTokens : 0;
+  const aiInputPct = data.ai && aiTotalTokens > 0 ? Math.round((data.ai.inputTokens / aiTotalTokens) * 100) : 50;
   return <>
     {exportError && <p className="notice error" role="alert">{t(`common:errors.${exportError}`)}</p>}
-    <div className="surface-card">
-      <table className="status-table"><thead><tr><th>{t('status.component')}</th><th>{t('status.state')}</th></tr></thead>
-        <tbody>{(['http', 'polling'] as const).map((key) => <tr key={key}><th scope="row">{t(`status.${key}`)}</th><td><span className={`state-badge state-${data[key]}`}>{t(`common:states.${data[key]}`)}</span></td></tr>)}</tbody>
-      </table>
-    </div>
-    <dl className="metrics">
-      <div><dt>{t('status.uptime')}</dt><dd>{t('status.uptimeValue', { hours: Math.floor(data.uptimeSeconds / 3600), minutes: Math.floor(data.uptimeSeconds / 60) % 60, seconds: Math.floor(data.uptimeSeconds) % 60 })}</dd></div>
-      <div><dt>{t('status.updates')}</dt><dd>{num(data.updateCount)}</dd></div>
-      <div><dt>{t('status.groups')}</dt><dd>{num(data.authorizedGroupCount)}</dd></div>
+    <section className="status-bento" aria-label={t('nav.status')}>
+      <div className="bento-card bento-hero">
+        <div className="bento-hero-top">
+          <span className="bento-label">{t('status.uptime')}</span>
+          <div className="bento-pills">
+            {(['http', 'polling'] as const).map((key) => (
+              <span key={key} className={`state-badge state-${data[key]}`}>
+                <span className="bento-pill-key">{t(`status.${key}`)}</span>
+                <span>{t(`common:states.${data[key]}`)}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+        <div className="bento-clock mono" aria-label={t('status.uptimeValue', { hours: uptimeHours, minutes: uptimeMinutes, seconds: uptimeSeconds })}>
+          <span>{pad2(uptimeHours)}</span>
+          <span className="bento-clock-sep" aria-hidden="true">:</span>
+          <span>{pad2(uptimeMinutes)}</span>
+          <span className="bento-clock-sep" aria-hidden="true">:</span>
+          <span>{pad2(uptimeSeconds)}</span>
+        </div>
+        <p className="bento-sub">{t('status.uptimeValue', { hours: uptimeHours, minutes: uptimeMinutes, seconds: uptimeSeconds })}</p>
+      </div>
+
+      <div className="bento-card bento-tile bento-accent-goggle">
+        <div className="bento-tile-head">
+          <span className="bento-label">{t('status.updates')}</span>
+          <span className="bento-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M3 10.5h3l2-5 3.2 9 2.3-4H17" /></svg>
+          </span>
+        </div>
+        <div className="bento-num mono">{num(data.updateCount)}</div>
+      </div>
+
+      <div className="bento-card bento-tile bento-accent-chestnut">
+        <div className="bento-tile-head">
+          <span className="bento-label">{t('status.groups')}</span>
+          <span className="bento-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="7.5" cy="7" r="2.6" /><path d="M3 15.5c.5-2.4 2.4-3.7 4.5-3.7s4 1.3 4.5 3.7" /><circle cx="14" cy="7.5" r="2" /><path d="M13.5 11.8c1.7.2 3 1.4 3.5 3.7" /></svg>
+          </span>
+        </div>
+        <div className="bento-num mono">{num(data.authorizedGroupCount)}</div>
+      </div>
+
       {data.ai && <>
-        <div><dt>{t('status.aiRequests')}</dt><dd>{num(data.ai.requests)}</dd></div>
-        <div><dt>{t('status.aiTokens')}</dt><dd>{num(data.ai.inputTokens + data.ai.outputTokens)}<span className="metric-sub">{t('status.aiTokensDetail', { input: num(data.ai.inputTokens), output: num(data.ai.outputTokens) })}</span></dd></div>
+        <div className="bento-card bento-tile bento-accent-orange">
+          <div className="bento-tile-head">
+            <span className="bento-label">{t('status.aiRequests')}</span>
+            <span className="bento-icon" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M10 2.8l1.6 4.4 4.4 1.6-4.4 1.6L10 14.8l-1.6-4.4L4 8.8l4.4-1.6L10 2.8z" /></svg>
+            </span>
+          </div>
+          <div className="bento-num mono">{num(data.ai.requests)}</div>
+        </div>
+
+        <div className="bento-card bento-tile bento-wide bento-accent-goggle">
+          <div className="bento-tile-head">
+            <span className="bento-label">{t('status.aiTokens')}</span>
+            <span className="bento-sub mono">{t('status.aiTokensDetail', { input: num(data.ai.inputTokens), output: num(data.ai.outputTokens) })}</span>
+          </div>
+          <div className="bento-num mono">{num(aiTotalTokens)}</div>
+          <div className="token-split" aria-hidden="true">
+            <span className="token-split-in" style={{ width: `${aiTotalTokens > 0 ? aiInputPct : 0}%` }} />
+            <span className="token-split-out" style={{ width: `${aiTotalTokens > 0 ? 100 - aiInputPct : 0}%` }} />
+          </div>
+        </div>
       </>}
-    </dl>
+    </section>
     <section className="log-line">
       <h2>{t('status.lastError')}</h2>
       {data.lastApiError ? <><p>{t(`common:errors.${data.lastApiError.code}`, { defaultValue: t('common:errors.UNAVAILABLE') })}</p><p className="help">{t('status.errorAt', { time: formatDateTime(data.lastApiError.at, i18n.language, resolvedZone, { dateStyle: 'medium', timeStyle: 'short' }) })}</p></> : <p>{t('status.noError')}</p>}
