@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Confirmation, GroupPage, GroupState, LanguagePreference, LogExport, ModuleMetadata, Preference, RuntimeStatus, SettingsDescriptor } from '../../shared/schemas';
 import { languagePreferences } from '../../shared/schemas';
@@ -29,6 +29,112 @@ function useResource<T>(path: string, externalVersion = 0) {
 function Loading({ error, retry }: { error?: string; retry(): void }) {
   const { t } = useTranslation();
   return error ? <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p><button onClick={retry}>{t('common:actions.retry')}</button></div> : <p className="loading" role="status">{t('state.loading')}</p>;
+}
+
+const SEVEN_SEG_MAP: Record<string, readonly boolean[]> = {
+  // [a(top), b(tr), c(br), d(bot), e(bl), f(tl), g(mid)]
+  '0': [true, true, true, true, true, true, false],
+  '1': [false, true, true, false, false, false, false],
+  '2': [true, true, false, true, true, false, true],
+  '3': [true, true, true, true, false, false, true],
+  '4': [false, true, true, false, false, true, true],
+  '5': [true, false, true, true, false, true, true],
+  '6': [true, false, true, true, true, true, true],
+  '7': [true, true, true, false, false, false, false],
+  '8': [true, true, true, true, true, true, true],
+  '9': [true, true, true, true, false, true, true],
+};
+const SEVEN_SEG_PATHS = [
+  'M 5 3 L 23 3 L 20 7 L 8 7 Z',           // a: top
+  'M 24 4 L 24 21 L 20 18 L 20 8 Z',       // b: top-right
+  'M 24 25 L 24 42 L 20 38 L 20 28 Z',     // c: bottom-right
+  'M 5 43 L 23 43 L 20 39 L 8 39 Z',       // d: bottom
+  'M 4 25 L 8 28 L 8 38 L 4 42 Z',         // e: bottom-left
+  'M 4 4 L 8 8 L 8 18 L 4 21 Z',           // f: top-left
+  'M 6 23 L 9 20.5 L 19 20.5 L 22 23 L 19 25.5 L 9 25.5 Z', // g: middle
+] as const;
+
+function SevenSegmentClock({ hours, minutes, seconds, label }: { hours: number; minutes: number; seconds: number; label: string }) {
+  const pad2 = (value: number) => String(value).padStart(2, '0');
+  const groups = [pad2(hours), pad2(minutes), pad2(seconds)];
+  return <div className="seg-clock" role="img" aria-label={label}>
+    {groups.map((group, groupIndex) => (
+      <span key={groupIndex} className="seg-clock-group">
+        {groupIndex > 0 && <span className="seg-clock-colon" aria-hidden="true"><span /><span /></span>}
+        {[...group].map((char, charIndex) => {
+          const lit = SEVEN_SEG_MAP[char] ?? SEVEN_SEG_MAP['0']!;
+          return <svg key={charIndex} className="seg-digit" viewBox="0 0 28 46" aria-hidden="true">
+            {SEVEN_SEG_PATHS.map((d, segIndex) => (
+              <path key={segIndex} d={d} className={lit[segIndex] ? 'seg-on' : 'seg-off'} />
+            ))}
+          </svg>;
+        })}
+      </span>
+    ))}
+  </div>;
+}
+
+function RollingNumber({ value, language }: { value: number; language: string }) {
+  const [display, setDisplay] = useState(0);
+  const fromRef = useRef(0);
+  useEffect(() => {
+    const startValue = fromRef.current;
+    if (startValue === value) { setDisplay(value); return; }
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      fromRef.current = value;
+      setDisplay(value);
+      return;
+    }
+    let frame = 0;
+    const duration = 820;
+    const start = performance.now();
+    const step = (now: number) => {
+      const progress = Math.min(1, (now - start) / duration);
+      const eased = 1 - (1 - progress) ** 3;
+      const current = Math.round(startValue + (value - startValue) * eased);
+      setDisplay(current);
+      if (progress < 1) {
+        frame = requestAnimationFrame(step);
+      } else {
+        fromRef.current = value;
+      }
+    };
+    frame = requestAnimationFrame(step);
+    return () => { cancelAnimationFrame(frame); fromRef.current = value; };
+  }, [value]);
+  return <>{new Intl.NumberFormat(language).format(display)}</>;
+}
+
+function RailgunArc({ inputRatio, active }: { inputRatio: number; active: boolean }) {
+  const splitX = Math.max(24, Math.min(376, Math.round(inputRatio * 400)));
+  return <div className={`railgun-track${active ? ' active' : ''}`} aria-hidden="true">
+    <svg className="railgun-svg" viewBox="0 0 400 22" preserveAspectRatio="none">
+      <defs>
+        <linearGradient id="railgun-beam" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor="var(--goggle)" stopOpacity="0.35" />
+          <stop offset="48%" stopColor="var(--railgun-orange)" />
+          <stop offset="86%" stopColor="#ffd77a" />
+          <stop offset="100%" stopColor="#fff3c4" />
+        </linearGradient>
+        <linearGradient id="railgun-tail" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor="var(--goggle)" stopOpacity="0.2" />
+          <stop offset="65%" stopColor="var(--railgun-orange)" stopOpacity="0.95" />
+          <stop offset="100%" stopColor="#ffe49e" />
+        </linearGradient>
+      </defs>
+      <line className="railgun-rail" x1="0" y1="11" x2="400" y2="11" />
+      {active && <>
+        <line className="railgun-core" x1="0" y1="11" x2="394" y2="11" stroke="url(#railgun-beam)" />
+        <path className="railgun-arc railgun-arc-a" stroke="url(#railgun-tail)"
+          d="M 0 11 L 24 8 L 46 14 L 74 7 L 102 15 L 132 6 L 160 14 L 188 8 L 218 15 L 246 6 L 278 14 L 308 7 L 338 14 L 366 8 L 394 11" />
+        <path className="railgun-arc railgun-arc-b" stroke="url(#railgun-beam)"
+          d="M 0 11 L 18 14 L 42 7 L 68 13 L 96 8 L 126 15 L 154 7 L 184 14 L 214 6 L 242 13 L 272 8 L 302 15 L 334 7 L 364 13 L 394 11" />
+        <circle className="railgun-split-node" cx={splitX} cy="11" r="2.6" />
+        <circle className="railgun-coin-halo" cx="393" cy="11" r="6" />
+        <circle className="railgun-coin" cx="393" cy="11" r="3" />
+      </>}
+    </svg>
+  </div>;
 }
 
 export function StatusPage({ refreshSignal = 0, timeZone = DEFAULT_BOT_TIME_ZONE }: { refreshSignal?: number; timeZone?: string }) {
@@ -68,12 +174,11 @@ export function StatusPage({ refreshSignal = 0, timeZone = DEFAULT_BOT_TIME_ZONE
   const uptimeHours = Math.floor(data.uptimeSeconds / 3600);
   const uptimeMinutes = Math.floor(data.uptimeSeconds / 60) % 60;
   const uptimeSeconds = Math.floor(data.uptimeSeconds) % 60;
-  const pad2 = (value: number) => String(value).padStart(2, '0');
   const aiTotalTokens = data.ai ? data.ai.inputTokens + data.ai.outputTokens : 0;
-  const aiInputPct = data.ai && aiTotalTokens > 0 ? Math.round((data.ai.inputTokens / aiTotalTokens) * 100) : 50;
+  const aiInputRatio = data.ai && aiTotalTokens > 0 ? data.ai.inputTokens / aiTotalTokens : 0.5;
   return <>
     {exportError && <p className="notice error" role="alert">{t(`common:errors.${exportError}`)}</p>}
-    <section className="status-bento" aria-label={t('nav.status')}>
+    <section className={`status-bento${data.ai ? '' : ' status-bento-compact'}`} aria-label={t('nav.status')}>
       <div className="bento-card bento-hero">
         <div className="bento-hero-top">
           <span className="bento-label">{t('status.uptime')}</span>
@@ -86,14 +191,12 @@ export function StatusPage({ refreshSignal = 0, timeZone = DEFAULT_BOT_TIME_ZONE
             ))}
           </div>
         </div>
-        <div className="bento-clock mono" aria-label={t('status.uptimeValue', { hours: uptimeHours, minutes: uptimeMinutes, seconds: uptimeSeconds })}>
-          <span>{pad2(uptimeHours)}</span>
-          <span className="bento-clock-sep" aria-hidden="true">:</span>
-          <span>{pad2(uptimeMinutes)}</span>
-          <span className="bento-clock-sep" aria-hidden="true">:</span>
-          <span>{pad2(uptimeSeconds)}</span>
-        </div>
-        <p className="bento-sub">{t('status.uptimeValue', { hours: uptimeHours, minutes: uptimeMinutes, seconds: uptimeSeconds })}</p>
+        <SevenSegmentClock
+          hours={uptimeHours}
+          minutes={uptimeMinutes}
+          seconds={uptimeSeconds}
+          label={t('status.uptimeValue', { hours: uptimeHours, minutes: uptimeMinutes, seconds: uptimeSeconds })}
+        />
       </div>
 
       <div className="bento-card bento-tile bento-accent-goggle">
@@ -116,38 +219,44 @@ export function StatusPage({ refreshSignal = 0, timeZone = DEFAULT_BOT_TIME_ZONE
         <div className="bento-num mono">{num(data.authorizedGroupCount)}</div>
       </div>
 
-      {data.ai && <>
-        <div className="bento-card bento-tile bento-accent-orange">
-          <div className="bento-tile-head">
-            <span className="bento-label">{t('status.aiRequests')}</span>
-            <span className="bento-icon" aria-hidden="true">
-              <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M10 2.8l1.6 4.4 4.4 1.6-4.4 1.6L10 14.8l-1.6-4.4L4 8.8l4.4-1.6L10 2.8z" /></svg>
-            </span>
-          </div>
-          <div className="bento-num mono">{num(data.ai.requests)}</div>
+      {data.ai && <div className="bento-card bento-tile bento-accent-orange">
+        <div className="bento-tile-head">
+          <span className="bento-label">{t('status.aiRequests')}</span>
+          <span className="bento-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M10 2.8l1.6 4.4 4.4 1.6-4.4 1.6L10 14.8l-1.6-4.4L4 8.8l4.4-1.6L10 2.8z" /></svg>
+          </span>
         </div>
+        <div className="bento-num mono">{num(data.ai.requests)}</div>
+      </div>}
 
-        <div className="bento-card bento-tile bento-wide bento-accent-goggle">
-          <div className="bento-tile-head">
-            <span className="bento-label">{t('status.aiTokens')}</span>
-            <span className="bento-sub mono">{t('status.aiTokensDetail', { input: num(data.ai.inputTokens), output: num(data.ai.outputTokens) })}</span>
-          </div>
-          <div className="bento-num mono">{num(aiTotalTokens)}</div>
-          <div className="token-split" aria-hidden="true">
-            <span className="token-split-in" style={{ width: `${aiTotalTokens > 0 ? aiInputPct : 0}%` }} />
-            <span className="token-split-out" style={{ width: `${aiTotalTokens > 0 ? 100 - aiInputPct : 0}%` }} />
-          </div>
+      <div className={`bento-card bento-tile ${data.lastApiError ? 'bento-accent-danger' : 'bento-accent-goggle'}`}>
+        <div className="bento-tile-head">
+          <span className="bento-label">{t('status.lastError')}</span>
+          <span className="bento-icon" aria-hidden="true">
+            {data.lastApiError
+              ? <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="10" cy="10" r="7" /><path d="M10 6.5v4.2M10 13.5h.01" /></svg>
+              : <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="10" cy="10" r="7" /><path d="M7.2 10.2l2 2 3.8-4.2" /></svg>}
+          </span>
         </div>
-      </>}
-    </section>
-    <section className="log-line">
-      <h2>{t('status.lastError')}</h2>
-      {data.lastApiError ? <><p>{t(`common:errors.${data.lastApiError.code}`, { defaultValue: t('common:errors.UNAVAILABLE') })}</p><p className="help">{t('status.errorAt', { time: formatDateTime(data.lastApiError.at, i18n.language, resolvedZone, { dateStyle: 'medium', timeStyle: 'short' }) })}</p></> : <p>{t('status.noError')}</p>}
+        {data.lastApiError ? <div className="bento-error-body">
+          <div className="bento-error-msg">{t(`common:errors.${data.lastApiError.code}`, { defaultValue: t('common:errors.UNAVAILABLE') })}</div>
+          <div className="bento-sub">{formatDateTime(data.lastApiError.at, i18n.language, resolvedZone, { dateStyle: 'short', timeStyle: 'short' })}</div>
+        </div> : <div className="bento-status-ok">{t('status.noError')}</div>}
+      </div>
+
+      {data.ai && <div className="bento-card bento-tile bento-full bento-accent-orange">
+        <div className="bento-tile-head">
+          <span className="bento-label">{t('status.aiTokens')}</span>
+          <span className="bento-sub mono">{t('status.aiTokensDetail', { input: num(data.ai.inputTokens), output: num(data.ai.outputTokens) })}</span>
+        </div>
+        <div className="bento-num bento-num-token mono"><RollingNumber value={aiTotalTokens} language={i18n.language} /></div>
+        <RailgunArc inputRatio={aiInputRatio} active={aiTotalTokens > 0} />
+      </div>}
     </section>
     <ResourceMetrics snapshot={data.resources} timeZone={resolvedZone} />
     <FabStack>
       <button type="button" className="fab-btn" disabled={exporting} title={t(exporting ? 'status.exportingLogs' : 'status.exportLogs')} aria-label={t(exporting ? 'status.exportingLogs' : 'status.exportLogs')} onClick={() => void exportLogs()}>
-        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 3.2v9.2M6.5 9.2L10 12.7l3.5-3.5M4 15.8h12" /></svg>
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="2.8" width="12" height="14.4" rx="2.2" /><path d="M7.2 7h5.6M7.2 10.2h5.6M7.2 13.4h3.6" /></svg>
       </button>
       <button type="button" className="fab-btn" title={t('common:actions.refresh')} aria-label={t('common:actions.refresh')} onClick={refresh}>
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M16.2 10a6.2 6.2 0 1 1-1.6-4.2" /><path d="M16.2 3.8v3.4h-3.4" /></svg>

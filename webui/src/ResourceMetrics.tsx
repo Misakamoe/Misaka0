@@ -107,11 +107,11 @@ export function ResourceMetrics({ snapshot, timeZone = DEFAULT_BOT_TIME_ZONE }: 
       <h2 id="resource-title">{r('title')}</h2>
       <p className="help">{r('sampledAt')}: <time dateTime={snapshot.sampledAt}>{formatDateTime(snapshot.sampledAt, i18n.language, timeZone, { dateStyle: 'medium', timeStyle: 'medium' })}</time> · {r('window')}: {seconds(snapshot.intervalSeconds)}</p>
       <div className="gauge-grid">
-        <GaugeCard label={`${r('process')} · ${r('heap')}`} ratio={heapRatio} value={bytes(process.heapUsedBytes)} sub={`/ ${bytes(process.heapLimitBytes)}`} />
         {systemCpuAvailable && <GaugeCard label={`${r('system')} · ${r('cpu')}`} ratio={sysCpuRatio} value={cpu(system.cpuPercent)} sub={`${numeric(system.logicalCpus)} CPU`} />}
         {systemMemoryAvailable && <GaugeCard label={`${r('system')} · ${r('memory')}`} ratio={sysMemRatio} value={bytes(sysMemUsed)} sub={`/ ${bytes(system.memoryTotalBytes)}`} />}
         {cgroupMemoryAvailable && <GaugeCard label={`${r('cgroup')} · ${r('memory')}`} ratio={cgMemRatio} value={bytes(cgroup.memoryCurrentBytes)} sub={limit(cgroup.memoryLimit, cgroup.memoryLimitBytes)} />}
         {cgroupPidsAvailable && <GaugeCard label={`${r('cgroup')} · ${r('pids')}`} ratio={cgPidRatio} value={numeric(cgroup.pidsCurrent)} sub={limit(cgroup.pidsLimitState, cgroup.pidsLimit, numeric)} />}
+        <GaugeCard label={`${r('process')} · ${r('heap')}`} ratio={heapRatio} value={bytes(process.heapUsedBytes)} sub={`/ ${bytes(process.heapLimitBytes)}`} />
       </div>
     </div>
     {groups.map(group => <section className="log-line" key={group.key} aria-labelledby={`resource-${group.key}`}>
