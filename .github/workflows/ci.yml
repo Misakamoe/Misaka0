@@ -29,7 +29,7 @@ env:
 
 jobs:
   quality:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       should_release: ${{ steps.version.outputs.should_release }}
       version: ${{ steps.version.outputs.version }}
@@ -94,6 +94,7 @@ jobs:
       - name: Ensure ffmpeg for video sticker tests
         run: |
           if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
             sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
           fi
 
