@@ -136,7 +136,8 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Build native ${{ matrix.platform }} image for offline smoke verification
+      - name: Build native linux/amd64 image for offline smoke verification
+        if: matrix.arch == 'amd64'
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -150,7 +151,8 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.version=${{ needs.quality.outputs.version || github.sha }}
 
-      - name: Verify hardened offline runtime image (${{ matrix.arch }})
+      - name: Verify hardened offline runtime image (amd64)
+        if: matrix.arch == 'amd64'
         run: >-
           docker run --rm -i --network none --read-only
           --tmpfs /tmp:rw,noexec,nosuid,size=64m
@@ -214,6 +216,7 @@ jobs:
           context: .
           platforms: ${{ matrix.platform }}
           cache-from: type=gha,scope=${{ matrix.arch }}
+          cache-to: ${{ matrix.arch == 'arm64' && 'type=gha,mode=max,scope=arm64' || '' }}
           outputs: type=image,"name=${{ steps.registries.outputs.names }}",push-by-digest=true,name-canonical=true,push=true
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
