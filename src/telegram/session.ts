@@ -1,5 +1,6 @@
 import type { Context } from 'grammy';
 import { AppError } from '../errors.js';
+import { detectHardwareProfile } from '../resources.js';
 
 /** Ordinary reply threads are not forum topics and must not change a session's scope. */
 export function messageTopicId(message: { is_topic_message?: boolean; message_thread_id?: number }): number | undefined {
@@ -37,7 +38,7 @@ export class SessionStore {
 
   constructor(
     readonly ttlMs = 30 * 60_000,
-    readonly capacity = 1_000,
+    readonly capacity = detectHardwareProfile().constrained ? 256 : 1_000,
     private readonly now: () => number = Date.now,
   ) {
     if (!Number.isFinite(ttlMs) || ttlMs <= 0 || !Number.isSafeInteger(capacity) || capacity < 1) {
@@ -45,23 +46,27 @@ export class SessionStore {
     }
   }
 
+  private pruneEntry(key: string, entry: { expiresAt: Partial<Record<keyof SessionData, number>>; data: SessionData }, now: number): boolean {
+    let empty = true;
+    for (const field of Object.keys(entry.data) as (keyof SessionData)[]) {
+      if ((entry.expiresAt[field] ?? 0) <= now) { delete entry.data[field]; delete entry.expiresAt[field]; }
+      else empty = false;
+    }
+    if (empty) this.entries.delete(key);
+    return !empty;
+  }
+
   private prune(): void {
     const now = this.now();
-    for (const [key, entry] of this.entries) {
-      for (const field of Object.keys(entry.data) as (keyof SessionData)[]) {
-        if ((entry.expiresAt[field] ?? 0) <= now) { delete entry.data[field]; delete entry.expiresAt[field]; }
-      }
-      if (!Object.keys(entry.data).length) this.entries.delete(key);
-    }
+    for (const [key, entry] of this.entries) this.pruneEntry(key, entry, now);
   }
 
   get size(): number { this.prune(); return this.entries.size; }
 
   get(key: string | undefined): SessionData | undefined {
-    this.prune();
     if (!key || this.closed) return undefined;
     const entry = this.entries.get(key);
-    if (!entry) return undefined;
+    if (!entry || !this.pruneEntry(key, entry, this.now())) return undefined;
     return structuredClone(entry.data);
   }
 

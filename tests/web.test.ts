@@ -14,7 +14,7 @@ import { rateMetadata, RateService } from '../src/modules/rate.js';
 import { weatherMetadata, WeatherService } from '../src/modules/weather.js';
 import { stickerMetadata } from '../src/modules/sticker.js';
 import { subconvMetadata, SubconvService } from '../src/modules/subconv.js';
-import { relayMetadata, moderationMetadata, shuoMetadata } from '../src/modules/metadata.js';
+import { relayMetadata, moderationMetadata, shuoMetadata, remindMetadata } from '../src/modules/metadata.js';
 import { ShuoService } from '../src/modules/shuo.js';
 import { createShuoGithubClient, type ShuoGithubRequest } from '../src/modules/shuo-github.js';
 import { shuoDefaults, type ShuoSettingsSnapshot } from '../shared/schemas/shuo.js';
@@ -514,7 +514,7 @@ describe('HTTP adapters share the real Action executor', () => {
     const state = ai.admin(createInvocation({ actorId: 42, botId: 123456789, source: 'http', chat: { id: 42, type: 'private' }, language: 'en' }));
     expect(state.settings).toMatchObject({ enabled: false, presets: [], grants: [] });
     const catalog = await read();
-    expect(catalog.items).toHaveLength(50);
+    expect(catalog.items).toHaveLength(52);
     expect(catalog.items.map(item => item.id)).toEqual(catalog.items.map(item => item.id).sort());
     expect(catalog.items.map(item => item.id)).toEqual(expect.arrayContaining(['ai.search', 'alias.add', 'ai.mcp.call', 'ai.mcp.stdio.call', 'ai.sandbox.local.execute']));
     expect(catalog.items.some(item => item.id.startsWith('ai.admin.'))).toBe(false);
@@ -539,7 +539,7 @@ describe('HTTP adapters share the real Action executor', () => {
       expect(response.body).not.toContain(config.botToken);
       expect(response.body).not.toContain(config.web.oidcClientSecret);
     }
-    expect((await h.inject({ method: 'GET', url: '/api/modules', headers })).json()).toMatchObject({ data: [aliasMetadata, rssMetadata, rateMetadata, weatherMetadata, stickerMetadata, subconvMetadata, relayMetadata, moderationMetadata, shuoMetadata] });
+    expect((await h.inject({ method: 'GET', url: '/api/modules', headers })).json()).toMatchObject({ data: [aliasMetadata, rssMetadata, rateMetadata, weatherMetadata, stickerMetadata, subconvMetadata, relayMetadata, moderationMetadata, shuoMetadata, remindMetadata] });
     const http = (await h.inject({ method: 'GET', url: '/api/status', headers })).json<ActionResult>();
     const telegram = await h.executor.execute(createInvocation({ actorId: 42, source: 'telegram', botId: 123456789, chat: { id: 42, type: 'private' }, language: 'en' }), 'core.status', {});
     expect(http.status === 'succeeded' && http.data).toEqual(telegram.status === 'succeeded' && telegram.data);

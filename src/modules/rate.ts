@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { revisionSchema } from '../../shared/schemas/index.js';
 import { providerApiKeySchema, rateProviderUpdateSchema, type RateCurrencies, type RateInput, type RateProviderConfig, type RateProviderUpdate, type RateResult } from '../../shared/schemas/rate.js';
 import { AppError, throwIfAborted } from '../errors.js';
+import { detectHardwareProfile } from '../resources.js';
 import { JsonDocument, type JsonStorage } from '../storage.js';
 import type { CurrencyCatalog, CurrencyDefinition, CurrencyParse } from './currency.js';
 import { cancellable, createProviderJson, list, number, object, ProviderError, string, type ProviderJson } from './provider-http.js';
@@ -31,6 +32,7 @@ export class RateService {
   private catalogValue?: CurrencyCatalog;
   private catalogCodes?: readonly (readonly [string, string])[];
   private catalogDate?: string;
+  private catalogIdleTimer?: ReturnType<typeof setTimeout>;
   private runtimeTask?: Promise<typeof import('./rate-runtime.js')>;
   constructor(storage: JsonStorage, private readonly options: RateOptions = {}) {
     this.file = new JsonDocument(storage, 'rates.json', fileSchema);
@@ -82,6 +84,15 @@ export class RateService {
       this.catalogValue = new CurrencyCatalog(codes ?? Intl.supportedValuesOf('currency').map(code => [code, englishCurrencyNames.of(code)!] as const), this.now());
       this.catalogCodes = codes;
       this.catalogDate = date;
+    }
+    if (detectHardwareProfile().constrained) {
+      if (this.catalogIdleTimer) clearTimeout(this.catalogIdleTimer);
+      this.catalogIdleTimer = setTimeout(() => {
+        this.catalogIdleTimer = undefined;
+        this.catalogValue = undefined;
+        this.catalogCodes = undefined;
+      }, 5 * 60_000);
+      this.catalogIdleTimer.unref();
     }
     return this.catalogValue;
   }
@@ -200,25 +211,40 @@ export class RateService {
   async convert(input: RateInput, signal: AbortSignal): Promise<RateResult> {
     throwIfAborted(signal); throwIfAborted(this.abort.signal);
     try {
-      let fiatFailure: unknown;
-      try { await this.refreshFiat(signal); } catch (error) { throwIfAborted(signal); fiatFailure = error; }
-      const catalog = await this.catalog();
       const { CurrencyParseError, parseAmount, Money } = await this.runtime();
       throwIfAborted(signal); throwIfAborted(this.abort.signal);
-      let parsed: CurrencyParse;
-      if (input.query) parsed = catalog.parse(input.query);
-      else {
+      const parseWith = (catalog: CurrencyCatalog): CurrencyParse => {
+        if (input.query) return catalog.parse(input.query);
         const from = catalog.resolve(input.from!); const to = catalog.resolve(input.to!);
         if (!from.length || !to.length) throw new CurrencyParseError('CURRENCY');
         const amount = parseAmount(input.amount ?? '1');
-        parsed = from.length === 1 && to.length === 1 ? { kind: 'conversion', amount, from: from[0]!.code, to: to[0]!.code }
+        return from.length === 1 && to.length === 1 ? { kind: 'conversion', amount, from: from[0]!.code, to: to[0]!.code }
           : { kind: 'ambiguous', amount, from: from.map(item => item.code), to: to.map(item => item.code) };
+      };
+      let fiatFailure: unknown;
+      let fiatRefreshed = false;
+      const ensureFiat = async () => {
+        if (fiatRefreshed) return;
+        fiatRefreshed = true;
+        try { await this.refreshFiat(signal); } catch (error) { throwIfAborted(signal); fiatFailure = error; }
+      };
+      let catalog = await this.catalog();
+      let parsed: CurrencyParse;
+      try {
+        parsed = parseWith(catalog);
+      } catch (error) {
+        if (error instanceof CurrencyParseError && error.code === 'CURRENCY' && !this.snapshot().fiat) {
+          await ensureFiat();
+          catalog = await this.catalog();
+          parsed = parseWith(catalog);
+        } else throw error;
       }
       const definitions = catalog.list();
       const definition = (code: string) => definitions.find(item => item.code === code)!;
       if (parsed.kind === 'ambiguous') return { kind: 'ambiguous', amount: parsed.amount, from: parsed.from.map(definition), to: parsed.to.map(definition) };
       const from = definition(parsed.from); const to = definition(parsed.to);
       const needsFiat = [from, to].some(currency => currency.kind === 'fiat' && currency.code !== 'USD');
+      if (needsFiat) await ensureFiat();
       const fiat = this.snapshot().fiat;
       if (needsFiat && (!fiat || this.now() - fiat.updatedAt > 7 * 86_400_000)) throw fiatFailure ?? new ProviderError('NETWORK');
       await this.coins([from, to], signal);
@@ -234,5 +260,11 @@ export class RateService {
         unitRate: rate.toSignificantDigits(18).toFixed(), stale: Boolean(needsFiat && fiat && this.now() >= fiat.nextAt), sources };
     } catch (error) { throwIfAborted(signal); throw await this.safe(error); }
   }
-  async stop(): Promise<void> { this.abort.abort(); await Promise.allSettled([this.fiatTask, this.cryptoTask, this.runtimeTask]); this.catalogValue = undefined; this.catalogCodes = undefined; }
+  async stop(): Promise<void> {
+    this.abort.abort();
+    if (this.catalogIdleTimer) { clearTimeout(this.catalogIdleTimer); this.catalogIdleTimer = undefined; }
+    await Promise.allSettled([this.fiatTask, this.cryptoTask, this.runtimeTask]);
+    this.catalogValue = undefined;
+    this.catalogCodes = undefined;
+  }
 }

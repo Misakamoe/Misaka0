@@ -102,7 +102,7 @@
         "relay_settings_get": "Get relay status", "relay_settings_set": "Toggle relay mode",
         "ai_fetch": "Fetch web page", "ai_search": "Web search", "ai_preset_invoke": "Invoke model preset", "ai_memory_forget": "Delete memory", "ai_memory_propose": "Save memory", "ai_memory_read": "Read memory", "ai_memory_revise": "Update memory",
         "ai_automations_create": "Create task", "ai_automations_list": "List tasks", "ai_automations_pause": "Pause task", "ai_automations_remove": "Delete task", "ai_automations_update": "Update task",
-        "ai_skills_list": "List skills", "ai_skills_load": "Load skill", "ai_mcp_stdio_call": "Call local MCP", "ai_mcp_stdio_list": "List local MCP", "ai_mcp_stdio_read": "Read local MCP", "ai_mcp_stdio_resource": "Local MCP resource", "ai_sandbox_local_execute": "Run local sandbox",
+        "ai_skills_list": "List skills", "ai_skills_load": "Load skill", "ai_skills_save": "Save skill", "ai_skills_remove": "Remove skill", "ai_mcp_stdio_call": "Call local MCP", "ai_mcp_stdio_list": "List local MCP", "ai_mcp_stdio_read": "Read local MCP", "ai_mcp_stdio_resource": "Local MCP resource", "ai_sandbox_local_execute": "Run local sandbox",
         "ai_mcp_call": "Call MCP", "ai_mcp_list": "List MCP", "ai_mcp_read": "Read MCP", "ai_mcp_resource": "MCP resource", "ai_sandbox_execute": "Run remote sandbox", "ai_extensions_list": "List extensions", "ai_files_from_sticker": "Import sticker file"
       }
     },

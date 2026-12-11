@@ -11,6 +11,7 @@ import {
 import type { AccessService } from './access.js';
 import type { ConfigurationService } from './configuration.js';
 import { AppError, safeError, throwIfAborted } from './errors.js';
+import { detectHardwareProfile } from './resources.js';
 import { registerAiActions } from './ai/actions.js';
 import type { AiService } from './ai/service.js';
 import { modules } from './modules/index.js';
@@ -197,6 +198,7 @@ function canonical(value: unknown, depth = 0, budget = { nodes: 0, bytes: 0 }): 
 
 export class ActionExecutor {
   private readonly registry = new Map<string, AnyAction>();
+  private readonly toolSchemas = new Map<string, { inputSchema: Record<string, unknown>; outputSchema: Record<string, unknown> }>();
   private readonly approvals = new Map<string, Approval>();
   private readonly executions = new Map<string, Execution>();
   private readonly controllers = new Set<AbortController>();
@@ -212,8 +214,9 @@ export class ActionExecutor {
 
   constructor(private readonly services: ActionServices) {
     this.now = services.now ?? Date.now;
-    this.capacity = services.capacity ?? 5_000;
-    this.byteCapacity = services.byteCapacity ?? 8 * 1024 * 1024;
+    const constrained = detectHardwareProfile().constrained;
+    this.capacity = services.capacity ?? (constrained ? 512 : 5_000);
+    this.byteCapacity = services.byteCapacity ?? (constrained ? 1024 * 1024 : 8 * 1024 * 1024);
     this.registerCore();
     registerAliasActions(this, services.aliases);
     registerRssActions(this, services.rss);
@@ -234,12 +237,17 @@ export class ActionExecutor {
   register<I, O>(definition: ActionDefinition<I, O>): void {
     if (!/^[a-z][a-z0-9_.]{1,63}$/.test(definition.id) || this.registry.has(definition.id)
       || !Number.isSafeInteger(definition.timeoutMs) || definition.timeoutMs < 1 || definition.timeoutMs > 120_000) throw new AppError('INVALID_INPUT');
-    const schema = inputJsonSchema(definition.input);
-    if (schema.type !== 'object' || schema.additionalProperties !== false) throw new AppError('INVALID_INPUT');
-    z.toJSONSchema(definition.output, { target: 'draft-7', unrepresentable: 'throw' });
+    const inputSchema = inputJsonSchema(definition.input);
+    if (inputSchema.type !== 'object' || inputSchema.additionalProperties !== false) throw new AppError('INVALID_INPUT');
+    const outputSchema = z.toJSONSchema(definition.output, { target: 'draft-7', unrepresentable: 'throw' }) as Record<string, unknown>;
     if (Boolean(definition.modelOutput) !== Boolean(definition.aiOutput)) throw new AppError('INVALID_INPUT');
-    if (definition.aiOutput) z.toJSONSchema(definition.aiOutput, { target: 'draft-7', unrepresentable: 'throw' });
+    const aiOutputSchema = definition.aiOutput
+      ? z.toJSONSchema(definition.aiOutput, { target: 'draft-7', unrepresentable: 'throw' }) as Record<string, unknown>
+      : outputSchema;
     this.registry.set(definition.id, definition as AnyAction);
+    if (definition.aiVisible && definition.sources.includes('ai')) {
+      this.toolSchemas.set(definition.id, { inputSchema, outputSchema: aiOutputSchema });
+    }
   }
 
   async execute<T = unknown>(context: InvocationContext, id: string, rawInput: unknown): Promise<ActionResult<T>> {
@@ -364,14 +372,25 @@ export class ActionExecutor {
     if (!this.aiAvailable(context)) return [];
     const aiContext = createInvocation({ ...context, source: 'ai' });
     const tools = [];
+    let groupAdminChecked = false;
+    let groupAdminAllowed = false;
     for (const action of this.registry.values()) {
       try {
         this.basePolicy(action, aiContext);
-        if ((action.permission === 'group_admin' || action.permission === 'chat_manager' && context.chat.type !== 'private' && !this.services.access.isAdmin(context.actorId)) && (!this.services.groupAdmin
-          || !await this.services.groupAdmin(context.chat.id, context.actorId, context.signal))) continue;
+        if (action.permission === 'group_admin' || action.permission === 'chat_manager' && context.chat.type !== 'private' && !this.services.access.isAdmin(context.actorId)) {
+          if (!groupAdminChecked) {
+            groupAdminChecked = true;
+            groupAdminAllowed = Boolean(this.services.groupAdmin && await this.services.groupAdmin(context.chat.id, context.actorId, context.signal));
+          }
+          if (!groupAdminAllowed) continue;
+        }
         this.basePolicy(action, aiContext);
+        const schemas = this.toolSchemas.get(action.id) ?? {
+          inputSchema: inputJsonSchema(action.input),
+          outputSchema: z.toJSONSchema(action.aiOutput ?? action.output, { target: 'draft-7' }) as Record<string, unknown>,
+        };
         tools.push({ id: action.id, description: action.aiDescription ?? action.id, effect: action.effect,
-          inputSchema: inputJsonSchema(action.input), outputSchema: z.toJSONSchema(action.aiOutput ?? action.output, { target: 'draft-7' }) });
+          inputSchema: schemas.inputSchema, outputSchema: schemas.outputSchema });
       } catch { throwIfAborted(context.signal); }
     }
     return tools;

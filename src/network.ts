@@ -79,13 +79,31 @@ export async function readBody(response: NetworkResponse, signal: AbortSignal, m
     return Buffer.concat(chunks, size);
   } finally { signal.removeEventListener('abort', abort); response.body.destroy(); decoder?.destroy(); }
 }
+const DNS_CACHE_TTL_MS = 60_000;
+const DNS_CACHE_MAX = 256;
+const publicDnsCache = new Map<string, { expiresAt: number; addresses: LookupAddress[] }>();
+
 export async function resolveFeedAddresses(hostname: string, signal: AbortSignal,
-  lookup: (hostname: string) => Promise<LookupAddress[]> = name => dnsLookup(name, { all: true, verbatim: true }), query: NetworkTransport = networkGet): Promise<LookupAddress[]> {
-  const addresses = await abortable(lookup(hostname), signal);
+  lookup?: (hostname: string) => Promise<LookupAddress[]>, query: NetworkTransport = networkGet): Promise<LookupAddress[]> {
+  const useCache = !lookup && query === networkGet;
+  const key = hostname.toLowerCase();
+  if (useCache) {
+    const cached = publicDnsCache.get(key);
+    if (cached && cached.expiresAt > Date.now()) return cached.addresses;
+    if (cached) publicDnsCache.delete(key);
+  }
+  const resolveLookup = lookup ?? (name => dnsLookup(name, { all: true, verbatim: true }));
+  const addresses = await abortable(resolveLookup(hostname), signal);
   const fake = (address: string) => isIP(address) === 4 && /^198\.(18|19)\./.test(address);
-  if (!addresses.some(address => fake(address.address)) || addresses.some(address => !publicAddress(address.address) && !fake(address.address))) return addresses;
-  // TUN fake-IP DNS never grants access to reserved networks. Use pinned public TLS instead.
-  return resolvePublicAddresses(hostname, signal, query);
+  const resolved = !addresses.some(address => fake(address.address)) || addresses.some(address => !publicAddress(address.address) && !fake(address.address))
+    ? addresses
+    // TUN fake-IP DNS never grants access to reserved networks. Use pinned public TLS instead.
+    : await resolvePublicAddresses(hostname, signal, query);
+  if (useCache && resolved.length > 0 && resolved.every(address => publicAddress(address.address))) {
+    if (publicDnsCache.size >= DNS_CACHE_MAX) publicDnsCache.delete(publicDnsCache.keys().next().value!);
+    publicDnsCache.set(key, { expiresAt: Date.now() + DNS_CACHE_TTL_MS, addresses: resolved });
+  }
+  return resolved;
 }
 export async function resolvePublicAddresses(hostname: string, signal: AbortSignal, query: NetworkTransport = networkGet): Promise<LookupAddress[]> {
   const replies = await Promise.all(['A', 'AAAA'].map(async type => {

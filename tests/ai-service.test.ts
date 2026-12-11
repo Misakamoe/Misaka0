@@ -169,12 +169,12 @@ describe('real AI service and Action executor boundary', () => {
       subconv: ['subconv.generate_owned', 'subconv.options.set', 'subconv.settings.get', 'subconv.sources'],
       search: ['ai.fetch', 'ai.search'], memory: ['ai.memory.forget', 'ai.memory.propose', 'ai.memory.read', 'ai.memory.revise'],
       automation: ['ai.automations.create', 'ai.automations.list', 'ai.automations.pause', 'ai.automations.remove', 'ai.automations.update'],
-      skills: ['ai.skills.list', 'ai.skills.load'],
+      skills: ['ai.skills.list', 'ai.skills.load', 'ai.skills.remove', 'ai.skills.save'],
       local: ['ai.mcp.stdio.call', 'ai.mcp.stdio.list', 'ai.mcp.stdio.read', 'ai.mcp.stdio.resource', 'ai.sandbox.local.execute'],
       mcp: ['ai.mcp.call', 'ai.mcp.list', 'ai.mcp.read', 'ai.mcp.resource'], sandbox: ['ai.sandbox.execute'],
       ai: ['ai.extensions.list', 'ai.files.from_sticker', 'ai.preset.invoke'],
     });
-    expect(catalog.items).toHaveLength(50);
+    expect(catalog.items).toHaveLength(52);
     for (const locale of Object.values(locales)) for (const item of catalog.items) {
       const copy = locale.web.ai.toolPicker;
       expect(Object.hasOwn(copy.names, item.id.replaceAll('.', '_')), item.id).toBe(true);

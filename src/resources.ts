@@ -61,18 +61,32 @@ export function resolveHardwareProfile(sample: { cpus: number; totalBytes: numbe
   };
 }
 
+const HARDWARE_CACHE_TTL_MS = 2_000;
+let cachedHardwareStatic: { cpus: number; hostTotal: number; cgroupLimit: number | undefined } | undefined;
+let cachedHardwareDynamic: { at: number; profile: HardwareProfile } | undefined;
+
 export function detectHardwareProfile(): HardwareProfile {
-  let cpus: number;
-  try { cpus = Math.max(1, availableParallelism()); } catch { cpus = 1; }
-  const hostTotal = totalmem();
+  const now = Date.now();
+  if (cachedHardwareDynamic && now - cachedHardwareDynamic.at < HARDWARE_CACHE_TTL_MS) {
+    return cachedHardwareDynamic.profile;
+  }
+  if (!cachedHardwareStatic) {
+    let cpus: number;
+    try { cpus = Math.max(1, availableParallelism()); } catch { cpus = 1; }
+    const hostTotal = totalmem();
+    const cgroupLimit = process.platform === 'linux' ? readPositiveInt('/sys/fs/cgroup/memory.max') : undefined;
+    cachedHardwareStatic = { cpus, hostTotal, cgroupLimit };
+  }
+  const { cpus, hostTotal, cgroupLimit } = cachedHardwareStatic;
   const hostAvailable = readLinuxAvailableMemory() ?? freemem();
-  const cgroupLimit = process.platform === 'linux' ? readPositiveInt('/sys/fs/cgroup/memory.max') : undefined;
   const cgroupCurrent = cgroupLimit !== undefined ? readPositiveInt('/sys/fs/cgroup/memory.current') : undefined;
   const totalBytes = cgroupLimit !== undefined ? Math.min(hostTotal, cgroupLimit) : hostTotal;
   const availableBytes = cgroupLimit !== undefined && cgroupCurrent !== undefined
     ? Math.min(hostAvailable, Math.max(0, cgroupLimit - cgroupCurrent))
     : hostAvailable;
-  return resolveHardwareProfile({ cpus, totalBytes, availableBytes });
+  const profile = resolveHardwareProfile({ cpus, totalBytes, availableBytes });
+  cachedHardwareDynamic = { at: now, profile };
+  return profile;
 }
 
 export type ResourceKind = 'agent' | 'heavy';

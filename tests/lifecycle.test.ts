@@ -198,8 +198,8 @@ describe('application construction and startup', () => {
     const firstStart = f.app.start();
     expect(f.app.start()).toBe(firstStart);
     await firstStart;
-    expect(f.trace.slice(0, 15)).toEqual(['store:access.json', 'store:settings.json', 'store:preferences.json', 'store:aliases.json', 'store:rss.json', 'store:rates.json', 'store:weather.json', 'store:subconv.json', 'store:relay.json', 'store:shuo.json', 'store:moderation.json',
-      'web:factory', 'web:ready', 'api:getMe', 'api:deleteWebhook']);
+    expect(new Set(f.trace.slice(0, 11))).toEqual(new Set(['store:access.json', 'store:settings.json', 'store:preferences.json', 'store:aliases.json', 'store:rss.json', 'store:rates.json', 'store:weather.json', 'store:subconv.json', 'store:relay.json', 'store:shuo.json', 'store:remind.json']));
+    expect(f.trace.slice(11, 16)).toEqual(['store:moderation.json', 'web:factory', 'web:ready', 'api:getMe', 'api:deleteWebhook']);
     const menuIndices = f.trace.flatMap((entry, index) => entry === 'api:setMyCommands' ? [index] : []);
     expect(menuIndices).toHaveLength(16);
     const menus = f.calls.filter(call => call.method === 'setMyCommands');

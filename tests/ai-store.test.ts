@@ -246,7 +246,7 @@ describe('encrypted SQLite store', () => {
     expect(() => store.runUpdate(group, run.id, { revision: 0, state: 'completed', continuation: null })).toThrow('CONFLICT');
     const uncertain = store.runUpdate(group, run.id, { revision: running.revision, state: 'unknown', continuation: { outcome: 'unknown' } });
     expect(() => store.runUpdate(group, run.id, { revision: uncertain.revision, state: 'running', continuation: null })).toThrow('CONFLICT');
-    expect(() => store.runCreate(group, { conversationId: c.id, actorId: 2, presetId: 'fixed', settingsRevision: 0, continuation: 'x'.repeat(65_537) })).toThrow('CAPACITY');
+    expect(() => store.runCreate(group, { conversationId: c.id, actorId: 2, presetId: 'fixed', settingsRevision: 0, continuation: 'x'.repeat(262_145) })).toThrow('CAPACITY');
     store.close();
     const { store: reopened } = await fixture({ directory });
     expect(reopened.runListPending(group).items).toEqual([uncertain]);

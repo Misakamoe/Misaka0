@@ -69,7 +69,7 @@ export class JsonDocument<T extends Versioned> {
   ) {}
 
   async load(initial: T): Promise<void> {
-    await this.owner.lock.run(async () => {
+    await this.owner.lockFor(this.filename).run(async () => {
       const path = join(this.owner.directory, this.filename);
       try {
         const stat = await lstat(path);
@@ -96,7 +96,7 @@ export class JsonDocument<T extends Versioned> {
     mutate: (candidate: T) => boolean | void | Promise<boolean | void>,
     options: { revision?: number; signal?: AbortSignal; preflight?: (current: Readonly<T>) => boolean; sizeError?: 'CAPACITY' | 'STORAGE_ERROR' } = {},
   ): Promise<{ snapshot: T; changed: boolean }> {
-    return this.owner.lock.run(async () => {
+    return this.owner.lockFor(this.filename).run(async () => {
       this.owner.assertOpen();
       const current = this.snapshot();
       if (options.revision !== undefined && options.revision !== current.revision) throw new AppError('CONFLICT');
@@ -157,9 +157,16 @@ export class JsonDocument<T extends Versioned> {
 
 export class JsonStorage {
   readonly lock = new AsyncMutex();
+  private readonly fileLocks = new Map<string, AsyncMutex>();
   private closed = false;
 
   constructor(readonly directory: string, readonly options: StorageOptions = {}) {}
+
+  lockFor(filename: string): AsyncMutex {
+    let mutex = this.fileLocks.get(filename);
+    if (!mutex) this.fileLocks.set(filename, mutex = new AsyncMutex());
+    return mutex;
+  }
 
   async initialize(): Promise<void> {
     try {
@@ -171,5 +178,8 @@ export class JsonStorage {
   }
 
   assertOpen(): void { if (this.closed) throw new AppError('CANCELLED'); }
-  async close(): Promise<void> { this.closed = true; await this.lock.drain(); }
+  async close(): Promise<void> {
+    this.closed = true;
+    await Promise.all([this.lock.drain(), ...[...this.fileLocks.values()].map(mutex => mutex.drain())]);
+  }
 }

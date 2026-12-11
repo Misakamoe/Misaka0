@@ -102,7 +102,7 @@
         "relay_settings_get": "中継状態取得", "relay_settings_set": "中継切替",
         "ai_fetch": "Web ページ取得", "ai_search": "Web 検索", "ai_preset_invoke": "モデルプリセット呼出", "ai_memory_forget": "メモリ削除", "ai_memory_propose": "メモリ保存", "ai_memory_read": "メモリ読取", "ai_memory_revise": "メモリ更新",
         "ai_automations_create": "タスク作成", "ai_automations_list": "タスク一覧", "ai_automations_pause": "タスク停止", "ai_automations_remove": "タスク削除", "ai_automations_update": "タスク更新",
-        "ai_skills_list": "スキル一覧", "ai_skills_load": "スキル読込", "ai_mcp_stdio_call": "ローカル MCP 実行", "ai_mcp_stdio_list": "ローカル MCP 一覧", "ai_mcp_stdio_read": "ローカル MCP 読取", "ai_mcp_stdio_resource": "ローカル MCP リソース", "ai_sandbox_local_execute": "ローカル実行",
+        "ai_skills_list": "スキル一覧", "ai_skills_load": "スキル読込", "ai_skills_save": "スキル保存", "ai_skills_remove": "スキル削除", "ai_mcp_stdio_call": "ローカル MCP 実行", "ai_mcp_stdio_list": "ローカル MCP 一覧", "ai_mcp_stdio_read": "ローカル MCP 読取", "ai_mcp_stdio_resource": "ローカル MCP リソース", "ai_sandbox_local_execute": "ローカル実行",
         "ai_mcp_call": "MCP 実行", "ai_mcp_list": "MCP 一覧", "ai_mcp_read": "MCP 読取", "ai_mcp_resource": "MCP リソース", "ai_sandbox_execute": "リモート実行", "ai_extensions_list": "拡張一覧", "ai_files_from_sticker": "スタンプ取込"
       }
     },

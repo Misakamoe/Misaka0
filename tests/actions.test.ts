@@ -12,7 +12,7 @@ import { rateMetadata } from '../src/modules/rate.js';
 import { weatherMetadata } from '../src/modules/weather.js';
 import { stickerMetadata } from '../src/modules/sticker.js';
 import { subconvMetadata } from '../src/modules/subconv.js';
-import { relayMetadata, moderationMetadata, shuoMetadata } from '../src/modules/metadata.js';
+import { relayMetadata, moderationMetadata, shuoMetadata, remindMetadata } from '../src/modules/metadata.js';
 import { modules } from '../src/modules/index.js';
 import { coreFixture, invocation } from './support/core.js';
 
@@ -62,7 +62,7 @@ describe('shared Action execution and trusted context', () => {
     expect(ai).toEqual(telegram);
     expect(ai).toEqual({ runtime: 'grammy', version: '2.0.2', moduleCount: modules.length, aiAvailable: true });
     expect(f.effects.describeGroup).not.toHaveBeenCalled();
-    expect(data(await f.executor.execute(invocation(), 'modules.list', {}))).toEqual([aliasMetadata, rssMetadata, rateMetadata, weatherMetadata, stickerMetadata, subconvMetadata, relayMetadata, moderationMetadata, shuoMetadata]);
+    expect(data(await f.executor.execute(invocation(), 'modules.list', {}))).toEqual([aliasMetadata, rssMetadata, rateMetadata, weatherMetadata, stickerMetadata, subconvMetadata, relayMetadata, moderationMetadata, shuoMetadata, remindMetadata]);
   });
 
   it('rejects unregistered/archived actions and AI sources without disabling human entry points', async () => {

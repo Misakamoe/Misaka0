@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { supportedLocales, type Confirmation, type GroupPage, type Locale } from '../../shared/schemas';
 import type { AliasSnapshot } from '../../shared/schemas/alias';
@@ -22,56 +22,113 @@ function splitKeywords(text: string): string[] {
   return [...new Set(text.split(/[\n,，]+/).map(item => item.trim()).filter(Boolean))].slice(0, 20);
 }
 
+function useActionState() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const [saved, setSaved] = useState(false);
+
+  const run = useCallback(async (work: () => Promise<void>, options: { markSaved?: boolean; onError?: (failure: unknown) => void } = {}) => {
+    setBusy(true); setError(undefined);
+    if (options.markSaved !== false) setSaved(false);
+    try {
+      await work();
+      if (options.markSaved !== false) setSaved(true);
+    } catch (failure) {
+      setError(failure instanceof ApiError ? failure.code : errorCode(failure));
+      options.onError?.(failure);
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  return { busy, error, saved, setError, setSaved, run };
+}
+
+function LoadingGate({ error, onRetry }: { error?: string; onRetry(): void }) {
+  const { t } = useTranslation();
+  return error
+    ? <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p><button type="button" onClick={onRetry}>{t('common:actions.retry')}</button></div>
+    : <p className="loading" role="status">{t('state.loading')}</p>;
+}
+
+function PanelHeader({ title, description, error, saved }: { title: string; description: string; error?: string; saved?: boolean }) {
+  const { t } = useTranslation();
+  return <>
+    <h2>{title}</h2>
+    <p className="help">{description}</p>
+    {error && <p role="alert" className="notice error">{t(`common:errors.${error}`)}</p>}
+    {saved && <p role="status" className="notice">{t('state.saved')}</p>}
+  </>;
+}
+
+function SaveFooter({ dirty, busy, left }: { dirty: boolean; busy: boolean; left?: ReactNode }) {
+  const { t } = useTranslation();
+  return <div className="form-footer" data-dirty={dirty ? 'true' : undefined}>
+    {left ?? <span className="help">{dirty ? t('state.unsaved') : ''}</span>}
+    <button type="submit" className="primary" disabled={busy || !dirty}>{t('common:actions.save')}</button>
+  </div>;
+}
+
+function ProviderSourceBadge({ source }: { source: 'saved' | 'env' | 'none' }) {
+  const { t } = useTranslation();
+  return <span className={`state-badge ${source === 'none' ? '' : 'state-running'}`}>{t(`moduleConfig.providerSource.${source}`)}</span>;
+}
+
+function ProviderKeyField({
+  id, label, source, value, placeholder, help, busy, full, password = true, onChange, onClear,
+}: {
+  id: string; label: string; source: 'saved' | 'env' | 'none'; value: string; placeholder: string;
+  help?: string; busy: boolean; full?: boolean; password?: boolean; onChange(value: string): void; onClear?(): void;
+}) {
+  const { t } = useTranslation();
+  return <div className={full ? 'full' : undefined}>
+    <label className="field-label-row" htmlFor={id}>
+      <span>{label}</span>
+      <ProviderSourceBadge source={source} />
+    </label>
+    <input id={id} type={password ? 'password' : 'text'} autoComplete={password ? 'new-password' : undefined}
+      value={value} disabled={busy} placeholder={placeholder} onChange={event => onChange(event.target.value)} />
+    {help && <p className="help">{help}</p>}
+    {onClear && source === 'saved' && <button type="button" className="text-button danger-text" disabled={busy} onClick={onClear}>{t('moduleConfig.providerClearSaved')}</button>}
+  </div>;
+}
+
 function AliasConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   const { t } = useTranslation();
   const [data, setData] = useState<AliasSnapshot>();
   const [command, setCommand] = useState('weather');
   const [alias, setAlias] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
-  const [saved, setSaved] = useState(false);
+  const { busy, error, saved, setError, setSaved, run } = useActionState();
 
-  async function load() {
+  const load = useCallback(async () => {
     setError(undefined);
     try { setData(await query<AliasSnapshot>('/api/alias')); }
     catch (failure) { setError(errorCode(failure)); }
-  }
-  useEffect(() => { void load(); onDirty(false); }, [onDirty]);
+  }, [setError]);
+  useEffect(() => { void load(); onDirty(false); }, [load, onDirty]);
 
-  async function addAlias(event: React.FormEvent) {
+  const addAlias = (event: React.FormEvent) => {
     event.preventDefault();
     if (!data || busy || !alias.trim()) return;
-    setBusy(true); setError(undefined); setSaved(false);
-    try {
+    void run(async () => {
       await query('/api/alias/add', 'POST', { command: command.trim(), alias: alias.trim(), revision: data.revision });
-      setAlias(''); onDirty(false); setSaved(true);
-      await load();
-    } catch (failure) { setError(errorCode(failure)); }
-    finally { setBusy(false); }
-  }
+      setAlias(''); onDirty(false); await load();
+    });
+  };
 
-  async function removeAlias(cmd: string, name: string) {
+  const removeAlias = (cmd: string, name: string) => {
     if (!data || busy) return;
-    setBusy(true); setError(undefined); setSaved(false);
-    try {
+    void run(async () => {
       await query('/api/alias/remove', 'POST', { command: cmd, alias: name, revision: data.revision });
-      setSaved(true);
       await load();
-    } catch (failure) { setError(errorCode(failure)); }
-    finally { setBusy(false); }
-  }
+    });
+  };
 
-  if (!data) return error
-    ? <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p><button type="button" onClick={() => void load()}>{t('common:actions.retry')}</button></div>
-    : <p className="loading" role="status">{t('state.loading')}</p>;
-
+  if (!data) return <LoadingGate error={error} onRetry={() => void load()} />;
   const entries = Object.entries(data.aliases).filter(([, list]) => list.length > 0);
   return <section className="ai-panel">
-    <h2>{t('modules.aliasName')}</h2>
-    <p className="help">{t('modules.aliasDescription')}</p>
-    {error && <p role="alert" className="notice error">{t(`common:errors.${error}`)}</p>}
-    {saved && <p role="status" className="notice">{t('state.saved')}</p>}
-    <form className="ai-form-grid" onSubmit={event => void addAlias(event)}>
+    <PanelHeader title={t('modules.aliasName')} description={t('modules.aliasDescription')} error={error} saved={saved} />
+    <form className="ai-form-grid" onSubmit={addAlias}>
       <div>
         <label htmlFor="alias-command">{t('moduleConfig.alias.command')}</label>
         <select id="alias-command" value={command} disabled={busy} onChange={event => setCommand(event.target.value)}>
@@ -82,15 +139,13 @@ function AliasConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
         <label htmlFor="alias-name">{t('moduleConfig.alias.name')}</label>
         <input id="alias-name" value={alias} disabled={busy} placeholder="tq" onChange={event => { setAlias(event.target.value); onDirty(Boolean(event.target.value.trim())); setSaved(false); }} />
       </div>
-      <div className="full">
-        <button type="submit" className="primary" disabled={busy || !alias.trim()}>{t('moduleConfig.alias.add')}</button>
-      </div>
+      <div className="full"><button type="submit" className="primary" disabled={busy || !alias.trim()}>{t('moduleConfig.alias.add')}</button></div>
     </form>
     {entries.length ? <div className="table-scroll"><table>
       <thead><tr><th>{t('moduleConfig.alias.command')}</th><th>{t('moduleConfig.alias.aliases')}</th></tr></thead>
       <tbody>{entries.map(([cmd, list]) => <tr key={cmd}>
         <th scope="row"><code>/{cmd}</code></th>
-        <td><div className="ai-pill-row">{list.map(item => <button key={item} type="button" className="text-button" disabled={busy} onClick={() => void removeAlias(cmd, item)}>/{item} <span className="danger-glyph" aria-hidden="true">×</span></button>)}</div></td>
+        <td><div className="ai-pill-row">{list.map(item => <button key={item} type="button" className="text-button" disabled={busy} onClick={() => removeAlias(cmd, item)}>/{item} <span className="danger-glyph" aria-hidden="true">×</span></button>)}</div></td>
       </tr>)}</tbody>
     </table></div> : <p className="help">{t('moduleConfig.alias.empty')}</p>}
   </section>;
@@ -109,99 +164,67 @@ function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   const [editing, setEditing] = useState<RssSubscriptionView>();
   const [editInclude, setEditInclude] = useState('');
   const [editExclude, setEditExclude] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
-  const [saved, setSaved] = useState(false);
+  const { busy, error, saved, setError, setSaved, run } = useActionState();
 
-  async function load(targetPage = page) {
+  const load = useCallback(async (targetPage = page) => {
     setError(undefined);
     try {
       const [list, recommended] = await Promise.all([
         query<RssList>(`/api/rss?page=${targetPage}`),
         query<RssRecommendations>('/api/rss/recommendations').catch(() => ({ items: [] })),
       ]);
-      setData(list);
-      setRecs(recommended.items);
+      setData(list); setRecs(recommended.items);
     } catch (failure) { setError(errorCode(failure)); }
-  }
-  useEffect(() => { void load(page); onDirty(false); }, [page, onDirty]);
+  }, [page, setError]);
+  useEffect(() => { void load(page); onDirty(false); }, [page, load, onDirty]);
 
-  async function quickAdd(feedUrl: string) {
+  const quickAdd = (feedUrl: string) => {
     if (busy) return;
-    setBusy(true); setError(undefined); setSaved(false);
-    try {
-      await query('/api/rss', 'POST', { url: feedUrl, silent });
-      setSaved(true); await load(0); setPage(0);
-    } catch (failure) { setError(errorCode(failure)); }
-    finally { setBusy(false); }
-  }
+    void run(async () => { await query('/api/rss', 'POST', { url: feedUrl, silent }); await load(0); setPage(0); });
+  };
 
-  async function addFeed(event: React.FormEvent) {
+  const addFeed = (event: React.FormEvent) => {
     event.preventDefault();
     if (busy || !url.trim()) return;
-    setBusy(true); setError(undefined); setSaved(false);
-    const include = splitKeywords(includeText);
-    const exclude = splitKeywords(excludeText);
-    try {
+    const include = splitKeywords(includeText); const exclude = splitKeywords(excludeText);
+    void run(async () => {
       await query('/api/rss', 'POST', {
-        url: url.trim(),
-        ...(title.trim() ? { title: title.trim() } : {}),
-        silent,
+        url: url.trim(), ...(title.trim() ? { title: title.trim() } : {}), silent,
         ...(include.length || exclude.length ? { filters: { include, exclude } } : {}),
       });
-      setUrl(''); setTitle(''); setIncludeText(''); setExcludeText(''); onDirty(false); setSaved(true);
+      setUrl(''); setTitle(''); setIncludeText(''); setExcludeText(''); onDirty(false);
       await load(0); setPage(0);
-    } catch (failure) { setError(errorCode(failure)); }
-    finally { setBusy(false); }
-  }
+    });
+  };
 
-  async function toggleField(item: RssSubscriptionView, patch: { paused?: boolean; silent?: boolean }) {
+  const toggleField = (item: RssSubscriptionView, patch: { paused?: boolean; silent?: boolean }) => {
     if (busy) return;
-    setBusy(true); setError(undefined); setSaved(false);
-    try {
-      await query('/api/rss', 'PUT', { id: item.id, revision: item.revision, ...patch });
-      setSaved(true); await load(page);
-    } catch (failure) { setError(errorCode(failure)); }
-    finally { setBusy(false); }
-  }
+    void run(async () => { await query('/api/rss', 'PUT', { id: item.id, revision: item.revision, ...patch }); await load(page); });
+  };
 
-  async function saveFilters(event: React.FormEvent) {
+  const saveFilters = (event: React.FormEvent) => {
     event.preventDefault();
     if (!editing || busy) return;
-    setBusy(true); setError(undefined); setSaved(false);
-    const include = splitKeywords(editInclude);
-    const exclude = splitKeywords(editExclude);
-    try {
-      await query('/api/rss', 'PUT', {
-        id: editing.id, revision: editing.revision,
-        filters: include.length || exclude.length ? { include, exclude } : null,
-      });
-      setEditing(undefined); setSaved(true); await load(page);
-    } catch (failure) { setError(errorCode(failure)); }
-    finally { setBusy(false); }
-  }
+    const include = splitKeywords(editInclude); const exclude = splitKeywords(editExclude);
+    void run(async () => {
+      await query('/api/rss', 'PUT', { id: editing.id, revision: editing.revision, filters: include.length || exclude.length ? { include, exclude } : null });
+      setEditing(undefined); await load(page);
+    });
+  };
 
-  async function removeFeed(item: RssSubscriptionView) {
+  const removeFeed = (item: RssSubscriptionView) => {
     if (busy) return;
-    setBusy(true); setError(undefined); setSaved(false);
-    try {
+    void run(async () => {
       await query('/api/rss/remove', 'POST', { id: item.id, revision: item.revision });
       if (editing?.id === item.id) setEditing(undefined);
-      setSaved(true); await load(page);
-    } catch (failure) { setError(errorCode(failure)); }
-    finally { setBusy(false); }
-  }
+      await load(page);
+    });
+  };
 
-  if (!data) return error
-    ? <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p><button type="button" onClick={() => void load(page)}>{t('common:actions.retry')}</button></div>
-    : <p className="loading" role="status">{t('state.loading')}</p>;
-
+  if (!data) return <LoadingGate error={error} onRetry={() => void load(page)} />;
   return <section className="ai-panel">
-    <h2>{t('rss.name')}</h2>
-    <p className="help">{t('moduleConfig.rss.help')}</p>
-    {error && <p role="alert" className="notice error">{t(`common:errors.${error}`)}</p>}
-    {saved && <p role="status" className="notice">{t('state.saved')}</p>}
-    <form className="ai-form-grid" onSubmit={event => void addFeed(event)}>
+    <PanelHeader title={t('rss.name')} description={t('moduleConfig.rss.help')} error={error} saved={saved} />
+    <form className="ai-form-grid" onSubmit={addFeed}>
       <div className="full">
         <label htmlFor="rss-url">{t('moduleConfig.rss.url')}</label>
         <input id="rss-url" type="url" value={url} disabled={busy} placeholder="https://example.com/feed.xml" onChange={event => { setUrl(event.target.value); onDirty(Boolean(event.target.value.trim())); setSaved(false); }} />
@@ -213,36 +236,22 @@ function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
       <div className="ai-check-row" style={{ alignSelf: 'end' }}>
         <label><input type="checkbox" checked={silent} disabled={busy} onChange={event => setSilent(event.target.checked)} />{t('moduleConfig.rss.silent')}</label>
       </div>
-      <div>
-        <label htmlFor="rss-inc">{t('moduleConfig.rss.include')}</label>
-        <input id="rss-inc" value={includeText} disabled={busy} placeholder="AI, Release" onChange={event => setIncludeText(event.target.value)} />
-      </div>
-      <div>
-        <label htmlFor="rss-exc">{t('moduleConfig.rss.exclude')}</label>
-        <input id="rss-exc" value={excludeText} disabled={busy} placeholder="广告, 推广" onChange={event => setExcludeText(event.target.value)} />
-      </div>
-      <div className="full">
-        <button type="submit" className="primary" disabled={busy || !url.trim()}>{t('moduleConfig.rss.add')}</button>
-      </div>
+      <div><label htmlFor="rss-inc">{t('moduleConfig.rss.include')}</label><input id="rss-inc" value={includeText} disabled={busy} placeholder="AI, Release" onChange={event => setIncludeText(event.target.value)} /></div>
+      <div><label htmlFor="rss-exc">{t('moduleConfig.rss.exclude')}</label><input id="rss-exc" value={excludeText} disabled={busy} placeholder="广告, 推广" onChange={event => setExcludeText(event.target.value)} /></div>
+      <div className="full"><button type="submit" className="primary" disabled={busy || !url.trim()}>{t('moduleConfig.rss.add')}</button></div>
     </form>
 
     {recs.length > 0 && <div className="log-line" style={{ marginTop: 16 }}>
       <p className="help" style={{ marginBottom: 10 }}>{t('moduleConfig.rss.recommended')}</p>
       <div className="ai-preset-chips" style={{ marginBottom: 0 }}>
-        {recs.map(rec => <button key={rec.url} type="button" disabled={busy} onClick={() => void quickAdd(rec.url)}>+ {rec.title}</button>)}
+        {recs.map(rec => <button key={rec.url} type="button" disabled={busy} onClick={() => quickAdd(rec.url)}>+ {rec.title}</button>)}
       </div>
     </div>}
 
-    {editing && <form className="ai-form-grid log-line" style={{ marginTop: 16 }} onSubmit={event => void saveFilters(event)}>
+    {editing && <form className="ai-form-grid log-line" style={{ marginTop: 16 }} onSubmit={saveFilters}>
       <div className="full"><strong>{t('moduleConfig.rss.editFilters', { title: editing.title || editing.url })}</strong></div>
-      <div>
-        <label htmlFor="rss-edit-inc">{t('moduleConfig.rss.include')}</label>
-        <input id="rss-edit-inc" value={editInclude} disabled={busy} onChange={event => setEditInclude(event.target.value)} />
-      </div>
-      <div>
-        <label htmlFor="rss-edit-exc">{t('moduleConfig.rss.exclude')}</label>
-        <input id="rss-edit-exc" value={editExclude} disabled={busy} onChange={event => setEditExclude(event.target.value)} />
-      </div>
+      <div><label htmlFor="rss-edit-inc">{t('moduleConfig.rss.include')}</label><input id="rss-edit-inc" value={editInclude} disabled={busy} onChange={event => setEditInclude(event.target.value)} /></div>
+      <div><label htmlFor="rss-edit-exc">{t('moduleConfig.rss.exclude')}</label><input id="rss-edit-exc" value={editExclude} disabled={busy} onChange={event => setEditExclude(event.target.value)} /></div>
       <div className="full ai-pill-row">
         <button type="submit" className="primary" disabled={busy}>{t('common:actions.save')}</button>
         <button type="button" disabled={busy} onClick={() => setEditing(undefined)}>{t('common:actions.cancel')}</button>
@@ -253,19 +262,14 @@ function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
       <thead><tr><th>{t('moduleConfig.rss.feed')}</th><th>{t('moduleConfig.rss.filters')}</th><th>{t('groups.actions')}</th></tr></thead>
       <tbody>{data.items.map(item => <tr key={item.id}>
         <th scope="row"><span>{item.title || item.id}</span><p className="help mono">{item.url}</p></th>
-        <td>
-          <span className="help">
-            {item.filters?.include.length ? `+ ${item.filters.include.join(', ')}` : ''}
-            {item.filters?.include.length && item.filters?.exclude.length ? ' / ' : ''}
-            {item.filters?.exclude.length ? `- ${item.filters.exclude.join(', ')}` : ''}
-            {!item.filters?.include.length && !item.filters?.exclude.length ? '—' : ''}
-          </span>
-        </td>
+        <td><span className="help">
+          {[item.filters?.include.length ? `+ ${item.filters.include.join(', ')}` : '', item.filters?.exclude.length ? `- ${item.filters.exclude.join(', ')}` : ''].filter(Boolean).join(' / ') || '—'}
+        </span></td>
         <td><div className="ai-pill-row">
-          <button type="button" disabled={busy} onClick={() => void toggleField(item, { paused: !item.paused })}>{t(item.paused ? 'moduleConfig.rss.resume' : 'moduleConfig.rss.pause')}</button>
-          <button type="button" disabled={busy} onClick={() => void toggleField(item, { silent: !item.silent })}>{t(item.silent ? 'moduleConfig.rss.unmute' : 'moduleConfig.rss.silent')}</button>
+          <button type="button" disabled={busy} onClick={() => toggleField(item, { paused: !item.paused })}>{t(item.paused ? 'moduleConfig.rss.resume' : 'moduleConfig.rss.pause')}</button>
+          <button type="button" disabled={busy} onClick={() => toggleField(item, { silent: !item.silent })}>{t(item.silent ? 'moduleConfig.rss.unmute' : 'moduleConfig.rss.silent')}</button>
           <button type="button" disabled={busy} onClick={() => { setEditing(item); setEditInclude((item.filters?.include ?? []).join(', ')); setEditExclude((item.filters?.exclude ?? []).join(', ')); }}>{t('moduleConfig.rss.filters')}</button>
-          <button type="button" className="danger-text" disabled={busy} onClick={() => void removeFeed(item)}>{t('common:actions.delete')}</button>
+          <button type="button" className="danger-text" disabled={busy} onClick={() => removeFeed(item)}>{t('common:actions.delete')}</button>
         </div></td>
       </tr>)}</tbody>
     </table></div> : <p className="help">{t('moduleConfig.rss.empty')}</p>}
@@ -277,102 +281,61 @@ function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   </section>;
 }
 
-function ProviderSourceBadge({ source }: { source: 'saved' | 'env' | 'none' }) {
-  const { t } = useTranslation();
-  return <span className={`state-badge ${source === 'none' ? '' : 'state-running'}`}>
-    {t(`moduleConfig.providerSource.${source}`)}
-  </span>;
-}
-
 function RateConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   const { t } = useTranslation();
   const [config, setConfig] = useState<RateProviderConfig>();
   const [keyInput, setKeyInput] = useState('');
   const [coinGeckoInput, setCoinGeckoInput] = useState('');
-  const [error, setError] = useState<string>();
-  const [saved, setSaved] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const { busy, error, saved, setError, setSaved, run } = useActionState();
 
   const load = useCallback(async () => {
     setError(undefined);
     try { setConfig(await query<RateProviderConfig>('/api/rate/provider')); }
     catch (failure) { setError(errorCode(failure)); }
-  }, []);
+  }, [setError]);
   useEffect(() => { void load(); }, [load]);
 
   const dirty = Boolean(keyInput.trim() || coinGeckoInput.trim());
   useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
 
-  async function save(event: React.FormEvent) {
+  const save = (event: React.FormEvent) => {
     event.preventDefault();
     if (!config || busy || !dirty) return;
-    setBusy(true); setError(undefined); setSaved(false);
-    try {
+    void run(async () => {
       const payload: { revision: number; exchangeRateKey?: string; coinGeckoKey?: string } = { revision: config.revision };
       if (keyInput.trim()) payload.exchangeRateKey = keyInput.trim();
       if (coinGeckoInput.trim()) payload.coinGeckoKey = coinGeckoInput.trim();
-      const next = await query<RateProviderConfig>('/api/rate/provider', 'PUT', payload);
-      setConfig(next); setKeyInput(''); setCoinGeckoInput(''); setSaved(true);
-    } catch (failure) { setError(errorCode(failure)); }
-    finally { setBusy(false); }
-  }
+      setConfig(await query<RateProviderConfig>('/api/rate/provider', 'PUT', payload));
+      setKeyInput(''); setCoinGeckoInput('');
+    });
+  };
 
-  async function clearSaved(target: 'exchangeRate' | 'coinGecko') {
+  const clearSaved = (target: 'exchangeRate' | 'coinGecko') => {
     if (!config || busy) return;
-    if (target === 'exchangeRate' && config.exchangeRateSource !== 'saved') return;
-    if (target === 'coinGecko' && config.coinGeckoSource !== 'saved') return;
-    setBusy(true); setError(undefined); setSaved(false);
-    try {
-      const payload = target === 'exchangeRate'
-        ? { revision: config.revision, exchangeRateKey: null }
-        : { revision: config.revision, coinGeckoKey: null };
-      const next = await query<RateProviderConfig>('/api/rate/provider', 'PUT', payload);
-      setConfig(next);
+    if (target === 'exchangeRate' ? config.exchangeRateSource !== 'saved' : config.coinGeckoSource !== 'saved') return;
+    void run(async () => {
+      const payload = target === 'exchangeRate' ? { revision: config.revision, exchangeRateKey: null } : { revision: config.revision, coinGeckoKey: null };
+      setConfig(await query<RateProviderConfig>('/api/rate/provider', 'PUT', payload));
       if (target === 'exchangeRate') setKeyInput(''); else setCoinGeckoInput('');
-      setSaved(true);
-    } catch (failure) { setError(errorCode(failure)); }
-    finally { setBusy(false); }
-  }
+    });
+  };
 
-  if (!config) return error
-    ? <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p><button type="button" onClick={() => void load()}>{t('common:actions.retry')}</button></div>
-    : <p className="loading" role="status">{t('state.loading')}</p>;
-
+  if (!config) return <LoadingGate error={error} onRetry={() => void load()} />;
   return <section className="ai-panel">
-    <h2>{t('rate.name')}</h2>
-    <p className="help">{t('moduleConfig.rate.help')}</p>
-    {error && <p role="alert" className="notice error">{t(`common:errors.${error}`)}</p>}
-    {saved && <p role="status" className="notice">{t('state.saved')}</p>}
-    <form noValidate onSubmit={event => void save(event)}>
+    <PanelHeader title={t('rate.name')} description={t('moduleConfig.rate.help')} error={error} saved={saved} />
+    <form noValidate onSubmit={save}>
       <div className="ai-form-grid">
-        <div className="full">
-          <label className="field-label-row" htmlFor="rate-api-key">
-            <span>{t('moduleConfig.rate.apiKey')}</span>
-            <ProviderSourceBadge source={config.exchangeRateSource} />
-          </label>
-          <input id="rate-api-key" type="password" autoComplete="new-password" value={keyInput} disabled={busy}
-            placeholder={config.exchangeRateConfigured ? t('moduleConfig.providerKeepPlaceholder') : 'ExchangeRate-API Key'}
-            onChange={event => { setKeyInput(event.target.value); setSaved(false); }} />
-          <p className="help">{t('moduleConfig.rate.apiKeyHelp')}</p>
-        </div>
-        <div className="full">
-          <label className="field-label-row" htmlFor="rate-coingecko-key">
-            <span>{t('moduleConfig.rate.coinGeckoKey')}</span>
-            <ProviderSourceBadge source={config.coinGeckoSource} />
-          </label>
-          <input id="rate-coingecko-key" type="password" autoComplete="new-password" value={coinGeckoInput} disabled={busy}
-            placeholder={config.coinGeckoConfigured ? t('moduleConfig.providerKeepPlaceholder') : 'CoinGecko Demo API Key'}
-            onChange={event => { setCoinGeckoInput(event.target.value); setSaved(false); }} />
-          <p className="help">{t('moduleConfig.rate.coinGeckoKeyHelp')}</p>
-        </div>
+        <ProviderKeyField id="rate-api-key" label={t('moduleConfig.rate.apiKey')} source={config.exchangeRateSource} value={keyInput} busy={busy} full
+          placeholder={config.exchangeRateConfigured ? t('moduleConfig.providerKeepPlaceholder') : 'ExchangeRate-API Key'}
+          help={t('moduleConfig.rate.apiKeyHelp')} onChange={v => { setKeyInput(v); setSaved(false); }} />
+        <ProviderKeyField id="rate-coingecko-key" label={t('moduleConfig.rate.coinGeckoKey')} source={config.coinGeckoSource} value={coinGeckoInput} busy={busy} full
+          placeholder={config.coinGeckoConfigured ? t('moduleConfig.providerKeepPlaceholder') : 'CoinGecko Demo API Key'}
+          help={t('moduleConfig.rate.coinGeckoKeyHelp')} onChange={v => { setCoinGeckoInput(v); setSaved(false); }} />
       </div>
-      <div className="form-footer" data-dirty={dirty ? 'true' : undefined}>
-        <div className="button-row">
-          {config.exchangeRateSource === 'saved' && <button type="button" className="danger-text" disabled={busy} onClick={() => void clearSaved('exchangeRate')}>{t('moduleConfig.providerClearSaved')} (ExchangeRate)</button>}
-          {config.coinGeckoSource === 'saved' && <button type="button" className="danger-text" disabled={busy} onClick={() => void clearSaved('coinGecko')}>{t('moduleConfig.providerClearSaved')} (CoinGecko)</button>}
-        </div>
-        <button type="submit" className="primary" disabled={busy || !dirty}>{t('common:actions.save')}</button>
-      </div>
+      <SaveFooter dirty={dirty} busy={busy} left={<div className="button-row">
+        {config.exchangeRateSource === 'saved' && <button type="button" className="danger-text" disabled={busy} onClick={() => clearSaved('exchangeRate')}>{t('moduleConfig.providerClearSaved')} (ExchangeRate)</button>}
+        {config.coinGeckoSource === 'saved' && <button type="button" className="danger-text" disabled={busy} onClick={() => clearSaved('coinGecko')}>{t('moduleConfig.providerClearSaved')} (CoinGecko)</button>}
+      </div>} />
     </form>
   </section>;
 }
@@ -387,155 +350,96 @@ function WeatherConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   const [qweatherKey, setQweatherKey] = useState('');
   const [openWeatherKey, setOpenWeatherKey] = useState('');
   const [openMeteo, setOpenMeteo] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
-  const [saved, setSaved] = useState(false);
+  const { busy, error, saved, setError, setSaved, run } = useActionState();
 
-  async function load() {
+  const load = useCallback(async () => {
     setError(undefined);
     try {
       const [def, prov] = await Promise.all([
         query<{ revision: number; location: WeatherLocation | null }>('/api/weather/default'),
         query<WeatherProviderConfig>('/api/weather/provider'),
       ]);
-      setCurrent(def);
-      setProvider(prov);
-      setQweatherHost(prov.qweatherHost);
-      setOpenMeteo(prov.openMeteo);
+      setCurrent(def); setProvider(prov); setQweatherHost(prov.qweatherHost); setOpenMeteo(prov.openMeteo);
     } catch (failure) { setError(errorCode(failure)); }
-  }
-  useEffect(() => { void load(); onDirty(false); }, [onDirty]);
+  }, [setError]);
+  useEffect(() => { void load(); onDirty(false); }, [load, onDirty]);
 
-  const providerDirty = Boolean(provider && (
-    qweatherKey.trim() !== ''
-    || openWeatherKey.trim() !== ''
-    || qweatherHost.trim() !== provider.qweatherHost
-    || openMeteo !== provider.openMeteo
-  ));
+  const providerDirty = Boolean(provider && (qweatherKey.trim() !== '' || openWeatherKey.trim() !== '' || qweatherHost.trim() !== provider.qweatherHost || openMeteo !== provider.openMeteo));
   useEffect(() => { onDirty(providerDirty || Boolean(searchText.trim())); }, [providerDirty, searchText, onDirty]);
 
-  async function search(event: React.FormEvent) {
+  const search = (event: React.FormEvent) => {
     event.preventDefault();
     if (busy || !searchText.trim()) return;
-    setBusy(true); setError(undefined);
-    try {
+    void run(async () => {
       const res = await query<{ locations: WeatherLocation[] }>('/api/weather/search', 'POST', { query: searchText.trim() });
       setResults(res.locations);
-    } catch (failure) { setError(errorCode(failure)); }
-    finally { setBusy(false); }
-  }
+    }, { markSaved: false });
+  };
 
-  async function applyDefault(location: WeatherLocation | null) {
+  const applyDefault = (location: WeatherLocation | null) => {
     if (!current || busy) return;
-    setBusy(true); setError(undefined); setSaved(false);
-    try {
-      const next = await query<{ revision: number; location: WeatherLocation | null }>('/api/weather/default', 'PUT', { revision: current.revision, location });
-      setCurrent(next); setResults([]); setSearchText(''); setSaved(true);
-    } catch (failure) { setError(errorCode(failure)); }
-    finally { setBusy(false); }
-  }
+    void run(async () => {
+      setCurrent(await query<{ revision: number; location: WeatherLocation | null }>('/api/weather/default', 'PUT', { revision: current.revision, location }));
+      setResults([]); setSearchText('');
+    });
+  };
 
-  async function saveProvider(event: React.FormEvent) {
+  const applyProvider = (next: WeatherProviderConfig) => { setProvider(next); setQweatherHost(next.qweatherHost); setOpenMeteo(next.openMeteo); };
+
+  const saveProvider = (event: React.FormEvent) => {
     event.preventDefault();
     if (!provider || busy || !providerDirty) return;
-    setBusy(true); setError(undefined); setSaved(false);
-    try {
+    void run(async () => {
       const body: Record<string, unknown> = { revision: provider.revision, openMeteo };
       if (qweatherKey.trim()) body.qweatherKey = qweatherKey.trim();
       if (openWeatherKey.trim()) body.openWeatherKey = openWeatherKey.trim();
-      if (qweatherHost.trim() !== provider.qweatherHost) body.qweatherHost = qweatherHost.trim() ? qweatherHost.trim() : null;
-      const next = await query<WeatherProviderConfig>('/api/weather/provider', 'PUT', body);
-      setProvider(next); setQweatherHost(next.qweatherHost); setOpenMeteo(next.openMeteo);
-      setQweatherKey(''); setOpenWeatherKey(''); setSaved(true);
-    } catch (failure) { setError(errorCode(failure)); }
-    finally { setBusy(false); }
-  }
+      if (qweatherHost.trim() !== provider.qweatherHost) body.qweatherHost = qweatherHost.trim() || null;
+      applyProvider(await query<WeatherProviderConfig>('/api/weather/provider', 'PUT', body));
+      setQweatherKey(''); setOpenWeatherKey('');
+    });
+  };
 
-  async function clearProviderField(field: 'openWeatherKey' | 'qweatherKey' | 'qweatherHost') {
+  const clearProviderField = (field: 'openWeatherKey' | 'qweatherKey' | 'qweatherHost') => {
     if (!provider || busy) return;
-    setBusy(true); setError(undefined); setSaved(false);
-    try {
-      const next = await query<WeatherProviderConfig>('/api/weather/provider', 'PUT', { revision: provider.revision, [field]: null });
-      setProvider(next); setQweatherHost(next.qweatherHost); setOpenMeteo(next.openMeteo);
+    void run(async () => {
+      applyProvider(await query<WeatherProviderConfig>('/api/weather/provider', 'PUT', { revision: provider.revision, [field]: null }));
       if (field === 'qweatherKey') setQweatherKey('');
       if (field === 'openWeatherKey') setOpenWeatherKey('');
-      setSaved(true);
-    } catch (failure) { setError(errorCode(failure)); }
-    finally { setBusy(false); }
-  }
+    });
+  };
 
-  if (!current || !provider) return error
-    ? <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p><button type="button" onClick={() => void load()}>{t('common:actions.retry')}</button></div>
-    : <p className="loading" role="status">{t('state.loading')}</p>;
-
+  if (!current || !provider) return <LoadingGate error={error} onRetry={() => void load()} />;
   return <section className="ai-panel">
-    <h2>{t('weather.name')}</h2>
-    <p className="help">{t('moduleConfig.weather.help')}</p>
-    {error && <p role="alert" className="notice error">{t(`common:errors.${error}`)}</p>}
-    {saved && <p role="status" className="notice">{t('state.saved')}</p>}
+    <PanelHeader title={t('weather.name')} description={t('moduleConfig.weather.help')} error={error} saved={saved} />
     <p><strong>{t('moduleConfig.weather.current')}:</strong> {current.location ? current.location.label : t('moduleConfig.weather.none')}</p>
-    {current.location && <p><button type="button" className="danger-text" disabled={busy} onClick={() => void applyDefault(null)}>{t('moduleConfig.weather.clear')}</button></p>}
-    <form className="ai-form-grid" onSubmit={event => void search(event)}>
-      <div>
-        <label htmlFor="weather-search-input">{t('moduleConfig.weather.searchLabel')}</label>
-        <input id="weather-search-input" value={searchText} disabled={busy} placeholder="Tokyo / 北京" onChange={event => { setSearchText(event.target.value); setSaved(false); }} />
-      </div>
-      <div style={{ alignSelf: 'end' }}>
-        <button type="submit" className="primary" disabled={busy || !searchText.trim()}>{t('moduleConfig.weather.searchButton')}</button>
-      </div>
+    {current.location && <p><button type="button" className="danger-text" disabled={busy} onClick={() => applyDefault(null)}>{t('moduleConfig.weather.clear')}</button></p>}
+    <form className="ai-form-grid" onSubmit={search}>
+      <div><label htmlFor="weather-search-input">{t('moduleConfig.weather.searchLabel')}</label><input id="weather-search-input" value={searchText} disabled={busy} placeholder="Tokyo / 北京" onChange={event => { setSearchText(event.target.value); setSaved(false); }} /></div>
+      <div style={{ alignSelf: 'end' }}><button type="submit" className="primary" disabled={busy || !searchText.trim()}>{t('moduleConfig.weather.searchButton')}</button></div>
     </form>
-    {results.length > 0 && <div className="table-scroll"><table>
-      <tbody>{results.map(loc => <tr key={loc.id}>
-        <th scope="row">{loc.label}</th>
-        <td><button type="button" disabled={busy} onClick={() => void applyDefault(loc)}>{t('moduleConfig.weather.setDefault')}</button></td>
-      </tr>)}</tbody>
-    </table></div>}
+    {results.length > 0 && <div className="table-scroll"><table><tbody>{results.map(loc => <tr key={loc.id}>
+      <th scope="row">{loc.label}</th>
+      <td><button type="button" disabled={busy} onClick={() => applyDefault(loc)}>{t('moduleConfig.weather.setDefault')}</button></td>
+    </tr>)}</tbody></table></div>}
 
     <hr style={{ margin: '24px 0', border: 0, borderTop: '1px solid var(--line)' }} />
     <h3>{t('moduleConfig.weather.providersTitle')}</h3>
     <p className="help">{t('moduleConfig.weather.providersHelp')}</p>
-    <form noValidate onSubmit={event => void saveProvider(event)}>
+    <form noValidate onSubmit={saveProvider}>
       <div className="ai-check-row" style={{ marginBottom: 14 }}>
-        <label>
-          <input type="checkbox" checked={openMeteo} disabled={busy} onChange={event => { setOpenMeteo(event.target.checked); setSaved(false); }} />
-          {t('moduleConfig.weather.openMeteo')}
-        </label>
+        <label><input type="checkbox" checked={openMeteo} disabled={busy} onChange={event => { setOpenMeteo(event.target.checked); setSaved(false); }} />{t('moduleConfig.weather.openMeteo')}</label>
       </div>
       <div className="ai-form-grid">
-        <div>
-          <label className="field-label-row" htmlFor="weather-qw-host">
-            <span>{t('moduleConfig.weather.qweatherHost')}</span>
-            <ProviderSourceBadge source={provider.qweatherHostSource} />
-          </label>
-          <input id="weather-qw-host" value={qweatherHost} disabled={busy} placeholder="abc.re.qweatherapi.com"
-            onChange={event => { setQweatherHost(event.target.value); setSaved(false); }} />
-          {provider.qweatherHostSource === 'saved' && <button type="button" className="text-button danger-text" disabled={busy} onClick={() => void clearProviderField('qweatherHost')}>{t('moduleConfig.providerClearSaved')}</button>}
-        </div>
-        <div>
-          <label className="field-label-row" htmlFor="weather-qw-key">
-            <span>{t('moduleConfig.weather.qweatherKey')}</span>
-            <ProviderSourceBadge source={provider.qweatherKeySource} />
-          </label>
-          <input id="weather-qw-key" type="password" autoComplete="new-password" value={qweatherKey} disabled={busy}
-            placeholder={provider.qweatherKeyConfigured ? t('moduleConfig.providerKeepPlaceholder') : 'QWeather API Key'}
-            onChange={event => { setQweatherKey(event.target.value); setSaved(false); }} />
-          {provider.qweatherKeySource === 'saved' && <button type="button" className="text-button danger-text" disabled={busy} onClick={() => void clearProviderField('qweatherKey')}>{t('moduleConfig.providerClearSaved')}</button>}
-        </div>
-        <div className="full">
-          <label className="field-label-row" htmlFor="weather-ow-key">
-            <span>{t('moduleConfig.weather.openWeatherKey')}</span>
-            <ProviderSourceBadge source={provider.openWeatherSource} />
-          </label>
-          <input id="weather-ow-key" type="password" autoComplete="new-password" value={openWeatherKey} disabled={busy}
-            placeholder={provider.openWeatherConfigured ? t('moduleConfig.providerKeepPlaceholder') : 'OpenWeatherMap API Key'}
-            onChange={event => { setOpenWeatherKey(event.target.value); setSaved(false); }} />
-          {provider.openWeatherSource === 'saved' && <button type="button" className="text-button danger-text" disabled={busy} onClick={() => void clearProviderField('openWeatherKey')}>{t('moduleConfig.providerClearSaved')}</button>}
-        </div>
+        <ProviderKeyField id="weather-qw-host" label={t('moduleConfig.weather.qweatherHost')} source={provider.qweatherHostSource} value={qweatherHost} busy={busy} password={false}
+          placeholder="abc.re.qweatherapi.com" onChange={v => { setQweatherHost(v); setSaved(false); }} onClear={() => clearProviderField('qweatherHost')} />
+        <ProviderKeyField id="weather-qw-key" label={t('moduleConfig.weather.qweatherKey')} source={provider.qweatherKeySource} value={qweatherKey} busy={busy}
+          placeholder={provider.qweatherKeyConfigured ? t('moduleConfig.providerKeepPlaceholder') : 'QWeather API Key'}
+          onChange={v => { setQweatherKey(v); setSaved(false); }} onClear={() => clearProviderField('qweatherKey')} />
+        <ProviderKeyField id="weather-ow-key" label={t('moduleConfig.weather.openWeatherKey')} source={provider.openWeatherSource} value={openWeatherKey} busy={busy} full
+          placeholder={provider.openWeatherConfigured ? t('moduleConfig.providerKeepPlaceholder') : 'OpenWeatherMap API Key'}
+          onChange={v => { setOpenWeatherKey(v); setSaved(false); }} onClear={() => clearProviderField('openWeatherKey')} />
       </div>
-      <div className="form-footer" data-dirty={providerDirty ? 'true' : undefined}>
-        <span className="help">{providerDirty ? t('state.unsaved') : ''}</span>
-        <button type="submit" className="primary" disabled={busy || !providerDirty}>{t('common:actions.save')}</button>
-      </div>
+      <SaveFooter dirty={providerDirty} busy={busy} />
     </form>
   </section>;
 }
@@ -544,62 +448,40 @@ function SubconvConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   const { t } = useTranslation();
   const [snapshot, setSnapshot] = useState<SubconvSnapshot>();
   const [draft, setDraft] = useState<SubconvSettings>();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
-  const [saved, setSaved] = useState(false);
+  const { busy, error, saved, setError, setSaved, run } = useActionState();
 
-  async function load() {
+  const apply = (value: SubconvSnapshot) => { setSnapshot(value); setDraft(structuredClone(value.settings)); };
+  const load = useCallback(async () => {
     setError(undefined);
-    try {
-      const value = await query<SubconvSnapshot>('/api/subconv/settings');
-      setSnapshot(value); setDraft(structuredClone(value.settings));
-    } catch (failure) { setError(errorCode(failure)); }
-  }
-  useEffect(() => { void load(); onDirty(false); }, [onDirty]);
+    try { apply(await query<SubconvSnapshot>('/api/subconv/settings')); }
+    catch (failure) { setError(errorCode(failure)); }
+  }, [setError]);
+  useEffect(() => { void load(); onDirty(false); }, [load, onDirty]);
 
   const dirty = Boolean(snapshot && draft && JSON.stringify(snapshot.settings) !== JSON.stringify(draft));
   useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
 
-  async function save(event: React.FormEvent) {
+  const save = (event: React.FormEvent) => {
     event.preventDefault();
     if (!snapshot || !draft || busy) return;
-    setBusy(true); setError(undefined); setSaved(false);
-    try {
-      const next = await query<SubconvSnapshot>('/api/subconv/settings', 'PUT', { revision: snapshot.revision, settings: draft });
-      setSnapshot(next); setDraft(structuredClone(next.settings)); setSaved(true);
-    } catch (failure) { setError(errorCode(failure)); }
-    finally { setBusy(false); }
-  }
+    void run(async () => apply(await query<SubconvSnapshot>('/api/subconv/settings', 'PUT', { revision: snapshot.revision, settings: draft })));
+  };
 
-  async function reset() {
+  const reset = () => {
     if (!snapshot || busy) return;
-    setBusy(true); setError(undefined); setSaved(false);
-    try {
-      const next = await query<SubconvSnapshot>('/api/subconv/settings/reset', 'POST', { revision: snapshot.revision });
-      setSnapshot(next); setDraft(structuredClone(next.settings)); setSaved(true);
-    } catch (failure) { setError(errorCode(failure)); }
-    finally { setBusy(false); }
-  }
+    void run(async () => apply(await query<SubconvSnapshot>('/api/subconv/settings/reset', 'POST', { revision: snapshot.revision })));
+  };
 
-  if (!snapshot || !draft) return error
-    ? <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p><button type="button" onClick={() => void load()}>{t('common:actions.retry')}</button></div>
-    : <p className="loading" role="status">{t('state.loading')}</p>;
-
+  if (!snapshot || !draft) return <LoadingGate error={error} onRetry={() => void load()} />;
   const updateOptions = <K extends keyof SubconvSettings['options']>(key: K, value: SubconvSettings['options'][K]) => {
     setDraft(current => current ? { ...current, options: { ...current.options, [key]: value } } : current);
     setSaved(false);
   };
 
-  return <form className="ai-panel" noValidate onSubmit={event => void save(event)}>
-    <h2>{t('subconv.name')}</h2>
-    <p className="help">{t('subconv.description')}</p>
-    {error && <p role="alert" className="notice error">{t(`common:errors.${error}`)}</p>}
-    {saved && <p role="status" className="notice">{t('state.saved')}</p>}
+  return <form className="ai-panel" noValidate onSubmit={save}>
+    <PanelHeader title={t('subconv.name')} description={t('subconv.description')} error={error} saved={saved} />
     <div className="ai-form-grid">
-      <div className="full">
-        <label htmlFor="subconv-backend">{t('moduleConfig.subconv.backend')}</label>
-        <input id="subconv-backend" type="url" value={draft.backend} disabled={busy} placeholder="https://sub.example.com/sub" onChange={event => { setDraft({ ...draft, backend: event.target.value }); setSaved(false); }} />
-      </div>
+      <div className="full"><label htmlFor="subconv-backend">{t('moduleConfig.subconv.backend')}</label><input id="subconv-backend" type="url" value={draft.backend} disabled={busy} placeholder="https://sub.example.com/sub" onChange={event => { setDraft({ ...draft, backend: event.target.value }); setSaved(false); }} /></div>
       <div>
         <label htmlFor="subconv-target">{t('moduleConfig.subconv.target')}</label>
         <select id="subconv-target" value={draft.options.target} disabled={busy} onChange={event => updateOptions('target', event.target.value as SubconvSettings['options']['target'])}>
@@ -614,22 +496,10 @@ function SubconvConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
           {subconvPresets.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
         </select>
       </div>
-      <div className="full">
-        <label htmlFor="subconv-remote">{t('moduleConfig.subconv.remoteConfig')}</label>
-        <input id="subconv-remote" type="url" value={draft.options.remoteConfig} disabled={busy} onChange={event => updateOptions('remoteConfig', event.target.value)} />
-      </div>
-      <div>
-        <label htmlFor="subconv-include">{t('moduleConfig.subconv.include')}</label>
-        <input id="subconv-include" value={draft.options.include} disabled={busy} onChange={event => updateOptions('include', event.target.value)} />
-      </div>
-      <div>
-        <label htmlFor="subconv-exclude">{t('moduleConfig.subconv.exclude')}</label>
-        <input id="subconv-exclude" value={draft.options.exclude} disabled={busy} onChange={event => updateOptions('exclude', event.target.value)} />
-      </div>
-      <div>
-        <label htmlFor="subconv-filename">{t('moduleConfig.subconv.filename')}</label>
-        <input id="subconv-filename" value={draft.options.filename} disabled={busy} onChange={event => updateOptions('filename', event.target.value)} />
-      </div>
+      <div className="full"><label htmlFor="subconv-remote">{t('moduleConfig.subconv.remoteConfig')}</label><input id="subconv-remote" type="url" value={draft.options.remoteConfig} disabled={busy} onChange={event => updateOptions('remoteConfig', event.target.value)} /></div>
+      <div><label htmlFor="subconv-include">{t('moduleConfig.subconv.include')}</label><input id="subconv-include" value={draft.options.include} disabled={busy} onChange={event => updateOptions('include', event.target.value)} /></div>
+      <div><label htmlFor="subconv-exclude">{t('moduleConfig.subconv.exclude')}</label><input id="subconv-exclude" value={draft.options.exclude} disabled={busy} onChange={event => updateOptions('exclude', event.target.value)} /></div>
+      <div><label htmlFor="subconv-filename">{t('moduleConfig.subconv.filename')}</label><input id="subconv-filename" value={draft.options.filename} disabled={busy} onChange={event => updateOptions('filename', event.target.value)} /></div>
       {subconvTriStateFields.map(field => <div key={field}>
         <label htmlFor={`subconv-${field}`}>{field.toUpperCase()}</label>
         <select id={`subconv-${field}`} value={draft.options[field] === null ? 'default' : draft.options[field] ? 'true' : 'false'} disabled={busy}
@@ -641,15 +511,9 @@ function SubconvConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
       </div>)}
     </div>
     <div className="ai-check-row" style={{ marginTop: 12 }}>
-      {subconvBooleanFields.map(field => <label key={field}>
-        <input type="checkbox" checked={draft.options[field]} disabled={busy} onChange={event => updateOptions(field, event.target.checked)} />
-        {t(`moduleConfig.subconv.flags.${field}`)}
-      </label>)}
+      {subconvBooleanFields.map(field => <label key={field}><input type="checkbox" checked={draft.options[field]} disabled={busy} onChange={event => updateOptions(field, event.target.checked)} />{t(`moduleConfig.subconv.flags.${field}`)}</label>)}
     </div>
-    <div className="form-footer" data-dirty={dirty ? 'true' : undefined}>
-      <button type="button" className="danger-text" disabled={busy} onClick={() => void reset()}>{t('moduleConfig.subconv.reset')}</button>
-      <button type="submit" className="primary" disabled={busy || !dirty}>{t('common:actions.save')}</button>
-    </div>
+    <SaveFooter dirty={dirty} busy={busy} left={<button type="button" className="danger-text" disabled={busy} onClick={reset}>{t('moduleConfig.subconv.reset')}</button>} />
   </form>;
 }
 
@@ -657,15 +521,13 @@ function RelayConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   const { t, i18n } = useTranslation();
   const [data, setData] = useState<RelaySettings>();
   const [enabled, setEnabled] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
-  const [saved, setSaved] = useState(false);
   const [contacts, setContacts] = useState<RelayContactList>();
   const [contactPage, setContactPage] = useState(0);
   const [selectedId, setSelectedId] = useState<string>();
   const [history, setHistory] = useState<RelayHistory>();
   const [historyPage, setHistoryPage] = useState(0);
   const [historyError, setHistoryError] = useState<string>();
+  const { busy, error, saved, setError, setSaved, run } = useActionState();
 
   const loadContacts = useCallback(async (page: number) => {
     try { setContacts(await query<RelayContactList>(`/api/relay/contacts?page=${page}`)); }
@@ -678,54 +540,43 @@ function RelayConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
     catch (failure) { setHistoryError(errorCode(failure)); }
   }, []);
 
-  async function load() {
+  const load = useCallback(async () => {
     setError(undefined);
     try {
       const value = await query<RelaySettings>('/api/relay/settings');
       setData(value); setEnabled(value.enabled);
       if (value.ownerBound) await loadContacts(contactPage);
     } catch (failure) { setError(errorCode(failure)); }
-  }
-  useEffect(() => { void load(); onDirty(false); }, [onDirty]);
+  }, [contactPage, loadContacts, setError]);
+  useEffect(() => { void load(); onDirty(false); }, [load, onDirty]);
   useEffect(() => { if (data?.ownerBound) void loadContacts(contactPage); }, [data?.ownerBound, contactPage, loadContacts]);
   useEffect(() => { if (selectedId) void loadHistory(selectedId, historyPage); }, [selectedId, historyPage, loadHistory]);
   const dirty = Boolean(data && enabled !== data.enabled);
   useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
 
-  async function save(event: React.FormEvent) {
+  const save = (event: React.FormEvent) => {
     event.preventDefault();
     if (!data || busy) return;
-    setBusy(true); setError(undefined); setSaved(false);
-    try {
+    void run(async () => {
       const next = await query<RelaySettings>('/api/relay/settings', 'PUT', { enabled, revision: data.revision });
-      setData(next); setEnabled(next.enabled); setSaved(true);
+      setData(next); setEnabled(next.enabled);
       if (next.ownerBound) await loadContacts(contactPage);
-    } catch (failure) { setError(errorCode(failure)); }
-    finally { setBusy(false); }
-  }
+    });
+  };
 
-  if (!data) return error
-    ? <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p><button type="button" onClick={() => void load()}>{t('common:actions.retry')}</button></div>
-    : <p className="loading" role="status">{t('state.loading')}</p>;
-
+  if (!data) return <LoadingGate error={error} onRetry={() => void load()} />;
   return <div className="ai-panel">
-    <form onSubmit={event => void save(event)}>
-      <h2>{t('modules.relayName')}</h2>
-      <p className="help">{t('modules.relayDescription')}</p>
-      {error && <p role="alert" className="notice error">{t(`common:errors.${error}`)}</p>}
-      {saved && <p role="status" className="notice">{t('state.saved')}</p>}
+    <form onSubmit={save}>
+      <PanelHeader title={t('modules.relayName')} description={t('modules.relayDescription')} error={error} saved={saved} />
       <div className="ai-check-row" style={{ marginBottom: 12 }}>
         <label><input type="checkbox" checked={enabled} disabled={busy} onChange={event => { setEnabled(event.target.checked); setSaved(false); }} />{t('moduleConfig.relay.enabled')}</label>
       </div>
       <p className="help">{t(data.ownerBound ? 'moduleConfig.relay.ownerBound' : 'moduleConfig.relay.ownerUnbound')}</p>
-      <div className="form-footer" data-dirty={dirty ? 'true' : undefined}>
-        <span className="help">{dirty ? t('state.unsaved') : ''}</span>
-        <button type="submit" className="primary" disabled={busy || !dirty}>{t('common:actions.save')}</button>
-      </div>
+      <SaveFooter dirty={dirty} busy={busy} />
     </form>
     {data.ownerBound && <section className="log-line">
       <h2>{t('moduleConfig.relay.contactsTitle')}</h2>
-      {contacts && contacts.items.length ? <>
+      {contacts?.items.length ? <>
         <div className="table-scroll"><table>
           <thead><tr><th>{t('moduleConfig.relay.visitor')}</th><th>{t('status.state')}</th><th>{t('groups.actions')}</th></tr></thead>
           <tbody>{contacts.items.map(item => <tr key={item.id}>
@@ -776,90 +627,74 @@ function ModerationConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   const [blockedText, setBlockedText] = useState('');
   const [allowedText, setAllowedText] = useState('');
   const [exemptText, setExemptText] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
-  const [saved, setSaved] = useState(false);
+  const { busy, error, saved, setError, setSaved, run } = useActionState();
 
-  async function loadGroups() {
+  const loadGroups = useCallback(async () => {
     setError(undefined);
     try {
       const page = await query<GroupPage>('/api/groups?page=0');
       setGroups(page.items);
       if (page.items[0] && chatId === undefined) setChatId(page.items[0].id);
     } catch (failure) { setError(errorCode(failure)); }
-  }
-  useEffect(() => { void loadGroups(); onDirty(false); }, [onDirty]);
+  }, [chatId, setError]);
+  useEffect(() => { void loadGroups(); onDirty(false); }, [loadGroups, onDirty]);
 
-  async function loadGroup(targetId: number) {
+  const loadGroup = useCallback(async (targetId: number) => {
     setError(undefined); setSaved(false);
     try {
       const value = await query<ModerationSnapshot>(`/api/moderation/${targetId}/settings`);
-      setSnapshot(value);
-      setDraft(structuredClone(value.settings));
+      setSnapshot(value); setDraft(structuredClone(value.settings));
       setKeywordsText(value.settings.rules.keywordGroups.map(group => group.join(', ')).join('\n'));
       setBlockedText(value.settings.rules.blockedDomains.join(', '));
       setAllowedText(value.settings.rules.allowedDomains.join(', '));
       setExemptText(value.settings.rules.exemptUserIds.join(', '));
     } catch (failure) { setError(errorCode(failure)); }
-  }
-  useEffect(() => { if (chatId !== undefined) void loadGroup(chatId); }, [chatId]);
+  }, [setError, setSaved]);
+  useEffect(() => { if (chatId !== undefined) void loadGroup(chatId); }, [chatId, loadGroup]);
 
-  function buildSettings(): ModerationSettings | undefined {
-    if (!draft) return undefined;
-    const keywordGroups = keywordsText.split('\n').map(line => line.split(/[,，]+/).map(item => item.trim()).filter(Boolean)).filter(group => group.length > 0);
-    const blockedDomains = blockedText.split(/[\n,，]+/).map(item => item.trim()).filter(Boolean);
-    const allowedDomains = allowedText.split(/[\n,，]+/).map(item => item.trim()).filter(Boolean);
-    const exemptUserIds = [...new Set(exemptText.split(/[\s,，]+/).map(item => Number(item.trim())).filter(n => Number.isSafeInteger(n) && n > 0))];
-    return {
-      ...draft,
-      rules: { ...draft.rules, keywordGroups, blockedDomains, allowedDomains, exemptUserIds },
-    };
-  }
-
-  const candidate = buildSettings();
+  const candidate: ModerationSettings | undefined = draft ? {
+    ...draft,
+    rules: {
+      ...draft.rules,
+      keywordGroups: keywordsText.split('\n').map(line => line.split(/[,，]+/).map(item => item.trim()).filter(Boolean)).filter(group => group.length > 0),
+      blockedDomains: blockedText.split(/[\n,，]+/).map(item => item.trim()).filter(Boolean),
+      allowedDomains: allowedText.split(/[\n,，]+/).map(item => item.trim()).filter(Boolean),
+      exemptUserIds: [...new Set(exemptText.split(/[\s,，]+/).map(item => Number(item.trim())).filter(n => Number.isSafeInteger(n) && n > 0))],
+    },
+  } : undefined;
   const dirty = Boolean(snapshot && candidate && JSON.stringify(snapshot.settings) !== JSON.stringify(candidate));
   useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
 
-  async function save(event: React.FormEvent) {
+  const save = (event: React.FormEvent) => {
     event.preventDefault();
     if (!snapshot || !candidate || chatId === undefined || busy) return;
-    setBusy(true); setError(undefined); setSaved(false);
-    try {
+    void run(async () => {
       const next = await query<ModerationSnapshot>(`/api/moderation/${chatId}/settings`, 'PUT', { revision: snapshot.revision, settings: candidate });
-      setSnapshot(next); setDraft(structuredClone(next.settings)); setSaved(true);
-    } catch (failure) { setError(errorCode(failure)); }
-    finally { setBusy(false); }
-  }
+      setSnapshot(next); setDraft(structuredClone(next.settings));
+    });
+  };
 
-  async function resumeGroup() {
+  const resumeGroup = () => {
     if (!snapshot || chatId === undefined || busy) return;
-    setBusy(true); setError(undefined); setSaved(false);
-    try {
+    void run(async () => {
       const next = await query<ModerationSnapshot>(`/api/moderation/${chatId}/resume`, 'POST', { revision: snapshot.revision });
-      setSnapshot(next); setDraft(structuredClone(next.settings)); setSaved(true);
-    } catch (failure) { setError(errorCode(failure)); }
-    finally { setBusy(false); }
-  }
+      setSnapshot(next); setDraft(structuredClone(next.settings));
+    });
+  };
 
-  if (!groups) return error
-    ? <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p><button type="button" onClick={() => void loadGroups()}>{t('common:actions.retry')}</button></div>
-    : <p className="loading" role="status">{t('state.loading')}</p>;
-
+  if (!groups) return <LoadingGate error={error} onRetry={() => void loadGroups()} />;
   if (!groups.length) return <section className="ai-panel"><h2>{t('modules.moderationName')}</h2><p className="help">{t('moduleConfig.moderation.noGroups')}</p></section>;
 
   return <section className="ai-panel">
-    <h2>{t('modules.moderationName')}</h2>
-    <p className="help">{t('modules.moderationDescription')}</p>
-    {error && <p role="alert" className="notice error">{t(`common:errors.${error}`)}</p>}
-    {saved && <p role="status" className="notice">{t('state.saved')}</p>}
+    <PanelHeader title={t('modules.moderationName')} description={t('modules.moderationDescription')} error={error} saved={saved} />
     <div style={{ marginBottom: 16 }}>
       <label htmlFor="mod-group-select">{t('moduleConfig.moderation.group')}</label>
       <select id="mod-group-select" value={chatId ?? ''} disabled={busy} onChange={event => setChatId(Number(event.target.value))}>
         {groups.map(group => <option key={group.id} value={group.id}>{group.title || group.id} ({group.id})</option>)}
       </select>
     </div>
-    {snapshot && draft && <form noValidate onSubmit={event => void save(event)}>
-      {snapshot.paused && <p className="notice error">{t('moduleConfig.moderation.paused')} <button type="button" disabled={busy} onClick={() => void resumeGroup()}>{t('moduleConfig.moderation.resume')}</button></p>}
+    {snapshot && draft && <form noValidate onSubmit={save}>
+      {snapshot.paused && <p className="notice error">{t('moduleConfig.moderation.paused')} <button type="button" disabled={busy} onClick={resumeGroup}>{t('moduleConfig.moderation.resume')}</button></p>}
       <div className="ai-form-grid">
         <div className="ai-check-row full">
           <label><input type="checkbox" checked={draft.listening} disabled={busy} onChange={event => setDraft({ ...draft, listening: event.target.checked })} />{t('moduleConfig.moderation.listening')}</label>
@@ -877,42 +712,15 @@ function ModerationConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
             {supportedLocales.map(loc => <option key={loc} value={loc}>{t(`common:languages.${loc}`)}</option>)}
           </select>
         </div>
-        <div>
-          <label htmlFor="mod-verify-timeout">{t('moduleConfig.moderation.verifyTimeout')}</label>
-          <input id="mod-verify-timeout" type="number" min={30} max={240} value={draft.verification.timeoutSeconds} disabled={busy}
-            onChange={event => setDraft({ ...draft, verification: { ...draft.verification, timeoutSeconds: Math.max(30, Math.min(240, Number(event.target.value) || 120)) } })} />
-        </div>
-        <div>
-          <label htmlFor="mod-digest-time">{t('moduleConfig.moderation.digestTime')}</label>
-          <input id="mod-digest-time" value={draft.digest.time} placeholder="23:00" disabled={busy}
-            onChange={event => setDraft({ ...draft, digest: { ...draft.digest, time: event.target.value } })} />
-        </div>
-        <div>
-          <label htmlFor="mod-digest-tz">{t('moduleConfig.moderation.digestTimeZone')}</label>
-          <input id="mod-digest-tz" value={draft.digest.timeZone ?? ''} placeholder={snapshot.botTimeZone} disabled={busy}
-            onChange={event => setDraft({ ...draft, digest: { ...draft.digest, timeZone: event.target.value.trim() || null } })} />
-        </div>
-        <div className="full">
-          <label htmlFor="mod-keywords">{t('moduleConfig.moderation.keywords')}</label>
-          <textarea id="mod-keywords" rows={3} value={keywordsText} disabled={busy} placeholder="广告, 代购" onChange={event => setKeywordsText(event.target.value)} />
-        </div>
-        <div>
-          <label htmlFor="mod-blocked">{t('moduleConfig.moderation.blockedDomains')}</label>
-          <input id="mod-blocked" value={blockedText} disabled={busy} placeholder="spam.example" onChange={event => setBlockedText(event.target.value)} />
-        </div>
-        <div>
-          <label htmlFor="mod-allowed">{t('moduleConfig.moderation.allowedDomains')}</label>
-          <input id="mod-allowed" value={allowedText} disabled={busy} placeholder="github.com" onChange={event => setAllowedText(event.target.value)} />
-        </div>
-        <div className="full">
-          <label htmlFor="mod-exempt">{t('moduleConfig.moderation.exemptUsers')}</label>
-          <input id="mod-exempt" value={exemptText} disabled={busy} placeholder="123456, 789012" onChange={event => setExemptText(event.target.value)} />
-        </div>
+        <div><label htmlFor="mod-verify-timeout">{t('moduleConfig.moderation.verifyTimeout')}</label><input id="mod-verify-timeout" type="number" min={30} max={240} value={draft.verification.timeoutSeconds} disabled={busy} onChange={event => setDraft({ ...draft, verification: { ...draft.verification, timeoutSeconds: Math.max(30, Math.min(240, Number(event.target.value) || 120)) } })} /></div>
+        <div><label htmlFor="mod-digest-time">{t('moduleConfig.moderation.digestTime')}</label><input id="mod-digest-time" value={draft.digest.time} placeholder="23:00" disabled={busy} onChange={event => setDraft({ ...draft, digest: { ...draft.digest, time: event.target.value } })} /></div>
+        <div><label htmlFor="mod-digest-tz">{t('moduleConfig.moderation.digestTimeZone')}</label><input id="mod-digest-tz" value={draft.digest.timeZone ?? ''} placeholder={snapshot.botTimeZone} disabled={busy} onChange={event => setDraft({ ...draft, digest: { ...draft.digest, timeZone: event.target.value.trim() || null } })} /></div>
+        <div className="full"><label htmlFor="mod-keywords">{t('moduleConfig.moderation.keywords')}</label><textarea id="mod-keywords" rows={3} value={keywordsText} disabled={busy} placeholder="广告, 代购" onChange={event => setKeywordsText(event.target.value)} /></div>
+        <div><label htmlFor="mod-blocked">{t('moduleConfig.moderation.blockedDomains')}</label><input id="mod-blocked" value={blockedText} disabled={busy} placeholder="spam.example" onChange={event => setBlockedText(event.target.value)} /></div>
+        <div><label htmlFor="mod-allowed">{t('moduleConfig.moderation.allowedDomains')}</label><input id="mod-allowed" value={allowedText} disabled={busy} placeholder="github.com" onChange={event => setAllowedText(event.target.value)} /></div>
+        <div className="full"><label htmlFor="mod-exempt">{t('moduleConfig.moderation.exemptUsers')}</label><input id="mod-exempt" value={exemptText} disabled={busy} placeholder="123456, 789012" onChange={event => setExemptText(event.target.value)} /></div>
       </div>
-      <div className="form-footer" data-dirty={dirty ? 'true' : undefined}>
-        <span className="help">{dirty ? t('state.unsaved') : ''}</span>
-        <button type="submit" className="primary" disabled={busy || !dirty}>{t('common:actions.save')}</button>
-      </div>
+      <SaveFooter dirty={dirty} busy={busy} />
     </form>}
   </section>;
 }
@@ -921,89 +729,53 @@ function ShuoConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   const { t } = useTranslation();
   const [snapshot, setSnapshot] = useState<ShuoSettingsSnapshot>();
   const [draft, setDraft] = useState<ShuoSettings>();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
-  const [saved, setSaved] = useState(false);
   const [pending, setPending] = useState<Confirmation>();
+  const { busy, error, saved, setError, setSaved, run } = useActionState();
 
-  async function load() {
+  const apply = (value: ShuoSettingsSnapshot) => { setSnapshot(value); setDraft(structuredClone(value.saved)); };
+  const load = useCallback(async () => {
     setError(undefined);
-    try {
-      const value = await query<ShuoSettingsSnapshot>('/api/modules/shuo/config');
-      setSnapshot(value); setDraft(structuredClone(value.saved));
-    } catch (failure) { setError(errorCode(failure)); }
-  }
-  useEffect(() => { void load(); onDirty(false); }, [onDirty]);
+    try { apply(await query<ShuoSettingsSnapshot>('/api/modules/shuo/config')); }
+    catch (failure) { setError(errorCode(failure)); }
+  }, [setError]);
+  useEffect(() => { void load(); onDirty(false); }, [load, onDirty]);
 
   const dirty = Boolean(snapshot && draft && JSON.stringify(snapshot.saved) !== JSON.stringify(draft));
   useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
 
-  async function save(event: React.FormEvent) {
+  const save = (event: React.FormEvent) => {
     event.preventDefault();
     if (!snapshot || !draft || busy) return;
-    setBusy(true); setError(undefined); setSaved(false);
-    try {
+    void run(async () => {
       const result = await action<ShuoSettingsSnapshot>('/api/modules/shuo/config', 'PUT', { revision: snapshot.revision, settings: draft });
-      if (result.status === 'succeeded') {
-        setSnapshot(result.data); setDraft(structuredClone(result.data.saved)); setSaved(true);
-      } else if (result.status === 'pending_confirmation') {
-        setPending(result.confirmation);
-      }
-    } catch (failure) { setError(errorCode(failure)); }
-    finally { setBusy(false); }
-  }
+      if (result.status === 'succeeded') { apply(result.data); setSaved(true); }
+      else if (result.status === 'pending_confirmation') setPending(result.confirmation);
+    }, { markSaved: false });
+  };
 
-  async function confirmSave() {
+  const confirmSave = () => {
     if (!pending || busy) return;
-    setBusy(true); setError(undefined);
-    try {
-      const next = await query<ShuoSettingsSnapshot>('/api/confirm', 'POST', { token: pending.token });
-      setSnapshot(next); setDraft(structuredClone(next.saved)); setSaved(true); setPending(undefined);
-    } catch (failure) {
-      setError(failure instanceof ApiError ? failure.code : errorCode(failure));
+    void run(async () => {
+      apply(await query<ShuoSettingsSnapshot>('/api/confirm', 'POST', { token: pending.token }));
       setPending(undefined);
-    } finally { setBusy(false); }
-  }
+    }, { onError: () => setPending(undefined) });
+  };
 
-  if (!snapshot || !draft) return error
-    ? <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p><button type="button" onClick={() => void load()}>{t('common:actions.retry')}</button></div>
-    : <p className="loading" role="status">{t('state.loading')}</p>;
+  if (!snapshot || !draft) return <LoadingGate error={error} onRetry={() => void load()} />;
+  const setField = <K extends keyof ShuoSettings>(key: K, value: ShuoSettings[K]) => { setDraft({ ...draft, [key]: value }); setSaved(false); };
 
-  return <form className="ai-panel" noValidate onSubmit={event => void save(event)}>
-    <h2>{t('shuo.name')}</h2>
-    <p className="help">{t('shuo.description')}</p>
-    {error && <p role="alert" className="notice error">{t(`common:errors.${error}`)}</p>}
-    {saved && <p role="status" className="notice">{t('state.saved')}</p>}
+  return <form className="ai-panel" noValidate onSubmit={save}>
+    <PanelHeader title={t('shuo.name')} description={t('shuo.description')} error={error} saved={saved} />
     <div className="ai-form-grid">
-      <div className="ai-check-row full">
-        <label><input type="checkbox" checked={draft.enabled} disabled={busy} onChange={event => { setDraft({ ...draft, enabled: event.target.checked }); setSaved(false); }} />{t('shuo.fields.enabled')}</label>
-      </div>
-      <div>
-        <label htmlFor="shuo-repo">{t('shuo.fields.repository')}</label>
-        <input id="shuo-repo" value={draft.repository} disabled={busy} placeholder="owner/repo" onChange={event => { setDraft({ ...draft, repository: event.target.value }); setSaved(false); }} />
-      </div>
-      <div>
-        <label htmlFor="shuo-branch">{t('shuo.fields.branch')}</label>
-        <input id="shuo-branch" value={draft.branch} disabled={busy} placeholder="main" onChange={event => { setDraft({ ...draft, branch: event.target.value }); setSaved(false); }} />
-      </div>
-      <div className="full">
-        <label htmlFor="shuo-path">{t('shuo.fields.path')}</label>
-        <input id="shuo-path" value={draft.path} disabled={busy} placeholder="shuoshuo.json" onChange={event => { setDraft({ ...draft, path: event.target.value }); setSaved(false); }} />
-      </div>
-      <div>
-        <label htmlFor="shuo-author">{t('shuo.fields.author')}</label>
-        <input id="shuo-author" value={draft.author} disabled={busy} onChange={event => { setDraft({ ...draft, author: event.target.value }); setSaved(false); }} />
-      </div>
-      <div>
-        <label htmlFor="shuo-avatar">{t('shuo.fields.avatar')}</label>
-        <input id="shuo-avatar" type="url" value={draft.avatar} disabled={busy} placeholder="https://example.com/avatar.png" onChange={event => { setDraft({ ...draft, avatar: event.target.value }); setSaved(false); }} />
-      </div>
+      <div className="ai-check-row full"><label><input type="checkbox" checked={draft.enabled} disabled={busy} onChange={event => setField('enabled', event.target.checked)} />{t('shuo.fields.enabled')}</label></div>
+      <div><label htmlFor="shuo-repo">{t('shuo.fields.repository')}</label><input id="shuo-repo" value={draft.repository} disabled={busy} placeholder="owner/repo" onChange={event => setField('repository', event.target.value)} /></div>
+      <div><label htmlFor="shuo-branch">{t('shuo.fields.branch')}</label><input id="shuo-branch" value={draft.branch} disabled={busy} placeholder="main" onChange={event => setField('branch', event.target.value)} /></div>
+      <div className="full"><label htmlFor="shuo-path">{t('shuo.fields.path')}</label><input id="shuo-path" value={draft.path} disabled={busy} placeholder="shuoshuo.json" onChange={event => setField('path', event.target.value)} /></div>
+      <div><label htmlFor="shuo-author">{t('shuo.fields.author')}</label><input id="shuo-author" value={draft.author} disabled={busy} onChange={event => setField('author', event.target.value)} /></div>
+      <div><label htmlFor="shuo-avatar">{t('shuo.fields.avatar')}</label><input id="shuo-avatar" type="url" value={draft.avatar} disabled={busy} placeholder="https://example.com/avatar.png" onChange={event => setField('avatar', event.target.value)} /></div>
     </div>
-    <div className="form-footer" data-dirty={dirty ? 'true' : undefined}>
-      <span className="help">{dirty ? t('state.unsaved') : ''}</span>
-      <button type="submit" className="primary" disabled={busy || !dirty}>{t('common:actions.save')}</button>
-    </div>
-    {pending && <ConfirmDialog title={t('confirmation.settingsTitle')} danger busy={busy} onCancel={() => setPending(undefined)} onConfirm={() => void confirmSave()}><p>{t('confirmation.settingsHelp')}</p></ConfirmDialog>}
+    <SaveFooter dirty={dirty} busy={busy} />
+    {pending && <ConfirmDialog title={t('confirmation.settingsTitle')} danger busy={busy} onCancel={() => setPending(undefined)} onConfirm={confirmSave}><p>{t('confirmation.settingsHelp')}</p></ConfirmDialog>}
   </form>;
 }
 

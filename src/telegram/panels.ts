@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { Locale } from '../../shared/schemas/index.js';
 import { AppError } from '../errors.js';
+import { detectHardwareProfile } from '../resources.js';
 
 export type PanelCloseReason = 'expired' | 'used' | 'cancelled' | 'replaced';
 
@@ -50,7 +51,7 @@ export class PanelStore<T> {
     onClose: (panel: Panel<T>, reason: PanelCloseReason) => Promise<void>;
   }) {
     this.ttlMs = options.ttlMs ?? 30 * 60_000;
-    this.capacity = options.capacity ?? 1_000;
+    this.capacity = options.capacity ?? (detectHardwareProfile().constrained ? 256 : 1_000);
     this.now = options.now ?? (() => Date.now());
     this.onClose = options.onClose;
     if (!Number.isSafeInteger(this.ttlMs) || this.ttlMs < 1

@@ -80,7 +80,7 @@ describe('Node entrypoint lifecycle coordination', () => {
   it('loads validated config before constructing and starting exactly one application', async () => {
     const f = await entry();
     expect(f.loadConfig).toHaveBeenCalledOnce();
-    expect(f.createApplication).toHaveBeenCalledWith(config, { logger: f.logger });
+    expect(f.createApplication).toHaveBeenCalledWith(config, { logger: f.logger, logBuffer: expect.anything() });
     expect(f.app.start).toHaveBeenCalledOnce();
     expect(f.app.stop).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();

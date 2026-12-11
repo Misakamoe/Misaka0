@@ -54,7 +54,7 @@
     "details": "**Tips**\n\n- Built-in tools work directly in private chat; AI requires a provider and grant in WebUI.\n- Groups require /addgroup first; trigger AI via /ai, @mention, or reply.",
     "adminPrivate": "**Admin**\n\n/webui (console) · /stats (status) · /addgroup, /listgroups (groups) · /alias · /relay · /shuo",
     "adminGroup": "**Group Access**\n\nSend /addgroup to authorize this group, then use /mod.",
-    "githubStar": "Enjoying 御坂ゼロ? Star the project on [GitHub](https://github.com/Misakamoe/Misaka0) ⭐"
+    "githubStar": "**⭐ Open Source**\nEnjoying 御坂ゼロ? Star the project on [GitHub](https://github.com/Misakamoe/Misaka0)"
   },
   "catalog": { "heading": "Commands ({{total}}) {{page}}/{{pages}}", "hint": "Use /help for an overview." },
   "panels": { "previous": "\u25c1 Prev", "next": "Next \u25b7", "page": "{{page}}/{{pages}}", "selectPage": "Select page ({{page}}/{{pages}})", "back": "Back", "updated": "Updated.", "reopen": "Reopen /{{command}}" },

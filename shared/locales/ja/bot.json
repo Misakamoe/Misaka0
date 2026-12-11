@@ -54,7 +54,7 @@
     "details": "**ヒント**\n\n- 通常ツールは DM ですぐ使えます。AI は管理画面でプロバイダー設定後に利用できます。\n- グループは /addgroup で許可後、/ai・メンション・返信で会話できます。",
     "adminPrivate": "**管理者**\n\n/webui（管理画面）· /stats（状態）· /addgroup, /listgroups（グループ）· /alias · /relay · /shuo",
     "adminGroup": "**グループ許可**\n\n/addgroup でこのグループを許可すると /mod が使えます。",
-    "githubStar": "御坂ゼロを気に入ったら [GitHub リポジトリ](https://github.com/Misakamoe/Misaka0) に Star をぜひ ⭐"
+    "githubStar": "**⭐ プロジェクト**\n御坂ゼロを気に入ったら [GitHub リポジトリ](https://github.com/Misakamoe/Misaka0) に Star をぜひ"
   },
   "catalog": { "heading": "コマンド一覧（{{total}}） {{page}}/{{pages}}", "hint": "概要は /help をご覧ください。" },
   "panels": { "previous": "\u25c1 前へ", "next": "次へ \u25b7", "page": "{{page}}/{{pages}}", "selectPage": "ページ選択（{{page}}/{{pages}}）", "back": "戻る", "updated": "更新しました。", "reopen": "/{{command}} を再表示" },

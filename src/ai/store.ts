@@ -209,8 +209,8 @@ export class AiStore implements AiCredentialBackend {
     if (this.#cipher.open(meta.key_check, this.#databaseId, 'key-check') !== 'misaka-ai-key-check') throw new AppError('STORAGE_ERROR');
     if (this.#db.prepare('PRAGMA quick_check').get()?.quick_check !== 'ok') throw new AppError('STORAGE_ERROR');
     this.getSettings();
-    // Authenticate disk rows one at a time; never materialize all histories at startup.
-    for (const row of this.#db.prepare('SELECT * FROM entries ORDER BY sequence').iterate()) this.decode(parse(rowSchema, row, 'STORAGE_ERROR'));
+    // Authenticate disk rows one at a time via AEAD tag + AAD without allocating full Zod graphs at startup.
+    for (const row of this.#db.prepare('SELECT * FROM entries ORDER BY sequence').iterate()) this.verifyRow(row);
     // Additive namespace/usage support only. Never rewrite old rows or their authenticated ciphertext.
     if (version === 1) this.#db.exec('BEGIN IMMEDIATE; PRAGMA user_version=2; COMMIT;');
     this.#db.exec('PRAGMA locking_mode=EXCLUSIVE; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA secure_delete=ON; PRAGMA wal_autocheckpoint=128; PRAGMA journal_size_limit=1048576;');
@@ -260,10 +260,26 @@ export class AiStore implements AiCredentialBackend {
     return JSON.stringify([this.#databaseId, row.kind, row.id, row.parent, row.revision, row.state, row.due_at, row.amount, row.created_at, row.updated_at]);
   }
 
+  private verifyRow(raw: unknown): void {
+    try {
+      if (!raw || typeof raw !== 'object') throw new Error();
+      const row = raw as Record<string, unknown>;
+      if (typeof row.sequence !== 'number' || !Number.isSafeInteger(row.sequence) || row.sequence < 1
+        || typeof row.revision !== 'number' || !Number.isSafeInteger(row.revision) || row.revision < 0
+        || typeof row.amount !== 'number' || !Number.isSafeInteger(row.amount) || row.amount < 0
+        || typeof row.id !== 'string' || typeof row.scope !== 'string' || typeof row.kind !== 'string'
+        || typeof row.parent !== 'string' || typeof row.state !== 'string' || typeof row.due_at !== 'string'
+        || typeof row.created_at !== 'string' || typeof row.updated_at !== 'string' || typeof row.ciphertext !== 'string') {
+        throw new Error();
+      }
+      this.#cipher.open(row.ciphertext, row.scope, this.purpose(row as unknown as RowData));
+    } catch { throw new AppError('STORAGE_ERROR'); }
+  }
+
   private decode(row: Row): unknown {
     try {
       const value: unknown = JSON.parse(this.#cipher.open(row.ciphertext, row.scope, this.purpose(row)));
-      serialize(value);
+      serialize(value, row.kind === 'run' ? 262_144 : 65_536);
       const base = { id: row.id, sequence: row.sequence, revision: row.revision, createdAt: row.created_at, updatedAt: row.updated_at };
       if (row.kind === 'conversation') return parse(aiConversationSchema, { ...base, ...parse(z.strictObject({ title: z.string().max(160) }), value) }, 'STORAGE_ERROR');
       if (row.kind === 'turn') return parse(aiTurnSchema, { ...base, conversationId: row.parent, ...parse(aiTurnInputSchema, value) }, 'STORAGE_ERROR');

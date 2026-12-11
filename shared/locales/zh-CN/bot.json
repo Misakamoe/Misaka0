@@ -54,7 +54,7 @@
     "details": "**提示**\n\n- 私聊可直接使用常用工具；AI 需在后台配置供应商并授权。\n- 群聊需先通过 /addgroup 授权，群内可用 /ai、@提及或回复触发对话。",
     "adminPrivate": "**管理员**\n\n/webui（后台）· /stats（状态）· /addgroup、/listgroups（群授权）· /alias（别名）· /relay（替身）· /shuo（说说）",
     "adminGroup": "**群授权**\n\n发送 /addgroup 授权当前群后可使用 /mod 管理群设置。",
-    "githubStar": "喜欢御坂ゼロ的话，欢迎到 [GitHub 项目主页](https://github.com/Misakamoe/Misaka0) 点个 Star ⭐"
+    "githubStar": "**⭐ 项目主页**\n喜欢御坂ゼロ的话，欢迎到 [GitHub 项目主页](https://github.com/Misakamoe/Misaka0) 点个 Star"
   },
   "catalog": { "heading": "命令列表（{{total}}） {{page}}/{{pages}}", "hint": "发送 /help 查看简介。" },
   "panels": { "previous": "\u25c1 上一页", "next": "下一页 \u25b7", "page": "{{page}}/{{pages}}", "selectPage": "选择页码（{{page}}/{{pages}}）", "back": "返回", "updated": "已刷新。", "reopen": "重新打开 /{{command}}" },

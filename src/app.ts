@@ -312,17 +312,19 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
         startedAt = Date.now();
         health.polling = 'starting';
         await storage.initialize();
-        await access.initialize();
-        await configuration.initialize();
-        await aliases.initialize();
-        await rss.initialize();
-        await rate.initialize();
-        await weather.initialize();
-        await subconv.initialize();
-        await relay.initialize();
-        await shuo.initialize();
-        await remind.initialize();
-        await ai.initialize();
+        await Promise.all([
+          access.initialize(),
+          configuration.initialize(),
+          aliases.initialize(),
+          rss.initialize(),
+          rate.initialize(),
+          weather.initialize(),
+          subconv.initialize(),
+          relay.initialize(),
+          shuo.initialize(),
+          remind.initialize(),
+          ai.initialize(),
+        ]);
         await moderation.initialize();
         await statusMetrics.start();
         initialized = true;

@@ -15,14 +15,17 @@ import { contentLinkUrl, isGifImageUrl, FEED_MAX_BYTES, RSS_PHOTO_MAX_SOURCE_BYT
 export { contentLinkUrl, isGifImageUrl, FEED_MAX_BYTES, RSS_PHOTO_MAX_SOURCE_BYTES, FEED_MAX_LINKS, FEED_MAX_IMAGES,
   FEED_MAX_IMAGE_BYTES, FEED_MAX_IMAGE_POSITIONS } from './rss-contract.js';
 export type { FeedLink, FeedEntry, ParsedFeed, FeedValidators, FeedResponse, FeedFetcher, RssPhotoFetcher } from './rss-contract.js';
-const linkify = new LinkifyIt({ fuzzyLink: true, fuzzyEmail: true, fuzzyIP: false, urlAuth: true, maxLength: 2048, tlds, '---': true });
+let linkifyInstance: LinkifyIt | undefined;
+function getLinkify(): LinkifyIt {
+  return linkifyInstance ??= new LinkifyIt({ fuzzyLink: true, fuzzyEmail: true, fuzzyIP: false, urlAuth: true, maxLength: 2048, tlds, '---': true });
+}
 function isGifMime(type: string | undefined): boolean { return type?.split(';', 1)[0]?.trim().toLowerCase() === 'image/gif'; }
 export function findFeedLinks(content: string, anchors: readonly { offset: number; length: number; url?: string }[] = []): FeedLink[] {
   const links: FeedLink[] = anchors.filter((span): span is FeedLink => span.url !== undefined).slice(0, FEED_MAX_LINKS);
   // Preserve UTF-16 offsets while separating prose from URLs. Keep international Latin domains intact.
   const masked = content.replace(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Extended_Pictographic}\p{Emoji_Presentation}\u3000-\u303f\uff00-\uffef]/gu, character => ' '.repeat(character.length));
   const uriTokens = [...content.matchAll(/(?:[a-z][a-z0-9+.-]*:)?\/\/[^\s<>"`\u2018-\u201f\u3000-\u303f\uff00-\uffef]+/gi)];
-  for (const match of linkify.match(masked) ?? []) {
+  for (const match of getLinkify().match(masked) ?? []) {
     if (links.length >= FEED_MAX_LINKS) break;
     const after = content.slice(match.lastIndex);
     if (!['http:', 'https:', '', '//'].includes(match.schema)

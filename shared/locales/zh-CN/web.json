@@ -102,7 +102,7 @@
         "relay_settings_get": "读取替身开关", "relay_settings_set": "开关替身模式",
         "ai_fetch": "抓取网页", "ai_search": "联网搜索", "ai_preset_invoke": "调用子模型预设", "ai_memory_forget": "删除记忆", "ai_memory_propose": "记录记忆", "ai_memory_read": "读取记忆", "ai_memory_revise": "修改记忆",
         "ai_automations_create": "创建任务", "ai_automations_list": "任务列表", "ai_automations_pause": "暂停任务", "ai_automations_remove": "删除任务", "ai_automations_update": "修改任务",
-        "ai_skills_list": "技能列表", "ai_skills_load": "加载技能", "ai_mcp_stdio_call": "调用本地 MCP", "ai_mcp_stdio_list": "本地 MCP 列表", "ai_mcp_stdio_read": "读取本地 MCP", "ai_mcp_stdio_resource": "本地 MCP 资源", "ai_sandbox_local_execute": "本地沙箱执行",
+        "ai_skills_list": "技能列表", "ai_skills_load": "加载技能", "ai_skills_save": "保存技能", "ai_skills_remove": "删除技能", "ai_mcp_stdio_call": "调用本地 MCP", "ai_mcp_stdio_list": "本地 MCP 列表", "ai_mcp_stdio_read": "读取本地 MCP", "ai_mcp_stdio_resource": "本地 MCP 资源", "ai_sandbox_local_execute": "本地沙箱执行",
         "ai_mcp_call": "调用 MCP", "ai_mcp_list": "MCP 列表", "ai_mcp_read": "读取 MCP", "ai_mcp_resource": "MCP 资源", "ai_sandbox_execute": "远程沙箱执行", "ai_extensions_list": "扩展列表", "ai_files_from_sticker": "导入贴纸文件"
       }
     },

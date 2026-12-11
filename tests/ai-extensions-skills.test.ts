@@ -155,7 +155,7 @@ describe('safe Skill frontmatter and canonical JSON', () => {
 
 describe('reviewed native descriptions and persona', () => {
   it('registers exactly six native descriptions, not reflective executable tools', () => {
-    expect(nativeModuleSkills.map((item) => item.id).sort()).toEqual(['alias', 'rate', 'rss', 'sticker', 'subconv', 'weather']);
+    expect(nativeModuleSkills.map((item) => item.id).sort()).toEqual(['alias', 'rate', 'remind', 'rss', 'sticker', 'subconv', 'weather']);
     expect(nativeModuleSkills.every((item) => Object.isFrozen(item))).toBe(true);
   });
   it('keeps immutable policy before expression and preserves exact name/attribution/fan boundary', () => {

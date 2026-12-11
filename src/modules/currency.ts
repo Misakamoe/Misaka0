@@ -90,7 +90,7 @@ export function parseAmount(input: string): string {
 export class CurrencyCatalog {
   private readonly definitions = new Map<string, CurrencyDefinition>();
   private readonly aliases = new Map<string, Set<string>>();
-  private readonly names: string[];
+  private readonly namesByLead = new Map<string, string[]>();
   constructor(codes: readonly (readonly [string, string])[], now = Date.now()) {
     for (const [code, name] of codes) if (/^[A-Z]{3}$/.test(code)) this.definitions.set(code, { code, name, kind: 'fiat' });
     for (const item of cryptoCurrencies) if (!this.definitions.has(item.code)) this.definitions.set(item.code, item);
@@ -128,7 +128,12 @@ export class CurrencyCatalog {
     }
     for (const [code, aliases] of Object.entries(common)) for (const alias of aliases) add(alias, code);
     for (const row of cryptoRows) { const [code, ...aliases] = row.split('|'); for (const alias of aliases) add(alias, code!); }
-    this.names = [...this.aliases.keys()].sort((left, right) => right.length - left.length);
+    for (const alias of [...this.aliases.keys()].sort((left, right) => right.length - left.length)) {
+      const lead = alias[0]!;
+      let bucket = this.namesByLead.get(lead);
+      if (!bucket) this.namesByLead.set(lead, bucket = []);
+      bucket.push(alias);
+    }
   }
   list(): readonly CurrencyDefinition[] { return [...this.definitions.values()]; }
   resolve(term: string): readonly CurrencyDefinition[] {
@@ -140,7 +145,8 @@ export class CurrencyCatalog {
     const currencies: string[][] = [];
     let remaining = '';
     for (let position = 0; position < source.length;) {
-      const alias = this.names.find(name => source.startsWith(name, position)
+      const bucket = this.namesByLead.get(source[position]!);
+      const alias = bucket?.find(name => source.startsWith(name, position)
         && !(/^[kwmb]$/.test(name) && /\d/.test(source[position - 1] ?? ''))
         && !(/[a-z]/.test(name[0]!) && /[a-z]/.test(source[position - 1] ?? ''))
         && !(/[a-z]/.test(name.at(-1)!) && /[a-z]/.test(source[position + name.length] ?? '')));
