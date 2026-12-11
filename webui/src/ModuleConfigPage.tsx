@@ -12,6 +12,7 @@ import {
   type SubconvSettings, type SubconvSnapshot,
 } from '../../shared/schemas/subconv';
 import type { RateProviderConfig } from '../../shared/schemas/rate';
+import type { RemindList, RemindSchedule, RemindView } from '../../shared/schemas/remind';
 import type { WeatherLocation, WeatherProviderConfig } from '../../shared/schemas/weather';
 import { action, ApiError, errorCode, query } from './api';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -779,6 +780,152 @@ function ShuoConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   </form>;
 }
 
+function RemindConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
+  const { t, i18n } = useTranslation();
+  const [page, setPage] = useState(0);
+  const [data, setData] = useState<RemindList>();
+  const [text, setText] = useState('');
+  const [kind, setKind] = useState<RemindSchedule['kind']>('once');
+  const [onceAt, setOnceAt] = useState('');
+  const [time, setTime] = useState('09:00');
+  const [weekdays, setWeekdays] = useState<number[]>([1, 2, 3, 4, 5]);
+  const [minutes, setMinutes] = useState('30');
+  const [timeZone, setTimeZone] = useState(DEFAULT_BOT_TIME_ZONE);
+  const [pendingDelete, setPendingDelete] = useState<{ item: RemindView; confirmation: Confirmation }>();
+  const { busy, error, saved, setError, setSaved, run } = useActionState();
+
+  const load = useCallback(async (targetPage = page) => {
+    setError(undefined);
+    try { setData(await query<RemindList>(`/api/remind?page=${targetPage}`)); }
+    catch (failure) { setError(errorCode(failure)); }
+  }, [page, setError]);
+  useEffect(() => { void load(page); onDirty(false); }, [page, load, onDirty]);
+  useEffect(() => { onDirty(Boolean(text.trim())); }, [text, onDirty]);
+
+  const createRemind = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (busy || !text.trim()) return;
+    let schedule: RemindSchedule;
+    if (kind === 'once') {
+      const parsed = onceAt ? new Date(onceAt) : new Date(NaN);
+      if (Number.isNaN(parsed.getTime())) { setError('INVALID_INPUT'); return; }
+      schedule = { kind: 'once', at: parsed.toISOString() };
+    } else if (kind === 'daily') {
+      schedule = { kind: 'daily', time, timeZone: timeZone.trim() || DEFAULT_BOT_TIME_ZONE };
+    } else if (kind === 'weekly') {
+      if (!weekdays.length) { setError('INVALID_INPUT'); return; }
+      schedule = { kind: 'weekly', weekdays: [...weekdays].sort((a, b) => a - b), time, timeZone: timeZone.trim() || DEFAULT_BOT_TIME_ZONE };
+    } else {
+      const n = Number(minutes);
+      if (!Number.isSafeInteger(n) || n < 1 || n > 43_200) { setError('INVALID_INPUT'); return; }
+      schedule = { kind: 'interval', minutes: n };
+    }
+    void run(async () => {
+      await query('/api/remind', 'POST', { text: text.trim(), schedule });
+      setText(''); onDirty(false);
+      await load(0); setPage(0);
+    });
+  };
+
+  const toggleItem = (item: RemindView) => {
+    if (busy) return;
+    void run(async () => {
+      await query('/api/remind/toggle', 'POST', { id: item.id, revision: item.revision });
+      await load(page);
+    });
+  };
+
+  const requestDelete = (item: RemindView) => {
+    if (busy) return;
+    void run(async () => {
+      const res = await action('/api/remind/remove', 'POST', { id: item.id, revision: item.revision });
+      if (res.status === 'pending_confirmation') setPendingDelete({ item, confirmation: res.confirmation });
+      else { await load(page); setSaved(true); }
+    }, { markSaved: false });
+  };
+
+  const confirmDelete = () => {
+    if (!pendingDelete || busy) return;
+    void run(async () => {
+      await query('/api/confirm', 'POST', { token: pendingDelete.confirmation.token });
+      setPendingDelete(undefined);
+      await load(page);
+    }, { onError: () => setPendingDelete(undefined) });
+  };
+
+  const scheduleText = (item: RemindView) => {
+    const s = item.schedule;
+    if (s.kind === 'once') return t('moduleConfig.remind.once');
+    if (s.kind === 'daily') return `${t('moduleConfig.remind.daily')} ${s.time} (${s.timeZone})`;
+    if (s.kind === 'weekly') return `${t('moduleConfig.remind.weekly')} ${s.weekdays.map(d => t(`moduleConfig.remind.wd${d}`)).join(', ')} ${s.time} (${s.timeZone})`;
+    return t('moduleConfig.remind.everyMinutes', { minutes: s.minutes });
+  };
+
+  if (!data) return <LoadingGate error={error} onRetry={() => void load(page)} />;
+  return <section className="ai-panel">
+    <PanelHeader title={t('modules.remindName')} description={t('moduleConfig.remind.help')} error={error} saved={saved} />
+    <form className="ai-form-grid" onSubmit={createRemind}>
+      <div className="full">
+        <label htmlFor="remind-text">{t('moduleConfig.remind.text')}</label>
+        <input id="remind-text" value={text} maxLength={500} disabled={busy} placeholder={t('moduleConfig.remind.textPlaceholder')} onChange={event => { setText(event.target.value); setSaved(false); }} />
+      </div>
+      <div>
+        <label htmlFor="remind-kind">{t('moduleConfig.remind.kind')}</label>
+        <select id="remind-kind" value={kind} disabled={busy} onChange={event => setKind(event.target.value as RemindSchedule['kind'])}>
+          <option value="once">{t('moduleConfig.remind.once')}</option>
+          <option value="daily">{t('moduleConfig.remind.daily')}</option>
+          <option value="weekly">{t('moduleConfig.remind.weekly')}</option>
+          <option value="interval">{t('moduleConfig.remind.interval')}</option>
+        </select>
+      </div>
+      {kind === 'once' && <div>
+        <label htmlFor="remind-once-at">{t('moduleConfig.remind.onceAt')}</label>
+        <input id="remind-once-at" type="datetime-local" value={onceAt} disabled={busy} onChange={event => setOnceAt(event.target.value)} />
+      </div>}
+      {(kind === 'daily' || kind === 'weekly') && <>
+        <div>
+          <label htmlFor="remind-time">{t('moduleConfig.remind.time')}</label>
+          <input id="remind-time" type="time" value={time} disabled={busy} onChange={event => setTime(event.target.value)} />
+        </div>
+        <div>
+          <label htmlFor="remind-tz">{t('moduleConfig.remind.timeZone')}</label>
+          <input id="remind-tz" value={timeZone} disabled={busy} placeholder={DEFAULT_BOT_TIME_ZONE} onChange={event => setTimeZone(event.target.value)} />
+        </div>
+      </>}
+      {kind === 'weekly' && <div className="ai-check-row full">
+        {[1, 2, 3, 4, 5, 6, 0].map(day => <label key={day}>
+          <input type="checkbox" checked={weekdays.includes(day)} disabled={busy} onChange={() => setWeekdays(cur => cur.includes(day) ? cur.filter(d => d !== day) : [...cur, day])} />
+          {t(`moduleConfig.remind.wd${day}`)}
+        </label>)}
+      </div>}
+      {kind === 'interval' && <div>
+        <label htmlFor="remind-interval">{t('moduleConfig.remind.intervalMinutes')}</label>
+        <input id="remind-interval" type="number" min={1} max={43200} value={minutes} disabled={busy} onChange={event => setMinutes(event.target.value)} />
+      </div>}
+      <div className="full"><button type="submit" className="primary" disabled={busy || !text.trim()}>{t('moduleConfig.remind.create')}</button></div>
+    </form>
+
+    {data.items.length ? <div className="table-scroll"><table>
+      <thead><tr><th>{t('moduleConfig.remind.text')}</th><th>{t('moduleConfig.remind.schedule')}</th><th>{t('moduleConfig.remind.nextAt')}</th><th>{t('groups.actions')}</th></tr></thead>
+      <tbody>{data.items.map(item => <tr key={item.id}>
+        <th scope="row">{item.text}</th>
+        <td><span className="help">{scheduleText(item)}</span></td>
+        <td><span className="help">{item.nextAt ? formatDateTime(item.nextAt, i18n.language, DEFAULT_BOT_TIME_ZONE) : t(`moduleConfig.remind.states.${item.state}`)}</span></td>
+        <td><div className="ai-pill-row">
+          {item.state !== 'completed' && <button type="button" disabled={busy} onClick={() => toggleItem(item)}>{t(item.state === 'active' ? 'moduleConfig.rss.pause' : 'moduleConfig.rss.resume')}</button>}
+          <button type="button" className="danger-text" disabled={busy} onClick={() => requestDelete(item)}>{t('common:actions.delete')}</button>
+        </div></td>
+      </tr>)}</tbody>
+    </table></div> : <p className="help">{t('moduleConfig.remind.empty')}</p>}
+    {data.totalPages > 1 && <div className="pagination">
+      <button type="button" disabled={page === 0 || busy} onClick={() => setPage(v => v - 1)}>{t('common:actions.previous')}</button>
+      <span>{t('groups.page', { page: data.page + 1, pages: data.totalPages })}</span>
+      <button type="button" disabled={data.page + 1 >= data.totalPages || busy} onClick={() => setPage(v => v + 1)}>{t('common:actions.next')}</button>
+    </div>}
+    {pendingDelete && <ConfirmDialog title={t('moduleConfig.remind.deleteTitle')} danger busy={busy} onCancel={() => setPendingDelete(undefined)} onConfirm={confirmDelete}><p>{pendingDelete.item.text}</p></ConfirmDialog>}
+  </section>;
+}
+
 export function ModuleConfigPage({ moduleId, onDirty }: { moduleId: string; onDirty(dirty: boolean): void }) {
   switch (moduleId) {
     case 'alias': return <AliasConfig onDirty={onDirty} />;
@@ -789,6 +936,7 @@ export function ModuleConfigPage({ moduleId, onDirty }: { moduleId: string; onDi
     case 'relay': return <RelayConfig onDirty={onDirty} />;
     case 'moderation': return <ModerationConfig onDirty={onDirty} />;
     case 'shuo': return <ShuoConfig onDirty={onDirty} />;
+    case 'remind': return <RemindConfig onDirty={onDirty} />;
     default: return null;
   }
 }

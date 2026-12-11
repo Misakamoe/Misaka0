@@ -129,7 +129,8 @@
       "credentialTransfer": "下の HTTPS エンドポイントに接続してツールを検出します。", "installApproval": "スキルをサーバーに保存しますか？",
       "result": "結果", "untrusted": "外部からの取得結果です。", "copyDigest": "ダイジェストをコピー", "copied": "コピーしました。", "copyFallback": "手動でコピーしてください。", "submitted": "送信内容", "manifest": "ファイル一覧", "declaredTools": "宣言ツール", "toolSchemas": "ツール構造", "discovery": "検出詳細",
       "notQualification": "リモートとローカルは独立しています。", "localUnavailable": "ローカルサンドボックスは利用できません。",
-      "counts": { "skills": "スキル", "mcp": "MCP", "remoteExecutors": "リモート", "localExecutors": "ローカル", "stdioMcp": "stdio MCP" }
+      "counts": { "skills": "カスタムスキル", "mcp": "MCP", "remoteExecutors": "リモート", "localExecutors": "ローカル", "stdioMcp": "stdio MCP" },
+      "builtinSkills": "組み込みスキル: skill-authoring（AI から常に利用可能、上のカスタム数には含まれません）。"
     },
     "title": "AI 管理", "description": "AI プロバイダー・モデルプリセット・権限・拡張を管理します。",
     "status": "AI ステータス", "configured": "AI 有効", "storageAvailable": "ストレージ", "pendingRuns": "実行中", "storageBytes": "使用容量", "reservedCostMicros": "予約費用", "settledCostMicros": "確定費用",
@@ -197,6 +198,16 @@
       "reports": "AI 通報審査", "digest": "日次サマリー", "cleanup": "サービスメッセージ自動削除",
       "language": "グループ言語", "verifyTimeout": "認証タイムアウト (30-240秒)", "digestTime": "サマリー時刻 (HH:MM)", "digestTimeZone": "タイムゾーン（空欄で既定）",
       "keywords": "禁止キーワード組（1行1組、カンマ区切り）", "blockedDomains": "ブロック対象ドメイン（カンマ区切り）", "allowedDomains": "許可ドメイン（カンマ区切り）", "exemptUsers": "除外ユーザー ID（カンマ区切り）"
+    },
+    "remind": {
+      "help": "個人のアラーム型リマインダー（AI トークン消費なし）を正確な日時・曜日・間隔で管理します。",
+      "text": "リマインド内容", "textPlaceholder": "例：薬を飲む / 水を飲む / 19:30 会議",
+      "kind": "繰り返し", "once": "1回のみ", "daily": "毎日", "weekly": "毎週", "interval": "一定間隔",
+      "onceAt": "日時", "time": "時刻", "timeZone": "タイムゾーン (IANA)", "intervalMinutes": "間隔（分、1-43200）",
+      "everyMinutes": "{{minutes}} 分ごと", "schedule": "スケジュール", "nextAt": "次回通知", "create": "作成",
+      "empty": "リマインダーはありません。", "deleteTitle": "このリマインダーを削除しますか？",
+      "states": { "active": "有効", "paused": "一時停止", "completed": "完了" },
+      "wd0": "日", "wd1": "月", "wd2": "火", "wd3": "水", "wd4": "木", "wd5": "金", "wd6": "土"
     }
   }
 }

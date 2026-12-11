@@ -144,6 +144,11 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     if (typeof input.page === 'string' && /^(0|[1-9]\d*)$/.test(input.page)) input.page = Number(input.page);
     return sendResult(reply, await deps.executor.execute(context(request), 'rss.list', input));
   });
+  app.get('/api/remind', async (request, reply) => {
+    const input = { ...(request.query as Record<string, unknown>) };
+    if (typeof input.page === 'string' && /^(0|[1-9]\d*)$/.test(input.page)) input.page = Number(input.page);
+    return sendResult(reply, await deps.executor.execute(context(request), 'remind.list', input));
+  });
   app.get('/api/rate/currencies', async (request, reply) => {
     const input = { ...(request.query as Record<string, unknown>) };
     if (typeof input.page === 'string' && /^(0|[1-9]\d*)$/.test(input.page)) input.page = Number(input.page);
@@ -169,6 +174,7 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     ['POST', '/api/ai/admin/extensions/sandbox/local/probe', 'ai.sandbox.local.probe'],
     ['POST', '/api/ai/admin/extensions/mcp/stdio/discover', 'ai.mcp.stdio.discover'],
     ['POST', '/api/rss', 'rss.add'], ['PUT', '/api/rss', 'rss.update'], ['POST', '/api/rss/remove', 'rss.remove'],
+    ['POST', '/api/remind', 'remind.create'], ['POST', '/api/remind/toggle', 'remind.toggle'], ['POST', '/api/remind/remove', 'remind.delete'],
     ['POST', '/api/rate/convert', 'rate.convert'], ['PUT', '/api/rate/provider', 'rate.provider.set'], ['POST', '/api/weather/search', 'weather.search'], ['POST', '/api/weather/query', 'weather.query'], ['PUT', '/api/weather/default', 'weather.default.set'], ['PUT', '/api/weather/provider', 'weather.provider.set'],
     ['POST', '/api/alias/add', 'alias.add'], ['POST', '/api/alias/remove', 'alias.remove'],
     ['PUT', '/api/subconv/settings', 'subconv.settings.set'], ['POST', '/api/subconv/settings/reset', 'subconv.settings.reset'],

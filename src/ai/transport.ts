@@ -8,7 +8,12 @@ import type { ErrorCode } from '../../shared/schemas/index.js';
 
 export type AiErrorCode = 'INVALID_INPUT' | 'UNSAFE_URL' | 'AUTH' | 'QUOTA' | 'CAPACITY' | 'NETWORK' | 'TIMEOUT' | 'CANCELLED' | 'TOO_LARGE' | 'INPUT_LIMIT' | 'OUTPUT_LIMIT' | 'INVALID_RESPONSE' | 'INCOMPLETE' | 'UNSUPPORTED' | 'CONTINUATION_MISMATCH' | 'INPUT_DISABLED' | 'OUTPUT_UNSUPPORTED' | 'MEDIA_COUNT_UNAVAILABLE';
 export class AiProtocolError extends Error {
-  constructor(readonly code: AiErrorCode, readonly status?: number, readonly billable: boolean | 'unknown' = 'unknown') { super(code); }
+  constructor(
+    readonly code: AiErrorCode,
+    readonly status?: number,
+    readonly billable: boolean | 'unknown' = 'unknown',
+    readonly detail?: string,
+  ) { super(code); }
 }
 export function protocolErrorCode(error: AiProtocolError): ErrorCode {
   switch (error.code) {

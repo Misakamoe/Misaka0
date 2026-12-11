@@ -129,7 +129,8 @@
       "credentialTransfer": "将请求下方 HTTPS 端点以发现工具。", "installApproval": "确认将技能文本包写入服务器？",
       "result": "返回结果", "untrusted": "以下内容来自外部，仅供参考。", "copyDigest": "复制摘要", "copied": "已复制摘要。", "copyFallback": "请手动复制下方摘要。", "submitted": "已提交请求", "manifest": "文件清单", "declaredTools": "声明的工具", "toolSchemas": "工具结构", "discovery": "发现详情",
       "notQualification": "远程沙箱配置与本地沙箱相互独立。", "localUnavailable": "本地沙箱暂不可用。",
-      "counts": { "skills": "技能", "mcp": "MCP", "remoteExecutors": "远程沙箱", "localExecutors": "本地沙箱", "stdioMcp": "本地 stdio MCP" }
+      "counts": { "skills": "自定义技能", "mcp": "MCP", "remoteExecutors": "远程沙箱", "localExecutors": "本地沙箱", "stdioMcp": "本地 stdio MCP" },
+      "builtinSkills": "内置默认技能：skill-authoring（始终对 AI 可用，不计入上方自定义技能数）。"
     },
     "title": "AI 管理", "description": "管理 AI 供应商、模型预设、访问权限与扩展。",
     "status": "AI 运行状态", "configured": "AI 开关", "storageAvailable": "存储可用", "pendingRuns": "运行中", "storageBytes": "存储占用", "reservedCostMicros": "预留费用", "settledCostMicros": "已结算费用",
@@ -197,6 +198,16 @@
       "reports": "启用 AI 举报审核", "digest": "启用每日群摘要", "cleanup": "自动清理服务消息",
       "language": "群提示语言", "verifyTimeout": "入群验证超时 (30-240 秒)", "digestTime": "摘要发送时间 (HH:MM)", "digestTimeZone": "时区（留空沿用默认）",
       "keywords": "违禁关键词组（每行一组，组内逗号分隔）", "blockedDomains": "拦截域名（逗号分隔）", "allowedDomains": "白名单域名（逗号分隔）", "exemptUsers": "豁免用户 ID（逗号分隔）"
+    },
+    "remind": {
+      "help": "管理个人闹钟级定时提醒（零 AI Token 消耗），可在此精确指定日期、时刻、星期与间隔。",
+      "text": "提醒内容", "textPlaceholder": "例如：吃药 / 喝水 / 19:30 开会",
+      "kind": "重复方式", "once": "单次", "daily": "每天", "weekly": "每周", "interval": "固定间隔",
+      "onceAt": "触发日期与时间", "time": "触发时刻", "timeZone": "时区（IANA）", "intervalMinutes": "间隔分钟数 (1-43200)",
+      "everyMinutes": "每 {{minutes}} 分钟", "schedule": "计划", "nextAt": "下次触发", "create": "创建提醒",
+      "empty": "暂无定时提醒。", "deleteTitle": "确认删除该提醒？",
+      "states": { "active": "运行中", "paused": "已暂停", "completed": "已完成" },
+      "wd0": "周日", "wd1": "周一", "wd2": "周二", "wd3": "周三", "wd4": "周四", "wd5": "周五", "wd6": "周六"
     }
   }
 }

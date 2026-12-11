@@ -181,6 +181,68 @@ export function parseBingRss(xml: string, limit: number): RawItem[] {
   return items;
 }
 
+function unwrapYahooUrl(raw: string): string {
+  const decoded = decodeHtmlEntities(raw).trim();
+  const ru = /\/RU=([^/]+)\//i.exec(decoded);
+  if (ru) {
+    try { return decodeURIComponent(ru[1]!); } catch { /* fall through */ }
+  }
+  return decoded;
+}
+
+export function parseYahooHtml(html: string, limit: number): RawItem[] {
+  const items: RawItem[] = [];
+  const seen = new Set<string>();
+  const blockRegex = /<div\b[^>]*class="[^"]*\b(?:dd\s+algo|algo-sr)\b[^"]*"[^>]*>([\s\S]*?)(?=<div\b[^>]*class="[^"]*\b(?:dd\s+algo|algo-sr)\b|<\/ol>|$)/gi;
+  for (const match of html.matchAll(blockRegex)) {
+    if (items.length >= limit) break;
+    const block = match[1] ?? '';
+    const linkMatch = /<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i.exec(block);
+    if (!linkMatch) continue;
+    const url = safeUrl(unwrapYahooUrl(linkMatch[1] ?? ''));
+    const title = stripTags(linkMatch[2] ?? '');
+    if (!url || !title || seen.has(url)) continue;
+    if (/\.yahoo\.com$/i.test(new URL(url).hostname)) continue;
+    seen.add(url);
+    const snippetMatch = /<p\b[^>]*>([\s\S]*?)<\/p>/i.exec(block) ?? /<div\b[^>]*class="[^"]*\bcompText\b[^"]*"[^>]*>([\s\S]*?)<\/div>/i.exec(block);
+    const snippet = snippetMatch ? stripTags(snippetMatch[1]!) : '';
+    items.push({ title, url, snippet, summary: '', content: '' });
+  }
+  return items;
+}
+
+export function parseWikipediaSearch(rawJson: string, lang: 'zh' | 'en', limit: number): RawItem[] {
+  let parsed: unknown;
+  try { parsed = JSON.parse(rawJson); } catch { return []; }
+  const list = (parsed as { query?: { search?: unknown[] } })?.query?.search;
+  if (!Array.isArray(list)) return [];
+  const items: RawItem[] = [];
+  for (const entry of list.slice(0, limit)) {
+    const row = entry as { title?: unknown; snippet?: unknown };
+    const title = typeof row.title === 'string' ? row.title.trim() : '';
+    if (!title) continue;
+    const url = `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(title.replace(/\s+/g, '_'))}`;
+    const snippet = typeof row.snippet === 'string' ? stripTags(row.snippet) : '';
+    items.push({ title, url, snippet, summary: '', content: '' });
+  }
+  return items;
+}
+
+/** Reject unrelated anti-bot filler pages (e.g. degraded Bing RSS responses on datacenter IPs). */
+export function hasQueryRelevance(query: string, items: readonly RawItem[]): boolean {
+  if (!items.length) return false;
+  const normalized = query.toLowerCase();
+  const tokens: string[] = [];
+  for (const word of normalized.match(/[a-z0-9]{2,}/g) ?? []) tokens.push(word);
+  for (const run of normalized.match(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]{2,}/g) ?? []) {
+    if (run.length <= 4) tokens.push(run);
+    for (let i = 0; i < run.length - 1 && tokens.length < 16; i++) tokens.push(run.slice(i, i + 2));
+  }
+  if (!tokens.length) return true;
+  const corpus = items.map(item => `${item.title} ${item.snippet} ${item.url}`.toLowerCase()).join('\n');
+  return tokens.some(token => corpus.includes(token));
+}
+
 async function resolvePublicHost(
   hostname: string,
   signal: AbortSignal,
@@ -368,6 +430,7 @@ export function createWebRetrieval(settings: {
   transport?: AiTransport;
   http?: NetworkTransport;
   lookup?: (hostname: string, signal: AbortSignal) => Promise<LookupAddress[]>;
+  onDiagnostic?: (event: { engine: AiSearchEngine; stage: string; host: string; httpStatus?: number; code: string; detail?: string }) => void;
 }): WebRetrieval {
   if (settings.engine === 'deepseek') {
     return createDeepSeekRetrieval({ apiKey: settings.apiKey ?? '', transport: settings.transport, lookup: settings.lookup });
@@ -384,20 +447,28 @@ export function createWebRetrieval(settings: {
 
       if (settings.engine === 'duckduckgo') {
         const browserHeaders = {
-          'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-          'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8',
+          'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36',
+          'accept-language': 'zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7',
+          'sec-fetch-dest': 'document',
+          'sec-fetch-mode': 'navigate',
+          'sec-fetch-site': 'same-origin',
+          'upgrade-insecure-requests': '1',
         };
         const encoded = encodeURIComponent(query);
         const formBody = Buffer.from(`q=${encoded}`);
+        const wikiLang: 'zh' | 'en' = /[\u4e00-\u9fff]/.test(query) ? 'zh' : 'en';
         const attempts: {
+          stage: string;
           url: string;
           method?: 'GET' | 'POST';
           body?: Buffer;
           headers: Record<string, string>;
+          checkRelevance?: boolean;
           parse: (body: string) => RawItem[];
         }[] = [
           // DuckDuckGo HTML rejects GET with HTTP 400 on many servers; form POST returns real results.
           {
+            stage: 'ddg-html-post',
             url: 'https://html.duckduckgo.com/html/',
             method: 'POST',
             body: formBody,
@@ -410,11 +481,13 @@ export function createWebRetrieval(settings: {
             parse: body => parseDuckDuckGoHtml(body, count),
           },
           {
+            stage: 'ddg-html-get',
             url: `https://html.duckduckgo.com/html/?q=${encoded}`,
             headers: browserHeaders,
             parse: body => parseDuckDuckGoHtml(body, count),
           },
           {
+            stage: 'ddg-lite-post',
             url: 'https://lite.duckduckgo.com/lite/',
             method: 'POST',
             body: formBody,
@@ -427,21 +500,47 @@ export function createWebRetrieval(settings: {
             parse: body => parseDuckDuckGoLiteHtml(body, count),
           },
           {
+            stage: 'ddg-lite-get',
             url: `https://lite.duckduckgo.com/lite/?q=${encoded}`,
             headers: browserHeaders,
             parse: body => parseDuckDuckGoLiteHtml(body, count),
           },
-          // Avoid zh-CN Accept-Language on Bing RSS, which can degrade CJK queries into unrelated fallback pages.
           {
+            stage: 'yahoo-html',
+            url: `https://search.yahoo.com/search?p=${encoded}&ei=UTF-8`,
+            headers: {
+              'user-agent': browserHeaders['user-agent'],
+              'accept-language': 'en-US,en;q=0.9',
+            },
+            checkRelevance: true,
+            parse: body => parseYahooHtml(body, count),
+          },
+          // Guard Bing RSS with relevance filtering to reject unrelated anti-bot filler on datacenter IPs.
+          {
+            stage: 'bing-rss',
             url: `https://www.bing.com/search?q=${encoded}&format=rss`,
-            headers: { 'user-agent': browserHeaders['user-agent'] },
+            headers: {
+              'user-agent': browserHeaders['user-agent'],
+              accept: 'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.1',
+            },
+            checkRelevance: true,
             parse: body => parseBingRss(body, count),
+          },
+          {
+            stage: `wiki-${wikiLang}`,
+            url: `https://${wikiLang}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encoded}&srlimit=${count}&format=json`,
+            headers: {
+              'user-agent': 'Misaka0/2.0 (+https://github.com/Misakamoe/Misaka0)',
+              accept: 'application/json',
+            },
+            parse: body => parseWikipediaSearch(body, wikiLang, count),
           },
         ];
         let items: RawItem[] = [];
         let lastError: unknown;
         for (const attempt of attempts) {
           if (signal.aborted) break;
+          const host = new URL(attempt.url).hostname;
           try {
             const response = await safeHttpGet(attempt.url, {
               method: attempt.method,
@@ -452,11 +551,30 @@ export function createWebRetrieval(settings: {
               headers: attempt.headers,
             });
             const decoded = new TextDecoder('utf-8', { fatal: false }).decode(response.body);
-            items = attempt.parse(decoded);
-            if (items.length > 0) { lastError = undefined; break; }
+            const parsedItems = attempt.parse(decoded);
+            if (parsedItems.length > 0 && (!attempt.checkRelevance || hasQueryRelevance(query, parsedItems))) {
+              items = parsedItems;
+              lastError = undefined;
+              break;
+            }
+            settings.onDiagnostic?.({
+              engine: settings.engine,
+              stage: attempt.stage,
+              host,
+              httpStatus: response.status,
+              code: parsedItems.length ? 'IRRELEVANT_FALLBACK' : 'EMPTY_RESULTS',
+              detail: parsedItems.length ? `filtered=${parsedItems.length}` : `bytes=${response.body.byteLength}`,
+            });
           } catch (error) {
             if (signal.aborted) throw error;
             lastError = error;
+            settings.onDiagnostic?.({
+              engine: settings.engine,
+              stage: attempt.stage,
+              host,
+              ...(error instanceof AiProtocolError && error.status !== undefined ? { httpStatus: error.status } : {}),
+              code: error instanceof AiProtocolError ? error.code : 'NETWORK',
+            });
           }
         }
         if (!items.length && lastError) throw lastError;

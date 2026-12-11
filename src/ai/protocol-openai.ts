@@ -109,11 +109,12 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
         return;
       }
       // These events are represented losslessly by the terminal native output records.
-      if (['response.created', 'response.in_progress', 'response.output_item.done', 'response.content_part.added', 'response.content_part.done',
-        'response.output_text.done', 'response.output_text.annotation.added', 'response.refusal.done', 'response.function_call_arguments.done'].includes(type)
+      if (['response.created', 'response.queued', 'response.in_progress', 'response.output_item.done', 'response.content_part.added', 'response.content_part.done',
+        'response.output_text.done', 'response.output_text.annotation.added', 'response.refusal.done', 'response.function_call_arguments.done',
+        'ping', 'keepalive'].includes(type)
         || /^response\.reasoning(?:_summary)?[._]/.test(type)
         || context.profile.imageGeneration && /^response\.image_generation_call\.(?:in_progress|generating|completed)$/.test(type)) return;
-      throw new AiProtocolError('UNSUPPORTED');
+      throw new AiProtocolError('UNSUPPORTED', undefined, 'unknown', `responses.event:${type}`);
     },
   });
   if (!completed) throw new AiProtocolError('INCOMPLETE');
@@ -163,18 +164,35 @@ async function generateChat(context: ProtocolContext, request: GenerationRequest
         if (hasPayload || finishReason !== undefined) throw new AiProtocolError('INVALID_RESPONSE');
         return;
       }
-      if (Object.entries(delta).some(([key, value]) => !['role', 'content', 'tool_calls', 'reasoning_content', 'reasoning', 'refusal', 'obfuscation'].includes(key)
-        && value !== undefined && value !== null && !(Array.isArray(value) && value.length === 0))) throw new AiProtocolError('UNSUPPORTED');
+      const unsupportedDelta = Object.entries(delta).find(([key, value]) => ![
+        'role', 'content', 'tool_calls', 'reasoning_content', 'reasoning', 'reasoning_details',
+        'thinking', 'thought', 'thought_signature', 'refusal', 'obfuscation', 'annotations',
+        'provider_metadata', 'extra_content', 'logprobs',
+      ].includes(key) && value !== undefined && value !== null && !(Array.isArray(value) && value.length === 0));
+      if (unsupportedDelta) throw new AiProtocolError('UNSUPPORTED', undefined, 'unknown', `chat.delta:${unsupportedDelta[0]}`);
       if (delta.role !== undefined && delta.role !== null && delta.role !== '' && delta.role !== 'assistant') throw new AiProtocolError('INVALID_RESPONSE');
       if (delta.content !== undefined && delta.content !== null) await output.append(delta.content);
       if (delta.refusal !== undefined && delta.refusal !== null) await output.append(delta.refusal);
-      const reasoningDelta = delta.reasoning_content !== undefined && delta.reasoning_content !== null ? delta.reasoning_content
-        : delta.reasoning !== undefined && delta.reasoning !== null ? delta.reasoning : undefined;
+      let reasoningDelta: string | undefined;
+      for (const candidate of [delta.reasoning_content, delta.reasoning, delta.thinking, delta.thought]) {
+        if (typeof candidate === 'string' && candidate) { reasoningDelta = candidate; break; }
+      }
+      if (!reasoningDelta && Array.isArray(delta.reasoning_details)) {
+        const parts: string[] = [];
+        for (const item of delta.reasoning_details) {
+          if (item && typeof item === 'object') {
+            const detail = item as { text?: unknown; summary?: unknown };
+            if (typeof detail.text === 'string' && detail.text) parts.push(detail.text);
+            else if (typeof detail.summary === 'string' && detail.summary) parts.push(detail.summary);
+          }
+        }
+        if (parts.length) reasoningDelta = parts.join('');
+      }
       if (reasoningDelta !== undefined) {
-        const text = string(reasoningDelta); reasoningBytes += Buffer.byteLength(text);
+        reasoningBytes += Buffer.byteLength(reasoningDelta);
         if (reasoningBytes > context.limits.continuationBytes) throw new AiProtocolError('TOO_LARGE');
-        reasoning += text;
-        await output.appendReasoning(text);
+        reasoning += reasoningDelta;
+        await output.appendReasoning(reasoningDelta);
       }
       for (const value of delta.tool_calls === undefined || delta.tool_calls === null ? [] : list(delta.tool_calls)) {
         const item = object(value); const key = index(item.index);
@@ -192,8 +210,11 @@ async function generateChat(context: ProtocolContext, request: GenerationRequest
         if (call.id.length > 256 || call.name.length > 64 || call.bytes > context.limits.toolArgumentsBytes) throw new AiProtocolError('TOO_LARGE');
       }
       if (finishReason !== undefined) {
-        finish = finishReason;
-        if (!['stop', 'tool_calls'].includes(finish)) throw new AiProtocolError(finish === 'length' ? 'OUTPUT_LIMIT' : 'UNSUPPORTED');
+        const normalizedFinish = finishReason.toLowerCase();
+        finish = normalizedFinish === 'end_turn' ? 'stop' : normalizedFinish;
+        if (!['stop', 'tool_calls'].includes(finish)) {
+          throw new AiProtocolError(finish === 'length' || finish === 'max_tokens' ? 'OUTPUT_LIMIT' : 'UNSUPPORTED', undefined, 'unknown', `chat.finish:${finishReason}`);
+        }
       }
     },
   });

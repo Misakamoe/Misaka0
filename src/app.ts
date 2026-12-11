@@ -93,7 +93,7 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
   const hardware = detectHardwareProfile();
   const resources = options.resources ?? new ResourcePolicy();
   const statusMetrics = options.statusMetrics ?? new SystemMetrics({ intervalMs: hardware.metricsIntervalMs });
-  const ai = new AiService({ config, access, resources, storageLock: storage.lock, provider: options.aiProvider,
+  const ai = new AiService({ config, access, resources, storageLock: storage.lock, logger, provider: options.aiProvider,
     stickerFile: async (context, reference) => {
       const { file, format, size } = await stickers.agentFile(context, reference);
       const mimeType = format === 'tgs' ? 'application/x-tgsticker' : format === 'webm' ? 'video/webm' : `image/${format}`;

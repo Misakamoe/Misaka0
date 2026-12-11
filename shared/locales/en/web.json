@@ -129,7 +129,8 @@
       "credentialTransfer": "This will query the HTTPS endpoint below to discover tools.", "installApproval": "Install this skill bundle on the server?",
       "result": "Result", "untrusted": "External content shown for review.", "copyDigest": "Copy digest", "copied": "Digest copied.", "copyFallback": "Copy the digest manually.", "submitted": "Submitted request", "manifest": "Files", "declaredTools": "Declared tools", "toolSchemas": "Tool schemas", "discovery": "Discovery details",
       "notQualification": "Remote sandbox is independent of local sandbox.", "localUnavailable": "Local sandbox is unavailable.",
-      "counts": { "skills": "Skills", "mcp": "MCP", "remoteExecutors": "Remote sandboxes", "localExecutors": "Local sandboxes", "stdioMcp": "Local stdio MCP" }
+      "counts": { "skills": "Custom skills", "mcp": "MCP", "remoteExecutors": "Remote sandboxes", "localExecutors": "Local sandboxes", "stdioMcp": "Local stdio MCP" },
+      "builtinSkills": "Built-in skill: skill-authoring (always available to AI; not counted in custom skills above)."
     },
     "title": "AI Control Panel", "description": "Manage AI providers, model presets, access grants, and extensions.",
     "status": "AI Status", "configured": "AI Enabled", "storageAvailable": "Storage", "pendingRuns": "Active runs", "storageBytes": "Storage", "reservedCostMicros": "Reserved", "settledCostMicros": "Settled",
@@ -197,6 +198,16 @@
       "reports": "AI report review", "digest": "Daily digest", "cleanup": "Auto-delete service messages",
       "language": "Group language", "verifyTimeout": "Verification timeout (30-240s)", "digestTime": "Digest time (HH:MM)", "digestTimeZone": "Timezone (blank for default)",
       "keywords": "Blocked keyword groups (one group per line, comma-separated)", "blockedDomains": "Blocked domains (comma-separated)", "allowedDomains": "Allowed domains (comma-separated)", "exemptUsers": "Exempt user IDs (comma-separated)"
+    },
+    "remind": {
+      "help": "Manage personal alarm-grade reminders (zero AI token cost) with exact date, time, weekday, or interval schedules.",
+      "text": "Reminder text", "textPlaceholder": "e.g. Take medicine / Drink water / 19:30 meeting",
+      "kind": "Schedule type", "once": "One-time", "daily": "Daily", "weekly": "Weekly", "interval": "Interval",
+      "onceAt": "Date & time", "time": "Time", "timeZone": "Time zone (IANA)", "intervalMinutes": "Interval minutes (1-43200)",
+      "everyMinutes": "Every {{minutes}} min", "schedule": "Schedule", "nextAt": "Next fire", "create": "Create reminder",
+      "empty": "No reminders yet.", "deleteTitle": "Delete this reminder?",
+      "states": { "active": "Active", "paused": "Paused", "completed": "Completed" },
+      "wd0": "Sun", "wd1": "Mon", "wd2": "Tue", "wd3": "Wed", "wd4": "Thu", "wd5": "Fri", "wd6": "Sat"
     }
   }
 }

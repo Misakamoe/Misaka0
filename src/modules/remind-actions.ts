@@ -17,7 +17,7 @@ export function registerRemindActions(executor: Pick<ActionExecutor, 'register'>
   const common = {
     permission: 'self',
     scopes: ['private', 'group'],
-    sources: ['telegram', 'ai'],
+    sources: ['telegram', 'http', 'ai'],
     aiVisible: true,
     timeoutMs: 15_000,
     target,

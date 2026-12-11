@@ -54,12 +54,12 @@
     "details": "**提示**\n\n- 私聊可直接使用常用工具；AI 需在後台設定供應商並授權。\n- 群組需先透過 /addgroup 授權，群內可用 /ai、@提及或回覆觸發對話。",
     "adminPrivate": "**管理員**\n\n/webui（後台）· /stats（狀態）· /addgroup、/listgroups（群授權）· /alias（別名）· /relay（替身）· /shuo（說說）",
     "adminGroup": "**群組授權**\n\n傳送 /addgroup 授權目前群組後可使用 /mod 管理群組設定。",
-    "githubStar": "**⭐ 專案主頁**\n喜歡御坂ゼロ的話，歡迎到 [GitHub 專案主頁](https://github.com/Misakamoe/Misaka0) 點個 Star"
+    "githubStar": "**專案主頁**\n[GitHub · Misakamoe/Misaka0](https://github.com/Misakamoe/Misaka0)"
   },
   "catalog": { "heading": "指令列表（{{total}}） {{page}}/{{pages}}", "hint": "傳送 /help 檢視簡介。" },
   "panels": { "previous": "\u25c1 上一頁", "next": "下一頁 \u25b7", "page": "{{page}}/{{pages}}", "selectPage": "選擇頁碼（{{page}}/{{pages}}）", "back": "返回", "updated": "已重新整理。", "reopen": "重新開啟 /{{command}}" },
   "start": "你好，我是御坂ゼロ。\n\n直接傳貼圖可轉圖/GIF，也可使用 /weather、/rate、/rss，設定 AI 後直接發訊息即可對話。\n/help 檢視說明 · /settings 切換語言。",
-  "githubStarButton": "⭐ GitHub 專案主頁（求 Star）",
+  "githubStarButton": "GitHub 專案主頁",
   "remind": {
     "title": "⏰ 定時提醒",
     "empty": "還沒有提醒。點擊下方按鈕快速建立，或直接發 /remind 10m 喝水。",
