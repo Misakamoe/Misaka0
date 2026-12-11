@@ -56,12 +56,6 @@ export function StatusPage({ refreshSignal = 0, timeZone = DEFAULT_BOT_TIME_ZONE
     finally { setExporting(false); }
   }
   return <>
-    <div className="section-tools">
-      <div className="button-row" style={{ marginTop: 0, marginLeft: 'auto' }}>
-        <button type="button" disabled={exporting} onClick={() => void exportLogs()}>{t(exporting ? 'status.exportingLogs' : 'status.exportLogs')}</button>
-        <button type="button" onClick={refresh}>{t('common:actions.refresh')}</button>
-      </div>
-    </div>
     {exportError && <p className="notice error" role="alert">{t(`common:errors.${exportError}`)}</p>}
     <div className="surface-card">
       <table className="status-table"><thead><tr><th>{t('status.component')}</th><th>{t('status.state')}</th></tr></thead>
@@ -82,6 +76,14 @@ export function StatusPage({ refreshSignal = 0, timeZone = DEFAULT_BOT_TIME_ZONE
       {data.lastApiError ? <><p>{t(`common:errors.${data.lastApiError.code}`, { defaultValue: t('common:errors.UNAVAILABLE') })}</p><p className="help">{t('status.errorAt', { time: formatDateTime(data.lastApiError.at, i18n.language, resolvedZone, { dateStyle: 'medium', timeStyle: 'short' }) })}</p></> : <p>{t('status.noError')}</p>}
     </section>
     <ResourceMetrics snapshot={data.resources} timeZone={resolvedZone} />
+    <div className="fab-stack">
+      <button type="button" className="fab-btn" disabled={exporting} title={t(exporting ? 'status.exportingLogs' : 'status.exportLogs')} aria-label={t(exporting ? 'status.exportingLogs' : 'status.exportLogs')} onClick={() => void exportLogs()}>
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 3.2v9.2M6.5 9.2L10 12.7l3.5-3.5M4 15.8h12" /></svg>
+      </button>
+      <button type="button" className="fab-btn" title={t('common:actions.refresh')} aria-label={t('common:actions.refresh')} onClick={refresh}>
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M16.2 10a6.2 6.2 0 1 1-1.6-4.2" /><path d="M16.2 3.8v3.4h-3.4" /></svg>
+      </button>
+    </div>
   </>;
 }
 
@@ -115,15 +117,20 @@ export function GroupsPage({ onDirty, timeZone = DEFAULT_BOT_TIME_ZONE }: { onDi
         setChatId(''); onDirty(false); setNotice('state.saved'); refresh();
       });
     }}><div><label htmlFor="chat-id">{t('groups.chatId')}</label><input id="chat-id" inputMode="text" placeholder="-1001234567890" value={chatId} disabled={busy} aria-describedby="chat-id-help" aria-invalid={error === 'chatId'} onChange={(event) => { setChatId(event.target.value); onDirty(Boolean(event.target.value)); setError(undefined); }} /><p className="help" id="chat-id-help">{t('groups.chatIdHelp')}</p></div><button type="submit" className="primary" disabled={busy || !chatId}>{t(busy ? 'common:actions.saving' : 'groups.authorize')}</button></form>
-    <div className="section-tools"><span className="help">{t('groups.total', { count: data.total })}</span><button disabled={busy} onClick={refresh}>{t('common:actions.refresh')}</button></div>
+    <div className="section-tools"><span className="help">{t('groups.total', { count: data.total })}</span></div>
     {data.items.length ? <div className="table-scroll" tabIndex={0} role="region" aria-label={t('groups.title')}><table><thead><tr><th>{t('groups.group')}</th><th>{t('groups.authorized')}</th><th>{t('groups.presence')}</th><th>{t('groups.actions')}</th></tr></thead><tbody>
-      {data.items.map((group) => <tr key={group.id}><th scope="row"><span>{group.title || t('groups.unknownTitle')}</span><code>{group.id}</code></th><td><time dateTime={group.authorizedAt}>{date(group.authorizedAt)}</time><code>{group.authorizedBy}</code></td><td>{t(group.present ? 'common:yes' : 'common:no')}</td><td><button className="danger-text" disabled={busy} onClick={() => { void mutate(async () => {
+      {data.items.map((group) => <tr key={group.id}><th scope="row"><div className="cell-stack"><span>{group.title || t('groups.unknownTitle')}</span><code>{group.id}</code></div></th><td><div className="cell-stack"><time dateTime={group.authorizedAt}>{date(group.authorizedAt)}</time><code>{group.authorizedBy}</code></div></td><td>{t(group.present ? 'common:yes' : 'common:no')}</td><td><button className="danger-text" disabled={busy} onClick={() => { void mutate(async () => {
         const result = await action('/api/groups/revoke', 'POST', { chatId: group.id, revision: data.revision, groupRevision: group.groupRevision });
         if (result.status !== 'pending_confirmation') throw new ApiError('CONFIRMATION_REQUIRED');
         setConfirmation(result.confirmation);
       }); }}>{t('groups.revoke')}</button></td></tr>)}
     </tbody></table></div> : <div className="empty-state"><span className="empty-mark" aria-hidden="true">[ ]</span><h2>{t('groups.empty')}</h2><p>{t('groups.emptyHelp')}</p></div>}
     <div className="pagination"><button disabled={page === 0 || busy} onClick={() => setPage((value) => value - 1)}>{t('common:actions.previous')}</button><span>{t('groups.page', { page: page + 1, pages: Math.max(1, Math.ceil(data.total / data.pageSize)) })}</span><button disabled={(page + 1) * data.pageSize >= data.total || busy} onClick={() => setPage((value) => value + 1)}>{t('common:actions.next')}</button></div>
+    <div className="fab-stack">
+      <button type="button" className="fab-btn" disabled={busy} title={t('common:actions.refresh')} aria-label={t('common:actions.refresh')} onClick={refresh}>
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M16.2 10a6.2 6.2 0 1 1-1.6-4.2" /><path d="M16.2 3.8v3.4h-3.4" /></svg>
+      </button>
+    </div>
     {confirmation && <ConfirmDialog title={t('groups.revokeTitle')} danger busy={busy} confirm={t('groups.revoke')} onCancel={() => { setConfirmation(undefined); setError(undefined); }} onConfirm={() => { void mutate(async () => {
       try {
         const result = await query<{ notificationSent: boolean; left: boolean }>('/api/confirm', 'POST', { token: confirmation.token });

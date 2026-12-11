@@ -697,10 +697,30 @@ export class AiService implements AiTelegramPort {
     }
     let billed: boolean | undefined;
     try {
+      const fetchInput = operation === 'fetch' ? deepSeekFetchInputSchema.parse(valid.data) : undefined;
       const result = operation === 'search' ? await retrieval.search({ ...deepSeekSearchInputSchema.parse(valid.data),
         count: Math.min(deepSeekSearchInputSchema.parse(valid.data).count, search.maxResults) }, { signal: context.signal })
-        : await retrieval.fetch(deepSeekFetchInputSchema.parse(valid.data), { signal: context.signal });
+        : await retrieval.fetch(fetchInput!, { signal: context.signal });
       billed = result.usage.billable;
+      if (result.fetchedMedia) {
+        const fetched = result.fetchedMedia;
+        delete result.fetchedMedia;
+        let delivered = false;
+        if (fetchInput?.sendToChat && active && this.delivery) {
+          throwIfAborted(context.signal);
+          await this.delivery.file(this.target(active), { name: fetched.name, mimeType: fetched.mimeType, bytes: fetched.bytes, protectContent: false }, context.signal);
+          delivered = true;
+        }
+        const reference = await this.saveLocalArtifact(context, { name: fetched.name, mimeType: fetched.mimeType, bytes: fetched.bytes, kind: 'image' });
+        if (reference && active) (active.generatedArtifacts ??= []).push(reference);
+        result.media = {
+          ...(reference ? { reference } : {}),
+          name: fetched.name,
+          mimeType: fetched.mimeType,
+          size: fetched.bytes.byteLength,
+          delivered,
+        };
+      }
       return result;
     } catch (error) {
       if (error instanceof AiProtocolError) {

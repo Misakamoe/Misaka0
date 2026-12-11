@@ -34,10 +34,11 @@ jobs:
       should_release: ${{ steps.version.outputs.should_release }}
       version: ${{ steps.version.outputs.version }}
       prerelease: ${{ steps.version.outputs.prerelease }}
+      docker_matrix: ${{ steps.version.outputs.docker_matrix }}
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 1
 
       - name: Detect release version
         id: version
@@ -79,20 +80,39 @@ jobs:
             echo "prerelease=false" >> "$GITHUB_OUTPUT"
           fi
 
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            echo 'docker_matrix=[{"platform":"linux/amd64","arch":"amd64","runner":"ubuntu-latest"}]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'docker_matrix=[{"platform":"linux/amd64","arch":"amd64","runner":"ubuntu-latest"},{"platform":"linux/arm64","arch":"arm64","runner":"ubuntu-24.04-arm"}]' >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
 
-      - name: Install ffmpeg for video sticker tests
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Ensure ffmpeg for video sticker tests
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
 
       - run: npm ci
-      - run: npm run lint
-      - run: npm run typecheck
-      - run: mkdir -p /tmp/kilo .kilo && npm test
-      - run: npm run build
+
+      - name: Lint, typecheck, and build in parallel
+        run: |
+          npm run lint &
+          P1=$!
+          npm run typecheck &
+          P2=$!
+          npm run build &
+          P3=$!
+          wait $P1
+          wait $P2
+          wait $P3
+
       - run: npm run verify:dist
+      - run: mkdir -p /tmp/kilo .kilo && npm test
 
       - name: Validate Compose configuration
         run: docker compose config --quiet
@@ -100,33 +120,37 @@ jobs:
           MISAKA_BOT_TOKEN: 12345:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
           MISAKA_ADMIN_IDS: 1
 
-  docker:
+  docker-build:
     needs: quality
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.quality.outputs.docker_matrix) }}
     permissions:
       contents: read
       packages: write
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up QEMU
-        if: github.event_name != 'pull_request'
-        uses: docker/setup-qemu-action@v3
-
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Build linux/amd64 image for offline smoke verification
+      - name: Build native ${{ matrix.platform }} image for offline smoke verification
         uses: docker/build-push-action@v6
         with:
           context: .
-          platforms: linux/amd64
+          platforms: ${{ matrix.platform }}
           load: true
           tags: misaka0:ci
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ needs.quality.outputs.version || github.sha }}
 
-      - name: Verify hardened offline runtime image
+      - name: Verify hardened offline runtime image (${{ matrix.arch }})
         run: >-
           docker run --rm -i --network none --read-only
           --tmpfs /tmp:rw,noexec,nosuid,size=64m
@@ -152,32 +176,20 @@ jobs:
             echo "enabled=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Compute multi-registry image tags
-        id: tags
+      - name: Compute target registries
+        id: registries
         if: github.event_name != 'pull_request'
         env:
           DOCKERHUB_IMAGE: ${{ env.DOCKERHUB_IMAGE }}
           DOCKERHUB_ENABLED: ${{ steps.dockerhub.outputs.enabled }}
           REPO: ${{ github.repository }}
-          VERSION: ${{ needs.quality.outputs.version }}
-          PRERELEASE: ${{ needs.quality.outputs.prerelease }}
         run: |
           GHCR_IMAGE="ghcr.io/$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')"
-          IMAGES="$GHCR_IMAGE"
+          NAMES="$GHCR_IMAGE"
           if [ "$DOCKERHUB_ENABLED" = "true" ]; then
-            IMAGES="${DOCKERHUB_IMAGE} ${GHCR_IMAGE}"
+            NAMES="${NAMES},${DOCKERHUB_IMAGE}"
           fi
-
-          TAGS=""
-          for IMG in $IMAGES; do
-            if [ "$PRERELEASE" != "true" ]; then
-              TAGS="${TAGS:+${TAGS},}${IMG}:latest"
-            fi
-            if [ -n "$VERSION" ]; then
-              TAGS="${TAGS:+${TAGS},}${IMG}:${VERSION}"
-            fi
-          done
-          echo "tags=$TAGS" >> "$GITHUB_OUTPUT"
+          echo "names=$NAMES" >> "$GITHUB_OUTPUT"
 
       - name: Login to GitHub Container Registry
         if: github.event_name != 'pull_request'
@@ -194,20 +206,121 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Build and push multi-arch image (amd64 & arm64)
+      - name: Push ${{ matrix.platform }} image by digest
+        id: push
         if: github.event_name != 'pull_request'
         uses: docker/build-push-action@v6
         with:
           context: .
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.tags.outputs.tags }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          platforms: ${{ matrix.platform }}
+          cache-from: type=gha,scope=${{ matrix.arch }}
+          outputs: type=image,"name=${{ steps.registries.outputs.names }}",push-by-digest=true,name-canonical=true,push=true
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.version=${{ needs.quality.outputs.version || github.sha }}
+
+      - name: Export ${{ matrix.arch }} digest
+        if: github.event_name != 'pull_request'
+        run: |
+          mkdir -p /tmp/digests
+          DIGEST="${{ steps.push.outputs.digest }}"
+          touch "/tmp/digests/${DIGEST#sha256:}"
+
+      - name: Upload ${{ matrix.arch }} digest
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: digests-${{ matrix.arch }}
+          path: /tmp/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  docker:
+    needs: [quality, docker-build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Skip manifest merge on pull requests
+        if: github.event_name == 'pull_request'
+        run: echo "Offline smoke test passed on linux/amd64; skipping registry push on PR."
+
+      - name: Download per-arch digests
+        if: github.event_name != 'pull_request'
+        uses: actions/download-artifact@v4
+        with:
+          path: /tmp/digests
+          pattern: digests-*
+          merge-multiple: true
+
+      - name: Check Docker Hub credentials
+        id: dockerhub
+        if: github.event_name != 'pull_request'
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          elif [ "$REPO" = "Misakamoe/Misaka0" ]; then
+            echo "::error::Missing DOCKERHUB_USERNAME or DOCKERHUB_TOKEN secret."
+            exit 1
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Login to GitHub Container Registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Login to Docker Hub
+        if: github.event_name != 'pull_request' && steps.dockerhub.outputs.enabled == 'true'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        if: github.event_name != 'pull_request'
+        uses: docker/setup-buildx-action@v3
+
+      - name: Merge multi-arch manifest and push tags
+        if: github.event_name != 'pull_request'
+        env:
+          DOCKERHUB_IMAGE: ${{ env.DOCKERHUB_IMAGE }}
+          DOCKERHUB_ENABLED: ${{ steps.dockerhub.outputs.enabled }}
+          REPO: ${{ github.repository }}
+          VERSION: ${{ needs.quality.outputs.version }}
+          PRERELEASE: ${{ needs.quality.outputs.prerelease }}
+        run: |
+          GHCR_IMAGE="ghcr.io/$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')"
+          IMAGES="$GHCR_IMAGE"
+          if [ "$DOCKERHUB_ENABLED" = "true" ]; then
+            IMAGES="${IMAGES} ${DOCKERHUB_IMAGE}"
+          fi
+
+          for IMG in $IMAGES; do
+            TAG_ARGS=()
+            if [ "$PRERELEASE" != "true" ]; then
+              TAG_ARGS+=(-t "${IMG}:latest")
+            fi
+            if [ -n "$VERSION" ]; then
+              TAG_ARGS+=(-t "${IMG}:${VERSION}")
+            fi
+            SOURCES=()
+            for FILE in /tmp/digests/*; do
+              SOURCES+=("${IMG}@sha256:$(basename "$FILE")")
+            done
+            docker buildx imagetools create "${TAG_ARGS[@]}" "${SOURCES[@]}"
+            docker buildx imagetools inspect "${IMG}:${VERSION:-latest}"
+          done
 
   release:
     needs: [quality, docker]

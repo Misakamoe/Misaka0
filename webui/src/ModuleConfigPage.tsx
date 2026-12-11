@@ -16,6 +16,8 @@ import type { RemindList, RemindSchedule, RemindView } from '../../shared/schema
 import type { WeatherLocation, WeatherProviderConfig } from '../../shared/schemas/weather';
 import { action, ApiError, errorCode, query } from './api';
 import { ConfirmDialog } from './ConfirmDialog';
+import { MiuixDateTimePicker } from './MiuixDateTimePicker';
+import { MiuixSelect } from './MiuixSelect';
 
 const commonCommands = ['start', 'help', 'status', 'lang', 'rss', 'rate', 'weather', 'sticker', 'subconv', 'relay', 'shuo', 'mod', 'ai', 'alias'];
 
@@ -871,21 +873,21 @@ function RemindConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
       </div>
       <div>
         <label htmlFor="remind-kind">{t('moduleConfig.remind.kind')}</label>
-        <select id="remind-kind" value={kind} disabled={busy} onChange={event => setKind(event.target.value as RemindSchedule['kind'])}>
-          <option value="once">{t('moduleConfig.remind.once')}</option>
-          <option value="daily">{t('moduleConfig.remind.daily')}</option>
-          <option value="weekly">{t('moduleConfig.remind.weekly')}</option>
-          <option value="interval">{t('moduleConfig.remind.interval')}</option>
-        </select>
+        <MiuixSelect id="remind-kind" value={kind} disabled={busy} options={[
+          { value: 'once', label: t('moduleConfig.remind.once') },
+          { value: 'daily', label: t('moduleConfig.remind.daily') },
+          { value: 'weekly', label: t('moduleConfig.remind.weekly') },
+          { value: 'interval', label: t('moduleConfig.remind.interval') },
+        ]} onChange={next => setKind(next as RemindSchedule['kind'])} />
       </div>
       {kind === 'once' && <div>
         <label htmlFor="remind-once-at">{t('moduleConfig.remind.onceAt')}</label>
-        <input id="remind-once-at" type="datetime-local" value={onceAt} disabled={busy} onChange={event => setOnceAt(event.target.value)} />
+        <MiuixDateTimePicker id="remind-once-at" mode="datetime" value={onceAt} disabled={busy} onChange={setOnceAt} />
       </div>}
       {(kind === 'daily' || kind === 'weekly') && <>
         <div>
           <label htmlFor="remind-time">{t('moduleConfig.remind.time')}</label>
-          <input id="remind-time" type="time" value={time} disabled={busy} onChange={event => setTime(event.target.value)} />
+          <MiuixDateTimePicker id="remind-time" mode="time" value={time} disabled={busy} onChange={setTime} />
         </div>
         <div>
           <label htmlFor="remind-tz">{t('moduleConfig.remind.timeZone')}</label>

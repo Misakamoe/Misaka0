@@ -11,14 +11,22 @@ export const deepSeekSearchInputSchema = z.strictObject({
   query: z.string().min(1).max(256).refine(value => [...value].length <= 128 && value.trim().length > 0 && !/[\p{Cc}\p{Cf}]/u.test(value)),
   count: z.number().int().min(1).max(10).default(5), needContent: z.boolean().default(false),
 });
-export const deepSeekFetchInputSchema = z.strictObject({ url: z.string().min(1).max(2048) });
+export const deepSeekFetchInputSchema = z.strictObject({
+  url: z.string().min(1).max(2048),
+  sendToChat: z.boolean().default(false),
+});
 export type DeepSeekSearchInput = z.input<typeof deepSeekSearchInputSchema>;
 export type DeepSeekFetchInput = z.input<typeof deepSeekFetchInputSchema>;
 export interface RetrievalCitation { id: string; url: string; title: string }
 export interface RetrievalUsage { billable: boolean; requests: 1; provider: AiSearchEngine; operation: 'search' | 'fetch' }
+export interface FetchedMediaPayload { name: string; mimeType: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif'; bytes: Buffer }
+export interface RetrievalMediaSummary { reference?: string; name: string; mimeType: string; size: number; delivered: boolean }
 export interface RetrievalResult {
   trust: 'untrusted'; citations: RetrievalCitation[]; truncated: boolean; usage: RetrievalUsage;
-  results: { citationId: string; title: string; url: string; snippet: string; summary: string; content: string }[];
+  results: { citationId: string; title: string; url: string; snippet: string; summary: string; content: string; images?: string[] }[];
+  media?: RetrievalMediaSummary;
+  /** Internal raw bytes from direct image fetch; consumed and stripped by AiService before returning to tools. */
+  fetchedMedia?: FetchedMediaPayload;
 }
 export interface WebRetrieval {
   search(input: DeepSeekSearchInput, options: { signal: AbortSignal }): Promise<RetrievalResult>;
@@ -26,7 +34,7 @@ export interface WebRetrieval {
 }
 export type DeepSeekRetrieval = WebRetrieval;
 
-type RawItem = { title: string; url: string; snippet: string; summary: string; content: string };
+type RawItem = { title: string; url: string; snippet: string; summary: string; content: string; images?: string[] };
 
 function safeUrl(value: string): string | undefined {
   try {
@@ -53,7 +61,12 @@ function project(provider: AiSearchEngine, operation: 'search' | 'fetch', values
     if (!url) { result.truncated = true; continue; }
     const title = bounded(value.title, 1024); const citationId = `source-${result.results.length + 1}`;
     result.citations.push({ id: citationId, url, title });
-    result.results.push({ citationId, title, url, snippet: bounded(value.snippet, 2048), summary: bounded(value.summary, 8192), content: bounded(value.content, operation === 'fetch' ? 120 * 1024 : 16 * 1024) });
+    const images = value.images?.map(safeUrl).filter((item): item is string => Boolean(item)).slice(0, 8);
+    result.results.push({
+      citationId, title, url, snippet: bounded(value.snippet, 2048), summary: bounded(value.summary, 8192),
+      content: bounded(value.content, operation === 'fetch' ? 120 * 1024 : 16 * 1024),
+      ...(images?.length ? { images } : {}),
+    });
   }
   return result;
 }
@@ -342,6 +355,56 @@ async function safeHttpGet(
   }
 }
 
+function detectImageMime(bytes: Buffer): 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif' | undefined {
+  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
+    && bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a) return 'image/png';
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  if (bytes.length >= 12 && bytes.subarray(0, 4).toString('ascii') === 'RIFF'
+    && bytes.subarray(8, 12).toString('ascii') === 'WEBP') return 'image/webp';
+  if (bytes.length >= 6 && (bytes.subarray(0, 6).toString('ascii') === 'GIF87a'
+    || bytes.subarray(0, 6).toString('ascii') === 'GIF89a')) return 'image/gif';
+  return undefined;
+}
+
+export function extractHtmlImages(html: string, baseUrl: string): string[] {
+  const seen = new Set<string>();
+  const images: string[] = [];
+  const push = (raw: string | undefined) => {
+    if (!raw || images.length >= 8) return;
+    const decoded = decodeHtmlEntities(raw).trim();
+    if (!decoded || /^(data:|javascript:|blob:)/i.test(decoded)) return;
+    let resolved: string;
+    try { resolved = new URL(decoded, baseUrl).href; } catch { return; }
+    const checked = safeUrl(resolved);
+    if (!checked || /\.svg(?:[?#]|$)/i.test(checked) || seen.has(checked)) return;
+    seen.add(checked);
+    images.push(checked);
+  };
+  for (const match of html.matchAll(/<meta\b[^>]*\b(?:property|name)=["'](?:og:image|og:image:secure_url|twitter:image)["'][^>]*\bcontent=["']([^"']+)["'][^>]*>/gi)) {
+    push(match[1]);
+  }
+  for (const match of html.matchAll(/<meta\b[^>]*\bcontent=["']([^"']+)["'][^>]*\b(?:property|name)=["'](?:og:image|og:image:secure_url|twitter:image)["'][^>]*>/gi)) {
+    push(match[1]);
+  }
+  for (const match of html.matchAll(/<img\b[^>]*\bsrc=["']([^"']+)["'][^>]*>/gi)) {
+    const tag = match[0];
+    if (/\b(?:width|height)=["']?(?:1|2)["']?\b/i.test(tag)) continue;
+    push(match[1]);
+  }
+  return images;
+}
+
+function imageFileName(finalUrl: string, mimeType: string): string {
+  const ext = mimeType === 'image/jpeg' ? 'jpg' : mimeType.split('/')[1] || 'png';
+  try {
+    const base = new URL(finalUrl).pathname.split('/').filter(Boolean).pop() ?? '';
+    const safe = base.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 96);
+    if (safe && /\.[A-Za-z0-9]{2,5}$/.test(safe)) return safe;
+    if (safe) return `${safe}.${ext}`;
+  } catch { /* fallback below */ }
+  return `fetched-image.${ext}`;
+}
+
 async function fetchPublicPage(
   input: DeepSeekFetchInput,
   provider: AiSearchEngine,
@@ -349,12 +412,32 @@ async function fetchPublicPage(
 ): Promise<RetrievalResult> {
   const parsed = deepSeekFetchInputSchema.safeParse(input);
   if (!parsed.success) throw new AiProtocolError('INVALID_INPUT', undefined, false);
-  const { finalUrl, contentType, body } = await safeHttpGet(parsed.data.url, options);
+  const { finalUrl, contentType, body } = await safeHttpGet(parsed.data.url, {
+    ...options,
+    maxBytes: 5 * 1024 * 1024,
+    headers: {
+      accept: 'text/html, application/xhtml+xml, application/json, text/plain;q=0.9, image/png, image/jpeg, image/webp, image/gif;q=0.8, */*;q=0.1',
+    },
+  });
+  const detectedImage = contentType.startsWith('image/') || contentType === 'application/octet-stream'
+    ? detectImageMime(body) : undefined;
+  if (detectedImage) {
+    const name = imageFileName(finalUrl, detectedImage);
+    const summary = `Fetched image ${name} (${detectedImage}, ${body.byteLength} bytes).`;
+    const projected = project(provider, 'fetch', [{ url: finalUrl, title: name, snippet: '', summary, content: '' }], false);
+    projected.fetchedMedia = { name, mimeType: detectedImage, bytes: body };
+    return projected;
+  }
   const textType = contentType.startsWith('text/') || ['application/json', 'application/xml', 'application/xhtml+xml'].includes(contentType);
   if (!textType) throw new AiProtocolError('UNSUPPORTED', undefined, false);
   const raw = new TextDecoder('utf-8', { fatal: false }).decode(body);
-  const extracted = contentType.includes('html') ? extractHtmlText(raw) : { title: '', content: raw.trim() };
-  return project(provider, 'fetch', [{ url: finalUrl, title: extracted.title, snippet: '', summary: '', content: extracted.content }], false);
+  const isHtml = contentType.includes('html');
+  const extracted = isHtml ? extractHtmlText(raw) : { title: '', content: raw.trim() };
+  const images = isHtml ? extractHtmlImages(raw, finalUrl) : [];
+  return project(provider, 'fetch', [{
+    url: finalUrl, title: extracted.title, snippet: '', summary: '', content: extracted.content,
+    ...(images.length ? { images } : {}),
+  }], false);
 }
 
 const searchResponseSchema = z.object({ results: z.array(z.object({

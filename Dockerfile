@@ -1,9 +1,14 @@
+# syntax=docker/dockerfile:1
+
 FROM node:24.22.2-bookworm-slim AS build
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev && rm -rf /var/lib/apt/lists/*
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+    rm -f /etc/apt/apt.conf.d/docker-clean && \
+    apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev
 COPY package.json package-lock.json ./
 COPY webui/package.json webui/package.json
-RUN npm ci --ignore-scripts
+RUN --mount=type=cache,target=/root/.npm npm ci --ignore-scripts
 COPY tsconfig.json tsconfig.build.json ./
 COPY src src
 COPY shared shared
@@ -18,10 +23,14 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY webui/package.json webui/package.json
 # Remove dev roots so type-only peers are omittable; retain optional native codecs.
-RUN npm pkg delete devDependencies && npm ci --omit=dev --omit=peer --workspaces=false --ignore-scripts && npm cache clean --force
+RUN --mount=type=cache,target=/root/.npm \
+    npm pkg delete devDependencies && npm ci --omit=dev --omit=peer --workspaces=false --ignore-scripts
 
 FROM node:24.22.2-bookworm-slim AS runtime
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+    rm -f /etc/apt/apt.conf.d/docker-clean && \
+    apt-get update && apt-get install -y --no-install-recommends ffmpeg
 ENV NODE_ENV=production \
     TZ=Asia/Shanghai \
     MALLOC_ARENA_MAX=2 \

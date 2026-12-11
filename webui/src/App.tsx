@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Me } from '../../shared/schemas';
 import { errorCodeSchema, supportedLocales } from '../../shared/schemas';
@@ -64,6 +64,7 @@ export function App() {
   const [methodsError, setMethodsError] = useState<string>();
   const [page, setPage] = useState<Page>('status');
   const [moduleId, setModuleId] = useState<string>();
+  const modulesScrollY = useRef(0);
   const [dirty, setDirty] = useState(false);
   const [destination, setDestination] = useState<Page>();
   const [logout, setLogout] = useState(false);
@@ -107,6 +108,19 @@ export function App() {
     window.addEventListener('beforeunload', handler);
     return () => window.removeEventListener('beforeunload', handler);
   }, [dirty]);
+
+  function openModule(id: string) {
+    modulesScrollY.current = window.scrollY;
+    setModuleId(id);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
+  useEffect(() => {
+    if (page === 'modules' && !moduleId && modulesScrollY.current > 0) {
+      const target = modulesScrollY.current;
+      requestAnimationFrame(() => window.scrollTo({ top: target, behavior: 'instant' }));
+    }
+  }, [page, moduleId]);
 
   function navigate(next: Page) {
     if (next === page && !moduleId) return;
@@ -166,13 +180,15 @@ export function App() {
       </div>}
       {page === 'ai' && <Suspense fallback={<p role="status">{t('state.loading')}</p>}><AiAdminPage onDirty={setDirty} clearSensitive={logout || destination !== undefined} /></Suspense>}
       {page === 'modules' && (moduleId ? <>
-        <div className="module-back-bar">
-          <button type="button" onClick={() => navigate('modules')}>&#8592; {t('modules.back')}</button>
-        </div>
         {nativeModuleConfigs.has(moduleId)
           ? <Suspense fallback={<p role="status">{t('state.loading')}</p>}><ModuleConfigPage moduleId={moduleId} onDirty={setDirty} /></Suspense>
           : <SettingsPage moduleId={moduleId} onDirty={setDirty} />}
-      </> : <ModulesPage configure={setModuleId} />)}
+        <div className="fab-stack">
+          <button type="button" className="fab-btn" title={t('modules.back')} aria-label={t('modules.back')} onClick={() => navigate('modules')}>
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15.5 10h-11M9 5.5L4.5 10 9 14.5" /></svg>
+          </button>
+        </div>
+      </> : <ModulesPage configure={openModule} />)}
     </main>
     {destination && <ConfirmDialog title={t('state.leaveTitle')} confirm={t('state.discard')} onCancel={() => setDestination(undefined)} onConfirm={() => { setDirty(false); setPage(destination); setModuleId(undefined); setDestination(undefined); }}><p>{t('state.leaveHelp')}</p></ConfirmDialog>}
     {logout && <ConfirmDialog title={t('auth.logoutTitle')} confirm={t('common:actions.logout')} busy={busy} onCancel={() => setLogout(false)} onConfirm={() => {

@@ -1,0 +1,166 @@
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+
+const pad = (value: number) => String(value).padStart(2, '0');
+const HOURS = Array.from({ length: 24 }, (_, index) => pad(index));
+const MINUTES = Array.from({ length: 60 }, (_, index) => pad(index));
+
+function parseDateTime(value: string) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(value);
+  if (match) {
+    return {
+      year: Number(match[1]),
+      month: Number(match[2]) - 1,
+      day: Number(match[3]),
+      hour: match[4]!,
+      minute: match[5]!,
+    };
+  }
+  const fallback = new Date(Date.now() + 3600_000);
+  return {
+    year: fallback.getFullYear(),
+    month: fallback.getMonth(),
+    day: fallback.getDate(),
+    hour: pad(fallback.getHours()),
+    minute: pad(fallback.getMinutes()),
+  };
+}
+
+function parseTime(value: string) {
+  const match = /^(\d{2}):(\d{2})$/.exec(value);
+  return match ? { hour: match[1]!, minute: match[2]! } : { hour: '09', minute: '00' };
+}
+
+function buildCalendar(year: number, month: number) {
+  const firstDay = new Date(year, month, 1).getDay();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const daysInPrev = new Date(year, month, 0).getDate();
+  const cells: { year: number; month: number; day: number; outside: boolean }[] = [];
+  for (let i = firstDay - 1; i >= 0; i--) {
+    const prev = new Date(year, month - 1, daysInPrev - i);
+    cells.push({ year: prev.getFullYear(), month: prev.getMonth(), day: prev.getDate(), outside: true });
+  }
+  for (let day = 1; day <= daysInMonth; day++) {
+    cells.push({ year, month, day, outside: false });
+  }
+  while (cells.length < 42) {
+    const nextDay = cells.length - firstDay - daysInMonth + 1;
+    const next = new Date(year, month + 1, nextDay);
+    cells.push({ year: next.getFullYear(), month: next.getMonth(), day: next.getDate(), outside: true });
+  }
+  return cells;
+}
+
+export function MiuixDateTimePicker({
+  id,
+  mode,
+  value,
+  disabled,
+  onChange,
+}: {
+  id: string;
+  mode: 'datetime' | 'time';
+  value: string;
+  disabled?: boolean;
+  onChange: (next: string) => void;
+}) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const dt = parseDateTime(value);
+  const tm = mode === 'time' ? parseTime(value) : { hour: dt.hour, minute: dt.minute };
+  const [viewYear, setViewYear] = useState(dt.year);
+  const [viewMonth, setViewMonth] = useState(dt.month);
+
+  useEffect(() => {
+    if (!open) return;
+    function handlePointer(event: PointerEvent) {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    }
+    function handleKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') setOpen(false);
+    }
+    window.addEventListener('pointerdown', handlePointer);
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      window.removeEventListener('pointerdown', handlePointer);
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [open]);
+
+  function openPopover() {
+    if (disabled) return;
+    if (mode === 'datetime') {
+      const parsed = parseDateTime(value);
+      setViewYear(parsed.year);
+      setViewMonth(parsed.month);
+    }
+    setOpen(prev => !prev);
+  }
+
+  function shiftMonth(delta: number) {
+    const next = new Date(viewYear, viewMonth + delta, 1);
+    setViewYear(next.getFullYear());
+    setViewMonth(next.getMonth());
+  }
+
+  function updateDateTime(year: number, month: number, day: number, hour: string, minute: string) {
+    onChange(`${year}-${pad(month + 1)}-${pad(day)}T${hour}:${minute}`);
+  }
+
+  const now = new Date();
+  const display = mode === 'time' ? `${tm.hour}:${tm.minute}` : `${dt.year}-${pad(dt.month + 1)}-${pad(dt.day)} ${dt.hour}:${dt.minute}`;
+  const weekdays = [0, 1, 2, 3, 4, 5, 6].map(day => t(`moduleConfig.remind.wd${day}`));
+  const cells = mode === 'datetime' ? buildCalendar(viewYear, viewMonth) : [];
+
+  return <div ref={rootRef} className={`miuix-dt${open ? ' open' : ''}`}>
+    <button id={id} type="button" className="miuix-dt-trigger" disabled={disabled} aria-expanded={open} onClick={openPopover}>
+      <span>{display}</span>
+      {mode === 'datetime'
+        ? <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="14" height="12.5" rx="2.5" /><path d="M6.5 2.8v3M13.5 2.8v3M3 8.5h14" /></svg>
+        : <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7" /><path d="M10 6.2V10l2.6 1.8" /></svg>}
+    </button>
+    {open && <div className="miuix-dt-popover" role="dialog">
+      {mode === 'datetime' && <>
+        <div className="miuix-cal-head">
+          <button type="button" className="miuix-cal-nav" aria-label={t('common:actions.previous')} onClick={() => shiftMonth(-1)}>&#8249;</button>
+          <span className="miuix-cal-title">{viewYear}-{pad(viewMonth + 1)}</span>
+          <button type="button" className="miuix-cal-nav" aria-label={t('common:actions.next')} onClick={() => shiftMonth(1)}>&#8250;</button>
+        </div>
+        <div className="miuix-cal-weekdays">{weekdays.map((label, index) => <span key={index}>{label}</span>)}</div>
+        <div className="miuix-cal-grid">
+          {cells.map(cell => {
+            const isSelected = cell.year === dt.year && cell.month === dt.month && cell.day === dt.day;
+            const isToday = cell.year === now.getFullYear() && cell.month === now.getMonth() && cell.day === now.getDate();
+            return <button
+              key={`${cell.year}-${cell.month}-${cell.day}`}
+              type="button"
+              className={`miuix-cal-day${cell.outside ? ' muted' : ''}${isToday ? ' today' : ''}${isSelected ? ' selected' : ''}`}
+              onClick={() => {
+                setViewYear(cell.year);
+                setViewMonth(cell.month);
+                updateDateTime(cell.year, cell.month, cell.day, dt.hour, dt.minute);
+              }}
+            >{cell.day}</button>;
+          })}
+        </div>
+      </>}
+      <div className={`miuix-time-bar${mode === 'time' ? ' solo' : ''}`}>
+        <select aria-label="Hour" value={tm.hour} onChange={event => {
+          const nextHour = event.target.value;
+          if (mode === 'time') onChange(`${nextHour}:${tm.minute}`);
+          else updateDateTime(dt.year, dt.month, dt.day, nextHour, dt.minute);
+        }}>{HOURS.map(hour => <option key={hour} value={hour}>{hour}</option>)}</select>
+        <span className="miuix-time-sep">:</span>
+        <select aria-label="Minute" value={tm.minute} onChange={event => {
+          const nextMinute = event.target.value;
+          if (mode === 'time') onChange(`${tm.hour}:${nextMinute}`);
+          else updateDateTime(dt.year, dt.month, dt.day, dt.hour, nextMinute);
+        }}>{MINUTES.map(minute => <option key={minute} value={minute}>{minute}</option>)}</select>
+      </div>
+      <div className="miuix-dt-foot">
+        <button type="button" className="primary" onClick={() => setOpen(false)}>{t('common:actions.confirm')}</button>
+      </div>
+    </div>}
+  </div>;
+}

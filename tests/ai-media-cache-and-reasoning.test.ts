@@ -1,12 +1,14 @@
 import { mkdtemp, rm, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { aiDefaults, aiInteractiveBudget, aiSettingsSchema } from '../shared/schemas/ai.js';
 import { ActionExecutor, createInvocation } from '../src/actions.js';
 import { AI_MEDIA_CACHE_TTL_MS, AiMediaCache } from '../src/ai/media-cache.js';
 import { aiScope } from '../src/ai/policy.js';
 import type { AiProvider, GenerationRequest } from '../src/ai/providers.js';
+import { createWebRetrieval, extractHtmlImages } from '../src/ai/retrieval.js';
 import { AiService } from '../src/ai/service.js';
 import type { AiDelivery } from '../src/ai/telegram-port.js';
 import { coreFixture } from './support/core.js';
@@ -183,5 +185,48 @@ describe('AI cross-turn tmp media reuse and reasoning continuity', () => {
     expect(prevText).toContain('<previous_reasoning>\nPlan: call img preset on uploaded photo\n</previous_reasoning>');
     expect(delivery.completed).toHaveBeenNthCalledWith(1, expect.anything(), 'First image generated!', expect.any(AbortSignal));
     expect(store.conversationRecent(aiScope(alice()), ai.current(alice()).id, 10).some(t => t.reasoning === 'Plan: call img preset on uploaded photo')).toBe(true);
+  });
+});
+
+describe('web fetch image extraction and direct image download', () => {
+  it('extracts deduplicated public HTTP(S) image URLs from HTML and ignores data/svg/1x1 pixels', () => {
+    const html = `
+      <html><head>
+        <meta property="og:image" content="/assets/hero.png" />
+        <meta name="twitter:image" content="https://cdn.example.com/card.webp" />
+      </head><body>
+        <img src="https://cdn.example.com/card.webp" />
+        <img src="data:image/png;base64,AAAA" />
+        <img src="/icons/logo.svg" />
+        <img src="/pixel.gif" width="1" height="1" />
+        <img src="/gallery/pic1.jpg" />
+      </body></html>
+    `;
+    expect(extractHtmlImages(html, 'https://example.com/posts/1')).toEqual([
+      'https://example.com/assets/hero.png',
+      'https://cdn.example.com/card.webp',
+      'https://example.com/gallery/pic1.jpg',
+    ]);
+  });
+
+  it('fetches direct PNG images with magic-byte verification and rejects spoofed image payloads', async () => {
+    const retrieval = createWebRetrieval({
+      engine: 'duckduckgo',
+      lookup: async () => [{ address: '93.184.216.34', family: 4 }],
+      http: async url => {
+        if (url.pathname === '/ok.png') {
+          return { status: 200, headers: { 'content-type': 'image/png' }, body: Readable.from([TINY_PNG]) };
+        }
+        return { status: 200, headers: { 'content-type': 'image/png' }, body: Readable.from([Buffer.from('not-a-png')]) };
+      },
+    });
+    const controller = new AbortController();
+    const ok = await retrieval.fetch({ url: 'https://example.com/ok.png' }, { signal: controller.signal });
+    expect(ok.fetchedMedia).toBeDefined();
+    expect(ok.fetchedMedia!.mimeType).toBe('image/png');
+    expect(ok.fetchedMedia!.name).toBe('ok.png');
+    expect(ok.fetchedMedia!.bytes).toEqual(TINY_PNG);
+
+    await expect(retrieval.fetch({ url: 'https://example.com/fake.png' }, { signal: controller.signal })).rejects.toMatchObject({ code: 'UNSUPPORTED' });
   });
 });

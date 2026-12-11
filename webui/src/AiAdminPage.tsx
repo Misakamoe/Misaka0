@@ -138,7 +138,6 @@ export function AiAdminPage({ onDirty, clearSensitive }: { onDirty(dirty: boolea
     { id: 'presets', label: `${t('ai.tabs.presets')} (${data.settings.presets.length})` },
     { id: 'grants', label: `${t('ai.tabs.grants')} (${data.settings.grants.length})` },
     { id: 'limits', label: t('ai.tabs.limits') },
-    { id: 'extensions', label: t('ai.tabs.extensions') },
   ];
 
   return <div className="ai-panel">
@@ -163,10 +162,13 @@ export function AiAdminPage({ onDirty, clearSensitive }: { onDirty(dirty: boolea
         </div>
       </div>
       <div className="ai-overview-actions">
+        {!fresh && <button type="button" className={tab === 'extensions' ? 'primary' : undefined} aria-pressed={tab === 'extensions'}
+          onClick={() => { setTab(current => current === 'extensions' ? 'providers' : 'extensions'); setChildDirty(false); setSaved(false); }}>
+          {t('ai.tabs.extensions')}
+        </button>}
         {data.settings.enabled
           ? <button type="button" className="danger-text" disabled={locked} onClick={() => setConfirmDisable(true)}>{t('ai.disable')}</button>
           : <button type="button" className="primary" disabled={locked || !data.settings.providers.length} onClick={() => void saveSettings({ ...data.settings, enabled: true }).catch(() => {})}>{t('ai.enable')}</button>}
-        <button type="button" disabled={busy || Boolean(pending) || extensionBusy} onClick={reload}>{t('common:actions.refresh')}</button>
       </div>
     </section>
 
@@ -215,5 +217,10 @@ export function AiAdminPage({ onDirty, clearSensitive }: { onDirty(dirty: boolea
         .catch((failure: unknown) => pending.reject(failure instanceof ApiError ? failure : new ApiError(errorCode(failure))))
         .finally(() => { setPending(undefined); setBusy(false); });
     }}><p>{t('ai.confirmHelp')}</p></ConfirmDialog>}
+    <div className="fab-stack">
+      <button type="button" className="fab-btn" disabled={busy || Boolean(pending) || extensionBusy} title={t('common:actions.refresh')} aria-label={t('common:actions.refresh')} onClick={reload}>
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M16.2 10a6.2 6.2 0 1 1-1.6-4.2" /><path d="M16.2 3.8v3.4h-3.4" /></svg>
+      </button>
+    </div>
   </div>;
 }
