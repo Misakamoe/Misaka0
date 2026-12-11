@@ -126,7 +126,10 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
   const presetInvokeOutput = z.strictObject({
     presetId: z.string(),
     text: z.string(),
-    deliveredFiles: z.array(z.strictObject({ name: z.string(), mimeType: z.string(), size: z.number().int().nonnegative() })).max(3),
+    deliveredFiles: z.array(z.strictObject({
+      name: z.string(), mimeType: z.string(), size: z.number().int().nonnegative(),
+      reference: aiOpaqueIdSchema.optional(),
+    })).max(3),
   });
   executor.register({
     id: 'ai.preset.invoke',
@@ -142,7 +145,7 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
     effect: 'read',
     timeoutMs: 120_000,
     aiVisible: true,
-    aiDescription: 'Invoke an admin-approved callable model preset (such as a dedicated image generation/editing or specialist model). Pass owned image attachment references in attachments when editing or transforming user-provided images. Generated images/files are delivered directly to the chat.',
+    aiDescription: 'Invoke an admin-approved callable model preset (such as a dedicated image generation/editing or specialist model). Pass any unexpired image reference from earlier user uploads or earlier AI-generated images in attachments when editing or transforming images. Generated images/files are cached locally for 24h and delivered directly to the chat.',
     execute: async (input, context) => presetInvokeOutput.parse(await service.invokePreset(context, input)),
   });
 }

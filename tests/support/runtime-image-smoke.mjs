@@ -116,7 +116,7 @@ try {
   assert.equal(result.data.resources.cgroup.cpuQuotaCores, 1);
   const modules = await app.executor.execute(context, 'modules.list', {});
   assert.equal(modules.status, 'succeeded');
-  assert.deepEqual(modules.data.map(item => item.id), ['alias', 'rss', 'rate', 'weather', 'sticker', 'subconv', 'relay', 'moderation', 'shuo']);
+  assert.deepEqual(modules.data.map(item => item.id), ['alias', 'rss', 'rate', 'weather', 'sticker', 'subconv', 'relay', 'moderation', 'shuo', 'remind']);
   assert.throws(() => createInvocation({ botId: 12345, actorId: 12345, source: 'policy', chat: { id: -100, type: 'supergroup' }, language: 'en' }));
   const relay = await app.executor.execute(context, 'relay.settings.get', {});
   assert.equal(relay.status, 'succeeded');

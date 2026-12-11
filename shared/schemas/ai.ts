@@ -168,6 +168,7 @@ export const aiJsonValueSchema = z.json();
 export type AiJsonValue = z.infer<typeof aiJsonValueSchema>;
 export const aiTurnInputSchema = z.strictObject({ actorId: positiveId, role: z.enum(['user', 'assistant', 'tool']),
   content: z.string().max(32_768), artifacts: z.array(id).max(16).optional(), toolCallId: id.optional(),
+  reasoning: z.string().max(4096).optional(),
 });
 export type AiTurnInput = z.infer<typeof aiTurnInputSchema>;
 export const aiTurnSchema = z.strictObject({ ...row, conversationId: id, ...aiTurnInputSchema.shape });
@@ -202,6 +203,7 @@ export const aiRecordPutInputSchema = z.strictObject({ id: id.optional(), payloa
 });
 export const aiArtifactMetadataSchema = z.strictObject({ filename: z.string().min(1).max(256), mimeType: z.string().min(1).max(128),
   bytes: integer, sha256: z.string().regex(/^[a-f0-9]{64}$/), storageRef: id, expiresAt: timestamp.optional(),
+  actorId: positiveId.optional(), kind: z.enum(['image', 'audio', 'document', 'sticker']).optional(),
 });
 export type AiArtifactMetadata = z.infer<typeof aiArtifactMetadataSchema>;
 // Trusted pre-download capture only; this is not an administration DTO or a verified file.

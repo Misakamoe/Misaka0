@@ -25,7 +25,7 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
     : { type: 'function', name: tool.name, description: tool.description, parameters: cleanToolSchema(tool.inputSchema), strict: false });
   if (context.profile.imageGeneration) tools.push({ type: 'image_generation', model: context.profile.imageGeneration.model, output_format: context.profile.imageGeneration.outputFormat });
   if (chat) return generateChat(context, request, options, output, records, tools);
-  let completed = false; let final: Record<string, unknown>[] = [];
+  let completed = false; let final: Record<string, unknown>[] = []; let streamedReasoning = false;
   const argumentSizes = new Map<number, number>(); const started = new Set<number>();
   const wire = context.files.some(ref => ref.storage === 'inline')
     ? (await import('./protocol-files.js')).materializeInlineImages(context, records) : records;
@@ -88,7 +88,14 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
           } else if (item.type === 'image_generation_call') {
             if (!context.profile.imageGeneration || item.status !== 'completed') throw new AiProtocolError('UNSUPPORTED');
             output.artifact(`image/${context.profile.imageGeneration.outputFormat}`, item.result);
-          } else if (item.type !== 'reasoning') throw new AiProtocolError('UNSUPPORTED');
+          } else if (item.type === 'reasoning') {
+            if (!streamedReasoning && Array.isArray(item.summary)) {
+              for (const entry of item.summary) {
+                const text = entry && typeof entry === 'object' ? (entry as { text?: unknown }).text : undefined;
+                if (typeof text === 'string' && text) await output.appendReasoning(text);
+              }
+            }
+          } else throw new AiProtocolError('UNSUPPORTED');
         }
         if (!output.text) await output.append(finalText);
         else if (output.text !== finalText) throw new AiProtocolError('INVALID_RESPONSE');
@@ -98,7 +105,7 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
         completed = true; return;
       }
       if (type === 'response.reasoning_summary_text.delta' || type === 'response.reasoning_text.delta') {
-        if (typeof data.delta === 'string' && data.delta) await output.appendReasoning(data.delta);
+        if (typeof data.delta === 'string' && data.delta) { streamedReasoning = true; await output.appendReasoning(data.delta); }
         return;
       }
       // These events are represented losslessly by the terminal native output records.
