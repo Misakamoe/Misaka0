@@ -66,6 +66,7 @@ export function MiuixDateTimePicker({
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const [dropUp, setDropUp] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const dt = parseDateTime(value);
   const tm = mode === 'time' ? parseTime(value) : { hour: dt.hour, minute: dt.minute };
@@ -90,6 +91,12 @@ export function MiuixDateTimePicker({
 
   function openPopover() {
     if (disabled) return;
+    if (!open && rootRef.current) {
+      const rect = rootRef.current.getBoundingClientRect();
+      const needed = mode === 'datetime' ? 390 : 140;
+      const bottomSafe = window.innerWidth <= 700 ? 84 : 16;
+      setDropUp(rect.bottom + needed > window.innerHeight - bottomSafe && rect.top > needed * 0.65);
+    }
     if (mode === 'datetime') {
       const parsed = parseDateTime(value);
       setViewYear(parsed.year);
@@ -113,7 +120,7 @@ export function MiuixDateTimePicker({
   const weekdays = [0, 1, 2, 3, 4, 5, 6].map(day => t(`moduleConfig.remind.wd${day}`));
   const cells = mode === 'datetime' ? buildCalendar(viewYear, viewMonth) : [];
 
-  return <div ref={rootRef} className={`miuix-dt${open ? ' open' : ''}`}>
+  return <div ref={rootRef} className={`miuix-dt${open ? ' open' : ''}${dropUp ? ' up' : ''}`}>
     <button id={id} type="button" className="miuix-dt-trigger" disabled={disabled} aria-expanded={open} onClick={openPopover}>
       <span>{display}</span>
       {mode === 'datetime'

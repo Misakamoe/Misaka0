@@ -6,6 +6,7 @@ import { DEFAULT_BOT_TIME_ZONE, formatDateTime } from '../../shared/time';
 import { action, ApiError, errorCode, query } from './api';
 import { ConfirmDialog } from './ConfirmDialog';
 import { MiuixSelect } from './MiuixSelect';
+import { telegram } from './platform';
 import type { FormSnapshot } from './SchemaForm';
 import { ResourceMetrics } from './ResourceMetrics';
 
@@ -34,24 +35,32 @@ export function StatusPage({ refreshSignal = 0, timeZone = DEFAULT_BOT_TIME_ZONE
   const { data, error, refresh } = useResource<RuntimeStatus>('/api/status', refreshSignal);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string>();
+  const [exportedLog, setExportedLog] = useState<{ filename: string; content: string }>();
+  const [logCopied, setLogCopied] = useState(false);
   if (!data) return <Loading error={error} retry={refresh} />;
   const num = (value: number) => new Intl.NumberFormat(i18n.language).format(value);
   const resolvedZone = data.botTimeZone ?? timeZone;
   async function exportLogs() {
     if (exporting) return;
-    setExporting(true); setExportError(undefined);
+    setExporting(true); setExportError(undefined); setLogCopied(false);
     try {
       const exported = await query<LogExport>('/api/logs/export');
       const stamp = exported.generatedAt.slice(0, 19).replace(/[:T]/g, '-');
-      const blob = new Blob([exported.content], { type: 'text/plain;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `misaka-logs-${stamp}.log`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(url);
+      const filename = `misaka-logs-${stamp}.log`;
+      if (telegram) {
+        setExportedLog({ filename, content: exported.content });
+      } else {
+        const blob = new Blob([exported.content], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        link.rel = 'noopener';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      }
     } catch (failure) { setExportError(errorCode(failure)); }
     finally { setExporting(false); }
   }
@@ -84,6 +93,12 @@ export function StatusPage({ refreshSignal = 0, timeZone = DEFAULT_BOT_TIME_ZONE
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M16.2 10a6.2 6.2 0 1 1-1.6-4.2" /><path d="M16.2 3.8v3.4h-3.4" /></svg>
       </button>
     </div>
+    {exportedLog && <ConfirmDialog title={exportedLog.filename} confirm={t(logCopied ? 'ai.extensions.copied' : 'common:actions.close')} onCancel={() => setExportedLog(undefined)} onConfirm={() => {
+      void navigator.clipboard?.writeText(exportedLog.content).then(() => setLogCopied(true)).catch(() => setExportedLog(undefined));
+      if (logCopied) setExportedLog(undefined);
+    }}>
+      <textarea readOnly rows={10} className="mono" style={{ width: '100%', fontSize: '.76rem' }} value={exportedLog.content} onFocus={event => event.target.select()} />
+    </ConfirmDialog>}
   </>;
 }
 
@@ -179,9 +194,17 @@ export function SettingsPage({ onDirty, moduleId }: { onDirty(value: boolean): v
   </>;
 }
 
-export function ModulesPage({ configure }: { configure(id: string): void }) {
+export function ModulesPage({ configure, restoreScrollY = 0, onScrollRestored }: { configure(id: string): void; restoreScrollY?: number; onScrollRestored?(): void }) {
   const { t } = useTranslation();
   const { data, error, refresh } = useResource<ModuleMetadata[]>('/api/modules');
+  useEffect(() => {
+    if (!data || restoreScrollY <= 0) return;
+    const frame = requestAnimationFrame(() => {
+      window.scrollTo({ top: restoreScrollY, behavior: 'instant' });
+      onScrollRestored?.();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [data, restoreScrollY, onScrollRestored]);
   if (!data) return <Loading error={error} retry={refresh} />;
   if (!data.length) return <div className="empty-state modules-empty"><span className="empty-mark" aria-hidden="true">[ ]</span><h2>{t('modules.empty')}</h2><p>{t('modules.emptyHelp')}</p></div>;
   return <div className="modules-grid">{data.map((module) => <article key={module.id} className="module-card">

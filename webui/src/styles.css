@@ -1001,7 +1001,7 @@ th p { margin-bottom: 0; }
   position: absolute;
   top: calc(100% + 8px);
   left: 0;
-  z-index: 65;
+  z-index: 80;
   width: min(312px, calc(100vw - 32px));
   padding: 14px;
   border-radius: var(--radius-md);
@@ -1010,6 +1010,10 @@ th p { margin-bottom: 0; }
   backdrop-filter: saturate(190%) blur(26px);
   -webkit-backdrop-filter: saturate(190%) blur(26px);
   box-shadow: var(--shadow-lg);
+}
+.miuix-dt.up .miuix-dt-popover {
+  top: auto;
+  bottom: calc(100% + 8px);
 }
 .miuix-cal-head {
   display: flex;
@@ -1501,7 +1505,7 @@ dialog::backdrop {
 
 @keyframes miuix-rise {
   from { opacity: 0; transform: translateY(10px) scale(.992); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 1; transform: none; }
 }
 @keyframes miuix-pop {
   from { opacity: 0; transform: translateY(-6px) scale(.96); }
@@ -1540,7 +1544,7 @@ dialog::backdrop {
   .metrics > div::before {
     animation: hud-scan 3.2s linear infinite;
   }
-  .main-content > * {
+  .main-content > :not(.fab-stack) {
     animation: miuix-rise .28s cubic-bezier(.16, 1, .3, 1) both;
   }
   .miuix-select-menu,

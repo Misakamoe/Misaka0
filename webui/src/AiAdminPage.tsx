@@ -162,13 +162,13 @@ export function AiAdminPage({ onDirty, clearSensitive }: { onDirty(dirty: boolea
         </div>
       </div>
       <div className="ai-overview-actions">
+        {data.settings.enabled
+          ? <button type="button" className="danger-text" disabled={locked} onClick={() => setConfirmDisable(true)}>{t('ai.disable')}</button>
+          : <button type="button" className="primary" disabled={locked || !data.settings.providers.length} onClick={() => void saveSettings({ ...data.settings, enabled: true }).catch(() => {})}>{t('ai.enable')}</button>}
         {!fresh && <button type="button" className={tab === 'extensions' ? 'primary' : undefined} aria-pressed={tab === 'extensions'}
           onClick={() => { setTab(current => current === 'extensions' ? 'providers' : 'extensions'); setChildDirty(false); setSaved(false); }}>
           {t('ai.tabs.extensions')}
         </button>}
-        {data.settings.enabled
-          ? <button type="button" className="danger-text" disabled={locked} onClick={() => setConfirmDisable(true)}>{t('ai.disable')}</button>
-          : <button type="button" className="primary" disabled={locked || !data.settings.providers.length} onClick={() => void saveSettings({ ...data.settings, enabled: true }).catch(() => {})}>{t('ai.enable')}</button>}
       </div>
     </section>
 

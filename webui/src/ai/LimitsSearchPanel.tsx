@@ -146,22 +146,33 @@ export function LimitsSearchPanel({
 
     const useCred = searchEnabled && (meta.needsKey || (meta.optionalKey && (Boolean(rawKey) || Boolean(existingCred?.hasValue) || credMode === 'env')));
     const finalCredRef = `${credMode}:${credName.trim() || `search-${searchEngine}`}`;
+    const clampedLimits = {
+      maxConcurrentRuns: Math.max(1, Math.min(4, Math.round(maxConcurrentRuns))),
+      maxQueuedRuns: Math.max(0, Math.min(16, Math.round(maxQueuedRuns))),
+      maxConversationsPerScope: Math.max(1, Math.min(10_000, Math.round(maxConversationsPerScope))),
+      maxTurnsPerConversation: Math.max(1, Math.min(100_000, Math.round(maxTurnsPerConversation))),
+      maxStorageBytes: Math.max(1, Math.min(1024, Math.round(maxStorageMb))) * 1024 * 1024,
+      dailyCostMicros: Math.max(0, Math.min(1_000_000_000, Math.round(dailyCostMicros))),
+      dailyRuns: Math.max(0, Math.min(1_000_000, Math.round(dailyRuns))),
+    };
+    const clampedMaxResults = Math.max(1, Math.min(10, Math.round(searchMaxResults)));
+    setMaxConcurrentRuns(clampedLimits.maxConcurrentRuns);
+    setMaxQueuedRuns(clampedLimits.maxQueuedRuns);
+    setMaxConversationsPerScope(clampedLimits.maxConversationsPerScope);
+    setMaxTurnsPerConversation(clampedLimits.maxTurnsPerConversation);
+    setMaxStorageMb(Math.round(clampedLimits.maxStorageBytes / (1024 * 1024)));
+    setDailyCostMicros(clampedLimits.dailyCostMicros);
+    setDailyRuns(clampedLimits.dailyRuns);
+    setSearchMaxResults(clampedMaxResults);
+    setSearchBaseUrl(trimmedUrl);
     const next: AiSettings = {
       ...settings,
-      limits: {
-        maxConcurrentRuns: Math.max(1, Math.min(4, Math.round(maxConcurrentRuns))),
-        maxQueuedRuns: Math.max(0, Math.min(16, Math.round(maxQueuedRuns))),
-        maxConversationsPerScope: Math.max(1, Math.min(10_000, Math.round(maxConversationsPerScope))),
-        maxTurnsPerConversation: Math.max(1, Math.min(100_000, Math.round(maxTurnsPerConversation))),
-        maxStorageBytes: Math.max(1, Math.min(1024, Math.round(maxStorageMb))) * 1024 * 1024,
-        dailyCostMicros: Math.max(0, Math.min(1_000_000_000, Math.round(dailyCostMicros))),
-        dailyRuns: Math.max(0, Math.min(1_000_000, Math.round(dailyRuns))),
-      },
+      limits: clampedLimits,
       ...(searchEnabled ? {
         search: {
           enabled: true,
           engine: searchEngine,
-          maxResults: Math.max(1, Math.min(10, Math.round(searchMaxResults))),
+          maxResults: clampedMaxResults,
           ...(trimmedUrl ? { baseUrl: trimmedUrl } : {}),
           ...(useCred ? { credentialRef: finalCredRef } : {}),
           ...(settings.search?.currency ? { currency: settings.search.currency } : {}),

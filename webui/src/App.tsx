@@ -115,13 +115,6 @@ export function App() {
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
 
-  useEffect(() => {
-    if (page === 'modules' && !moduleId && modulesScrollY.current > 0) {
-      const target = modulesScrollY.current;
-      requestAnimationFrame(() => window.scrollTo({ top: target, behavior: 'instant' }));
-    }
-  }, [page, moduleId]);
-
   function navigate(next: Page) {
     if (next === page && !moduleId) return;
     if (dirty) { setDestination(next); return; }
@@ -188,7 +181,7 @@ export function App() {
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15.5 10h-11M9 5.5L4.5 10 9 14.5" /></svg>
           </button>
         </div>
-      </> : <ModulesPage configure={openModule} />)}
+      </> : <ModulesPage configure={openModule} restoreScrollY={modulesScrollY.current} onScrollRestored={() => { modulesScrollY.current = 0; }} />)}
     </main>
     {destination && <ConfirmDialog title={t('state.leaveTitle')} confirm={t('state.discard')} onCancel={() => setDestination(undefined)} onConfirm={() => { setDirty(false); setPage(destination); setModuleId(undefined); setDestination(undefined); }}><p>{t('state.leaveHelp')}</p></ConfirmDialog>}
     {logout && <ConfirmDialog title={t('auth.logoutTitle')} confirm={t('common:actions.logout')} busy={busy} onCancel={() => setLogout(false)} onConfirm={() => {

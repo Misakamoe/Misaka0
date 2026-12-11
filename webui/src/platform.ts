@@ -19,8 +19,15 @@ export const telegram = window.Telegram?.WebApp?.initData ? window.Telegram.WebA
 export type Theme = 'auto' | 'light' | 'dark';
 
 export function useTheme() {
-  const [theme, setTheme] = useState<Theme>('auto');
+  const [theme, setTheme] = useState<Theme>(() => {
+    try {
+      const saved = window.localStorage.getItem('misaka:theme');
+      if (saved === 'auto' || saved === 'light' || saved === 'dark') return saved;
+    } catch { /* ignore storage errors */ }
+    return 'auto';
+  });
   useEffect(() => {
+    try { window.localStorage.setItem('misaka:theme', theme); } catch { /* ignore storage errors */ }
     const media = window.matchMedia('(prefers-color-scheme: dark)');
     function sync() {
       const scheme = theme === 'auto' ? telegram?.colorScheme ?? (media.matches ? 'dark' : 'light') : theme;

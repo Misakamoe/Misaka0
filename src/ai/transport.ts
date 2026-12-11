@@ -160,6 +160,28 @@ const nativeRequest: AiHttpTransport = (url, options) => new Promise((resolve, r
   req.on('error', reject); req.end(options.body);
 });
 let activeRequests = 0;
+function parseRetryAfterMs(header: string | undefined): number | undefined {
+  if (!header) return undefined;
+  const trimmed = header.trim();
+  if (/^\d+$/.test(trimmed)) return Math.min(10_000, Math.max(200, Number(trimmed) * 1000));
+  const at = Date.parse(trimmed);
+  if (Number.isFinite(at)) {
+    const delta = at - Date.now();
+    if (delta > 0) return Math.min(10_000, Math.max(200, delta));
+  }
+  return undefined;
+}
+
+function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.reject(new AiProtocolError('CANCELLED'));
+  return new Promise((resolve, reject) => {
+    const onAbort = () => { clearTimeout(timer); reject(new AiProtocolError('CANCELLED')); };
+    const timer = setTimeout(() => { signal.removeEventListener('abort', onAbort); resolve(); }, ms);
+    timer.unref();
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 export function createAiTransport(dependencies: AiTransportDependencies = {}): AiTransport {
   async function perform(input: AiRequest, options: AiPostOptions, fileRequest: boolean): Promise<AiResponse> {
     if (options.signal.aborted) throw new AiProtocolError('CANCELLED', undefined, false);
@@ -228,12 +250,24 @@ export function createAiTransport(dependencies: AiTransportDependencies = {}): A
         : await abortable((dependencies.lookup ?? resolveFeedAddresses)(hostname, signal), signal);
       if (!addresses.length || addresses.length > 32 || addresses.some(item => !publicAddress(item.address) || isIP(item.address) !== item.family)) throw new AiProtocolError('UNSAFE_URL', undefined, false);
       signal.throwIfAborted();
-      dispatched = true;
-      const pending = (dependencies.request ?? nativeRequest)(url, { addresses, headers, body, signal, method: input.method }).then(value => {
-        if (signal.aborted) { value.body.destroy(); throw new AiProtocolError('CANCELLED'); }
-        return value;
-      });
-      response = await abortable(pending, signal);
+      const maxRetries = !input.mcp && !fileRequest && input.method === 'POST' && Boolean(options.onEvent) ? 2 : 0;
+      const retryBackoffMs = [1000, 2500];
+      for (let attempt = 0; ; attempt++) {
+        dispatched = true;
+        const pending = (dependencies.request ?? nativeRequest)(url, { addresses, headers, body, signal, method: input.method }).then(value => {
+          if (signal.aborted) { value.body.destroy(); throw new AiProtocolError('CANCELLED'); }
+          return value;
+        });
+        response = await abortable(pending, signal);
+        if (response.status === 429 && attempt < maxRetries) {
+          const delayMs = parseRetryAfterMs(response.headers['retry-after']) ?? retryBackoffMs[attempt] ?? 2500;
+          response.body.destroy();
+          response = undefined;
+          await sleepAbortable(delayMs, signal);
+          continue;
+        }
+        break;
+      }
       // No redirects, including same-origin redirects carrying credentials.
       if (!(input.mcp ? [200, 202, 204] : fileRequest ? [200, 201, 204] : [200]).includes(response.status)) throw new AiProtocolError(response.status === 401 || response.status === 403 ? 'AUTH'
         : response.status === 402 || response.status === 429 ? 'QUOTA' : 'NETWORK', response.status);
