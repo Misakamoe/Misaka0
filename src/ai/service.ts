@@ -130,7 +130,7 @@ async function downloadGeneratedImage(rawUrl: string, signal: AbortSignal, netwo
 
 function providerToolName(id: string): string { return `action_${createHash('sha256').update(id).digest('hex').slice(0, 56)}`; }
 
-function json(value: unknown, maxBytes = 60_000): AiJsonValue {
+function json(value: unknown, maxBytes = 240_000): AiJsonValue {
   const encoded = JSON.stringify(value);
   if (Buffer.byteLength(encoded) > maxBytes) throw new AppError('CAPACITY');
   return aiJsonValueSchema.parse(JSON.parse(encoded));
@@ -252,7 +252,46 @@ export class AiService implements AiTelegramPort {
           ...(context.chat.type === 'private' ? { kind: 'private' as const, userId: context.actorId } : { kind: 'group' as const, chatId: context.chat.id }),
           ...(context.chat.threadId ? { threadId: context.chat.threadId } : {}) } }, bytes, name: file.name };
       },
-      deliver: (context, file, signal) => this.deliverNative(context, file, signal), now: this.options.now, network: this.options.extensionNetwork,
+      deliver: (context, file, signal) => this.deliverNative(context, file, signal),
+      allowedTools: context => this.selection(context).preset.tools,
+      upsertSkill: (context, skill) => {
+        const snapshot = this.store!.getSettings();
+        const existing = [...(snapshot.settings.skills ?? [])];
+        const targetScope = JSON.stringify(skill.scopes[0]);
+        const index = existing.findIndex(item => item.id === skill.id);
+        let created = true;
+        if (index >= 0) {
+          const current = existing[index]!;
+          if (current.scopes.length !== 1 || JSON.stringify(current.scopes[0]) !== targetScope) {
+            throw new AppError('CONFLICT');
+          }
+          existing[index] = skill;
+          created = false;
+        } else {
+          if (existing.length >= 32) throw new AppError('CAPACITY');
+          existing.push(skill);
+        }
+        this.store!.updateSettings({ ...snapshot.settings, skills: existing }, snapshot.revision);
+        const active = context.aiRunId ? this.activeRuns.get(context.aiRunId) : undefined;
+        if (active) active.checkpoint.policyKey = this.policyKey(context);
+        return created;
+      },
+      removeSkill: (context, id, scope) => {
+        const snapshot = this.store!.getSettings();
+        const existing = [...(snapshot.settings.skills ?? [])];
+        const index = existing.findIndex(item => item.id === id);
+        if (index < 0) return false;
+        const current = existing[index]!;
+        if (current.scopes.length !== 1 || JSON.stringify(current.scopes[0]) !== JSON.stringify(scope)) {
+          throw new AppError('FORBIDDEN');
+        }
+        existing.splice(index, 1);
+        this.store!.updateSettings({ ...snapshot.settings, skills: existing }, snapshot.revision);
+        const active = context.aiRunId ? this.activeRuns.get(context.aiRunId) : undefined;
+        if (active) active.checkpoint.policyKey = this.policyKey(context);
+        return true;
+      },
+      now: this.options.now, network: this.options.extensionNetwork,
       resources: this.options.resources ?? defaultResourcePolicy });
     this.extensions.register(this.executor);
     this.automations = new AiAutomations({ store: this.store, select: context => this.selection(context),
@@ -625,7 +664,7 @@ export class AiService implements AiTelegramPort {
       ...(this.options.retrievalNetwork ? {
         transport: createAiTransport(this.options.retrievalNetwork),
         ...(this.options.retrievalNetwork.request ? {
-          http: (url, opts) => this.options.retrievalNetwork!.request!(url, { ...opts, body: Buffer.alloc(0), method: 'GET' }),
+          http: (url, opts) => this.options.retrievalNetwork!.request!(url, { ...opts, body: opts.body ?? Buffer.alloc(0), method: opts.method ?? 'GET' }),
         } : {}),
         lookup: this.options.retrievalNetwork.lookup,
       } : {}),
@@ -1450,11 +1489,11 @@ export class AiService implements AiTelegramPort {
           if (checkpoint.calls + generated.toolCalls.length > selection.preset.budget.maxToolCalls) throw new AppError('AI_TOOL_LIMIT');
           if (!generated.continuation) throw new AppError('INVALID_OUTPUT');
           checkpoint.calls += generated.toolCalls.length;
-          checkpoint.native = json(generated.continuation, 48_000);
+          checkpoint.native = json(generated.continuation, 196_000);
           checkpoint.pending = generated.toolCalls.map(call => {
             const name = toolNames.get(call.name);
             if (!name) throw new AppError('FORBIDDEN');
-            return { ...call, name, arguments: json(call.arguments, 8192) as Record<string, AiJsonValue> };
+            return { ...call, name, arguments: json(call.arguments, 32_768) as Record<string, AiJsonValue> };
           });
           checkpoint.results = []; checkpoint.toolIndex = 0;
           this.save(active, 'running'); continue;
@@ -1627,7 +1666,7 @@ export class AiService implements AiTelegramPort {
     throwIfAborted(signal);
     this.selection(this.context(active));
     if (generated.text.length > aiOutputTextLimits.characters || Buffer.byteLength(JSON.stringify(generated.text)) > aiOutputTextLimits.bytes) throw new AppError('AI_OUTPUT_LIMIT');
-    if ((generated.artifacts?.length ?? 0) > 3 || (generated.artifacts ?? []).some(file => !file.bytes.byteLength || file.bytes.byteLength > MAX_FILE_BYTES)) throw new AppError('CAPACITY');
+    if ((generated.artifacts?.length ?? 0) > 3 || (generated.artifacts ?? []).some(file => !file.bytes.byteLength || file.bytes.byteLength > MAX_GENERATED_FILE_BYTES)) throw new AppError('CAPACITY');
     const deliveredText = active.scope.ownerId ? generated.text : sanitizeGroupOutput(generated.text);
     store.turnAppend(active.scope, active.run.conversationId, [{ actorId: active.run.actorId, role: 'assistant', content: deliveredText }]);
     const outbox = store.recordCreate(active.scope, 'outbox', `delivery:${active.run.id}`, {

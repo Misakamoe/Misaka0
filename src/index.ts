@@ -2,11 +2,12 @@ import pino from 'pino';
 import { createApplication } from './app.js';
 import { ConfigurationError, loadConfig } from './config.js';
 import { AppError } from './errors.js';
+import { createBufferedLogger } from './log-buffer.js';
 
 async function main(): Promise<void> {
   const config = await loadConfig();
-  const logger = pino({ level: config.logLevel, base: undefined });
-  const application = createApplication(config, { logger });
+  const { logger, buffer } = createBufferedLogger(config.logLevel);
+  const application = createApplication(config, { logger, logBuffer: buffer });
   let watchdog: NodeJS.Timeout | undefined;
   let shutdownRequested = false;
   const shutdown = () => {

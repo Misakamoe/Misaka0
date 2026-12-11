@@ -88,7 +88,7 @@
       "searchSetup": "需在「限額與搜尋」中啟用連網搜尋。",
       "localSetup": "目前主機未啟用本地沙箱。",
       "extensionSetup": "需先在「擴充」頁完成對應設定。",
-      "groups": { "search": "連網搜尋", "rate": "匯率", "weather": "天氣", "rss": "RSS", "sticker": "貼圖", "subconv": "訂閱轉換", "relay": "替身聯繫", "memory": "記憶", "skills": "技能", "mcp": "MCP", "sandbox": "遠端沙箱", "local": "本地執行", "automation": "排程任務", "alias": "別名", "core": "基礎資訊", "ai": "AI 工具", "other": "其他" },
+      "groups": { "search": "連網搜尋", "remind": "鬧鐘提醒", "rate": "匯率", "weather": "天氣", "rss": "RSS", "sticker": "貼圖", "subconv": "訂閱轉換", "relay": "替身聯繫", "memory": "記憶", "skills": "技能", "mcp": "MCP", "sandbox": "遠端沙箱", "local": "本地執行", "automation": "排程任務", "alias": "別名", "core": "基礎資訊", "ai": "AI 工具", "other": "其他" },
       "effects": { "read": "讀取", "personal_write": "個人寫入", "write": "寫入", "destructive": "刪除", "permission": "管理" },
       "scopes": { "private": "私聊", "group": "群組", "both": "私聊/群組" },
       "permissions": { "self": "本人", "superadmin": "超管", "group_admin": "群管", "chat_manager": "管理員" },
@@ -167,10 +167,10 @@
   "auth": { "title": "御坂ゼロ 管理後台", "description": "管理執行狀態、群組授權、AI 供應商與模組設定。", "login": "使用 Telegram 登入", "checking": "正在驗證登入狀態...", "browser": "瀏覽器登入", "miniapp": "Telegram Mini App", "expired": "登入已過期，請重新登入。", "loggedOut": "已登出。", "reopen": "請重新開啟 Mini App 登入。", "openTelegram": "請在 Telegram 中私聊機器人傳送 /webui 開啟後台。", "logoutTitle": "登出？", "logoutHelp": "確認登出目前管理工作階段？", "logoutFailed": "登出請求未確認，請關閉此頁面。" },
   "theme": { "label": "主題", "auto": "跟隨系統", "light": "淺色", "dark": "深色" },
   "state": { "loading": "載入中...", "saved": "已儲存。", "dirty": "有未儲存變更", "unsaved": "有未儲存變更", "unchanged": "已是最新", "leaveTitle": "放棄變更？", "leaveHelp": "目前有未儲存的編輯，確定離開？", "discard": "放棄", "reload": "重新載入", "reloadHelp": "重新載入會放棄未儲存的編輯。", "revision": "v{{revision}}", "noValue": "未設定", "required": "必填", "validation": "請檢查標出的欄位。", "fieldError": "格式有誤。" },
-  "status": { "title": "執行狀態", "description": "即時檢視機器人各元件狀態與資源佔用。", "component": "元件", "state": "狀態", "http": "Web 服務", "polling": "Telegram 輪詢", "uptime": "執行時長", "uptimeValue": "{{hours}}時 {{minutes}}分 {{seconds}}秒", "updates": "已處理更新", "groups": "已授權群組", "aiRequests": "AI 請求次數", "aiTokens": "AI 消耗 Token", "aiTokensDetail": "輸入 {{input}} / 輸出 {{output}}", "lastError": "最近錯誤", "noError": "無", "errorAt": "發生於 {{time}}", "footnote": "顯示目前程序執行資料。" },
+  "status": { "title": "執行狀態", "description": "即時檢視機器人各元件狀態與資源佔用。", "component": "元件", "state": "狀態", "http": "Web 服務", "polling": "Telegram 輪詢", "uptime": "執行時長", "uptimeValue": "{{hours}}時 {{minutes}}分 {{seconds}}秒", "updates": "已處理更新", "groups": "已授權群組", "aiRequests": "AI 請求次數", "aiTokens": "AI 消耗 Token", "aiTokensDetail": "輸入 {{input}} / 輸出 {{output}}", "lastError": "最近錯誤", "noError": "無", "errorAt": "發生於 {{time}}", "exportLogs": "匯出日誌", "exportingLogs": "匯出中...", "footnote": "顯示目前程序執行資料。" },
   "groups": { "title": "授權群組", "description": "管理已授權使用機器人的群組。", "empty": "尚無已授權群組", "emptyHelp": "輸入群組 ID 授權，或在群內傳送 /addgroup。", "chatId": "群組 ID", "chatIdHelp": "負整數，如 -1001234567890。", "authorize": "新增授權", "group": "群組", "authorized": "授權時間", "presence": "在群內", "actions": "操作", "unknownTitle": "未命名群組", "revoke": "撤銷", "revokeTitle": "撤銷群組授權？", "revokeHelp": "確定撤銷 {{target}} 的授權？機器人會嘗試退群。", "expires": "將於 {{time}} 過期。", "partial": "授權已撤銷，但退群或通知未完成。", "page": "第 {{page}} / {{pages}} 頁", "total": "共 {{count}} 個群組", "invalidId": "請輸入有效的群組 ID（負整數）。" },
   "settings": { "title": "核心設定", "description": "設定實例預設語言。", "defaultLanguage": "預設語言", "defaultLanguageHelp": "用於群組通知與預設介面語言。", "immediate": "立即生效", "restart": "需重啟", "restartPending": "已儲存，重啟後生效。", "effective": "目前生效", "readOnly": "唯讀", "secretSet": "已設定，留空保持不變。", "secretEmpty": "未設定", "secretClear": "清除金鑰", "secretTitle": "清除金鑰？", "secretHelp": "儲存時將刪除此金鑰。", "secretCleared": "儲存時清除", "secretUndo": "撤銷清除", "secretReplacement": "輸入新金鑰", "secretMasked": "請輸入實際金鑰值。" },
-  "modules": { "title": "功能模組", "description": "檢視與設定已載入的功能模組。", "empty": "尚無模組", "emptyHelp": "目前沒有已註冊的功能模組。", "name": "模組", "version": "版本", "configure": "設定", "back": "返回", "aliasName": "指令別名", "aliasDescription": "透過 Telegram 私聊 /alias 管理指令別名。", "stickerName": "貼圖轉換", "stickerDescription": "透過 Telegram 私聊傳送貼圖或 /sticker 轉換格式、打包下載。", "relayName": "替身聯絡", "relayDescription": "透過 Telegram 私聊 /relay 與 /contact 收發訪客訊息。",
+  "modules": { "title": "功能模組", "description": "檢視與設定已載入的功能模組。", "empty": "尚無模組", "emptyHelp": "目前沒有已註冊的功能模組。", "name": "模組", "version": "版本", "configure": "設定", "back": "返回", "aliasName": "指令別名", "aliasDescription": "透過 Telegram 私聊 /alias 管理指令別名。", "stickerName": "貼圖轉換", "stickerDescription": "透過 Telegram 私聊傳送貼圖或 /sticker 轉換格式、打包下載。", "relayName": "替身聯絡", "relayDescription": "透過 Telegram 私聊 /relay 與 /contact 收發訪客訊息。", "remindName": "定時提醒", "remindDescription": "透過 /remind 或 AI 建立零 Token 消耗的鬧鐘級定時提醒。",
     "moderationName": "群組管理", "moderationDescription": "在已授權群組內透過 /mod 管理入群驗證、反廣告、AI 檢舉與群組摘要。"
   },
   "preferences": { "title": "個人偏好", "description": "介面語言設定與 Telegram 同步。", "language": "語言", "languageHelp": "自動模式跟隨 Telegram 或瀏覽器語言。", "menuPending": "已儲存，指令選單同步稍有延遲。", "resolved": "目前顯示：{{language}}。" },
@@ -183,14 +183,14 @@
     "providerSource": { "saved": "面板已儲存", "env": "來自環境變數", "none": "未設定" },
     "providerKeepPlaceholder": "已設定（留空維持不變）",
     "providerClearSaved": "清除已儲存覆寫",
-    "rate": { "help": "設定法幣匯率資料來源 ExchangeRate-API Key，儲存後即時生效，清除時回退至環境變數。加密貨幣匯率預設免費可用。", "status": "法幣匯率金鑰狀態", "apiKey": "ExchangeRate-API Key", "apiKeyHelp": "16–128 位字母、數字、底線或連字號，僅寫入不回顯明文。" },
+    "rate": { "help": "設定法幣匯率 ExchangeRate-API Key 與可選 CoinGecko Demo API Key，儲存後即時生效，清除時回退至環境變數。未設定金鑰或主服務異常時，法幣會自動回退免費開放介面。", "status": "法幣匯率金鑰狀態", "apiKey": "ExchangeRate-API Key（可選）", "apiKeyHelp": "16–128 位字母、數字、底線或連字號，僅寫入不回顯明文；未設定時自動使用免費法幣備援。", "coinGeckoKey": "CoinGecko API Key（可選）", "coinGeckoKeyHelp": "可選 Demo API Key（x-cg-demo-api-key），用於提高加密貨幣查詢限額，亦支援 MISAKA_COINGECKO_API_KEY。" },
     "weather": { "help": "設定個人預設天氣城市，私聊直接傳送 /weather 或詢問 AI 天氣時生效。", "current": "目前預設地點", "none": "未設定", "clear": "清除預設地點", "searchLabel": "搜尋城市", "searchButton": "搜尋", "setDefault": "設為預設", "providersTitle": "資料來源與 API 金鑰", "providersHelp": "可線上設定和風天氣與 OpenWeatherMap 金鑰，或開關免費備援 Open-Meteo；金鑰僅寫入不回顯明文。", "openMeteo": "啟用 Open-Meteo 免費備援資料來源", "qweatherHost": "和風天氣 API Host", "qweatherKey": "和風天氣 API Key", "openWeatherKey": "OpenWeatherMap API Key" },
     "subconv": {
       "backend": "後端網址", "target": "目標用戶端", "preset": "快速填入預設規則", "customPreset": "自訂", "remoteConfig": "遠端規則網址",
       "include": "僅包含節點正規表示式", "exclude": "排除節點正規表示式", "filename": "匯出檔名", "triDefault": "預設", "reset": "還原預設設定",
       "flags": { "emoji": "Emoji", "nodeList": "僅節點列表", "scv": "略過憑證驗證", "expand": "展開規則", "sort": "節點排序", "appendType": "附加節點類型", "insert": "插入預設節點", "newName": "Clash 新欄位名", "surgeDoh": "Surge DoH", "clashDoh": "Clash DoH" }
     },
-    "relay": { "enabled": "啟用替身模式（允許訪客透過私聊 /contact 聯繫主人）", "ownerBound": "已綁定目前主人帳號。", "ownerUnbound": "尚未綁定主人，啟用後會自動綁定。" },
+    "relay": { "enabled": "啟用替身模式（允許訪客透過私聊 /contact 聯繫主人）", "ownerBound": "已綁定目前主人帳號。", "ownerUnbound": "尚未綁定主人，啟用後會自動綁定。", "contactsTitle": "聯絡人與聊天記錄", "visitor": "使用者", "viewHistory": "檢視記錄", "noContacts": "尚無聯絡人。", "historyTitle": "聊天記錄", "sender": "發送方", "message": "內容", "time": "時間", "senderOwner": "主人", "senderVisitor": "訪客", "noHistory": "尚無聊天記錄。" },
     "moderation": {
       "noGroups": "尚無已授權群組，請先在「授權群組」中新增。", "group": "選擇群組", "paused": "該群組自動群管已暫停。", "resume": "恢復群管",
       "listening": "啟用訊息監聽", "rules": "啟用規則過濾", "blockInvites": "攔截群組邀請連結", "verification": "啟用入群驗證",

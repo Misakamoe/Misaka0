@@ -5,8 +5,9 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { run, type RunnerHandle, type RunOptions } from '@grammyjs/runner';
 import { Bot, GrammyError, HttpError } from 'grammy';
 import type { Update } from 'grammy/types';
-import pino, { type Logger } from 'pino';
+import type { Logger } from 'pino';
 import type { FastifyInstance } from 'fastify';
+import { createBufferedLogger, LogBuffer } from './log-buffer.js';
 import type { RuntimeStatus } from '../shared/schemas/index.js';
 import { AccessService } from './access.js';
 import { ActionExecutor } from './actions.js';
@@ -22,6 +23,8 @@ import { RelayService } from './modules/relay.js';
 import { ModerationService } from './modules/moderation.js';
 import { ShuoService } from './modules/shuo.js';
 import { createShuoGithubClient, type ShuoGithubClient } from './modules/shuo-github.js';
+import { RemindService } from './modules/remind.js';
+import { createRemindTransport } from './telegram/remind.js';
 import { createModerationEffects } from './telegram/moderation-effects.js';
 import type { StickerConverter } from './modules/sticker-media.js';
 import type { ProviderJson } from './modules/provider-http.js';
@@ -53,6 +56,7 @@ interface RunnerBot {
 export interface ApplicationOptions {
   bot?: Bot;
   logger?: Logger;
+  logBuffer?: LogBuffer;
   runnerFactory?: (bot: RunnerBot, options: RunOptions<Update>) => RunnerHandle;
   webFactory?: (deps: WebDependencies) => Promise<FastifyInstance>;
   storage?: StorageOptions;
@@ -75,7 +79,9 @@ function apiCode(error: unknown): string {
 }
 
 export function createApplication(config: StartupConfig, options: ApplicationOptions = {}) {
-  const logger = options.logger ?? pino({ level: config.logLevel, base: undefined });
+  const buffered = options.logger ? undefined : createBufferedLogger(config.logLevel, options.logBuffer);
+  const logger = options.logger ?? buffered!.logger;
+  const logBuffer = options.logBuffer ?? buffered?.buffer ?? new LogBuffer();
   const transport = new Agent({ keepAlive: true, maxSockets: 32, maxFreeSockets: 4 });
   const bot = options.bot ?? new Bot(config.botToken, {
     client: { timeoutSeconds: config.requestTimeout, sensitiveLogs: false, baseFetchConfig: { agent: transport } },
@@ -98,7 +104,7 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
       return member.status !== 'left' && member.status !== 'kicked' && (member.status !== 'restricted' || member.is_member);
     } });
   const aliases = new AliasService(storage, commands.map(command => command.name));
-  const rate = new RateService(storage, { key: config.providers?.exchangeRateKey, json: options.rateJson });
+  const rate = new RateService(storage, { key: config.providers?.exchangeRateKey, coinGeckoKey: config.providers?.coinGeckoKey, json: options.rateJson });
   const weather = new WeatherService(storage, { qweatherHost: config.providers?.qweatherHost, qweatherKey: config.providers?.qweatherKey,
     openWeatherKey: config.providers?.openWeatherKey, openMeteo: config.providers?.openMeteo, json: options.weatherJson });
   const stickers = new StickerService({ transport: options.stickerTransport ?? createStickerTransport(bot, config.botToken), convert: options.stickerConverter,
@@ -124,7 +130,9 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
   const metrics = {
     recordUpdate: () => { health.updateCount += 1; },
     recordApiError: (code: string) => {
-      health.lastApiError = { code: /^[A-Z_0-9]{1,64}$/.test(code) ? code : 'TELEGRAM_ERROR', at: new Date().toISOString() };
+      const safe = /^[A-Z_0-9]{1,64}$/.test(code) ? code : 'TELEGRAM_ERROR';
+      health.lastApiError = { code: safe, at: new Date().toISOString() };
+      logger.warn({ event: 'telegram_api_error', code: safe });
     },
   };
   const status = (): RuntimeStatus => {
@@ -178,8 +186,13 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
     runPolicy: (id, signal) => executor.executePolicy(id, signal),
     onError: error => { if (!stopping) logger.warn({ event: 'moderation_error', code: error instanceof AppError ? error.code : 'INTERNAL_ERROR' }); },
   });
+  const remind = new RemindService(storage, {
+    transport: createRemindTransport(bot, metrics),
+    onError: error => { if (!stopping) logger.warn({ event: 'remind_error', code: error instanceof AppError ? error.code : 'INTERNAL_ERROR' }); },
+  });
   const executor: ActionExecutor = new ActionExecutor({
-    access, configuration, aliases, rss, rate, weather, stickers, subconv, relay, moderation, shuo, ai, effects: createTelegramEffects(bot, configuration, metrics, config.adminIds), status,
+    access, configuration, aliases, rss, rate, weather, stickers, subconv, relay, moderation, shuo, remind, ai, effects: createTelegramEffects(bot, configuration, metrics, config.adminIds), status,
+    logs: () => logBuffer.exportText(),
     aiPolicy: { available: context => ai.available(context), authorize: (context, id, effect) => ai.authorize(context, id, effect),
       approvalExempt: (context, id) => ai.approvalExempt(context, id) },
     aiNativeDelivery: (context, file) => ai.deliverNative(context, file),
@@ -191,7 +204,7 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
     },
   });
   ai.attachExecutor(executor);
-  const telegram = createTelegramAdapter(bot, { config, executor, access, configuration, stickers, relay, moderation, shuo, ai, health: metrics, signal: shutdown.signal });
+  const telegram = createTelegramAdapter(bot, { config, executor, access, configuration, stickers, relay, moderation, shuo, remind, ai, health: metrics, signal: shutdown.signal });
   const completion = Promise.withResolvers<void>();
   // Consumers may attach after start; an early startup failure must not be unhandled.
   void completion.promise.catch(() => undefined);
@@ -264,8 +277,8 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
         const stoppedModeration = moderation.stop();
         // Moderation still needs its encrypted repository while aborting/draining evidence jobs.
         const stoppedAi = stoppedModeration.then(() => ai.stop(false), async error => { await ai.stop(false); throw error; });
-        const results = await Promise.allSettled([stoppedRunner, stoppedWeb, stoppedRss, rate.stop(), weather.stop(), stickers.stop(), stoppedModeration, stoppedAi, subconv.stop(), relay.stop(), shuo.stop(), statusMetrics.stop(), ...inFlight]);
-        if (!failure && (results.slice(0, 12).some(result => result.status === 'rejected')
+        const results = await Promise.allSettled([stoppedRunner, stoppedWeb, stoppedRss, rate.stop(), weather.stop(), stickers.stop(), stoppedModeration, stoppedAi, subconv.stop(), relay.stop(), shuo.stop(), remind.stop(), statusMetrics.stop(), ...inFlight]);
+        if (!failure && (results.slice(0, 13).some(result => result.status === 'rejected')
           || !shutdown.signal.aborted && results.some(result => result.status === 'rejected'))) failure = new AppError('UNAVAILABLE');
         shutdown.abort();
         for (const close of [() => executor.close(), () => telegram.stop(), () => ai.stop(), () => storage.close()]) {
@@ -308,6 +321,7 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
         await subconv.initialize();
         await relay.initialize();
         await shuo.initialize();
+        await remind.initialize();
         await ai.initialize();
         await moderation.initialize();
         await statusMetrics.start();
@@ -341,6 +355,7 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
         health.polling = 'running';
         ready = true;
         rss.start();
+        remind.start();
         moderation.start();
         void task.then(() => unexpected('polling'), () => unexpected('polling'));
         logger.info({ event: 'application_ready', botId: bot.botInfo.id, webEnabled: config.web.enabled });
@@ -364,6 +379,6 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
     return stopTask;
   }
 
-  return { start, stop, done: completion.promise, status, bot, executor, access, configuration, rss, rate, weather, relay, shuo, ai,
+  return { start, stop, done: completion.promise, status, bot, executor, access, configuration, rss, rate, weather, relay, shuo, remind, ai,
     get web() { return web; }, get runner() { return runner; } };
 }

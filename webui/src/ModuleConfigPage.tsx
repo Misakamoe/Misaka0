@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { supportedLocales, type Confirmation, type GroupPage, type Locale } from '../../shared/schemas';
 import type { AliasSnapshot } from '../../shared/schemas/alias';
 import type { ModerationSettings, ModerationSnapshot } from '../../shared/schemas/moderation';
-import type { RelaySettings } from '../../shared/schemas/relay';
+import type { RelayContactList, RelayHistory, RelaySettings } from '../../shared/schemas/relay';
+import { DEFAULT_BOT_TIME_ZONE, formatDateTime } from '../../shared/time';
 import type { RssList, RssRecommendations, RssSubscriptionView } from '../../shared/schemas/rss';
 import type { ShuoSettings, ShuoSettingsSnapshot } from '../../shared/schemas/shuo';
 import {
@@ -287,37 +288,48 @@ function RateConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   const { t } = useTranslation();
   const [config, setConfig] = useState<RateProviderConfig>();
   const [keyInput, setKeyInput] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [coinGeckoInput, setCoinGeckoInput] = useState('');
   const [error, setError] = useState<string>();
   const [saved, setSaved] = useState(false);
+  const [busy, setBusy] = useState(false);
 
-  async function load() {
+  const load = useCallback(async () => {
     setError(undefined);
     try { setConfig(await query<RateProviderConfig>('/api/rate/provider')); }
     catch (failure) { setError(errorCode(failure)); }
-  }
-  useEffect(() => { void load(); onDirty(false); }, [onDirty]);
+  }, []);
+  useEffect(() => { void load(); }, [load]);
 
-  const dirty = Boolean(keyInput.trim());
+  const dirty = Boolean(keyInput.trim() || coinGeckoInput.trim());
   useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
-    if (!config || busy || !keyInput.trim()) return;
+    if (!config || busy || !dirty) return;
     setBusy(true); setError(undefined); setSaved(false);
     try {
-      const next = await query<RateProviderConfig>('/api/rate/provider', 'PUT', { revision: config.revision, exchangeRateKey: keyInput.trim() });
-      setConfig(next); setKeyInput(''); setSaved(true);
+      const payload: { revision: number; exchangeRateKey?: string; coinGeckoKey?: string } = { revision: config.revision };
+      if (keyInput.trim()) payload.exchangeRateKey = keyInput.trim();
+      if (coinGeckoInput.trim()) payload.coinGeckoKey = coinGeckoInput.trim();
+      const next = await query<RateProviderConfig>('/api/rate/provider', 'PUT', payload);
+      setConfig(next); setKeyInput(''); setCoinGeckoInput(''); setSaved(true);
     } catch (failure) { setError(errorCode(failure)); }
     finally { setBusy(false); }
   }
 
-  async function clearSaved() {
-    if (!config || busy || config.exchangeRateSource !== 'saved') return;
+  async function clearSaved(target: 'exchangeRate' | 'coinGecko') {
+    if (!config || busy) return;
+    if (target === 'exchangeRate' && config.exchangeRateSource !== 'saved') return;
+    if (target === 'coinGecko' && config.coinGeckoSource !== 'saved') return;
     setBusy(true); setError(undefined); setSaved(false);
     try {
-      const next = await query<RateProviderConfig>('/api/rate/provider', 'PUT', { revision: config.revision, exchangeRateKey: null });
-      setConfig(next); setKeyInput(''); setSaved(true);
+      const payload = target === 'exchangeRate'
+        ? { revision: config.revision, exchangeRateKey: null }
+        : { revision: config.revision, coinGeckoKey: null };
+      const next = await query<RateProviderConfig>('/api/rate/provider', 'PUT', payload);
+      setConfig(next);
+      if (target === 'exchangeRate') setKeyInput(''); else setCoinGeckoInput('');
+      setSaved(true);
     } catch (failure) { setError(errorCode(failure)); }
     finally { setBusy(false); }
   }
@@ -343,10 +355,21 @@ function RateConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
             onChange={event => { setKeyInput(event.target.value); setSaved(false); }} />
           <p className="help">{t('moduleConfig.rate.apiKeyHelp')}</p>
         </div>
+        <div className="full">
+          <label className="field-label-row" htmlFor="rate-coingecko-key">
+            <span>{t('moduleConfig.rate.coinGeckoKey')}</span>
+            <ProviderSourceBadge source={config.coinGeckoSource} />
+          </label>
+          <input id="rate-coingecko-key" type="password" autoComplete="new-password" value={coinGeckoInput} disabled={busy}
+            placeholder={config.coinGeckoConfigured ? t('moduleConfig.providerKeepPlaceholder') : 'CoinGecko Demo API Key'}
+            onChange={event => { setCoinGeckoInput(event.target.value); setSaved(false); }} />
+          <p className="help">{t('moduleConfig.rate.coinGeckoKeyHelp')}</p>
+        </div>
       </div>
       <div className="form-footer" data-dirty={dirty ? 'true' : undefined}>
-        <div>
-          {config.exchangeRateSource === 'saved' && <button type="button" className="danger-text" disabled={busy} onClick={() => void clearSaved()}>{t('moduleConfig.providerClearSaved')}</button>}
+        <div className="button-row">
+          {config.exchangeRateSource === 'saved' && <button type="button" className="danger-text" disabled={busy} onClick={() => void clearSaved('exchangeRate')}>{t('moduleConfig.providerClearSaved')} (ExchangeRate)</button>}
+          {config.coinGeckoSource === 'saved' && <button type="button" className="danger-text" disabled={busy} onClick={() => void clearSaved('coinGecko')}>{t('moduleConfig.providerClearSaved')} (CoinGecko)</button>}
         </div>
         <button type="submit" className="primary" disabled={busy || !dirty}>{t('common:actions.save')}</button>
       </div>
@@ -631,21 +654,41 @@ function SubconvConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
 }
 
 function RelayConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [data, setData] = useState<RelaySettings>();
   const [enabled, setEnabled] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [saved, setSaved] = useState(false);
+  const [contacts, setContacts] = useState<RelayContactList>();
+  const [contactPage, setContactPage] = useState(0);
+  const [selectedId, setSelectedId] = useState<string>();
+  const [history, setHistory] = useState<RelayHistory>();
+  const [historyPage, setHistoryPage] = useState(0);
+  const [historyError, setHistoryError] = useState<string>();
+
+  const loadContacts = useCallback(async (page: number) => {
+    try { setContacts(await query<RelayContactList>(`/api/relay/contacts?page=${page}`)); }
+    catch { setContacts(undefined); }
+  }, []);
+
+  const loadHistory = useCallback(async (id: string, page: number) => {
+    setHistoryError(undefined);
+    try { setHistory(await query<RelayHistory>(`/api/relay/contacts/${encodeURIComponent(id)}/history?page=${page}`)); }
+    catch (failure) { setHistoryError(errorCode(failure)); }
+  }, []);
 
   async function load() {
     setError(undefined);
     try {
       const value = await query<RelaySettings>('/api/relay/settings');
       setData(value); setEnabled(value.enabled);
+      if (value.ownerBound) await loadContacts(contactPage);
     } catch (failure) { setError(errorCode(failure)); }
   }
   useEffect(() => { void load(); onDirty(false); }, [onDirty]);
+  useEffect(() => { if (data?.ownerBound) void loadContacts(contactPage); }, [data?.ownerBound, contactPage, loadContacts]);
+  useEffect(() => { if (selectedId) void loadHistory(selectedId, historyPage); }, [selectedId, historyPage, loadHistory]);
   const dirty = Boolean(data && enabled !== data.enabled);
   useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
 
@@ -656,6 +699,7 @@ function RelayConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
     try {
       const next = await query<RelaySettings>('/api/relay/settings', 'PUT', { enabled, revision: data.revision });
       setData(next); setEnabled(next.enabled); setSaved(true);
+      if (next.ownerBound) await loadContacts(contactPage);
     } catch (failure) { setError(errorCode(failure)); }
     finally { setBusy(false); }
   }
@@ -664,20 +708,62 @@ function RelayConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
     ? <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p><button type="button" onClick={() => void load()}>{t('common:actions.retry')}</button></div>
     : <p className="loading" role="status">{t('state.loading')}</p>;
 
-  return <form className="ai-panel" onSubmit={event => void save(event)}>
-    <h2>{t('modules.relayName')}</h2>
-    <p className="help">{t('modules.relayDescription')}</p>
-    {error && <p role="alert" className="notice error">{t(`common:errors.${error}`)}</p>}
-    {saved && <p role="status" className="notice">{t('state.saved')}</p>}
-    <div className="ai-check-row" style={{ marginBottom: 12 }}>
-      <label><input type="checkbox" checked={enabled} disabled={busy} onChange={event => { setEnabled(event.target.checked); setSaved(false); }} />{t('moduleConfig.relay.enabled')}</label>
-    </div>
-    <p className="help">{t(data.ownerBound ? 'moduleConfig.relay.ownerBound' : 'moduleConfig.relay.ownerUnbound')}</p>
-    <div className="form-footer" data-dirty={dirty ? 'true' : undefined}>
-      <span className="help">{dirty ? t('state.unsaved') : ''}</span>
-      <button type="submit" className="primary" disabled={busy || !dirty}>{t('common:actions.save')}</button>
-    </div>
-  </form>;
+  return <div className="ai-panel">
+    <form onSubmit={event => void save(event)}>
+      <h2>{t('modules.relayName')}</h2>
+      <p className="help">{t('modules.relayDescription')}</p>
+      {error && <p role="alert" className="notice error">{t(`common:errors.${error}`)}</p>}
+      {saved && <p role="status" className="notice">{t('state.saved')}</p>}
+      <div className="ai-check-row" style={{ marginBottom: 12 }}>
+        <label><input type="checkbox" checked={enabled} disabled={busy} onChange={event => { setEnabled(event.target.checked); setSaved(false); }} />{t('moduleConfig.relay.enabled')}</label>
+      </div>
+      <p className="help">{t(data.ownerBound ? 'moduleConfig.relay.ownerBound' : 'moduleConfig.relay.ownerUnbound')}</p>
+      <div className="form-footer" data-dirty={dirty ? 'true' : undefined}>
+        <span className="help">{dirty ? t('state.unsaved') : ''}</span>
+        <button type="submit" className="primary" disabled={busy || !dirty}>{t('common:actions.save')}</button>
+      </div>
+    </form>
+    {data.ownerBound && <section className="log-line">
+      <h2>{t('moduleConfig.relay.contactsTitle')}</h2>
+      {contacts && contacts.items.length ? <>
+        <div className="table-scroll"><table>
+          <thead><tr><th>{t('moduleConfig.relay.visitor')}</th><th>{t('status.state')}</th><th>{t('groups.actions')}</th></tr></thead>
+          <tbody>{contacts.items.map(item => <tr key={item.id}>
+            <th scope="row"><span>{item.visitor.name}</span>{item.visitor.username && <span className="help"> @{item.visitor.username}</span>} <code>{item.visitor.id}</code></th>
+            <td>{t(`bot:relay.states.${item.status}`)}</td>
+            <td><button type="button" onClick={() => { setSelectedId(item.id); setHistoryPage(0); }}>{t('moduleConfig.relay.viewHistory')}</button></td>
+          </tr>)}</tbody>
+        </table></div>
+        <div className="pagination">
+          <button type="button" disabled={contactPage === 0} onClick={() => setContactPage(value => Math.max(0, value - 1))}>{t('common:actions.previous')}</button>
+          <span>{t('groups.page', { page: contacts.page + 1, pages: contacts.totalPages })}</span>
+          <button type="button" disabled={contacts.page + 1 >= contacts.totalPages} onClick={() => setContactPage(value => value + 1)}>{t('common:actions.next')}</button>
+        </div>
+      </> : <p className="help">{t('moduleConfig.relay.noContacts')}</p>}
+    </section>}
+    {selectedId && <section className="log-line">
+      <div className="section-tools">
+        <h2>{history ? `${t('moduleConfig.relay.historyTitle')} · ${history.contact.visitor.name}` : t('moduleConfig.relay.historyTitle')}</h2>
+        <button type="button" onClick={() => { setSelectedId(undefined); setHistory(undefined); }}>{t('common:actions.cancel')}</button>
+      </div>
+      {historyError && <p role="alert" className="notice error">{t(`common:errors.${historyError}`)}</p>}
+      {history ? (history.items.length ? <>
+        <div className="table-scroll"><table>
+          <thead><tr><th>{t('moduleConfig.relay.sender')}</th><th>{t('moduleConfig.relay.message')}</th><th>{t('moduleConfig.relay.time')}</th></tr></thead>
+          <tbody>{history.items.map((entry, idx) => <tr key={`${entry.at}-${idx}`}>
+            <th scope="row">{t(entry.sender === 'owner' ? 'moduleConfig.relay.senderOwner' : 'moduleConfig.relay.senderVisitor')}</th>
+            <td>{entry.text}</td>
+            <td><time dateTime={new Date(entry.at).toISOString()}>{formatDateTime(entry.at, i18n.language, DEFAULT_BOT_TIME_ZONE, { dateStyle: 'short', timeStyle: 'short' })}</time></td>
+          </tr>)}</tbody>
+        </table></div>
+        <div className="pagination">
+          <button type="button" disabled={history.page + 1 >= history.totalPages} onClick={() => setHistoryPage(value => value + 1)}>{t('common:actions.previous')}</button>
+          <span>{t('groups.page', { page: history.page + 1, pages: history.totalPages })}</span>
+          <button type="button" disabled={history.page === 0} onClick={() => setHistoryPage(value => Math.max(0, value - 1))}>{t('common:actions.next')}</button>
+        </div>
+      </> : <p className="help">{t('moduleConfig.relay.noHistory')}</p>) : !historyError && <p className="loading" role="status">{t('state.loading')}</p>}
+    </section>}
+  </div>;
 }
 
 function ModerationConfig({ onDirty }: { onDirty(dirty: boolean): void }) {

@@ -42,14 +42,16 @@ export const subconvOptionsSchema = z.strictObject({
   udp: z.boolean().nullable(), tfo: z.boolean().nullable(), appendType: z.boolean(), newName: z.boolean(),
   surgeDoh: z.boolean(), clashDoh: z.boolean(),
 });
-export const subconvSettingsSchema = z.strictObject({
-  backend: text(2048).refine(value => httpUrl(value, true), { message: 'INVALID_INPUT' }), options: subconvOptionsSchema,
-});
-export const subconvSnapshotSchema = z.strictObject({ revision: revisionSchema, settings: subconvSettingsSchema });
 const customValueSchema = z.string().max(2048).refine(value => value.length <= 2048, { message: 'INVALID_INPUT' });
 export const subconvCustomParamsSchema = z.array(z.strictObject({
   name: z.string().regex(/^[A-Za-z][A-Za-z0-9_.-]{0,63}$/).refine(name => !publicationParameter.test(name), { message: 'INVALID_INPUT' }), value: customValueSchema,
 })).max(16).refine(params => params.reduce((sum, item) => sum + item.name.length + item.value.length, 0) <= 8192, { message: 'INVALID_INPUT' });
+export const subconvSettingsSchema = z.strictObject({
+  backend: text(2048).refine(value => httpUrl(value, true), { message: 'INVALID_INPUT' }),
+  options: subconvOptionsSchema,
+  customParams: subconvCustomParamsSchema.optional(),
+});
+export const subconvSnapshotSchema = z.strictObject({ revision: revisionSchema, settings: subconvSettingsSchema });
 
 const nodeProtocols = new Set(['ss:', 'ssr:', 'ssd:', 'vmess:', 'vless:', 'trojan:', 'trojan-go:', 'hysteria:', 'hysteria2:', 'hy2:',
   'tuic:', 'snell:', 'socks:', 'socks4:', 'socks4a:', 'socks5:', 'socks5h:', 'wireguard:', 'wg:', 'anytls:', 'mieru:', 'naive+https:', 'juicity:', 'shadowtls:']);

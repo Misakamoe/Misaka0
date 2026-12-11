@@ -34,12 +34,12 @@ export interface ProtocolLimits {
   artifactBytes: number; timeoutMs: number;
 }
 export const DEFAULT_PROTOCOL_LIMITS: Readonly<ProtocolLimits> = Object.freeze({
-  requestBytes: 1024 * 1024, responseBytes: 4 * 1024 * 1024, eventBytes: 256 * 1024, events: 8192,
-  textBytes: 128 * 1024, toolCalls: 16, toolArgumentsBytes: 32 * 1024, continuationBytes: 512 * 1024,
+  requestBytes: 1024 * 1024, responseBytes: 8 * 1024 * 1024, eventBytes: 512 * 1024, events: 32_768,
+  textBytes: 128 * 1024, toolCalls: 32, toolArgumentsBytes: 128 * 1024, continuationBytes: 2 * 1024 * 1024,
   artifactBytes: 1024 * 1024, timeoutMs: 60_000,
 });
 const ceilings: ProtocolLimits = { requestBytes: 8 * 1024 * 1024, responseBytes: 16 * 1024 * 1024, eventBytes: 16 * 1024 * 1024,
-  events: 32_768, textBytes: 512 * 1024, toolCalls: 32, toolArgumentsBytes: 128 * 1024, continuationBytes: 2 * 1024 * 1024,
+  events: 65_536, textBytes: 512 * 1024, toolCalls: 64, toolArgumentsBytes: 256 * 1024, continuationBytes: 4 * 1024 * 1024,
   artifactBytes: 10 * 1024 * 1024, timeoutMs: 120_000 };
 export function protocolLimits(overrides: Partial<ProtocolLimits> = {}): ProtocolLimits {
   const result = { ...DEFAULT_PROTOCOL_LIMITS };
@@ -144,7 +144,7 @@ export interface AiTransport {
   post(request: AiPostRequest, options: AiPostOptions): Promise<unknown>;
   request?(request: AiRequest, options: AiPostOptions): Promise<AiResponse>;
 }
-const sockets = new Agent({ keepAlive: false, maxSockets: 4, maxTotalSockets: 4 });
+const sockets = new Agent({ keepAlive: false, maxSockets: 8, maxTotalSockets: 8 });
 const nativeRequest: AiHttpTransport = (url, options) => new Promise((resolve, reject) => {
   const req = httpsRequest(url, {
     method: options.method, agent: sockets, signal: options.signal, maxHeaderSize: 16_384,
@@ -158,7 +158,7 @@ let activeRequests = 0;
 export function createAiTransport(dependencies: AiTransportDependencies = {}): AiTransport {
   async function perform(input: AiRequest, options: AiPostOptions, fileRequest: boolean): Promise<AiResponse> {
     if (options.signal.aborted) throw new AiProtocolError('CANCELLED', undefined, false);
-    if (activeRequests >= 4) throw new AiProtocolError('CAPACITY', undefined, false);
+    if (activeRequests >= 8) throw new AiProtocolError('CAPACITY', undefined, false);
     const limits = protocolLimits(options.limits);
     const origin = approvedHttpsOrigin(input.origin);
     const url = new URL(input.path, origin);
@@ -208,7 +208,7 @@ export function createAiTransport(dependencies: AiTransportDependencies = {}): A
       headers[lower] = value;
     }
     if (options.signal.aborted) throw new AiProtocolError('CANCELLED', undefined, false);
-    if (activeRequests >= 4) throw new AiProtocolError('CAPACITY', undefined, false);
+    if (activeRequests >= 8) throw new AiProtocolError('CAPACITY', undefined, false);
     activeRequests++;
     const timeout = new AbortController();
     const timer = setTimeout(() => timeout.abort(), limits.timeoutMs); timer.unref();

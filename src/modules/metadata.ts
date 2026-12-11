@@ -27,3 +27,6 @@ export const moderationMetadata: ModuleMetadata = {
 export const shuoMetadata: ModuleMetadata = {
   id: 'shuo', nameKey: 'web:shuo.name', descriptionKey: 'web:shuo.description', schema_version: 1, configurable: true,
 };
+export const remindMetadata: ModuleMetadata = {
+  id: 'remind', nameKey: 'web:modules.remindName', descriptionKey: 'web:modules.remindDescription', schema_version: 1, configurable: false,
+};

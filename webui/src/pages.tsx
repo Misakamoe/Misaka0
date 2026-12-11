@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { Confirmation, GroupPage, GroupState, LanguagePreference, ModuleMetadata, Preference, RuntimeStatus, SettingsDescriptor } from '../../shared/schemas';
+import type { Confirmation, GroupPage, GroupState, LanguagePreference, LogExport, ModuleMetadata, Preference, RuntimeStatus, SettingsDescriptor } from '../../shared/schemas';
 import { languagePreferences } from '../../shared/schemas';
 import { DEFAULT_BOT_TIME_ZONE, formatDateTime } from '../../shared/time';
 import { action, ApiError, errorCode, query } from './api';
@@ -31,10 +31,37 @@ function Loading({ error, retry }: { error?: string; retry(): void }) {
 export function StatusPage({ refreshSignal = 0, timeZone = DEFAULT_BOT_TIME_ZONE }: { refreshSignal?: number; timeZone?: string }) {
   const { t, i18n } = useTranslation();
   const { data, error, refresh } = useResource<RuntimeStatus>('/api/status', refreshSignal);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string>();
   if (!data) return <Loading error={error} retry={refresh} />;
   const num = (value: number) => new Intl.NumberFormat(i18n.language).format(value);
   const resolvedZone = data.botTimeZone ?? timeZone;
+  async function exportLogs() {
+    if (exporting) return;
+    setExporting(true); setExportError(undefined);
+    try {
+      const exported = await query<LogExport>('/api/logs/export');
+      const stamp = exported.generatedAt.slice(0, 19).replace(/[:T]/g, '-');
+      const blob = new Blob([exported.content], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `misaka-logs-${stamp}.log`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (failure) { setExportError(errorCode(failure)); }
+    finally { setExporting(false); }
+  }
   return <>
+    <div className="section-tools">
+      <div className="button-row" style={{ marginTop: 0, marginLeft: 'auto' }}>
+        <button type="button" disabled={exporting} onClick={() => void exportLogs()}>{t(exporting ? 'status.exportingLogs' : 'status.exportLogs')}</button>
+        <button type="button" onClick={refresh}>{t('common:actions.refresh')}</button>
+      </div>
+    </div>
+    {exportError && <p className="notice error" role="alert">{t(`common:errors.${exportError}`)}</p>}
     <div className="surface-card">
       <table className="status-table"><thead><tr><th>{t('status.component')}</th><th>{t('status.state')}</th></tr></thead>
         <tbody>{(['http', 'polling'] as const).map((key) => <tr key={key}><th scope="row">{t(`status.${key}`)}</th><td><span className={`state-badge state-${data[key]}`}>{t(`common:states.${data[key]}`)}</span></td></tr>)}</tbody>
@@ -49,7 +76,10 @@ export function StatusPage({ refreshSignal = 0, timeZone = DEFAULT_BOT_TIME_ZONE
         <div><dt>{t('status.aiTokens')}</dt><dd>{num(data.ai.inputTokens + data.ai.outputTokens)}<span className="metric-sub">{t('status.aiTokensDetail', { input: num(data.ai.inputTokens), output: num(data.ai.outputTokens) })}</span></dd></div>
       </>}
     </dl>
-    <section className="log-line"><h2>{t('status.lastError')}</h2>{data.lastApiError ? <><p>{t(`common:errors.${data.lastApiError.code}`, { defaultValue: t('common:errors.UNAVAILABLE') })}</p><p className="help">{t('status.errorAt', { time: formatDateTime(data.lastApiError.at, i18n.language, resolvedZone, { dateStyle: 'medium', timeStyle: 'short', showZone: true }) })}</p></> : <p>{t('status.noError')}</p>}</section>
+    <section className="log-line">
+      <h2>{t('status.lastError')}</h2>
+      {data.lastApiError ? <><p>{t(`common:errors.${data.lastApiError.code}`, { defaultValue: t('common:errors.UNAVAILABLE') })}</p><p className="help">{t('status.errorAt', { time: formatDateTime(data.lastApiError.at, i18n.language, resolvedZone, { dateStyle: 'medium', timeStyle: 'short' }) })}</p></> : <p>{t('status.noError')}</p>}
+    </section>
     <ResourceMetrics snapshot={data.resources} timeZone={resolvedZone} />
   </>;
 }
@@ -63,7 +93,7 @@ export function GroupsPage({ onDirty, timeZone = DEFAULT_BOT_TIME_ZONE }: { onDi
   const [busy, setBusy] = useState(false);
   const [confirmation, setConfirmation] = useState<Confirmation>();
   const [notice, setNotice] = useState<string>();
-  const date = (value: string) => formatDateTime(value, i18n.language, timeZone, { dateStyle: 'medium', timeStyle: 'short', showZone: true });
+  const date = (value: string) => formatDateTime(value, i18n.language, timeZone, { dateStyle: 'medium', timeStyle: 'short' });
   async function mutate(operation: () => Promise<void>) {
     if (busy) return;
     setBusy(true); setError(undefined); setNotice(undefined);

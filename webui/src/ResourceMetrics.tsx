@@ -106,7 +106,7 @@ export function ResourceMetrics({ snapshot, timeZone = DEFAULT_BOT_TIME_ZONE }: 
   return <section aria-labelledby="resource-title">
     <div className="log-line">
       <h2 id="resource-title">{r('title')}</h2>
-      <p className="help">{r('sampledAt')}: <time dateTime={snapshot.sampledAt}>{formatDateTime(snapshot.sampledAt, i18n.language, timeZone, { dateStyle: 'medium', timeStyle: 'medium', showZone: true })}</time> · {r('window')}: {seconds(snapshot.intervalSeconds)}</p>
+      <p className="help">{r('sampledAt')}: <time dateTime={snapshot.sampledAt}>{formatDateTime(snapshot.sampledAt, i18n.language, timeZone, { dateStyle: 'medium', timeStyle: 'medium' })}</time> · {r('window')}: {seconds(snapshot.intervalSeconds)}</p>
       <div className="gauge-grid">
         <GaugeCard label={`${r('process')} · ${r('heap')}`} ratio={heapRatio} value={bytes(process.heapUsedBytes)} sub={`/ ${bytes(process.heapLimitBytes)}`} />
         {systemCpuAvailable && <GaugeCard label={`${r('system')} · ${r('cpu')}`} ratio={sysCpuRatio} value={cpu(system.cpuPercent)} sub={`${numeric(system.logicalCpus)} CPU`} />}

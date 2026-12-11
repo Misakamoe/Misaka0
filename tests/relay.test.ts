@@ -653,6 +653,23 @@ describe('scoped relay cancellation', () => {
     expect(f.transport.notify).not.toHaveBeenCalled(); expect(f.service.status(f.visitor).contact).toBeNull();
     expect(await readFile(join(f.directory, 'relay.json'), 'utf8')).toBe(bytes);
   });
+  it('records and paginates two-way chat history per contact for the owner only', async () => {
+    const f = await fixture();
+    await f.enable();
+    const accepted = await f.accept();
+    const vRef = f.service.capture(f.visitor, { messageId: 10, sentAt: f.now(), name: 'Visitor 10', text: 'hello owner' });
+    await f.service.send(f.visitor, vRef);
+    const copiedId = (await f.transport.copy.mock.results[0]!.value) as number;
+    const oRef = f.service.capture(f.owner, { messageId: 20, replyToMessageId: copiedId, sentAt: f.now() + 1000, name: 'Owner', text: 'hello visitor' });
+    await f.service.send(f.owner, oRef);
+    const history = f.service.history(f.owner, { id: accepted.id, page: 0 });
+    expect(history.total).toBe(2);
+    expect(history.items).toEqual([
+      { sender: 'visitor', at: f.now(), text: 'hello owner' },
+      { sender: 'owner', at: f.now() + 1000, text: 'hello visitor' },
+    ]);
+    expect(() => f.service.history(f.visitor, { id: accepted.id, page: 0 })).toThrow('FORBIDDEN');
+  });
   it('pauses a visitor during owner acceptance without cancelling the owner notification or promoting its claim', async () => {
     const f = await fixture(); await f.enable(); const pending = await f.request();
     const entered = Promise.withResolvers<AbortSignal>(); const release = Promise.withResolvers<number>();

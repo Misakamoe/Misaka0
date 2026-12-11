@@ -53,7 +53,21 @@ async function fixture() {
   const readOwned = vi.fn(async (): Promise<OwnedSandboxInput> => ({ scope, bytes: Buffer.from('input'), name: '../../ignored-untrusted-name' }));
   const deliver = vi.fn(async () => {});
   const bridge = createAgentExtensions({ dataDir: core.directory, settings: () => snapshot, credential,
-    authorize, readFile: readOwned, deliver, network: { lookup, request } });
+    authorize, readFile: readOwned, deliver,
+    allowedTools: () => ['rate.convert', 'ai.skills.list', 'ai.skills.load', 'ai.skills.save', 'ai.skills.remove'],
+    upsertSkill: (_context, skill) => {
+      const existing = [...(snapshot.settings.skills ?? [])];
+      const idx = existing.findIndex(item => item.id === skill.id);
+      if (idx >= 0) { existing[idx] = skill; snapshot.settings.skills = existing; snapshot.revision++; return false; }
+      snapshot.settings.skills = [...existing, skill]; snapshot.revision++; return true;
+    },
+    removeSkill: (_context, id) => {
+      const existing = [...(snapshot.settings.skills ?? [])];
+      const idx = existing.findIndex(item => item.id === id);
+      if (idx < 0) return false;
+      existing.splice(idx, 1); snapshot.settings.skills = existing; snapshot.revision++; return true;
+    },
+    network: { lookup, request } });
   bridge.register(core.executor);
   cleanups.push(async () => { await bridge.stop(); await core.close(); });
   const agent = () => invocation({ source: 'ai', aiRunId: 'run1', aiGrantId: 'grant1', aiSettingsRevision: snapshot.revision });
@@ -115,7 +129,7 @@ describe('extension Action bridge', () => {
     if (proposal.status !== 'pending_confirmation') throw new Error('No approval');
     const reviewed = data<{ digest: string; trust: string }>(await f.executor.confirm(invocation(), proposal.confirmation.token));
     expect(reviewed.trust).toBe('untrusted');
-    expect(data<{ skills: unknown[] }>(await f.human('ai.skills.list', {})).skills).toEqual([]);
+    expect(data<{ skills: { id: string }[] }>(await f.human('ai.skills.list', {})).skills.map(s => s.id)).toEqual(['skill-authoring']);
     f.snapshot.settings.skills = [{ id: input.id, enabled: true, digest: reviewed.digest, tools: input.tools, scopes: input.scopes }]; f.snapshot.revision++;
     const loaded = data<{ approvedTools: string[]; declaredTools: string[] }>(await f.executor.execute(invocation({ source: 'ai' }), 'ai.skills.load', { id: input.id }));
     expect(loaded.approvedTools).toEqual(['rate.convert']); expect(loaded.declaredTools).toEqual(['admin.grant']);
@@ -401,5 +415,29 @@ describe('extension Action bridge', () => {
     });
     expect(await f.human('ai.sandbox.execute', { profileId: 'remote', language: 'javascript', code: '1', files: [] })).toMatchObject({ status: 'failed', error: { code: 'OUTCOME_UNKNOWN' } });
     expect(f.request).toHaveBeenCalledTimes(2); expect(f.deliver).not.toHaveBeenCalled();
+  });
+
+  it('provides built-in skill-authoring guide and allows AI self-authored skills with confirmation', async () => {
+    const f = await fixture();
+    const guide = data<{ id: string; body: string }>(await f.executor.execute(f.agent(), 'ai.skills.load', { id: 'skill-authoring' }));
+    expect(guide.id).toBe('skill-authoring');
+    expect(guide.body).toContain('ai.skills.save');
+
+    const saved = data<{ id: string; tools: string[]; created: boolean }>(await f.human('ai.skills.save', {
+      id: 'daily-brief',
+      files: [{ path: 'SKILL.md', text: '---\nname: daily-brief\ndescription: Summarize daily notes.\n---\nAlways use bullet points.' }],
+      tools: ['rate.convert', 'admin.secret'],
+    }, f.agent()));
+    expect(saved.id).toBe('daily-brief');
+    expect(saved.created).toBe(true);
+    expect(saved.tools).toEqual(['rate.convert']);
+
+    const loaded = data<{ id: string; body: string }>(await f.executor.execute(f.agent(), 'ai.skills.load', { id: 'daily-brief' }));
+    expect(loaded.body).toContain('Always use bullet points.');
+
+    expect(await f.human('ai.skills.remove', { id: 'skill-authoring' }, f.agent())).toMatchObject({ status: 'failed', error: { code: 'FORBIDDEN' } });
+    const removed = data<{ id: string; removed: boolean }>(await f.human('ai.skills.remove', { id: 'daily-brief' }, f.agent()));
+    expect(removed).toEqual({ id: 'daily-brief', removed: true });
+    expect(await f.executor.execute(f.agent(), 'ai.skills.load', { id: 'daily-brief' })).toMatchObject({ status: 'failed', error: { code: 'FORBIDDEN' } });
   });
 });

@@ -84,6 +84,25 @@ export const aiSkillInstallSchema = z.strictObject({
   id: aiSkillSettingSchema.shape.id, files: z.array(aiSkillUploadFileSchema).min(1).max(16),
   tools: aiSkillSettingSchema.shape.tools, scopes: aiSkillSettingSchema.shape.scopes,
 });
+export const aiSkillSelfWriteSchema = z.strictObject({
+  id: aiSkillSettingSchema.shape.id,
+  files: z.array(aiSkillUploadFileSchema).min(1).max(16),
+  tools: aiSkillSettingSchema.shape.tools.default([]),
+});
+export const aiSkillSelfWriteResultSchema = z.strictObject({
+  id: aiSkillSettingSchema.shape.id,
+  digest,
+  description: z.string(),
+  tools: z.array(z.string()).max(64),
+  created: z.boolean(),
+});
+export const aiSkillRemoveSchema = z.strictObject({
+  id: aiSkillSettingSchema.shape.id,
+});
+export const aiSkillRemoveResultSchema = z.strictObject({
+  id: aiSkillSettingSchema.shape.id,
+  removed: z.boolean(),
+});
 export const aiSkillReviewSchema = z.strictObject({ id: aiSkillSettingSchema.shape.id, digest });
 export const aiSkillReviewResultSchema = z.strictObject({
   trust: z.literal('untrusted'), id: aiSkillSettingSchema.shape.id, digest,

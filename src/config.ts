@@ -11,7 +11,7 @@ export interface StartupConfig {
   readonly pollingTimeout: number;
   readonly requestTimeout: number;
   readonly dropPendingUpdates: boolean;
-  readonly providers?: Readonly<{ exchangeRateKey?: string; openWeatherKey?: string; qweatherKey?: string; qweatherHost?: string; openMeteo?: boolean }>;
+  readonly providers?: Readonly<{ exchangeRateKey?: string; coinGeckoKey?: string; openWeatherKey?: string; qweatherKey?: string; qweatherHost?: string; openMeteo?: boolean }>;
   readonly ai?: Readonly<{ masterKey?: string; secrets: Readonly<Record<string, string>> }>;
   readonly shuo?: Readonly<{ githubToken?: string }>;
   readonly web: Readonly<{
@@ -98,6 +98,7 @@ export async function loadConfig(options: { env?: NodeJS.ProcessEnv; cwd?: strin
   const keyPattern = /^[A-Za-z0-9_-]{16,128}$/;
   const providers = Object.freeze({
     exchangeRateKey: optional('EXCHANGE_RATE_API_KEY', keyPattern),
+    coinGeckoKey: optional('COINGECKO_API_KEY', keyPattern),
     openWeatherKey: optional('OPENWEATHER_API_KEY', keyPattern),
     qweatherKey: optional('QWEATHER_API_KEY', keyPattern),
     qweatherHost: optional('QWEATHER_API_HOST', /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+qweatherapi\.com$/),

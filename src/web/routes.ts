@@ -120,7 +120,7 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     return reply.send(me);
   });
   for (const [path, action] of [
-    ['/api/status', 'core.status'], ['/api/preferences', 'preferences.get'],
+    ['/api/status', 'core.status'], ['/api/logs/export', 'core.logs.export'], ['/api/preferences', 'preferences.get'],
     ['/api/settings/core', 'core.settings.get'], ['/api/settings/core/schema', 'core.settings.schema'],
     ['/api/modules', 'modules.list'], ['/api/ai/admin', 'ai.admin.get'],
     ['/api/ai/admin/tools', 'ai.admin.tools'],
@@ -176,6 +176,19 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
   ] as const) {
     app.route({ method, url: path, handler: async (request, reply) => sendResult(reply, await deps.executor.execute(context(request), action, request.body)) });
   }
+  app.get('/api/relay/contacts', async (request, reply) => {
+    const query = request.query as Record<string, unknown>;
+    const rawPage = query.page;
+    const input = rawPage === undefined ? {} : { page: typeof rawPage === 'string' && /^\d+$/.test(rawPage) ? Number(rawPage) : NaN };
+    return sendResult(reply, await deps.executor.execute(context(request), 'relay.contacts.list', input));
+  });
+  app.get('/api/relay/contacts/:id/history', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const query = request.query as Record<string, unknown>;
+    const rawPage = query.page;
+    const input = rawPage === undefined ? { id } : { id, page: typeof rawPage === 'string' && /^\d+$/.test(rawPage) ? Number(rawPage) : NaN };
+    return sendResult(reply, await deps.executor.execute(context(request), 'relay.contacts.history', input));
+  });
   for (const [method, path, action] of [
     ['GET', '/api/moderation/:chatId/settings', 'moderation.settings.get'],
     ['PUT', '/api/moderation/:chatId/settings', 'moderation.settings.update'],

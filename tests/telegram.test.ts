@@ -665,7 +665,7 @@ describe('safe callbacks and bounded interaction', () => {
     expect(firstRow[1]).toHaveProperty('callback_data', buttonData(pane, 'pick'));
     await f.bot.handleUpdate(f.click('page:1', pane));
     expectNativeCommands(f.calls.filter(call => call.method === 'editMessageText').at(-1)!.payload.rich_message,
-      ['/settings', '/stats', '/addgroup', '/listgroups', '/webui', '/alias', '/别名', '/別名', '/エイリアス', '/help']);
+      ['/settings', '/stats', '/logs', '/addgroup', '/listgroups', '/webui', '/help']);
     expect(richText(pane)).toContain('/stats -');
     expect(richText(pane).split('\n').filter(line => /^\/\w+(?: \([^\n]+\))? - /.test(line))).toHaveLength(6);
     expect(buttonRows(pane)[0]![2]).toHaveProperty('callback_data');
@@ -1024,8 +1024,8 @@ describe('safe callbacks and bounded interaction', () => {
   it('binds concurrent languages without global locale mutation', async () => {
     const f = fixture();
     await Promise.all([f.bot.handleUpdate(message('/start', { user: 10, language: 'en' })), f.bot.handleUpdate(message('/start', { user: 11, language: 'zh' }))]);
-    expect(f.sent().find(call => call.payload.chat_id === 10)!.payload.text).toBe(translator('en')('bot:start'));
-    expect(f.sent().find(call => call.payload.chat_id === 11)!.payload.text).toBe(translator('zh-CN')('bot:start'));
+    expect(richText(f.last(10))).toBe(translator('en')('bot:start'));
+    expect(richText(f.last(11))).toBe(translator('zh-CN')('bot:start'));
     await f.bot.handleUpdate(message('/settings', { user: 10 }));
     const panel = f.last(10);
     const sentCount = f.sent().length;

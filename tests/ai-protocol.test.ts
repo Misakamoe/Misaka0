@@ -108,15 +108,15 @@ describe('credentialed AI transport policy', () => {
     expect(mock.bodies[0]!.destroyed).toBe(true);
   });
   it('bounds concurrent admissions without retaining a request queue', async () => {
-    const controllers = Array.from({ length: 4 }, () => new AbortController());
+    const controllers = Array.from({ length: 8 }, () => new AbortController());
     const bodies: Readable[] = [];
     const request: AiHttpTransport = async () => { const body = new Readable({ read() {} }); bodies.push(body); return { status: 200, headers: { 'content-type': 'application/json' }, body }; };
     const transport = createAiTransport({ request, lookup: publicDns });
     const pending = controllers.map(controller => transport.post(input, { signal: controller.signal }).catch(error => error));
-    await vi.waitFor(() => expect(bodies).toHaveLength(4));
+    await vi.waitFor(() => expect(bodies).toHaveLength(8));
     await expect(transport.post(input, { signal: signal() })).rejects.toMatchObject({ code: 'CAPACITY' });
     controllers.forEach(controller => controller.abort());
-    expect(await Promise.all(pending)).toEqual(Array.from({ length: 4 }, () => expect.objectContaining({ code: 'CANCELLED' })));
+    expect(await Promise.all(pending)).toEqual(Array.from({ length: 8 }, () => expect.objectContaining({ code: 'CANCELLED' })));
     expect(bodies.every(body => body.destroyed)).toBe(true);
   });
   it('destroys late mock responses and redacts upstream exception text', async () => {

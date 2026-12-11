@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { defaultResourcePolicy, MemoryReclaimer, resolveHardwareProfile, ResourcePolicy } from '../src/resources.js';
+import { LogBuffer } from '../src/log-buffer.js';
 import { DEFAULT_BOT_TIME_ZONE, formatDateTime, resolveBotTimeZone } from '../shared/time.js';
 
 describe('shared resource admission', () => {
@@ -81,5 +82,21 @@ describe('shared resource admission', () => {
     const formatted = formatDateTime('2026-12-09T16:30:00.000Z', 'en', 'Asia/Shanghai', { dateStyle: 'medium', timeStyle: 'short', showZone: true });
     expect(formatted).toContain('Asia/Shanghai');
     expect(formatted).toContain('Dec 10, 2026');
+  });
+
+  it('buffers bounded sanitized logs and redacts secrets on export', () => {
+    const buffer = new LogBuffer(2);
+    buffer.record({ time: Date.parse('2026-12-10T00:00:00.000Z'), level: 30, event: 'startup', apiKey: 'SUPER_SECRET_123456', msg: 'Bearer abcdef1234567890' });
+    buffer.record({ time: Date.parse('2026-12-10T00:01:00.000Z'), level: 40, event: 'api_error', code: 'CAPACITY', msg: 'bot 123456:ABCDEFGHIJKLMNOPQRSTUVWX failed' });
+    buffer.record({ time: Date.parse('2026-12-10T00:02:00.000Z'), level: 50, event: 'provider_error', code: 'UNAVAILABLE', detail: 'sk-1234567890abcdef' });
+    expect(buffer.size()).toBe(2);
+    const exported = buffer.exportText('Asia/Shanghai');
+    expect(exported.count).toBe(2);
+    expect(exported.botTimeZone).toBe('Asia/Shanghai');
+    expect(exported.content).not.toContain('SUPER_SECRET_123456');
+    expect(exported.content).not.toContain('123456:ABCDEFGHIJKLMNOPQRSTUVWX');
+    expect(exported.content).not.toContain('sk-1234567890abcdef');
+    expect(exported.content).toContain('[REDACTED]');
+    expect(exported.content).toContain('event=provider_error');
   });
 });

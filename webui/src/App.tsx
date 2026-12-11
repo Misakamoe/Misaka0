@@ -62,7 +62,6 @@ export function App() {
   const [methods, setMethods] = useState<Awaited<ReturnType<typeof loginMethods>>>();
   const [methodsError, setMethodsError] = useState<string>();
   const [page, setPage] = useState<Page>('status');
-  const [statusRefresh, setStatusRefresh] = useState(0);
   const [moduleId, setModuleId] = useState<string>();
   const [dirty, setDirty] = useState(false);
   const [destination, setDestination] = useState<Page>();
@@ -149,11 +148,8 @@ export function App() {
       <nav aria-label={t('nav.label')}>{pages.map((item) => <button key={item} aria-current={page === item ? 'page' : undefined} onClick={() => navigate(item)}><NavIcon page={item} /><span>{t(`nav.${item}`)}</span></button>)}</nav>
       <div className="sidebar-bottom"><span className="help">{t(telegram ? 'auth.miniapp' : 'auth.browser')}</span><span className="mono">{auth.me.user.id}</span></div>
     </aside>
-    <main id="main" className="main-content" tabIndex={-1}><div className="page-heading">
-      <div className="page-heading-copy"><p className="eyebrow">{t('tagline')}</p><h1>{t(`${page}.title`)}</h1><p>{t(`${page}.description`)}</p></div>
-      {page === 'status' && <button type="button" className="page-heading-action" onClick={() => setStatusRefresh((value) => value + 1)}>{t('common:actions.refresh')}</button>}
-    </div>
-      {page === 'status' && <StatusPage refreshSignal={statusRefresh} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} />}
+    <main id="main" className="main-content" tabIndex={-1}>
+      {page === 'status' && <StatusPage timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} />}
       {page === 'groups' && <GroupsPage onDirty={setDirty} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} />}
       {page === 'settings' && <div className="settings-stack">
         <section aria-labelledby="pref-section-title">

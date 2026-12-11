@@ -742,6 +742,11 @@ th p { margin-bottom: 0; }
 
 /* AI & Module Config Panels */
 .ai-panel { max-width: 960px; }
+.ai-panel > form { margin-bottom: 20px; }
+.ai-panel > form:last-child { margin-bottom: 0; }
+.ai-form-grid + .table-scroll,
+.ai-form-grid + .help,
+.ai-form-grid + section { margin-top: 20px; }
 .ai-overview {
   display: flex;
   flex-wrap: wrap;

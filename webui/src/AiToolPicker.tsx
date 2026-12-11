@@ -13,7 +13,7 @@ export interface AiToolPickerState {
   reload(): void;
 }
 
-const groupOrder = ['search', 'rate', 'weather', 'rss', 'sticker', 'subconv', 'relay', 'memory', 'skills', 'mcp', 'sandbox', 'local', 'automation', 'alias', 'core', 'ai', 'other'];
+const groupOrder = ['search', 'remind', 'rate', 'weather', 'rss', 'sticker', 'subconv', 'relay', 'memory', 'skills', 'mcp', 'sandbox', 'local', 'automation', 'alias', 'core', 'ai', 'other'];
 
 export interface AiToolSelectorProps {
   id: string;

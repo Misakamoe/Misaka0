@@ -747,10 +747,10 @@ describe('AI files, cancellation and durable safety', () => {
     f.generate.mockImplementation(async (request, options) => {
       if (kind === 'stream') { await options.onText?.('\u754c'.repeat(Math.floor(aiOutputTextLimits.bytes / 3) + 1), options.signal); return final(); }
       if (kind === 'final') return final('\u754c'.repeat(Math.floor(aiOutputTextLimits.bytes / 3) + 1));
-      if (kind === 'artifact') return { ...final(), artifacts: [{ type: 'image', mimeType: 'image/png', bytes: Buffer.alloc(1048577) }] };
+      if (kind === 'artifact') return { ...final(), artifacts: [{ type: 'image', mimeType: 'image/png', bytes: Buffer.alloc(10 * 1024 * 1024 + 1) }] };
       const result = calls(request, [{ action: 'core.info' }]);
-      if (kind === 'continuation') result.continuation!.records = [{ opaque: 'x'.repeat(48001) }];
-      else result.toolCalls[0]!.arguments = { text: 'x'.repeat(8193) };
+      if (kind === 'continuation') result.continuation!.records = [{ opaque: 'x'.repeat(196_001) }];
+      else result.toolCalls[0]!.arguments = { text: 'x'.repeat(32_769) };
       return result;
     });
     const ticket = await start(f); await settled(f, ticket.runId, alice(), 'failed');

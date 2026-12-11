@@ -197,6 +197,8 @@ async function resolvePublicHost(
 async function safeHttpGet(
   target: string,
   options: {
+    method?: 'GET' | 'POST';
+    body?: Buffer;
     headers?: Record<string, string>;
     signal: AbortSignal;
     http?: NetworkTransport;
@@ -210,6 +212,8 @@ async function safeHttpGet(
   const maxRedirects = options.maxRedirects ?? 3;
   let current = safeUrl(target);
   if (!current) throw new AiProtocolError('UNSAFE_URL', undefined, false);
+  let method: 'GET' | 'POST' = options.method ?? 'GET';
+  let requestBody = options.body;
   const timer = new AbortController();
   const deadline = setTimeout(() => timer.abort(), 20_000);
   deadline.unref();
@@ -220,14 +224,23 @@ async function safeHttpGet(
       const parsed = new URL(current);
       const addresses = await resolvePublicHost(parsed.hostname, signal, options.lookup);
       signal.throwIfAborted();
+      const headers: Record<string, string> = {
+        'user-agent': 'Mozilla/5.0 (compatible; Misaka/0.1; +https://github.com/Misakamoe/Misaka0)',
+        'accept-encoding': 'gzip, deflate, br',
+        accept: 'text/html, application/xhtml+xml, application/json, text/plain;q=0.9, */*;q=0.1',
+        ...options.headers,
+      };
+      if (method === 'POST' && requestBody) {
+        headers['content-length'] = String(requestBody.byteLength);
+      } else {
+        delete headers['content-type'];
+        delete headers['content-length'];
+      }
       const response = await abortable(http(parsed, {
         addresses,
-        headers: {
-          'user-agent': 'Mozilla/5.0 (compatible; Misaka/0.1; +https://github.com/Misakamoe/Misaka0)',
-          'accept-encoding': 'gzip, deflate, br',
-          accept: 'text/html, application/xhtml+xml, application/json, text/plain;q=0.9, */*;q=0.1',
-          ...options.headers,
-        },
+        headers,
+        method,
+        ...(requestBody ? { body: requestBody } : {}),
         signal,
       }), signal);
       if ([301, 302, 303, 307, 308].includes(response.status) && response.headers.location && hop < maxRedirects) {
@@ -237,6 +250,10 @@ async function safeHttpGet(
         const checked = safeUrl(nextHref);
         if (!checked) throw new AiProtocolError('UNSAFE_URL', undefined, false);
         current = checked;
+        if ([301, 302, 303].includes(response.status)) {
+          method = 'GET';
+          requestBody = undefined;
+        }
         continue;
       }
       if (response.status !== 200) {
@@ -371,17 +388,69 @@ export function createWebRetrieval(settings: {
           'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8',
         };
         const encoded = encodeURIComponent(query);
-        const attempts: { url: string; parse: (body: string) => RawItem[] }[] = [
-          { url: `https://html.duckduckgo.com/html/?q=${encoded}`, parse: body => parseDuckDuckGoHtml(body, count) },
-          { url: `https://lite.duckduckgo.com/lite/?q=${encoded}`, parse: body => parseDuckDuckGoLiteHtml(body, count) },
-          { url: `https://www.bing.com/search?q=${encoded}&format=rss`, parse: body => parseBingRss(body, count) },
+        const formBody = Buffer.from(`q=${encoded}`);
+        const attempts: {
+          url: string;
+          method?: 'GET' | 'POST';
+          body?: Buffer;
+          headers: Record<string, string>;
+          parse: (body: string) => RawItem[];
+        }[] = [
+          // DuckDuckGo HTML rejects GET with HTTP 400 on many servers; form POST returns real results.
+          {
+            url: 'https://html.duckduckgo.com/html/',
+            method: 'POST',
+            body: formBody,
+            headers: {
+              ...browserHeaders,
+              'content-type': 'application/x-www-form-urlencoded',
+              referer: 'https://html.duckduckgo.com/',
+              origin: 'https://html.duckduckgo.com',
+            },
+            parse: body => parseDuckDuckGoHtml(body, count),
+          },
+          {
+            url: `https://html.duckduckgo.com/html/?q=${encoded}`,
+            headers: browserHeaders,
+            parse: body => parseDuckDuckGoHtml(body, count),
+          },
+          {
+            url: 'https://lite.duckduckgo.com/lite/',
+            method: 'POST',
+            body: formBody,
+            headers: {
+              ...browserHeaders,
+              'content-type': 'application/x-www-form-urlencoded',
+              referer: 'https://lite.duckduckgo.com/',
+              origin: 'https://lite.duckduckgo.com',
+            },
+            parse: body => parseDuckDuckGoLiteHtml(body, count),
+          },
+          {
+            url: `https://lite.duckduckgo.com/lite/?q=${encoded}`,
+            headers: browserHeaders,
+            parse: body => parseDuckDuckGoLiteHtml(body, count),
+          },
+          // Avoid zh-CN Accept-Language on Bing RSS, which can degrade CJK queries into unrelated fallback pages.
+          {
+            url: `https://www.bing.com/search?q=${encoded}&format=rss`,
+            headers: { 'user-agent': browserHeaders['user-agent'] },
+            parse: body => parseBingRss(body, count),
+          },
         ];
         let items: RawItem[] = [];
         let lastError: unknown;
         for (const attempt of attempts) {
           if (signal.aborted) break;
           try {
-            const response = await safeHttpGet(attempt.url, { signal, http: settings.http, lookup: settings.lookup, headers: browserHeaders });
+            const response = await safeHttpGet(attempt.url, {
+              method: attempt.method,
+              body: attempt.body,
+              signal,
+              http: settings.http,
+              lookup: settings.lookup,
+              headers: attempt.headers,
+            });
             const decoded = new TextDecoder('utf-8', { fatal: false }).decode(response.body);
             items = attempt.parse(decoded);
             if (items.length > 0) { lastError = undefined; break; }

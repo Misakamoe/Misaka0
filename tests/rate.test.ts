@@ -70,9 +70,29 @@ describe('rate service', () => {
     f.json.mockRejectedValue(new ProviderError('QUOTA'));
     expect(await f.rate.convert({ query: 'JPY CNY' }, new AbortController().signal)).toMatchObject({ stale: true, result: '0.048' });
     await f.rate.convert({ query: 'JPY CNY' }, new AbortController().signal);
-    expect(f.json).toHaveBeenCalledTimes(3);
+    expect(f.json).toHaveBeenCalledTimes(4);
     f.advance(7 * 86_400_000);
     await expect(f.rate.convert({ query: 'JPY CNY' }, new AbortController().signal)).rejects.toMatchObject({ fields: ['provider.QUOTA'] });
+  });
+  it('falls back to free open.er-api.com for fiat when unconfigured or primary fails, and sends optional CoinGecko key header', async () => {
+    const now = start;
+    const json = vi.fn<ProviderJson>(async url => {
+      if (url.hostname === 'open.er-api.com') {
+        return { result: 'success', base_code: 'USD', rates: { USD: 1, JPY: 150, CNY: 7.2 },
+          time_last_update_unix: Math.floor(now / 1000), time_next_update_unix: Math.floor(now / 1000) + 86400 };
+      }
+      if (url.hostname === 'api.coingecko.com') {
+        return { bitcoin: { usd: 60000, last_updated_at: Math.floor(now / 1000) } };
+      }
+      throw new ProviderError('QUOTA');
+    });
+    const f = await coreFixture({ rate: { coinGeckoKey: 'CG_TEST_DEMO_KEY_1234', json, now: () => now } });
+    cleanup.push(f.close);
+    expect(await f.rate.convert({ query: '100 JPY CNY' }, new AbortController().signal)).toMatchObject({ kind: 'converted', result: '4.8' });
+    expect(json.mock.calls.some(([url]) => url.hostname === 'open.er-api.com')).toBe(true);
+    expect(await f.rate.convert({ query: 'BTC USD' }, new AbortController().signal)).toMatchObject({ kind: 'converted', result: '60000' });
+    const cgCall = json.mock.calls.find(([url]) => url.hostname === 'api.coingecko.com');
+    expect(cgCall?.[2]).toEqual({ 'x-cg-demo-api-key': 'CG_TEST_DEMO_KEY_1234' });
   });
   it('deduplicates refreshes and cancellation of one caller does not abort others', async () => {
     const f = await fixture();

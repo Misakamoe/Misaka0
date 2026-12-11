@@ -2,8 +2,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { localeSchema, revisionSchema, userIdSchema, type Locale } from '../../shared/schemas/index.js';
 import {
-  relayIdSchema, relayListInputSchema, relayMutationInputSchema, relaySettingsInputSchema, relaySourceSchema, relayStatusSchema,
-  type RelayContact, type RelayContactList, type RelayContactStatus, type RelayMutationInput,
+  relayHistoryInputSchema, relayIdSchema, relayListInputSchema, relayMutationInputSchema, relaySettingsInputSchema, relaySourceSchema, relayStatusSchema,
+  type RelayContact, type RelayContactList, type RelayContactStatus, type RelayHistory, type RelayHistoryInput, type RelayMutationInput,
   type RelayOwnerContact, type RelaySendResult, type RelaySettings, type RelaySettingsInput,
 } from '../../shared/schemas/relay.js';
 import type { InvocationContext } from '../actions.js';
@@ -24,13 +24,16 @@ export interface RelayTransport {
 export class RelayTransportError extends Error {
   constructor(readonly status: number) { super('RELAY_TRANSPORT_REJECTED'); }
 }
-export interface RelayCapture { messageId: number; replyToMessageId?: number; sentAt: number; name: string; username?: string }
+export interface RelayCapture { messageId: number; replyToMessageId?: number; sentAt: number; name: string; username?: string; text?: string }
 export type RelayClassification = 'reply' | 'active' | 'blocked' | 'none';
 export interface RelayOptions { transport: RelayTransport; isAdmin: (actorId: number) => boolean; now?: () => number }
 
 const MAX_CONTACTS = 256;
 const MAX_ATTEMPTS = 2_048;
 const MAX_MAPPINGS = 4_096;
+const MAX_MESSAGES_PER_CONTACT = 200;
+const MAX_TOTAL_MESSAGES = 2_000;
+const HISTORY_PAGE_SIZE = 20;
 const CAPTURE_TTL = 120_000;
 const SOURCE_MAX_AGE = 300_000;
 const MODE_TTL = 600_000;
@@ -53,10 +56,18 @@ const attemptSchema = z.strictObject({
   error: z.enum(['FORBIDDEN', 'NOT_FOUND', 'RATE_LIMITED', 'INVALID_INPUT']).optional(), expires: timestamp,
 });
 const mappingSchema = z.strictObject({ contactId: relayIdSchema, scope: scopeSchema, messageId, peerMessageId: messageId.optional(), expires: timestamp });
+const messageRecordSchema = z.strictObject({
+  contactId: relayIdSchema,
+  sender: z.enum(['owner', 'visitor']),
+  at: timestamp,
+  text: z.string().max(1024),
+});
 const fileSchema = z.strictObject({
   schema_version: z.literal(1), revision: revisionSchema, settingsRevision: revisionSchema,
   enabled: z.boolean(), owner: scopeSchema.nullable(), contacts: z.array(contactSchema).max(MAX_CONTACTS),
-  attempts: z.array(attemptSchema).max(MAX_ATTEMPTS), mappings: z.array(mappingSchema).max(MAX_MAPPINGS), requests: windowSchema,
+  attempts: z.array(attemptSchema).max(MAX_ATTEMPTS), mappings: z.array(mappingSchema).max(MAX_MAPPINGS),
+  messages: z.array(messageRecordSchema).max(MAX_TOTAL_MESSAGES).optional(),
+  requests: windowSchema,
 }).superRefine((state, context) => {
   const fail = () => context.addIssue({ code: 'custom', message: 'INVALID_RELAY_STATE' });
   if (state.enabled && !state.owner || new Set(state.contacts.map(item => item.id)).size !== state.contacts.length
@@ -166,21 +177,43 @@ export class RelayService {
       contact: contact ? this.view(contact, scope) : null };
   }
   list(context: InvocationContext, page = 0): RelayContactList {
-    const scope = this.scope(context); const state = this.file.snapshot(); this.owner(state, scope);
+    const scope = this.scope(context, true); const state = this.file.snapshot(); this.owner(state, scope, false, context.source === 'http');
     if (!relayListInputSchema.safeParse({ page }).success) throw new AppError('INVALID_INPUT');
     const items = [...state.contacts].sort((a, b) => b.updatedAt - a.updatedAt);
     return { items: items.slice(page * 5, page * 5 + 5).map(item => this.ownerView(item, scope)), page, totalPages: Math.max(1, Math.ceil(items.length / 5)) };
   }
   get(context: InvocationContext, id: string): RelayOwnerContact {
-    const scope = this.scope(context); const state = this.file.snapshot(); this.owner(state, scope);
-    return this.ownerView(this.ownedContact(state, scope, id), scope);
+    const scope = this.scope(context, true); const state = this.file.snapshot(); this.owner(state, scope, false, context.source === 'http');
+    const contact = state.contacts.find(item => item.id === id);
+    if (!contact) throw new AppError('FORBIDDEN');
+    return this.ownerView(contact, scope);
+  }
+  history(context: InvocationContext, raw: RelayHistoryInput): RelayHistory {
+    const scope = this.scope(context, true); const state = this.file.snapshot(); this.owner(state, scope, false, context.source === 'http');
+    const parsed = relayHistoryInputSchema.safeParse(raw);
+    if (!parsed.success) throw new AppError('INVALID_INPUT');
+    const contact = state.contacts.find(item => item.id === parsed.data.id);
+    if (!contact) throw new AppError('NOT_FOUND');
+    const all = (state.messages ?? []).filter(item => item.contactId === contact.id);
+    const total = all.length;
+    const totalPages = Math.max(1, Math.ceil(total / HISTORY_PAGE_SIZE));
+    const page = Math.min(parsed.data.page, totalPages - 1);
+    const end = Math.max(0, total - page * HISTORY_PAGE_SIZE);
+    const start = Math.max(0, end - HISTORY_PAGE_SIZE);
+    return {
+      contact: this.ownerView(contact, scope),
+      items: all.slice(start, end).map(({ sender, at, text }) => ({ sender, at, text })),
+      page,
+      totalPages,
+      total,
+    };
   }
 
   // Trusted adapter capture only: never expose this method or its fields as Action parameters.
   capture(context: InvocationContext, input: RelayCapture): string {
     const scope = this.scope(context); const now = this.now();
     const parsed = z.strictObject({ messageId, replyToMessageId: messageId.optional(), sentAt: timestamp,
-      name: z.string().max(128), username: z.string().regex(/^[A-Za-z0-9_]{1,32}$/).optional() }).safeParse(input);
+      name: z.string().max(128), username: z.string().regex(/^[A-Za-z0-9_]{1,32}$/).optional(), text: z.string().max(1024).optional() }).safeParse(input);
     if (!parsed.success || parsed.data.sentAt < now - SOURCE_MAX_AGE || parsed.data.sentAt > now + 60_000) throw new AppError('INVALID_INPUT');
     for (const [key, source] of this.sources) if (source.expires <= now) this.sources.delete(key);
     for (const [key, source] of this.sources) if (sameScope(scope, source.scope) && source.capture.messageId === parsed.data.messageId) {
@@ -365,7 +398,8 @@ export class RelayService {
       }, { signal });
       await this.deliver(key, contact.id, scope, source.capture.messageId, recipient, signal,
         next => this.options.transport.copy({ ...target(scope), messageId: source.capture.messageId },
-          { ...target(recipient, mapping?.peerMessageId), ...(!owner ? { contact: { id: contact.id, name: contact.name } } : {}) }, next));
+          { ...target(recipient, mapping?.peerMessageId), ...(!owner ? { contact: { id: contact.id, name: contact.name } } : {}) }, next),
+        { sender: owner ? 'owner' : 'visitor', at: source.capture.sentAt, text: source.capture.text ?? '' });
       if (keepActive && this.modes.get(contact.id) === claim) this.modes.set(contact.id, { kind: 'active', expires: this.now() + MODE_TTL });
       return { id: contact.id, delivered: true, replayed: false };
     });
@@ -377,6 +411,7 @@ export class RelayService {
     const ids = new Set(state.contacts.map(item => item.id));
     state.attempts = state.attempts.filter(item => item.expires > now && ids.has(item.contactId));
     state.mappings = state.mappings.filter(item => item.expires > now && ids.has(item.contactId));
+    if (state.messages) state.messages = state.messages.filter(item => ids.has(item.contactId));
     for (const [id, mode] of this.modes) if (!ids.has(id) || mode.kind !== 'suspended' && mode.expires <= now) this.modes.delete(id);
   }
   private mark(state: State, key: string, contactId: string): void {
@@ -389,7 +424,8 @@ export class RelayService {
     if (attempt.status === 'failed') throw new AppError(attempt.error!);
   }
   private async deliver(key: string, contactId: string, source: Scope | undefined, sourceId: number | undefined,
-    destination: Scope, signal: AbortSignal, send: (signal: AbortSignal) => Promise<number>): Promise<void> {
+    destination: Scope, signal: AbortSignal, send: (signal: AbortSignal) => Promise<number>,
+    record?: { sender: 'owner' | 'visitor'; at: number; text: string }): Promise<void> {
     throwIfAborted(signal);
     const current = this.file.snapshot();
     if (!current.owner || !this.options.isAdmin(current.owner.userId)) throw new AppError('FORBIDDEN');
@@ -416,6 +452,17 @@ export class RelayService {
         };
         add(destination, result, sourceId);
         if (source && sourceId !== undefined) add(source, sourceId, result);
+        if (record && record.text) {
+          const messages = state.messages ?? [];
+          messages.push({ contactId, sender: record.sender, at: record.at, text: record.text.slice(0, 1024) });
+          let perContact = 0;
+          for (let index = messages.length - 1; index >= 0; index--) {
+            if (messages[index]!.contactId !== contactId) continue;
+            if (++perContact > MAX_MESSAGES_PER_CONTACT) messages.splice(index, 1);
+          }
+          if (messages.length > MAX_TOTAL_MESSAGES) messages.splice(0, messages.length - MAX_TOTAL_MESSAGES);
+          state.messages = messages;
+        }
       });
     } catch { throw new AppError('OUTCOME_UNKNOWN'); }
     if (signal.aborted) throw new AppError('OUTCOME_UNKNOWN');

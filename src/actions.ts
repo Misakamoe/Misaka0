@@ -4,9 +4,9 @@ import { aiToolCatalogSchema, type AiToolCatalog } from '../shared/schemas/ai-ad
 import {
   confirmationSubjectSchema, coreSettingsMetadata, coreSettingsSchema, emptyInputSchema, groupMutationResultSchema,
   groupMutationSchema, groupPageInputSchema, groupPageSchema, groupStateInputSchema, groupStateSchema, infoSchema, inputJsonSchema,
-  localeSchema, moduleListSchema, preferenceInputSchema, preferenceSchema, settingsSnapshotSchema,
+  localeSchema, logExportSchema, moduleListSchema, preferenceInputSchema, preferenceSchema, settingsSnapshotSchema,
   settingsUpdateSchema, statusSchema, userIdSchema,
-  type ActionResult, type Confirmation, type ConfirmationSubject, type Locale, type RuntimeStatus,
+  type ActionResult, type Confirmation, type ConfirmationSubject, type Locale, type LogExport, type RuntimeStatus,
 } from '../shared/schemas/index.js';
 import type { AccessService } from './access.js';
 import type { ConfigurationService } from './configuration.js';
@@ -29,6 +29,8 @@ import { registerModerationActions } from './modules/moderation-actions.js';
 import { moderationReceiptSchema, type ModerationReceipt } from '../shared/schemas/moderation.js';
 import type { ShuoService } from './modules/shuo.js';
 import { registerShuoActions } from './modules/shuo-actions.js';
+import type { RemindService } from './modules/remind.js';
+import { registerRemindActions } from './modules/remind-actions.js';
 
 export type InvocationSource = 'telegram' | 'http' | 'ai' | 'policy';
 export interface InvocationInput {
@@ -130,8 +132,10 @@ export interface ActionServices {
   relay?: RelayService;
   moderation?: ModerationService;
   shuo?: ShuoService;
+  remind?: RemindService;
   effects: TelegramEffects;
   status: () => RuntimeStatus;
+  logs?: () => LogExport;
   aiEnabled?: boolean;
   ai?: AiService;
   aiNativeDelivery?: (context: InvocationContext, file: { bytes: Uint8Array; name: string; mimeType: string }) => Promise<void>;
@@ -174,7 +178,7 @@ interface Execution {
 }
 
 const MAX_ACTION_BYTES = 262_144;
-const CONTROL_ACTIONS = new Set(['ai.run.stop', 'ai.run.status', 'ai.admin.disable', 'sticker.cancel', 'relay.cancel', 'relay.contact.status', 'core.status', 'moderation.settings.update', 'moderation.resume', 'shuo.cancel', 'shuo.status']);
+const CONTROL_ACTIONS = new Set(['ai.run.stop', 'ai.run.status', 'ai.admin.disable', 'sticker.cancel', 'relay.cancel', 'relay.contact.status', 'core.status', 'core.logs.export', 'moderation.settings.update', 'moderation.resume', 'shuo.cancel', 'shuo.status']);
 function canonical(value: unknown, depth = 0, budget = { nodes: 0, bytes: 0 }): string {
   if (++budget.nodes > 16_384 || depth > 24) throw new AppError('INVALID_OUTPUT');
   if (typeof value === 'string') budget.bytes += Buffer.byteLength(value);
@@ -220,6 +224,7 @@ export class ActionExecutor {
     if (services.relay) registerRelayActions(this, services.relay);
     if (services.moderation) registerModerationActions(this, services.moderation);
     if (services.shuo) registerShuoActions(this, services.shuo);
+    if (services.remind) registerRemindActions(this, services.remind);
     if (services.ai) registerAiActions(this, services.ai);
   }
 
@@ -334,7 +339,7 @@ export class ActionExecutor {
       const root = action.id.includes('.') ? action.id.split('.')[0]! : '';
       let group = 'other';
       if (root === 'core' || root === 'modules') group = 'core';
-      else if (['alias', 'rss', 'rate', 'weather', 'sticker', 'subconv', 'relay'].includes(root)) group = root;
+      else if (['alias', 'rss', 'rate', 'weather', 'sticker', 'subconv', 'relay', 'remind'].includes(root)) group = root;
       else if (action.id === 'ai.search' || action.id === 'ai.fetch') group = 'search';
       else if (action.id.startsWith('ai.memory.')) group = 'memory';
       else if (action.id.startsWith('ai.automation') || action.id.startsWith('ai.jobs')) group = 'automation';
@@ -650,6 +655,8 @@ export class ActionExecutor {
     this.register({ ...common, id: 'modules.list', input: emptyInputSchema, output: moduleListSchema, permission: 'any', effect: 'read', aiVisible: true,
       execute: () => modules.map(module => module.metadata) });
     this.register({ ...humanAdmin, id: 'core.status', input: emptyInputSchema, output: statusSchema, effect: 'read', execute: () => this.services.status() });
+    this.register({ ...humanAdmin, id: 'core.logs.export', input: emptyInputSchema, output: logExportSchema, effect: 'read',
+      execute: () => this.services.logs ? this.services.logs() : { generatedAt: new Date().toISOString(), botTimeZone: 'Asia/Shanghai', count: 0, capacity: 500, content: '(no logs yet)\n' } });
     this.register({ ...humanAdmin, id: 'groups.list', input: groupPageInputSchema, output: groupPageSchema, effect: 'read', execute: input => this.services.access.list(input.page) });
     this.register({ ...humanAdmin, id: 'groups.state', input: groupStateInputSchema, output: groupStateSchema, effect: 'read', execute: input => this.services.access.state(input.chatId) });
     this.register({ ...humanAdmin, scopes: ['private', 'group'], id: 'groups.authorize', input: groupMutationSchema, output: groupMutationResultSchema,

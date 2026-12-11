@@ -38,7 +38,7 @@ export function statusMessage(status: RuntimeStatus, language: Locale): InputRic
   const row = (key: string, value: string) => `${r(key)}: ${value}`;
   const { process, system, cgroup } = snapshot;
   const timeZone = status.botTimeZone ?? resolveBotTimeZone(globalThis.process.env.TZ);
-  const date = formatDateTime(snapshot.sampledAt, language, timeZone, { dateStyle: 'medium', timeStyle: 'medium', showZone: true });
+  const date = formatDateTime(snapshot.sampledAt, language, timeZone, { dateStyle: 'medium', timeStyle: 'medium' });
   section(r('process'), [
     row('cpu', cpu(process.cpuPercent)),
     row('rss', bytes(process.rssBytes)),

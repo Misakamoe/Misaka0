@@ -30,11 +30,11 @@ export function normalizePublicUrl(input: string): string {
   } catch { throw new NetworkError('UNSAFE_URL'); }
 }
 export interface NetworkResponse { status: number; headers: IncomingHttpHeaders; body: Readable }
-export interface NetworkRequestOptions { addresses: LookupAddress[]; headers: Record<string, string>; signal: AbortSignal }
+export interface NetworkRequestOptions { addresses: LookupAddress[]; headers: Record<string, string>; signal: AbortSignal; method?: 'GET' | 'POST'; body?: Buffer }
 export type NetworkTransport = (url: URL, options: NetworkRequestOptions) => Promise<NetworkResponse>;
 export const networkGet: NetworkTransport = (url, options) => new Promise((resolve, reject) => {
   const request = (url.protocol === 'https:' ? httpsRequest : httpRequest)(url, {
-    method: 'GET', agent: false, headers: options.headers,
+    method: options.method ?? 'GET', agent: false, headers: options.headers,
     // Pin every answer so fallback between IPv4/IPv6 never performs another DNS lookup.
     lookup: (_hostname, settings, callback) => settings.all
       ? callback(null, options.addresses) : callback(null, options.addresses[0]!.address, options.addresses[0]!.family),
@@ -44,7 +44,7 @@ export const networkGet: NetworkTransport = (url, options) => new Promise((resol
   request.once('close', () => options.signal.removeEventListener('abort', abort));
   request.on('error', reject);
   if (options.signal.aborted) abort();
-  request.end();
+  request.end(options.body);
 });
 export async function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   if (signal.aborted) { void promise.catch(() => undefined); throw new NetworkError('TIMEOUT'); }

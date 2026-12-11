@@ -337,8 +337,8 @@ describe('private native subconv frontend', () => {
     expect(saved).toContain('PRIVATE_BACKEND_TOKEN');
     expect(saved).toContain('PRIVATE_CONFIG_TOKEN');
     expect(saved).not.toContain('PRIVATE_SOURCE_TOKEN');
-    expect(saved).not.toContain('CUSTOM_SECRET');
-    expect(saved).not.toContain('customParams');
+    expect(saved).toContain('customParams');
+    expect(saved).toContain('CUSTOM_SECRET');
   });
 
   it('shows the complete generated URL only as deliberate owner-only preformatted output without links or fetches', async () => {
@@ -1574,7 +1574,8 @@ describe('Telegram with real Actions and persistent services', () => {
     expect(richText(f.last(10))).toContain('Weather');
     expect(richText(f.last(10))).toContain('Stickers');
     expect(richText(f.last(10))).toContain(translator('en')('web:subconv.name'));
-    expect(richText(f.last(10))).not.toMatch(/hug|reminder|echo/i);
+    expect(richText(f.last(10))).toContain(translator('en')('web:modules.remindName'));
+    expect(richText(f.last(10))).not.toMatch(/hug|echo/i);
     expect(menuCommands('en', true, true).map(command => command.command)).toEqual(
       commands.filter(command => !('group' in command && command.group) && (('menu' in command && command.menu) || ('menuPrivateOnly' in command && command.menuPrivateOnly))).map(command => command.name));
     await f.bot.handleUpdate(text('/help', 10));
@@ -1717,8 +1718,11 @@ describe('Telegram with real Actions and persistent services', () => {
     await f.bot.handleUpdate(button(first.replace(/aliastarget:\d+$/, 'aliastarget:999999'), pane));
     expect(f.adapter.sessions.size).toBe(0);
     expect(pane.rich_message).toEqual(before);
-    await f.bot.handleUpdate(f.click('page:1', pane));
-    const target = buttonRows(pane).flat().find(button => richText(button.text).includes('/alias') && 'callback_data' in button);
+    let target = buttonRows(pane).flat().find(button => richText(button.text).includes('/alias') && 'callback_data' in button);
+    for (let page = 1; !target && page <= 3; page++) {
+      await f.bot.handleUpdate(f.click(`page:${page}`, pane));
+      target = buttonRows(pane).flat().find(button => richText(button.text).includes('/alias') && 'callback_data' in button);
+    }
     if (!target || !('callback_data' in target)) throw new Error('Missing final-page /alias target');
     await f.bot.handleUpdate(button(target.callback_data, pane));
     expect(f.adapter.sessions.get(`${me.id}:1:1:0`)?.aliasInput?.command).toBe('alias');

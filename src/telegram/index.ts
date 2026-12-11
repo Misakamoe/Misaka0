@@ -1,4 +1,4 @@
-import { Bot, Context, GrammyError, InlineKeyboard } from 'grammy';
+import { Bot, Context, GrammyError, InlineKeyboard, InputFile } from 'grammy';
 import type { ChatMember, InputRichMessage, Message, MessageEntity, ReplyKeyboardRemove, RichMessageButton, RichText } from 'grammy/types';
 import { sequentialize } from '@grammyjs/runner';
 import { languagePreferences, supportedLocales } from '../../shared/schemas/index.js';
@@ -14,7 +14,7 @@ import type { StickerCapture, StickerService } from '../modules/sticker.js';
 import type { CurrencyDefinition } from '../modules/currency.js';
 import { isWeatherIntent, parseWeatherIntent } from '../modules/weather.js';
 import type {
-  ActionResult, Confirmation, GroupPage, Locale, ModuleMetadata, Preference, RuntimeStatus, SettingsSnapshot,
+  ActionResult, Confirmation, GroupPage, Locale, LogExport, ModuleMetadata, Preference, RuntimeStatus, SettingsSnapshot,
 } from '../../shared/schemas/index.js';
 import { createInvocation, type ActionExecutor } from '../actions.js';
 import type { AccessService } from '../access.js';
@@ -38,6 +38,8 @@ import type { RelayService } from '../modules/relay.js';
 import { statusMessage } from './status.js';
 import { createShuoTelegramAdapter } from './shuo.js';
 import type { ShuoService } from '../modules/shuo.js';
+import { createRemindTelegramAdapter } from './remind.js';
+import type { RemindService } from '../modules/remind.js';
 
 export { createTelegramEffects } from './effects.js';
 export { SessionStore, sessionKey } from './session.js';
@@ -52,6 +54,7 @@ export interface TelegramDependencies {
   relay?: RelayService;
   moderation?: ModerationService;
   shuo?: ShuoService;
+  remind?: RemindService;
   health: ApiHealth & { recordUpdate(): void };
   signal: AbortSignal;
 }
@@ -199,6 +202,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
   const relay = createRelayTelegramAdapter(bot, { relay: deps.relay, executor, access, configuration, health, signal });
   const moderation = createModerationAdapter(bot, { service: deps.moderation, executor, access, configuration, health, signal });
   const shuo = deps.shuo ? createShuoTelegramAdapter(bot, { executor, access, configuration, sessions, health, signal }) : undefined;
+  const remind = deps.remind ? createRemindTelegramAdapter(bot, { executor, access, configuration, sessions, health, signal }) : undefined;
 
   const edit = (operation: () => Promise<unknown>) => call(async () => {
     try { await operation(); }
@@ -216,7 +220,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       sessions.clearInput(panel.binding.key, field, panel.id);
     }
     if (panel.value.kind === 'subconv') {
-      panel.value.source = ''; panel.value.customParams = []; delete panel.value.result; delete panel.value.input; delete panel.value.signature; delete panel.value.lastView;
+      panel.value.source = ''; panel.value.customParams = []; delete panel.value.snapshot.settings.customParams; delete panel.value.result; delete panel.value.input; delete panel.value.signature; delete panel.value.lastView;
       if (stopped || signal.aborted || panel.messageId === undefined) return;
       const t = translator(panel.value.language);
       const rich = panelContent(`${t('bot:subconv.title')}\n${t(reason === 'cancelled' ? 'bot:subconv.cancelled' : 'bot:subconv.expired')}`,
@@ -545,7 +549,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     let text = data.total ? t('bot:groups.heading', { page: bounds.page + 1, pages: bounds.pages, total: data.total }) : t('bot:groups.empty');
     const entities: MessageEntity[] = [];
     for (const group of data.items) {
-      const at = formatDateTime(group.authorizedAt, languageOf(ctx), resolveBotTimeZone(process.env.TZ), { dateStyle: 'medium', timeStyle: 'short', showZone: true });
+      const at = formatDateTime(group.authorizedAt, languageOf(ctx), resolveBotTimeZone(process.env.TZ), { dateStyle: 'medium', timeStyle: 'short' });
       const row = t('bot:groups.row', { title: plainValue(group.title), chatId: group.id, at, present: t(group.present ? 'common:yes' : 'common:no') });
       entities.push({ type: 'date_time', offset: text.length + 2 + row.lastIndexOf(at), length: at.length,
         unix_time: Math.floor(Date.parse(group.authorizedAt) / 1000), date_time_format: 'Dt' });
@@ -753,7 +757,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     const sound = (item: RssSubscriptionView) => t(item.silent ? 'bot:rss.silent' : 'bot:rss.normal');
     if (selected) {
       const zone = resolveBotTimeZone(process.env.TZ);
-      const at = (time: number | null) => time === null ? t('bot:rss.never') : formatDateTime(time, language, zone, { dateStyle: 'short', timeStyle: 'short', showZone: true });
+      const at = (time: number | null) => time === null ? t('bot:rss.never') : formatDateTime(time, language, zone, { dateStyle: 'short', timeStyle: 'short' });
       const url = plainValue(selected.url, 2048);
       // Locate the URL slot, not a matching URL that may also occur in the feed title.
       const detail = t('bot:rss.detail', { title: plainValue(selected.title), id: selected.id, url: '\0', status: status(selected), notification: sound(selected) });
@@ -1019,7 +1023,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       text += '\n\n' + t('bot:rate.unitRate', { from: result.from.code, rate: quoteNumber(result.unitRate), to: result.to.code });
       if (result.stale) text += '\n\n' + t('bot:rate.stale');
       const zone = resolveBotTimeZone(process.env.TZ);
-      for (const source of result.sources) text += '\n\n' + t('bot:rate.source', { source: source.name, at: formatDateTime(source.updatedAt, language, zone, { dateStyle: 'short', timeStyle: 'short', showZone: true }) });
+      for (const source of result.sources) text += '\n\n' + t('bot:rate.source', { source: source.name, at: formatDateTime(source.updatedAt, language, zone, { dateStyle: 'short', timeStyle: 'short' }) });
       text += '\n\n' + t('bot:rate.disclaimer');
       keyboard.text(t('bot:rate.swap'), callbackData(panel, 'fswap')).row();
     } else if (result?.kind === 'ambiguous') {
@@ -1450,7 +1454,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     const snapshot = await resultData(ctx, await executor.execute<SubconvSnapshot>(invocation(ctx), 'subconv.settings.get', {}));
     if (!snapshot) return;
     const panel = await createPanel(ctx, { kind: 'subconv', language: languageOf(ctx), generation: 0,
-      snapshot, source: '', customParams: [], view: 'main', page: 0 });
+      snapshot, source: '', customParams: structuredClone(snapshot.settings.customParams ?? []), view: 'main', page: 0 });
     await displayPanel(panel, subconvView(panel), supportedMessage(ctx)!.message_id);
   }
 
@@ -1476,8 +1480,13 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     let customParams: SubconvCustomParam[] | undefined;
     try {
       if (field === 'source') { if (text) subconvSourceSchema.parse(text); }
-      else if (field === 'customParams') customParams = parseSubconvCustomParams(text);
-      else {
+      else if (field === 'customParams') {
+        customParams = parseSubconvCustomParams(text);
+        settings = structuredClone(panel.value.snapshot.settings);
+        if (customParams.length) settings.customParams = customParams;
+        else delete settings.customParams;
+        settings = subconvSettingsSchema.parse(settings);
+      } else {
         settings = structuredClone(panel.value.snapshot.settings);
         if (field === 'backend') settings.backend = text;
         else settings.options[field] = text;
@@ -1546,6 +1555,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       value.result = result.data; value.view = 'result';
     } else if (operation === 'ureset') {
       if (!await saveSubconv(ctx, panel)) return;
+      value.customParams = [];
       value.view = 'main';
     } else if (operation === 'utarget' || operation === 'upreset' || operation === 'uflag') {
       const settings = structuredClone(value.snapshot.settings);
@@ -1583,12 +1593,13 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     if (metadata.admin && !admin) { await sendError(ctx, 'FORBIDDEN'); return; }
     if (metadata.private && !privateChat) { await send(ctx, t('bot:privateOnly')); return; }
     if (await shuo?.command(ctx, name, argument)) return;
+    if (await remind?.command(ctx, name, argument)) return;
     if (await relay.command(ctx, name, argument)) return;
     if (await ai.command(ctx, name, argument)) return;
     switch (name) {
       case 'start': {
         const info = await resultData(ctx, await executor.execute(invocation(ctx), 'core.info', {}));
-        if (info) await send(ctx, t('bot:start'));
+        if (info) await send(ctx, t('bot:start'), new InlineKeyboard().url(t('bot:githubStarButton'), 'https://github.com/Misakamoe/Misaka0'));
         return;
       }
       case 'help': {
@@ -1657,7 +1668,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
           if (panel.value.kind === 'sticker') stickers.release(invocation(ctx), panel.value.info.source);
           return panel.value.kind !== 'approval';
         });
-        await Promise.all([closed, aiCancelled, relay.cancel(ctx), moderation.cancel(ctx), shuo?.cancel(ctx), ...(privateChat ? [executor.execute(invocation(ctx), 'sticker.cancel', {})] : [])]);
+        await Promise.all([closed, aiCancelled, relay.cancel(ctx), moderation.cancel(ctx), shuo?.cancel(ctx), remind?.cancel(ctx), ...(privateChat ? [executor.execute(invocation(ctx), 'sticker.cancel', {})] : [])]);
         const cancelledId = await send(ctx, t('bot:cancelled'), { remove_keyboard: true, selective: true });
         scheduleDelete(message.chat.id, cancelledId);
         return;
@@ -1665,7 +1676,31 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       case 'stats': {
         const status = await resultData(ctx, await executor.execute<RuntimeStatus>(invocation(ctx), 'core.status', {}));
         if (!status) return;
-        await call(() => bot.api.sendRichMessage(message.chat.id, statusMessage(status, languageOf(ctx)), {
+        const rich = statusMessage(status, languageOf(ctx));
+        try {
+          await call(() => bot.api.sendRichMessage(message.chat.id, rich, {
+            message_thread_id: messageTopicId(message),
+            reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true },
+          }, signal));
+        } catch (error) {
+          if (safeError(error).code !== 'UNAVAILABLE') throw error;
+          // Fall back to plain text if Telegram rejects a rich-message block (e.g. date_time formatting).
+          const plain = (rich.blocks ?? []).map(block => {
+            if (block.type !== 'paragraph') return '';
+            const flatten = (node: RichText): string => typeof node === 'string' ? node
+              : Array.isArray(node) ? node.map(flatten).join('')
+                : 'text' in node ? flatten(node.text as RichText) : '';
+            return flatten(block.text);
+          }).filter(Boolean).join('\n\n');
+          await send(ctx, plain || t('bot:noError'));
+        }
+        return;
+      }
+      case 'logs': {
+        const exported = await resultData(ctx, await executor.execute<LogExport>(invocation(ctx), 'core.logs.export', {}));
+        if (!exported) return;
+        const stamp = exported.generatedAt.slice(0, 19).replace(/[:T]/g, '-');
+        await call(() => bot.api.sendDocument(message.chat.id, new InputFile(Buffer.from(exported.content, 'utf8'), `misaka-logs-${stamp}.log`), {
           message_thread_id: messageTopicId(message),
           reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true },
         }, signal));
@@ -1843,6 +1878,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       if (relay.isCallback(ctx)) { if (await relay.acknowledge(ctx)) await next(); return; }
       if (moderation.isCallback(ctx)) { if (await moderation.acknowledge(ctx)) await next(); return; }
       if (shuo?.isCallback(ctx)) { if (await shuo.acknowledge(ctx)) await next(); return; }
+      if (remind?.isCallback(ctx)) { if (await remind.acknowledge(ctx)) await next(); return; }
       if (await ai.callback(ctx)) return;
       if (ctx.callbackQuery) {
         const parsed = panelCallback(ctx.callbackQuery.data ?? '');
@@ -1903,7 +1939,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       throwIfAborted(signal);
       // External writes can hold the update lane; interrupt them before joining it.
       const interruption = supportedMessage(ctx)?.chat.type === 'private' && commandOf(ctx, name => executor.resolveAlias(name))?.name === 'cancel'
-        && !ai.ownsAlbum(ctx) && !relay.ownsAlbum(ctx) ? bestEffort(async () => { await Promise.all([relay.cancel(ctx), shuo?.cancel(ctx)]); }) : undefined;
+        && !ai.ownsAlbum(ctx) && !relay.ownsAlbum(ctx) ? bestEffort(async () => { await Promise.all([relay.cancel(ctx), shuo?.cancel(ctx), remind?.cancel(ctx)]); }) : undefined;
       // Join immediately to preserve update order, but never finish before interruption cleanup.
       try { await next(); } finally { await interruption; }
     })();
@@ -1941,6 +1977,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         if (relay.isCallback(ctx)) await relay.callback(ctx);
         else if (moderation.isCallback(ctx)) await moderation.callback(ctx);
         else if (shuo?.isCallback(ctx)) await shuo.callback(ctx);
+        else if (remind?.isCallback(ctx)) await remind.callback(ctx);
         else await handleCallback(ctx);
         return;
       }
@@ -1981,7 +2018,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       }
       const waiting = sessions.get(sessionKey(ctx));
       const replyId = message.reply_to_message?.message_id;
-      const inputFields = ['aliasInput', 'rssInput', 'weatherInput', 'subconvInput', 'shuoInput'] as const;
+      const inputFields = ['aliasInput', 'rssInput', 'weatherInput', 'subconvInput', 'shuoInput', 'remindInput'] as const;
       const matchedField = replyId !== undefined
         ? inputFields.find(field => waiting?.[field]?.promptMessageId === replyId)
         : inputFields
@@ -1994,7 +2031,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       if (matchedField && promptId !== undefined) {
         suppressAlbum(ctx);
         try {
-          const handled = matchedField === 'shuoInput' ? await shuo?.input(ctx) : await ({ aliasInput, rssInput, weatherInput, subconvInput }[matchedField])(ctx);
+          const handled = matchedField === 'shuoInput' ? await shuo?.input(ctx) : matchedField === 'remindInput' ? await remind?.input(ctx) : await ({ aliasInput, rssInput, weatherInput, subconvInput }[matchedField])(ctx);
           if (!handled) await sendError(ctx, 'INVALID_INPUT');
         } finally {
           const remaining = sessions.get(sessionKey(ctx));
@@ -2057,7 +2094,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       stopped = true;
       shutdown.abort();
       sessions.stop();
-      await Promise.all([ai.stop(), relay.stop(), moderation.stop(), shuo?.stop()]);
+      await Promise.all([ai.stop(), relay.stop(), moderation.stop(), shuo?.stop(), remind?.stop()]);
       await Promise.allSettled([...inFlight]);
       await panels.stop();
     },

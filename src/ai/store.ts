@@ -316,7 +316,7 @@ export class AiStore implements AiCredentialBackend {
   private insert(scope: string, kind: string, value: unknown, fields: Partial<Pick<RowData, 'id' | 'parent' | 'state' | 'due_at' | 'amount'>> = {}): Row {
     const now = this.timestamp();
     const data: RowData = { id: randomUUID(), scope, kind, parent: '', revision: 0, state: '', due_at: '', amount: 0, created_at: now, updated_at: now, ...fields };
-    const ciphertext = this.#cipher.seal(serialize(value), scope, this.purpose(data));
+    const ciphertext = this.#cipher.seal(serialize(value, kind === 'run' ? 262_144 : 65_536), scope, this.purpose(data));
     const result = this.statement('INSERT INTO entries(id,scope,kind,parent,revision,state,due_at,amount,created_at,updated_at,ciphertext) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
       .run(data.id, data.scope, data.kind, data.parent, data.revision, data.state, data.due_at, data.amount, data.created_at, data.updated_at, ciphertext);
     return { ...data, sequence: Number(result.lastInsertRowid), ciphertext };
@@ -324,7 +324,7 @@ export class AiStore implements AiCredentialBackend {
 
   private update(row: Row, value: unknown, fields: Partial<Pick<RowData, 'state' | 'due_at' | 'amount'>> = {}): Row {
     const data = { ...row, ...fields, revision: row.revision + 1, updated_at: this.timestamp() };
-    const ciphertext = this.#cipher.seal(serialize(value), row.scope, this.purpose(data));
+    const ciphertext = this.#cipher.seal(serialize(value, row.kind === 'run' ? 262_144 : 65_536), row.scope, this.purpose(data));
     const result = this.statement('UPDATE entries SET revision=?,state=?,due_at=?,amount=?,updated_at=?,ciphertext=? WHERE scope=? AND kind=? AND id=? AND revision=?')
       .run(data.revision, data.state, data.due_at, data.amount, data.updated_at, ciphertext, row.scope, row.kind, row.id, row.revision);
     if (result.changes !== 1) throw new AppError('CONFLICT');
@@ -546,7 +546,7 @@ export class AiStore implements AiCredentialBackend {
 
   runCreate(scope: AiScope, input: z.input<typeof aiRunCreateInputSchema>): AiRun {
     const key = scopeKey(scope);
-    serialize(input);
+    serialize(input, 262_144);
     const valid = parse(aiRunCreateInputSchema, input);
     if (scope.ownerId !== undefined && valid.actorId !== scope.ownerId) throw new AppError('FORBIDDEN');
     return this.transaction(() => {
@@ -583,7 +583,7 @@ export class AiStore implements AiCredentialBackend {
   }
   runUpdate(scope: AiScope, id: string, input: z.input<typeof aiRunUpdateInputSchema>): AiRun {
     const key = scopeKey(scope);
-    serialize(input);
+    serialize(input, 262_144);
     const valid = parse(aiRunUpdateInputSchema, input);
     return this.transaction(() => {
       const row = this.requiredRow(key, 'run', id, valid.revision);

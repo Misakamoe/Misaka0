@@ -1,6 +1,7 @@
 import { GrammyError, type Bot, type Context } from 'grammy';
 import type { InputRichMessage, Message, RichMessageButton } from 'grammy/types';
-import type { RelayContact, RelayOwnerContact, RelaySettings, RelayContactStatus, RelayContactList } from '../../shared/schemas/relay.js';
+import type { RelayContact, RelayHistory, RelayOwnerContact, RelaySettings, RelayContactStatus, RelayContactList } from '../../shared/schemas/relay.js';
+import { formatDateTime, resolveBotTimeZone } from '../../shared/time.js';
 import { createInvocation, type ActionExecutor, type InvocationContext } from '../actions.js';
 import type { AccessService } from '../access.js';
 import type { ConfigurationService } from '../configuration.js';
@@ -59,6 +60,7 @@ interface RelayPanel {
   page: number;
   available: boolean;
   contact?: RelayContact | RelayOwnerContact;
+  history?: RelayHistory;
   settings?: RelaySettings;
   items: RelayOwnerContact[];
   total: number;
@@ -127,13 +129,31 @@ export function createRelayTelegramAdapter(bot: Bot, deps: Dependencies) {
     if ('error' in result && result.error.code === 'FORBIDDEN') return false;
     throw new AppError('error' in result ? result.error.code : 'CONFIRMATION_REQUIRED');
   }
+  function captureText(source: Message): string {
+    const raw = (source.text ?? source.caption ?? '').trim();
+    const mediaTag = source.photo?.length ? '[photo]'
+      : source.video ? '[video]'
+        : source.animation ? '[animation]'
+          : source.audio ? '[audio]'
+            : source.voice ? '[voice]'
+              : source.video_note ? '[video_note]'
+                : source.sticker ? '[sticker]'
+                  : source.document ? `[document${source.document.file_name ? `: ${source.document.file_name}` : ''}]`
+                    : source.location ? '[location]'
+                      : source.venue ? '[venue]'
+                        : source.contact ? '[contact]' : '';
+    const combined = mediaTag && raw ? `${mediaTag} ${raw}` : raw || mediaTag;
+    return Array.from(combined).slice(0, 1024).join('');
+  }
   function capture(ctx: Context, replyTo?: number): string {
     const source = ctx.update.message;
     if (!source) throw new AppError('FORBIDDEN');
+    const text = captureText(source);
     return deps.relay!.capture(context(ctx), { messageId: source.message_id,
       sentAt: source.date * 1000,
       name: Array.from([ctx.from!.first_name, ctx.from!.last_name].filter(Boolean).join(' ')).slice(0, 128).join(''),
       ...(ctx.from!.username ? { username: ctx.from!.username } : {}),
+      ...(text ? { text } : {}),
       ...(replyTo === undefined ? {} : { replyToMessageId: replyTo }) });
   }
   function render(panel: Panel<RelayPanel>): InputRichMessage {
@@ -150,6 +170,30 @@ export function createRelayTelegramAdapter(bot: Bot, deps: Dependencies) {
         { type: 'buttons', buttons: [button('apply', t('common:actions.confirm')), button('home', t('common:actions.cancel'))] });
       return { blocks, skip_entity_detection: true };
     }
+    if (value.owner && value.history) {
+      const history = value.history;
+      const item = history.contact;
+      const zone = resolveBotTimeZone(process.env.TZ);
+      blocks.push({ type: 'paragraph', text: [{ type: 'marked', text: nameText(item.visitor.name) },
+        ...(item.visitor.username ? [` (@${item.visitor.username})`] : []), ` · ID: ${item.visitor.id}`] });
+      if (!history.items.length) {
+        blocks.push({ type: 'paragraph', text: t('bot:relay.noHistory') });
+      } else {
+        const lines = history.items.map(entry => {
+          const at = formatDateTime(entry.at, panel.binding.language, zone, { dateStyle: 'short', timeStyle: 'short' });
+          const who = t(entry.sender === 'owner' ? 'bot:relay.senderOwner' : 'bot:relay.senderVisitor');
+          const content = entry.text.length > 240 ? `${entry.text.slice(0, 237)}...` : entry.text;
+          return `[${at}] ${who}: ${content}`;
+        });
+        blocks.push({ type: 'paragraph', text: lines.join('\n') });
+      }
+      const nav: RichMessageButton[] = [];
+      if (history.page + 1 < history.totalPages) nav.push(button('hpage', t('common:actions.previous'), history.page + 1));
+      if (history.page > 0) nav.push(button('hpage', t('common:actions.next'), history.page - 1));
+      if (nav.length) blocks.push({ type: 'buttons', buttons: nav });
+      blocks.push({ type: 'buttons', buttons: [button('backcontact', t('bot:panels.back'))] });
+      return { blocks, skip_entity_detection: true };
+    }
     if (value.contact) {
       const item = value.contact;
       if ('visitor' in item) blocks.push({ type: 'paragraph', text: [{ type: 'marked', text: nameText(item.visitor.name) },
@@ -159,6 +203,7 @@ export function createRelayTelegramAdapter(bot: Bot, deps: Dependencies) {
       else if (item.status === 'accepted') blocks.push({ type: 'paragraph', text: t(item.routingActive ? 'bot:relay.active' : 'bot:relay.paused') });
       if (value.owner && item.status === 'pending') blocks.push({ type: 'buttons', buttons: [button('accept', t('bot:relay.accept')), button('decline', t('bot:relay.decline'))] });
       if (!value.owner && item.status === 'accepted') blocks.push({ type: 'buttons', buttons: [button(item.routingActive ? 'pause' : 'resume', t(item.routingActive ? 'bot:relay.pause' : 'bot:relay.resume'))] });
+      if (value.owner) blocks.push({ type: 'buttons', buttons: [button('history', t('bot:relay.history'))] });
       if (['pending', 'accepted'].includes(item.status)) blocks.push({ type: 'buttons', buttons: [button('close', t('bot:relay.end'))] });
       if (value.owner && item.status !== 'blocked') blocks.push({ type: 'buttons', buttons: [button('block', t('bot:relay.block'))] });
       if (!value.owner && value.available && ['declined', 'closed'].includes(item.status)) blocks.push({ type: 'paragraph', text: t('bot:relay.intro') });
@@ -177,7 +222,7 @@ export function createRelayTelegramAdapter(bot: Bot, deps: Dependencies) {
     }
     return { blocks, skip_entity_detection: true };
   }
-  async function show(ctx: Context, owner: boolean, options: { contact?: string; page?: number; current?: Panel<RelayPanel>; confirm?: 'enable' | 'disable' } = {}): Promise<void> {
+  async function show(ctx: Context, owner: boolean, options: { contact?: string; historyPage?: number; page?: number; current?: Panel<RelayPanel>; confirm?: 'enable' | 'disable' } = {}): Promise<void> {
     const value: RelayPanel = { owner, generation: (options.current?.value.generation ?? -1) + 1, page: options.page ?? 0,
       available: false, items: [], total: 0, allowed: [], ...(options.confirm ? { confirm: options.confirm } : {}) };
     if (owner) {
@@ -194,8 +239,14 @@ export function createRelayTelegramAdapter(bot: Bot, deps: Dependencies) {
       if (status.contact) value.contact = status.contact;
     }
     if (options.contact) {
-      if (owner) value.contact = await execute(ctx, 'relay.contacts.get', { id: options.contact }, `contact:${value.generation}`);
-      else if (value.contact?.id !== options.contact) throw new AppError('FORBIDDEN');
+      if (owner) {
+        if (options.historyPage !== undefined) {
+          value.history = await execute<RelayHistory>(ctx, 'relay.contacts.history', { id: options.contact, page: options.historyPage }, `history:${value.generation}`);
+          value.contact = value.history.contact;
+        } else {
+          value.contact = await execute(ctx, 'relay.contacts.get', { id: options.contact }, `contact:${value.generation}`);
+        }
+      } else if (value.contact?.id !== options.contact) throw new AppError('FORBIDDEN');
     }
     const panel = options.current ?? panels.create(binding(ctx), value);
     if (!options.current) await panels.closeOwned(panel.binding.key, 'replaced', other => other !== panel);
@@ -281,6 +332,9 @@ export function createRelayTelegramAdapter(bot: Bot, deps: Dependencies) {
       if (op === 'page') { await show(ctx, true, { current: panel, page: Number(argument) }); return; }
       if (op === 'home') { await show(ctx, value.owner, { current: panel }); return; }
       if (!value.contact) throw new AppError('FORBIDDEN');
+      if (op === 'history') { await show(ctx, true, { current: panel, contact: value.contact.id, historyPage: 0 }); return; }
+      if (op === 'hpage') { await show(ctx, true, { current: panel, contact: value.contact.id, historyPage: Number(argument) }); return; }
+      if (op === 'backcontact') { await show(ctx, true, { current: panel, contact: value.contact.id }); return; }
       if (op === 'pause') await execute(ctx, 'relay.cancel', {});
       else await execute(ctx, `relay.contact.${op}`, { id: value.contact.id, revision: value.contact.revision });
       await show(ctx, value.owner, { current: panel, contact: value.contact.id });

@@ -11,9 +11,12 @@ export { registerRateActions } from './module-actions.js';
 const codeSchema = z.string().regex(/^[A-Z]{3}$/);
 const fiatSchema = z.strictObject({ codes: z.array(z.tuple([codeSchema, z.string().max(160)])).max(400), rates: z.record(codeSchema, z.number().positive().max(1e15)), updatedAt: z.number().nonnegative(), nextAt: z.number().nonnegative() });
 const coinSchema = z.strictObject({ usd: z.number().min(1e-18).max(1e15), updatedAt: z.number().nonnegative(), fetchedAt: z.number().nonnegative() });
-const providerConfigFileSchema = z.strictObject({ exchangeRateKey: providerApiKeySchema.optional() });
+const providerConfigFileSchema = z.strictObject({
+  exchangeRateKey: providerApiKeySchema.optional(),
+  coinGeckoKey: providerApiKeySchema.optional(),
+});
 const fileSchema = z.strictObject({ schema_version: z.literal(1), revision: revisionSchema, fiat: fiatSchema.nullable(), crypto: z.record(z.string(), coinSchema), providerConfig: providerConfigFileSchema.optional() });
-export interface RateOptions { key?: string; json?: ProviderJson; now?: () => number }
+export interface RateOptions { key?: string; coinGeckoKey?: string; json?: ProviderJson; now?: () => number }
 export class RateService {
   private readonly file: JsonDocument<z.infer<typeof fileSchema>>;
   private readonly json: ProviderJson;
@@ -23,7 +26,7 @@ export class RateService {
   private cryptoTask?: Promise<void>;
   private fiatRetryAt = 0;
   private cryptoRetryAt = 0;
-  private fiatError: ProviderError = new ProviderError('NOT_CONFIGURED');
+  private fiatError: ProviderError = new ProviderError('NETWORK');
   private cryptoError: ProviderError = new ProviderError('NETWORK');
   private catalogValue?: CurrencyCatalog;
   private catalogCodes?: readonly (readonly [string, string])[];
@@ -31,17 +34,26 @@ export class RateService {
   private runtimeTask?: Promise<typeof import('./rate-runtime.js')>;
   constructor(storage: JsonStorage, private readonly options: RateOptions = {}) {
     this.file = new JsonDocument(storage, 'rates.json', fileSchema);
-    this.json = options.json ?? createProviderJson(['v6.exchangerate-api.com', 'api.coingecko.com']);
+    this.json = options.json ?? createProviderJson(['v6.exchangerate-api.com', 'open.er-api.com', 'api.coingecko.com']);
     this.now = options.now ?? Date.now;
   }
   async initialize(): Promise<void> { await this.file.load({ schema_version: 1, revision: 0, fiat: null, crypto: {} }); }
   snapshot() { return this.file.snapshot(); }
   private effectiveKey(): string | undefined { return this.snapshot().providerConfig?.exchangeRateKey || this.options.key; }
+  private effectiveCoinGeckoKey(): string | undefined { return this.snapshot().providerConfig?.coinGeckoKey || this.options.coinGeckoKey; }
   getProviderConfig(): RateProviderConfig {
     const state = this.snapshot();
     const saved = Boolean(state.providerConfig?.exchangeRateKey);
     const env = Boolean(this.options.key);
-    return { revision: state.revision, exchangeRateConfigured: saved || env, exchangeRateSource: saved ? 'saved' : env ? 'env' : 'none' };
+    const cgSaved = Boolean(state.providerConfig?.coinGeckoKey);
+    const cgEnv = Boolean(this.options.coinGeckoKey);
+    return {
+      revision: state.revision,
+      exchangeRateConfigured: saved || env,
+      exchangeRateSource: saved ? 'saved' : env ? 'env' : 'none',
+      coinGeckoConfigured: cgSaved || cgEnv,
+      coinGeckoSource: cgSaved ? 'saved' : cgEnv ? 'env' : 'none',
+    };
   }
   async setProviderConfig(input: RateProviderUpdate, signal: AbortSignal): Promise<RateProviderConfig> {
     const parsed = rateProviderUpdateSchema.parse(input);
@@ -50,10 +62,13 @@ export class RateService {
       const next = { ...(state.providerConfig ?? {}) };
       if (parsed.exchangeRateKey === null) delete next.exchangeRateKey;
       else if (parsed.exchangeRateKey !== undefined) next.exchangeRateKey = parsed.exchangeRateKey;
+      if (parsed.coinGeckoKey === null) delete next.coinGeckoKey;
+      else if (parsed.coinGeckoKey !== undefined) next.coinGeckoKey = parsed.coinGeckoKey;
       state.providerConfig = Object.keys(next).length ? next : undefined;
       state.revision += 1;
     }, { signal });
-    this.fiatRetryAt = 0;
+    if (parsed.exchangeRateKey !== undefined) this.fiatRetryAt = 0;
+    if (parsed.coinGeckoKey !== undefined) this.cryptoRetryAt = 0;
     return this.getProviderConfig();
   }
   private runtime() { return this.runtimeTask ??= import('./rate-runtime.js'); }
@@ -74,30 +89,62 @@ export class RateService {
     const cached = this.snapshot().fiat;
     if (cached && this.now() < cached.nextAt) return;
     const key = this.effectiveKey();
-    if (!key) throw new ProviderError('NOT_CONFIGURED');
     if (this.now() < this.fiatRetryAt) throw this.fiatError;
-    if (!this.fiatTask) this.fiatTask = (async () => {
-      const root = `https://v6.exchangerate-api.com/v6/${encodeURIComponent(key)}`;
+    const parseFiatPayload = async (data: Record<string, unknown>, ratesField: 'conversion_rates' | 'rates', declared: Map<string, string>) => {
+      if (data.result !== 'success') {
+        const error = string(data['error-type']);
+        throw new ProviderError(error === 'quota-reached' ? 'QUOTA' : ['invalid-key', 'inactive-account'].includes(error) ? 'AUTH' : 'INVALID_RESPONSE');
+      }
+      const rates = object(data[ratesField]);
+      const last = number(data.time_last_update_unix); const next = number(data.time_next_update_unix);
+      if (data.base_code !== 'USD' || rates.USD !== 1 || !last || !next || next <= last || last * 1000 > this.now() + 600_000) throw new ProviderError('INVALID_RESPONSE');
+      const { englishCurrencyNames: english } = await this.runtime();
+      throwIfAborted(this.abort.signal);
+      const fiat = fiatSchema.safeParse({
+        rates,
+        updatedAt: last * 1000,
+        nextAt: Math.min(next * 1000, this.now() + 86_400_000),
+        codes: Object.keys(rates).map(code => [code, declared.get(code) || (/^[A-Z]{3}$/.test(code) ? english.of(code) : '') || code]),
+      });
+      if (!fiat.success) throw new ProviderError('INVALID_RESPONSE');
+      return fiat.data;
+    };
+    const fetchOpenFiat = async () => {
+      const data = object(await this.json(new URL('https://open.er-api.com/v6/latest/USD'), this.abort.signal));
+      const declared = new Map((cached?.codes ?? []).map(([code, name]) => [code, name]));
+      return parseFiatPayload(data, 'rates', declared);
+    };
+    const fetchKeyedFiat = async (apiKey: string) => {
+      const root = `https://v6.exchangerate-api.com/v6/${encodeURIComponent(apiKey)}`;
       const [rawCodes, rawRates] = await Promise.all([
         cached ? Promise.resolve({ result: 'success', supported_codes: cached.codes }) : this.json(new URL(`${root}/codes`), this.abort.signal),
         this.json(new URL(`${root}/latest/USD`), this.abort.signal),
       ]);
       const codes = object(rawCodes); const data = object(rawRates);
-      for (const value of [codes, data]) if (value.result !== 'success') {
-        const error = string(value['error-type']);
+      if (codes.result !== 'success') {
+        const error = string(codes['error-type']);
         throw new ProviderError(error === 'quota-reached' ? 'QUOTA' : ['invalid-key', 'inactive-account'].includes(error) ? 'AUTH' : 'INVALID_RESPONSE');
       }
-      const rates = object(data.conversion_rates);
-      const last = number(data.time_last_update_unix); const next = number(data.time_next_update_unix);
-      if (data.base_code !== 'USD' || rates.USD !== 1 || !last || !next || next <= last || last * 1000 > this.now() + 600_000) throw new ProviderError('INVALID_RESPONSE');
       const declared = new Map(list(codes.supported_codes).filter(Array.isArray).map(row => [string(row[0]), string(row[1])]));
-      const { englishCurrencyNames: english } = await this.runtime();
-      throwIfAborted(this.abort.signal);
-      const fiat = fiatSchema.safeParse({ rates, updatedAt: last * 1000, nextAt: Math.min(next * 1000, this.now() + 86_400_000),
-        codes: Object.keys(rates).map(code => [code, declared.get(code) || (/^[A-Z]{3}$/.test(code) ? english.of(code) : '') || code]),
-      });
-      if (!fiat.success) throw new ProviderError('INVALID_RESPONSE');
-      await this.file.update(state => { state.fiat = fiat.data; }, { signal: this.abort.signal });
+      return parseFiatPayload(data, 'conversion_rates', declared);
+    };
+    if (!this.fiatTask) this.fiatTask = (async () => {
+      let fiat: z.infer<typeof fiatSchema>;
+      if (key) {
+        try {
+          fiat = await fetchKeyedFiat(key);
+        } catch (primaryError) {
+          throwIfAborted(this.abort.signal);
+          try {
+            fiat = await fetchOpenFiat();
+          } catch {
+            throw primaryError;
+          }
+        }
+      } else {
+        fiat = await fetchOpenFiat();
+      }
+      await this.file.update(state => { state.fiat = fiat; }, { signal: this.abort.signal });
       this.fiatRetryAt = 0;
     })().catch(error => {
       this.fiatError = error instanceof ProviderError ? error : new ProviderError('NETWORK');
@@ -117,7 +164,8 @@ export class RateService {
         const url = new URL('https://api.coingecko.com/api/v3/simple/price');
         url.searchParams.set('ids', [...new Set(missing.map(currency => currency.coinId!))].join(','));
         url.searchParams.set('vs_currencies', 'usd'); url.searchParams.set('include_last_updated_at', 'true');
-        const data = object(await this.json(url, this.abort.signal));
+        const cgKey = this.effectiveCoinGeckoKey();
+        const data = object(await this.json(url, this.abort.signal, cgKey ? { 'x-cg-demo-api-key': cgKey } : undefined));
         const values = missing.map(currency => {
           const price = object(data[currency.coinId!]); const usd = number(price.usd); const updated = number(price.last_updated_at);
           if (!usd || usd < 0 || !updated || updated * 1000 > this.now() + 600_000 || this.now() - updated * 1000 > 86_400_000) throw new ProviderError('NOT_FOUND');

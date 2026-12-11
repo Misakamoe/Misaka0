@@ -11,6 +11,7 @@ export const commands = [
   { name: 'cancel', admin: false, private: false, menuPrivateOnly: true },
   { name: 'settings', admin: false, private: true, menu: true },
   { name: 'stats', admin: true, private: true, menu: true },
+  { name: 'logs', admin: true, private: true },
   { name: 'addgroup', admin: true, private: false },
   { name: 'listgroups', admin: true, private: true },
   { name: 'webui', admin: true, private: true, menu: true },
@@ -24,6 +25,7 @@ export const commands = [
   { name: 'contact', admin: false, private: true },
   { name: 'relay', admin: true, private: true, menu: true },
   { name: 'shuo', admin: true, private: true, menu: true },
+  { name: 'remind', admin: false, private: false, menu: true },
   { name: 'mod', admin: false, private: false, group: true, menu: true },
   { name: 'report', admin: false, private: false, group: true, menu: true },
   { name: 'warn', admin: false, private: false, group: true },
@@ -94,5 +96,6 @@ export function helpMarkdown(language: Locale, admin: boolean, privateChat: bool
   const t = translator(language);
   return [t('bot:help.intro'), t('bot:help.table'), t('bot:help.details'),
     ...(admin ? [t(privateChat ? 'bot:help.adminPrivate' : 'bot:help.adminGroup')] : []),
+    t('bot:help.githubStar'),
   ].join('\n\n');
 }

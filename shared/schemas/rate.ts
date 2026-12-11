@@ -7,10 +7,13 @@ export const rateProviderConfigSchema = z.strictObject({
   revision: revisionSchema,
   exchangeRateConfigured: z.boolean(),
   exchangeRateSource: providerConfigSourceSchema,
+  coinGeckoConfigured: z.boolean(),
+  coinGeckoSource: providerConfigSourceSchema,
 });
 export const rateProviderUpdateSchema = z.strictObject({
   revision: revisionSchema,
   exchangeRateKey: providerApiKeySchema.nullable().optional(),
+  coinGeckoKey: providerApiKeySchema.nullable().optional(),
 });
 export type RateProviderConfig = z.infer<typeof rateProviderConfigSchema>;
 export type RateProviderUpdate = z.infer<typeof rateProviderUpdateSchema>;
