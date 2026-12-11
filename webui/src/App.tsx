@@ -5,13 +5,14 @@ import { errorCodeSchema, supportedLocales } from '../../shared/schemas';
 import { DEFAULT_BOT_TIME_ZONE } from '../../shared/time';
 import { ApiError, clearSession, errorCode, establishSession, exchangeMiniApp, loginMethods, request } from './api';
 import { ConfirmDialog } from './ConfirmDialog';
+import { MiuixSelect } from './MiuixSelect';
 import { GroupsPage, ModulesPage, PreferencesPage, SettingsPage, StatusPage } from './pages';
 import { telegram, useTheme, type Theme } from './platform';
 import i18n from './i18n';
 
 const AiAdminPage = lazy(() => import('./AiAdminPage').then((module) => ({ default: module.AiAdminPage })));
 const ModuleConfigPage = lazy(() => import('./ModuleConfigPage').then((module) => ({ default: module.ModuleConfigPage })));
-const nativeModuleConfigs = new Set(['alias', 'rss', 'rate', 'weather', 'subconv', 'relay', 'moderation', 'shuo']);
+const nativeModuleConfigs = new Set(['alias', 'rss', 'rate', 'weather', 'subconv', 'relay', 'moderation', 'shuo', 'remind']);
 
 function BrandMark() {
   return <span className="brand-mark" aria-hidden="true">
@@ -124,7 +125,7 @@ export function App() {
     return () => telegram?.BackButton.offClick(back);
   }, [auth.state, page, moduleId, dirty]);
 
-  const themeControl = <label className="theme-control"><span>{t('theme.label')}</span><select value={theme} onChange={(event) => setTheme(event.target.value as Theme)}>{(['auto', 'light', 'dark'] as const).map((value) => <option key={value} value={value}>{t(`theme.${value}`)}</option>)}</select></label>;
+  const themeControl = <div className="theme-control"><span>{t('theme.label')}</span><MiuixSelect compact ariaLabel={t('theme.label')} value={theme} options={(['auto', 'light', 'dark'] as const).map((value) => ({ value, label: t(`theme.${value}`) }))} onChange={(next) => setTheme(next as Theme)} /></div>;
   if (auth.state !== 'authenticated') return <div className="login-layout"><header className="login-header"><span className="brand"><BrandMark />{t('common:appName')}</span>{themeControl}</header>
     <main className="login-main"><p className="eyebrow">{t(telegram ? 'auth.miniapp' : 'auth.browser')}</p><h1>{t('auth.title')}</h1><p className="login-description">{t('auth.description')}</p>
       {auth.state === 'checking' ? <p role="status">{t('auth.checking')}</p> : <>
@@ -132,7 +133,7 @@ export function App() {
         {telegram ? <p>{t('auth.reopen')}</p> : methods?.oidc ? <a className="button primary" href="/auth/login">{t('auth.login')}<span aria-hidden="true">&#8599;</span></a>
           : methods ? <p>{t('auth.openTelegram')}</p> : methodsError ? <p className="notice" role="alert">{t(`common:errors.${methodsError}`)}</p> : <p role="status">{t('auth.checking')}</p>}
       </>}
-      <div className="login-language"><label htmlFor="login-language">{t('preferences.language')}</label><select id="login-language" value={i18n.resolvedLanguage} onChange={(event) => { void i18n.changeLanguage(event.target.value); }}>{supportedLocales.map(locale => <option key={locale} value={locale}>{t(`common:languages.${locale}`)}</option>)}</select></div>
+      <div className="login-language"><label htmlFor="login-language">{t('preferences.language')}</label><MiuixSelect id="login-language" value={i18n.resolvedLanguage ?? 'zh-CN'} options={supportedLocales.map((locale) => ({ value: locale, label: t(`common:languages.${locale}`) }))} onChange={(next) => { void i18n.changeLanguage(next); }} /></div>
     </main><footer className="login-footer">{t('tagline')}</footer></div>;
 
   return <div className="app-shell">

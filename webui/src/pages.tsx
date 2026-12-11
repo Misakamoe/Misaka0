@@ -5,6 +5,7 @@ import { languagePreferences } from '../../shared/schemas';
 import { DEFAULT_BOT_TIME_ZONE, formatDateTime } from '../../shared/time';
 import { action, ApiError, errorCode, query } from './api';
 import { ConfirmDialog } from './ConfirmDialog';
+import { MiuixSelect } from './MiuixSelect';
 import type { FormSnapshot } from './SchemaForm';
 import { ResourceMetrics } from './ResourceMetrics';
 
@@ -214,9 +215,8 @@ function PreferenceForm({ initial, onDirty, onSaved }: { initial: Preference; on
     {error && <p role="alert" className="notice error">{t(`common:errors.${error}`)}</p>}
     {saved && <p role="status" className="notice">{t(preference.menuSynced ? 'state.saved' : 'preferences.menuPending')}</p>}
     <label htmlFor="language-preference">{t('preferences.language')}</label>
-    <select id="language-preference" value={language} disabled={busy} aria-describedby="language-help" onChange={(event) => { const next = event.target.value as LanguagePreference; setLanguage(next); onDirty(next !== preference.language); setSaved(false); }}>
-      {languagePreferences.map((value) => <option key={value} value={value}>{t(`common:languages.${value}`)}</option>)}
-    </select><p className="help" id="language-help">{t('preferences.languageHelp')}</p><p className="help">{t('preferences.resolved', { language: t(`common:languages.${preference.resolvedLanguage}`) })}</p>
+    <MiuixSelect id="language-preference" value={language} disabled={busy} ariaDescribedBy="language-help" options={languagePreferences.map((value) => ({ value, label: t(`common:languages.${value}`) }))} onChange={(next) => { const nextLang = next as LanguagePreference; setLanguage(nextLang); onDirty(nextLang !== preference.language); setSaved(false); }} />
+    <p className="help" id="language-help">{t('preferences.languageHelp')}</p><p className="help">{t('preferences.resolved', { language: t(`common:languages.${preference.resolvedLanguage}`) })}</p>
     <div className="form-footer" data-dirty={language !== preference.language ? 'true' : undefined}><span className="help">{t(language === preference.language ? 'state.unchanged' : 'state.dirty')}</span><button className="primary" disabled={busy || (language === preference.language && preference.menuSynced)}>{t(busy ? 'common:actions.saving' : 'common:actions.save')}</button></div>
   </form>;
 }

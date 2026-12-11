@@ -5,6 +5,7 @@ import { DEFAULT_BOT_TIME_ZONE, formatDateTime } from '../../shared/time';
 function GaugeCard({ label, ratio, value, sub }: { label: string; ratio: number | null; value: string; sub: string }) {
   const clamped = ratio === null ? null : Math.max(0, Math.min(1, ratio));
   const warn = clamped !== null && clamped >= 0.8;
+  const elevated = clamped !== null && clamped >= 0.6 && !warn;
   const radius = 22;
   const circumference = 2 * Math.PI * radius;
   const dash = clamped === null ? 0 : clamped * circumference;
@@ -12,7 +13,7 @@ function GaugeCard({ label, ratio, value, sub }: { label: string; ratio: number 
     <svg className="gauge-ring" width="56" height="56" viewBox="0 0 56 56" aria-hidden="true">
       <circle cx="28" cy="28" r={radius} fill="none" stroke="var(--subtle)" strokeWidth="6" />
       {clamped !== null && <circle cx="28" cy="28" r={radius} fill="none"
-        stroke={warn ? 'var(--danger)' : 'var(--accent)'} strokeWidth="6" strokeLinecap="round"
+        stroke={warn ? 'var(--danger)' : elevated ? 'var(--railgun-orange)' : 'var(--goggle)'} strokeWidth="6" strokeLinecap="round"
         strokeDasharray={`${dash} ${circumference}`} transform="rotate(-90 28 28)" />}
       <text x="28" y="31" textAnchor="middle" fontSize="11" fontWeight="600" fill="var(--text)">
         {clamped === null ? '--' : `${Math.round(clamped * 100)}%`}
