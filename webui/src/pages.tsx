@@ -106,32 +106,40 @@ function RollingNumber({ value, language }: { value: number; language: string })
 }
 
 function RailgunArc({ inputRatio, active }: { inputRatio: number; active: boolean }) {
-  const splitX = Math.max(24, Math.min(376, Math.round(inputRatio * 400)));
+  const splitX = Math.max(28, Math.min(372, Math.round(inputRatio * 400)));
   return <div className={`railgun-track${active ? ' active' : ''}`} aria-hidden="true">
-    <svg className="railgun-svg" viewBox="0 0 400 22" preserveAspectRatio="none">
+    <svg className="railgun-svg" viewBox="0 0 400 34" preserveAspectRatio="none">
       <defs>
-        <linearGradient id="railgun-beam" x1="0%" y1="0%" x2="100%" y2="0%">
-          <stop offset="0%" stopColor="var(--goggle)" stopOpacity="0.35" />
-          <stop offset="48%" stopColor="var(--railgun-orange)" />
-          <stop offset="86%" stopColor="#ffd77a" />
-          <stop offset="100%" stopColor="#fff3c4" />
-        </linearGradient>
-        <linearGradient id="railgun-tail" x1="0%" y1="0%" x2="100%" y2="0%">
-          <stop offset="0%" stopColor="var(--goggle)" stopOpacity="0.2" />
-          <stop offset="65%" stopColor="var(--railgun-orange)" stopOpacity="0.95" />
-          <stop offset="100%" stopColor="#ffe49e" />
+        <filter id="misaka-bolt-glow" x="-10%" y="-80%" width="120%" height="260%">
+          <feGaussianBlur stdDeviation="2.6" result="blur" />
+          <feMerge>
+            <feMergeNode in="blur" />
+            <feMergeNode in="SourceGraphic" />
+          </feMerge>
+        </filter>
+        <linearGradient id="misaka-bolt-outer" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor="#1d4ed8" stopOpacity="0.45" />
+          <stop offset="35%" stopColor="#3b82f6" />
+          <stop offset="75%" stopColor="#60a5fa" />
+          <stop offset="100%" stopColor="#93c5fd" />
         </linearGradient>
       </defs>
-      <line className="railgun-rail" x1="0" y1="11" x2="400" y2="11" />
+      <line className="railgun-rail" x1="0" y1="17" x2="400" y2="17" />
       {active && <>
-        <line className="railgun-core" x1="0" y1="11" x2="394" y2="11" stroke="url(#railgun-beam)" />
-        <path className="railgun-arc railgun-arc-a" stroke="url(#railgun-tail)"
-          d="M 0 11 L 24 8 L 46 14 L 74 7 L 102 15 L 132 6 L 160 14 L 188 8 L 218 15 L 246 6 L 278 14 L 308 7 L 338 14 L 366 8 L 394 11" />
-        <path className="railgun-arc railgun-arc-b" stroke="url(#railgun-beam)"
-          d="M 0 11 L 18 14 L 42 7 L 68 13 L 96 8 L 126 15 L 154 7 L 184 14 L 214 6 L 242 13 L 272 8 L 302 15 L 334 7 L 364 13 L 394 11" />
-        <circle className="railgun-split-node" cx={splitX} cy="11" r="2.6" />
-        <circle className="railgun-coin-halo" cx="393" cy="11" r="6" />
-        <circle className="railgun-coin" cx="393" cy="11" r="3" />
+        {/* Outer electric blue plasma aura */}
+        <g className="bolt-layer bolt-frame-a" filter="url(#misaka-bolt-glow)">
+          <path className="bolt-glow" d="M 0 18 L 19 14 L 33 23 L 52 9 L 71 21 L 94 12 L 116 25 L 141 11 L 164 19 L 186 8 L 213 24 L 239 13 L 263 22 L 288 7 L 314 20 L 339 11 L 366 22 L 385 14 L 400 17" />
+          <path className="bolt-fork" d="M 52 9 L 64 3 L 78 5 M 116 25 L 128 31 L 143 28 M 186 8 L 201 2 L 218 6 M 263 22 L 278 30 L 296 27 M 339 11 L 354 4 L 370 6" />
+          <path className="bolt-core" d="M 0 18 L 19 14 L 33 23 L 52 9 L 71 21 L 94 12 L 116 25 L 141 11 L 164 19 L 186 8 L 213 24 L 239 13 L 263 22 L 288 7 L 314 20 L 339 11 L 366 22 L 385 14 L 400 17" />
+        </g>
+        {/* Secondary crackling irregular bolt */}
+        <g className="bolt-layer bolt-frame-b" filter="url(#misaka-bolt-glow)">
+          <path className="bolt-glow" d="M 0 16 L 26 22 L 48 11 L 66 25 L 89 14 L 109 7 L 134 23 L 157 12 L 179 26 L 205 10 L 228 19 L 252 8 L 279 24 L 304 12 L 327 25 L 355 9 L 378 20 L 400 16" />
+          <path className="bolt-fork" d="M 66 25 L 79 31 L 95 29 M 157 12 L 170 4 L 185 3 M 252 8 L 268 2 L 281 5 M 327 25 L 341 32 L 358 29" />
+          <path className="bolt-core" d="M 0 16 L 26 22 L 48 11 L 66 25 L 89 14 L 109 7 L 134 23 L 157 12 L 179 26 L 205 10 L 228 19 L 252 8 L 279 24 L 304 12 L 327 25 L 355 9 L 378 20 L 400 16" />
+        </g>
+        {/* Input/Output split spark */}
+        <circle className="bolt-spark" cx={splitX} cy="17" r="3" />
       </>}
     </svg>
   </div>;
@@ -302,7 +310,7 @@ export function GroupsPage({ onDirty, timeZone = DEFAULT_BOT_TIME_ZONE }: { onDi
     }}><div><label htmlFor="chat-id">{t('groups.chatId')}</label><input id="chat-id" inputMode="text" placeholder="-1001234567890" value={chatId} disabled={busy} aria-describedby="chat-id-help" aria-invalid={error === 'chatId'} onChange={(event) => { setChatId(event.target.value); onDirty(Boolean(event.target.value)); setError(undefined); }} /><p className="help" id="chat-id-help">{t('groups.chatIdHelp')}</p></div><button type="submit" className="primary" disabled={busy || !chatId}>{t(busy ? 'common:actions.saving' : 'groups.authorize')}</button></form>
     <div className="section-tools"><span className="help">{t('groups.total', { count: data.total })}</span></div>
     {data.items.length ? <div className="table-scroll" tabIndex={0} role="region" aria-label={t('groups.title')}><table><thead><tr><th>{t('groups.group')}</th><th>{t('groups.authorized')}</th><th>{t('groups.presence')}</th><th>{t('groups.actions')}</th></tr></thead><tbody>
-      {data.items.map((group) => <tr key={group.id}><th scope="row"><div className="cell-stack"><span>{group.title || t('groups.unknownTitle')}</span><code>{group.id}</code></div></th><td><div className="cell-stack"><time dateTime={group.authorizedAt}>{date(group.authorizedAt)}</time><code>{group.authorizedBy}</code></div></td><td>{t(group.present ? 'common:yes' : 'common:no')}</td><td><button className="danger-text" disabled={busy} onClick={() => { void mutate(async () => {
+      {data.items.map((group) => <tr key={group.id}><th scope="row"><div className="cell-stack"><span>{group.title || t('groups.unknownTitle')}</span><code>{group.id}</code></div></th><td><div className="cell-stack"><time dateTime={group.authorizedAt}>{date(group.authorizedAt)}</time><code>{group.authorizedBy}</code></div></td><td><span className={`state-badge ${group.present ? 'state-running' : ''}`}>{t('groups.presence')} · {t(group.present ? 'common:yes' : 'common:no')}</span></td><td><button className="danger-text" disabled={busy} onClick={() => { void mutate(async () => {
         const result = await action('/api/groups/revoke', 'POST', { chatId: group.id, revision: data.revision, groupRevision: group.groupRevision });
         if (result.status !== 'pending_confirmation') throw new ApiError('CONFIRMATION_REQUIRED');
         setConfirmation(result.confirmation);

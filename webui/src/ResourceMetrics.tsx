@@ -104,8 +104,13 @@ export function ResourceMetrics({ snapshot, timeZone = DEFAULT_BOT_TIME_ZONE }: 
 
   return <section aria-labelledby="resource-title">
     <div className="log-line">
-      <h2 id="resource-title">{r('title')}</h2>
-      <p className="help">{r('sampledAt')}: <time dateTime={snapshot.sampledAt}>{formatDateTime(snapshot.sampledAt, i18n.language, timeZone, { dateStyle: 'medium', timeStyle: 'medium' })}</time> · {r('window')}: {seconds(snapshot.intervalSeconds)}</p>
+      <div className="resource-head">
+        <h2 id="resource-title">{r('title')}</h2>
+        <span className="help mono">
+          <time dateTime={snapshot.sampledAt}>{formatDateTime(snapshot.sampledAt, i18n.language, timeZone, { timeStyle: 'medium' })}</time>
+          {snapshot.intervalSeconds !== null && ` · ${Math.round(snapshot.intervalSeconds)}s`}
+        </span>
+      </div>
       <div className="gauge-grid">
         {systemCpuAvailable && <GaugeCard label={`${r('system')} · ${r('cpu')}`} ratio={sysCpuRatio} value={cpu(system.cpuPercent)} sub={`${numeric(system.logicalCpus)} CPU`} />}
         {systemMemoryAvailable && <GaugeCard label={`${r('system')} · ${r('memory')}`} ratio={sysMemRatio} value={bytes(sysMemUsed)} sub={`/ ${bytes(system.memoryTotalBytes)}`} />}

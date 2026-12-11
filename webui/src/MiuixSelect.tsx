@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 export interface MiuixSelectOption {
   value: string;
@@ -26,16 +27,38 @@ export function MiuixSelect({
 }) {
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [pos, setPos] = useState<{ top: number; left: number; minWidth: number }>({ top: 0, left: 0, minWidth: 136 });
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLUListElement>(null);
   const listId = useId();
   const selectedIndex = Math.max(0, options.findIndex((item) => item.value === value));
   const selected = options[selectedIndex] ?? options[0];
 
+  const updatePosition = useCallback(() => {
+    const trigger = triggerRef.current;
+    if (!trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    const menuWidth = menuRef.current?.offsetWidth || Math.max(rect.width, 136);
+    const menuHeight = menuRef.current?.offsetHeight || Math.min(options.length * 40 + 14, 280);
+    const left = Math.max(12, Math.min(rect.left, window.innerWidth - menuWidth - 12));
+    const spaceBelow = window.innerHeight - rect.bottom - 14;
+    const top = spaceBelow < menuHeight && rect.top > menuHeight + 14
+      ? Math.max(12, rect.top - menuHeight - 6)
+      : Math.min(rect.bottom + 6, window.innerHeight - menuHeight - 12);
+    setPos({ top, left, minWidth: rect.width });
+  }, [options.length]);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    updatePosition();
+  }, [open, updatePosition]);
+
   useEffect(() => {
     if (!open) return;
     function handlePointer(event: PointerEvent) {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+      const target = event.target as Node;
+      if (!rootRef.current?.contains(target) && !menuRef.current?.contains(target)) setOpen(false);
     }
     function handleKey(event: KeyboardEvent) {
       if (event.key === 'Escape') {
@@ -45,11 +68,15 @@ export function MiuixSelect({
     }
     window.addEventListener('pointerdown', handlePointer);
     window.addEventListener('keydown', handleKey);
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
     return () => {
       window.removeEventListener('pointerdown', handlePointer);
       window.removeEventListener('keydown', handleKey);
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
     };
-  }, [open]);
+  }, [open, updatePosition]);
 
   function openMenu() {
     if (disabled || options.length === 0) return;
@@ -86,6 +113,35 @@ export function MiuixSelect({
     }
   }
 
+  const menu = open && typeof document !== 'undefined' ? createPortal(
+    <ul
+      ref={menuRef}
+      id={listId}
+      role="listbox"
+      className="miuix-select-menu"
+      style={{ top: pos.top, left: pos.left, minWidth: pos.minWidth }}
+    >
+      {options.map((option, index) => {
+        const isSelected = option.value === value;
+        const isActive = index === activeIndex;
+        return <li key={option.value} role="option" aria-selected={isSelected}>
+          <button
+            type="button"
+            className={`miuix-select-option${isSelected ? ' selected' : ''}${isActive ? ' active' : ''}`}
+            onMouseEnter={() => setActiveIndex(index)}
+            onClick={() => pick(option.value)}
+          >
+            <span>{option.label}</span>
+            {isSelected && <svg className="miuix-select-check" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M3.4 8.3L6.6 11.4L12.8 4.8" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>}
+          </button>
+        </li>;
+      })}
+    </ul>,
+    document.body,
+  ) : null;
+
   return <div ref={rootRef} className={`miuix-select${compact ? ' compact' : ''}${open ? ' open' : ''}`}>
     <button
       ref={triggerRef}
@@ -107,24 +163,6 @@ export function MiuixSelect({
         <path d="M4.2 6.2L8 10l3.8-3.8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     </button>
-    {open && <ul id={listId} role="listbox" className="miuix-select-menu">
-      {options.map((option, index) => {
-        const isSelected = option.value === value;
-        const isActive = index === activeIndex;
-        return <li key={option.value} role="option" aria-selected={isSelected}>
-          <button
-            type="button"
-            className={`miuix-select-option${isSelected ? ' selected' : ''}${isActive ? ' active' : ''}`}
-            onMouseEnter={() => setActiveIndex(index)}
-            onClick={() => pick(option.value)}
-          >
-            <span>{option.label}</span>
-            {isSelected && <svg className="miuix-select-check" width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <path d="M3.5 8.4L6.6 11.5L12.7 5.2" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>}
-          </button>
-        </li>;
-      })}
-    </ul>}
+    {menu}
   </div>;
 }

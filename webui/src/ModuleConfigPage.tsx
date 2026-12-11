@@ -430,9 +430,6 @@ function WeatherConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
     <h3>{t('moduleConfig.weather.providersTitle')}</h3>
     <p className="help">{t('moduleConfig.weather.providersHelp')}</p>
     <form noValidate onSubmit={saveProvider}>
-      <div className="ai-check-row" style={{ marginBottom: 14 }}>
-        <label><input type="checkbox" checked={openMeteo} disabled={busy} onChange={event => { setOpenMeteo(event.target.checked); setSaved(false); }} />{t('moduleConfig.weather.openMeteo')}</label>
-      </div>
       <div className="ai-form-grid">
         <ProviderKeyField id="weather-qw-host" label={t('moduleConfig.weather.qweatherHost')} source={provider.qweatherHostSource} value={qweatherHost} busy={busy} password={false}
           placeholder="abc.re.qweatherapi.com" onChange={v => { setQweatherHost(v); setSaved(false); }} onClear={() => clearProviderField('qweatherHost')} />
