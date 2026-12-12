@@ -166,7 +166,7 @@ describe('fresh personal setup transaction', () => {
     expect(requests).toHaveLength(2); expect(post).toHaveBeenCalledTimes(2);
     expect(requests[0]!.system).toContain(buildMisakaSystemInstructions());
     expect(Buffer.byteLength(requests[0]!.system!)).toBeGreaterThan(2000);
-    expect(requests[0]!.tools!.map(tool => tool.name).sort()).toEqual([...aiDefaultTools].map(providerToolName).sort());
+    expect(requests[0]!.tools!.map(tool => tool.name).sort()).toEqual([...aiDefaultTools].filter(id => !id.startsWith('remind.')).map(providerToolName).sort());
     expect(requests[0]!.tools!.find(tool => tool.name === providerToolName('weather.query'))!.inputSchema).toHaveProperty('properties.location.properties.latitude');
     expect(requests[1]!.system).toBe(requests[0]!.system); expect(requests[1]!.tools).toEqual(requests[0]!.tools);
     expect(requests[1]!.toolResults).toMatchObject([{ id: 'read-rate', result: { status: 'succeeded', data: { kind: 'converted', amount: '2', result: '2' } } },
