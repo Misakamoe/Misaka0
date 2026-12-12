@@ -75,6 +75,7 @@ export const statusSchema = z.strictObject({
   polling: componentStateSchema,
   http: componentStateSchema,
   lastApiError: z.strictObject({ code: z.string(), at: z.iso.datetime() }).nullable(),
+  apiErrorCount: z.number().int().nonnegative().optional(),
   ai: z.strictObject({
     requests: z.number().int().nonnegative(),
     inputTokens: z.number().int().nonnegative(),

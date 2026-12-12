@@ -252,15 +252,17 @@ function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
       </div>
     </div>}
 
-    {editing && <form className="ai-form-grid log-line" style={{ marginTop: 16 }} onSubmit={saveFilters}>
-      <div className="full"><strong>{t('moduleConfig.rss.editFilters', { title: editing.title || editing.url })}</strong></div>
-      <div><label htmlFor="rss-edit-inc">{t('moduleConfig.rss.include')}</label><input id="rss-edit-inc" value={editInclude} disabled={busy} onChange={event => setEditInclude(event.target.value)} /></div>
-      <div><label htmlFor="rss-edit-exc">{t('moduleConfig.rss.exclude')}</label><input id="rss-edit-exc" value={editExclude} disabled={busy} onChange={event => setEditExclude(event.target.value)} /></div>
-      <div className="full ai-pill-row">
-        <button type="submit" className="primary" disabled={busy}>{t('common:actions.save')}</button>
-        <button type="button" disabled={busy} onClick={() => setEditing(undefined)}>{t('common:actions.cancel')}</button>
-      </div>
-    </form>}
+    {editing && <div className="dialog-backdrop" role="presentation" onClick={() => !busy && setEditing(undefined)}>
+      <form className="dialog-card ai-form-grid" role="dialog" aria-modal="true" onClick={event => event.stopPropagation()} onSubmit={saveFilters}>
+        <div className="full"><h2>{t('moduleConfig.rss.editFilters', { title: editing.title || editing.url })}</h2></div>
+        <div className="full"><label htmlFor="rss-edit-inc">{t('moduleConfig.rss.include')}</label><input id="rss-edit-inc" autoFocus value={editInclude} disabled={busy} onChange={event => setEditInclude(event.target.value)} /></div>
+        <div className="full"><label htmlFor="rss-edit-exc">{t('moduleConfig.rss.exclude')}</label><input id="rss-edit-exc" value={editExclude} disabled={busy} onChange={event => setEditExclude(event.target.value)} /></div>
+        <div className="full dialog-actions">
+          <button type="button" disabled={busy} onClick={() => setEditing(undefined)}>{t('common:actions.cancel')}</button>
+          <button type="submit" className="primary" disabled={busy}>{t('common:actions.save')}</button>
+        </div>
+      </form>
+    </div>}
 
     {data.items.length ? <div className="table-scroll"><table>
       <thead><tr><th>{t('moduleConfig.rss.feed')}</th><th>{t('moduleConfig.rss.filters')}</th><th>{t('groups.actions')}</th></tr></thead>
@@ -277,11 +279,11 @@ function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
         </div></td>
       </tr>)}</tbody>
     </table></div> : <p className="help">{t('moduleConfig.rss.empty')}</p>}
-    <div className="pagination">
+    {Math.ceil(data.total / data.pageSize) > 1 && <div className="pagination">
       <button type="button" disabled={page === 0 || busy} onClick={() => setPage(v => v - 1)}>{t('common:actions.previous')}</button>
       <span>{t('groups.page', { page: page + 1, pages: Math.max(1, Math.ceil(data.total / data.pageSize)) })}</span>
       <button type="button" disabled={(page + 1) * data.pageSize >= data.total || busy} onClick={() => setPage(v => v + 1)}>{t('common:actions.next')}</button>
-    </div>
+    </div>}
   </section>;
 }
 
@@ -586,11 +588,11 @@ function RelayConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
             <td><button type="button" onClick={() => { setSelectedId(item.id); setHistoryPage(0); }}>{t('moduleConfig.relay.viewHistory')}</button></td>
           </tr>)}</tbody>
         </table></div>
-        <div className="pagination">
+        {contacts.totalPages > 1 && <div className="pagination">
           <button type="button" disabled={contactPage === 0} onClick={() => setContactPage(value => Math.max(0, value - 1))}>{t('common:actions.previous')}</button>
           <span>{t('groups.page', { page: contacts.page + 1, pages: contacts.totalPages })}</span>
           <button type="button" disabled={contacts.page + 1 >= contacts.totalPages} onClick={() => setContactPage(value => value + 1)}>{t('common:actions.next')}</button>
-        </div>
+        </div>}
       </> : <p className="help">{t('moduleConfig.relay.noContacts')}</p>}
     </section>}
     {selectedId && <section className="log-line">

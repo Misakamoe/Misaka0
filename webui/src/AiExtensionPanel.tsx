@@ -69,16 +69,18 @@ function Preview({ proposal }: { proposal: Proposal }) {
     {profile.scope && <Scopes scopes={[profile.scope]} />}<details><summary>{t('ai.extensions.fullProfile')}</summary><Literal value={profile} /></details></>;
 }
 
-export function AiExtensionPanel({ settings, available, disabled, onDirty, onBusy, onRequest, onReload, onActivate }: {
-  settings: AiSettings; available: boolean; disabled: boolean; onDirty(dirty: boolean): void;
+export function AiExtensionPanel({ section, settings, available, disabled, onDirty, onBusy, onRequest, onReload, onActivate }: {
+  section?: 'skills' | 'mcp'; settings: AiSettings; available: boolean; disabled: boolean; onDirty(dirty: boolean): void;
   onBusy(busy: boolean): void; onRequest(): void; onReload(): void;
   onActivate(settings: AiSettings): Promise<void>;
 }) {
   const { t } = useTranslation();
+  const defaultKind: Kind = section === 'mcp' ? 'mcp' : 'install';
+  const visibleKinds: Kind[] = section === 'mcp' ? ['mcp', 'stdio'] : section === 'skills' ? ['install', 'skill'] : ['install', 'skill', 'mcp', 'stdio'];
   const [status, setStatus] = useState<z.infer<typeof aiExtensionStatusSchema>>();
   const [version, setVersion] = useState(0);
-  const [kind, setKind] = useState<Kind>('install');
-  const [initial, setInitial] = useState(() => blank('install'));
+  const [kind, setKind] = useState<Kind>(defaultKind);
+  const [initial, setInitial] = useState(() => blank(defaultKind));
   const [formKey, setFormKey] = useState(0);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -188,22 +190,19 @@ export function AiExtensionPanel({ settings, available, disabled, onDirty, onBus
   const profiles = kind === 'mcp' ? settings.mcp ?? [] : kind === 'sandbox' ? settings.sandbox?.profiles ?? [] : kind === 'skill' ? settings.skills ?? []
     : kind === 'local' ? settings.sandbox?.localProfiles ?? [] : kind === 'stdio' ? settings.sandbox?.stdioProfiles ?? [] : [];
   return <section className="log-line" aria-labelledby="ai-extensions-title">
-    <h2 id="ai-extensions-title">{t('ai.extensions.title')}</h2>
+    <h2 id="ai-extensions-title">{section === 'skills' ? t('ai.extensions.counts.skills') : section === 'mcp' ? t('ai.extensions.counts.mcp') : t('ai.extensions.title')}</h2>
     <p className="notice">{t('ai.extensions.activation')}</p>
     {available && !status && !error && <p role="status">{t('state.loading')}</p>}
-    {status && <><dl className="effective-values">{(['skills', 'mcp', 'remoteExecutors', 'localExecutors', 'stdioMcp'] as const).map(key => <div key={key}><dt>{t(`ai.extensions.counts.${key}`)}</dt><dd>{status[key]}</dd></div>)}</dl><p className="help">{t('ai.extensions.builtinSkills')}</p><p className="help">{t(status.localEnabled ? 'ai.extensions.localAvailable' : 'ai.extensions.localUnavailable')}</p>{!status.localEnabled && <p className="help">{t(`ai.extensions.reasons.${status.localReason}`, { defaultValue: t('ai.sandboxReason', { reason: status.localReason }) })}</p>}</>}
-    <div className="extension-probe-bar">
-      <button type="button" disabled={locked || dirty} onClick={() => { void submit({ kind: 'probe', body: {} }); }}>{t('ai.extensions.probeButton')}</button>
-    </div>
+    {status && <><dl className="effective-values">{(section === 'skills' ? ['skills'] as const : section === 'mcp' ? ['mcp', 'stdioMcp'] as const : ['skills', 'mcp', 'stdioMcp'] as const).map(key => <div key={key}><dt>{t(`ai.extensions.counts.${key}`)}</dt><dd>{status[key]}</dd></div>)}</dl>{section !== 'mcp' && <p className="help">{t('ai.extensions.builtinSkills')}</p>}</>}
     {probe && <section aria-labelledby="ai-local-probe-result"><h3 id="ai-local-probe-result">{t('ai.extensions.probeResult')}</h3><p role="status" className="notice">{t(probe.localEnabled ? 'ai.extensions.probeQualified' : 'ai.extensions.probeUnqualified')}</p><Literal value={probe} /></section>}
     {error && <div role="alert" className="notice error"><p>{t(`common:errors.${error}`)}</p>{blocked ? <><p>{t('ai.refreshRequired')}</p><button type="button" onClick={onReload}>{t('state.reload')}</button></> : !status && available ? <button type="button" onClick={() => setVersion(value => value + 1)}>{t('common:actions.retry')}</button> : null}</div>}
     {sizeError && <p role="alert" className="error-text">{t('ai.extensions.bodyLimit')}</p>}
-    <details onToggle={event => { if (event.currentTarget.open) setOpened(true); }}><summary>{t('ai.extensions.open')}</summary><p className="help">{t('ai.extensions.bodyLimit')}</p>
+    <details open onToggle={event => { if (event.currentTarget.open) setOpened(true); }}><summary>{t('ai.extensions.open')}</summary><p className="help">{t('ai.extensions.bodyLimit')}</p>
       {opened && <fieldset disabled={locked}>
         <div className="schema-field"><label htmlFor="ai-extension-kind">{t('ai.extensions.workflow')}</label><select id="ai-extension-kind" value={kind} onChange={event => {
           const next = event.target.value as Kind; const value = { kind: next, initial: blank(next) };
           if (dirty) setReplacement(value); else reset(value);
-        }}>{(Object.keys(workflows) as Kind[]).map(value => <option value={value} key={value}>{t(`ai.extensions.workflows.${value}`)}</option>)}</select></div>
+        }}>{visibleKinds.map(value => <option value={value} key={value}>{t(`ai.extensions.workflows.${value}`)}</option>)}</select></div>
         {profiles.length > 0 && <div className="schema-field"><label htmlFor="ai-extension-profile">{t('ai.extensions.savedProfile')}</label><select id="ai-extension-profile" value={selected} onChange={event => setSelected(event.target.value)}><option value="">{t('ai.extensions.chooseProfile')}</option>{profiles.map(profile => <option value={profile.id} key={profile.id}>{profile.id}</option>)}</select><button type="button" disabled={!selected} onClick={() => {
           const profile = profiles.find(value => value.id === selected); if (!profile) return;
           const next = { kind, initial: kind === 'skill' && 'digest' in profile ? { id: profile.id, digest: profile.digest } : { profile: structuredClone(profile) } };

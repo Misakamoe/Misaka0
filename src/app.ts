@@ -125,13 +125,14 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
   const inFlight = new Set<Promise<void>>();
   const health: RuntimeStatus = {
     uptimeSeconds: 0, updateCount: 0, authorizedGroupCount: 0,
-    polling: 'stopped', http: config.web.enabled ? 'stopped' : 'disabled', lastApiError: null,
+    polling: 'stopped', http: config.web.enabled ? 'stopped' : 'disabled', lastApiError: null, apiErrorCount: 0,
   };
   const metrics = {
     recordUpdate: () => { health.updateCount += 1; },
     recordApiError: (code: string) => {
       const safe = /^[A-Z_0-9]{1,64}$/.test(code) ? code : 'TELEGRAM_ERROR';
       health.lastApiError = { code: safe, at: new Date().toISOString() };
+      health.apiErrorCount = (health.apiErrorCount ?? 0) + 1;
       logger.warn({ event: 'telegram_api_error', code: safe });
     },
   };

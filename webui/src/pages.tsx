@@ -105,41 +105,48 @@ function RollingNumber({ value, language }: { value: number; language: string })
   return <>{new Intl.NumberFormat(language).format(display)}</>;
 }
 
-function RailgunArc({ inputRatio, active }: { inputRatio: number; active: boolean }) {
-  const splitX = Math.max(28, Math.min(372, Math.round(inputRatio * 400)));
-  return <div className={`railgun-track${active ? ' active' : ''}`} aria-hidden="true">
+function RailgunArc({ totalTokens, active }: { totalTokens: number; active: boolean }) {
+  const tier = totalTokens >= 5_000_000 ? 'overdrive' : totalTokens >= 1_000_000 ? 'high' : totalTokens >= 100_000 ? 'mid' : 'low';
+  return <div className={`railgun-track railgun-${tier}${active ? ' active' : ''}`} aria-hidden="true">
     <svg className="railgun-svg" viewBox="0 0 400 34" preserveAspectRatio="none">
       <defs>
         <filter id="misaka-bolt-glow" x="-10%" y="-80%" width="120%" height="260%">
-          <feGaussianBlur stdDeviation="2.6" result="blur" />
+          <feGaussianBlur stdDeviation="2.4" result="blur" />
           <feMerge>
             <feMergeNode in="blur" />
             <feMergeNode in="SourceGraphic" />
           </feMerge>
         </filter>
-        <linearGradient id="misaka-bolt-outer" x1="0%" y1="0%" x2="100%" y2="0%">
-          <stop offset="0%" stopColor="#1d4ed8" stopOpacity="0.45" />
-          <stop offset="35%" stopColor="#3b82f6" />
-          <stop offset="75%" stopColor="#60a5fa" />
-          <stop offset="100%" stopColor="#93c5fd" />
-        </linearGradient>
       </defs>
       <line className="railgun-rail" x1="0" y1="17" x2="400" y2="17" />
       {active && <>
-        {/* Outer electric blue plasma aura */}
         <g className="bolt-layer bolt-frame-a" filter="url(#misaka-bolt-glow)">
-          <path className="bolt-glow" d="M 0 18 L 19 14 L 33 23 L 52 9 L 71 21 L 94 12 L 116 25 L 141 11 L 164 19 L 186 8 L 213 24 L 239 13 L 263 22 L 288 7 L 314 20 L 339 11 L 366 22 L 385 14 L 400 17" />
-          <path className="bolt-fork" d="M 52 9 L 64 3 L 78 5 M 116 25 L 128 31 L 143 28 M 186 8 L 201 2 L 218 6 M 263 22 L 278 30 L 296 27 M 339 11 L 354 4 L 370 6" />
-          <path className="bolt-core" d="M 0 18 L 19 14 L 33 23 L 52 9 L 71 21 L 94 12 L 116 25 L 141 11 L 164 19 L 186 8 L 213 24 L 239 13 L 263 22 L 288 7 L 314 20 L 339 11 L 366 22 L 385 14 L 400 17" />
+          <path className="bolt-glow bolt-thick" d="M 0 18 L 19 13 L 35 23 L 54 9 L 74 22 L 98 11 L 120 24 L 142 12" />
+          <path className="bolt-glow bolt-mid" d="M 142 12 L 165 20 L 188 8 L 214 23 L 241 13 L 266 22 L 286 9" />
+          <path className="bolt-glow bolt-thin" d="M 286 9 L 312 20 L 338 12 L 366 21 L 386 15 L 400 17" />
+          <path className="bolt-fork" d="M 54 9 L 66 3 L 80 5 M 120 24 L 132 31 L 147 28 M 188 8 L 203 2 L 220 6 M 266 22 L 280 29 L 296 26 M 338 12 L 352 5 L 367 7" />
+          <path className="bolt-core bolt-core-thick" d="M 0 18 L 19 13 L 35 23 L 54 9 L 74 22 L 98 11 L 120 24 L 142 12" />
+          <path className="bolt-core bolt-core-mid" d="M 142 12 L 165 20 L 188 8 L 214 23 L 241 13 L 266 22 L 286 9" />
+          <path className="bolt-core bolt-core-thin" d="M 286 9 L 312 20 L 338 12 L 366 21 L 386 15 L 400 17" />
         </g>
-        {/* Secondary crackling irregular bolt */}
         <g className="bolt-layer bolt-frame-b" filter="url(#misaka-bolt-glow)">
-          <path className="bolt-glow" d="M 0 16 L 26 22 L 48 11 L 66 25 L 89 14 L 109 7 L 134 23 L 157 12 L 179 26 L 205 10 L 228 19 L 252 8 L 279 24 L 304 12 L 327 25 L 355 9 L 378 20 L 400 16" />
-          <path className="bolt-fork" d="M 66 25 L 79 31 L 95 29 M 157 12 L 170 4 L 185 3 M 252 8 L 268 2 L 281 5 M 327 25 L 341 32 L 358 29" />
-          <path className="bolt-core" d="M 0 16 L 26 22 L 48 11 L 66 25 L 89 14 L 109 7 L 134 23 L 157 12 L 179 26 L 205 10 L 228 19 L 252 8 L 279 24 L 304 12 L 327 25 L 355 9 L 378 20 L 400 16" />
+          <path className="bolt-glow bolt-thick" d="M 0 16 L 24 22 L 46 10 L 67 25 L 91 13 L 112 7 L 136 22" />
+          <path className="bolt-glow bolt-mid" d="M 136 22 L 159 11 L 182 25 L 207 10 L 231 19 L 255 8 L 280 23" />
+          <path className="bolt-glow bolt-thin" d="M 280 23 L 306 12 L 329 24 L 357 10 L 380 19 L 400 16" />
+          <path className="bolt-fork" d="M 67 25 L 81 31 L 96 29 M 159 11 L 172 4 L 187 3 M 255 8 L 270 2 L 283 5 M 329 24 L 343 31 L 359 28" />
+          <path className="bolt-core bolt-core-thick" d="M 0 16 L 24 22 L 46 10 L 67 25 L 91 13 L 112 7 L 136 22" />
+          <path className="bolt-core bolt-core-mid" d="M 136 22 L 159 11 L 182 25 L 207 10 L 231 19 L 255 8 L 280 23" />
+          <path className="bolt-core bolt-core-thin" d="M 280 23 L 306 12 L 329 24 L 357 10 L 380 19 L 400 16" />
         </g>
-        {/* Input/Output split spark */}
-        <circle className="bolt-spark" cx={splitX} cy="17" r="3" />
+        <g className="bolt-layer bolt-frame-c" filter="url(#misaka-bolt-glow)">
+          <path className="bolt-glow bolt-thick" d="M 0 17 L 16 11 L 39 24 L 61 12 L 84 20 L 106 8 L 131 23 L 148 14" />
+          <path className="bolt-glow bolt-mid" d="M 148 14 L 173 24 L 196 11 L 222 21 L 247 9 L 272 22 L 292 13" />
+          <path className="bolt-glow bolt-thin" d="M 292 13 L 319 22 L 344 10 L 372 20 L 390 15 L 400 17" />
+          <path className="bolt-fork" d="M 39 24 L 51 31 L 64 28 M 106 8 L 120 2 L 134 4 M 247 9 L 260 3 L 274 5" />
+          <path className="bolt-core bolt-core-thick" d="M 0 17 L 16 11 L 39 24 L 61 12 L 84 20 L 106 8 L 131 23 L 148 14" />
+          <path className="bolt-core bolt-core-mid" d="M 148 14 L 173 24 L 196 11 L 222 21 L 247 9 L 272 22 L 292 13" />
+          <path className="bolt-core bolt-core-thin" d="M 292 13 L 319 22 L 344 10 L 372 20 L 390 15 L 400 17" />
+        </g>
       </>}
     </svg>
   </div>;
@@ -152,6 +159,13 @@ export function StatusPage({ refreshSignal = 0, timeZone = DEFAULT_BOT_TIME_ZONE
   const [exportError, setExportError] = useState<string>();
   const [exportedLog, setExportedLog] = useState<{ filename: string; content: string }>();
   const [logCopied, setLogCopied] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    if (!data) return;
+    setElapsed(0);
+    const timer = window.setInterval(() => { setElapsed((value) => value + 1); }, 1000);
+    return () => window.clearInterval(timer);
+  }, [data]);
   if (!data) return <Loading error={error} retry={refresh} />;
   const num = (value: number) => new Intl.NumberFormat(i18n.language).format(value);
   const resolvedZone = data.botTimeZone ?? timeZone;
@@ -179,11 +193,12 @@ export function StatusPage({ refreshSignal = 0, timeZone = DEFAULT_BOT_TIME_ZONE
     } catch (failure) { setExportError(errorCode(failure)); }
     finally { setExporting(false); }
   }
-  const uptimeHours = Math.floor(data.uptimeSeconds / 3600);
-  const uptimeMinutes = Math.floor(data.uptimeSeconds / 60) % 60;
-  const uptimeSeconds = Math.floor(data.uptimeSeconds) % 60;
+  const liveUptime = Math.floor(data.uptimeSeconds) + elapsed;
+  const uptimeHours = Math.floor(liveUptime / 3600);
+  const uptimeMinutes = Math.floor(liveUptime / 60) % 60;
+  const uptimeSeconds = liveUptime % 60;
   const aiTotalTokens = data.ai ? data.ai.inputTokens + data.ai.outputTokens : 0;
-  const aiInputRatio = data.ai && aiTotalTokens > 0 ? data.ai.inputTokens / aiTotalTokens : 0.5;
+  const errorCount = data.apiErrorCount ?? (data.lastApiError ? 1 : 0);
   return <>
     {exportError && <p className="notice error" role="alert">{t(`common:errors.${exportError}`)}</p>}
     <section className={`status-bento${data.ai ? '' : ' status-bento-compact'}`} aria-label={t('nav.status')}>
@@ -237,19 +252,19 @@ export function StatusPage({ refreshSignal = 0, timeZone = DEFAULT_BOT_TIME_ZONE
         <div className="bento-num mono">{num(data.ai.requests)}</div>
       </div>}
 
-      <div className={`bento-card bento-tile ${data.lastApiError ? 'bento-accent-danger' : 'bento-accent-goggle'}`}>
+      <div className={`bento-card bento-tile ${errorCount > 0 ? 'bento-accent-danger' : 'bento-accent-goggle'}`}>
         <div className="bento-tile-head">
           <span className="bento-label">{t('status.lastError')}</span>
           <span className="bento-icon" aria-hidden="true">
-            {data.lastApiError
+            {errorCount > 0
               ? <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="10" cy="10" r="7" /><path d="M10 6.5v4.2M10 13.5h.01" /></svg>
               : <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="10" cy="10" r="7" /><path d="M7.2 10.2l2 2 3.8-4.2" /></svg>}
           </span>
         </div>
-        {data.lastApiError ? <div className="bento-error-body">
-          <div className="bento-error-msg">{t(`common:errors.${data.lastApiError.code}`, { defaultValue: t('common:errors.UNAVAILABLE') })}</div>
-          <div className="bento-sub">{formatDateTime(data.lastApiError.at, i18n.language, resolvedZone, { dateStyle: 'short', timeStyle: 'short' })}</div>
-        </div> : <div className="bento-status-ok">{t('status.noError')}</div>}
+        <div className={`bento-num mono${errorCount > 0 ? ' bento-num-danger' : ''}`}>{num(errorCount)}</div>
+        {data.lastApiError && <div className="bento-sub" title={t(`common:errors.${data.lastApiError.code}`, { defaultValue: t('common:errors.UNAVAILABLE') })}>
+          {formatDateTime(data.lastApiError.at, i18n.language, resolvedZone, { timeStyle: 'medium' })}
+        </div>}
       </div>
 
       {data.ai && <div className="bento-card bento-tile bento-full bento-accent-orange">
@@ -257,8 +272,10 @@ export function StatusPage({ refreshSignal = 0, timeZone = DEFAULT_BOT_TIME_ZONE
           <span className="bento-label">{t('status.aiTokens')}</span>
           <span className="bento-sub mono">{t('status.aiTokensDetail', { input: num(data.ai.inputTokens), output: num(data.ai.outputTokens) })}</span>
         </div>
-        <div className="bento-num bento-num-token mono"><RollingNumber value={aiTotalTokens} language={i18n.language} /></div>
-        <RailgunArc inputRatio={aiInputRatio} active={aiTotalTokens > 0} />
+        <div className="bento-num bento-num-lg mono">
+          <RollingNumber value={aiTotalTokens} language={i18n.language} />
+        </div>
+        <RailgunArc totalTokens={aiTotalTokens} active={aiTotalTokens > 0} />
       </div>}
     </section>
     <ResourceMetrics snapshot={data.resources} timeZone={resolvedZone} />
@@ -309,14 +326,14 @@ export function GroupsPage({ onDirty, timeZone = DEFAULT_BOT_TIME_ZONE }: { onDi
       });
     }}><div><label htmlFor="chat-id">{t('groups.chatId')}</label><input id="chat-id" inputMode="text" placeholder="-1001234567890" value={chatId} disabled={busy} aria-describedby="chat-id-help" aria-invalid={error === 'chatId'} onChange={(event) => { setChatId(event.target.value); onDirty(Boolean(event.target.value)); setError(undefined); }} /><p className="help" id="chat-id-help">{t('groups.chatIdHelp')}</p></div><button type="submit" className="primary" disabled={busy || !chatId}>{t(busy ? 'common:actions.saving' : 'groups.authorize')}</button></form>
     <div className="section-tools"><span className="help">{t('groups.total', { count: data.total })}</span></div>
-    {data.items.length ? <div className="table-scroll" tabIndex={0} role="region" aria-label={t('groups.title')}><table><thead><tr><th>{t('groups.group')}</th><th>{t('groups.authorized')}</th><th>{t('groups.presence')}</th><th>{t('groups.actions')}</th></tr></thead><tbody>
-      {data.items.map((group) => <tr key={group.id}><th scope="row"><div className="cell-stack"><span>{group.title || t('groups.unknownTitle')}</span><code>{group.id}</code></div></th><td><div className="cell-stack"><time dateTime={group.authorizedAt}>{date(group.authorizedAt)}</time><code>{group.authorizedBy}</code></div></td><td><span className={`state-badge ${group.present ? 'state-running' : ''}`}>{t('groups.presence')} · {t(group.present ? 'common:yes' : 'common:no')}</span></td><td><button className="danger-text" disabled={busy} onClick={() => { void mutate(async () => {
+    {data.items.length ? <div className="table-scroll group-table" tabIndex={0} role="region" aria-label={t('groups.title')}><table><thead><tr><th>{t('groups.group')}</th><th>{t('groups.authorized')}</th><th>{t('groups.presence')}</th><th>{t('groups.actions')}</th></tr></thead><tbody>
+      {data.items.map((group) => <tr key={group.id}><th scope="row"><div className="cell-stack"><span>{group.title || t('groups.unknownTitle')}</span><code>{group.id}</code></div></th><td><div className="cell-stack"><time dateTime={group.authorizedAt}>{date(group.authorizedAt)}</time><code>{group.authorizedBy}</code></div></td><td className="group-presence-cell"><span className={`state-badge ${group.present ? 'state-running' : ''}`}>{group.present ? t('groups.presence') : t('common:no')}</span></td><td className="group-action-cell"><button className="danger-text" disabled={busy} onClick={() => { void mutate(async () => {
         const result = await action('/api/groups/revoke', 'POST', { chatId: group.id, revision: data.revision, groupRevision: group.groupRevision });
         if (result.status !== 'pending_confirmation') throw new ApiError('CONFIRMATION_REQUIRED');
         setConfirmation(result.confirmation);
       }); }}>{t('groups.revoke')}</button></td></tr>)}
     </tbody></table></div> : <div className="empty-state"><span className="empty-mark" aria-hidden="true">[ ]</span><h2>{t('groups.empty')}</h2><p>{t('groups.emptyHelp')}</p></div>}
-    <div className="pagination"><button disabled={page === 0 || busy} onClick={() => setPage((value) => value - 1)}>{t('common:actions.previous')}</button><span>{t('groups.page', { page: page + 1, pages: Math.max(1, Math.ceil(data.total / data.pageSize)) })}</span><button disabled={(page + 1) * data.pageSize >= data.total || busy} onClick={() => setPage((value) => value + 1)}>{t('common:actions.next')}</button></div>
+    {Math.ceil(data.total / data.pageSize) > 1 && <div className="pagination"><button disabled={page === 0 || busy} onClick={() => setPage((value) => value - 1)}>{t('common:actions.previous')}</button><span>{t('groups.page', { page: page + 1, pages: Math.max(1, Math.ceil(data.total / data.pageSize)) })}</span><button disabled={(page + 1) * data.pageSize >= data.total || busy} onClick={() => setPage((value) => value + 1)}>{t('common:actions.next')}</button></div>}
     <FabStack>
       <button type="button" className="fab-btn" disabled={busy} title={t('common:actions.refresh')} aria-label={t('common:actions.refresh')} onClick={refresh}>
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M16.2 10a6.2 6.2 0 1 1-1.6-4.2" /><path d="M16.2 3.8v3.4h-3.4" /></svg>

@@ -129,7 +129,9 @@ export function SchemaForm({ descriptor, snapshot, onSave, onDirty, onReload }: 
     delete schema.description;
     if (field) {
       schema.title = t(field.labelKey);
-      const help = [field.descriptionKey && t(field.descriptionKey), t(field.readOnly ? 'settings.readOnly' : field.effect === 'restart_required' ? 'settings.restart' : 'settings.immediate')].filter(Boolean).join(' / ');
+      const descText = field.descriptionKey ? t(field.descriptionKey).trim() : '';
+      const effectText = t(field.readOnly ? 'settings.readOnly' : field.effect === 'restart_required' ? 'settings.restart' : 'settings.immediate').trim();
+      const help = [descText, effectText].filter(Boolean).join(' · ');
       ui['ui:description'] = help;
       ui['ui:readonly'] = field.readOnly;
       if (field.secret) {
@@ -221,7 +223,10 @@ export function SchemaForm({ descriptor, snapshot, onSave, onDirty, onReload }: 
         finally { setBusy(false); }
       }}>
       <div className="form-footer" data-dirty={dirty ? 'true' : undefined}><span className="help" aria-live="polite">{t(dirty ? 'state.dirty' : 'state.unchanged')}</span>
-        <button type="submit" className="primary" disabled={busy || !dirty || error?.code === 'CONFLICT'}>{t(busy ? 'common:actions.saving' : 'common:actions.save')}</button>
+        <div className="ai-pill-row">
+          {dirty && <button type="button" disabled={busy} onClick={() => { setData(baseline); setError(undefined); setInvalid(false); onDirty(false); }}>{t('common:actions.cancel')}</button>}
+          <button type="submit" className="primary" disabled={busy || !dirty || error?.code === 'CONFLICT'}>{t(busy ? 'common:actions.saving' : 'common:actions.save')}</button>
+        </div>
       </div>
     </Form>
   </div>;

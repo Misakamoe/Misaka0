@@ -57,12 +57,26 @@ const MAX_CONTEXT_BYTES = 24_576;
 const MAX_FILE_BYTES = 1_048_576;
 const MAX_GENERATED_FILE_BYTES = 10 * 1024 * 1024;
 const SPEAKER_PREFIX = /^(?:\[Speaker\s+user:\d+\][ \t]*\r?\n?)+/i;
+const PREVIOUS_REASONING_BLOCK = /<previous_reasoning>[\s\S]*?<\/previous_reasoning>[ \t]*(?:\r?\n)*/gi;
+const ACTION_RECEIPT_LINE = /^Recorded Action outcome(?:\s*\([^)]*\))?:\s*\{[^\r\n]*\}[ \t]*(?:\r?\n)*/gim;
 
-function sanitizeGroupOutput(text: string, streaming = false): string {
-  const stripped = text.replace(SPEAKER_PREFIX, '');
-  if (streaming && stripped.startsWith('[') && stripped.length < 32 && !stripped.includes(']')
-    && '[speaker user:'.startsWith(stripped.toLowerCase().slice(0, 14))) return '';
-  return stripped;
+export function sanitizeAssistantOutput(text: string, options: { group: boolean; streaming?: boolean }): string {
+  let out = text
+    .replace(PREVIOUS_REASONING_BLOCK, '')
+    .replace(ACTION_RECEIPT_LINE, '');
+  if (options.group) out = out.replace(SPEAKER_PREFIX, '');
+  if (options.streaming) {
+    const trimmed = out.trimStart();
+    const lower = trimmed.toLowerCase();
+    // Hold back incomplete leading internal tags/lines during streaming until closed or diverged.
+    if (lower.startsWith('<previous_reasoning>') && !lower.includes('</previous_reasoning>')) return '';
+    if (trimmed.startsWith('<') && trimmed.length < 22 && '<previous_reasoning>'.startsWith(lower)) return '';
+    if (lower.startsWith('recorded action outcome') && !trimmed.includes('\n')) return '';
+    if (trimmed.length < 25 && 'recorded action outcome'.startsWith(lower)) return '';
+    if (options.group && trimmed.startsWith('[') && trimmed.length < 32 && !trimmed.includes(']')
+      && '[speaker user:'.startsWith(lower.slice(0, 14))) return '';
+  }
+  return out.replace(/^\s+/, (ws) => (ws.includes('\n') ? '' : ws));
 }
 
 function detectImageMimeStrict(bytes: Buffer): string | undefined {
@@ -1585,7 +1599,7 @@ export class AiService implements AiTelegramPort {
             if (text.length > aiOutputTextLimits.characters || Buffer.byteLength(JSON.stringify(text)) > aiOutputTextLimits.bytes) throw new AppError('AI_OUTPUT_LIMIT');
             partialText = text;
             // A provider deadline must not retire the delivery channel before its failure notice.
-            const visible = active.scope.ownerId ? text : sanitizeGroupOutput(text, true);
+            const visible = sanitizeAssistantOutput(text, { group: !active.scope.ownerId, streaming: true });
             if (visible) await this.delivery!.progress(target, visible, active.controller.signal);
           } });
         throwIfAborted(workSignal);
@@ -1796,7 +1810,7 @@ export class AiService implements AiTelegramPort {
     this.selection(context);
     if (generated.text.length > aiOutputTextLimits.characters || Buffer.byteLength(JSON.stringify(generated.text)) > aiOutputTextLimits.bytes) throw new AppError('AI_OUTPUT_LIMIT');
     if ((generated.artifacts?.length ?? 0) > 3 || (generated.artifacts ?? []).some(file => !file.bytes.byteLength || file.bytes.byteLength > MAX_GENERATED_FILE_BYTES)) throw new AppError('CAPACITY');
-    const deliveredText = active.scope.ownerId ? generated.text : sanitizeGroupOutput(generated.text);
+    const deliveredText = sanitizeAssistantOutput(generated.text, { group: !active.scope.ownerId });
     const savedRefs: string[] = [...(active.generatedArtifacts ?? [])];
     for (const [index, file] of (generated.artifacts ?? []).entries()) {
       const name = `misaka-${index + 1}.${file.mimeType.split('/')[1]?.replace(/[^a-z0-9]/g, '') ?? 'bin'}`;

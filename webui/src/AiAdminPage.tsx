@@ -14,7 +14,7 @@ import { LimitsSearchPanel } from './ai/LimitsSearchPanel';
 
 const AiExtensionPanel = lazy(() => import('./AiExtensionPanel').then(module => ({ default: module.AiExtensionPanel })));
 
-type AiTab = 'providers' | 'presets' | 'grants' | 'limits' | 'extensions';
+type AiTab = 'providers' | 'presets' | 'grants' | 'limits' | 'skills' | 'mcp';
 
 function parseSnapshot(value: unknown): AiAdminSnapshot {
   const parsed = aiAdminSnapshotSchema.safeParse(value);
@@ -168,10 +168,16 @@ export function AiAdminPage({ onDirty, clearSensitive }: { onDirty(dirty: boolea
         {data.settings.enabled
           ? <button type="button" className="danger-text" disabled={locked} onClick={() => setConfirmDisable(true)}>{t('ai.disable')}</button>
           : <button type="button" className="primary" disabled={locked || !data.settings.providers.length} onClick={() => void saveSettings({ ...data.settings, enabled: true }).catch(() => {})}>{t('ai.enable')}</button>}
-        {!fresh && <button type="button" className={tab === 'extensions' ? 'primary' : undefined} aria-pressed={tab === 'extensions'}
-          onClick={() => { setTab(current => current === 'extensions' ? 'providers' : 'extensions'); setChildDirty(false); setSaved(false); }}>
-          {t('ai.tabs.extensions')}
-        </button>}
+        {!fresh && <>
+          <button type="button" className={tab === 'skills' ? 'primary' : undefined} aria-pressed={tab === 'skills'}
+            onClick={() => { setTab(current => current === 'skills' ? 'providers' : 'skills'); setChildDirty(false); setSaved(false); }}>
+            {t('ai.extensions.counts.skills')}
+          </button>
+          <button type="button" className={tab === 'mcp' ? 'primary' : undefined} aria-pressed={tab === 'mcp'}
+            onClick={() => { setTab(current => current === 'mcp' ? 'providers' : 'mcp'); setChildDirty(false); setSaved(false); }}>
+            {t('ai.extensions.counts.mcp')}
+          </button>
+        </>}
       </div>
     </section>
 
@@ -201,8 +207,8 @@ export function AiAdminPage({ onDirty, clearSensitive }: { onDirty(dirty: boolea
       {tab === 'limits' && <LimitsSearchPanel key={`limits-${data.revision}-${version}`} settings={data.settings} credentials={data.credentials}
         disabled={locked} clearSensitive={clearSensitive} onDirty={setChildDirty} onSave={saveSettings} />}
 
-      {tab === 'extensions' && <Suspense fallback={<p role="status">{t('state.loading')}</p>}>
-        <AiExtensionPanel key={`extensions-${data.revision}-${version}`} settings={data.settings} available={data.status.available}
+      {(tab === 'skills' || tab === 'mcp') && <Suspense fallback={<p role="status">{t('state.loading')}</p>}>
+        <AiExtensionPanel key={`${tab}-${data.revision}-${version}`} section={tab} settings={data.settings} available={data.status.available}
           disabled={locked} onDirty={setChildDirty} onBusy={setExtensionBusy} onRequest={() => {}} onReload={reload}
           onActivate={next => saveSettings(next)} />
       </Suspense>}

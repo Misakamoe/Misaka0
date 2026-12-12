@@ -130,7 +130,7 @@
       "result": "返回结果", "untrusted": "以下内容来自外部，仅供参考。", "copyDigest": "复制摘要", "copied": "已复制摘要。", "copyFallback": "请手动复制下方摘要。", "submitted": "已提交请求", "manifest": "文件清单", "declaredTools": "声明的工具", "toolSchemas": "工具结构", "discovery": "发现详情",
       "notQualification": "远程沙箱配置与本地沙箱相互独立。", "localUnavailable": "本地沙箱暂不可用。",
       "counts": { "skills": "自定义技能", "mcp": "MCP", "remoteExecutors": "远程沙箱", "localExecutors": "本地沙箱", "stdioMcp": "本地 stdio MCP" },
-      "builtinSkills": "内置默认技能：skill-authoring（始终对 AI 可用，不计入上方自定义技能数）。"
+      "builtinSkills": "内置默认技能：skill-authoring"
     },
     "title": "AI 管理", "description": "管理 AI 供应商、模型预设、访问权限与扩展。",
     "status": "AI 运行状态", "configured": "AI 开关", "storageAvailable": "存储可用", "pendingRuns": "运行中", "storageBytes": "存储占用", "reservedCostMicros": "预留费用", "settledCostMicros": "已结算费用",

@@ -160,7 +160,7 @@ export function MiuixSelect({
     >
       <span className="miuix-select-value">{selected?.label ?? value}</span>
       <svg className="miuix-select-chevron" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-        <path d="M4.2 6.2L8 10l3.8-3.8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M5 6.1L8 3.1l3 3M5 9.9L8 12.9l3-3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     </button>
     {menu}
