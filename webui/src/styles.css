@@ -1506,10 +1506,10 @@ fieldset,
 .checkbox-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 10px; border-radius: var(--radius-sm); background: var(--subtle); }
 .schema-editor .array-item { margin-bottom: 12px; }
 .schema-editor .array-item-toolbox { display: flex; gap: 6px; }
-.array-row { display: flex; align-items: flex-end; gap: 10px; margin-bottom: 14px; }
+.array-row { display: flex; flex-direction: column; align-items: stretch; gap: 10px; margin-bottom: 16px; }
 .array-row-fields { flex: 1; min-width: 0; display: grid; gap: 12px; }
 .array-row-fields .schema-field { margin-bottom: 0; }
-.array-row-tools { display: flex; gap: 6px; flex-wrap: wrap; flex-shrink: 0; }
+.array-row-tools { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; flex-shrink: 0; }
 .array-row-tools button { white-space: nowrap; padding-inline: 12px; }
 .field-array > div > button,
 .field-array .array-item-add button { margin-top: 8px; }
@@ -1788,9 +1788,7 @@ input[type='file']::file-selector-button:hover {
   flex-direction: row-reverse;
   gap: 10px;
   margin: 0;
-  padding: 9px 12px;
-  border-radius: var(--radius-sm);
-  background: var(--subtle);
+  padding: 6px 2px;
   font-weight: 480;
   cursor: pointer;
 }
@@ -1950,16 +1948,25 @@ dialog::backdrop {
   .main-content { padding: 18px 14px calc(122px + max(env(safe-area-inset-bottom), var(--tg-inset-bottom))); }
   .form-footer[data-dirty='true'],
   .button-row.sticky-save {
-    position: static;
-    margin-right: 0;
-    padding: 12px 0 0;
-    border: 0;
-    border-top: 1px solid var(--line);
-    border-radius: 0;
-    background: transparent;
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-    box-shadow: none;
+    position: sticky;
+    bottom: calc(76px + max(env(safe-area-inset-bottom), var(--tg-inset-bottom)));
+    z-index: 25;
+    width: 100%;
+    max-width: 332px;
+    margin-inline: auto;
+    padding: 8px 12px 8px 16px;
+    border: 1px solid rgba(224, 114, 36, .34);
+    border-radius: 999px;
+    background: var(--glass-bg);
+    backdrop-filter: saturate(190%) blur(28px);
+    -webkit-backdrop-filter: saturate(190%) blur(28px);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), var(--glass-shadow);
+  }
+  .form-footer[data-dirty='true'] button,
+  .button-row.sticky-save button {
+    min-height: 34px;
+    padding: 6px 14px;
+    font-size: .82rem;
   }
   .fab-stack {
     right: max(14px, env(safe-area-inset-right), var(--tg-inset-right));
@@ -2012,7 +2019,7 @@ dialog::backdrop {
   .pagination { flex-wrap: wrap; }
   .pagination button { font-size: .76rem; padding-inline: 10px; }
   .schema-editor .field-object .field-object, .schema-editor .field-array { padding-left: 12px; }
-  .array-row { flex-direction: row; align-items: flex-end; }
+  .array-row { flex-direction: column; align-items: stretch; }
   .ai-tool-search { flex-direction: column; align-items: stretch; }
   .form-footer { gap: 10px; flex-wrap: wrap; }
   .login-layout { padding: max(20px, env(safe-area-inset-top), var(--tg-inset-top)) max(14px, env(safe-area-inset-right), var(--tg-inset-right)) max(20px, env(safe-area-inset-bottom), var(--tg-inset-bottom)) max(14px, env(safe-area-inset-left), var(--tg-inset-left)); }
@@ -2090,4 +2097,107 @@ dialog::backdrop {
       animation: miuix-sheet .24s cubic-bezier(.16, 1, .3, 1) both;
     }
   }
+}
+
+/* ==========================================================================
+   Anime / Manga Cel-Shaded & Subtle Hand-Drawn Ink Filter Layer
+   ========================================================================== */
+:root {
+  --ink-line: rgba(32, 44, 40, .24);
+  --ink-line-strong: rgba(24, 36, 32, .42);
+  --cel-shadow: rgba(28, 42, 38, .12);
+  --cel-shadow-accent: rgba(15, 118, 94, .30);
+  --cel-shadow-danger: rgba(185, 28, 28, .28);
+  --screentone: rgba(36, 52, 48, .036);
+}
+:root[data-theme='dark'] {
+  --ink-line: rgba(164, 214, 198, .18);
+  --ink-line-strong: rgba(182, 232, 214, .32);
+  --cel-shadow: rgba(0, 0, 0, .46);
+  --cel-shadow-accent: rgba(45, 212, 191, .22);
+  --cel-shadow-danger: rgba(248, 113, 113, .24);
+  --screentone: rgba(180, 230, 216, .032);
+}
+
+/* Subtle manga screentone dot-matrix paper texture */
+body {
+  background-image: radial-gradient(var(--screentone) 1px, transparent 1px);
+  background-size: 10px 10px;
+}
+
+/* Hand-inked crisp outlines & cel-shaded offset shadows on cards */
+.surface-card,
+.bento-card,
+.module-card,
+.log-line,
+.authorize-form,
+.empty-state,
+.schema-editor,
+.preferences-form,
+.ai-overview,
+.ai-card,
+.ai-form-card,
+.dialog-card {
+  border: 1.5px solid var(--ink-line);
+  border-radius: 15px 17px 16px 14px / 16px 14px 17px 15px;
+  box-shadow: 3px 3px 0 var(--cel-shadow), var(--glass-rim);
+}
+
+/* Cel-shaded buttons with ink outline, anime top specular highlight & press-down */
+button:not(.text-button):not(nav button):not([role='tab']) {
+  border: 1.5px solid var(--ink-line);
+  box-shadow: 2px 2px 0 var(--cel-shadow);
+  transition: transform .12s ease, box-shadow .12s ease, background .16s ease, border-color .16s ease;
+}
+button:not(.text-button):not(nav button):not([role='tab']):hover:not(:disabled) {
+  border-color: var(--ink-line-strong);
+  box-shadow: 2.5px 2.5px 0 var(--cel-shadow);
+}
+button:not(.text-button):not(nav button):not([role='tab']):active:not(:disabled) {
+  transform: translate(1.5px, 1.5px);
+  box-shadow: 0.5px 0.5px 0 var(--cel-shadow);
+}
+button.primary {
+  border-color: var(--ink-line-strong);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, .28), 2px 2px 0 var(--cel-shadow-accent);
+}
+button.primary:hover:not(:disabled) {
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, .34), 2.5px 2.5px 0 var(--cel-shadow-accent);
+}
+button.primary:active:not(:disabled) {
+  transform: translate(1.5px, 1.5px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .20), 0.5px 0.5px 0 var(--cel-shadow-accent);
+}
+button.danger,
+button.danger-text {
+  box-shadow: 2px 2px 0 var(--cel-shadow-danger);
+}
+
+/* Crisp cel-shaded inputs & switches */
+input:not([type='checkbox']):not([type='file']),
+select,
+textarea,
+.miuix-select-trigger {
+  border: 1.5px solid var(--ink-line);
+}
+input[type='checkbox'] {
+  border: 1.5px solid var(--ink-line-strong);
+  box-shadow: inset 0 1px 2px var(--cel-shadow);
+}
+.state-badge {
+  border: 1.25px solid currentColor;
+  box-shadow: 1.5px 1.5px 0 var(--cel-shadow);
+}
+.fab-btn {
+  border: 1.5px solid var(--ink-line-strong);
+  box-shadow: 2.5px 2.5px 0 var(--cel-shadow);
+}
+.fab-btn:active:not(:disabled) {
+  transform: translate(1.5px, 1.5px);
+  box-shadow: 0.5px 0.5px 0 var(--cel-shadow);
+}
+.sidebar {
+  border-width: 1.5px;
+  border-color: var(--ink-line);
+  box-shadow: 0 4px 0 var(--cel-shadow), var(--glass-shadow);
 }
