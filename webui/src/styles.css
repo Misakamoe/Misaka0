@@ -697,7 +697,7 @@ nav button[aria-current='page'] .nav-icon { opacity: 1; }
   grid-row: 2;
   width: 100%;
   max-width: 1120px;
-  padding: 32px 36px 84px;
+  padding: 32px 36px 96px;
   margin: 0 auto;
 }
 .page-heading {
@@ -1068,12 +1068,6 @@ th p { margin-bottom: 0; }
   stroke: #ffffff;
   stroke-linecap: round;
   stroke-linejoin: round;
-  stroke-dasharray: 46 18 22 14;
-  animation: bolt-flow .55s linear infinite;
-}
-@keyframes bolt-flow {
-  from { stroke-dashoffset: 100; }
-  to { stroke-dashoffset: 0; }
 }
 .bolt-core-thick { stroke-width: 2.3; }
 .bolt-core-mid { stroke-width: 1.4; }
@@ -1832,7 +1826,7 @@ dialog::backdrop {
 }
 
 @media (max-width: 700px) {
-  .app-shell { display: flex; flex-direction: column; overflow-x: clip; }
+  .app-shell { display: flex; flex-direction: column; }
   .topbar {
     position: sticky;
     top: 0;
@@ -1846,13 +1840,13 @@ dialog::backdrop {
   .topbar-brand { display: inline-flex; }
   .topbar .user-chip { display: none; }
 
-  /* Miuix Floating GlassNavigationBar on mobile (compact pill) */
+  /* Miuix Floating GlassNavigationBar on mobile (compact pill, no transform so backdrop-filter works) */
   .sidebar {
     position: fixed;
     top: auto;
-    left: 50%;
-    right: auto;
-    transform: translateX(-50%);
+    left: 0;
+    right: 0;
+    margin-inline: auto;
     width: min(calc(100vw - 28px), 332px);
     bottom: max(10px, env(safe-area-inset-bottom), var(--tg-inset-bottom));
     z-index: 30;
@@ -1900,10 +1894,11 @@ dialog::backdrop {
   .topbar-actions { gap: 6px; }
   .topbar-actions > button { padding: 6px 11px; font-size: .76rem; }
   .theme-control > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .main-content { padding: 18px 14px calc(106px + max(env(safe-area-inset-bottom), var(--tg-inset-bottom))); }
+  .main-content { padding: 18px 14px calc(122px + max(env(safe-area-inset-bottom), var(--tg-inset-bottom))); }
   .form-footer[data-dirty='true'],
   .button-row.sticky-save {
     bottom: calc(74px + max(env(safe-area-inset-bottom), var(--tg-inset-bottom)));
+    margin-right: 54px;
   }
   .fab-stack {
     right: max(14px, env(safe-area-inset-right), var(--tg-inset-right));
@@ -1956,7 +1951,7 @@ dialog::backdrop {
   .pagination { flex-wrap: wrap; }
   .pagination button { font-size: .76rem; padding-inline: 10px; }
   .schema-editor .field-object .field-object, .schema-editor .field-array { padding-left: 12px; }
-  .array-row { flex-direction: column; align-items: stretch; }
+  .array-row { flex-direction: row; align-items: flex-end; }
   .ai-tool-search { flex-direction: column; align-items: stretch; }
   .form-footer { gap: 10px; flex-wrap: wrap; }
   .login-layout { padding: max(20px, env(safe-area-inset-top), var(--tg-inset-top)) max(14px, env(safe-area-inset-right), var(--tg-inset-right)) max(20px, env(safe-area-inset-bottom), var(--tg-inset-bottom)) max(14px, env(safe-area-inset-left), var(--tg-inset-left)); }

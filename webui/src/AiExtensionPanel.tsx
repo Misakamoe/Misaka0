@@ -190,7 +190,6 @@ export function AiExtensionPanel({ section, settings, available, disabled, onDir
     : kind === 'local' ? settings.sandbox?.localProfiles ?? [] : kind === 'stdio' ? settings.sandbox?.stdioProfiles ?? [] : [];
   return <section className="log-line" aria-labelledby="ai-extensions-title">
     <h2 id="ai-extensions-title">{section === 'skills' ? t('ai.extensions.counts.skills') : section === 'mcp' ? t('ai.extensions.counts.mcp') : t('ai.extensions.title')}</h2>
-    <p className="notice">{t('ai.extensions.activation')}</p>
     {available && !status && !error && <p role="status">{t('state.loading')}</p>}
     {status && <><dl className="effective-values">{(section === 'skills' ? ['skills'] as const : section === 'mcp' ? ['mcp', 'stdioMcp'] as const : ['skills', 'mcp', 'stdioMcp'] as const).map(key => <div key={key}><dt>{t(`ai.extensions.counts.${key}`)}</dt><dd>{status[key]}</dd></div>)}</dl>{section !== 'mcp' && <p className="help">{t('ai.extensions.builtinSkills')}</p>}</>}
     {probe && <section aria-labelledby="ai-local-probe-result"><h3 id="ai-local-probe-result">{t('ai.extensions.probeResult')}</h3><p role="status" className="notice">{t(probe.localEnabled ? 'ai.extensions.probeQualified' : 'ai.extensions.probeUnqualified')}</p><Literal value={probe} /></section>}

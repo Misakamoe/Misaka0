@@ -142,7 +142,11 @@ export function AiSchemaForm<T extends Record<string, unknown>>({ contract, init
       templates={{ FieldTemplate: Field, ArrayFieldItemTemplate: ArrayItem, OptionalDataControlsTemplate: OptionalData, ButtonTemplates: buttons, DescriptionFieldTemplate: ({ id, description }) => description ? <p id={id} className="help">{description}</p> : null }}
       translateString={(key, params) => key === TranslatableString.OptionPrefix || key === TranslatableString.TitleOptionPrefix ? t('form.option', { index: params?.at(-1) }) : t(strings[key] ?? 'form.unsupported')}
       transformErrors={errors => errors.map(item => ({ ...item, message: t(`form.${['required', 'enum', 'minLength', 'maxLength', 'minimum', 'maximum', 'minItems', 'maxItems', 'pattern', 'uniqueItems'].includes(item.name ?? '') ? item.name : 'invalid'}`, { limit: item.params?.limit }) }))}
-      onError={() => { setInvalidFields([]); setInvalid(true); }} onChange={event => { const next = event.formData ?? {}; setValue(next); setError(undefined); setInvalid(false); setInvalidFields([]); onDirty(JSON.stringify(next) !== JSON.stringify(initialValue)); }}
+      onError={() => { setInvalidFields([]); setInvalid(true); }} onChange={(event, fieldId) => {
+        const next = event.formData ?? {};
+        setValue(next); setError(undefined); setInvalid(false); setInvalidFields([]);
+        if (fieldId !== undefined) onDirty(JSON.stringify(next) !== JSON.stringify(initialValue));
+      }}
       onSubmit={async () => {
         if (busy) return;
         setError(undefined); setInvalid(false);
