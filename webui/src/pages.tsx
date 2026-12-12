@@ -391,6 +391,23 @@ const moduleOrder: readonly string[] = [
   'remind', 'rss', 'moderation', 'shuo', 'relay', 'alias', 'subconv', 'weather', 'rate', 'sticker',
 ];
 
+function ModuleIcon({ id }: { id: string }) {
+  const props = { width: 20, height: 20, viewBox: '0 0 20 20', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true };
+  switch (id) {
+    case 'remind': return <svg {...props}><circle cx="10" cy="11" r="6" /><path d="M10 8v3.2l2.2 1.3M7.2 3.2L5 5M12.8 3.2L15 5" /></svg>;
+    case 'rss': return <svg {...props}><circle cx="5.5" cy="14.5" r="1.4" fill="currentColor" stroke="none" /><path d="M4.5 9.5a6 6 0 0 1 6 6M4.5 4.8a10.7 10.7 0 0 1 10.7 10.7" /></svg>;
+    case 'moderation': return <svg {...props}><path d="M10 2.8l6 2.5v4.5c0 3.7-2.6 6.4-6 7.6-3.4-1.2-6-3.9-6-7.6V5.3l6-2.5z" /><path d="M7.5 10.2l1.8 1.8 3.4-3.6" /></svg>;
+    case 'shuo': return <svg {...props}><path d="M4 14.5l.8-3.2L12.8 3.3a1.5 1.5 0 0 1 2.1 2.1l-8 8-2.9 1.1z" /><path d="M4 16.5h12" /></svg>;
+    case 'relay': return <svg {...props}><path d="M4 7h11l-2.8-2.8M16 13H5l2.8 2.8" /></svg>;
+    case 'alias': return <svg {...props}><path d="M4 6h5v5H4zM11 9h5v5h-5z" /><path d="M9 8.5h2" /></svg>;
+    case 'subconv': return <svg {...props}><path d="M4 6h12M4 10h12M4 14h8" /><circle cx="15" cy="14" r="1.5" /></svg>;
+    case 'weather': return <svg {...props}><path d="M6.2 14.8h8.1a3.2 3.2 0 0 0 .5-6.3A4.6 4.6 0 0 0 6 7.6a3.5 3.5 0 0 0 .2 7.2z" /></svg>;
+    case 'rate': return <svg {...props}><circle cx="10" cy="10" r="6.8" /><path d="M10 6.2v7.6M12.2 8.2c0-.9-.9-1.5-2.2-1.5s-2.2.6-2.2 1.5 1 1.4 2.2 1.6 2.2.7 2.2 1.6-.9 1.5-2.2 1.5-2.2-.6-2.2-1.5" /></svg>;
+    case 'sticker': return <svg {...props}><rect x="3.5" y="3.5" width="13" height="13" rx="3.2" /><circle cx="7.8" cy="8.5" r=".9" fill="currentColor" stroke="none" /><circle cx="12.2" cy="8.5" r=".9" fill="currentColor" stroke="none" /><path d="M7.3 12c.7 1 1.7 1.5 2.7 1.5s2-.5 2.7-1.5" /></svg>;
+    default: return <svg {...props}><rect x="4" y="4" width="12" height="12" rx="2.5" /></svg>;
+  }
+}
+
 export function ModulesPage({ configure, restoreScrollY = 0, onScrollRestored }: { configure(id: string): void; restoreScrollY?: number; onScrollRestored?(): void }) {
   const { t } = useTranslation();
   const { data, error, refresh } = useResource<ModuleMetadata[]>('/api/modules');
@@ -411,12 +428,15 @@ export function ModulesPage({ configure, restoreScrollY = 0, onScrollRestored }:
   };
   const ordered = [...data].sort((left, right) => rank(left) - rank(right));
   return <div className="modules-grid">{ordered.map((module) => <article key={module.id} className="module-card">
-    <div>
-      <div className="module-card-head">
-        <h2>{t(module.nameKey)}</h2>
-        <span className="module-card-id mono">{module.id}</span>
+    <div className="module-card-main">
+      <span className="setting-row-icon" aria-hidden="true"><ModuleIcon id={module.id} /></span>
+      <div className="module-card-copy">
+        <div className="module-card-head">
+          <h2>{t(module.nameKey)}</h2>
+          <span className="module-card-id mono">{module.id}</span>
+        </div>
+        <p>{t(module.descriptionKey)}</p>
       </div>
-      <p>{t(module.descriptionKey)}</p>
     </div>
     <div className="module-card-foot">
       <span className="help mono">v{module.schema_version}</span>
@@ -438,6 +458,7 @@ function PreferenceForm({ initial, onDirty, onSaved }: { initial: Preference; on
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [saved, setSaved] = useState(false);
+  const dirty = language !== preference.language;
   return <form className="preferences-form" onSubmit={(event) => {
     event.preventDefault(); if (busy) return;
     setBusy(true); setSaved(false); setError(undefined);
@@ -447,9 +468,23 @@ function PreferenceForm({ initial, onDirty, onSaved }: { initial: Preference; on
   }}>
     {error && <p role="alert" className="notice error">{t(`common:errors.${error}`)}</p>}
     {saved && <p role="status" className="notice">{t(preference.menuSynced ? 'state.saved' : 'preferences.menuPending')}</p>}
-    <label htmlFor="language-preference">{t('preferences.language')}</label>
+    <div className="setting-row-head">
+      <span className="setting-row-icon" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="10" cy="10" r="7" /><path d="M3.4 10h13.2M10 3a11 11 0 0 1 0 14M10 3a11 11 0 0 0 0 14" /></svg>
+      </span>
+      <div className="setting-row-body">
+        <label htmlFor="language-preference">{t('preferences.language')}</label>
+        <p className="help" id="language-help">{t('preferences.languageHelp')}</p>
+      </div>
+    </div>
     <MiuixSelect id="language-preference" value={language} disabled={busy} ariaDescribedBy="language-help" options={languagePreferences.map((value) => ({ value, label: t(`common:languages.${value}`) }))} onChange={(next) => { const nextLang = next as LanguagePreference; setLanguage(nextLang); onDirty(nextLang !== preference.language); setSaved(false); }} />
-    <p className="help" id="language-help">{t('preferences.languageHelp')}</p><p className="help">{t('preferences.resolved', { language: t(`common:languages.${preference.resolvedLanguage}`) })}</p>
-    <div className="form-footer" data-dirty={language !== preference.language ? 'true' : undefined}><span className="help">{t(language === preference.language ? 'state.unchanged' : 'state.dirty')}</span><button className="primary" disabled={busy || (language === preference.language && preference.menuSynced)}>{t(busy ? 'common:actions.saving' : 'common:actions.save')}</button></div>
+    <p className="help">{t('preferences.resolved', { language: t(`common:languages.${preference.resolvedLanguage}`) })}</p>
+    <div className="form-footer" data-dirty={dirty ? 'true' : undefined}>
+      <span className="help">{t(dirty ? 'state.dirty' : 'state.unchanged')}</span>
+      <div className="ai-pill-row">
+        {dirty && <button type="button" disabled={busy} onClick={() => { setLanguage(preference.language); onDirty(false); setSaved(false); setError(undefined); }}>{t('common:actions.cancel')}</button>}
+        <button className="primary" disabled={busy || (!dirty && preference.menuSynced)}>{t(busy ? 'common:actions.saving' : 'common:actions.save')}</button>
+      </div>
+    </div>
   </form>;
 }

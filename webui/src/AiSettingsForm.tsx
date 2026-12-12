@@ -157,7 +157,13 @@ export function AiSchemaForm<T extends Record<string, unknown>>({ contract, init
         catch (failure) { setError(errorCode(failure)); }
         finally { setBusy(false); }
       }}>
-      <div className="form-footer" data-dirty={dirty ? 'true' : undefined}><span className="help">{t(dirty ? 'state.dirty' : 'state.unchanged')}</span><button type="submit" className="primary" disabled={busy || requireDirty && !dirty}>{t(busy ? 'common:actions.saving' : submitKey)}</button></div>
+      <div className="form-footer" data-dirty={dirty ? 'true' : undefined}>
+        <span className="help">{t(dirty ? 'state.dirty' : 'state.unchanged')}</span>
+        <div className="ai-pill-row">
+          {dirty && <button type="button" disabled={busy} onClick={() => { setValue(initialValue); setError(undefined); setInvalid(false); setInvalidFields([]); onDirty(false); }}>{t('common:actions.cancel')}</button>}
+          <button type="submit" className="primary" disabled={busy || requireDirty && !dirty}>{t(busy ? 'common:actions.saving' : submitKey)}</button>
+        </div>
+      </div>
     </Form>
   </div>;
 }

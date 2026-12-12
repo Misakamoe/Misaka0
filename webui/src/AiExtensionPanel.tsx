@@ -94,7 +94,6 @@ export function AiExtensionPanel({ section, settings, available, disabled, onDir
   const [probe, setProbe] = useState<z.infer<typeof aiLocalSandboxProbeResultSchema>>();
   const [replacement, setReplacement] = useState<{ kind: Kind; initial: Record<string, unknown> }>();
   const [selected, setSelected] = useState('');
-  const [opened, setOpened] = useState(false);
   const mounted = useRef(true);
   const sending = useRef(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -197,17 +196,18 @@ export function AiExtensionPanel({ section, settings, available, disabled, onDir
     {probe && <section aria-labelledby="ai-local-probe-result"><h3 id="ai-local-probe-result">{t('ai.extensions.probeResult')}</h3><p role="status" className="notice">{t(probe.localEnabled ? 'ai.extensions.probeQualified' : 'ai.extensions.probeUnqualified')}</p><Literal value={probe} /></section>}
     {error && <div role="alert" className="notice error"><p>{t(`common:errors.${error}`)}</p>{blocked ? <><p>{t('ai.refreshRequired')}</p><button type="button" onClick={onReload}>{t('state.reload')}</button></> : !status && available ? <button type="button" onClick={() => setVersion(value => value + 1)}>{t('common:actions.retry')}</button> : null}</div>}
     {sizeError && <p role="alert" className="error-text">{t('ai.extensions.bodyLimit')}</p>}
-    <details open onToggle={event => { if (event.currentTarget.open) setOpened(true); }}><summary>{t('ai.extensions.open')}</summary><p className="help">{t('ai.extensions.bodyLimit')}</p>
-      {opened && <fieldset disabled={locked}>
+    <div className="extension-body">
+      <p className="help">{t('ai.extensions.bodyLimit')}</p>
+      <fieldset disabled={locked}>
         <div className="schema-field"><label htmlFor="ai-extension-kind">{t('ai.extensions.workflow')}</label><select id="ai-extension-kind" value={kind} onChange={event => {
           const next = event.target.value as Kind; const value = { kind: next, initial: blank(next) };
           if (dirty) setReplacement(value); else reset(value);
         }}>{visibleKinds.map(value => <option value={value} key={value}>{t(`ai.extensions.workflows.${value}`)}</option>)}</select></div>
-        {profiles.length > 0 && <div className="schema-field"><label htmlFor="ai-extension-profile">{t('ai.extensions.savedProfile')}</label><select id="ai-extension-profile" value={selected} onChange={event => setSelected(event.target.value)}><option value="">{t('ai.extensions.chooseProfile')}</option>{profiles.map(profile => <option value={profile.id} key={profile.id}>{profile.id}</option>)}</select><button type="button" disabled={!selected} onClick={() => {
+        {profiles.length > 0 && <div className="schema-field"><label htmlFor="ai-extension-profile">{t('ai.extensions.savedProfile')}</label><div className="ai-pill-row"><select id="ai-extension-profile" value={selected} onChange={event => setSelected(event.target.value)}><option value="">{t('ai.extensions.chooseProfile')}</option>{profiles.map(profile => <option value={profile.id} key={profile.id}>{profile.id}</option>)}</select><button type="button" disabled={!selected} onClick={() => {
           const profile = profiles.find(value => value.id === selected); if (!profile) return;
           const next = { kind, initial: kind === 'skill' && 'digest' in profile ? { id: profile.id, digest: profile.digest } : { profile: structuredClone(profile) } };
           if (dirty) setReplacement(next); else reset(next);
-        }}>{t('ai.extensions.loadProfile')}</button></div>}
+        }}>{t('ai.extensions.loadProfile')}</button></div></div>}
         <AiSchemaForm key={formKey} contract={workflows[kind].schema as z.ZodType<Record<string, unknown>>} initialValue={initial} idPrefix="extension" submitKey="ai.extensions.preview" requireDirty={false} clearDirtyOnSubmit={false} onDirty={value => { if (locked) return; setDirty(value); if (value) { setReview(undefined); setProbe(undefined); setCopied(false); } }} onSave={async body => {
           if (locked) return;
           setSizeError(false); setReview(undefined); setError(undefined);
@@ -215,7 +215,7 @@ export function AiExtensionPanel({ section, settings, available, disabled, onDir
           if (['mcp', 'sandbox', 'local', 'stdio'].includes(kind) && !(body.profile as { scope?: unknown }).scope) { setError('INVALID_INPUT'); return; }
           await submit({ kind, body });
         }} />
-      </fieldset>}
+      </fieldset>
       {review && <section aria-labelledby="ai-extension-result"><h3 id="ai-extension-result">{t('ai.extensions.result')}</h3><p className="notice">{t('ai.extensions.untrusted')}</p>
         <div className="schema-field"><label htmlFor="ai-review-digest">{t('ai.fields.digest')}</label><input id="ai-review-digest" className="mono" readOnly value={review.result.digest} onFocus={event => event.target.select()} /></div>
         <button type="button" onClick={async () => { setCopyFailed(false); try { await navigator.clipboard.writeText(review.result.digest); setCopied(true); } catch { setCopyFailed(true); } }}>{t('ai.extensions.copyDigest')}</button>
@@ -227,7 +227,7 @@ export function AiExtensionPanel({ section, settings, available, disabled, onDir
         {localReview && !status?.localEnabled && <p className="notice">{t('ai.extensions.activationNeedsQualification')}</p>}
         <button type="button" className="primary" disabled={locked || dirty || localReview && !status?.localEnabled} onClick={() => { void activateReviewed(); }}>{t('ai.extensions.activate')}</button>
       </section>}
-    </details>
+    </div>
     {replacement && <ConfirmDialog title={t('state.leaveTitle')} confirm={t('state.discard')} onCancel={() => setReplacement(undefined)} onConfirm={() => { reset(replacement); setReplacement(undefined); }}><p>{t('state.leaveHelp')}</p></ConfirmDialog>}
     {pending && <ConfirmDialog title={t('ai.extensions.approveTitle')} danger busy={busy} onCancel={() => setPending(undefined)} onConfirm={() => {
       if (sending.current) return;

@@ -282,7 +282,27 @@ export function LimitsSearchPanel({
 
     <div className="form-footer" data-dirty={dirty ? 'true' : undefined}>
       <span className="help">{dirty ? t('state.unsaved') : ''}</span>
-      <button type="submit" className="primary" disabled={disabled || !dirty}>{t('common:actions.save')}</button>
+      <div className="ai-pill-row">
+        {dirty && <button type="button" disabled={disabled} onClick={() => {
+          setMaxConcurrentRuns(settings.limits.maxConcurrentRuns);
+          setMaxQueuedRuns(settings.limits.maxQueuedRuns);
+          setDailyRuns(settings.limits.dailyRuns ?? aiInteractiveDailyRuns);
+          setMaxConversationsPerScope(settings.limits.maxConversationsPerScope);
+          setMaxTurnsPerConversation(settings.limits.maxTurnsPerConversation);
+          setMaxStorageMb(Math.round(settings.limits.maxStorageBytes / (1024 * 1024)));
+          setDailyCostMicros(settings.limits.dailyCostMicros);
+          setSearchEnabled(Boolean(settings.search?.enabled));
+          setSearchEngine(initialEngine);
+          setSearchBaseUrl(settings.search?.baseUrl ?? '');
+          setSearchMaxResults(settings.search?.maxResults ?? 5);
+          setCredMode(initialRef.startsWith('env:') ? 'env' : 'vault');
+          setCredName(initialRef.replace(/^(?:vault|env):/, '') || `search-${initialEngine}`);
+          if (apiKeyRef.current) apiKeyRef.current.value = '';
+          setHasTypedKey(false);
+          setFormError(undefined);
+        }}>{t('common:actions.cancel')}</button>}
+        <button type="submit" className="primary" disabled={disabled || !dirty}>{t('common:actions.save')}</button>
+      </div>
     </div>
   </form>;
 }
