@@ -189,9 +189,12 @@ export function AiExtensionPanel({ section, settings, available, disabled, onDir
   const profiles = kind === 'mcp' ? settings.mcp ?? [] : kind === 'sandbox' ? settings.sandbox?.profiles ?? [] : kind === 'skill' ? settings.skills ?? []
     : kind === 'local' ? settings.sandbox?.localProfiles ?? [] : kind === 'stdio' ? settings.sandbox?.stdioProfiles ?? [] : [];
   return <section className="log-line" aria-labelledby="ai-extensions-title">
-    <h2 id="ai-extensions-title">{section === 'skills' ? t('ai.extensions.counts.skills') : section === 'mcp' ? t('ai.extensions.counts.mcp') : t('ai.extensions.title')}</h2>
+    <div className="section-tools">
+      <h2 id="ai-extensions-title">{section === 'skills' ? t('ai.extensions.counts.skills') : section === 'mcp' ? t('ai.extensions.counts.mcp') : t('ai.extensions.title')}</h2>
+      {status && <span className="state-badge mono">{section === 'skills' ? status.skills : section === 'mcp' ? `${status.mcp} / stdio ${status.stdioMcp}` : `${status.skills} / ${status.mcp}`}</span>}
+    </div>
     {available && !status && !error && <p role="status">{t('state.loading')}</p>}
-    {status && <><dl className="effective-values">{(section === 'skills' ? ['skills'] as const : section === 'mcp' ? ['mcp', 'stdioMcp'] as const : ['skills', 'mcp', 'stdioMcp'] as const).map(key => <div key={key}><dt>{t(`ai.extensions.counts.${key}`)}</dt><dd>{status[key]}</dd></div>)}</dl>{section !== 'mcp' && <p className="help">{t('ai.extensions.builtinSkills')}</p>}</>}
+    {status && section !== 'mcp' && <p className="help">{t('ai.extensions.builtinSkills')}</p>}
     {probe && <section aria-labelledby="ai-local-probe-result"><h3 id="ai-local-probe-result">{t('ai.extensions.probeResult')}</h3><p role="status" className="notice">{t(probe.localEnabled ? 'ai.extensions.probeQualified' : 'ai.extensions.probeUnqualified')}</p><Literal value={probe} /></section>}
     {error && <div role="alert" className="notice error"><p>{t(`common:errors.${error}`)}</p>{blocked ? <><p>{t('ai.refreshRequired')}</p><button type="button" onClick={onReload}>{t('state.reload')}</button></> : !status && available ? <button type="button" onClick={() => setVersion(value => value + 1)}>{t('common:actions.retry')}</button> : null}</div>}
     {sizeError && <p role="alert" className="error-text">{t('ai.extensions.bodyLimit')}</p>}

@@ -337,13 +337,13 @@ export function ProviderPanel({
           }} />
         </div>
         <div>
-          <label htmlFor="ai-provider-protocol">{t('ai.setup.protocol')}</label>
+          <label htmlFor="ai-provider-protocol">{t('ai.fields.protocol')}</label>
           <select id="ai-provider-protocol" value={protocol} disabled={disabled || testing} onChange={event => setProtocol(event.target.value as AiProtocol)}>
             {protocols.map(item => <option key={item} value={item}>{t(`ai.protocols.${item}`)}</option>)}
           </select>
         </div>
         <div className="full">
-          <label htmlFor="ai-provider-url">{t('ai.setup.baseUrl')}</label>
+          <label htmlFor="ai-provider-url">{t('ai.fields.baseUrl')}</label>
           <input id="ai-provider-url" type="url" value={baseUrl} disabled={disabled || testing} placeholder="https://api.openai.com/v1" onChange={event => setBaseUrl(event.target.value)} />
           <p className="help">{t('ai.providers.baseUrlHelp')}</p>
         </div>

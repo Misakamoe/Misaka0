@@ -17,10 +17,13 @@ function FieldTemplate({ id, label, displayLabel, required, children, descriptio
   const isLang = /(?:_|^)defaultLanguage$|(?:_|^)language$/i.test(id);
   return <div className={`schema-field${rawErrors?.length ? ' has-error' : ''}`}>
     {displayLabel && <div className="field-label">
-      {isLang && <span className="setting-row-icon" aria-hidden="true">
-        <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="10" cy="10" r="7" /><path d="M3.4 10h13.2M10 3a11 11 0 0 1 0 14M10 3a11 11 0 0 0 0 14" /></svg>
-      </span>}
-      <label htmlFor={id}>{label}</label>{required && <span className="help">{t('state.required')}</span>}
+      <span className="field-label-title">
+        {isLang && <span className="setting-row-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="10" cy="10" r="7" /><path d="M3.4 10h13.2M10 3a11 11 0 0 1 0 14M10 3a11 11 0 0 0 0 14" /></svg>
+        </span>}
+        <label htmlFor={id}>{label}</label>
+      </span>
+      {required && <span className="help">{t('state.required')}</span>}
     </div>}
     {description}{children}{errors}{help}
   </div>;
@@ -135,7 +138,7 @@ export function SchemaForm({ descriptor, snapshot, onSave, onDirty, onReload }: 
     delete schema.description;
     if (field) {
       schema.title = t(field.labelKey);
-      const descText = field.descriptionKey ? t(field.descriptionKey).trim() : '';
+      const descText = field.descriptionKey ? t(field.descriptionKey).trim().replace(/[。.]$/, '') : '';
       const effectText = t(field.readOnly ? 'settings.readOnly' : field.effect === 'restart_required' ? 'settings.restart' : 'settings.immediate').trim();
       const help = [descText, effectText].filter(Boolean).join(' · ');
       ui['ui:description'] = help;
