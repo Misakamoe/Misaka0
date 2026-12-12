@@ -468,16 +468,16 @@ function PreferenceForm({ initial, onDirty, onSaved }: { initial: Preference; on
   }}>
     {error && <p role="alert" className="notice error">{t(`common:errors.${error}`)}</p>}
     {saved && <p role="status" className="notice">{t(preference.menuSynced ? 'state.saved' : 'preferences.menuPending')}</p>}
-    <div className="setting-row-head">
-      <span className="setting-row-icon" aria-hidden="true">
-        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="10" cy="10" r="7" /><path d="M3.4 10h13.2M10 3a11 11 0 0 1 0 14M10 3a11 11 0 0 0 0 14" /></svg>
-      </span>
-      <div className="setting-row-body">
+    <div className="field-label">
+      <span className="field-label-title">
+        <span className="setting-row-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="10" cy="10" r="7" /><path d="M3.4 10h13.2M10 3a11 11 0 0 1 0 14M10 3a11 11 0 0 0 0 14" /></svg>
+        </span>
         <label htmlFor="language-preference">{t('preferences.language')}</label>
-        <p className="help" id="language-help">{t('preferences.languageHelp')}</p>
-      </div>
+      </span>
     </div>
     <MiuixSelect id="language-preference" value={language} disabled={busy} ariaDescribedBy="language-help" options={languagePreferences.map((value) => ({ value, label: t(`common:languages.${value}`) }))} onChange={(next) => { const nextLang = next as LanguagePreference; setLanguage(nextLang); onDirty(nextLang !== preference.language); setSaved(false); }} />
+    <p className="help" id="language-help">{t('preferences.languageHelp')}</p>
     <p className="help">{t('preferences.resolved', { language: t(`common:languages.${preference.resolvedLanguage}`) })}</p>
     <div className="form-footer" data-dirty={dirty ? 'true' : undefined}>
       <span className="help">{t(dirty ? 'state.dirty' : 'state.unchanged')}</span>

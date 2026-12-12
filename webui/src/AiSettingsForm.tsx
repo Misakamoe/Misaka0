@@ -84,9 +84,9 @@ export function AiSchemaForm<T extends Record<string, unknown>>({ contract, init
   const [error, setError] = useState<string>();
   const [invalid, setInvalid] = useState(false);
   const [invalidFields, setInvalidFields] = useState<string[]>([]);
+  const [dirty, setDirty] = useState(false);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  const dirty = JSON.stringify(value) !== JSON.stringify(initialValue);
   function localize(source: RJSFSchema, name = '', path = ''): [RJSFSchema, UiSchema] {
     const schema = structuredClone(source);
     const ui: UiSchema = {};
@@ -145,7 +145,11 @@ export function AiSchemaForm<T extends Record<string, unknown>>({ contract, init
       onError={() => { setInvalidFields([]); setInvalid(true); }} onChange={(event, fieldId) => {
         const next = event.formData ?? {};
         setValue(next); setError(undefined); setInvalid(false); setInvalidFields([]);
-        if (fieldId !== undefined) onDirty(JSON.stringify(next) !== JSON.stringify(initialValue));
+        if (fieldId !== undefined) {
+          const changed = JSON.stringify(next) !== JSON.stringify(initialValue);
+          setDirty(changed);
+          onDirty(changed);
+        }
       }}
       onSubmit={async () => {
         if (busy) return;
@@ -157,14 +161,14 @@ export function AiSchemaForm<T extends Record<string, unknown>>({ contract, init
           setInvalid(true); return;
         }
         setBusy(true);
-        try { await onSave(parsed.data); if (mounted.current && clearDirtyOnSubmit) onDirty(false); }
+        try { await onSave(parsed.data); if (mounted.current && clearDirtyOnSubmit) { setDirty(false); onDirty(false); } }
         catch (failure) { setError(errorCode(failure)); }
         finally { setBusy(false); }
       }}>
       <div className="form-footer" data-dirty={dirty ? 'true' : undefined}>
         <span className="help">{t(dirty ? 'state.dirty' : 'state.unchanged')}</span>
         <div className="ai-pill-row">
-          {dirty && <button type="button" disabled={busy} onClick={() => { setValue(initialValue); setError(undefined); setInvalid(false); setInvalidFields([]); onDirty(false); }}>{t('common:actions.cancel')}</button>}
+          {dirty && <button type="button" disabled={busy} onClick={() => { setValue(initialValue); setDirty(false); setError(undefined); setInvalid(false); setInvalidFields([]); onDirty(false); }}>{t('common:actions.cancel')}</button>}
           <button type="submit" className="primary" disabled={busy || requireDirty && !dirty}>{t(busy ? 'common:actions.saving' : submitKey)}</button>
         </div>
       </div>

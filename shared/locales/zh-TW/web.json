@@ -914,7 +914,7 @@
       }
     },
     "relay": {
-      "enabled": "啟用替身模式（允許訪客透過私聊 /contact 聯繫主人）",
+      "enabled": "啟用替身模式",
       "ownerBound": "已綁定目前主人帳號",
       "ownerUnbound": "尚未綁定主人，啟用後會自動綁定",
       "contactsTitle": "聯絡人與聊天記錄",

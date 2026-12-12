@@ -35,7 +35,7 @@
   --backdrop: rgba(20, 26, 34, .34);
   --topbar-bg: rgba(248, 247, 244, .94);
   --glass-card: linear-gradient(155deg, rgba(255, 255, 255, .82) 0%, rgba(255, 255, 255, .56) 100%);
-  --glass-card-hover: linear-gradient(155deg, rgba(255, 255, 255, .94) 0%, rgba(255, 255, 255, .74) 100%);
+  --glass-card-hover: #f7faf8;
   --glass-bg: rgba(253, 253, 251, .94);
   --glass-control: rgba(255, 255, 255, .62);
   --glass-control-hover: rgba(255, 255, 255, .92);
@@ -95,7 +95,7 @@
   --backdrop: rgba(4, 6, 10, .62);
   --topbar-bg: rgba(14, 18, 26, .93);
   --glass-card: rgba(18, 23, 34, .44);
-  --glass-card-hover: rgba(28, 35, 50, .54);
+  --glass-card-hover: #1b2231;
   --glass-bg: rgba(18, 23, 34, .93);
   --glass-control: rgba(255, 255, 255, .045);
   --glass-control-hover: rgba(255, 255, 255, .095);
@@ -879,7 +879,9 @@ th p { margin-bottom: 0; }
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 6px 2px 2px;
+  padding: 6px 2px;
+  margin-block: auto;
+  user-select: none;
 }
 .seg-clock-group {
   display: inline-flex;
@@ -979,23 +981,6 @@ th p { margin-bottom: 0; }
 .bento-accent-chestnut .bento-icon { color: var(--chestnut); background: var(--chestnut-soft); border-color: transparent; }
 .bento-accent-orange .bento-icon { color: var(--railgun-orange); background: var(--railgun-orange-soft); border-color: transparent; }
 .bento-accent-danger .bento-icon { color: var(--danger); background: var(--danger-soft); border-color: transparent; }
-.bento-status-ok {
-  font-size: 1rem;
-  font-weight: 600;
-  color: var(--text);
-  line-height: 1.3;
-}
-.bento-error-body {
-  display: grid;
-  gap: 4px;
-}
-.bento-error-msg {
-  font-size: .84rem;
-  font-weight: 600;
-  color: var(--danger);
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
 .bento-num {
   font-size: clamp(1.45rem, 2.3vw, 1.9rem);
   font-weight: 680;
@@ -1003,12 +988,6 @@ th p { margin-bottom: 0; }
   color: var(--text);
   font-variant-numeric: tabular-nums;
   line-height: 1.1;
-}
-.bento-num-sm {
-  font-size: clamp(1.18rem, 1.8vw, 1.5rem);
-}
-.bento-num-token {
-  font-size: clamp(1.7rem, 2.8vw, 2.2rem);
 }
 .bento-num-danger {
   color: var(--danger);
@@ -1340,13 +1319,6 @@ th p { margin-bottom: 0; }
   color: var(--text);
   padding: 4px 0;
 }
-.extension-probe-bar {
-  margin-top: 14px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
 
 /* Miuix Glass Date & Time Picker */
 .miuix-dt { position: relative; }
@@ -1500,10 +1472,7 @@ fieldset,
 .schema-editor .field-object > fieldset > legend:empty { display: none; }
 .schema-editor input:not([type='checkbox']), .schema-editor select, .schema-editor textarea { width: 100%; }
 .schema-editor .help, .schema-editor .field-description { margin: 6px 0; }
-.schema-editor .field-radio-group label, .schema-editor .checkbox label { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; }
-.ai-check-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px 18px; align-items: center; }
-.ai-check-row label,
-.checkbox-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 10px; border-radius: var(--radius-sm); background: var(--subtle); }
+.schema-editor .field-radio-group label, .schema-editor .checkbox label { display: flex; align-items: center; justify-content: space-between; flex-direction: row-reverse; gap: 12px; padding: 4px 0; }
 .schema-editor .array-item { margin-bottom: 12px; }
 .schema-editor .array-item-toolbox { display: flex; gap: 6px; }
 .array-row { display: flex; flex-direction: column; align-items: stretch; gap: 10px; margin-bottom: 16px; }
@@ -1519,16 +1488,6 @@ fieldset,
   gap: 14px;
 }
 .module-card-copy {
-  flex: 1;
-  min-width: 0;
-}
-.setting-row-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 14px;
-  margin-bottom: 12px;
-}
-.setting-row-body {
   flex: 1;
   min-width: 0;
 }
