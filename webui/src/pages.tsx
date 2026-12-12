@@ -105,49 +105,86 @@ function RollingNumber({ value, language }: { value: number; language: string })
   return <>{new Intl.NumberFormat(language).format(display)}</>;
 }
 
+function buildBoltRibbon(xStart: number, xEnd: number, minHalfW: number, maxHalfW: number, maxAmp: number): string {
+  const pts: Array<{ x: number; y: number; w: number }> = [{ x: xStart, y: 22, w: 0 }];
+  let x = xStart;
+  let bias = Math.random() < 0.5 ? -1 : 1;
+  while (x < xEnd - 36) {
+    const step = Math.random() < 0.35 ? 16 + Math.random() * 20 : 38 + Math.random() * 54;
+    x = Math.min(xEnd - 18, x + step);
+    const t = (x - xStart) / (xEnd - xStart);
+    const env = Math.sin(Math.PI * t);
+    if (Math.random() < 0.65) bias = -bias;
+    const spike = Math.random() < 0.28 ? 1 : 0.25 + Math.random() * 0.55;
+    const y = Math.max(4, Math.min(40, 22 + bias * maxAmp * spike * (0.45 + 0.55 * env)));
+    const w = (minHalfW + Math.random() * (maxHalfW - minHalfW)) * (0.35 + 0.65 * env);
+    pts.push({ x, y, w });
+  }
+  pts.push({ x: xEnd, y: 22, w: 0 });
+  const top = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${(p.y - p.w).toFixed(1)}`).join(' ');
+  const bot = pts.slice(1, -1).reverse().map((p) => `L ${p.x.toFixed(1)} ${(p.y + p.w).toFixed(1)}`).join(' ');
+  return `${top} ${bot} Z`;
+}
+
+function buildLeakSparks(): string {
+  const count = 3 + Math.floor(Math.random() * 2);
+  const segs: string[] = [];
+  for (let i = 0; i < count; i++) {
+    const startX = 48 + Math.random() * 544;
+    const startY = 16 + Math.random() * 12;
+    const dirY = Math.random() < 0.55 ? 1 : -1;
+    const dirX = Math.random() < 0.5 ? -1 : 1;
+    let x = startX;
+    let y = startY;
+    let d = `M ${x.toFixed(1)} ${y.toFixed(1)}`;
+    const steps = 3 + Math.floor(Math.random() * 2);
+    for (let s = 0; s < steps; s++) {
+      x += dirX * (8 + Math.random() * 18) + (Math.random() - 0.5) * 14;
+      y += dirY * (9 + Math.random() * 14);
+      d += ` L ${x.toFixed(1)} ${y.toFixed(1)}`;
+      if (s === 1 && Math.random() < 0.7) {
+        const fx = x + (Math.random() < 0.5 ? -1 : 1) * (10 + Math.random() * 16);
+        const fy = y + dirY * (8 + Math.random() * 12);
+        segs.push(`M ${x.toFixed(1)} ${y.toFixed(1)} L ${fx.toFixed(1)} ${fy.toFixed(1)}`);
+      }
+    }
+    segs.push(d);
+  }
+  return segs.join(' ');
+}
+
+function createRailgunPaths() {
+  return {
+    main: buildBoltRibbon(6, 634, 1.3, 3.6, 15),
+    coil: buildBoltRibbon(24 + Math.random() * 60, 560 + Math.random() * 56, 0.55, 1.5, 18),
+    leak: buildLeakSparks(),
+  };
+}
+
 function RailgunArc({ totalTokens, active }: { totalTokens: number; active: boolean }) {
   const tier = totalTokens >= 5_000_000 ? 'overdrive' : totalTokens >= 1_000_000 ? 'high' : totalTokens >= 100_000 ? 'mid' : 'low';
+  const [paths, setPaths] = useState(createRailgunPaths);
   return <div className={`railgun-track railgun-${tier}${active ? ' active' : ''}`} aria-hidden="true">
-    <svg className="railgun-svg" viewBox="0 0 400 34" preserveAspectRatio="none">
-      <defs>
-        <filter id="misaka-bolt-glow" x="-10%" y="-80%" width="120%" height="260%">
-          <feGaussianBlur stdDeviation="2.4" result="blur" />
-          <feMerge>
-            <feMergeNode in="blur" />
-            <feMergeNode in="SourceGraphic" />
-          </feMerge>
-        </filter>
-      </defs>
-      <line className="railgun-rail" x1="0" y1="17" x2="400" y2="17" />
-      {active && <>
-        <g className="bolt-layer bolt-frame-a" filter="url(#misaka-bolt-glow)">
-          <path className="bolt-glow bolt-thick" d="M 0 18 L 19 13 L 35 23 L 54 9 L 74 22 L 98 11 L 120 24 L 142 12" />
-          <path className="bolt-glow bolt-mid" d="M 142 12 L 165 20 L 188 8 L 214 23 L 241 13 L 266 22 L 286 9" />
-          <path className="bolt-glow bolt-thin" d="M 286 9 L 312 20 L 338 12 L 366 21 L 386 15 L 400 17" />
-          <path className="bolt-fork" d="M 54 9 L 66 3 L 80 5 M 120 24 L 132 31 L 147 28 M 188 8 L 203 2 L 220 6 M 266 22 L 280 29 L 296 26 M 338 12 L 352 5 L 367 7" />
-          <path className="bolt-core bolt-core-thick" d="M 0 18 L 19 13 L 35 23 L 54 9 L 74 22 L 98 11 L 120 24 L 142 12" />
-          <path className="bolt-core bolt-core-mid" d="M 142 12 L 165 20 L 188 8 L 214 23 L 241 13 L 266 22 L 286 9" />
-          <path className="bolt-core bolt-core-thin" d="M 286 9 L 312 20 L 338 12 L 366 21 L 386 15 L 400 17" />
-        </g>
-        <g className="bolt-layer bolt-frame-b" filter="url(#misaka-bolt-glow)">
-          <path className="bolt-glow bolt-thick" d="M 0 16 L 24 22 L 46 10 L 67 25 L 91 13 L 112 7 L 136 22" />
-          <path className="bolt-glow bolt-mid" d="M 136 22 L 159 11 L 182 25 L 207 10 L 231 19 L 255 8 L 280 23" />
-          <path className="bolt-glow bolt-thin" d="M 280 23 L 306 12 L 329 24 L 357 10 L 380 19 L 400 16" />
-          <path className="bolt-fork" d="M 67 25 L 81 31 L 96 29 M 159 11 L 172 4 L 187 3 M 255 8 L 270 2 L 283 5 M 329 24 L 343 31 L 359 28" />
-          <path className="bolt-core bolt-core-thick" d="M 0 16 L 24 22 L 46 10 L 67 25 L 91 13 L 112 7 L 136 22" />
-          <path className="bolt-core bolt-core-mid" d="M 136 22 L 159 11 L 182 25 L 207 10 L 231 19 L 255 8 L 280 23" />
-          <path className="bolt-core bolt-core-thin" d="M 280 23 L 306 12 L 329 24 L 357 10 L 380 19 L 400 16" />
-        </g>
-        <g className="bolt-layer bolt-frame-c" filter="url(#misaka-bolt-glow)">
-          <path className="bolt-glow bolt-thick" d="M 0 17 L 16 11 L 39 24 L 61 12 L 84 20 L 106 8 L 131 23 L 148 14" />
-          <path className="bolt-glow bolt-mid" d="M 148 14 L 173 24 L 196 11 L 222 21 L 247 9 L 272 22 L 292 13" />
-          <path className="bolt-glow bolt-thin" d="M 292 13 L 319 22 L 344 10 L 372 20 L 390 15 L 400 17" />
-          <path className="bolt-fork" d="M 39 24 L 51 31 L 64 28 M 106 8 L 120 2 L 134 4 M 247 9 L 260 3 L 274 5" />
-          <path className="bolt-core bolt-core-thick" d="M 0 17 L 16 11 L 39 24 L 61 12 L 84 20 L 106 8 L 131 23 L 148 14" />
-          <path className="bolt-core bolt-core-mid" d="M 148 14 L 173 24 L 196 11 L 222 21 L 247 9 L 272 22 L 292 13" />
-          <path className="bolt-core bolt-core-thin" d="M 292 13 L 319 22 L 344 10 L 372 20 L 390 15 L 400 17" />
-        </g>
-      </>}
+    <svg className="railgun-svg" viewBox="0 0 640 44" preserveAspectRatio="xMidYMid meet">
+      <line className="railgun-rail" x1="8" y1="22" x2="632" y2="22" />
+      {active && <g className="railgun-bolt-group">
+        <path
+          className="railgun-bolt-path railgun-bolt-main"
+          pathLength={1000}
+          d={paths.main}
+          onAnimationIteration={() => setPaths(createRailgunPaths())}
+        />
+        <path
+          className="railgun-bolt-path railgun-bolt-coil"
+          pathLength={1000}
+          d={paths.coil}
+        />
+        <path
+          className="railgun-bolt-leak"
+          pathLength={1000}
+          d={paths.leak}
+        />
+      </g>}
     </svg>
   </div>;
 }
@@ -267,7 +304,7 @@ export function StatusPage({ refreshSignal = 0, timeZone = DEFAULT_BOT_TIME_ZONE
         </div>}
       </div>
 
-      {data.ai && <div className="bento-card bento-tile bento-full bento-accent-orange">
+      {data.ai && <div className="bento-card bento-tile bento-full bento-accent-orange bento-railgun">
         <div className="bento-tile-head">
           <span className="bento-label">{t('status.aiTokens')}</span>
           <span className="bento-sub mono">{t('status.aiTokensDetail', { input: num(data.ai.inputTokens), output: num(data.ai.outputTokens) })}</span>

@@ -992,31 +992,39 @@ th p { margin-bottom: 0; }
 .bento-num-danger {
   color: var(--danger);
 }
-/* Misaka Irregular Forked Lightning Arc (fast crackle, tapered thickness, consumption color tiers) */
+/* Railgun T style luminous plasma lightning (fast stroke sweep -> white-hot flash -> fade) */
 .railgun-track {
-  --bolt-color: #3b82f6;
-  --bolt-fork-color: #60a5fa;
+  --bolt-stroke: #7dd3fc;
+  --bolt-leak: #bae6fd;
+  --bolt-glow: rgba(56, 189, 248, .75);
+  --bolt-fill: #f8feff;
   position: relative;
-  height: 34px;
+  height: 40px;
   width: 100%;
   margin-top: 2px;
 }
 .railgun-track.railgun-mid {
-  --bolt-color: #0ea5e9;
-  --bolt-fork-color: #38bdf8;
+  --bolt-stroke: #67e8f9;
+  --bolt-leak: #a5f3fc;
+  --bolt-glow: rgba(34, 211, 238, .8);
+  --bolt-fill: #f0fdff;
 }
 .railgun-track.railgun-high {
-  --bolt-color: #f59e0b;
-  --bolt-fork-color: #fbbf24;
+  --bolt-stroke: #fcd34d;
+  --bolt-leak: #fde68a;
+  --bolt-glow: rgba(251, 191, 36, .8);
+  --bolt-fill: #fffdf5;
 }
 .railgun-track.railgun-overdrive {
-  --bolt-color: #ef4444;
-  --bolt-fork-color: #fb923c;
+  --bolt-stroke: #fb7a4b;
+  --bolt-leak: #fca583;
+  --bolt-glow: rgba(235, 78, 38, .88);
+  --bolt-fill: #fff6f2;
 }
 .railgun-svg {
   display: block;
   width: 100%;
-  height: 34px;
+  height: 40px;
   overflow: visible;
 }
 .railgun-rail {
@@ -1024,58 +1032,95 @@ th p { margin-bottom: 0; }
   stroke-width: 1.5;
   stroke-linecap: round;
 }
-.bolt-glow {
-  fill: none;
-  stroke: var(--bolt-color);
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  opacity: .88;
+.railgun-bolt-group {
+  filter: drop-shadow(0 0 5px var(--bolt-glow)) drop-shadow(0 0 11px var(--bolt-glow));
 }
-.bolt-thick { stroke-width: 5.4; }
-.bolt-mid { stroke-width: 3.2; }
-.bolt-thin { stroke-width: 1.7; }
-.bolt-fork {
+.railgun-bolt-path {
+  fill: var(--bolt-fill);
+  stroke: var(--bolt-stroke);
+  stroke-width: 1.6;
+  stroke-dasharray: 1000;
+  stroke-dashoffset: 1000;
+  stroke-linejoin: miter;
+  stroke-miterlimit: 4;
+}
+.bento-card.bento-railgun {
+  overflow: visible;
+}
+.railgun-bolt-main {
+  animation: railgun-draw 1.05s cubic-bezier(0.38, 0.58, 0.58, 1) infinite;
+}
+.railgun-bolt-coil {
+  animation: railgun-draw 1.05s cubic-bezier(0.38, 0.58, 0.58, 1) .1s infinite;
+}
+.railgun-bolt-leak {
   fill: none;
-  stroke: var(--bolt-fork-color);
+  stroke: var(--bolt-leak);
   stroke-width: 1.25;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  opacity: .82;
+  stroke-dasharray: 1000;
+  stroke-dashoffset: 1000;
+  stroke-linejoin: miter;
+  stroke-linecap: butt;
+  pointer-events: none;
+  animation: railgun-leak 1.05s cubic-bezier(0.22, 0.61, 0.36, 1) .16s infinite;
 }
-.bolt-core {
-  fill: none;
-  stroke: #ffffff;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+@keyframes railgun-leak {
+  0%, 12% {
+    stroke-opacity: 0;
+    stroke-dashoffset: 1000;
+    stroke-width: 1.7px;
+  }
+  26% {
+    stroke-opacity: .92;
+    stroke-dashoffset: 240;
+    stroke-width: 1.25px;
+  }
+  42% {
+    stroke-opacity: .85;
+    stroke-dashoffset: 0;
+    stroke-width: 1px;
+  }
+  58%, 100% {
+    stroke-opacity: 0;
+    stroke-dashoffset: 0;
+    stroke-width: .55px;
+  }
 }
-.bolt-core-thick { stroke-width: 2.3; }
-.bolt-core-mid { stroke-width: 1.4; }
-.bolt-core-thin { stroke-width: 0.75; }
-.bolt-frame-a {
-  animation: bolt-crackle-a .39s steps(1, end) infinite;
-}
-.bolt-frame-b {
-  animation: bolt-crackle-b .39s steps(1, end) infinite;
-}
-.bolt-frame-c {
-  animation: bolt-crackle-c .39s steps(1, end) infinite;
-}
-@keyframes bolt-crackle-a {
-  0%, 33% { opacity: 1; }
-  34%, 100% { opacity: 0; }
-}
-@keyframes bolt-crackle-b {
-  0%, 33% { opacity: 0; }
-  34%, 66% { opacity: 1; }
-  67%, 100% { opacity: 0; }
-}
-@keyframes bolt-crackle-c {
-  0%, 66% { opacity: 0; }
-  67%, 100% { opacity: 1; }
+@keyframes railgun-draw {
+  0% {
+    fill-opacity: 0;
+    stroke-opacity: 0;
+    stroke-dashoffset: 1000;
+    stroke-width: 3.4px;
+  }
+  10% {
+    stroke-opacity: .95;
+  }
+  30% {
+    fill-opacity: 0;
+    stroke-width: 1.2px;
+  }
+  52% {
+    stroke-opacity: 1;
+    fill-opacity: .98;
+    stroke-width: 1px;
+  }
+  72%, 100% {
+    fill-opacity: 0;
+    stroke-opacity: 0;
+    stroke-dashoffset: 0;
+    stroke-width: .8px;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .bolt-frame-a { animation: none; opacity: 1; }
-  .bolt-frame-b, .bolt-frame-c { animation: none; opacity: 0; }
+  .railgun-bolt-main,
+  .railgun-bolt-coil {
+    animation: none;
+    fill-opacity: .92;
+    stroke-opacity: 1;
+    stroke-dashoffset: 0;
+    stroke-width: 1.2px;
+  }
 }
 
 .resource-head {
