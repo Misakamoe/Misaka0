@@ -1639,10 +1639,11 @@ input[type='file']::file-selector-button:hover {
 .ai-tool-groups section + section { margin-top: 18px; }
 .ai-tool-groups h3 { margin: 0 0 8px; font-size: .8rem; font-weight: 640; color: var(--accent); text-transform: uppercase; letter-spacing: .05em; }
 .ai-tool-option {
-  display: grid;
-  grid-template-columns: 18px minmax(0, 1fr);
-  align-items: start;
-  gap: 10px;
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   margin: 0;
   padding: 10px 10px;
   border-top: 1px solid var(--line);
@@ -1650,7 +1651,8 @@ input[type='file']::file-selector-button:hover {
   cursor: pointer;
 }
 .ai-tool-option:hover { background: var(--glass-control-hover); }
-.ai-tool-option input { margin: 1px 0 0; }
+.ai-tool-option > input { flex-shrink: 0; margin: 0; }
+.ai-tool-option > span { min-width: 0; flex: 1; }
 .ai-tool-name { display: block; font-size: .85rem; font-weight: 560; }
 .ai-tool-details { display: block; margin-top: 4px; }
 .ai-tool-option code { display: inline-block; font-size: .72rem; color: var(--muted); overflow-wrap: anywhere; }

@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { aiDefaultTools, aiInteractiveBudget, type AiPreset, type AiReasoningEffort, type AiSettings } from '../../../shared/schemas/ai';
 import { aiProviderModelsResultSchema } from '../../../shared/schemas/ai-admin';
-import { AiToolSelector, type AiToolPickerState } from '../AiToolPicker';
 import { errorCode, query } from '../api';
 import { NumberInput } from '../NumberInput';
 
@@ -21,10 +20,9 @@ function uniquePresetId(base: string, existing: readonly AiPreset[]): string {
 }
 
 export function PresetPanel({
-  settings, tools, disabled, onDirty, onSave,
+  settings, disabled, onDirty, onSave,
 }: {
   settings: AiSettings;
-  tools: AiToolPickerState;
   disabled: boolean;
   onDirty(dirty: boolean): void;
   onSave(next: AiSettings): Promise<void>;
@@ -35,7 +33,6 @@ export function PresetPanel({
   const [providerId, setProviderId] = useState('');
   const [model, setModel] = useState('');
   const [system, setSystem] = useState('');
-  const [selectedTools, setSelectedTools] = useState<string[]>([]);
   const [inputs, setInputs] = useState<AiPreset['inputCapabilities']>(['text']);
   const [outputs, setOutputs] = useState<AiPreset['outputCapabilities']>(['text']);
   const [budgetMode, setBudgetMode] = useState<'usage' | 'cost'>('usage');
@@ -63,7 +60,6 @@ export function PresetPanel({
     setProviderId(defaultProvider?.id ?? '');
     setModel('');
     setSystem('');
-    setSelectedTools([...aiDefaultTools]);
     setInputs(['text']);
     setOutputs(['text']);
     setBudgetMode('usage');
@@ -87,7 +83,6 @@ export function PresetPanel({
     setProviderId(preset.providerId);
     setModel(preset.model);
     setSystem(preset.system ?? '');
-    setSelectedTools([...preset.tools]);
     setInputs([...preset.inputCapabilities]);
     setOutputs([...preset.outputCapabilities]);
     setBudgetMode(preset.budgetMode ?? 'usage');
@@ -148,7 +143,7 @@ export function PresetPanel({
       providerId,
       model: trimmedModel,
       ...(system.trim() ? { system: system.trim() } : {}),
-      tools: selectedTools,
+      tools: existing ? [...existing.tools] : [...(settings.presets[0]?.tools ?? aiDefaultTools)],
       inputCapabilities: inputs,
       outputCapabilities: outputs,
       budgetMode,
@@ -303,10 +298,6 @@ export function PresetPanel({
         </div>
       </div>
 
-      <div style={{ marginTop: 16 }}>
-        <AiToolSelector id="ai-preset-tools" value={selectedTools} onChange={setSelectedTools} disabled={disabled} state={tools} />
-      </div>
-
       <div className="button-row sticky-save">
         <button type="button" disabled={disabled} onClick={() => setEditing(null)}>{t('common:actions.cancel')}</button>
         <button type="submit" className="primary" disabled={disabled}>{t('common:actions.save')}</button>
@@ -331,7 +322,6 @@ export function PresetPanel({
           </div>
         </div>
         <div className="ai-card-meta">
-          <span>{t('ai.presets.toolsCount', { count: preset.tools.length })}</span>
           <span>{t(`ai.presets.modes.${preset.budgetMode ?? 'cost'}`)}</span>
           <span>{preset.budget.maxInputTokens} / {preset.budget.maxOutputTokens} tokens</span>
         </div>

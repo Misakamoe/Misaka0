@@ -1,10 +1,11 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Confirmation } from '../../shared/schemas';
-import { resolveSearchEngine, type AiCredentialChange, type AiSettings } from '../../shared/schemas/ai';
+import { aiDefaultTools, resolveSearchEngine, type AiCredentialChange, type AiSettings } from '../../shared/schemas/ai';
 import { aiAdminSnapshotSchema, aiToolCatalogSchema, type AiAdminSnapshot, type AiToolCatalog } from '../../shared/schemas/ai-admin';
 import { action, ApiError, errorCode, query } from './api';
 import { AiSetupForm } from './AiSetupForm';
+import { AiToolSelector, type AiToolPickerState } from './AiToolPicker';
 import { ConfirmDialog } from './ConfirmDialog';
 import { FabStack } from './FabStack';
 import { ProviderPanel } from './ai/ProviderPanel';
@@ -14,7 +15,47 @@ import { LimitsSearchPanel } from './ai/LimitsSearchPanel';
 
 const AiExtensionPanel = lazy(() => import('./AiExtensionPanel').then(module => ({ default: module.AiExtensionPanel })));
 
-type AiTab = 'providers' | 'presets' | 'grants' | 'limits' | 'skills' | 'mcp';
+type AiTab = 'providers' | 'presets' | 'grants' | 'limits' | 'skills' | 'mcp' | 'tools';
+
+function unifiedPresetTools(settings: AiSettings): string[] {
+  if (!settings.presets.length) return [...aiDefaultTools];
+  return [...new Set(settings.presets.flatMap(preset => preset.tools))];
+}
+
+function sameTools(left: readonly string[], right: readonly string[]): boolean {
+  if (left.length !== right.length) return false;
+  const set = new Set(left);
+  return right.every(item => set.has(item));
+}
+
+function AiToolsPanel({
+  settings, tools, disabled, onDirty, onSave,
+}: {
+  settings: AiSettings;
+  tools: AiToolPickerState;
+  disabled: boolean;
+  onDirty(dirty: boolean): void;
+  onSave(next: AiSettings): Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const initial = unifiedPresetTools(settings);
+  const [selected, setSelected] = useState<string[]>(initial);
+  const dirty = !sameTools(selected, initial);
+  useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
+  const noPresets = settings.presets.length === 0;
+  return <form onSubmit={event => {
+    event.preventDefault();
+    if (disabled || noPresets || !dirty) return;
+    void onSave({ ...settings, presets: settings.presets.map(preset => ({ ...preset, tools: selected })) }).catch(() => {});
+  }}>
+    <AiToolSelector id="ai-global-tools" value={selected} onChange={setSelected} disabled={disabled || noPresets} state={tools} />
+    {noPresets && <p className="help">{t('ai.presets.empty')}</p>}
+    {dirty && <div className="button-row sticky-save">
+      <button type="button" disabled={disabled} onClick={() => setSelected(initial)}>{t('common:actions.cancel')}</button>
+      <button type="submit" className="primary" disabled={disabled || noPresets}>{t('common:actions.save')}</button>
+    </div>}
+  </form>;
+}
 
 function parseSnapshot(value: unknown): AiAdminSnapshot {
   const parsed = aiAdminSnapshotSchema.safeParse(value);
@@ -57,7 +98,7 @@ export function AiAdminPage({ onDirty, clearSensitive }: { onDirty(dirty: boolea
   }, [version]);
 
   useEffect(() => {
-    if (tab !== 'presets' || data?.revision === undefined) return;
+    if (tab !== 'tools' || data?.revision === undefined) return;
     let active = true;
     setToolsLoading(true);
     setToolsError(undefined);
@@ -177,6 +218,10 @@ export function AiAdminPage({ onDirty, clearSensitive }: { onDirty(dirty: boolea
             onClick={() => { setTab(current => current === 'mcp' ? 'providers' : 'mcp'); setChildDirty(false); setSaved(false); }}>
             {t('ai.extensions.counts.mcp')}
           </button>
+          <button type="button" className={tab === 'tools' ? 'primary' : undefined} aria-pressed={tab === 'tools'}
+            onClick={() => { setTab(current => current === 'tools' ? 'providers' : 'tools'); setChildDirty(false); setSaved(false); }}>
+            {t('ai.toolPicker.title')}
+          </button>
         </>}
       </div>
     </section>
@@ -199,6 +244,9 @@ export function AiAdminPage({ onDirty, clearSensitive }: { onDirty(dirty: boolea
         disabled={locked} clearSensitive={clearSensitive} onDirty={setChildDirty} onSave={saveSettings} />}
 
       {tab === 'presets' && <PresetPanel key={`presets-${data.revision}-${version}`} settings={data.settings}
+        disabled={locked} onDirty={setChildDirty} onSave={next => saveSettings(next)} />}
+
+      {tab === 'tools' && <AiToolsPanel key={`tools-${data.revision}-${version}`} settings={data.settings}
         tools={{ catalog: toolCatalog, loading: toolsLoading, error: toolsError, searchConfigured, localQualified: data.sandbox.qualified, reload: () => setToolsVersion(v => v + 1) }}
         disabled={locked} onDirty={setChildDirty} onSave={next => saveSettings(next)} />}
 
