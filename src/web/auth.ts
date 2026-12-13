@@ -52,7 +52,7 @@ export function createOidcAdapter(config: StartupConfig, options: { customFetch?
       response_types_supported: ['code'],
       id_token_signing_alg_values_supported: ['RS256'],
       code_challenge_methods_supported: ['S256'],
-    }, oidcClientId, { client_secret: oidcClientSecret, [client.clockTolerance]: 0 }, client.ClientSecretBasic(oidcClientSecret));
+    }, oidcClientId, { client_secret: oidcClientSecret, [client.clockTolerance]: FUTURE_SKEW }, client.ClientSecretBasic(oidcClientSecret));
     oidc.timeout = Math.min(config.requestTimeout, 15);
     oidc[client.customFetch] = (url, init) => {
       throwIfAborted(signal);
@@ -88,18 +88,19 @@ export function createOidcAdapter(config: StartupConfig, options: { customFetch?
         const tokens = await client.authorizationCodeGrant(configuration(signal, client), callback, {
           expectedState: attempt.state, expectedNonce: attempt.nonce,
           pkceCodeVerifier: attempt.verifier, idTokenExpected: true,
-        });
+        }, { client_id: oidcClientId });
         throwIfAborted(signal);
         const claims = tokens.claims();
+        const rawId = typeof claims?.id === 'string' && /^\d+$/.test(claims.id) ? Number(claims.id) : claims?.id;
         const now = Math.floor(Date.now() / 1000);
-        if (!claims || claims.iss !== OIDC_ISSUER || !validId(claims.id)
+        if (!claims || claims.iss !== OIDC_ISSUER || !validId(rawId)
           || !Number.isSafeInteger(claims.iat) || !Number.isSafeInteger(claims.exp)
           || claims.iat > now + FUTURE_SKEW || claims.iat < now - 300
           || claims.exp <= now || claims.exp <= claims.iat
           || claims.nonce !== attempt.nonce
           || !(claims.aud === oidcClientId || (Array.isArray(claims.aud) && claims.aud.includes(oidcClientId)))
           || (claims.is_bot !== undefined && claims.is_bot !== false)) throw new AppError('AUTH_INVALID');
-        return { id: claims.id, name: typeof claims.name === 'string' ? claims.name.slice(0, 128) : String(claims.id) };
+        return { id: rawId, name: typeof claims.name === 'string' ? claims.name.slice(0, 128) : String(rawId) };
       } catch {
         throwIfAborted(signal);
         throw new AppError('AUTH_INVALID');
