@@ -184,6 +184,54 @@ describe('AI-only native Markdown rendering', () => {
       blocks: [{ type: 'blockquote', blocks: [{ type: 'pre', text: 'code', language: 'js' }] }], skip_entity_detection: true,
     });
   });
+
+  it('renders inline and block LaTeX formulas into native Telegram mathematical_expression nodes', () => {
+    const sample = [
+      '因 $x(t)$ 是因果信号，$t<0$ 时 $x(t)=0$，故有',
+      '$$x(t) = x_e(t) + x_o(t),\\qquad x_e(t)=\\tfrac12[x(t)+x(-t)]$$',
+      '- $x_e(t)\\ \\Longleftrightarrow\\ X_r(\\omega)$（实部）',
+      '- \\(x_o(t)\\ \\Longleftrightarrow\\ jX_i(\\omega)\\)（虚部）',
+      '',
+      '\\[E = mc^2\\]',
+      '',
+      '```math',
+      'X(j\\omega) = \\int_{-\\infty}^{\\infty} x(t)e^{-j\\omega t}\\,dt',
+      '```',
+    ].join('\n');
+
+    expect(aiAnswerContent(sample)).toEqual({
+      blocks: [
+        paragraph([
+          '因 ', { type: 'mathematical_expression', expression: 'x(t)' },
+          ' 是因果信号，', { type: 'mathematical_expression', expression: 't<0' },
+          ' 时 ', { type: 'mathematical_expression', expression: 'x(t)=0' },
+          '，故有',
+        ]),
+        { type: 'mathematical_expression', expression: 'x(t) = x_e(t) + x_o(t),\\qquad x_e(t)=\\tfrac12[x(t)+x(-t)]' },
+        { type: 'list', items: [
+          { blocks: [paragraph([{ type: 'mathematical_expression', expression: 'x_e(t)\\ \\Longleftrightarrow\\ X_r(\\omega)' }, '（实部）'])] },
+          { blocks: [paragraph([{ type: 'mathematical_expression', expression: 'x_o(t)\\ \\Longleftrightarrow\\ jX_i(\\omega)' }, '（虚部）'])] },
+        ] },
+        { type: 'mathematical_expression', expression: 'E = mc^2' },
+        { type: 'mathematical_expression', expression: 'X(j\\omega) = \\int_{-\\infty}^{\\infty} x(t)e^{-j\\omega t}\\,dt' },
+      ],
+      skip_entity_detection: true,
+    });
+  });
+
+  it('keeps currency amounts, escaped dollars, and code-span/code-block math literal', () => {
+    expect(aiAnswerContent('Price is $5 and $10, or $USD only, or \\$x\\$.')).toEqual({
+      blocks: [paragraph('Price is $5 and $10, or $USD only, or $x$.')],
+      skip_entity_detection: true,
+    });
+    expect(aiAnswerContent('Inline `$x^2$` and:\n\n```ts\nconst a = "$$y^2$$";\n```')).toEqual({
+      blocks: [
+        paragraph(['Inline ', { type: 'code', text: '$x^2$' }, ' and:']),
+        { type: 'pre', text: 'const a = "$$y^2$$";', language: 'ts' },
+      ],
+      skip_entity_detection: true,
+    });
+  });
 });
 
 describe('AI rich presentation safety', () => {

@@ -5,6 +5,199 @@ import { AppError } from '../errors.js';
 
 type Blocks = NonNullable<InputRichMessageWithoutUpload['blocks']>;
 type AnswerContent = { blocks: Blocks; skip_entity_detection: true };
+type MathEntry = { kind: 'inline' | 'block'; expression: string };
+
+function uniqueSentinel(text: string): string {
+  let token = 'MISAKAMATH';
+  while (text.includes(token)) token += 'X';
+  return token;
+}
+
+function isEscaped(text: string, index: number): boolean {
+  let slashes = 0;
+  for (let i = index - 1; i >= 0 && text[i] === '\\'; i--) slashes++;
+  return (slashes & 1) === 1;
+}
+
+function extractMath(text: string): { source: string; sentinel: string; entries: MathEntry[] } {
+  if (!text.includes('$') && !text.includes('\\(') && !text.includes('\\[')) {
+    return { source: text, sentinel: '', entries: [] };
+  }
+  const sentinel = uniqueSentinel(text);
+  const entries: MathEntry[] = [];
+  let out = '';
+  let i = 0;
+  let lineStart = true;
+
+  const pushMath = (kind: 'inline' | 'block', raw: string) => {
+    const id = entries.length;
+    entries.push({ kind, expression: raw.trim() });
+    return `${sentinel}${kind === 'block' ? 'B' : 'I'}${id}E`;
+  };
+
+  while (i < text.length) {
+    // Skip fenced code blocks (``` or ~~~) at line start (up to 3 leading spaces or blockquote '>' prefix)
+    if (lineStart) {
+      let probe = i;
+      while (probe < text.length && (text[probe] === ' ' || text[probe] === '>')) probe++;
+      const ch = text[probe];
+      if (ch === '`' || ch === '~') {
+        let len = 0;
+        while (probe + len < text.length && text[probe + len] === ch) len++;
+        if (len >= 3) {
+          const lineEnd = text.indexOf('\n', probe + len);
+          if (lineEnd < 0) {
+            out += text.slice(i);
+            break;
+          }
+          let cur = lineEnd + 1;
+          let closed = false;
+          while (cur < text.length) {
+            const nextNl = text.indexOf('\n', cur);
+            const end = nextNl < 0 ? text.length : nextNl;
+            let p = cur;
+            while (p < end && (text[p] === ' ' || text[p] === '>')) p++;
+            let closeLen = 0;
+            while (p + closeLen < end && text[p + closeLen] === ch) closeLen++;
+            if (closeLen >= len && text.slice(p + closeLen, end).trim() === '') {
+              cur = nextNl < 0 ? text.length : nextNl + 1;
+              closed = true;
+              break;
+            }
+            cur = nextNl < 0 ? text.length : nextNl + 1;
+          }
+          out += text.slice(i, closed ? cur : text.length);
+          i = closed ? cur : text.length;
+          lineStart = true;
+          continue;
+        }
+      }
+    }
+
+    const c = text[i]!;
+
+    // Skip inline code spans (`...`)
+    if (c === '`' && !isEscaped(text, i)) {
+      let ticks = 0;
+      while (i + ticks < text.length && text[i + ticks] === '`') ticks++;
+      const closer = '`'.repeat(ticks);
+      let closeIdx = text.indexOf(closer, i + ticks);
+      while (closeIdx >= 0 && (text[closeIdx + ticks] === '`' || text[closeIdx - 1] === '`')) {
+        closeIdx = text.indexOf(closer, closeIdx + 1);
+      }
+      if (closeIdx >= 0) {
+        const segment = text.slice(i, closeIdx + ticks);
+        out += segment;
+        i = closeIdx + ticks;
+        lineStart = segment.endsWith('\n');
+        continue;
+      }
+    }
+
+    // Block math: $$ ... $$
+    if (c === '$' && text[i + 1] === '$' && !isEscaped(text, i)) {
+      let closeIdx = -1;
+      for (let j = i + 2; j < text.length - 1; j++) {
+        if (text[j] === '$' && text[j + 1] === '$' && !isEscaped(text, j)) {
+          closeIdx = j;
+          break;
+        }
+      }
+      if (closeIdx > i + 2) {
+        const inner = text.slice(i + 2, closeIdx);
+        if (inner.trim()) {
+          out += pushMath('block', inner);
+          i = closeIdx + 2;
+          lineStart = false;
+          continue;
+        }
+      }
+    }
+
+    // Block math: \[ ... \] (must stand on its own line(s) so inline escaped \[link\] stays literal)
+    if (c === '\\' && text[i + 1] === '[' && !isEscaped(text, i)) {
+      const prevNl = text.lastIndexOf('\n', i - 1);
+      const beforeOnLine = text.slice(prevNl + 1, i);
+      if (/^[ \t>]*$/.test(beforeOnLine)) {
+        let closeIdx = -1;
+        for (let j = i + 2; j < text.length - 1; j++) {
+          if (text[j] === '\\' && text[j + 1] === ']' && !isEscaped(text, j)) {
+            const nextNl = text.indexOf('\n', j + 2);
+            const afterOnLine = text.slice(j + 2, nextNl < 0 ? text.length : nextNl);
+            if (/^[ \t]*$/.test(afterOnLine)) {
+              closeIdx = j;
+              break;
+            }
+          }
+        }
+        if (closeIdx > i + 2) {
+          const inner = text.slice(i + 2, closeIdx);
+          if (inner.trim()) {
+            out += pushMath('block', inner);
+            i = closeIdx + 2;
+            lineStart = false;
+            continue;
+          }
+        }
+      }
+    }
+
+    // Inline math: \( ... \)
+    if (c === '\\' && text[i + 1] === '(' && !isEscaped(text, i)) {
+      let closeIdx = -1;
+      for (let j = i + 2; j < text.length - 1; j++) {
+        if (text[j] === '\n' && text[j + 1] === '\n') break;
+        if (text[j] === '\\' && text[j + 1] === ')' && !isEscaped(text, j)) {
+          closeIdx = j;
+          break;
+        }
+      }
+      if (closeIdx > i + 2) {
+        const inner = text.slice(i + 2, closeIdx);
+        if (inner.trim()) {
+          out += pushMath('inline', inner);
+          i = closeIdx + 2;
+          lineStart = false;
+          continue;
+        }
+      }
+    }
+
+    // Inline math: $ ... $ (single line, no leading/trailing space, closing $ not followed by digit)
+    if (c === '$' && text[i + 1] !== '$' && !isEscaped(text, i)) {
+      const next = text[i + 1];
+      if (next && next !== ' ' && next !== '\t' && next !== '\n' && next !== '\r') {
+        let closeIdx = -1;
+        for (let j = i + 1; j < text.length; j++) {
+          if (text[j] === '\n' || text[j] === '\r') break;
+          if (text[j] === '$' && !isEscaped(text, j)) {
+            const prev = text[j - 1];
+            const after = text[j + 1];
+            if (prev !== ' ' && prev !== '\t' && !(after && after >= '0' && after <= '9')) {
+              closeIdx = j;
+            }
+            break;
+          }
+        }
+        if (closeIdx > i + 1) {
+          const inner = text.slice(i + 1, closeIdx);
+          if (inner.trim()) {
+            out += pushMath('inline', inner);
+            i = closeIdx + 1;
+            lineStart = false;
+            continue;
+          }
+        }
+      }
+    }
+
+    out += c;
+    lineStart = c === '\n';
+    i++;
+  }
+
+  return entries.length ? { source: out, sentinel, entries } : { source: text, sentinel: '', entries: [] };
+}
 
 function linkUrl(target: string | null): string | undefined {
   if (!target || target.length > 2048 || !/^https?:\/\//i.test(target)
@@ -23,6 +216,9 @@ export function aiAnswerContent(text: string): AnswerContent {
     throw new AppError('AI_OUTPUT_LIMIT');
   }
   const literal: AnswerContent = { blocks: [{ type: 'paragraph', text }], skip_entity_detection: true };
+  const math = extractMath(text);
+  const mathTokenRe = math.sentinel ? new RegExp(`${math.sentinel}([BI])(\\d+)E`, 'g') : undefined;
+  const blockTokenRe = math.sentinel ? new RegExp(`${math.sentinel}B(\\d+)E`, 'g') : undefined;
 
   let nodes = 0;
   let blocks = 0;
@@ -49,10 +245,27 @@ export function aiAnswerContent(text: string): AnswerContent {
     parts.forEach(append);
     return result.length === 1 ? result[0]! : result.length ? result : '';
   };
+  const expandInlineMath = (value: string, depth: number): RichText => {
+    if (!mathTokenRe || !value.includes(math.sentinel)) return leaf(value);
+    const parts: RichText[] = [];
+    let cursor = 0;
+    mathTokenRe.lastIndex = 0;
+    for (const match of value.matchAll(mathTokenRe)) {
+      const start = match.index;
+      if (start > cursor) parts.push(leaf(value.slice(cursor, start)));
+      const entry = math.entries[Number(match[2])];
+      if (!entry) throw new Error('Invalid math token');
+      take(depth + 1);
+      parts.push({ type: 'mathematical_expression', expression: leaf(entry.expression) });
+      cursor = start + match[0].length;
+    }
+    if (cursor < value.length) parts.push(leaf(value.slice(cursor)));
+    return joined(parts);
+  };
   const inline = (ast: MarkdownToJSX.ASTNode[], depth: number): RichText => joined(ast.map(node => {
     take(depth);
     switch (node.type) {
-      case RuleType.text: return leaf(node.text);
+      case RuleType.text: return expandInlineMath(node.text, depth);
       case RuleType.breakLine: return leaf('\n');
       case RuleType.codeInline:
         take(depth + 1);
@@ -79,31 +292,78 @@ export function aiAnswerContent(text: string): AnswerContent {
       default: throw new Error('Unsupported inline syntax');
     }
   }));
+  const pushParagraphOrMathBlocks = (result: Blocks, astNodes: MarkdownToJSX.ASTNode[], depth: number) => {
+    if (!blockTokenRe || !astNodes.some(n => n.type === RuleType.text && n.text.includes(`${math.sentinel}B`))) {
+      take(depth, 1);
+      result.push({ type: 'paragraph', text: inline(astNodes, depth + 1) });
+      return;
+    }
+    let chunk: MarkdownToJSX.ASTNode[] = [];
+    const flushChunk = () => {
+      while (chunk.length && chunk[0]?.type === RuleType.breakLine) chunk.shift();
+      while (chunk.length && chunk.at(-1)?.type === RuleType.breakLine) chunk.pop();
+      if (!chunk.length) return;
+      const rendered = inline(chunk, depth + 1);
+      chunk = [];
+      if (typeof rendered === 'string' && !rendered.trim()) return;
+      take(depth, 1);
+      result.push({ type: 'paragraph', text: rendered });
+    };
+    for (const node of astNodes) {
+      if (node.type === RuleType.text && node.text.includes(`${math.sentinel}B`)) {
+        let cursor = 0;
+        blockTokenRe.lastIndex = 0;
+        for (const match of node.text.matchAll(blockTokenRe)) {
+          const start = match.index;
+          const before = node.text.slice(cursor, start);
+          if (before.trim()) chunk.push({ type: RuleType.text, text: before.replace(/[ \t\n]+$/, '') });
+          flushChunk();
+          const entry = math.entries[Number(match[1])];
+          if (!entry) throw new Error('Invalid math block token');
+          take(depth, 1);
+          take(depth + 1);
+          result.push({ type: 'mathematical_expression', expression: leaf(entry.expression) });
+          cursor = start + match[0].length;
+        }
+        const after = node.text.slice(cursor);
+        if (after.trim()) chunk.push({ type: RuleType.text, text: after.replace(/^[ \t\n]+/, '') });
+      } else {
+        chunk.push(node);
+      }
+    }
+    flushChunk();
+  };
   const render = (ast: MarkdownToJSX.ASTNode[], depth: number): Blocks => {
     const result: Blocks = [];
     let pending: MarkdownToJSX.ASTNode[] = [];
     const flush = () => {
       if (!pending.length) return;
-      take(depth, 1);
-      result.push({ type: 'paragraph', text: inline(pending, depth + 1) });
+      pushParagraphOrMathBlocks(result, pending, depth);
       pending = [];
     };
     for (const node of ast) {
       switch (node.type) {
-        case RuleType.paragraph: case RuleType.heading:
+        case RuleType.paragraph:
+          flush();
+          pushParagraphOrMathBlocks(result, node.children, depth);
+          break;
+        case RuleType.heading:
           flush();
           take(depth, 1);
-          if (node.type === RuleType.heading) take(depth + 1);
-          result.push({ type: 'paragraph', text: node.type === RuleType.heading
-            ? { type: 'bold', text: inline(node.children, depth + 2) } : inline(node.children, depth + 1) });
+          take(depth + 1);
+          result.push({ type: 'paragraph', text: { type: 'bold', text: inline(node.children, depth + 2) } });
           break;
         case RuleType.codeBlock:
           flush();
           if (!node.text) throw new Error('Empty code block');
           take(depth, 1);
           take(depth + 1);
-          result.push({ type: 'pre', text: leaf(node.text),
-            ...(node.lang && /^[A-Za-z0-9][A-Za-z0-9_+.-]{0,63}$/.test(node.lang) ? { language: node.lang } : {}) });
+          if (node.lang && /^(?:math|latex)$/i.test(node.lang) && node.text.trim()) {
+            result.push({ type: 'mathematical_expression', expression: leaf(node.text.trim()) });
+          } else {
+            result.push({ type: 'pre', text: leaf(node.text),
+              ...(node.lang && /^[A-Za-z0-9][A-Za-z0-9_+.-]{0,63}$/.test(node.lang) ? { language: node.lang } : {}) });
+          }
           break;
         case RuleType.breakThematic:
           flush();
@@ -158,7 +418,7 @@ export function aiAnswerContent(text: string): AnswerContent {
   };
 
   try {
-    const ast = parser(text, {
+    const ast = parser(math.source, {
       disableParsingRawHTML: true, disableAutoLink: true, disableFrontmatter: true,
       evalUnserializableExpressions: false, optimizeForStreaming: false, forceBlock: true,
     });

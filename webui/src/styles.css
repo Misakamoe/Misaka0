@@ -36,8 +36,8 @@
   --shadow-lg: 0 24px 60px rgba(0, 0, 0, .78);
   --backdrop: rgba(2, 5, 11, .72);
   --topbar-bg: rgba(5, 11, 20, .74);
-  --glass-card: linear-gradient(152deg, rgba(10, 18, 30, .40) 0%, rgba(3, 7, 14, .28) 100%);
-  --glass-card-hover: linear-gradient(152deg, rgba(14, 26, 44, .50) 0%, rgba(5, 11, 22, .36) 100%);
+  --glass-card: linear-gradient(152deg, rgba(10, 18, 30, .36) 0%, rgba(3, 7, 14, .24) 100%);
+  --glass-card-hover: linear-gradient(152deg, rgba(14, 26, 44, .46) 0%, rgba(5, 11, 22, .32) 100%);
   --glass-bg: rgba(6, 13, 24, .80);
   --glass-control: rgba(7, 15, 26, .58);
   --glass-control-hover: rgba(14, 28, 48, .74);
@@ -493,18 +493,17 @@ code, .mono, .metrics dd {
 .brand-mark {
   width: 36px;
   height: 36px;
-  border-radius: var(--radius-xs);
-  background: linear-gradient(160deg, #2d3238 0%, #171a1e 100%);
-  color: var(--accent-glow);
+  border-radius: 4px 11px 4px 11px;
   background: linear-gradient(160deg, #1b2026 0%, #0c0f12 100%);
-  border: 1px solid rgba(136, 204, 106, .42);
+  color: #9be07a;
+  border: 1px solid rgba(136, 204, 106, .48);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, .55), 0 0 16px rgba(136, 204, 106, .20), inset 0 1px 0 rgba(255, 255, 255, .10);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .55), 0 0 16px rgba(136, 204, 106, .24), inset 0 1px 0 rgba(255, 255, 255, .12);
 }
-.brand-mark svg { filter: drop-shadow(0 0 4px rgba(136, 204, 106, .55)); }
+.brand-mark svg { filter: drop-shadow(0 0 5px rgba(155, 224, 122, .62)); }
 
 .app-shell {
   position: relative;
@@ -709,11 +708,11 @@ th p { margin-bottom: 0; }
   border-radius: 999px;
   background: var(--subtle);
 }
-.state-badge::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+.state-badge::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
 .state-running { color: var(--goggle); background: var(--goggle-soft); }
-.state-running::before { background: var(--accent-glow); box-shadow: 0 0 6px var(--accent-glow); }
+.state-running::before { background: var(--goggle); box-shadow: 0 0 8px var(--goggle), 0 0 14px rgba(82, 238, 152, .55); }
 .state-failed { color: var(--danger); background: var(--danger-soft); }
-.state-failed::before { background: var(--danger); }
+.state-failed::before { background: var(--danger); box-shadow: 0 0 8px var(--danger); }
 
 /* Status Bento Telemetry HUD */
 .status-bento {
@@ -740,28 +739,6 @@ th p { margin-bottom: 0; }
   flex-direction: column;
   justify-content: space-between;
   gap: 16px;
-}
-.bento-hero::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 2.5px;
-  background: linear-gradient(90deg, var(--accent-glow), var(--railgun-orange) 46%, var(--chestnut) 76%, var(--accent-glow));
-  background-size: 220% 100%;
-  opacity: .92;
-}
-.bento-hero::after {
-  content: '';
-  position: absolute;
-  right: -36px;
-  bottom: -42px;
-  width: 180px;
-  height: 180px;
-  border-radius: 50%;
-  background: radial-gradient(circle, var(--goggle-soft), transparent 68%);
-  pointer-events: none;
 }
 .bento-hero-top {
   display: flex;
@@ -2058,12 +2035,46 @@ dialog::backdrop {
   to { opacity: 1; transform: translateY(0); }
 }
 @keyframes hud-pulse {
-  0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(126, 199, 94, .45); }
-  50% { opacity: .82; box-shadow: 0 0 0 5px rgba(126, 199, 94, 0); }
+  0%, 100% { opacity: 1; transform: scale(1); box-shadow: 0 0 8px var(--goggle), 0 0 0 0 rgba(82, 238, 152, .65); }
+  50% { opacity: .68; transform: scale(.86); box-shadow: 0 0 12px var(--goggle), 0 0 0 6px rgba(82, 238, 152, 0); }
+}
+@keyframes blink-caret {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .15; }
 }
 @keyframes hud-scan {
   0% { background-position: 0% 50%; }
   100% { background-position: 220% 50%; }
+}
+@keyframes hud-beam-flow {
+  0% {
+    background-position:
+      240% 0,
+      0 22px,
+      0 0,
+      0 0,
+      100% 100%,
+      100% 100%,
+      16px calc(100% - 5px),
+      0 0,
+      0 0,
+      0 0,
+      0 0;
+  }
+  100% {
+    background-position:
+      -40% 0,
+      0 22px,
+      0 0,
+      0 0,
+      100% 100%,
+      100% 100%,
+      16px calc(100% - 5px),
+      0 0,
+      0 0,
+      0 0,
+      0 0;
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -2074,31 +2085,28 @@ dialog::backdrop {
     transform: translateY(-1px) scale(1.03);
   }
   .login-main {
-    animation: miuix-rise .42s cubic-bezier(.16, 1, .3, 1) both;
+    animation: miuix-rise .42s cubic-bezier(.16, 1, .3, 1) backwards;
   }
   .login-main::before {
     animation: hud-scan 2.4s linear infinite;
   }
-  .bento-hero::before {
-    animation: hud-scan 3.2s linear infinite;
-  }
   .main-content > :not(.fab-stack) {
-    animation: miuix-rise .28s cubic-bezier(.16, 1, .3, 1) both;
+    animation: miuix-rise .28s cubic-bezier(.16, 1, .3, 1) backwards;
   }
   .miuix-select-menu,
   .miuix-dt-popover {
     transform-origin: top center;
-    animation: miuix-pop .18s cubic-bezier(.16, 1, .3, 1) both;
+    animation: miuix-pop .18s cubic-bezier(.16, 1, .3, 1) backwards;
   }
   dialog[open] {
-    animation: miuix-dialog .22s cubic-bezier(.16, 1, .3, 1) both;
+    animation: miuix-dialog .22s cubic-bezier(.16, 1, .3, 1) backwards;
   }
   .state-running::before {
-    animation: hud-pulse 2.6s ease-in-out infinite;
+    animation: hud-pulse 2s ease-in-out infinite;
   }
   @media (max-width: 700px) {
     dialog[open] {
-      animation: miuix-sheet .24s cubic-bezier(.16, 1, .3, 1) both;
+      animation: miuix-sheet .24s cubic-bezier(.16, 1, .3, 1) backwards;
     }
   }
 }
@@ -2274,11 +2282,14 @@ dialog::backdrop {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
 }
-@media (hover: none), (prefers-reduced-motion: reduce) {
+@media (hover: none), (pointer: coarse) {
+  .em-cursor { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
   .em-cursor, .map-scan-wave, .highway-pulse, .node-ripple { display: none; }
 }
 
-/* Ultra-Transparent Asymmetric Luminous Optical Screen Cards */
+/* Ultra-Transparent Asymmetric Luminous Optical Screen Cards (Full Preview v8 Spec) */
 .surface-card,
 .table-scroll,
 .bento-card,
@@ -2297,26 +2308,57 @@ dialog::backdrop {
 .login-main,
 details {
   position: relative;
+  overflow: hidden;
   border: 1px solid var(--glass-border);
   border-radius: 4px 18px 4px 18px;
-  background:
-    linear-gradient(var(--accent-hi), var(--accent-hi)) 0 0 / 16px 2px no-repeat,
-    linear-gradient(var(--accent-hi), var(--accent-hi)) 0 0 / 2px 16px no-repeat,
-    linear-gradient(var(--sec-hi), var(--sec-hi)) 100% 100% / 16px 2px no-repeat,
-    linear-gradient(var(--sec-hi), var(--sec-hi)) 100% 100% / 2px 16px no-repeat,
-    repeating-linear-gradient(90deg, rgba(164, 234, 255, .36) 0 1px, transparent 1px 5px) 16px calc(100% - 5px) / 34px 3px no-repeat,
+  background-color: transparent;
+  background-image:
+    linear-gradient(90deg, transparent 0%, var(--accent-soft) 18%, var(--sec-hi) 46%, var(--accent) 64%, var(--railgun-orange) 78%, transparent 100%),
+    linear-gradient(180deg, var(--sec-hi), var(--accent) 56%, transparent),
+    linear-gradient(var(--accent-hi), var(--accent-hi)),
+    linear-gradient(var(--accent-hi), var(--accent-hi)),
+    linear-gradient(var(--sec-hi), var(--sec-hi)),
+    linear-gradient(var(--sec-hi), var(--sec-hi)),
+    repeating-linear-gradient(90deg, rgba(164, 234, 255, .42) 0 1px, transparent 1px 5px),
     radial-gradient(210px circle at var(--mx, -400px) var(--my, -400px), var(--scr-spot), transparent 62%),
     radial-gradient(320px circle at var(--mx, -400px) var(--my, -400px), var(--scr-spot-sec), transparent 70%),
     repeating-linear-gradient(180deg, var(--scr-scan) 0px, var(--scr-scan) 1px, transparent 1px, transparent 3px),
     var(--glass-card);
+  background-size:
+    240% 1.5px,
+    2.5px calc(100% - 44px),
+    18px 2px,
+    2px 18px,
+    18px 2px,
+    2px 18px,
+    36px 3px,
+    100% 100%,
+    100% 100%,
+    100% 100%,
+    100% 100%;
+  background-position:
+    240% 0,
+    0 22px,
+    0 0,
+    0 0,
+    100% 100%,
+    100% 100%,
+    16px calc(100% - 5px),
+    0 0,
+    0 0,
+    0 0,
+    0 0;
+  background-repeat: no-repeat;
   backdrop-filter: blur(var(--scr-blur)) saturate(155%);
   -webkit-backdrop-filter: blur(var(--scr-blur)) saturate(155%);
   box-shadow: var(--scr-shadow);
+  animation: hud-beam-flow 5.5s linear infinite;
+  transition: border-color .22s ease, box-shadow .24s ease, transform .22s cubic-bezier(.22, 1, .36, 1);
 }
 
-/* Cursor-reactive dual-tone luminous glass border rim (skip .bento-hero & .login-main which have top scan bars) */
+/* Cursor-reactive dual-tone luminous glass border rim */
 .surface-card::before,
-.bento-card:not(.bento-hero)::before,
+.bento-card::before,
 .module-card::before,
 .log-line::before,
 .authorize-form::before,
@@ -2335,7 +2377,7 @@ details::before {
   border-radius: inherit;
   padding: 1.5px;
   background: radial-gradient(
-    230px circle at var(--mx, -400px) var(--my, -400px),
+    240px circle at var(--mx, -400px) var(--my, -400px),
     var(--scr-border-spot-a) 0%,
     var(--scr-border-spot-b) 44%,
     transparent 74%
@@ -2345,12 +2387,12 @@ details::before {
   mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   mask-composite: exclude;
   pointer-events: none;
-  z-index: 2;
+  z-index: 3;
 }
 
 /* Cursor-revealed hidden holographic coordinate grid inside transparent glass */
 .surface-card::after,
-.bento-card:not(.bento-hero)::after,
+.bento-card::after,
 .module-card::after,
 .log-line::after,
 .authorize-form::after,
@@ -2370,38 +2412,97 @@ details::after {
   background:
     linear-gradient(var(--scr-spot-grid) 1px, transparent 1px) 0 0 / 20px 20px,
     linear-gradient(90deg, var(--scr-spot-grid) 1px, transparent 1px) 0 0 / 20px 20px;
-  -webkit-mask-image: radial-gradient(190px circle at var(--mx, -400px) var(--my, -400px), rgba(0, 0, 0, .90) 0%, transparent 72%);
-  mask-image: radial-gradient(190px circle at var(--mx, -400px) var(--my, -400px), rgba(0, 0, 0, .90) 0%, transparent 72%);
+  -webkit-mask-image: radial-gradient(195px circle at var(--mx, -400px) var(--my, -400px), rgba(0, 0, 0, .92) 0%, transparent 72%);
+  mask-image: radial-gradient(195px circle at var(--mx, -400px) var(--my, -400px), rgba(0, 0, 0, .92) 0%, transparent 72%);
   pointer-events: none;
   z-index: 0;
 }
 
+.surface-card:hover,
 .bento-card:hover,
 .module-card:hover,
 .ai-card:hover,
 .ai-tool-group.is-open,
 details[open] {
-  border-color: var(--glass-border-hover);
+  border-color: var(--accent-hi);
   box-shadow: var(--scr-shadow-hover);
+  animation-duration: 2.2s;
+}
+.bento-card:hover,
+.module-card:hover,
+.ai-card:hover {
+  transform: translateY(-1.5px);
 }
 .bento-card.bento-railgun {
   overflow: visible;
 }
 
+/* Blinking Terminal Caret Indicator on Card Headers (Preview v8) */
+.bento-label,
+.resource-head h2,
+.module-card h2,
+.ai-card-head h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.bento-label::before,
+.resource-head h2::before,
+.module-card h2::before,
+.ai-card-head h3::before {
+  content: '';
+  display: inline-block;
+  width: 5px;
+  height: 10px;
+  flex-shrink: 0;
+  background: var(--accent-hi);
+  box-shadow: 0 0 8px var(--accent);
+  animation: blink-caret 1.15s steps(2, start) infinite;
+}
+.bento-value,
+.bento-railgun-total {
+  text-shadow: 0 0 14px rgba(104, 198, 255, .28);
+}
+@media (prefers-reduced-motion: reduce) {
+  .surface-card,
+  .table-scroll,
+  .bento-card,
+  .metrics > div,
+  .module-card,
+  .log-line,
+  .authorize-form,
+  .empty-state,
+  .schema-editor,
+  .preferences-form,
+  .ai-overview,
+  .ai-card,
+  .ai-form-card,
+  .ai-tool-group,
+  .dialog-card,
+  .login-main,
+  details,
+  .bento-label::before,
+  .resource-head h2::before,
+  .module-card h2::before,
+  .ai-card-head h3::before {
+    animation: none;
+  }
+}
+
 /* Sci-Fi Miuix Controls: Buttons, Inputs, Selectors, Accordions, Switches, Bars */
-button:not(.text-button):not(nav button):not([role='tab']):not(.ai-tool-group-trigger):not(.miuix-select-option):not(.miuix-cal-day),
-.button {
+:where(button:not(.text-button):not(nav button):not([role='tab']):not(.ai-tool-group-trigger):not(.miuix-select-option):not(.miuix-cal-day), .button) {
   border: 1px solid var(--control-line);
   border-radius: 4px 12px 4px 12px;
   background: var(--glass-control);
+  color: var(--text);
   box-shadow: inset 0 1px 0 rgba(230, 246, 255, .20), 0 4px 14px rgba(0, 0, 0, .20);
   backdrop-filter: blur(8px) saturate(150%);
   -webkit-backdrop-filter: blur(8px) saturate(150%);
 }
-button:not(.text-button):not(nav button):not([role='tab']):not(.ai-tool-group-trigger):not(.miuix-select-option):not(.miuix-cal-day):hover:not(:disabled),
-.button:hover {
+:where(button:not(.text-button):not(nav button):not([role='tab']):not(.ai-tool-group-trigger):not(.miuix-select-option):not(.miuix-cal-day):hover:not(:disabled), .button:hover) {
   border-color: var(--accent-hi);
   background: var(--accent-soft);
+  color: var(--text);
   box-shadow: inset 0 1px 0 rgba(240, 250, 255, .32), 0 0 16px var(--accent-soft);
 }
 button.primary,
@@ -2415,7 +2516,31 @@ button.primary:hover:not(:disabled),
 .button.primary:hover {
   background: linear-gradient(135deg, rgba(100, 190, 255, .38), rgba(104, 232, 255, .28)), var(--accent-hover);
   border-color: var(--sec-hi);
+  color: var(--on-accent);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .52), 0 0 24px rgba(62, 168, 255, .45);
+}
+button.danger,
+.button.danger {
+  background: linear-gradient(180deg, rgba(255, 255, 255, .14), rgba(0, 0, 0, .06)), var(--danger);
+  border-color: rgba(255, 168, 168, .48);
+  color: var(--on-danger);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), 0 0 16px rgba(240, 108, 108, .28);
+}
+button.danger:hover:not(:disabled),
+.button.danger:hover {
+  background: var(--danger-hover);
+  border-color: rgba(255, 200, 200, .64);
+  color: var(--on-danger);
+}
+button.danger-text {
+  color: var(--danger);
+  border-color: rgba(240, 108, 108, .36);
+  background: var(--danger-soft);
+}
+button.danger-text:hover:not(:disabled) {
+  background: var(--danger);
+  color: var(--on-danger);
+  border-color: transparent;
 }
 
 input:not([type='checkbox']):not([type='file']),
@@ -2482,14 +2607,6 @@ textarea:focus,
   backdrop-filter: blur(16px) saturate(160%);
   -webkit-backdrop-filter: blur(16px) saturate(160%);
 }
-.brand-mark {
-  border-radius: 4px 11px 4px 11px;
-  background: rgba(5, 14, 26, .88);
-  color: var(--accent-hi);
-  border: 1px solid var(--glass-border);
-  box-shadow: 0 0 16px var(--accent-soft), inset 0 1px 0 rgba(232, 248, 255, .28);
-}
-.brand-mark svg { filter: drop-shadow(0 0 5px var(--accent)); }
 nav button {
   border-radius: 4px 12px 4px 12px;
 }
