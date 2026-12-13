@@ -162,7 +162,7 @@ function createRailgunPaths() {
 }
 
 function RailgunArc({ totalTokens, active }: { totalTokens: number; active: boolean }) {
-  const tier = totalTokens >= 5_000_000 ? 'overdrive' : totalTokens >= 1_000_000 ? 'high' : totalTokens >= 100_000 ? 'mid' : 'low';
+  const tier = totalTokens >= 5_000_000 ? 'overdrive' : totalTokens >= 1_000_000 ? 'high' : 'low';
   const [paths, setPaths] = useState(createRailgunPaths);
   return <div className={`railgun-track railgun-${tier}${active ? ' active' : ''}`} aria-hidden="true">
     <svg className="railgun-svg" viewBox="0 0 640 44" preserveAspectRatio="xMidYMid meet">

@@ -4,6 +4,7 @@ import type { Me } from '../../shared/schemas';
 import { errorCodeSchema, supportedLocales } from '../../shared/schemas';
 import { DEFAULT_BOT_TIME_ZONE } from '../../shared/time';
 import { ApiError, clearSession, errorCode, establishSession, exchangeMiniApp, loginMethods, request } from './api';
+import { AcademyCityBackdrop } from './AcademyCityBackdrop';
 import { ConfirmDialog } from './ConfirmDialog';
 import { FabStack } from './FabStack';
 import { MiuixSelect } from './MiuixSelect';
@@ -134,7 +135,7 @@ export function App() {
   }, [auth.state, page, moduleId, dirty]);
 
   const themeControl = <div className="theme-control"><span>{t('theme.label')}</span><MiuixSelect compact ariaLabel={t('theme.label')} value={theme} options={(['auto', 'light', 'dark'] as const).map((value) => ({ value, label: t(`theme.${value}`) }))} onChange={(next) => setTheme(next as Theme)} /></div>;
-  if (auth.state !== 'authenticated') return <div className="login-layout"><header className="login-header"><span className="brand"><BrandMark />{t('common:appName')}</span>{themeControl}</header>
+  if (auth.state !== 'authenticated') return <><AcademyCityBackdrop /><div className="login-layout"><header className="login-header"><span className="brand"><BrandMark />{t('common:appName')}</span>{themeControl}</header>
     <main className="login-main"><p className="eyebrow">{t(telegram ? 'auth.miniapp' : 'auth.browser')}</p><h1>{t('auth.title')}</h1><p className="login-description">{t('auth.description')}</p>
       {auth.state === 'checking' ? <p role="status">{t('auth.checking')}</p> : <>
         {auth.reason && <p className="notice" role="alert">{t(['expired', 'loggedOut', 'logoutFailed'].includes(auth.reason) ? `auth.${auth.reason}` : `common:errors.${auth.reason}`)}</p>}
@@ -142,9 +143,9 @@ export function App() {
           : methods ? <p>{t('auth.openTelegram')}</p> : methodsError ? <p className="notice" role="alert">{t(`common:errors.${methodsError}`)}</p> : <p role="status">{t('auth.checking')}</p>}
       </>}
       <div className="login-language"><label htmlFor="login-language">{t('preferences.language')}</label><MiuixSelect id="login-language" value={i18n.resolvedLanguage ?? 'zh-CN'} options={supportedLocales.map((locale) => ({ value: locale, label: t(`common:languages.${locale}`) }))} onChange={(next) => { void i18n.changeLanguage(next); }} /></div>
-    </main><footer className="login-footer">{t('tagline')}</footer></div>;
+    </main><footer className="login-footer">{t('tagline')}</footer></div></>;
 
-  return <div className="app-shell">
+  return <><AcademyCityBackdrop /><div className="app-shell">
     <a className="skip-link" href="#main">{t('nav.skip')}</a>
     <header className="topbar">
       <div className="topbar-left">
@@ -191,5 +192,5 @@ export function App() {
         clearSession(); setDirty(false); setLogout(false); setBusy(false); setModuleId(undefined); setPage('status'); setAuth({ state: 'signedOut', reason });
       });
     }}><p>{t('auth.logoutHelp')}</p>{dirty && <p className="error-text">{t('state.leaveHelp')}</p>}</ConfirmDialog>}
-  </div>;
+  </div></>;
 }
