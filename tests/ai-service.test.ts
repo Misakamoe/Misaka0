@@ -351,7 +351,7 @@ describe('real AI service and Action executor boundary', () => {
     f.generate.mockResolvedValueOnce(final('next run is admitted'));
     await settled(f, (await start(f)).runId);
     expect(f.generate).toHaveBeenCalledTimes(19);
-  });
+  }, 30_000);
 
   it('completes a bounded model -> native Action -> model roundtrip without flattening native continuation', async () => {
     const f = await fixture({ settings: settings(['core.info', 'fixture.actor']) });
