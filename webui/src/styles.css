@@ -1686,13 +1686,14 @@ input[type='file']::file-selector-button:hover {
   position: sticky;
   bottom: max(14px, env(safe-area-inset-bottom), var(--tg-inset-bottom));
   z-index: 15;
+  margin-top: 20px;
   padding: 12px 18px;
-  border: 1px solid rgba(224, 114, 36, .34);
-  border-radius: var(--radius-md);
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: saturate(190%) blur(28px);
-  backdrop-filter: saturate(190%) blur(28px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), var(--glass-shadow);
+  border: 1px solid var(--glass-border);
+  border-radius: 4px 16px 4px 16px;
+  background: rgba(4, 11, 22, .90);
+  -webkit-backdrop-filter: blur(20px) saturate(165%);
+  backdrop-filter: blur(20px) saturate(165%);
+  box-shadow: var(--scr-shadow-hover);
 }
 .form-footer[data-dirty='true'] > .help { color: var(--railgun-orange); font-weight: 600; }
 .preferences-form > .help { margin-top: 10px; }
@@ -1958,15 +1959,16 @@ dialog::backdrop {
     bottom: calc(76px + max(env(safe-area-inset-bottom), var(--tg-inset-bottom)));
     z-index: 25;
     width: 100%;
-    max-width: 332px;
+    max-width: 340px;
+    margin-top: 16px;
     margin-inline: auto;
-    padding: 8px 12px 8px 16px;
-    border: 1px solid rgba(224, 114, 36, .34);
-    border-radius: 999px;
-    background: var(--glass-bg);
-    -webkit-backdrop-filter: saturate(190%) blur(28px);
-    backdrop-filter: saturate(190%) blur(28px);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), var(--glass-shadow);
+    padding: 8px 12px 8px 14px;
+    border: 1px solid var(--glass-border);
+    border-radius: 4px 16px 4px 16px;
+    background: rgba(4, 11, 22, .90);
+    -webkit-backdrop-filter: blur(20px) saturate(165%);
+    backdrop-filter: blur(20px) saturate(165%);
+    box-shadow: var(--scr-shadow-hover);
   }
   .form-footer[data-dirty='true'] button,
   .button-row.sticky-save button {
@@ -2077,11 +2079,6 @@ dialog::backdrop {
   }
   .login-main::before {
     animation: hud-scan 2.4s linear infinite;
-  }
-  .miuix-select-menu,
-  .miuix-dt-popover {
-    transform-origin: top center;
-    animation: miuix-pop .18s cubic-bezier(.16, 1, .3, 1) backwards;
   }
   dialog[open] {
     animation: miuix-dialog .22s cubic-bezier(.16, 1, .3, 1) backwards;
@@ -2294,7 +2291,7 @@ dialog::backdrop {
 .telemetry-card,
 details {
   position: relative;
-  overflow: hidden;
+  overflow: clip;
   border: 1px solid var(--glass-border);
   border-radius: 4px 18px 4px 18px;
   background-color: transparent;
@@ -2568,14 +2565,14 @@ textarea:focus,
   box-shadow: 0 0 0 2px var(--accent-soft), 0 0 14px var(--accent-soft);
 }
 
-/* Miuix OverlayDropdownPopup & DateTimePopover (Optical Glass) */
+/* Miuix OverlayDropdownPopup & DateTimePopover (High-Legibility Frosted Glass) */
 .miuix-select-menu,
 .miuix-dt-popover {
   border-radius: 4px 14px 4px 14px;
   border: 1px solid var(--glass-border);
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: blur(18px) saturate(165%);
-  backdrop-filter: blur(18px) saturate(165%);
+  background: rgba(4, 11, 22, .90);
+  -webkit-backdrop-filter: blur(22px) saturate(170%);
+  backdrop-filter: blur(22px) saturate(170%);
   box-shadow: var(--scr-shadow-hover);
 }
 .miuix-select-option {
