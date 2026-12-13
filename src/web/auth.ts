@@ -149,7 +149,8 @@ export function createOidcAdapter(config: StartupConfig, options: { customFetch?
         const code = error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
           ? error.code.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 48)
           : 'unknown';
-        const detail = error instanceof Error ? error.message.slice(0, 120) : undefined;
+        const cause = error instanceof Error && error.cause instanceof Error ? error.cause.message : undefined;
+        const detail = (cause ?? (error instanceof Error ? error.message : undefined))?.slice(0, 140);
         failAuth(`exchange_${code}`, detail);
       }
     },

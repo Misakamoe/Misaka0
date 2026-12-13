@@ -63,15 +63,15 @@
   --map-water: rgba(1, 5, 12, .94);
   --map-water-edge: rgba(74, 156, 214, .30);
   --map-park: rgba(16, 46, 58, .24);
-  --map-block: rgba(96, 174, 228, .085);
-  --map-alley: rgba(92, 166, 220, .14);
-  --map-street: rgba(108, 186, 238, .25);
-  --map-arterial: rgba(134, 208, 250, .42);
-  --map-highway-casing: rgba(176, 232, 255, .58);
+  --map-block: rgba(96, 174, 228, .055);
+  --map-alley: rgba(92, 166, 220, .09);
+  --map-street: rgba(108, 186, 238, .17);
+  --map-arterial: rgba(134, 208, 250, .29);
+  --map-highway-casing: rgba(176, 232, 255, .42);
   --map-highway-fill: rgba(3, 8, 16, .92);
-  --map-rail: rgba(196, 238, 255, .44);
-  --map-node: rgba(232, 248, 255, .92);
-  --map-opacity: .92;
+  --map-rail: rgba(196, 238, 255, .30);
+  --map-node: rgba(232, 248, 255, .72);
+  --map-opacity: .56;
   --cursor-color: #ff9c42;
   --cursor-glow: rgba(255, 156, 66, .24);
   --cursor-ring: rgba(255, 174, 96, .66);
@@ -103,7 +103,7 @@
 * { box-sizing: border-box; }
 ::selection { background: var(--accent-soft); color: var(--text); }
 body { margin: 0; min-width: 320px; background: var(--bg); color: var(--text); }
-a { color: var(--accent); text-underline-offset: 3px; }
+a { color: var(--accent-hi); text-underline-offset: 3px; }
 button, input, select, textarea { font: inherit; }
 
 /* Controls (Miuix 3D Tactile Button, Recessed TextField, Glass Select, Checkbox) */
@@ -181,7 +181,7 @@ button.text-button {
   margin-left: -12px;
   margin-bottom: 12px;
   background: transparent;
-  color: var(--accent);
+  color: var(--accent-hi);
   border-radius: var(--radius-sm);
   box-shadow: none;
 }
@@ -243,7 +243,7 @@ select {
   select option:hover { background: var(--subtle); }
   select option:checked {
     background: var(--accent-soft);
-    color: var(--accent);
+    color: var(--accent-hi);
     font-weight: 600;
   }
 }
@@ -255,7 +255,7 @@ textarea:hover:not(:disabled) {
 input:not([type='checkbox']):focus, select:focus, textarea:focus,
 input:not([type='checkbox']):focus-visible, select:focus-visible, textarea:focus-visible {
   background-color: var(--surface);
-  border-color: var(--accent);
+  border-color: var(--accent-hi);
   box-shadow: 0 0 0 3px var(--accent-soft);
   outline: none;
 }
@@ -314,7 +314,7 @@ input[type='checkbox']::after {
   transition: transform .2s cubic-bezier(.22, 1, .36, 1), background .2s ease, box-shadow .2s ease;
 }
 input[type='checkbox']:hover:not(:disabled):not(:checked) {
-  border-color: var(--accent);
+  border-color: var(--accent-hi);
   box-shadow: inset 0 1px 4px rgba(0, 0, 0, .28), 0 0 10px var(--accent-soft);
 }
 input[type='checkbox']:checked {
@@ -344,7 +344,7 @@ input[type='checkbox']:checked::after {
 }
 input[type='checkbox']:focus-visible {
   box-shadow: 0 0 0 3px var(--accent-soft);
-  border-color: var(--accent);
+  border-color: var(--accent-hi);
   outline: none;
 }
 
@@ -378,7 +378,7 @@ input[type='checkbox']:focus-visible {
 .miuix-select.open .miuix-select-trigger,
 .miuix-select-trigger:focus-visible {
   background: var(--glass-control-hover);
-  border-color: var(--accent);
+  border-color: var(--accent-hi);
   box-shadow: 0 0 0 3px var(--accent-soft);
   outline: none;
 }
@@ -410,7 +410,7 @@ input[type='checkbox']:focus-visible {
 }
 .miuix-select.compact.open .miuix-select-trigger,
 .miuix-select.compact .miuix-select-trigger:focus-visible {
-  border-color: var(--accent);
+  border-color: var(--accent-hi);
 }
 .miuix-select-menu {
   position: fixed;
@@ -451,7 +451,7 @@ input[type='checkbox']:focus-visible {
 }
 .miuix-select-option.selected {
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-hi);
   font-weight: 620;
 }
 .miuix-select-check { flex-shrink: 0; color: var(--accent-hi); }
@@ -475,7 +475,7 @@ code, .mono, .metrics dd {
   letter-spacing: .12em;
   font-size: .68rem;
   font-weight: 660;
-  color: var(--accent);
+  color: var(--accent-hi);
   margin-bottom: 10px;
 }
 .eyebrow::before {
@@ -578,7 +578,7 @@ nav button:hover {
 }
 nav button[aria-current='page'] {
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-hi);
   font-weight: 640;
   box-shadow: var(--glass-rim), 0 2px 10px rgba(70, 140, 50, .14);
 }
@@ -647,7 +647,8 @@ nav button[aria-current='page'] .nav-icon { opacity: 1; }
   margin-bottom: 12px;
 }
 .section-tools > button:only-child { margin-left: auto; }
-.danger-glyph { color: var(--danger); font-weight: 700; }
+.danger-glyph { color: var(--muted); font-weight: 600; opacity: .78; transition: color .16s ease, opacity .16s ease; }
+button:hover .danger-glyph { color: var(--danger); opacity: 1; }
 
 /* Miuix 3D Frosted Glass Cards & Preference Tables */
 .surface-card,
@@ -858,7 +859,7 @@ th p { margin-bottom: 0; }
   justify-content: center;
   background: var(--glass-control);
   border: 1px solid var(--glass-outline);
-  color: var(--accent);
+  color: var(--accent-hi);
   flex-shrink: 0;
 }
 .bento-accent-goggle .bento-icon { color: var(--goggle); background: var(--goggle-soft); border-color: transparent; }
@@ -1224,7 +1225,7 @@ th p { margin-bottom: 0; }
 .fab-btn:hover:not(:disabled) {
   background: var(--glass-card-hover);
   border-color: var(--glass-border-hover);
-  color: var(--accent);
+  color: var(--accent-hi);
   transform: translateY(-2px);
   box-shadow: var(--glass-rim), var(--shadow-md);
 }
@@ -1277,7 +1278,7 @@ details[open] > summary {
 }
 details[open] > summary::before {
   transform: rotate(90deg);
-  background-color: var(--accent);
+  background-color: var(--accent-hi);
 }
 details > summary.help {
   color: var(--muted);
@@ -1314,7 +1315,7 @@ details > summary + * {
   border-color: var(--glass-border-hover);
 }
 .miuix-dt.open .miuix-dt-trigger {
-  border-color: var(--accent);
+  border-color: var(--accent-hi);
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 .miuix-dt-popover {
@@ -1541,8 +1542,8 @@ input[type='file']::file-selector-button {
 }
 input[type='file']::file-selector-button:hover {
   background: var(--accent-soft);
-  border-color: var(--accent);
-  color: var(--accent);
+  border-color: var(--accent-hi);
+  color: var(--accent-hi);
 }
 .schema-editor .glyphicon::before { content: '+'; }
 .schema-editor .glyphicon-remove::before { content: '\00d7'; }
@@ -1615,7 +1616,7 @@ input[type='file']::file-selector-button:hover {
 }
 .ai-tool-group.is-open .ai-tool-group-chevron {
   transform: rotate(90deg);
-  color: var(--accent);
+  color: var(--accent-hi);
 }
 .ai-tool-group-title {
   overflow: hidden;
@@ -1634,12 +1635,12 @@ input[type='file']::file-selector-button:hover {
 }
 .ai-tool-group-count.active {
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-hi);
 }
 .ai-tool-group-switch { flex-shrink: 0; margin: 0; }
 .ai-tool-group-switch[data-partial='true'] {
   background: var(--accent-soft);
-  border-color: var(--accent);
+  border-color: var(--accent-hi);
 }
 .ai-tool-group-switch[data-partial='true']::after {
   transform: translateX(10px);
@@ -1747,7 +1748,7 @@ input[type='file']::file-selector-button:hover {
 .ai-tabs button:hover { color: var(--text); background: var(--glass-control-hover); transform: none; }
 .ai-tabs button[aria-selected='true'] {
   background: var(--glass-card-hover);
-  color: var(--accent);
+  color: var(--accent-hi);
   font-weight: 640;
   box-shadow: var(--glass-rim), var(--shadow-sm);
 }
@@ -1947,7 +1948,7 @@ dialog::backdrop {
   }
   nav button[aria-current='page'] {
     background: var(--accent-soft);
-    color: var(--accent);
+    color: var(--accent-hi);
   }
   .nav-icon { width: 18px; height: 18px; }
   .main-content { padding: 18px 14px calc(122px + max(env(safe-area-inset-bottom), var(--tg-inset-bottom))); }
@@ -2589,7 +2590,7 @@ textarea:focus,
 /* Miuix Partial Switch State (Terminal Blue optical midpoint) */
 .ai-tool-group-switch[data-partial='true'] {
   background: linear-gradient(135deg, rgba(62, 168, 255, .30), rgba(104, 232, 255, .24));
-  border-color: var(--accent);
+  border-color: var(--accent-hi);
   box-shadow: 0 0 10px var(--accent-soft);
 }
 .ai-tool-group-switch[data-partial='true']::after {
