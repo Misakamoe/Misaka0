@@ -214,7 +214,7 @@
       }
     },
     "toolPicker": {
-      "title": "可用工具",
+      "title": "工具",
       "help": "勾选该预设允许调用的工具",
       "search": "搜索工具",
       "reload": "刷新列表",
@@ -443,7 +443,7 @@
       "notQualification": "远程沙箱配置与本地沙箱相互独立",
       "localUnavailable": "本地沙箱暂不可用",
       "counts": {
-        "skills": "自定义技能",
+        "skills": "技能",
         "mcp": "MCP",
         "remoteExecutors": "远程沙箱",
         "localExecutors": "本地沙箱",
@@ -554,7 +554,7 @@
       "providerId": "供应商 ID",
       "model": "模型 ID",
       "system": "系统提示词",
-      "tools": "可用工具",
+      "tools": "工具",
       "inputCapabilities": "输入能力",
       "outputCapabilities": "输出能力",
       "budget": "单次限制",
@@ -705,7 +705,7 @@
     "updates": "已处理更新",
     "groups": "已授权群",
     "aiRequests": "AI 请求次数",
-    "aiTokens": "AI 消耗 Token",
+    "aiTokens": "AI 消耗 Token（30 天）",
     "aiTokensDetail": "输入 {{input}} / 输出 {{output}}",
     "lastError": "最近错误",
     "noError": "无",

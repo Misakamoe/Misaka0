@@ -214,7 +214,7 @@
       }
     },
     "toolPicker": {
-      "title": "可用工具",
+      "title": "工具",
       "help": "勾選此預設允許呼叫的工具",
       "search": "搜尋工具",
       "reload": "重新整理列表",
@@ -443,7 +443,7 @@
       "notQualification": "遠端沙箱設定與本地沙箱相互獨立",
       "localUnavailable": "本地沙箱暫不可用",
       "counts": {
-        "skills": "自訂技能",
+        "skills": "技能",
         "mcp": "MCP",
         "remoteExecutors": "遠端沙箱",
         "localExecutors": "本地沙箱",
@@ -554,7 +554,7 @@
       "providerId": "供應商 ID",
       "model": "模型 ID",
       "system": "系統提示詞",
-      "tools": "可用工具",
+      "tools": "工具",
       "inputCapabilities": "輸入能力",
       "outputCapabilities": "輸出能力",
       "budget": "單次限制",
@@ -705,7 +705,7 @@
     "updates": "已處理更新",
     "groups": "已授權群組",
     "aiRequests": "AI 請求次數",
-    "aiTokens": "AI 消耗 Token",
+    "aiTokens": "AI 消耗 Token（30 天）",
     "aiTokensDetail": "輸入 {{input}} / 輸出 {{output}}",
     "lastError": "最近錯誤",
     "noError": "無",

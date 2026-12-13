@@ -40,9 +40,9 @@ export function GrantPanel({
       try {
         const list: GroupOption[] = [];
         for (let page = 0; page < 50; page++) {
-          const data = await query<{ items: GroupOption[]; totalPages: number }>(`/api/groups?page=${page}`);
+          const data = await query<{ items: GroupOption[]; pageSize: number; total: number }>(`/api/groups?page=${page}`);
           list.push(...data.items);
-          if (page + 1 >= data.totalPages) break;
+          if ((page + 1) * data.pageSize >= data.total || !data.items.length) break;
         }
         if (active) setGroups(list);
       } catch { /* Optional helper list. */ }

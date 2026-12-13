@@ -957,10 +957,11 @@ export class AiStore implements AiCredentialBackend {
   private credentialId(ref: string): string { return parse(z.string().regex(/^vault:[A-Za-z][A-Za-z0-9_.-]{0,63}$/), ref); }
 
   usageSummary(): { requests: number; inputTokens: number; outputTokens: number } {
-    const requests = Number(this.statement("SELECT count(*) AS count FROM entries WHERE kind IN ('run','task')").get()!.count);
+    const since = new Date(this.#now() - 30 * 86_400_000).toISOString();
+    const requests = Number(this.statement("SELECT count(*) AS count FROM entries WHERE kind IN ('run','task') AND created_at>=?").get(since)!.count);
     let inputTokens = 0;
     let outputTokens = 0;
-    for (const row of this.statement("SELECT * FROM entries WHERE kind='run' ORDER BY sequence DESC LIMIT 2000").all()) {
+    for (const row of this.statement("SELECT * FROM entries WHERE kind='run' AND created_at>=? ORDER BY sequence DESC").iterate(since)) {
       try {
         const decoded = this.decode(row as Row) as AiRun;
         const cont = decoded.continuation;
@@ -972,7 +973,7 @@ export class AiStore implements AiCredentialBackend {
         }
       } catch { /* ignore corrupted/legacy rows in summary */ }
     }
-    for (const row of this.statement("SELECT * FROM entries WHERE kind='usage' AND state='settled' ORDER BY sequence DESC LIMIT 2000").all()) {
+    for (const row of this.statement("SELECT * FROM entries WHERE kind='usage' AND state='settled' AND created_at>=? ORDER BY sequence DESC").iterate(since)) {
       try {
         const usage = this.decode(row as Row) as AiUsageReservation;
         if ('taskId' in usage && usage.actual) {

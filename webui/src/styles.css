@@ -1354,15 +1354,68 @@ th p { margin-bottom: 0; }
 }
 .fab-btn svg { width: 20px; height: 20px; }
 
-.log-line > details {
-  margin-top: 18px;
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
+/* Miuix Accordion Details */
+details {
+  margin-top: 12px;
+  border: 1.5px solid var(--ink-line);
+  border-radius: 14px 16px 15px 13px / 15px 13px 16px 14px;
+  background: var(--glass-bg);
+  box-shadow: 2px 2px 0 var(--cel-shadow), var(--glass-rim);
+  overflow: hidden;
+  transition: border-color .16s ease, background .16s ease;
 }
-.log-line > details > summary {
-  font-weight: 580;
-  color: var(--text);
-  padding: 4px 0;
+details[open] {
+  border-color: var(--ink-line-strong);
+}
+details > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 14px;
+  margin: 0;
+  list-style: none;
+  cursor: pointer;
+  font-size: .9rem;
+  font-weight: 600;
+  color: var(--ink);
+  user-select: none;
+  transition: background .16s ease;
+}
+details > summary::-webkit-details-marker { display: none; }
+details > summary::marker { content: ''; }
+details > summary::before {
+  content: '';
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  background-color: var(--muted);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3.5L10.5 8L6 12.5'/%3E%3C/svg%3E") center/contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3.5L10.5 8L6 12.5'/%3E%3C/svg%3E") center/contain no-repeat;
+  transition: transform .18s cubic-bezier(.22, 1, .36, 1), background-color .16s ease;
+}
+details > summary:hover {
+  background: var(--glass-control-hover);
+}
+details[open] > summary {
+  border-bottom: 1px solid var(--line);
+}
+details[open] > summary::before {
+  transform: rotate(90deg);
+  background-color: var(--accent);
+}
+details > summary.help {
+  color: var(--muted);
+  font-size: .84rem;
+  font-weight: 560;
+}
+details > :not(summary) {
+  padding-inline: 14px;
+}
+details > :last-child:not(summary) {
+  padding-bottom: 14px;
+}
+details > summary + * {
+  margin-top: 12px;
 }
 
 /* Miuix Glass Date & Time Picker */
@@ -1635,9 +1688,88 @@ input[type='file']::file-selector-button:hover {
 .ai-tool-selection { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-block: 12px; }
 .ai-tool-selection label { display: flex; align-items: center; gap: 8px; margin: 0; font-size: .8rem; }
 .ai-tool-selection button { margin-left: auto; }
-.ai-tool-groups { max-height: 26rem; overflow-y: auto; overflow-wrap: anywhere; scrollbar-gutter: stable; }
-.ai-tool-groups section + section { margin-top: 18px; }
-.ai-tool-groups h3 { margin: 0 0 8px; font-size: .8rem; font-weight: 640; color: var(--accent); text-transform: uppercase; letter-spacing: .05em; }
+.ai-tool-groups { display: grid; gap: 10px; overflow-wrap: anywhere; }
+.ai-tool-group {
+  border: 1px solid var(--glass-outline);
+  border-radius: var(--radius-md);
+  background: var(--glass-bg);
+  overflow: hidden;
+  transition: border-color .16s ease, background .16s ease;
+}
+.ai-tool-group.is-open { border-color: var(--glass-border-hover); }
+.ai-tool-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 14px 6px 8px;
+}
+.ai-tool-group-trigger {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 8px 6px;
+  min-height: 40px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink);
+  font-size: .92rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.ai-tool-group-trigger:hover:not(.static) {
+  background: var(--glass-control-hover);
+  transform: none;
+  box-shadow: none;
+}
+.ai-tool-group-trigger.static { cursor: default; }
+.ai-tool-group-chevron {
+  flex-shrink: 0;
+  color: var(--muted);
+  transition: transform .18s cubic-bezier(.22, 1, .36, 1), color .16s ease;
+}
+.ai-tool-group.is-open .ai-tool-group-chevron {
+  transform: rotate(90deg);
+  color: var(--accent);
+}
+.ai-tool-group-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-tool-group-count {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--glass-control);
+  color: var(--muted);
+  font-size: .72rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.ai-tool-group-count.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.ai-tool-group-switch { flex-shrink: 0; margin: 0; }
+.ai-tool-group-switch[data-partial='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.ai-tool-group-switch[data-partial='true']::after {
+  transform: translateX(10px);
+}
+.ai-tool-group-body {
+  padding: 4px 12px 10px;
+  border-top: 1px solid var(--line);
+}
+.ai-tool-group-body > .help { margin: 8px 4px; }
 .ai-tool-option {
   display: flex;
   flex-direction: row-reverse;
@@ -1645,11 +1777,11 @@ input[type='file']::file-selector-button:hover {
   justify-content: space-between;
   gap: 12px;
   margin: 0;
-  padding: 10px 10px;
-  border-top: 1px solid var(--line);
+  padding: 10px 8px;
   border-radius: 10px;
   cursor: pointer;
 }
+.ai-tool-option + .ai-tool-option { border-top: 1px solid var(--line); }
 .ai-tool-option:hover { background: var(--glass-control-hover); }
 .ai-tool-option > input { flex-shrink: 0; margin: 0; }
 .ai-tool-option > span { min-width: 0; flex: 1; }
@@ -1805,7 +1937,6 @@ input[type='file']::file-selector-button:hover {
 .ai-test-bar input { width: 100%; }
 
 /* Miuix Glass OverlayDialog */
-summary { cursor: pointer; }
 dialog {
   border: 1px solid var(--glass-border);
   border-radius: var(--radius-lg);
@@ -2143,6 +2274,7 @@ body {
 .ai-overview,
 .ai-card,
 .ai-form-card,
+.ai-tool-group,
 .dialog-card {
   border: 1.5px solid var(--ink-line);
   border-radius: 15px 17px 16px 14px / 16px 14px 17px 15px;
@@ -2150,16 +2282,16 @@ body {
 }
 
 /* Cel-shaded buttons with ink outline, anime top specular highlight & press-down */
-button:not(.text-button):not(nav button):not([role='tab']) {
+button:not(.text-button):not(nav button):not([role='tab']):not(.ai-tool-group-trigger) {
   border: 1.5px solid var(--ink-line);
   box-shadow: 2px 2px 0 var(--cel-shadow);
   transition: transform .12s ease, box-shadow .12s ease, background .16s ease, border-color .16s ease;
 }
-button:not(.text-button):not(nav button):not([role='tab']):hover:not(:disabled) {
+button:not(.text-button):not(nav button):not([role='tab']):not(.ai-tool-group-trigger):hover:not(:disabled) {
   border-color: var(--ink-line-strong);
   box-shadow: 2.5px 2.5px 0 var(--cel-shadow);
 }
-button:not(.text-button):not(nav button):not([role='tab']):active:not(:disabled) {
+button:not(.text-button):not(nav button):not([role='tab']):not(.ai-tool-group-trigger):active:not(:disabled) {
   transform: translate(1.5px, 1.5px);
   box-shadow: 0.5px 0.5px 0 var(--cel-shadow);
 }
