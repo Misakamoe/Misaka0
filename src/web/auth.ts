@@ -113,15 +113,35 @@ export function createOidcAdapter(config: StartupConfig, options: { customFetch?
           const response = await baseFetch(url, init);
           if (String(url) === `${OIDC_ISSUER}/token` && response.ok) {
             try {
-              const body = await response.clone().json() as { id_token?: unknown };
+              const body = await response.clone().json() as Record<string, unknown>;
+              if (typeof body.error === 'string' && body.error) {
+                const errCode = body.error.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 48);
+                failAuth(`token_error_${errCode}`);
+              }
               if (typeof body.id_token === 'string') {
                 const payloadPart = body.id_token.split('.')[1];
                 if (payloadPart) {
                   const payload = JSON.parse(Buffer.from(payloadPart, 'base64url').toString('utf8')) as { nonce?: unknown };
                   tokenHasNonce = payload.nonce !== undefined;
                 }
+                // Telegram has no UserInfo endpoint and may omit access_token / token_type in /token responses.
+                if (typeof body.access_token !== 'string' || typeof body.token_type !== 'string') {
+                  const normalized = {
+                    ...body,
+                    access_token: typeof body.access_token === 'string' ? body.access_token : 'unused',
+                    token_type: typeof body.token_type === 'string' ? body.token_type : 'Bearer',
+                  };
+                  return new Response(JSON.stringify(normalized), {
+                    status: response.status,
+                    statusText: response.statusText,
+                    headers: { 'content-type': 'application/json' },
+                  });
+                }
               }
-            } catch { /* let openid-client handle malformed responses */ }
+            } catch (error) {
+              if (authFailureStage(error)) throw error;
+              /* let openid-client handle malformed responses */
+            }
           }
           return response;
         };

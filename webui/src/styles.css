@@ -1810,7 +1810,7 @@ input[type='file']::file-selector-button:hover {
   cursor: pointer;
 }
 .ai-preset-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
-.ai-preset-chips button { min-height: 34px; padding: 5px 13px; font-size: .78rem; border-radius: 999px; }
+.ai-preset-chips button { min-height: 34px; padding: 5px 13px; font-size: .78rem; border-radius: 4px 10px 4px 10px; }
 .ai-test-bar { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; padding-top: 16px; border-top: 1px solid var(--line); margin-top: 16px; }
 .ai-test-bar > div { flex: 1; min-width: 180px; }
 .ai-test-bar input { width: 100%; }
@@ -2772,7 +2772,7 @@ nav button[aria-current='page'] {
   box-shadow: inset 0 0 0 1px var(--glass-border);
 }
 .state-badge {
-  border-radius: 3px 999px 3px 999px;
+  border-radius: 3px 9px 3px 9px;
   border: 1px solid currentColor;
   box-shadow: 0 0 10px rgba(82, 238, 152, .16);
 }
