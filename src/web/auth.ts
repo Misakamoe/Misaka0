@@ -40,14 +40,16 @@ export interface OidcAdapter {
 const AUTH_STAGE = Symbol('authStage');
 const AUTH_DETAIL = Symbol('authDetail');
 export function authFailureStage(error: unknown): string | undefined {
-  return error && typeof error === 'object' && AUTH_STAGE in error
-    ? String((error as Record<symbol, unknown>)[AUTH_STAGE])
-    : undefined;
+  if (!error || typeof error !== 'object') return undefined;
+  if (AUTH_STAGE in error) return String((error as Record<symbol, unknown>)[AUTH_STAGE]);
+  if ('cause' in error) return authFailureStage((error as { cause?: unknown }).cause);
+  return undefined;
 }
 export function authFailureDetail(error: unknown): string | undefined {
-  return error && typeof error === 'object' && AUTH_DETAIL in error
-    ? String((error as Record<symbol, unknown>)[AUTH_DETAIL])
-    : undefined;
+  if (!error || typeof error !== 'object') return undefined;
+  if (AUTH_DETAIL in error) return String((error as Record<symbol, unknown>)[AUTH_DETAIL]);
+  if ('cause' in error) return authFailureDetail((error as { cause?: unknown }).cause);
+  return undefined;
 }
 function failAuth(stage: string, detail?: string): never {
   const err = new AppError('AUTH_INVALID');
@@ -165,7 +167,8 @@ export function createOidcAdapter(config: StartupConfig, options: { customFetch?
         return { id: rawId, name: typeof claims.name === 'string' ? claims.name.slice(0, 128) : String(rawId) };
       } catch (error) {
         throwIfAborted(signal);
-        if (authFailureStage(error)) throw error;
+        const existingStage = authFailureStage(error);
+        if (existingStage) failAuth(existingStage, authFailureDetail(error));
         const code = error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
           ? error.code.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 48)
           : 'unknown';
