@@ -65,6 +65,7 @@ const CARD_SELECTOR = [
   '.ai-tool-group',
   '.dialog-card',
   '.login-main',
+  '.telemetry-card',
   'details',
 ].join(',');
 

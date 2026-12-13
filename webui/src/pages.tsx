@@ -240,8 +240,8 @@ export function StatusPage({ refreshSignal = 0, timeZone = DEFAULT_BOT_TIME_ZONE
     {exportError && <p className="notice error" role="alert">{t(`common:errors.${exportError}`)}</p>}
     <section className={`status-bento${data.ai ? '' : ' status-bento-compact'}`} aria-label={t('nav.status')}>
       <div className="bento-card bento-hero">
-        <div className="bento-hero-top">
-          <span className="bento-label">{t('status.uptime')}</span>
+        <div className="term-head">
+          <span className="term-ch mono"><span className="term-caret" aria-hidden="true" />SYS.01 // {t('status.uptime')}</span>
           <div className="bento-pills">
             {(['http', 'polling'] as const).map((key) => (
               <span key={key} className={`state-badge state-${data[key]}`}>
@@ -251,12 +251,14 @@ export function StatusPage({ refreshSignal = 0, timeZone = DEFAULT_BOT_TIME_ZONE
             ))}
           </div>
         </div>
-        <SevenSegmentClock
-          hours={uptimeHours}
-          minutes={uptimeMinutes}
-          seconds={uptimeSeconds}
-          label={t('status.uptimeValue', { hours: uptimeHours, minutes: uptimeMinutes, seconds: uptimeSeconds })}
-        />
+        <div className="bento-hero-body">
+          <SevenSegmentClock
+            hours={uptimeHours}
+            minutes={uptimeMinutes}
+            seconds={uptimeSeconds}
+            label={t('status.uptimeValue', { hours: uptimeHours, minutes: uptimeMinutes, seconds: uptimeSeconds })}
+          />
+        </div>
       </div>
 
       <div className="bento-card bento-tile bento-accent-goggle">

@@ -40,6 +40,13 @@ function NavIcon({ page }: { page: Page }) {
 type Page = 'status' | 'groups' | 'ai' | 'modules' | 'settings';
 type Auth = { state: 'checking' } | { state: 'signedOut'; reason?: string } | { state: 'authenticated'; me: Me };
 const pages: Page[] = ['status', 'groups', 'ai', 'modules', 'settings'];
+const pageHeaders: Record<Page, string> = {
+  status: 'MISAKA.NET // SECTOR-07 TELEMETRY',
+  groups: 'MISAKA.NET // AUTHORIZED SECTORS',
+  ai: 'MISAKA.NET // COGNITIVE NETWORK',
+  modules: 'MISAKA.NET // MODULE MATRIX',
+  settings: 'MISAKA.NET // TERMINAL CONFIG',
+};
 
 // One credential exchange per document. A failed/expired Mini App must be reopened, not replayed.
 let bootstrap: Promise<Me> | undefined;
@@ -155,6 +162,7 @@ export function App() {
       <div className="sidebar-bottom"><span className="help">{t(telegram ? 'auth.miniapp' : 'auth.browser')}</span><span className="mono">{auth.me.user.id}</span></div>
     </aside>
     <main id="main" className="main-content" tabIndex={-1}>
+      <div className="term-eyebrow mono" aria-hidden="true">{pageHeaders[page]}</div>
       {page === 'status' && <StatusPage timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} />}
       {page === 'groups' && <GroupsPage onDirty={setDirty} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} />}
       {page === 'settings' && <div className="settings-stack">
