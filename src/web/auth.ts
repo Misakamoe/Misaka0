@@ -37,6 +37,18 @@ export interface OidcAdapter {
 }
 
 /** Official metadata is pinned: discovery cannot change issuer or credential destinations. */
+const AUTH_STAGE = Symbol('authStage');
+export function authFailureStage(error: unknown): string | undefined {
+  return error && typeof error === 'object' && AUTH_STAGE in error
+    ? String((error as Record<symbol, unknown>)[AUTH_STAGE])
+    : undefined;
+}
+function failAuth(stage: string): never {
+  const err = new AppError('AUTH_INVALID');
+  (err as unknown as Record<symbol, string>)[AUTH_STAGE] = stage;
+  throw err;
+}
+
 export function createOidcAdapter(config: StartupConfig, options: { customFetch?: CustomFetch } = {}): OidcAdapter {
   const { publicBaseUrl, oidcClientId, oidcClientSecret } = config.web;
   if (!publicBaseUrl || !oidcClientId || !oidcClientSecret) throw new AppError('UNAVAILABLE');
@@ -115,17 +127,22 @@ export function createOidcAdapter(config: StartupConfig, options: { customFetch?
         const claims = tokens.claims();
         const rawId = typeof claims?.id === 'string' && /^\d+$/.test(claims.id) ? Number(claims.id) : claims?.id;
         const now = Math.floor(Date.now() / 1000);
-        if (!claims || claims.iss !== OIDC_ISSUER || !validId(rawId)
-          || !Number.isSafeInteger(claims.iat) || !Number.isSafeInteger(claims.exp)
+        if (!claims || claims.iss !== OIDC_ISSUER) failAuth('claim_iss');
+        if (!validId(rawId)) failAuth('claim_id');
+        if (!Number.isSafeInteger(claims.iat) || !Number.isSafeInteger(claims.exp)
           || claims.iat > now + FUTURE_SKEW || claims.iat < now - 300
-          || claims.exp <= now || claims.exp <= claims.iat
-          || (claims.nonce !== undefined && claims.nonce !== attempt.nonce)
-          || !(claims.aud === oidcClientId || (Array.isArray(claims.aud) && claims.aud.includes(oidcClientId)))
-          || (claims.is_bot !== undefined && claims.is_bot !== false)) throw new AppError('AUTH_INVALID');
+          || claims.exp <= now || claims.exp <= claims.iat) failAuth('claim_time');
+        if (claims.nonce !== undefined && claims.nonce !== attempt.nonce) failAuth('claim_nonce');
+        if (!(claims.aud === oidcClientId || (Array.isArray(claims.aud) && claims.aud.includes(oidcClientId)))) failAuth('claim_aud');
+        if (claims.is_bot !== undefined && claims.is_bot !== false) failAuth('claim_bot');
         return { id: rawId, name: typeof claims.name === 'string' ? claims.name.slice(0, 128) : String(rawId) };
-      } catch {
+      } catch (error) {
         throwIfAborted(signal);
-        throw new AppError('AUTH_INVALID');
+        if (authFailureStage(error)) throw error;
+        const code = error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
+          ? error.code.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 48)
+          : 'unknown';
+        failAuth(`exchange_${code}`);
       }
     },
   };
@@ -217,15 +234,17 @@ export class WebAuth {
     const attempt = this.attempts.get(state);
     // Consume before any asynchronous exchange, even when the callback fails.
     this.attempts.delete(state);
-    if (!attempt || !binding || !secretEqual(attempt.binding, digest(binding))
-      || Buffer.byteLength(callback.href) > 8192 || callback.hash
-      || callback.origin + callback.pathname !== `${this.options.config.web.publicBaseUrl}/auth/callback`) throw new AppError('AUTH_INVALID');
+    if (!attempt) failAuth('no_attempt');
+    if (!binding) failAuth('no_binding');
+    if (!secretEqual(attempt.binding, digest(binding))) failAuth('binding_mismatch');
+    if (Buffer.byteLength(callback.href) > 8192 || callback.hash
+      || callback.origin + callback.pathname !== `${this.options.config.web.publicBaseUrl}/auth/callback`) failAuth('bad_callback_url');
     const seen = new Set<string>();
     for (const [key] of callback.searchParams) {
-      if (seen.has(key) || !['state', 'code', 'iss', 'error', 'error_description', 'error_uri'].includes(key)) throw new AppError('AUTH_INVALID');
+      if (seen.has(key) || !['state', 'code', 'iss', 'error', 'error_description', 'error_uri'].includes(key)) failAuth('unexpected_query_param');
       seen.add(key);
     }
-    if (!callback.searchParams.get('code') || callback.searchParams.has('error')) throw new AppError('AUTH_INVALID');
+    if (!callback.searchParams.get('code') || callback.searchParams.has('error')) failAuth('missing_code_or_error');
     const identity = await this.oidc.exchange(callback, attempt, signal);
     throwIfAborted(signal);
     return this.issue(identity, 'oidc', previousCookie);

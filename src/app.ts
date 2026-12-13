@@ -334,7 +334,7 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
           health.http = 'starting';
           const createWebServer = options.webFactory ?? (await import('./web/server.js')).createWebServer;
           throwIfAborted(shutdown.signal);
-          web = await createWebServer({ config, executor, configuration, access, botId: () => bot.botInfo.id, signal: shutdown.signal });
+          web = await createWebServer({ config, executor, configuration, access, botId: () => bot.botInfo.id, signal: shutdown.signal, logger });
         }
         await bot.init(telegramSignal(shutdown.signal));
         if (bot.botInfo.id !== Number(config.botToken.split(':')[0])) throw new AppError('UNAUTHORIZED');

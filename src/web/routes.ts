@@ -4,7 +4,7 @@ import type { ActionResult, Me, Preference } from '../../shared/schemas/index.js
 import { resolveBotTimeZone } from '../../shared/time.js';
 import { createInvocation } from '../actions.js';
 import { AppError, httpStatus } from '../errors.js';
-import { LOGIN_COOKIE, SESSION_COOKIE, secretEqual, type Session, type WebAuth } from './auth.js';
+import { LOGIN_COOKIE, SESSION_COOKIE, authFailureStage, secretEqual, type Session, type WebAuth } from './auth.js';
 import type { WebDependencies } from './server.js';
 
 declare module 'fastify' {
@@ -76,6 +76,7 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
       return reply.redirect('/');
     } catch (error) {
       const code = error instanceof AppError && ['FORBIDDEN', 'CAPACITY', 'CANCELLED', 'UNAVAILABLE'].includes(error.code) ? error.code : 'AUTH_INVALID';
+      deps.logger?.warn({ event: 'oidc_callback_failed', code, stage: authFailureStage(error) ?? 'unknown' });
       return reply.redirect(`/?auth_error=${code}`);
     }
   });

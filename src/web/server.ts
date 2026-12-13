@@ -5,6 +5,7 @@ import cookie from '@fastify/cookie';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import staticFiles from '@fastify/static';
+import type { Logger } from 'pino';
 import type { ActionExecutor } from '../actions.js';
 import type { AccessService } from '../access.js';
 import type { ConfigurationService } from '../configuration.js';
@@ -22,6 +23,7 @@ export interface WebDependencies {
   signal?: AbortSignal;
   oidc?: OidcAdapter;
   staticRoot?: string;
+  logger?: Logger;
 }
 
 export async function createWebServer(deps: WebDependencies): Promise<FastifyInstance> {
