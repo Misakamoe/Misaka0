@@ -88,15 +88,9 @@ export function ResourceMetrics({ snapshot, timeZone = DEFAULT_BOT_TIME_ZONE }: 
     ...(cgroupPidsAvailable ? [['pids', r('pidsValue', { current: numeric(cgroup.pidsCurrent), limit: limit(cgroup.pidsLimitState, cgroup.pidsLimit, numeric), scope: r(`scopes.${cgroup.pidsScope}`) })] as [string, string]] : []),
   ] : [];
 
-  const groups: { key: string; note?: string; rows: [string, string][] }[] = [
-    { key: 'process', note: r('cpuNote'), rows: [
-      ...(process.cpuPercent !== null || snapshot.intervalSeconds === null ? [['cpu', cpu(process.cpuPercent)] as [string, string]] : []),
-      ['rss', bytes(process.rssBytes)],
-      ['heap', r('heapValue', { used: bytes(process.heapUsedBytes), total: bytes(process.heapTotalBytes), limit: bytes(process.heapLimitBytes) })],
-      ['buffers', r('buffersValue', { external: bytes(process.externalBytes), buffers: bytes(process.arrayBuffersBytes) })],
-    ] },
-    ...(systemRows.length ? [{ key: 'system', note: r('systemNote'), rows: systemRows }] : []),
-    ...(cgroupMetricRows.length ? [{ key: 'cgroup', note: r('cgroupNote'), rows: [
+  const groups: { key: 'system' | 'cgroup'; code: string; note?: string; rows: [string, string][] }[] = [
+    ...(systemRows.length ? [{ key: 'system' as const, code: 'HOST', note: r('systemNote'), rows: systemRows }] : []),
+    ...(cgroupMetricRows.length ? [{ key: 'cgroup' as const, code: 'CGRP', note: r('cgroupNote'), rows: [
       ['availability', r(`states.${cgroup.state}`)] as [string, string],
       ...cgroupMetricRows,
     ] }] : []),
@@ -119,14 +113,21 @@ export function ResourceMetrics({ snapshot, timeZone = DEFAULT_BOT_TIME_ZONE }: 
         <GaugeCard label={`${r('process')} · ${r('heap')}`} ratio={heapRatio} value={bytes(process.heapUsedBytes)} sub={`/ ${bytes(process.heapLimitBytes)}`} />
       </div>
     </div>
-    {groups.map(group => <section className="log-line" key={group.key} aria-labelledby={`resource-${group.key}`}>
-      <h2 id={`resource-${group.key}`}>{r(group.key)}</h2>
-      {group.note && <p className="help">{group.note}</p>}
-      <dl className="resource-dl">
-        {group.rows.map(([key, value]) => <div key={key}>
-          <dt className="help">{r(key)}</dt><dd>{value}</dd>
-        </div>)}
-      </dl>
-    </section>)}
+    {groups.length > 0 && <div className="telemetry-grid">
+      {groups.map(group => <section className={`telemetry-card telemetry-card-${group.key}`} key={group.key} aria-labelledby={`resource-${group.key}`}>
+        <header className="telemetry-card-head">
+          <div className="telemetry-card-title">
+            <span className="telemetry-code mono">{group.code}</span>
+            <h2 id={`resource-${group.key}`}>{r(group.key)}</h2>
+          </div>
+          {group.note && <p className="telemetry-note">{group.note}</p>}
+        </header>
+        <dl className="telemetry-list">
+          {group.rows.map(([key, value]) => <div className="telemetry-row" key={key}>
+            <dt>{r(key)}</dt><dd className="mono">{value}</dd>
+          </div>)}
+        </dl>
+      </section>)}
+    </div>}
   </section>;
 }

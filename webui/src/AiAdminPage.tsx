@@ -178,9 +178,9 @@ export function AiAdminPage({ onDirty, clearSensitive }: { onDirty(dirty: boolea
   ));
 
   const tabs: { id: AiTab; label: string }[] = [
-    { id: 'providers', label: `${t('ai.tabs.providers')} (${data.settings.providers.length})` },
-    { id: 'presets', label: `${t('ai.tabs.presets')} (${data.settings.presets.length})` },
-    { id: 'grants', label: `${t('ai.tabs.grants')} (${data.settings.grants.length})` },
+    { id: 'providers', label: t('ai.tabs.providers') },
+    { id: 'presets', label: t('ai.tabs.presets') },
+    { id: 'grants', label: t('ai.tabs.grants') },
     { id: 'limits', label: t('ai.tabs.limits') },
   ];
 
