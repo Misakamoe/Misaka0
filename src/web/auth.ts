@@ -38,14 +38,21 @@ export interface OidcAdapter {
 
 /** Official metadata is pinned: discovery cannot change issuer or credential destinations. */
 const AUTH_STAGE = Symbol('authStage');
+const AUTH_DETAIL = Symbol('authDetail');
 export function authFailureStage(error: unknown): string | undefined {
   return error && typeof error === 'object' && AUTH_STAGE in error
     ? String((error as Record<symbol, unknown>)[AUTH_STAGE])
     : undefined;
 }
-function failAuth(stage: string): never {
+export function authFailureDetail(error: unknown): string | undefined {
+  return error && typeof error === 'object' && AUTH_DETAIL in error
+    ? String((error as Record<symbol, unknown>)[AUTH_DETAIL])
+    : undefined;
+}
+function failAuth(stage: string, detail?: string): never {
   const err = new AppError('AUTH_INVALID');
   (err as unknown as Record<symbol, string>)[AUTH_STAGE] = stage;
+  if (detail) (err as unknown as Record<symbol, string>)[AUTH_DETAIL] = detail;
   throw err;
 }
 
@@ -142,7 +149,8 @@ export function createOidcAdapter(config: StartupConfig, options: { customFetch?
         const code = error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
           ? error.code.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 48)
           : 'unknown';
-        failAuth(`exchange_${code}`);
+        const detail = error instanceof Error ? error.message.slice(0, 120) : undefined;
+        failAuth(`exchange_${code}`, detail);
       }
     },
   };
