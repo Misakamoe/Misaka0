@@ -9,7 +9,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { FabStack } from './FabStack';
 import { MiuixSelect } from './MiuixSelect';
 import { GroupsPage, ModulesPage, PreferencesPage, SettingsPage, StatusPage } from './pages';
-import { telegram, useTheme, type Theme } from './platform';
+import { telegram, useTheme } from './platform';
 import i18n from './i18n';
 
 const AiAdminPage = lazy(() => import('./AiAdminPage').then((module) => ({ default: module.AiAdminPage })));
@@ -71,7 +71,7 @@ export function App() {
   const [destination, setDestination] = useState<Page>();
   const [logout, setLogout] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [theme, setTheme] = useTheme();
+  useTheme();
 
   useEffect(() => {
     const authError = errorCodeSchema.safeParse(new URL(window.location.href).searchParams.get('auth_error'));
@@ -134,8 +134,7 @@ export function App() {
     return () => telegram?.BackButton.offClick(back);
   }, [auth.state, page, moduleId, dirty]);
 
-  const themeControl = <div className="theme-control"><span>{t('theme.label')}</span><MiuixSelect compact ariaLabel={t('theme.label')} value={theme} options={(['auto', 'light', 'dark'] as const).map((value) => ({ value, label: t(`theme.${value}`) }))} onChange={(next) => setTheme(next as Theme)} /></div>;
-  if (auth.state !== 'authenticated') return <><AcademyCityBackdrop /><div className="login-layout"><header className="login-header"><span className="brand"><BrandMark />{t('common:appName')}</span>{themeControl}</header>
+  if (auth.state !== 'authenticated') return <><AcademyCityBackdrop /><div className="login-layout"><header className="login-header"><span className="brand"><BrandMark />{t('common:appName')}</span></header>
     <main className="login-main"><p className="eyebrow">{t(telegram ? 'auth.miniapp' : 'auth.browser')}</p><h1>{t('auth.title')}</h1><p className="login-description">{t('auth.description')}</p>
       {auth.state === 'checking' ? <p role="status">{t('auth.checking')}</p> : <>
         {auth.reason && <p className="notice" role="alert">{t(['expired', 'loggedOut', 'logoutFailed'].includes(auth.reason) ? `auth.${auth.reason}` : `common:errors.${auth.reason}`)}</p>}
@@ -148,11 +147,8 @@ export function App() {
   return <><AcademyCityBackdrop /><div className="app-shell">
     <a className="skip-link" href="#main">{t('nav.skip')}</a>
     <header className="topbar">
-      <div className="topbar-left">
-        <span className="brand topbar-brand"><BrandMark />{t('common:appName')}</span>
-        <div className="user-chip"><span className="user-chip-dot" aria-hidden="true" /><span className="user-name">{auth.me.user.name}</span></div>
-      </div>
-      <div className="topbar-actions">{themeControl}<button onClick={() => setLogout(true)}>{t('common:actions.logout')}</button></div>
+      <div className="topbar-left"><span className="brand"><BrandMark />{t('common:appName')}</span><span className="tagline">{t('tagline')}</span></div>
+      <div className="topbar-right">{!telegram && <button type="button" onClick={() => setLogout(true)}>{t('common:actions.logout')}</button>}</div>
     </header>
     <aside className="sidebar"><div className="brand"><BrandMark />{t('common:appName')}</div><p className="sidebar-caption">{t('tagline')}</p>
       <nav aria-label={t('nav.label')}>{pages.map((item) => <button key={item} aria-current={page === item ? 'page' : undefined} onClick={() => navigate(item)}><NavIcon page={item} /><span>{t(`nav.${item}`)}</span></button>)}</nav>

@@ -1,99 +1,7 @@
 :root {
-  /* 御坂ゼロ × Academy City Holographic Terminal (Light: cold lab blueprint + cobalt terminal blue + ice cyan + goggle green) */
+  /* 御坂ゼロ × Academy City Holographic Terminal (Dark-Only: Deep Obsidian + Multi-Tone Terminal Blue + Ultra-Transparent Glass) */
   font-family: Inter, "MiSans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  color-scheme: light;
-  --bg: #edf2f8;
-  --surface: rgba(252, 254, 255, .64);
-  --subtle: rgba(232, 242, 252, .68);
-  --subtle-hover: rgba(220, 236, 252, .86);
-  --text: #0b1626;
-  --muted: #4b617a;
-  --line: rgba(22, 108, 216, .14);
-  --control-line: rgba(22, 108, 216, .26);
-  --accent: #1668d8;
-  --accent-hover: #0f56ba;
-  --accent-soft: rgba(22, 104, 216, .13);
-  --accent-glow: #38a8ff;
-  --accent-hi: #2b86ff;
-  --sec: #0a8fd6;
-  --sec-hi: #26b4ff;
-  --goggle: #169859;
-  --goggle-soft: rgba(22, 152, 89, .14);
-  --railgun-orange: #e06a1a;
-  --railgun-orange-soft: rgba(224, 106, 26, .14);
-  --on-accent: #ffffff;
-  --danger: #cc4444;
-  --danger-hover: #b03636;
-  --danger-soft: rgba(204, 68, 68, .12);
-  --on-danger: #ffffff;
-  --focus: #1668d8;
-  --chestnut: #4c6c94;
-  --chestnut-soft: rgba(22, 108, 216, .10);
-  --badge-gold: #d6a442;
-  --grid-line: rgba(22, 108, 216, .06);
-  --shadow-sm: 0 4px 16px rgba(10, 34, 68, .07), inset 0 1px 0 rgba(255, 255, 255, .92);
-  --shadow-md: 0 8px 26px rgba(10, 42, 82, .10), inset 0 1px 0 rgba(255, 255, 255, .94);
-  --shadow: 0 12px 34px rgba(10, 48, 92, .12), inset 0 1px 0 rgba(255, 255, 255, .95);
-  --shadow-lg: 0 18px 48px rgba(10, 42, 82, .18), inset 0 1px 0 rgba(255, 255, 255, .96);
-  --backdrop: rgba(10, 24, 44, .38);
-  --topbar-bg: rgba(244, 249, 255, .82);
-  --glass-card: linear-gradient(152deg, rgba(252, 254, 255, .62) 0%, rgba(236, 245, 254, .44) 100%);
-  --glass-card-hover: linear-gradient(152deg, rgba(255, 255, 255, .74) 0%, rgba(240, 248, 255, .58) 100%);
-  --glass-bg: rgba(244, 249, 255, .84);
-  --glass-control: rgba(255, 255, 255, .60);
-  --glass-control-hover: rgba(255, 255, 255, .86);
-  --glass-border: rgba(22, 118, 224, .32);
-  --glass-border-hover: rgba(22, 118, 224, .58);
-  --glass-outline: rgba(22, 108, 216, .24);
-  --glass-shadow: 0 12px 32px rgba(10, 38, 76, .10), 0 0 16px rgba(38, 168, 255, .10), inset 0 1px 0 rgba(255, 255, 255, .95);
-  --glass-rim: inset 0 1px 0 rgba(255, 255, 255, .94), inset 0 0 0 .5px rgba(255, 255, 255, .52);
-  --inset-input: inset 0 1.5px 3px rgba(10, 34, 68, .06), 0 1px 0 rgba(255, 255, 255, .82);
-  --bevel-btn: inset 0 1px 0 rgba(255, 255, 255, .90), 0 2px 8px rgba(10, 34, 68, .06);
-  --seg-off: rgba(22, 104, 216, .12);
-  --radius-xs: 8px;
-  --radius-sm: 12px;
-  --radius-md: 16px;
-  --radius-lg: 20px;
-  --tg-inset-top: 0px;
-  --tg-inset-bottom: 0px;
-  --tg-inset-left: 0px;
-  --tg-inset-right: 0px;
-
-  /* Academy City top-down map & optical screen tokens (Light) */
-  --map-base: #eaf0f7;
-  --map-water: rgba(132, 168, 212, .34);
-  --map-water-edge: rgba(28, 98, 178, .22);
-  --map-park: rgba(96, 152, 198, .12);
-  --map-block: rgba(22, 88, 168, .055);
-  --map-alley: rgba(22, 92, 176, .11);
-  --map-street: rgba(18, 102, 196, .20);
-  --map-arterial: rgba(16, 108, 216, .34);
-  --map-highway-casing: rgba(14, 104, 208, .38);
-  --map-highway-fill: rgba(236, 244, 252, .86);
-  --map-rail: rgba(22, 108, 202, .34);
-  --map-node: rgba(20, 118, 232, .64);
-  --map-opacity: .72;
-  --cursor-color: #e06a1a;
-  --cursor-glow: rgba(224, 106, 26, .22);
-  --cursor-ring: rgba(224, 106, 26, .62);
-  --scr-spot: rgba(224, 106, 26, .05);
-  --scr-spot-sec: rgba(22, 108, 216, .08);
-  --scr-spot-grid: rgba(22, 108, 216, .14);
-  --scr-border-spot-a: rgba(224, 106, 26, .65);
-  --scr-border-spot-b: rgba(22, 132, 238, .68);
-  --scr-scan: rgba(22, 104, 208, .02);
-  --scr-blur: 7px;
-  --scr-shadow: 0 10px 28px rgba(10, 38, 76, .08), 0 0 14px rgba(34, 148, 255, .10), inset 0 1px 0 rgba(255, 255, 255, .94), inset 0 0 14px rgba(34, 148, 255, .05);
-  --scr-shadow-hover: 0 16px 38px rgba(10, 52, 108, .14), 0 0 22px rgba(34, 148, 255, .20), inset 0 1px 0 rgba(255, 255, 255, .98), inset 0 0 18px rgba(10, 143, 214, .10);
-
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-}
-
-:root[data-theme='dark'] {
   color-scheme: dark;
-  /* Deep obsidian midnight + Multi-Tone Terminal Blue + Ultra-Transparent Optical Screen */
   --bg: #02050b;
   --surface: rgba(8, 16, 28, .42);
   --subtle: rgba(12, 24, 42, .56);
@@ -142,8 +50,16 @@
   --inset-input: inset 0 1.5px 4px rgba(0, 0, 0, .44);
   --bevel-btn: inset 0 1px 0 rgba(216, 240, 255, .14), 0 4px 14px rgba(0, 0, 0, .36);
   --seg-off: rgba(132, 198, 248, .12);
+  --radius-xs: 8px;
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 20px;
+  --tg-inset-top: 0px;
+  --tg-inset-bottom: 0px;
+  --tg-inset-left: 0px;
+  --tg-inset-right: 0px;
 
-  /* Academy City top-down map & optical screen tokens (Dark: Clear Map + Ultra-Transparent Screen) */
+  /* Academy City top-down map & optical screen tokens (Clear Map + Ultra-Transparent Screen) */
   --map-base: #02050b;
   --map-water: rgba(1, 5, 12, .96);
   --map-water-edge: rgba(74, 156, 214, .22);
@@ -179,6 +95,10 @@
     0 0 32px rgba(62, 168, 255, .28),
     inset 0 1px 0 rgba(244, 252, 255, .60),
     inset 0 0 24px rgba(104, 232, 255, .14);
+
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
 }
 
 * { box-sizing: border-box; }
@@ -2356,9 +2276,6 @@ dialog::backdrop {
 .city-vignette {
   position: absolute;
   inset: 0;
-  background: radial-gradient(ellipse 84% 80% at 50% 45%, transparent 44%, rgba(220, 232, 246, .52) 100%);
-}
-:root[data-theme='dark'] .city-vignette {
   background: radial-gradient(ellipse 84% 80% at 50% 45%, transparent 34%, rgba(2, 4, 9, .80) 100%);
 }
 
@@ -2659,9 +2576,6 @@ textarea:focus,
   color: var(--accent-hi);
   box-shadow: inset 2px 0 0 var(--accent);
 }
-:root:not([data-theme='dark']) .miuix-select-option.selected {
-  color: var(--accent);
-}
 
 /* Miuix Partial Switch State (Terminal Blue optical midpoint) */
 .ai-tool-group-switch[data-partial='true'] {
@@ -2704,9 +2618,6 @@ nav button[aria-current='page'] {
   color: var(--accent-hi);
   box-shadow: inset 2px 0 0 var(--accent), 0 0 14px var(--accent-soft);
 }
-:root:not([data-theme='dark']) nav button[aria-current='page'] {
-  color: var(--accent);
-}
 .ai-tabs {
   border-radius: 4px 12px 4px 12px;
   border: 1px solid var(--control-line);
@@ -2719,9 +2630,6 @@ nav button[aria-current='page'] {
   background: var(--accent-soft);
   color: var(--accent-hi);
   box-shadow: inset 0 0 0 1px var(--glass-border);
-}
-:root:not([data-theme='dark']) .ai-tabs button[aria-selected='true'] {
-  color: var(--accent);
 }
 .state-badge {
   border-radius: 3px 999px 3px 999px;
