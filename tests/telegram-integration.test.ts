@@ -943,17 +943,17 @@ describe('Telegram with real Actions and persistent services', () => {
     const f = await fixture({}, undefined, lookupProviders());
     await f.bot.handleUpdate(text('/rate 100¥ USD', 10));
     const pane = f.last(10);
-    expect(richText(pane)).toContain('choose source currency');
+    expect(richText(pane)).toContain('select source currency');
     const choice = buttonData(pane, 'fchoose:0');
     await f.bot.handleUpdate(button(choice, pane, 11));
-    expect(richText(pane)).toContain('choose source currency');
+    expect(richText(pane)).toContain('select source currency');
     await f.bot.handleUpdate(button(choice, pane, 10));
-    expect(richText(pane)).toContain('For reference only.');
+    expect(richText(pane)).toContain('for reference only');
     const result = richText(pane);
     await f.bot.handleUpdate(button(choice, pane, 10));
     expect(richText(pane)).toBe(result);
     await f.bot.handleUpdate(f.click('fcurrencies', pane, 10));
-    expect(richText(pane)).toContain('Currencies');
+    expect(richText(pane)).toContain('Supported currencies');
   });
   it('keeps every currency directory row unbolded across pages', async () => {
     const f = await fixture({}, undefined, lookupProviders());
@@ -964,7 +964,7 @@ describe('Telegram with real Actions and persistent services', () => {
       if (page) await f.bot.handleUpdate(f.click(`page:${page}`, pane, 10));
       const rich = f.calls.filter(call => call.payload.rich_message).at(-1)!.payload.rich_message as { blocks: { type: string; text?: (string | { type: string; text: string })[] }[] };
       const bold = rich.blocks.flatMap(block => block.type === 'paragraph' ? block.text ?? [] : []).filter((part): part is { type: string; text: string } => typeof part === 'object' && part.type === 'bold');
-      expect(bold.map(part => part.text)).toEqual(['Currency Converter', `Currencies (${total})`]);
+      expect(bold.map(part => part.text)).toEqual(['Currency Compute', `Supported currencies (${total})`]);
       const items = (await f.rate.currencies(page, new AbortController().signal)).items;
       expect(bold.some(part => items.some(item => part.text.startsWith(item.code + ' ')))).toBe(false);
     }
@@ -980,7 +980,7 @@ describe('Telegram with real Actions and persistent services', () => {
     expect(richText(pane)).toContain('🥶 Feels like: 7 °C (Cold)');
     expect(richText(pane)).toContain('💧 Humidity: 50%');
     expect(richText(pane)).toContain('🌬️ Wind: 7.2');
-    expect(richText(pane)).toContain('🌧️ Rain: 0');
+    expect(richText(pane)).toContain('🌧️ Precip: 0');
     expect(callbacks(pane).some(data => data.endsWith(':winput'))).toBe(false);
     expect(f.weather.getDefault(10).location).toBeNull();
     await f.bot.handleUpdate(f.click('wsave', pane, 10));
@@ -991,7 +991,7 @@ describe('Telegram with real Actions and persistent services', () => {
     expect(callbacks(pane).some(data => data.endsWith(':winput'))).toBe(false);
     await f.bot.handleUpdate(f.click('wclear', pane, 10));
     expect(f.weather.getDefault(10).location).toBeNull();
-    expect(richText(pane)).toContain('Default location cleared');
+    expect(richText(pane)).toContain('Default observation point cleared');
   });
   it('rejects retired weather input callbacks without changing the active panel', async () => {
     const f = await fixture({}, undefined, lookupProviders());
@@ -1395,7 +1395,7 @@ describe('Telegram with real Actions and persistent services', () => {
     expect(fetcher).not.toHaveBeenCalled();
     expect(f.rss.snapshot().subscriptions).toEqual([]);
     expectClosed(pane, 'r', 10);
-    expect(richText(f.last(-100, 9))).toMatch(/permission/i);
+    expect(richText(f.last(-100, 9))).toMatch(/clearance|permission/i);
     expect(f.calls.some(call => call.method === 'deleteMessage' && call.payload.message_id === prompt.message_id)).toBe(true);
   });
 
@@ -1431,7 +1431,7 @@ describe('Telegram with real Actions and persistent services', () => {
     await f.bot.handleUpdate(formReply('https://feeds.example.com/rss', prompt, 10));
     expect(fetcher).not.toHaveBeenCalled();
     await f.bot.handleUpdate(button('mk:open:r:10', pane, 10));
-    expect(richText(f.last(10))).toContain('RSS Feeds (0)');
+    expect(richText(f.last(10))).toContain('Bank RSS Feeds (0)');
     expect(f.rss.snapshot().subscriptions).toEqual([]);
   });
 
@@ -1450,13 +1450,13 @@ describe('Telegram with real Actions and persistent services', () => {
     const before = f.aliases.snapshot();
     const execute = vi.spyOn(f.executor, 'execute');
     await f.bot.handleUpdate(text('/manula', 10));
-    expect(richText(f.last(10))).toBe('Unknown command. Did you mean /help?');
+    expect(richText(f.last(10))).toBe('Unrecognized command; did you mean /help? asks Misaka to confirm.');
     expect(f.aliases.snapshot()).toEqual(before);
     expect(execute).not.toHaveBeenCalled();
     await f.bot.handleUpdate(text('/alias remove help manual'));
     execute.mockClear();
     await f.bot.handleUpdate(text('/manula', 10));
-    expect(richText(f.last(10))).toBe('Unknown command. Use /help to see available commands.');
+    expect(richText(f.last(10))).toBe('Unrecognized command; send /help to view the manual, says Misaka as Misaka prompts.');
     expect(execute).not.toHaveBeenCalled();
   });
 
@@ -1532,7 +1532,7 @@ describe('Telegram with real Actions and persistent services', () => {
     expectNativeCommands(f.sent().at(-1)!.payload.rich_message,
       ['/help', '/帮助', '/幫助', '/ヘルプ', '/alias', '/别名', '/別名', '/エイリアス', '/新别名']);
     await f.bot.handleUpdate(text('/新别名', 10));
-    expect(f.sent().at(-1)!.payload.text).toContain('Unknown command');
+    expect(f.sent().at(-1)!.payload.text).toContain('Unrecognized command');
   });
 
   it('does not let ordinary users or group chats manage aliases even through the default Unicode names', async () => {
@@ -1568,11 +1568,11 @@ describe('Telegram with real Actions and persistent services', () => {
     const f = await fixture();
     await f.bot.handleUpdate(text('/modules', 10));
     expect(richText(f.last(10))).toContain('Aliases');
-    expect(richText(f.last(10))).toContain('RSS Feeds');
+    expect(richText(f.last(10))).toContain('Bank RSS');
     expect(richText(f.last(10))).not.toMatch(/no modules|not implemented/i);
-    expect(richText(f.last(10))).toContain('Currency Converter');
+    expect(richText(f.last(10))).toContain('Currency Compute');
     expect(richText(f.last(10))).toContain('Weather');
-    expect(richText(f.last(10))).toContain('Stickers');
+    expect(richText(f.last(10))).toContain('Sticker Transcode');
     expect(richText(f.last(10))).toContain(translator('en')('web:subconv.name'));
     expect(richText(f.last(10))).toContain(translator('en')('web:modules.remindName'));
     expect(richText(f.last(10))).not.toMatch(/hug|echo/i);
@@ -1743,7 +1743,7 @@ describe('Telegram with real Actions and persistent services', () => {
     expect(execute.mock.calls.filter(call => call[1] === 'alias.add').map(call => call[2]))
       .toEqual([{ command: 'help', alias: 'stale_input', revision: 0 }]);
     await expect(execute.mock.results[0]!.value).resolves.toMatchObject({ error: { code: 'CONFLICT' } });
-    expect(richText(pane)).toMatch(/changed|reload/i);
+    expect(richText(pane)).toMatch(/changed|reload|resync/i);
     expect(richText(pane)).not.toMatch(/revision|Panel expires at|\{\{/i);
     expect(f.adapter.sessions.size).toBe(0);
     await f.bot.handleUpdate(text('stale_input'));
@@ -1792,7 +1792,7 @@ describe('Telegram with real Actions and persistent services', () => {
     await f.bot.handleUpdate(stale);
     expect(f.aliases.resolve('帮助')).toBe('help');
     expect(f.aliases.snapshot().revision).toBe(1);
-    expect(richText(pane)).toMatch(/changed|reload/i);
+    expect(richText(pane)).toMatch(/changed|reload|resync/i);
     await f.bot.handleUpdate({ ...stale, update_id: ++sequence });
     expect(f.aliases.snapshot().revision).toBe(1);
   });
@@ -1856,7 +1856,7 @@ describe('Telegram with real Actions and persistent services', () => {
     await f.bot.handleUpdate(stale);
     expect(f.configuration.settings().effective.defaultLanguage).toBe('en');
     expect(f.configuration.settings().revision).toBe(1);
-    expect(richText(pane)).toContain('Updated elsewhere');
+    expect(richText(pane)).toContain('Record changed elsewhere');
     expect(richText(pane)).not.toMatch(/revision|Panel expires at|\{\{/i);
     expect(execute.mock.calls.filter(call => call[1] === 'core.settings.update').map(call => call[2]))
       .toEqual([{ revision: 0, settings: { defaultLanguage: 'zh-CN' } }]);
@@ -1924,7 +1924,7 @@ describe('Telegram with real Actions and persistent services', () => {
       return original(context, action, input);
     });
     await f.bot.handleUpdate(next);
-    expect(f.sent().at(-1)!.payload.text).toContain('temporarily unavailable');
+    expect(f.sent().at(-1)!.payload.text).toContain('temporarily unreachable');
     expect(richText(pane)).toBe(originalText);
     expect(f.calls.some(call => call.method === 'getChat')).toBe(false);
   });
@@ -1943,13 +1943,13 @@ describe('Telegram with real Actions and persistent services', () => {
     await f.bot.handleUpdate(stale);
     expect(f.access.isAllowed(-200)).toBe(true);
     expect(f.adapter.panels.size).toBe(1);
-    expect(richText(pane)).toContain('Updated elsewhere');
+    expect(richText(pane)).toContain('Record changed elsewhere');
     const refreshed = structuredClone(pane.rich_message);
     await f.bot.handleUpdate({ ...stale, update_id: ++sequence });
     expect(f.adapter.panels.size).toBe(1);
     expect(pane.rich_message).toEqual(refreshed);
     await f.bot.handleUpdate(f.click('revoke:-200', pane));
-    expect(richText(f.approvalFor(1))).toContain('Revoke group -200');
+    expect(richText(f.approvalFor(1))).toContain('Revoke clearance for sector -200');
     expect(f.adapter.panels.size).toBe(2);
     expect(f.access.isAllowed(-200)).toBe(true);
   });
@@ -2161,7 +2161,7 @@ describe('Telegram with real Actions and persistent services', () => {
     await f.bot.handleUpdate(text('/listgroups'));
     await f.bot.handleUpdate(f.click('revoke:-200'));
     const approval = f.approvalFor(1);
-    expect(richText(approval)).toContain('Revoke group -200');
+    expect(richText(approval)).toContain('Revoke clearance for sector -200');
     expect(f.access.isAllowed(-200)).toBe(true);
     await f.bot.handleUpdate(f.click('confirm', approval));
     expect(f.access.isAllowed(-200)).toBe(false);
@@ -2229,7 +2229,7 @@ describe('Telegram with real Actions and persistent services', () => {
     f.fail(call => call.method === 'setMyCommands');
     await f.bot.handleUpdate(f.click('lang:en', pane, 10));
     expect(f.configuration.getPreference(10).language).toBe('en');
-    expect(richText(pane)).toContain('command menu sync failed');
+    expect(richText(pane)).toContain('command menu sync was delayed');
     expect(f.sent()).toHaveLength(1);
   });
 
@@ -2260,7 +2260,7 @@ describe('Telegram with real Actions and persistent services', () => {
     f.fail(call => call.method === 'sendRichMessage');
     await f.bot.handleUpdate(text('/help'));
     expect(f.calls.filter(call => call.method === 'sendRichMessage')).toHaveLength(1);
-    expect(f.sent().at(-1)!.payload.text).toContain('temporarily unavailable');
+    expect(f.sent().at(-1)!.payload.text).toContain('temporarily unreachable');
     expect(f.sent().every(call => !call.payload.parse_mode)).toBe(true);
   });
 
@@ -2323,7 +2323,7 @@ describe('Telegram sticker panels with real scoped Actions', () => {
   }
 
   async function sent(pane: Message, format: string): Promise<void> {
-    await vi.waitFor(() => expect(richText(pane)).toContain(`Sent ${format.toUpperCase()} as`), { timeout: 2_000, interval: 5 });
+    await vi.waitFor(() => expect(richText(pane)).toContain(`Transmitted ${format.toUpperCase()} (`), { timeout: 2_000, interval: 5 });
     expectNativeSticker(pane);
     expect(callbacks(pane).some(data => data.endsWith(':stcancel'))).toBe(false);
   }
@@ -2370,7 +2370,7 @@ describe('Telegram sticker panels with real scoped Actions', () => {
     await f.bot.handleUpdate(update);
     const pane = f.last(10, 9);
     expect(f.access.isAdmin(10)).toBe(false);
-    expect(richText(pane)).toContain('Static · 512×256');
+    expect(richText(pane)).toContain('Static sticker · 512×256');
     expectNativeSticker(pane);
     expectSelectedMode(pane, 'media');
     expect(f.sent()[0]!.payload.reply_markup).toEqual({ inline_keyboard: [] });
@@ -2410,7 +2410,7 @@ describe('Telegram sticker panels with real scoped Actions', () => {
     ]);
     expect(buttonRows(pane)).toHaveLength(4);
     expect(buttonRows(pane).at(-1)?.every(button => 'callback_data' in button && /:stformat:(?:png|jpg|gif)$/.test(button.callback_data))).toBe(true);
-    expect(pane.rich_message?.blocks.at(-2)).toEqual({ type: 'buttons', buttons: [{ text: 'Output format', disabled: true }] });
+    expect(pane.rich_message?.blocks.at(-2)).toEqual({ type: 'buttons', buttons: [{ text: 'Select output format', disabled: true }] });
     expect(buttonRows(pane).flat().some(button => 'url' in button)).toBe(false);
     await f.bot.handleUpdate(f.click('stmode:file', pane, 10));
     expectSelectedMode(pane, 'file');
@@ -2446,7 +2446,7 @@ describe('Telegram sticker panels with real scoped Actions', () => {
     const progress = callbacks(pane);
     expect(progress).toEqual([buttonData(pane, 'stcancel')]);
     expect(progress.some(data => initial.includes(data))).toBe(false);
-    expect(richText(pane)).toContain('Converting...');
+    expect(richText(pane)).toContain('Transcoding...');
     expect(richText(pane)).not.toContain(t('bot:sticker.format'));
     finish.resolve(); await sent(pane, 'png');
     expectSelectedMode(pane, 'media');
@@ -2743,7 +2743,7 @@ describe('Telegram sticker panels with real scoped Actions', () => {
     const signal = await entered.promise;
     expect(richText(pane)).toContain(t('bot:sticker.processing'));
     expectNativeSticker(pane);
-    expect(buttonRows(pane)).toEqual([[{ text: 'Cancel', callback_data: buttonData(pane, 'stcancel'), style: 'danger' }]]);
+    expect(buttonRows(pane)).toEqual([[{ text: 'Abort', callback_data: buttonData(pane, 'stcancel'), style: 'danger' }]]);
     let settled = false;
     const cancellation = f.bot.handleUpdate(entry === 'command' ? text('/cancel', 10, 10, 9) : f.click('stcancel', pane, 10)).then(() => { settled = true; });
     await aborted.promise;

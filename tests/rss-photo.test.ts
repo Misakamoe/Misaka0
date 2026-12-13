@@ -92,7 +92,7 @@ describe('RSS photo repair', () => {
     expect(await sharp(data).metadata()).toMatchObject({ format: 'jpeg', width: 1280, height: 1280 });
     expect(data.length).toBeLessThan(10 * 1024 * 1024);
     expect(sendRichMessage.mock.calls[1]![1].blocks).toContainEqual({ type: 'paragraph', text: [
-      'A', ' ', { type: 'url', text: '[img 1]', url }, ' ', 'B',
+      'A', ' ', { type: 'url', text: '[Image 1]', url }, ' ', 'B',
     ] });
     const child = vi.mocked(fork).mock.results[0]!.value as ChildProcess;
     expect(child.exitCode).toBe(0); expect(child.connected).toBe(false);

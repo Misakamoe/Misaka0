@@ -63,11 +63,11 @@ describe('shared localization', () => {
     expect(normalizeLanguage('de')).toBeUndefined();
     const results = await Promise.all(Array.from({ length: 40 }, (_, index) => Promise.resolve()
       .then(() => translator(supportedLocales[index % supportedLocales.length]!)('common:actions.cancel'))));
-    const expected = ['取消', '取消', 'Cancel', '\u30ad\u30e3\u30f3\u30bb\u30eb'];
+    const expected = ['中止', '中止', 'Abort', '中止'];
     expect(results.every((result, index) => result === expected[index % expected.length])).toBe(true);
     const i18n = createInstance();
     await i18n.init({ resources, lng: 'fr', fallbackLng: 'en', initAsync: false });
-    expect(i18n.t('common:actions.cancel')).toBe('Cancel');
+    expect(i18n.t('common:actions.cancel')).toBe('Abort');
   });
 
   it('resolves explicit preference, entry hint and instance default in that order', async () => {
