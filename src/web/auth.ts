@@ -85,21 +85,44 @@ export function createOidcAdapter(config: StartupConfig, options: { customFetch?
         const client = await load();
         throwIfAborted(signal);
         // A fresh client per exchange fetches the current JWKS, including rotated keys.
-        const tokens = await client.authorizationCodeGrant(configuration(signal, client), callback, {
-          expectedState: attempt.state, expectedNonce: attempt.nonce,
+        // Telegram's live redirect flow may omit `nonce` in id_token (relying on PKCE S256 + state);
+        // inspect only whether the returned JWT carries a `nonce` claim so signature & claim checks stay strict.
+        let tokenHasNonce = true;
+        const oidc = configuration(signal, client);
+        const baseFetch = oidc[client.customFetch]!;
+        oidc[client.customFetch] = async (url, init) => {
+          const response = await baseFetch(url, init);
+          if (String(url) === `${OIDC_ISSUER}/token` && response.ok) {
+            try {
+              const body = await response.clone().json() as { id_token?: unknown };
+              if (typeof body.id_token === 'string') {
+                const payloadPart = body.id_token.split('.')[1];
+                if (payloadPart) {
+                  const payload = JSON.parse(Buffer.from(payloadPart, 'base64url').toString('utf8')) as { nonce?: unknown };
+                  tokenHasNonce = payload.nonce !== undefined;
+                }
+              }
+            } catch { /* let openid-client handle malformed responses */ }
+          }
+          return response;
+        };
+        const tokens = await client.authorizationCodeGrant(oidc, callback, {
+          expectedState: attempt.state,
+          get expectedNonce() { return tokenHasNonce ? attempt.nonce : undefined; },
           pkceCodeVerifier: attempt.verifier, idTokenExpected: true,
         }, { client_id: oidcClientId });
         throwIfAborted(signal);
         const claims = tokens.claims();
+        const rawId = typeof claims?.id === 'string' && /^\d+$/.test(claims.id) ? Number(claims.id) : claims?.id;
         const now = Math.floor(Date.now() / 1000);
-        if (!claims || claims.iss !== OIDC_ISSUER || !validId(claims.id)
+        if (!claims || claims.iss !== OIDC_ISSUER || !validId(rawId)
           || !Number.isSafeInteger(claims.iat) || !Number.isSafeInteger(claims.exp)
           || claims.iat > now + FUTURE_SKEW || claims.iat < now - 300
           || claims.exp <= now || claims.exp <= claims.iat
-          || claims.nonce !== attempt.nonce
+          || (claims.nonce !== undefined && claims.nonce !== attempt.nonce)
           || !(claims.aud === oidcClientId || (Array.isArray(claims.aud) && claims.aud.includes(oidcClientId)))
           || (claims.is_bot !== undefined && claims.is_bot !== false)) throw new AppError('AUTH_INVALID');
-        return { id: claims.id, name: typeof claims.name === 'string' ? claims.name.slice(0, 128) : String(claims.id) };
+        return { id: rawId, name: typeof claims.name === 'string' ? claims.name.slice(0, 128) : String(rawId) };
       } catch {
         throwIfAborted(signal);
         throw new AppError('AUTH_INVALID');

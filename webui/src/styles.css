@@ -81,7 +81,7 @@
   --scr-border-spot-a: rgba(255, 204, 148, .74);
   --scr-border-spot-b: rgba(88, 194, 255, .78);
   --scr-scan: rgba(206, 236, 255, .028);
-  --scr-blur: 16px;
+  --scr-blur: 10px;
   --scr-shadow:
     0 16px 42px rgba(0, 0, 0, .72),
     0 0 1px rgba(226, 246, 255, .68),
@@ -123,8 +123,8 @@ button, .button {
   align-items: center;
   gap: 8px;
   line-height: 1.25;
-  backdrop-filter: saturate(150%) blur(8px);
   -webkit-backdrop-filter: saturate(150%) blur(8px);
+  backdrop-filter: saturate(150%) blur(8px);
   box-shadow: inset 0 1px 0 rgba(230, 246, 255, .18), 0 4px 14px rgba(0, 0, 0, .24);
   -webkit-tap-highlight-color: transparent;
 }
@@ -424,8 +424,8 @@ input[type='checkbox']:focus-visible {
   border-radius: var(--radius-md);
   border: 1px solid var(--glass-border);
   background: var(--glass-bg);
-  backdrop-filter: saturate(180%) blur(32px);
   -webkit-backdrop-filter: saturate(180%) blur(32px);
+  backdrop-filter: saturate(180%) blur(32px);
   box-shadow: var(--glass-shadow);
 }
 .miuix-select-menu li { margin: 0; padding: 0; }
@@ -513,14 +513,15 @@ code, .mono, .metrics dd {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  backdrop-filter: blur(8px) saturate(150%);
   -webkit-backdrop-filter: blur(8px) saturate(150%);
+  backdrop-filter: blur(8px) saturate(150%);
   box-shadow: 0 4px 16px rgba(0, 0, 0, .52), 0 0 16px rgba(82, 238, 152, .24), inset 0 1px 0 rgba(196, 255, 224, .36);
 }
 .brand-mark svg { filter: drop-shadow(0 0 5px rgba(82, 238, 152, .72)); }
 
 .app-shell {
   position: relative;
+  z-index: 1;
   display: grid;
   grid-template-columns: 256px minmax(0, 1fr);
   grid-template-rows: auto 1fr;
@@ -538,8 +539,8 @@ code, .mono, .metrics dd {
   display: flex;
   flex-direction: column;
   background: var(--glass-bg);
-  backdrop-filter: saturate(190%) blur(24px);
   -webkit-backdrop-filter: saturate(190%) blur(24px);
+  backdrop-filter: saturate(190%) blur(24px);
   box-shadow: inset -1px 0 0 rgba(255, 255, 255, .12), 4px 0 24px rgba(18, 26, 32, .05);
   position: sticky;
   top: 0;
@@ -610,8 +611,8 @@ nav button[aria-current='page'] .nav-icon { opacity: 1; }
   z-index: 20;
   border-bottom: 1px solid var(--line);
   background: var(--topbar-bg);
-  backdrop-filter: saturate(180%) blur(32px);
   -webkit-backdrop-filter: saturate(180%) blur(32px);
+  backdrop-filter: saturate(180%) blur(32px);
   min-height: 64px;
   display: flex;
   align-items: center;
@@ -1216,8 +1217,8 @@ th p { margin-bottom: 0; }
   border: 1px solid var(--glass-border);
   background: var(--glass-bg);
   color: var(--text);
-  backdrop-filter: saturate(180%) blur(32px);
   -webkit-backdrop-filter: saturate(180%) blur(32px);
+  backdrop-filter: saturate(180%) blur(32px);
   box-shadow: var(--glass-shadow);
 }
 .fab-btn:hover:not(:disabled) {
@@ -1326,8 +1327,8 @@ details > summary + * {
   border-radius: var(--radius-md);
   border: 1px solid var(--glass-border);
   background: var(--glass-bg);
-  backdrop-filter: saturate(180%) blur(32px);
   -webkit-backdrop-filter: saturate(180%) blur(32px);
+  backdrop-filter: saturate(180%) blur(32px);
   box-shadow: var(--shadow-lg);
 }
 .miuix-dt-popover.up {
@@ -1688,8 +1689,8 @@ input[type='file']::file-selector-button:hover {
   border: 1px solid rgba(224, 114, 36, .34);
   border-radius: var(--radius-md);
   background: var(--glass-bg);
-  backdrop-filter: saturate(190%) blur(28px);
   -webkit-backdrop-filter: saturate(190%) blur(28px);
+  backdrop-filter: saturate(190%) blur(28px);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), var(--glass-shadow);
 }
 .form-footer[data-dirty='true'] > .help { color: var(--railgun-orange); font-weight: 600; }
@@ -1820,15 +1821,15 @@ dialog {
   padding: 26px 28px;
   width: min(440px, calc(100vw - 32px));
   background: var(--glass-bg);
-  backdrop-filter: saturate(190%) blur(26px);
   -webkit-backdrop-filter: saturate(190%) blur(26px);
+  backdrop-filter: saturate(190%) blur(26px);
   color: var(--text);
   box-shadow: var(--shadow-lg);
 }
 dialog::backdrop {
   background: var(--backdrop);
-  backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
 }
 .dialog-body { color: var(--muted); font-size: .88rem; margin-top: 12px; }
 .button-row { display: flex; justify-content: end; gap: 10px; margin-top: 24px; }
@@ -1839,6 +1840,7 @@ dialog::backdrop {
 /* Login (Academy City / Railgun Telemetry Grid Backdrop + Misaka Chestnut Warmth) */
 .login-layout {
   position: relative;
+  z-index: 1;
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
@@ -1851,8 +1853,8 @@ dialog::backdrop {
   padding: 36px 40px;
   width: min(540px, 100%);
   background: var(--glass-card);
-  backdrop-filter: saturate(190%) blur(24px);
   -webkit-backdrop-filter: saturate(190%) blur(24px);
+  backdrop-filter: saturate(190%) blur(24px);
   border: 1px solid var(--glass-border);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow);
@@ -1893,8 +1895,8 @@ dialog::backdrop {
     padding: 10px 14px;
     gap: 8px;
     background: var(--topbar-bg);
-    backdrop-filter: saturate(180%) blur(32px);
     -webkit-backdrop-filter: saturate(180%) blur(32px);
+    backdrop-filter: saturate(180%) blur(32px);
   }
 
   /* Miuix Floating GlassNavigationBar on mobile (compact pill, no transform so backdrop-filter works) */
@@ -1914,8 +1916,8 @@ dialog::backdrop {
     border: 1px solid var(--glass-border);
     border-radius: 999px;
     background: var(--glass-bg);
-    backdrop-filter: saturate(190%) blur(32px);
     -webkit-backdrop-filter: saturate(190%) blur(32px);
+    backdrop-filter: saturate(190%) blur(32px);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, .26), var(--glass-shadow);
   }
   .sidebar .brand, .sidebar-caption, .sidebar-bottom { display: none; }
@@ -1961,8 +1963,8 @@ dialog::backdrop {
     border: 1px solid rgba(224, 114, 36, .34);
     border-radius: 999px;
     background: var(--glass-bg);
-    backdrop-filter: saturate(190%) blur(28px);
     -webkit-backdrop-filter: saturate(190%) blur(28px);
+    backdrop-filter: saturate(190%) blur(28px);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), var(--glass-shadow);
   }
   .form-footer[data-dirty='true'] button,
@@ -2335,8 +2337,8 @@ details {
     0 0,
     0 0;
   background-repeat: no-repeat;
-  backdrop-filter: blur(var(--scr-blur)) saturate(190%) brightness(1.12);
   -webkit-backdrop-filter: blur(var(--scr-blur)) saturate(190%) brightness(1.12);
+  backdrop-filter: blur(var(--scr-blur)) saturate(190%) brightness(1.12);
   box-shadow: var(--scr-shadow);
   transition: border-color .22s ease, box-shadow .24s ease, transform .22s cubic-bezier(.22, 1, .36, 1);
 }
@@ -2501,8 +2503,8 @@ details[open] {
   background: var(--glass-control);
   color: var(--text);
   box-shadow: inset 0 1px 0 rgba(230, 246, 255, .20), 0 4px 14px rgba(0, 0, 0, .20);
-  backdrop-filter: blur(8px) saturate(150%);
   -webkit-backdrop-filter: blur(8px) saturate(150%);
+  backdrop-filter: blur(8px) saturate(150%);
 }
 :where(button:not(.text-button):not(nav button):not([role='tab']):not(.ai-tool-group-trigger):not(.miuix-select-option):not(.miuix-cal-day):hover:not(:disabled), .button:hover) {
   border-color: var(--accent-hi);
@@ -2555,8 +2557,8 @@ textarea,
   border: 1px solid var(--control-line);
   border-radius: 4px 12px 4px 12px;
   background: var(--glass-control);
-  backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
 }
 input:not([type='checkbox']):focus,
 select:focus,
@@ -2574,8 +2576,8 @@ textarea:focus,
   border-radius: 4px 14px 4px 14px;
   border: 1px solid var(--glass-border);
   background: var(--glass-bg);
-  backdrop-filter: blur(18px) saturate(165%);
   -webkit-backdrop-filter: blur(18px) saturate(165%);
+  backdrop-filter: blur(18px) saturate(165%);
   box-shadow: var(--scr-shadow-hover);
 }
 .miuix-select-option {
@@ -2602,15 +2604,15 @@ textarea:focus,
 .sidebar {
   background: var(--glass-bg);
   border-right: 1px solid var(--glass-border);
-  backdrop-filter: blur(16px) saturate(160%);
   -webkit-backdrop-filter: blur(16px) saturate(160%);
+  backdrop-filter: blur(16px) saturate(160%);
   box-shadow: inset -1px 0 0 var(--line), 6px 0 28px rgba(0, 0, 0, .24);
 }
 .topbar {
   background: var(--topbar-bg);
   border-bottom: 1px solid var(--glass-outline);
-  backdrop-filter: blur(16px) saturate(160%);
   -webkit-backdrop-filter: blur(16px) saturate(160%);
+  backdrop-filter: blur(16px) saturate(160%);
 }
 nav button {
   border-radius: 4px 12px 4px 12px;
@@ -2637,6 +2639,58 @@ nav button[aria-current='page'] {
 }
 .telemetry-card-cgroup .telemetry-card-head {
   background: linear-gradient(90deg, rgba(82, 238, 152, .11) 0%, transparent 72%);
+}
+
+/* Unified Terminal Header Strip across all WebUI cards */
+.bento-tile > .bento-label:first-child,
+.bento-railgun-head {
+  position: relative;
+  z-index: 1;
+  margin: -20px -22px 6px;
+  padding: 11px 22px 10px;
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(90deg, rgba(62, 168, 255, .13) 0%, transparent 74%);
+}
+.log-line > .resource-head:first-child {
+  position: relative;
+  z-index: 1;
+  margin: -20px -22px 16px;
+  padding: 12px 22px 10px;
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(90deg, rgba(62, 168, 255, .13) 0%, transparent 74%);
+}
+.log-line > .resource-head:first-child h2 {
+  margin-bottom: 0;
+}
+.ai-card > .ai-card-head:first-child {
+  position: relative;
+  z-index: 1;
+  margin: -18px -20px 14px;
+  padding: 12px 20px 10px;
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(90deg, rgba(62, 168, 255, .12) 0%, transparent 74%);
+}
+.module-card > .module-head:first-child,
+.module-card > h2:first-child {
+  position: relative;
+  z-index: 1;
+  margin: -20px -22px 4px;
+  padding: 12px 22px 10px;
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(90deg, rgba(62, 168, 255, .12) 0%, transparent 74%);
+}
+.surface-card > .card-head:first-child {
+  position: relative;
+  z-index: 1;
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(90deg, rgba(62, 168, 255, .12) 0%, transparent 74%);
+}
+@media (max-width: 700px) {
+  .bento-tile > .bento-label:first-child,
+  .bento-railgun-head {
+    margin: -16px -18px 4px;
+    padding: 10px 18px 9px;
+  }
 }
 .telemetry-card-title {
   display: flex;
@@ -2754,8 +2808,8 @@ nav button[aria-current='page'] {
     background: transparent;
     border: 0;
     box-shadow: none;
-    backdrop-filter: none;
     -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
   .table-scroll::before,
   .table-scroll::after {
@@ -2765,8 +2819,8 @@ nav button[aria-current='page'] {
     border: 1px solid var(--glass-border);
     border-radius: 4px 16px 4px 16px;
     background: var(--glass-card);
-    backdrop-filter: blur(var(--scr-blur)) saturate(150%);
     -webkit-backdrop-filter: blur(var(--scr-blur)) saturate(150%);
+    backdrop-filter: blur(var(--scr-blur)) saturate(150%);
     box-shadow: var(--scr-shadow);
   }
 }

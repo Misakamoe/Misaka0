@@ -81,13 +81,17 @@ describe('production OIDC with mocked token and JWKS endpoints', () => {
     expect(h.customFetch).toHaveBeenCalledTimes(2);
   });
 
+  it('accepts live Telegram redirect tokens that omit nonce or encode numeric id as string', async () => {
+    await expect(realOidc({ nonce: undefined, id: '42' }).adapter.exchange(callback(), attempt, signal()))
+      .resolves.toEqual({ id: 42, name: 'Admin' });
+  });
+
   it.each([
     ['wrong issuer', { iss: 'https://attacker.example' }],
     ['wrong audience', { aud: 'another-client' }],
     ['wrong nonce', { nonce: 'attacker' }],
-    ['missing nonce', { nonce: undefined }],
     ['missing Telegram id', { id: undefined, sub: '42' }],
-    ['string Telegram id', { id: '42' }],
+    ['non-numeric string Telegram id', { id: '42abc' }],
     ['unsafe Telegram id', { id: Number.MAX_SAFE_INTEGER + 1 }],
     ['negative Telegram id', { id: -42 }],
     ['bot account', { is_bot: true }],
