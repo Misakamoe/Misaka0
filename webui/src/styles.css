@@ -36,8 +36,8 @@
   --shadow-lg: 0 24px 60px rgba(0, 0, 0, .78);
   --backdrop: rgba(2, 5, 11, .72);
   --topbar-bg: rgba(5, 11, 20, .74);
-  --glass-card: linear-gradient(148deg, rgba(16, 36, 62, .32) 0%, rgba(6, 14, 26, .18) 100%);
-  --glass-card-hover: linear-gradient(148deg, rgba(22, 48, 82, .40) 0%, rgba(8, 20, 36, .24) 100%);
+  --glass-card: linear-gradient(142deg, rgba(186, 232, 255, .13) 0%, rgba(14, 34, 62, .26) 38%, rgba(5, 14, 28, .20) 100%);
+  --glass-card-hover: linear-gradient(142deg, rgba(196, 238, 255, .18) 0%, rgba(20, 44, 78, .34) 40%, rgba(8, 18, 34, .26) 100%);
   --glass-bg: rgba(6, 13, 24, .72);
   --glass-control: rgba(9, 20, 36, .42);
   --glass-control-hover: rgba(16, 34, 58, .58);
@@ -81,7 +81,7 @@
   --scr-border-spot-a: rgba(255, 204, 148, .74);
   --scr-border-spot-b: rgba(88, 194, 255, .78);
   --scr-scan: rgba(206, 236, 255, .028);
-  --scr-blur: 5px;
+  --scr-blur: 16px;
   --scr-shadow:
     0 16px 42px rgba(0, 0, 0, .72),
     0 0 1px rgba(226, 246, 255, .68),
@@ -521,7 +521,6 @@ code, .mono, .metrics dd {
 
 .app-shell {
   position: relative;
-  z-index: 1;
   display: grid;
   grid-template-columns: 256px minmax(0, 1fr);
   grid-template-rows: auto 1fr;
@@ -1378,8 +1377,11 @@ details > summary + * {
 .miuix-cal-day.muted { color: var(--muted); opacity: .45; }
 .miuix-cal-day.today { color: var(--railgun-orange); font-weight: 700; }
 .miuix-cal-day.selected {
-  background: var(--accent);
-  color: var(--on-accent);
+  border-radius: 4px 10px 4px 10px;
+  background: linear-gradient(135deg, var(--accent-soft), rgba(255, 255, 255, .14));
+  border: 1px solid var(--glass-border);
+  color: var(--accent-hi);
+  box-shadow: 0 0 12px var(--accent-soft);
   font-weight: 650;
 }
 .miuix-time-bar {
@@ -1837,7 +1839,6 @@ dialog::backdrop {
 /* Login (Academy City / Railgun Telemetry Grid Backdrop + Misaka Chestnut Warmth) */
 .login-layout {
   position: relative;
-  z-index: 1;
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
@@ -2334,8 +2335,8 @@ details {
     0 0,
     0 0;
   background-repeat: no-repeat;
-  backdrop-filter: blur(var(--scr-blur)) saturate(155%);
-  -webkit-backdrop-filter: blur(var(--scr-blur)) saturate(155%);
+  backdrop-filter: blur(var(--scr-blur)) saturate(190%) brightness(1.12);
+  -webkit-backdrop-filter: blur(var(--scr-blur)) saturate(190%) brightness(1.12);
   box-shadow: var(--scr-shadow);
   transition: border-color .22s ease, box-shadow .24s ease, transform .22s cubic-bezier(.22, 1, .36, 1);
 }
@@ -2583,7 +2584,7 @@ textarea:focus,
 .miuix-select-option.selected {
   background: var(--accent-soft);
   color: var(--accent-hi);
-  box-shadow: inset 2px 0 0 var(--accent);
+  box-shadow: inset 0 0 0 1px var(--glass-border);
 }
 
 /* Miuix Partial Switch State (Terminal Blue optical midpoint) */

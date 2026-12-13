@@ -243,12 +243,13 @@ export function StatusPage({ refreshSignal = 0, timeZone = DEFAULT_BOT_TIME_ZONE
         <div className="term-head">
           <span className="term-ch mono"><span className="term-caret" aria-hidden="true" />SYS.01 // {t('status.uptime')}</span>
           <div className="bento-pills">
-            {(['http', 'polling'] as const).map((key) => (
-              <span key={key} className={`state-badge state-${data[key]}`}>
+            {(['http', 'polling'] as const).map((key) => {
+              const stateText = t(`common:states.${data[key]}`);
+              return <span key={key} className={`state-badge state-${data[key]}`} title={`${t(`status.${key}`)} · ${stateText}`}>
                 <span className="bento-pill-key">{t(`status.${key}`)}</span>
-                <span>{t(`common:states.${data[key]}`)}</span>
-              </span>
-            ))}
+                {data[key] !== 'running' && <span>{stateText}</span>}
+              </span>;
+            })}
           </div>
         </div>
         <div className="bento-hero-body">
