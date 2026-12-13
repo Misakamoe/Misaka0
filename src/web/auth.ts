@@ -112,7 +112,14 @@ export function createOidcAdapter(config: StartupConfig, options: { customFetch?
         const oidc = configuration(signal, client);
         const baseFetch = oidc[client.customFetch]!;
         oidc[client.customFetch] = async (url, init) => {
-          const response = await baseFetch(url, init);
+          let requestInit = init;
+          if (String(url) === `${OIDC_ISSUER}/token`) {
+            // Telegram expects raw base64(client_id:client_secret) without RFC 6749 form-URL-encoding of secret characters.
+            const headers = new Headers(init.headers);
+            headers.set('authorization', `Basic ${Buffer.from(`${oidcClientId}:${oidcClientSecret}`, 'utf8').toString('base64')}`);
+            requestInit = { ...init, headers: Object.fromEntries(headers.entries()) };
+          }
+          const response = await baseFetch(url, requestInit);
           if (String(url) === `${OIDC_ISSUER}/token` && response.ok) {
             try {
               const body = await response.clone().json() as Record<string, unknown>;
