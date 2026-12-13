@@ -1,10 +1,8 @@
 import { useEffect } from 'react';
 
 interface Insets { top: number; bottom: number; left: number; right: number }
-export interface TelegramApp {
+interface TelegramApp {
   initData: string;
-  colorScheme: 'light' | 'dark';
-  themeParams?: { bg_color?: string; secondary_bg_color?: string; text_color?: string; hint_color?: string; link_color?: string };
   safeAreaInset?: Insets;
   contentSafeAreaInset?: Insets;
   ready(): void;

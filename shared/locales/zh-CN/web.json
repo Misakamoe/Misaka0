@@ -670,12 +670,6 @@
     "logoutHelp": "确认断开当前管理会话吗？御坂试着确认道",
     "logoutFailed": "断开回执未确认，请直接关闭此页面"
   },
-  "theme": {
-    "label": "显示模式",
-    "auto": "跟随终端",
-    "light": "白昼蓝图",
-    "dark": "夜视终端"
-  },
   "state": {
     "loading": "同步中...",
     "saved": "配置已写入",
