@@ -243,6 +243,10 @@ describe('web fetch image extraction and direct image download', () => {
           <div class="section">
             <p>Second nested section that must not be cut off by inner closing divs.</p>
             <table data-mw='{"parts":[{"template":{"params":{"participants":{"wt":"a -> b {{Plain list|* [[Ashish Vaswani]]}}"}},"i":0}}]}'><tr><td>Clean cell</td></tr></table>
+            <math alttext="{\\displaystyle \\frac{1}{\\sqrt{2\\pi\\sigma^2}}}"><semantics><mrow><mfrac><mn>1</mn><msqrt><mrow><mn>2</mn><mi>π</mi><msup><mi>σ</mi><mn>2</mn></msup></mrow></msqrt></mfrac></mrow></semantics></math>
+            <math><mrow><mfrac><mn>1</mn><msqrt><mrow><mn>2</mn><mi>π</mi></mrow></msqrt></mfrac></mrow></math>
+            <pre><code><span class="k">const</span> <span class="v">fs</span> = <span class="fn">require</span>(<span class="s">'node:fs'</span>);
+  <span class="fn">console</span>.<span class="fn">log</span>(fs);</code></pre>
             <math><semantics><mrow><mi>A</mi><mi>t</mi><mi>t</mi><mi>e</mi><mi>n</mi><mi>t</mi><mi>i</mi><mi>o</mi><mi>n</mi></mrow><annotation encoding="application/x-tex">Attention(Query, Key, Value)</annotation></semantics></math>
             <p>351,742 Commits</p>
             <p>351,742 Commits</p>
@@ -252,6 +256,10 @@ describe('web fetch image extraction and direct image download', () => {
             <img src="https://upload.wikimedia.org/wikipedia/commons/thumb/3/3a/EAST_Tokamak.jpg/250px-EAST_Tokamak.jpg" alt="EAST thumb" width="250" height="180" />
             <img src="/platform-025c2239.webp" alt="Platform" width="800" height="600" />
             <img src="/platform-dark-5652b3aa.webp" alt="Platform dark" width="800" height="600" />
+            <img src="https://opengraph.githubassets.com/123/owner/repo" alt="OG" width="1200" height="600" />
+            <img src="https://pypi-camo.freetls.fastly.net/506b1a4c/68747470" alt="Badge" width="300" height="200" />
+            <img src="/og-card.webp" alt="OG Card" width="1200" height="600" />
+            <img src="/kubernetes-open-graph.png" alt="K8s" width="1200" height="600" />
             <img src="/social_previews/card.png" alt="Preview" width="800" height="600" />
             <img src="/icons/social/bibsonomy.png" alt="Bibsonomy" width="200" height="200" />
             <img src="/arxiv-logo-fb.png" alt="arXiv" width="400" height="400" />
@@ -274,9 +282,13 @@ describe('web fetch image extraction and direct image download', () => {
     expect(extracted.content).toContain('Main Heading');
     expect(extracted.content).toContain('Second nested section that must not be cut off');
     expect(extracted.content).toContain('Clean cell');
+    expect(extracted.content).toContain('\\frac{1}{\\sqrt{2\\pi\\sigma^2}}');
+    expect(extracted.content).toContain('(1)/(sqrt(2π))');
+    expect(extracted.content).toContain("const fs = require('node:fs');\n  console.log(fs);");
     expect(extracted.content).toContain('Attention(Query, Key, Value)');
     expect(extracted.content).not.toContain('Plain list');
     expect(extracted.content).not.toContain('A t t e n t i o n');
+    expect(extracted.content).not.toContain('require (');
     expect(extracted.content).not.toContain('Navigation index modules');
     expect(extracted.content).not.toContain('Non-ARIA sidebar noise');
     expect(extracted.content).not.toContain('[ 编辑 ]');
@@ -289,6 +301,10 @@ describe('web fetch image extraction and direct image download', () => {
     expect(images).not.toContain('https://upload.wikimedia.org/wikipedia/commons/thumb/3/3a/EAST_Tokamak.jpg/250px-EAST_Tokamak.jpg');
     expect(images).toContain('https://example.com/platform-025c2239.webp');
     expect(images).not.toContain('https://example.com/platform-dark-5652b3aa.webp');
+    expect(images).not.toContain('https://opengraph.githubassets.com/123/owner/repo');
+    expect(images).not.toContain('https://pypi-camo.freetls.fastly.net/506b1a4c/68747470');
+    expect(images).not.toContain('https://example.com/og-card.webp');
+    expect(images).not.toContain('https://example.com/kubernetes-open-graph.png');
     expect(images).not.toContain('https://example.com/social_previews/card.png');
     expect(images).not.toContain('https://example.com/icons/social/bibsonomy.png');
     expect(images).not.toContain('https://example.com/arxiv-logo-fb.png');
@@ -310,6 +326,11 @@ describe('web fetch image extraction and direct image download', () => {
       http: async url => {
         if (url.pathname === '/missing') return { status: 404, headers: { 'content-type': 'text/plain' }, body: Readable.from([Buffer.from('not found')]) };
         if (url.pathname === '/blocked') return { status: 403, headers: { 'content-type': 'text/html' }, body: Readable.from([Buffer.from('cloudflare block')]) };
+        if (url.pathname === '/cp1252') {
+          // 0x97 is Windows-1252 em-dash '—' (invalid standalone UTF-8 byte)
+          const buf = Buffer.concat([Buffer.from('<html><body><p>machines '), Buffer.from([0x97]), Buffer.from(' CPU</p></body></html>')]);
+          return { status: 200, headers: { 'content-type': 'text/html' }, body: Readable.from([buf]) };
+        }
         return { status: 200, headers: { 'content-type': 'application/pdf' }, body: Readable.from([Buffer.from('%PDF-1.7')]) };
       },
     });
@@ -317,6 +338,8 @@ describe('web fetch image extraction and direct image download', () => {
     await expect(retrieval.fetch({ url: 'https://example.com/missing' }, { signal: controller.signal })).rejects.toMatchObject({ code: 'NOT_FOUND', status: 404 });
     await expect(retrieval.fetch({ url: 'https://example.com/blocked' }, { signal: controller.signal })).rejects.toMatchObject({ code: 'FORBIDDEN', status: 403 });
     await expect(retrieval.fetch({ url: 'https://example.com/doc.pdf' }, { signal: controller.signal })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    const cp1252 = await retrieval.fetch({ url: 'https://example.com/cp1252' }, { signal: controller.signal });
+    expect(cp1252.results[0]?.content).toBe('machines \u2014 CPU');
   });
 
   it('delivers an owned cached image directly via ai.files.deliver with expiresAt metadata', async () => {

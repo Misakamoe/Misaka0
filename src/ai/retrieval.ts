@@ -136,15 +136,41 @@ function stripBalancedByPattern(html: string, openPattern: RegExp): string {
   return out + html.slice(cursor);
 }
 
+function renderMathMlFallback(inner: string): string {
+  // Recursively convert core MathML structures so fractions, roots, and powers keep their mathematical meaning.
+  let out = inner.replace(/<annotation\b(?:[^>"']|"[^"]*"|'[^']*')*>[\s\S]*?<\/annotation>/gi, '');
+  const tagText = (s: string) => decodeHtmlEntities(s.replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, '')).replace(/\s+/g, '');
+  for (let pass = 0; pass < 6; pass++) {
+    const next = out
+      .replace(/<msqrt\b[^>]*>([\s\S]*?)<\/msqrt>/gi, (_m, a: string) => `<mrow>sqrt(${tagText(a)})</mrow>`)
+      .replace(/<mfrac\b[^>]*>\s*<([a-z0-9:]+)\b[^>]*>([\s\S]*?)<\/\1>\s*<([a-z0-9:]+)\b[^>]*>([\s\S]*?)<\/\3>\s*<\/mfrac>/gi,
+        (_m, _t1, a: string, _t2, b: string) => `<mrow>(${tagText(a)})/(${tagText(b)})</mrow>`)
+      .replace(/<msup\b[^>]*>\s*<([a-z0-9:]+)\b[^>]*>([\s\S]*?)<\/\1>\s*<([a-z0-9:]+)\b[^>]*>([\s\S]*?)<\/\3>\s*<\/msup>/gi,
+        (_m, _t1, a: string, _t2, b: string) => `<mrow>${tagText(a)}^(${tagText(b)})</mrow>`)
+      .replace(/<msub\b[^>]*>\s*<([a-z0-9:]+)\b[^>]*>([\s\S]*?)<\/\1>\s*<([a-z0-9:]+)\b[^>]*>([\s\S]*?)<\/\3>\s*<\/msub>/gi,
+        (_m, _t1, a: string, _t2, b: string) => `<mrow>${tagText(a)}_${tagText(b)}</mrow>`);
+    if (next === out) break;
+    out = next;
+  }
+  return decodeHtmlEntities(out.replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, '')).replace(/\s+/g, ' ').trim();
+}
+
 function stripNoiseBlocks(html: string): string {
   return html
     .replace(/<!--[\s\S]*?-->/g, ' ')
+    // Strip Parsoid data-mw JSON attributes upfront so embedded '>' or entities never split tags.
+    .replace(/\s+data-mw\s*=\s*(?:"[^"]*"|'[^']*')/gi, '')
     .replace(/<(script|style|noscript|svg|iframe|template|head)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
-    // Preserve clean TeX from MathML <math> blocks instead of splitting every <mi>/<mo> symbol with spaces.
-    .replace(/<math\b[^>]*>([\s\S]*?)<\/math>/gi, (_match, inner: string) => {
-      const tex = /<annotation\b[^>]*encoding=["']application\/x-tex["'][^>]*>([\s\S]*?)<\/annotation>/i.exec(inner);
-      if (tex?.[1]) return ` ${decodeHtmlEntities(tex[1]).trim()} `;
-      return ` ${decodeHtmlEntities(inner.replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, '')).replace(/\s+/g, ' ').trim()} `;
+    // Preserve clean TeX from MathML <math> blocks (via alttext, annotation, or MathML fallback) without splitting symbols.
+    .replace(/<math\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/math>/gi, (_match, attrs: string, inner: string) => {
+      const tex = /<annotation\b(?:[^>"']|"[^"]*"|'[^']*')*encoding=["']application\/x-tex["'](?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/annotation>/i.exec(inner);
+      const rawTex = tex?.[1]
+        ?? (/\balttext\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrs)?.[1] ?? /\balttext\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrs)?.[2]);
+      if (rawTex) {
+        const cleaned = decodeHtmlEntities(rawTex).replace(/^\{\\displaystyle\s*([\s\S]*)\}$/, '$1').replace(/\s+/g, ' ').trim();
+        if (cleaned) return ` ${cleaned} `;
+      }
+      return ` ${renderMathMlFallback(inner)} `;
     });
 }
 
@@ -223,7 +249,21 @@ function extractMainHtml(html: string): string | undefined {
 }
 
 function htmlFragmentToText(fragment: string): string {
-  const cleaned = fragment
+  // Preserve <pre> code blocks verbatim without injecting spaces between highlight.js/prism <span> tokens.
+  const codeBlocks: string[] = [];
+  const placeholder = 'MISAKAPREBLOCK';
+  const withPlaceholders = fragment.replace(/<pre\b(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/pre>/gi, (_match, inner: string) => {
+    const code = decodeHtmlEntities(
+      inner
+        .replace(/<br\s*\/?>/gi, '\n')
+        .replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, ''),
+    ).replace(/\r\n?/g, '\n').replace(/^\n+|\n+$/g, '');
+    if (!code.trim()) return '\n';
+    const idx = codeBlocks.length;
+    codeBlocks.push(code);
+    return `\n${placeholder}${idx}E\n`;
+  });
+  const cleaned = withPlaceholders
     .replace(/<\/?(?:p|div|section|article|main|header|footer|aside|nav|li|tr|h[1-6]|br|hr|blockquote|pre)(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>/gi, '\n')
     // Quote-aware tag stripping prevents '>' inside attributes (e.g. Parsoid data-mw JSON) from leaking into body text.
     .replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, ' ');
@@ -241,6 +281,15 @@ function htmlFragmentToText(fragment: string): string {
     const trimmed = line.trim();
     if (!trimmed) {
       deduped.push('');
+      continue;
+    }
+    const preMatch = new RegExp(`^${placeholder}(\\d+)E$`).exec(trimmed);
+    if (preMatch) {
+      const code = codeBlocks[Number(preMatch[1])];
+      if (code !== undefined) {
+        deduped.push('```', code, '```');
+        prevNonEmpty = '';
+      }
       continue;
     }
     if (trimmed === prevNonEmpty) continue;
@@ -439,7 +488,7 @@ async function safeHttpGet(
     timeoutMs?: number;
     authenticated?: boolean;
   },
-): Promise<{ finalUrl: string; status: number; contentType: string; body: Buffer }> {
+): Promise<{ finalUrl: string; status: number; contentType: string; charset?: string; body: Buffer }> {
   const http = options.http ?? networkGet;
   const maxBytes = options.maxBytes ?? 1024 * 1024;
   const maxRedirects = options.maxRedirects ?? 3;
@@ -500,9 +549,11 @@ async function safeHttpGet(
           false,
         );
       }
-      const contentType = response.headers['content-type']?.split(';', 1)[0]?.trim().toLowerCase() ?? 'text/plain';
+      const rawContentType = response.headers['content-type'] ?? '';
+      const contentType = rawContentType.split(';', 1)[0]?.trim().toLowerCase() || 'text/plain';
+      const charset = /;\s*charset\s*=\s*["']?([A-Za-z0-9._-]+)["']?/i.exec(rawContentType)?.[1]?.toLowerCase();
       const body = await readBody(response, signal, maxBytes);
-      return { finalUrl: current, status: response.status, contentType, body };
+      return { finalUrl: current, status: response.status, contentType, ...(charset ? { charset } : {}), body };
     }
     throw new AiProtocolError('NETWORK', undefined, false);
   } catch (error) {
@@ -576,11 +627,14 @@ function imageDedupeKey(rawUrl: string): string {
 function isNonContentImageUrl(url: string): boolean {
   try {
     const parsed = new URL(url);
+    const hostname = parsed.hostname.toLowerCase();
     const pathname = parsed.pathname.toLowerCase();
     const file = pathname.split('/').pop() ?? '';
+    // Drop social-card generators and image badge proxies (e.g. opengraph.githubassets.com, pypi-camo.*).
+    if (/(?:^|[.-])(?:opengraph|camo)(?:[.-]|$)/.test(hostname)) return true;
     if (/(?:^|\/)(?:social[_-]?previews?|icons?|avatars?|favicons?)(?:\/|$)/.test(pathname)) return true;
     if (/[!/](?:[1-5]?\d)x(?:[1-5]?\d)[a-z]?(?:\/|$)/.test(pathname)) return true;
-    return /(?:^|[-_.])(?:placeholder|spacer|blank|pixel|sprite|favicon|touch[-_]?icon|icon[-_.]\d+|logo|social[-_]?image|opengraph|og[-_]?image|share[-_]?card)(?:[-_.]|$)/i.test(file);
+    return /(?:^|[-_.])(?:placeholder|spacer|blank|pixel|sprite|favicon|touch[-_]?icon|icon[-_.]\d+|logo|social[-_]?image|open[-_]?graph|og[-_]?(?:image|card|banner)|share[-_]?card)(?:[-_.]|$)/i.test(file);
   } catch {
     return false;
   }
@@ -658,6 +712,26 @@ function imageFileName(finalUrl: string, mimeType: string): string {
   return `fetched-image.${ext}`;
 }
 
+function decodeTextBody(body: Buffer, headerCharset?: string): string {
+  let encoding = headerCharset;
+  if (!encoding) {
+    const head = body.subarray(0, 2048).toString('latin1');
+    encoding = /<meta\b[^>]*\bcharset\s*=\s*["']?([A-Za-z0-9._-]+)["']?/i.exec(head)?.[1]?.toLowerCase()
+      ?? /content\s*=\s*["'][^"']*charset\s*=\s*([A-Za-z0-9._-]+)/i.exec(head)?.[1]?.toLowerCase();
+  }
+  if (encoding && encoding !== 'utf-8' && encoding !== 'utf8') {
+    try { return new TextDecoder(encoding, { fatal: false }).decode(body); } catch { /* fall through to utf-8 */ }
+  }
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(body);
+  } catch {
+    // Legacy Latin-1 / CP1252 pages without explicit charset (e.g. paulgraham.com) fail strict UTF-8 on em-dash/quotes.
+    try { return new TextDecoder('windows-1252', { fatal: false }).decode(body); } catch {
+      return new TextDecoder('utf-8', { fatal: false }).decode(body);
+    }
+  }
+}
+
 async function fetchPublicPage(
   input: DeepSeekFetchInput,
   provider: AiSearchEngine,
@@ -665,7 +739,7 @@ async function fetchPublicPage(
 ): Promise<RetrievalResult> {
   const parsed = deepSeekFetchInputSchema.safeParse(input);
   if (!parsed.success) throw new AiProtocolError('INVALID_INPUT', undefined, false);
-  const { finalUrl, contentType, body } = await safeHttpGet(parsed.data.url, {
+  const { finalUrl, contentType, charset, body } = await safeHttpGet(parsed.data.url, {
     ...options,
     maxBytes: 5 * 1024 * 1024,
     headers: {
@@ -683,7 +757,7 @@ async function fetchPublicPage(
   }
   const textType = contentType.startsWith('text/') || ['application/json', 'application/xml', 'application/xhtml+xml'].includes(contentType);
   if (!textType) throw new AiProtocolError('INVALID_INPUT', undefined, false);
-  const raw = new TextDecoder('utf-8', { fatal: false }).decode(body);
+  const raw = decodeTextBody(body, charset);
   const isHtml = contentType.includes('html');
   const extracted = isHtml ? extractHtmlText(raw) : { title: '', content: raw.trim() };
   const images = isHtml ? extractHtmlImages(raw, finalUrl) : [];
