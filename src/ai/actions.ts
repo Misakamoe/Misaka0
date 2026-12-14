@@ -21,6 +21,7 @@ const retrievalMedia = z.strictObject({
   mimeType: z.string().max(64),
   size: z.number().int().positive(),
   delivered: z.boolean(),
+  expiresAt: z.iso.datetime().optional(),
 });
 const retrievalOutput = z.strictObject({ trust: z.literal('untrusted'), results: z.array(retrievalItem).max(10),
   citations: z.array(z.strictObject({ id: z.string(), url: z.string(), title: z.string() })).max(10), truncated: z.boolean(),
@@ -106,6 +107,26 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
     input: z.strictObject({ sourceRef: z.string().regex(/^[a-f0-9]{24}$/) }),
     output: z.strictObject({ reference: aiOpaqueIdSchema, name: z.string().max(128), mimeType: z.string().max(128), size: z.number().int().positive().max(1_048_576) }),
     execute: (input, context) => service.importSticker(context, input.sourceRef) });
+  executor.register({
+    id: 'ai.files.deliver',
+    scopes: ['private', 'group'],
+    sources: ['ai'],
+    permission: 'self',
+    effect: 'read',
+    timeoutMs: 30_000,
+    aiVisible: true,
+    aiDescription: 'Deliver an unexpired owned cached image reference (from earlier user uploads, fetched images, or AI-generated images) directly to the current chat without regenerating or refetching it.',
+    input: z.strictObject({ reference: aiOpaqueIdSchema }),
+    output: z.strictObject({
+      reference: aiOpaqueIdSchema,
+      name: z.string().max(128),
+      mimeType: z.string().max(64),
+      size: z.number().int().positive(),
+      delivered: z.boolean(),
+      expiresAt: z.iso.datetime().optional(),
+    }),
+    execute: (input, context) => service.deliverCachedFile(context, input.reference),
+  });
   const projection = (output: z.infer<typeof retrievalOutput>) => {
     const result: z.infer<typeof retrievalOutput> = { ...output, results: [], citations: [], truncated: output.truncated };
     for (const item of output.results) {
@@ -140,6 +161,7 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
     deliveredFiles: z.array(z.strictObject({
       name: z.string(), mimeType: z.string(), size: z.number().int().nonnegative(),
       reference: aiOpaqueIdSchema.optional(),
+      expiresAt: z.iso.datetime().optional(),
     })).max(3),
   });
   executor.register({

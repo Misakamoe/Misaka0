@@ -20,7 +20,7 @@ export type DeepSeekFetchInput = z.input<typeof deepSeekFetchInputSchema>;
 export interface RetrievalCitation { id: string; url: string; title: string }
 export interface RetrievalUsage { billable: boolean; requests: 1; provider: AiSearchEngine; operation: 'search' | 'fetch' }
 export interface FetchedMediaPayload { name: string; mimeType: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif'; bytes: Buffer }
-export interface RetrievalMediaSummary { reference?: string; name: string; mimeType: string; size: number; delivered: boolean }
+export interface RetrievalMediaSummary { reference?: string; name: string; mimeType: string; size: number; delivered: boolean; expiresAt?: string }
 export interface RetrievalResult {
   trust: 'untrusted'; citations: RetrievalCitation[]; truncated: boolean; usage: RetrievalUsage;
   results: { citationId: string; title: string; url: string; snippet: string; summary: string; content: string; images?: string[] }[];
@@ -98,20 +98,51 @@ function stripTags(html: string): string {
   return decodeHtmlEntities(html.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
 }
 
-export function extractHtmlText(html: string): { title: string; content: string } {
-  const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
-  const title = titleMatch ? stripTags(titleMatch[1]!) : '';
-  const cleaned = html
+function stripNoiseBlocks(html: string): string {
+  return html
     .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<(script|style|noscript|svg|iframe|template|head)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<(script|style|noscript|svg|iframe|template|head)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ');
+}
+
+function stripChromeBlocks(html: string): string {
+  return html.replace(/<(nav|header|footer|aside)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ');
+}
+
+function extractMainHtml(html: string): string | undefined {
+  const candidates: string[] = [];
+  for (const match of html.matchAll(/<(article|main)\b[^>]*>([\s\S]*?)<\/\1>/gi)) {
+    if (match[2]) candidates.push(match[2]);
+  }
+  for (const match of html.matchAll(/<(div|section)\b[^>]*\brole=["']main["'][^>]*>([\s\S]*?)<\/\1>/gi)) {
+    if (match[2]) candidates.push(match[2]);
+  }
+  if (!candidates.length) return undefined;
+  return candidates.sort((a, b) => b.length - a.length)[0];
+}
+
+function htmlFragmentToText(fragment: string): string {
+  const cleaned = fragment
     .replace(/<\/?(?:p|div|section|article|main|header|footer|aside|nav|li|tr|h[1-6]|br|hr|blockquote|pre)[^>]*>/gi, '\n')
     .replace(/<[^>]+>/g, ' ');
-  const content = decodeHtmlEntities(cleaned)
+  return decodeHtmlEntities(cleaned)
     .replace(/[ \t\r\f\v]+/g, ' ')
     .replace(/\n[ \t]+/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
-  return { title, content };
+}
+
+export function extractHtmlText(html: string): { title: string; content: string } {
+  const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
+  const title = titleMatch ? stripTags(titleMatch[1]!) : '';
+  const body = stripNoiseBlocks(html);
+  const mainHtml = extractMainHtml(body);
+  if (mainHtml) {
+    const mainText = htmlFragmentToText(stripChromeBlocks(mainHtml));
+    if (mainText.length >= 120) return { title, content: mainText };
+  }
+  const withoutChrome = htmlFragmentToText(stripChromeBlocks(body));
+  if (withoutChrome.length > 0) return { title, content: withoutChrome };
+  return { title, content: htmlFragmentToText(body) };
 }
 
 function unwrapDuckDuckGoUrl(raw: string): string {
@@ -333,7 +364,13 @@ async function safeHttpGet(
       }
       if (response.status !== 200) {
         response.body.destroy();
-        throw new AiProtocolError(response.status === 401 || response.status === 403 ? 'AUTH' : response.status === 429 ? 'QUOTA' : 'NETWORK', response.status, false);
+        throw new AiProtocolError(
+          response.status === 404 ? 'NOT_FOUND'
+            : response.status === 401 || response.status === 403 ? 'AUTH'
+              : response.status === 429 ? 'QUOTA' : 'NETWORK',
+          response.status,
+          false,
+        );
       }
       const contentType = response.headers['content-type']?.split(';', 1)[0]?.trim().toLowerCase() ?? 'text/plain';
       const body = await readBody(response, signal, maxBytes);
@@ -366,6 +403,33 @@ function detectImageMime(bytes: Buffer): 'image/png' | 'image/jpeg' | 'image/web
   return undefined;
 }
 
+function imageDedupeKey(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    for (const key of ['w', 'width', 'h', 'height', 'size', 'resize', 'dpr', 'quality', 'q']) {
+      parsed.searchParams.delete(key);
+    }
+    return `${parsed.origin}${parsed.pathname}${parsed.search ? `?${parsed.searchParams.toString()}` : ''}`;
+  } catch {
+    return rawUrl;
+  }
+}
+
+function isTinyImgTag(tag: string): boolean {
+  for (const match of tag.matchAll(/\b(?:width|height)\s*=\s*["']?(\d+)(?:px)?["']?/gi)) {
+    const px = Number.parseInt(match[1]!, 10);
+    if (Number.isFinite(px) && px > 0 && px < 64) return true;
+  }
+  const styleMatch = /\bstyle\s*=\s*["']([^"']+)["']/i.exec(tag);
+  if (styleMatch) {
+    for (const match of styleMatch[1]!.matchAll(/\b(?:width|height)\s*:\s*(\d+)px\b/gi)) {
+      const px = Number.parseInt(match[1]!, 10);
+      if (Number.isFinite(px) && px > 0 && px < 64) return true;
+    }
+  }
+  return false;
+}
+
 export function extractHtmlImages(html: string, baseUrl: string): string[] {
   const seen = new Set<string>();
   const images: string[] = [];
@@ -376,8 +440,10 @@ export function extractHtmlImages(html: string, baseUrl: string): string[] {
     let resolved: string;
     try { resolved = new URL(decoded, baseUrl).href; } catch { return; }
     const checked = safeUrl(resolved);
-    if (!checked || /\.svg(?:[?#]|$)/i.test(checked) || seen.has(checked)) return;
-    seen.add(checked);
+    if (!checked || /\.(?:svg|ico)(?:[?#]|$)/i.test(checked)) return;
+    const key = imageDedupeKey(checked);
+    if (seen.has(key)) return;
+    seen.add(key);
     images.push(checked);
   };
   for (const match of html.matchAll(/<meta\b[^>]*\b(?:property|name)=["'](?:og:image|og:image:secure_url|twitter:image)["'][^>]*\bcontent=["']([^"']+)["'][^>]*>/gi)) {
@@ -386,11 +452,18 @@ export function extractHtmlImages(html: string, baseUrl: string): string[] {
   for (const match of html.matchAll(/<meta\b[^>]*\bcontent=["']([^"']+)["'][^>]*\b(?:property|name)=["'](?:og:image|og:image:secure_url|twitter:image)["'][^>]*>/gi)) {
     push(match[1]);
   }
-  for (const match of html.matchAll(/<img\b[^>]*\bsrc=["']([^"']+)["'][^>]*>/gi)) {
-    const tag = match[0];
-    if (/\b(?:width|height)=["']?(?:1|2)["']?\b/i.test(tag)) continue;
-    push(match[1]);
-  }
+  const scanImgs = (fragment: string) => {
+    for (const match of fragment.matchAll(/<img\b[^>]*\bsrc=["']([^"']+)["'][^>]*>/gi)) {
+      if (images.length >= 8) break;
+      if (isTinyImgTag(match[0])) continue;
+      push(match[1]);
+    }
+  };
+  const body = stripNoiseBlocks(html);
+  const mainHtml = extractMainHtml(body);
+  if (mainHtml) scanImgs(stripChromeBlocks(mainHtml));
+  if (images.length < 8) scanImgs(stripChromeBlocks(body));
+  if (images.length < 8) scanImgs(body);
   return images;
 }
 
@@ -429,7 +502,7 @@ async function fetchPublicPage(
     return projected;
   }
   const textType = contentType.startsWith('text/') || ['application/json', 'application/xml', 'application/xhtml+xml'].includes(contentType);
-  if (!textType) throw new AiProtocolError('UNSUPPORTED', undefined, false);
+  if (!textType) throw new AiProtocolError('INVALID_INPUT', undefined, false);
   const raw = new TextDecoder('utf-8', { fatal: false }).decode(body);
   const isHtml = contentType.includes('html');
   const extracted = isHtml ? extractHtmlText(raw) : { title: '', content: raw.trim() };

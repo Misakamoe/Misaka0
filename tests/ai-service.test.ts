@@ -172,9 +172,9 @@ describe('real AI service and Action executor boundary', () => {
       skills: ['ai.skills.list', 'ai.skills.load', 'ai.skills.remove', 'ai.skills.save'],
       local: ['ai.mcp.stdio.call', 'ai.mcp.stdio.list', 'ai.mcp.stdio.read', 'ai.mcp.stdio.resource', 'ai.sandbox.local.execute'],
       mcp: ['ai.mcp.call', 'ai.mcp.list', 'ai.mcp.read', 'ai.mcp.resource'], sandbox: ['ai.sandbox.execute'],
-      ai: ['ai.extensions.list', 'ai.files.from_sticker', 'ai.preset.invoke'],
+      ai: ['ai.extensions.list', 'ai.files.deliver', 'ai.files.from_sticker', 'ai.preset.invoke'],
     });
-    expect(catalog.items).toHaveLength(52);
+    expect(catalog.items).toHaveLength(53);
     for (const locale of Object.values(locales)) for (const item of catalog.items) {
       const copy = locale.web.ai.toolPicker;
       expect(Object.hasOwn(copy.names, item.id.replaceAll('.', '_')), item.id).toBe(true);

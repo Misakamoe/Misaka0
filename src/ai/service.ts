@@ -732,10 +732,10 @@ export class AiService implements AiTelegramPort {
           await this.delivery.file(this.target(active), { name: fetched.name, mimeType: fetched.mimeType, bytes: fetched.bytes, protectContent: false }, context.signal);
           delivered = true;
         }
-        const reference = await this.saveLocalArtifact(context, { name: fetched.name, mimeType: fetched.mimeType, bytes: fetched.bytes, kind: 'image' });
-        if (reference && active) (active.generatedArtifacts ??= []).push(reference);
+        const saved = await this.saveLocalArtifact(context, { name: fetched.name, mimeType: fetched.mimeType, bytes: fetched.bytes, kind: 'image' });
+        if (saved && active) (active.generatedArtifacts ??= []).push(saved.reference);
         result.media = {
-          ...(reference ? { reference } : {}),
+          ...(saved ? { reference: saved.reference, expiresAt: saved.expiresAt } : {}),
           name: fetched.name,
           mimeType: fetched.mimeType,
           size: fetched.bytes.byteLength,
@@ -763,7 +763,7 @@ export class AiService implements AiTelegramPort {
   async invokePreset(context: InvocationContext, input: { presetId: string; prompt: string; attachments?: string[] }): Promise<{
     presetId: string;
     text: string;
-    deliveredFiles: { name: string; mimeType: string; size: number; reference?: string }[];
+    deliveredFiles: { name: string; mimeType: string; size: number; reference?: string; expiresAt?: string }[];
   }> {
     const selection = this.selection(context);
     if (!selection.preset.tools.includes('ai.preset.invoke')) throw new AppError('FORBIDDEN');
@@ -900,7 +900,7 @@ export class AiService implements AiTelegramPort {
         }
       }
       for (const file of artifacts) reclaimBytes += file.bytes.byteLength;
-      const deliveredFiles: { name: string; mimeType: string; size: number; reference?: string }[] = [];
+      const deliveredFiles: { name: string; mimeType: string; size: number; reference?: string; expiresAt?: string }[] = [];
       const active = context.aiRunId ? this.activeRuns.get(context.aiRunId) : undefined;
       if (artifacts.length && active && this.delivery) {
         const target = this.target(active);
@@ -909,9 +909,9 @@ export class AiService implements AiTelegramPort {
           const ext = file.mimeType.split('/')[1]?.replace(/[^a-z0-9]/g, '') || 'png';
           const name = `${targetPreset.id}-${index + 1}.${ext}`;
           await this.delivery.file(target, { name, mimeType: file.mimeType, bytes: file.bytes, protectContent: false }, context.signal);
-          const reference = await this.saveLocalArtifact(context, { name, mimeType: file.mimeType, bytes: file.bytes, kind: 'image' });
-          if (reference) (active.generatedArtifacts ??= []).push(reference);
-          deliveredFiles.push({ name, mimeType: file.mimeType, size: file.bytes.byteLength, ...(reference ? { reference } : {}) });
+          const saved = await this.saveLocalArtifact(context, { name, mimeType: file.mimeType, bytes: file.bytes, kind: 'image' });
+          if (saved) (active.generatedArtifacts ??= []).push(saved.reference);
+          deliveredFiles.push({ name, mimeType: file.mimeType, size: file.bytes.byteLength, ...(saved ? { reference: saved.reference, expiresAt: saved.expiresAt } : {}) });
         }
       }
       return { presetId: targetPreset.id, text: text || (deliveredFiles.length ? 'Generated and delivered.' : ''), deliveredFiles };
@@ -1183,14 +1183,38 @@ export class AiService implements AiTelegramPort {
     return payload.data.file;
   }
 
+  async deliverCachedFile(context: InvocationContext, reference: string): Promise<{
+    reference: string; name: string; mimeType: string; size: number; delivered: boolean; expiresAt?: string;
+  }> {
+    this.authorize(context, 'ai.files.deliver', 'read');
+    const active = context.aiRunId ? this.activeRuns.get(context.aiRunId) : undefined;
+    if (!active || context.source !== 'ai' || !this.delivery) throw new AppError('FORBIDDEN');
+    const loaded = await this.loadReadableMedia(context, reference, context.signal);
+    if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(loaded.mimeType)) throw new AppError('INVALID_INPUT');
+    throwIfAborted(context.signal);
+    await this.delivery.file(this.target(active), {
+      name: loaded.name, mimeType: loaded.mimeType, bytes: loaded.bytes, protectContent: false,
+    }, context.signal);
+    (active.generatedArtifacts ??= []).push(reference);
+    return {
+      reference,
+      name: loaded.name,
+      mimeType: loaded.mimeType,
+      size: loaded.bytes.byteLength,
+      delivered: true,
+      ...(loaded.expiresAt ? { expiresAt: loaded.expiresAt } : {}),
+    };
+  }
+
   private async saveLocalArtifact(context: InvocationContext, file: {
     name: string; mimeType: string; bytes: Uint8Array; kind: 'image' | 'audio' | 'document' | 'sticker';
-  }): Promise<string | undefined> {
+  }): Promise<{ reference: string; expiresAt: string } | undefined> {
     if (!this.store || !file.bytes.byteLength || file.bytes.byteLength > MAX_GENERATED_FILE_BYTES) return undefined;
     const storageRef = randomUUID();
     const cached = await this.getMediaCache().put(storageRef, file.bytes);
     if (!cached) return undefined;
     const filename = file.name.replace(/[^A-Za-z0-9._ -]/g, '_').slice(0, 128) || 'artifact.bin';
+    const expiresAt = new Date(this.now() + AI_MEDIA_CACHE_TTL_MS).toISOString();
     try {
       const record = this.store.recordPut(aiScope(context), 'artifact', {
         payload: json({
@@ -1199,13 +1223,13 @@ export class AiService implements AiTelegramPort {
           bytes: cached.bytes,
           sha256: cached.sha256,
           storageRef,
-          expiresAt: new Date(this.now() + AI_MEDIA_CACHE_TTL_MS).toISOString(),
+          expiresAt,
           actorId: context.actorId,
           kind: file.kind,
         }),
         state: 'ready',
       });
-      return record.id;
+      return { reference: record.id, expiresAt };
     } catch {
       await this.getMediaCache().delete(storageRef).catch(() => undefined);
       return undefined;
@@ -1235,7 +1259,7 @@ export class AiService implements AiTelegramPort {
   }
 
   private async loadReadableMedia(context: InvocationContext, id: string, signal: AbortSignal): Promise<{
-    name: string; mimeType: string; size: number; kind: 'image' | 'audio' | 'document' | 'sticker'; bytes: Uint8Array;
+    name: string; mimeType: string; size: number; kind: 'image' | 'audio' | 'document' | 'sticker'; bytes: Uint8Array; expiresAt?: string;
   }> {
     const scope = aiScope(context);
     const record = this.data(context).recordGet(scope, 'artifact', id);
@@ -1243,12 +1267,13 @@ export class AiService implements AiTelegramPort {
     if (captured.success) {
       if (captured.data.actorId !== context.actorId || captured.data.expires <= this.now()) throw new AppError('NOT_FOUND');
       const { file } = captured.data;
+      const expiresAt = new Date(captured.data.expires).toISOString();
       const { validateAiFile } = await import('./artifacts.js');
       const cached = await this.getMediaCache().get(id);
       if (cached) {
         try {
           validateAiFile(file, cached);
-          return { name: file.name, mimeType: file.mimeType, size: file.size, kind: file.kind, bytes: cached };
+          return { name: file.name, mimeType: file.mimeType, size: file.size, kind: file.kind, bytes: cached, expiresAt };
         } catch { await this.getMediaCache().delete(id).catch(() => undefined); }
       }
       if (!this.download) throw new AppError('UNAVAILABLE');
@@ -1256,7 +1281,7 @@ export class AiService implements AiTelegramPort {
       throwIfAborted(signal);
       validateAiFile(file, data);
       await this.getMediaCache().put(id, data).catch(() => undefined);
-      return { name: file.name, mimeType: file.mimeType, size: file.size, kind: file.kind, bytes: data };
+      return { name: file.name, mimeType: file.mimeType, size: file.size, kind: file.kind, bytes: data, expiresAt };
     }
     const local = aiArtifactMetadataSchema.safeParse(record?.payload);
     if (local.success) {
@@ -1265,7 +1290,7 @@ export class AiService implements AiTelegramPort {
       const cached = await this.getMediaCache().get(local.data.storageRef, local.data.sha256);
       if (!cached) throw new AppError('NOT_FOUND');
       const kind = local.data.kind ?? (local.data.mimeType.startsWith('image/') ? 'image' : local.data.mimeType.startsWith('audio/') ? 'audio' : 'document');
-      return { name: local.data.filename, mimeType: local.data.mimeType, size: cached.byteLength, kind, bytes: cached };
+      return { name: local.data.filename, mimeType: local.data.mimeType, size: cached.byteLength, kind, bytes: cached, ...(local.data.expiresAt ? { expiresAt: local.data.expiresAt } : {}) };
     }
     throw new AppError('NOT_FOUND');
   }
@@ -1826,8 +1851,8 @@ export class AiService implements AiTelegramPort {
     for (const [index, file] of (generated.artifacts ?? []).entries()) {
       const name = `misaka-${index + 1}.${file.mimeType.split('/')[1]?.replace(/[^a-z0-9]/g, '') ?? 'bin'}`;
       const kind = file.type === 'file' ? 'document' : file.type;
-      const ref = await this.saveLocalArtifact(context, { name, mimeType: file.mimeType, bytes: file.bytes, kind });
-      if (ref) savedRefs.push(ref);
+      const saved = await this.saveLocalArtifact(context, { name, mimeType: file.mimeType, bytes: file.bytes, kind });
+      if (saved) savedRefs.push(saved.reference);
     }
     store.turnAppend(active.scope, active.run.conversationId, [{
       actorId: active.run.actorId, role: 'assistant', content: deliveredText,

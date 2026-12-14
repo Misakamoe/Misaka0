@@ -125,7 +125,7 @@ export type AiSettings = z.infer<typeof aiSettingsSchema>;
 export const aiOutputTextLimits = Object.freeze({ characters: 30_720, bytes: 60_000 });
 export const aiInteractiveDailyRuns = 0;
 export const aiDefaultTools: readonly string[] = Object.freeze([
-  'ai.search', 'ai.fetch', 'ai.preset.invoke',
+  'ai.search', 'ai.fetch', 'ai.preset.invoke', 'ai.files.deliver',
   'ai.memory.read', 'ai.memory.propose', 'ai.memory.revise', 'ai.memory.forget',
   'rate.convert', 'rate.currencies',
   'weather.query', 'weather.search', 'weather.default.get', 'weather.default.set',

@@ -8,7 +8,7 @@ import { ActionExecutor, createInvocation } from '../src/actions.js';
 import { AI_MEDIA_CACHE_TTL_MS, AiMediaCache } from '../src/ai/media-cache.js';
 import { aiScope } from '../src/ai/policy.js';
 import type { AiProvider, GenerationRequest } from '../src/ai/providers.js';
-import { createWebRetrieval, extractHtmlImages } from '../src/ai/retrieval.js';
+import { createWebRetrieval, extractHtmlImages, extractHtmlText } from '../src/ai/retrieval.js';
 import { AiService } from '../src/ai/service.js';
 import type { AiDelivery } from '../src/ai/telegram-port.js';
 import { coreFixture } from './support/core.js';
@@ -227,6 +227,115 @@ describe('web fetch image extraction and direct image download', () => {
     expect(ok.fetchedMedia!.name).toBe('ok.png');
     expect(ok.fetchedMedia!.bytes).toEqual(TINY_PNG);
 
-    await expect(retrieval.fetch({ url: 'https://example.com/fake.png' }, { signal: controller.signal })).rejects.toMatchObject({ code: 'UNSUPPORTED' });
+    await expect(retrieval.fetch({ url: 'https://example.com/fake.png' }, { signal: controller.signal })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+  });
+
+  it('extracts article/main text without nav chrome, filters <64px icons, deduplicates resized image URLs, and maps 404/PDF accurately', async () => {
+    const html = `
+      <html><head><title>Article Title</title></head><body>
+        <header><nav><a href="/">Home</a><img src="/nav-logo.png" width="32" height="32" /></nav></header>
+        <aside>Sidebar ads<img src="/side-ad.png" /></aside>
+        <article>
+          <h1>Main Heading</h1>
+          <p>${'This is the real article body paragraph with meaningful technical content. '.repeat(3)}</p>
+          <img src="/hero.jpg?w=400" width="400" height="300" />
+          <img src="/hero.jpg?w=1200" width="1200" height="900" />
+          <img src="/small-icon.png" style="width: 24px; height: 24px" />
+          <img src="/favicon.ico" />
+        </article>
+        <footer>Copyright notice</footer>
+      </body></html>
+    `;
+    const extracted = extractHtmlText(html);
+    expect(extracted.title).toBe('Article Title');
+    expect(extracted.content).toContain('Main Heading');
+    expect(extracted.content).not.toContain('Sidebar ads');
+    expect(extracted.content).not.toContain('Copyright notice');
+
+    const images = extractHtmlImages(html, 'https://example.com/post');
+    expect(images[0]).toBe('https://example.com/hero.jpg?w=400');
+    expect(images).not.toContain('https://example.com/hero.jpg?w=1200');
+    expect(images).not.toContain('https://example.com/nav-logo.png');
+    expect(images).not.toContain('https://example.com/small-icon.png');
+    expect(images).not.toContain('https://example.com/favicon.ico');
+
+    const retrieval = createWebRetrieval({
+      engine: 'duckduckgo',
+      lookup: async () => [{ address: '93.184.216.34', family: 4 }],
+      http: async url => {
+        if (url.pathname === '/missing') return { status: 404, headers: { 'content-type': 'text/plain' }, body: Readable.from([Buffer.from('not found')]) };
+        return { status: 200, headers: { 'content-type': 'application/pdf' }, body: Readable.from([Buffer.from('%PDF-1.7')]) };
+      },
+    });
+    const controller = new AbortController();
+    await expect(retrieval.fetch({ url: 'https://example.com/missing' }, { signal: controller.signal })).rejects.toMatchObject({ code: 'NOT_FOUND', status: 404 });
+    await expect(retrieval.fetch({ url: 'https://example.com/doc.pdf' }, { signal: controller.signal })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+  });
+
+  it('delivers an owned cached image directly via ai.files.deliver with expiresAt metadata', async () => {
+    const core = await coreFixture();
+    cleanups.push(core.close);
+    let deliverResult: unknown;
+    let step = 0;
+    const provider = vi.fn((): AiProvider => ({
+      generate: async request => {
+        step++;
+        if (step === 1) {
+          const text = request.messages.map(m => m.content.filter(p => p.type === 'text').map(p => p.text).join('\n')).join('\n');
+          const ref = /"reference":"([^"]+)"/.exec(text)![1]!;
+          const tool = request.tools![0]!.name;
+          return {
+            text: '',
+            toolCalls: [{ id: 'deliver-1', name: tool, arguments: { reference: ref } }],
+            usage: { inputTokens: 10, outputTokens: 5, billable: false },
+            continuation: { version: 1, protocol: 'openai-responses', origin: 'https://api.openai.com', model: 'chat-model', binding: 'b1', records: [], pending: [{ id: 'deliver-1', name: tool }] },
+          };
+        }
+        deliverResult = request.toolResults?.[0]?.result;
+        return { text: 'Resent cached image.', toolCalls: [], usage: { inputTokens: 10, outputTokens: 5, billable: false } };
+      },
+    }));
+    const ai = new AiService({
+      config: { botToken: '12345:TEST_TOKEN', adminIds: [1], dataDir: core.directory, logLevel: 'silent', pollingTimeout: 1, requestTimeout: 5, dropPendingUpdates: false, web: { enabled: false, host: '127.0.0.1', port: 8080 }, ai: { secrets: { TEST_KEY: 'sk-test-123456' } } },
+      access: core.access,
+      provider,
+    });
+    const executor = new ActionExecutor({
+      access: core.access, configuration: core.configuration, aliases: core.aliases, rss: core.rss, rate: core.rate,
+      weather: core.weather, stickers: core.stickers, subconv: core.subconv, effects: core.effects, ai,
+      status: () => ({ uptimeSeconds: 1, updateCount: 0, authorizedGroupCount: 0, polling: 'running', http: 'disabled', lastApiError: null }),
+      aiPolicy: { available: ctx => ai.available(ctx), authorize: (ctx, id, eff) => ai.authorize(ctx, id, eff), approvalExempt: (ctx, id) => ai.approvalExempt(ctx, id) },
+    });
+    ai.attachExecutor(executor);
+    let msgId = 200;
+    const delivery: AiDelivery = {
+      started: vi.fn(async () => {}),
+      reasoning: vi.fn(async () => {}),
+      progress: vi.fn(async () => {}),
+      approval: vi.fn(async () => {}),
+      completed: vi.fn(async () => ++msgId),
+      failed: vi.fn(async () => {}),
+      file: vi.fn(async () => {}),
+      retire: vi.fn(async () => {}),
+    };
+    ai.attachTelegram(delivery, vi.fn(async () => TINY_PNG));
+    await ai.initialize();
+    cleanups.push(() => ai.stop());
+    const user = createInvocation({ actorId: 1, botId: 12345, source: 'telegram', language: 'en', chat: { id: 1, type: 'private' } });
+    ai.data(user).updateSettings(aiSettingsSchema.parse({
+      ...aiDefaults(),
+      enabled: true,
+      providers: [{ id: 'p1', enabled: true, protocol: 'openai-responses', baseUrl: 'https://api.openai.com/v1', allowedOrigins: ['https://api.openai.com'], credentialRef: 'env:TEST_KEY' }],
+      presets: [{ id: 'chat', providerId: 'p1', model: 'chat-model', inputCapabilities: ['text', 'image'], outputCapabilities: ['text'], tools: ['ai.files.deliver'], budgetMode: 'usage', budget: { maxInputTokens: 65536, maxOutputTokens: 2048, maxToolCalls: 4, maxDurationMs: 10000, maxCostMicros: 100 } }],
+      grants: [{ id: 'g1', kind: 'private', subjectId: 1, presetId: 'chat' }],
+    }), 0);
+    const ref = await ai.capture(user, { fileId: 'f1', uniqueId: 'u1', kind: 'image', mimeType: 'image/png', name: 'cached.png', size: TINY_PNG.byteLength });
+    const started = ai.startRun(user, { text: 'resend this image', attachments: [ref] });
+    await vi.waitFor(() => expect(ai.runView(user, started.runId).state).toBe('completed'));
+    expect(delivery.file).toHaveBeenCalledTimes(1);
+    expect(deliverResult).toMatchObject({
+      status: 'succeeded',
+      data: { reference: ref, name: 'cached.png', mimeType: 'image/png', size: TINY_PNG.byteLength, delivered: true, expiresAt: expect.any(String) },
+    });
   });
 });

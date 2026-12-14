@@ -329,7 +329,8 @@
         "ai_mcp_resource": "MCP 资源",
         "ai_sandbox_execute": "远程沙箱执行",
         "ai_extensions_list": "扩展列表",
-        "ai_files_from_sticker": "导入贴纸文件"
+        "ai_files_from_sticker": "导入贴纸文件",
+        "ai_files_deliver": "发送缓存图片"
       }
     },
     "dailyRunLimit": "每日运行上限：{{limit}} 次 (UTC)",
