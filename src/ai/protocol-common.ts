@@ -24,7 +24,7 @@ export function cleanToolSchema(schema: Record<string, unknown>): Record<string,
 export function argumentsObject(value: unknown, context: ProtocolContext): Record<string, unknown> {
   if (typeof value === 'string') {
     if (Buffer.byteLength(value) > context.limits.toolArgumentsBytes) throw new AiProtocolError('TOO_LARGE');
-    value = parseJson(value);
+    value = value.trim() ? parseJson(value) : {};
   }
   const result = object(value); boundedJson(result, context.limits.toolArgumentsBytes); return result;
 }

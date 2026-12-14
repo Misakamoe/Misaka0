@@ -416,4 +416,35 @@ describe('independent DeepSeek retrieval', () => {
     expect(result.artifacts![0]).toMatchObject({ type: 'image', mimeType: 'image/jpeg' });
     expect(Buffer.from(result.artifacts![0]!.bytes)).toEqual(jpeg);
   });
+
+  it('accepts aliased/resolved upstream model names in OpenAI Responses and Anthropic Messages', async () => {
+    const responsesWire = event({ type: 'response.output_text.delta', delta: 'OK' })
+      + event({ type: 'response.completed', response: { status: 'completed', model: 'deepseek-v4.1-flash', output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'OK' }] }], usage: { input_tokens: 5, output_tokens: 2 } } });
+    const mockResp = mockTransport(responsesWire);
+    const r1 = await createAiProvider({ ...profile('openai-responses'), model: 'deepseek-v4.1-flash-1017' }, { transport: mockResp.transport })
+      .generate({ ...initial, tools: [] }, { signal: signal() });
+    expect(r1.text).toBe('OK');
+
+    const anthropicWire = anthropic('message_start', { message: { model: 'claude-sonnet-4-20250514', usage: { input_tokens: 5, output_tokens: 1 } } })
+      + anthropic('content_block_start', { index: 0, content_block: { type: 'text', text: 'OK' } })
+      + anthropic('content_block_stop', { index: 0 })
+      + anthropic('message_delta', { delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 2 } })
+      + anthropic('message_stop');
+    const mockAnth = mockTransport(anthropicWire);
+    const r2 = await createAiProvider({ ...profile('anthropic-messages'), model: 'claude-sonnet-4' }, { transport: mockAnth.transport })
+      .generate({ ...initial, tools: [] }, { signal: signal() });
+    expect(r2.text).toBe('OK');
+  });
+
+  it('tolerates empty tool arguments, stop finish_reason with tool_calls, and trailing finish chunks in OpenAI Chat Completions', async () => {
+    const wire = event({ choices: [{ delta: { role: 'assistant', tool_calls: [{ id: 'call_empty', type: 'function', function: { name: tool.name, arguments: '' } }] }, finish_reason: null }] })
+      + event({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })
+      + event({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 4, total_tokens: 14 } })
+      + 'data: [DONE]\n\n';
+    const mock = mockTransport(wire);
+    const result = await createAiProvider(profile('openai-chat-completions'), { transport: mock.transport })
+      .generate(initial, { signal: signal() });
+    expect(result.toolCalls).toEqual([{ id: 'call_empty', name: tool.name, arguments: {} }]);
+    expect(result.usage).toMatchObject({ inputTokens: 10, outputTokens: 4, totalTokens: 14, billable: true });
+  });
 });

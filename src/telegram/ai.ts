@@ -464,7 +464,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     try {
       const t = translator(target.language);
       const content: StructuredMessage = text.length > maxText ? rich(t('bot:ai.outputTooLong'))
-        : text ? await answer(text) : notice ? { blocks: [], skip_entity_detection: true } : rich(t('bot:ai.saved'));
+        : text ? await answer(text) : notice ? { blocks: [], skip_entity_detection: true } : rich(t('bot:ai.emptyReply'));
       // A truncated fence or other model markup must not absorb the trusted failure notice.
       if (notice) content.blocks.push({ type: 'paragraph', text: notice });
       if (target.chat.type === 'private') {

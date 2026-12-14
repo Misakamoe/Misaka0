@@ -1474,4 +1474,55 @@ describe('search readiness, accounting and real model roundtrips', () => {
     expect(f.delivery.file).toHaveBeenCalledTimes(1);
     expect(f.delivery.file.mock.calls[0]![1]).toMatchObject({ name: 'I-1.png', mimeType: 'image/png', bytes: editedPng, protectContent: false });
   });
+
+  it('fails with AI_RESPONSE_INCOMPLETE when a terminal turn produces neither text nor artifacts', async () => {
+    const f = await fixture();
+    f.generate.mockResolvedValueOnce(final('   '));
+    const ticket = await start(f, alice(), { text: 'hello' });
+    await settled(f, ticket.runId, alice(), 'failed');
+    expect(f.delivery.completed).not.toHaveBeenCalled();
+    expect(f.delivery.failed).toHaveBeenCalledWith(expect.objectContaining({ runId: ticket.runId }), 'AI_RESPONSE_INCOMPLETE', expect.any(AbortSignal), '   ');
+  });
+
+  it('executes more than 4 parallel tool calls in one turn without hitting CAPACITY', async () => {
+    const base = settings(['core.info']);
+    base.presets[0]!.budget.maxToolCalls = 8;
+    const f = await fixture({ settings: base });
+    f.generate
+      .mockImplementationOnce(async req => calls(req, Array.from({ length: 6 }, () => ({ action: 'core.info' }))))
+      .mockResolvedValueOnce(final('All 6 calls finished.'));
+    const ticket = await start(f, alice(), { text: 'run 6 info calls' });
+    await settled(f, ticket.runId);
+    expect(f.delivery.failed).not.toHaveBeenCalled();
+    expect(f.delivery.completed).toHaveBeenCalledWith(expect.objectContaining({ runId: ticket.runId }), 'All 6 calls finished.', expect.any(AbortSignal));
+  });
+
+  it('keeps extension tool calls working after ai.skills.save bumps settings revision in the same run', async () => {
+    const base = settings(['ai.skills.save', 'ai.skills.list']);
+    base.presets[0]!.budget.maxToolCalls = 6;
+    const f = await fixture({ settings: base });
+    let listResult: unknown;
+    f.generate
+      .mockImplementationOnce(async req => calls(req, [{
+        action: 'ai.skills.save',
+        arguments: {
+          id: 'demo-skill',
+          files: [{ path: 'SKILL.md', text: '---\nname: demo-skill\ndescription: "demo"\n---\nBody' }],
+          tools: [],
+        },
+      }]))
+      .mockImplementationOnce(async req => calls(req, [{ action: 'ai.skills.list', arguments: {} }]))
+      .mockImplementationOnce(async req => {
+        listResult = req.toolResults?.[0]?.result;
+        return final('Skill saved and listed.');
+      });
+    const ticket = await start(f, alice(), { text: 'save then list skill' });
+    await vi.waitFor(() => expect(f.delivery.approval).toHaveBeenCalledOnce());
+    const confirmation = f.delivery.approval.mock.calls[0]![1];
+    data(await f.executor.execute(alice(), 'ai.run.confirm', { runId: ticket.runId, token: confirmation.token }));
+    await settled(f, ticket.runId);
+    expect(f.delivery.failed).not.toHaveBeenCalled();
+    expect(listResult).toMatchObject({ status: 'succeeded' });
+    expect(f.delivery.completed).toHaveBeenCalledWith(expect.objectContaining({ runId: ticket.runId }), 'Skill saved and listed.', expect.any(AbortSignal));
+  });
 });

@@ -134,7 +134,7 @@
   "ai": {
     "rssSubject": "書庫 RSS 購読：{{title}}\nID：",
     "pendingOutcome": "演算実行中...",
-    "busy": "前回の指令を演算中です。少々お待ちください、とミサカは報告します。", "used": "この指令は処理済みです、とミサカは確認します。", "cancelled": "操作を中止しました、とミサカは確認します。", "pending": "下のボタンで実行を確定してください、とミサカは待機します。", "approvalAccepted": "許可を確認しました。演算を再開します...", "operationFailed": "実行に失敗しました：{{error}}、とミサカは報告します。", "unknown": "実行結果が未確定です。先に状態をご確認ください、とミサカは慎重に忠告します。", "refresh": "再同期", "firstPage": "先頭",
+    "busy": "前回の指令を演算中です。少々お待ちください、とミサカは報告します。", "used": "この指令は処理済みです、とミサカは確認します。", "cancelled": "操作を中止しました、とミサカは確認します。", "pending": "下のボタンで実行を確定してください、とミサカは待機します。", "approvalAccepted": "許可を確認しました。演算を再開します...", "operationFailed": "実行に失敗しました：{{error}}", "unknown": "実行結果が未確定です。先に状態をご確認ください、とミサカは慎重に忠告します。", "refresh": "再同期", "firstPage": "先頭",
     "proposal": "承認待ちパラメータ：", "largeProposal": "全パラメータは上の proposed-action.json をご確認ください、とミサカは説明します。", "approvalScope": "範囲：個体 {{actorId}} · {{chatType}} {{chatId}} · トピック {{threadId}}（Bot {{botId}}）", "approvalExpiry": "有効期限：", "approvalRevision": "v{{revision}}",
     "title": "御坂ゼロ", "unavailable": "このエリアではミサカネットワークが無効です、とミサカは報告します。",
     "usage": "使い方：/ai <内容>、/ai stop [実行 ID]、/ai status <実行 ID>。テキストや画像・ファイルの直接送信にも対応しています、とミサカは説明します。",
@@ -147,7 +147,7 @@
     "memoryTitle": "個体記憶", "memoryUsage": "使い方：/memory、/memory remember <内容>、/memory update <ID> <内容>、/memory delete <ID>", "memoryRow": "{{text}}\nID：{{id}} · 版：{{revision}}",
     "tasksTitle": "定時演算タスク", "tasksUsage": "使い方：/tasks、/tasks create <JSON>、/tasks update <JSON>、/tasks pause <ID>、/tasks remove <ID>", "pause": "一時停止", "taskRow": "{{title}}\nID：{{id}} · 版：{{revision}}\n状態：{{state}} · タイムゾーン：{{timeZone}}\n対象：{{target}}", "nextRun": "次回実行：",
     "adminTitle": "ミサカネットワーク状態", "adminUsage": "詳細設定や演算ノード管理は学園都市演算端末（/webui）をご利用ください。/aiconfig disable で即座に休眠できます、とミサカは説明します。", "adminStatus": "有効：{{enabled}} · 演算ノード：{{providers}} · 樹形図プリセット：{{presets}}", "disable": "ネットワーク休眠",
-    "topicUnavailable": "ここではプライベートトピックを利用できません。/chats new をお使いください、とミサカは案内します。", "topicCreated": "新しいトピックに通信チャンネルを作成しました、とミサカは報告します。", "confirm": "実行確認", "failed": "演算が中断されました：{{reason}}（{{code}}）、とミサカは報告します。", "partial": "応答が不完全なまま終了しました：{{reason}}（{{code}}）、とミサカは遺憾ながら報告します。", "outputTooLong": "出力が長すぎます。簡潔な応答をご指示ください、とミサカは提案します。"
+    "topicUnavailable": "ここではプライベートトピックを利用できません。/chats new をお使いください、とミサカは案内します。", "topicCreated": "新しいトピックに通信チャンネルを作成しました、とミサカは報告します。", "confirm": "実行確認", "failed": "演算が中断されました：{{reason}}（{{code}}）", "partial": "応答が不完全なまま終了しました：{{reason}}（{{code}}）", "outputTooLong": "出力が長すぎます。簡潔な応答をご指示ください、とミサカは提案します。", "emptyReply": "演算は完了しましたが、追加の本文はありません、とミサカは確認します。"
   },
   "moderation": {
     "title": "風紀委員（グループ管理）", "groupOnly": "この指令は許可済みのスーパーグループ学区専用です、とミサカは注意します。",

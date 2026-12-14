@@ -134,7 +134,7 @@
   "ai": {
     "rssSubject": "书库 RSS 订阅：{{title}}\nID：",
     "pendingOutcome": "演算执行中...",
-    "busy": "上一条指令仍在演算处理中，请稍候，御坂如此汇报。", "used": "该指令已处理完毕，御坂如此确认。", "cancelled": "操作已中止，御坂如此确认。", "pending": "请在下方确认执行，御坂如此等待。", "approvalAccepted": "许可已确认，继续执行演算...", "operationFailed": "指令执行失败：{{error}}，御坂如此汇报。", "unknown": "执行结果未能确认，请先核查当前状态，御坂谨慎地提醒。", "refresh": "重新同步", "firstPage": "首页",
+    "busy": "上一条指令仍在演算处理中，请稍候，御坂如此汇报。", "used": "该指令已处理完毕，御坂如此确认。", "cancelled": "操作已中止，御坂如此确认。", "pending": "请在下方确认执行，御坂如此等待。", "approvalAccepted": "许可已确认，继续执行演算...", "operationFailed": "指令执行失败：{{error}}。", "unknown": "执行结果未能确认，请先核查当前状态，御坂谨慎地提醒。", "refresh": "重新同步", "firstPage": "首页",
     "proposal": "待核准参数：", "largeProposal": "完整参数请查阅上方 proposed-action.json，御坂如此说明。", "approvalScope": "作用域：个体 {{actorId}} · {{chatType}} {{chatId}} · 话题 {{threadId}}（Bot {{botId}}）", "approvalExpiry": "有效期至：", "approvalRevision": "v{{revision}}",
     "title": "御坂ゼロ", "unavailable": "当前区域尚未接入御坂网络，御坂如此报告。",
     "usage": "用法：/ai <内容>、/ai stop [运行 ID]、/ai status <运行 ID>，也可直接发送文本、图片或文件，御坂如此说明。",
@@ -147,7 +147,7 @@
     "memoryTitle": "个体记忆", "memoryUsage": "用法：/memory、/memory remember <内容>、/memory update <ID> <内容>、/memory delete <ID>", "memoryRow": "{{text}}\nID：{{id}} · 版本：{{revision}}",
     "tasksTitle": "定时演算任务", "tasksUsage": "用法：/tasks、/tasks create <JSON>、/tasks update <JSON>、/tasks pause <ID>、/tasks remove <ID>", "pause": "暂停", "taskRow": "{{title}}\nID：{{id}} · 版本：{{revision}}\n状态：{{state}} · 时区：{{timeZone}}\n目标：{{target}}", "nextRun": "下次执行：",
     "adminTitle": "御坂网络状态", "adminUsage": "详细配置与演算节点管理请前往学园都市演算终端（/webui）。发送 /aiconfig disable 可快速休眠御坂网络，御坂如此说明。", "adminStatus": "已启用：{{enabled}} · 演算节点：{{providers}} · 树形图预设：{{presets}}", "disable": "休眠御坂网络",
-    "topicUnavailable": "当前对话不支持私人话题，请改用 /chats new 新建频道，御坂如此提醒。", "topicCreated": "已在新话题中建立会话频道，御坂如此报告。", "confirm": "确认执行", "failed": "演算意外中断：{{reason}}（{{code}}），御坂如此汇报。", "partial": "回答未能完整输出：{{reason}}（{{code}}），御坂略带遗憾地汇报。", "outputTooLong": "输出篇幅超出上限，请让御坂简明作答，御坂如此建议。"
+    "topicUnavailable": "当前对话不支持私人话题，请改用 /chats new 新建频道，御坂如此提醒。", "topicCreated": "已在新话题中建立会话频道，御坂如此报告。", "confirm": "确认执行", "failed": "演算意外中断：{{reason}}（{{code}}）。", "partial": "回答未能完整输出：{{reason}}（{{code}}）。", "outputTooLong": "输出篇幅超出上限，请让御坂简明作答，御坂如此建议。", "emptyReply": "演算已完成，未生成附加正文，御坂如此确认。"
   },
   "moderation": {
     "title": "风纪委员（群管理）", "groupOnly": "该指令仅可在已许可的超级群学区中使用，御坂如此提醒。",

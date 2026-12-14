@@ -53,7 +53,7 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
       if (type === 'message_start') {
         if (started) throw new AiProtocolError('INVALID_RESPONSE');
         const message = object(data.message);
-        if (message.model !== undefined && message.model !== context.profile.model) throw new AiProtocolError('CONTINUATION_MISMATCH');
+        if (message.model !== undefined && typeof message.model !== 'string') throw new AiProtocolError('INVALID_RESPONSE');
         const usage = message.usage === undefined ? {} : object(message.usage);
         usageUpdate(usage);
         started = true; return;

@@ -70,7 +70,7 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
       if (type === 'response.completed') {
         const response = object(data.response);
         if (response.status !== 'completed') throw new AiProtocolError('INCOMPLETE');
-        if (response.model !== undefined && response.model !== context.profile.model) throw new AiProtocolError('CONTINUATION_MISMATCH');
+        if (response.model !== undefined && typeof response.model !== 'string') throw new AiProtocolError('INVALID_RESPONSE');
         final = list(response.output).map(object);
         if (final.length > context.limits.toolCalls + 32) throw new AiProtocolError('TOO_LARGE');
         let finalText = '';
@@ -98,7 +98,7 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
           } else throw new AiProtocolError('UNSUPPORTED');
         }
         if (!output.text) await output.append(finalText);
-        else if (output.text !== finalText) throw new AiProtocolError('INVALID_RESPONSE');
+        else if (finalText && output.text !== finalText) throw new AiProtocolError('INVALID_RESPONSE');
         const usage = response.usage === undefined ? {} : object(response.usage);
         output.usage = { inputTokens: token(usage.input_tokens), outputTokens: token(usage.output_tokens), totalTokens: token(usage.total_tokens),
           ...(usage.input_tokens_details ? { cachedInputTokens: token(object(usage.input_tokens_details).cached_tokens) } : {}), billable: true };
@@ -152,7 +152,7 @@ async function generateChat(context: ProtocolContext, request: GenerationRequest
       if (choices.length > 1) throw new AiProtocolError('UNSUPPORTED');
       if (!choices.length) return;
       const choice = object(choices[0]);
-      if (choice.index !== 0) throw new AiProtocolError('INVALID_RESPONSE');
+      if (choice.index !== undefined && choice.index !== null && choice.index !== 0) throw new AiProtocolError('INVALID_RESPONSE');
       const delta = choice.delta === undefined || choice.delta === null ? {} : object(choice.delta);
       const finishReason = choice.finish_reason === undefined || choice.finish_reason === null || choice.finish_reason === '' ? undefined : string(choice.finish_reason);
       if (finish) {
@@ -161,14 +161,16 @@ async function generateChat(context: ProtocolContext, request: GenerationRequest
           if (key === 'role' && (value === undefined || value === null || value === '' || value === 'assistant')) return false;
           return value !== undefined && value !== null && value !== '' && !(Array.isArray(value) && value.length === 0);
         });
-        if (hasPayload || finishReason !== undefined) throw new AiProtocolError('INVALID_RESPONSE');
+        const normalizedTrailing = finishReason?.toLowerCase();
+        const repeatedFinish = normalizedTrailing !== undefined && (normalizedTrailing === finish || normalizedTrailing === 'end_turn' && finish === 'stop');
+        if (hasPayload || finishReason !== undefined && !repeatedFinish) throw new AiProtocolError('INVALID_RESPONSE');
         return;
       }
       const unsupportedDelta = Object.entries(delta).find(([key, value]) => ![
         'role', 'content', 'tool_calls', 'reasoning_content', 'reasoning', 'reasoning_details',
         'thinking', 'thought', 'thought_signature', 'refusal', 'obfuscation', 'annotations',
-        'provider_metadata', 'extra_content', 'logprobs',
-      ].includes(key) && value !== undefined && value !== null && !(Array.isArray(value) && value.length === 0));
+        'provider_metadata', 'extra_content', 'logprobs', 'index',
+      ].includes(key) && value !== undefined && value !== null && value !== '' && !(Array.isArray(value) && value.length === 0));
       if (unsupportedDelta) throw new AiProtocolError('UNSUPPORTED', undefined, 'unknown', `chat.delta:${unsupportedDelta[0]}`);
       if (delta.role !== undefined && delta.role !== null && delta.role !== '' && delta.role !== 'assistant') throw new AiProtocolError('INVALID_RESPONSE');
       if (delta.content !== undefined && delta.content !== null) await output.append(delta.content);
@@ -195,7 +197,10 @@ async function generateChat(context: ProtocolContext, request: GenerationRequest
         await output.appendReasoning(reasoningDelta);
       }
       for (const value of delta.tool_calls === undefined || delta.tool_calls === null ? [] : list(delta.tool_calls)) {
-        const item = object(value); const key = index(item.index);
+        const item = object(value);
+        const key = item.index === undefined || item.index === null
+          ? (calls.size ? Math.max(...calls.keys()) : 0)
+          : index(item.index);
         let call = calls.get(key);
         if (!call) {
           if (calls.size >= context.limits.toolCalls) throw new AiProtocolError('TOO_LARGE');
@@ -204,7 +209,7 @@ async function generateChat(context: ProtocolContext, request: GenerationRequest
         if (item.type !== undefined && item.type !== null && item.type !== '' && item.type !== 'function') throw new AiProtocolError('UNSUPPORTED');
         if (item.id !== undefined && item.id !== null) call.id += string(item.id);
         const fn = item.function === undefined || item.function === null ? {} : object(item.function);
-        if (Object.entries(fn).some(([key, value]) => !['name', 'arguments'].includes(key) && value !== undefined && value !== null)) throw new AiProtocolError('UNSUPPORTED');
+        if (Object.entries(fn).some(([key, value]) => !['name', 'arguments'].includes(key) && value !== undefined && value !== null && value !== '')) throw new AiProtocolError('UNSUPPORTED');
         if (fn.name !== undefined && fn.name !== null) call.name += string(fn.name);
         if (fn.arguments !== undefined && fn.arguments !== null) { const text = string(fn.arguments); call.bytes += Buffer.byteLength(text); call.arguments += text; }
         if (call.id.length > 256 || call.name.length > 64 || call.bytes > context.limits.toolArgumentsBytes) throw new AiProtocolError('TOO_LARGE');
@@ -219,7 +224,7 @@ async function generateChat(context: ProtocolContext, request: GenerationRequest
     },
   });
   if (!done || !finish) throw new AiProtocolError('INCOMPLETE');
-  if (Boolean(calls.size) !== (finish === 'tool_calls')) throw new AiProtocolError('INVALID_RESPONSE');
+  if (finish === 'tool_calls' && !calls.size) throw new AiProtocolError('INVALID_RESPONSE');
   for (const [, call] of [...calls].sort(([left], [right]) => left - right)) output.call(call.id, call.name, call.arguments);
   const message = { role: 'assistant', content: output.text || null,
     ...(reasoning ? { reasoning_content: reasoning } : {}),

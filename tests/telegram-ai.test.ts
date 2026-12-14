@@ -1223,4 +1223,13 @@ describe('AI management panel lifecycle', () => {
     expect(richText(message)).toContain(translator('en')('common:errors.INVALID_OUTPUT'));
     expect(callbacks(message)).toHaveLength(1);
   });
+
+  it('uses bot:ai.emptyReply instead of bot:ai.saved when an AI completion has empty text', async () => {
+    const f = fixture(); const s = f.controller.signal;
+    await f.delivery().started(target(3), s);
+    await f.delivery().completed(target(3), '', s);
+    const message = f.messages.at(-1)!;
+    expect(richText(message)).toBe(translator('en')('bot:ai.emptyReply'));
+    expect(richText(message)).not.toBe(translator('en')('bot:ai.saved'));
+  });
 });

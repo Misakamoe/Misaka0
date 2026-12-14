@@ -33,13 +33,14 @@ const checkpointSchema = z.strictObject({
   remainingMs: z.number().nonnegative(), calls: z.number().int().nonnegative(), steps: z.number().int().nonnegative(),
   costMicros: z.number().int().nonnegative(), inputTokens: z.number().int().nonnegative(), outputTokens: z.number().int().nonnegative(),
   billingUnknown: z.boolean(), started: z.boolean(), system: z.string().optional(), native: aiJsonValueSchema.optional(),
-  pending: z.array(z.strictObject({ id: z.string(), name: z.string(), arguments: z.record(z.string(), aiJsonValueSchema) })).max(4),
-  results: z.array(z.strictObject({ id: z.string(), name: z.string(), result: aiJsonValueSchema })).max(4),
+  pending: z.array(z.strictObject({ id: z.string(), name: z.string(), arguments: z.record(z.string(), aiJsonValueSchema) })).max(16),
+  results: z.array(z.strictObject({ id: z.string(), name: z.string(), result: aiJsonValueSchema })).max(16),
   toolIndex: z.number().int().nonnegative(), error: z.string().optional(), automationId: z.string().optional(),
   allowedTools: z.array(z.string()).max(24).optional(),
   files: z.array(aiJsonValueSchema).max(8).optional(),
   prefixId: z.string().max(128).optional(),
   policyKey: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  settingsRevision: z.number().int().nonnegative().optional(),
   budget: z.strictObject({ maxInputTokens: z.number().int().positive(), maxOutputTokens: z.number().int().positive(), maxCostMicros: z.number().int().nonnegative() }).optional(),
   inputDigests: z.array(z.strictObject({ reference: z.string().max(128), sha256: z.string().regex(/^[a-f0-9]{64}$/) })).max(5).optional(),
 });
@@ -297,7 +298,10 @@ export class AiService implements AiTelegramPort {
         }
         this.store!.updateSettings({ ...snapshot.settings, skills: existing }, snapshot.revision);
         const active = context.aiRunId ? this.activeRuns.get(context.aiRunId) : undefined;
-        if (active) active.checkpoint.policyKey = this.policyKey(context);
+        if (active) {
+          active.checkpoint.policyKey = this.policyKey(context);
+          active.checkpoint.settingsRevision = this.store!.getSettings().revision;
+        }
         return created;
       },
       removeSkill: (context, id, scope) => {
@@ -312,7 +316,10 @@ export class AiService implements AiTelegramPort {
         existing.splice(index, 1);
         this.store!.updateSettings({ ...snapshot.settings, skills: existing }, snapshot.revision);
         const active = context.aiRunId ? this.activeRuns.get(context.aiRunId) : undefined;
-        if (active) active.checkpoint.policyKey = this.policyKey(context);
+        if (active) {
+          active.checkpoint.policyKey = this.policyKey(context);
+          active.checkpoint.settingsRevision = this.store!.getSettings().revision;
+        }
         return true;
       },
       now: this.options.now, network: this.options.extensionNetwork,
@@ -1377,7 +1384,7 @@ export class AiService implements AiTelegramPort {
   private context(active: ActiveRun, source: 'ai' | 'telegram' = 'ai', invocationId?: string, signal = active.workSignal ?? active.controller.signal): InvocationContext {
     return createInvocation({ ...active.checkpoint.actor, source, confirmationSource: 'telegram', signal,
       deadline: this.now() + Math.min(60_000, active.checkpoint.remainingMs), aiRunId: active.run.id,
-      aiGrantId: active.checkpoint.grantId, aiSettingsRevision: active.run.settingsRevision,
+      aiGrantId: active.checkpoint.grantId, aiSettingsRevision: active.checkpoint.settingsRevision ?? active.run.settingsRevision,
       ...(active.checkpoint.automationId ? { automationId: active.checkpoint.automationId } : {}), ...(invocationId ? { invocationId } : {}) });
   }
 
@@ -1511,7 +1518,7 @@ export class AiService implements AiTelegramPort {
         const discovered = await this.executor!.discoverTools(this.context(active));
         const prefix = prefixSchema.parse({ system: checkpoint.system, tools: discovered.map(({ id, description, inputSchema }) => ({ id, description, inputSchema })) });
         checkpoint.prefixId = this.store!.recordCreate(active.scope, 'receipt', `prefix:${active.run.id}`, {
-          payload: json(prefix, 48_000), conversationId: active.run.conversationId }).id;
+          payload: json(prefix, 56_000), conversationId: active.run.conversationId }).id;
         checkpoint.system = undefined;
         this.save(active, 'running');
       }
@@ -1632,6 +1639,10 @@ export class AiService implements AiTelegramPort {
           });
           checkpoint.results = []; checkpoint.toolIndex = 0;
           this.save(active, 'running'); continue;
+        }
+        const deliveredCandidate = sanitizeAssistantOutput(generated.text, { group: !active.scope.ownerId });
+        if (!deliveredCandidate.trim() && !(generated.artifacts?.length) && !(active.generatedArtifacts?.length)) {
+          throw new AppError('AI_RESPONSE_INCOMPLETE');
         }
         await this.finishDelivery(active, generated, runReasoning.trim() || undefined);
         checkpoint.native = undefined; checkpoint.pending = []; checkpoint.results = [];
@@ -1760,8 +1771,8 @@ export class AiService implements AiTelegramPort {
       ...(selection.preset.chatTokenLimit ? { chatTokenLimit: selection.preset.chatTokenLimit } : {}),
       ...(selection.preset.reasoningEffort ? { reasoningEffort: selection.preset.reasoningEffort } : {}),
       capabilities: { input: selection.preset.inputCapabilities.map(value => value === 'document' ? 'file' : value), output: selection.preset.outputCapabilities },
-      limits: { requestBytes: 2_097_152, responseBytes: 2 * 1024 * 1024, textBytes: aiOutputTextLimits.bytes, continuationBytes: 48_000,
-        toolArgumentsBytes: 8192, toolCalls: 4, artifactBytes: 1_048_576, timeoutMs: Math.min(selection.preset.budget.maxDurationMs, 120_000) } };
+      limits: { requestBytes: 2_097_152, responseBytes: 2 * 1024 * 1024, textBytes: aiOutputTextLimits.bytes, continuationBytes: 192_000,
+        toolArgumentsBytes: 32_768, toolCalls: 16, artifactBytes: 1_048_576, timeoutMs: Math.min(selection.preset.budget.maxDurationMs, 120_000) } };
   }
 
   private async releaseStoppedRun(scope: AiScope, run: AiRun): Promise<void> {
