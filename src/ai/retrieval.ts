@@ -71,25 +71,6 @@ function project(provider: AiSearchEngine, operation: 'search' | 'fetch', values
   return result;
 }
 
-const NAMED_HTML_ENTITIES: Readonly<Record<string, string>> = {
-  amp: '&', lt: '<', gt: '>', quot: '"', apos: '\'', nbsp: ' ',
-  ensp: ' ', emsp: ' ', thinsp: ' ', hairsp: '', verythinspace: '',
-  numsp: ' ', puncsp: ' ', nobreak: '', zerowidthspace: '', zwj: '', zwnj: '', lrm: '', rlm: '', shy: '',
-  mdash: '\u2014', ndash: '\u2013', hellip: '\u2026',
-  lsquo: '\u2018', rsquo: '\u2019', ldquo: '\u201c', rdquo: '\u201d',
-  laquo: '\u00ab', raquo: '\u00bb', rsaquo: '\u203a', lsaquo: '\u2039',
-  bull: '\u2022', middot: '\u00b7', para: '\u00b6', sect: '\u00a7',
-  copy: '\u00a9', reg: '\u00ae', trade: '\u2122', deg: '\u00b0',
-  minus: '\u2212', times: '\u00d7', divide: '\u00f7', plusmn: '\u00b1',
-  rarr: '\u2192', larr: '\u2190', harr: '\u2194', uarr: '\u2191', darr: '\u2193',
-  rArr: '\u21d2', lArr: '\u21d0', hArr: '\u21d4',
-  ne: '\u2260', le: '\u2264', ge: '\u2265', approx: '\u2248', equiv: '\u2261',
-  infin: '\u221e', sum: '\u2211', prod: '\u220f', int: '\u222b', radic: '\u221a', part: '\u2202',
-  alpha: '\u03b1', beta: '\u03b2', gamma: '\u03b3', delta: '\u03b4', epsilon: '\u03b5',
-  theta: '\u03b8', lambda: '\u03bb', mu: '\u03bc', pi: '\u03c0', sigma: '\u03c3', omega: '\u03c9',
-  Delta: '\u0394', Sigma: '\u03a3', Omega: '\u03a9', Pi: '\u03a0',
-};
-
 function decodeHtmlEntities(input: string): string {
   return input
     .replace(/&#x([0-9a-fA-F]{1,6});/g, (_, hex: string) => {
@@ -100,501 +81,38 @@ function decodeHtmlEntities(input: string): string {
       const code = Number.parseInt(dec, 10);
       return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
     })
-    .replace(/&([A-Za-z]{2,12});/g, (match, name: string) => NAMED_HTML_ENTITIES[name] ?? NAMED_HTML_ENTITIES[name.toLowerCase()] ?? match);
+    .replace(/&(amp|lt|gt|quot|apos|nbsp);/gi, (match, name: string) => {
+      switch (name.toLowerCase()) {
+        case 'amp': return '&';
+        case 'lt': return '<';
+        case 'gt': return '>';
+        case 'quot': return '"';
+        case 'apos': return '\'';
+        case 'nbsp': return ' ';
+        default: return match;
+      }
+    });
 }
 
 function stripTags(html: string): string {
   return decodeHtmlEntities(html.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
 }
 
-function findMatchingClose(html: string, tag: string, afterOpen: number): number {
-  const re = new RegExp(`<(\\/?)${tag}\\b[^>]*>`, 'gi');
-  re.lastIndex = afterOpen;
-  let depth = 1;
-  let match: RegExpExecArray | null;
-  while ((match = re.exec(html)) !== null) {
-    if (match[1] === '/') {
-      depth--;
-      if (depth === 0) return match.index;
-    } else if (!match[0].endsWith('/>')) {
-      depth++;
-    }
-  }
-  return -1;
-}
-
-function stripBalancedByPattern(html: string, openPattern: RegExp): string {
-  let out = '';
-  let cursor = 0;
-  openPattern.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = openPattern.exec(html)) !== null) {
-    if (match.index < cursor) continue;
-    const tag = match[1]!.toLowerCase();
-    const afterOpen = match.index + match[0].length;
-    const closeIdx = findMatchingClose(html, tag, afterOpen);
-    out += html.slice(cursor, match.index) + ' ';
-    if (closeIdx < 0) {
-      cursor = afterOpen;
-    } else {
-      const closeEnd = html.indexOf('>', closeIdx);
-      cursor = closeEnd < 0 ? html.length : closeEnd + 1;
-    }
-    openPattern.lastIndex = cursor;
-  }
-  return out + html.slice(cursor);
-}
-
-function splitDirectMathChildren(fragment: string): string[] {
-  const children: string[] = [];
-  let cursor = 0;
-  while (cursor < fragment.length) {
-    const openIdx = fragment.indexOf('<', cursor);
-    if (openIdx < 0) break;
-    const tagMatch = /^<([a-zA-Z0-9:]+)(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?(\/?)>/.exec(fragment.slice(openIdx));
-    if (!tagMatch) { cursor = openIdx + 1; continue; }
-    const tag = tagMatch[1]!.toLowerCase();
-    const afterOpen = openIdx + tagMatch[0].length;
-    if (tagMatch[2] === '/') {
-      children.push('');
-      cursor = afterOpen;
-      continue;
-    }
-    const closeIdx = findMatchingClose(fragment, tag, afterOpen);
-    if (closeIdx < 0) break;
-    const closeEnd = fragment.indexOf('>', closeIdx);
-    const blockEnd = closeEnd < 0 ? fragment.length : closeEnd + 1;
-    children.push(fragment.slice(openIdx, blockEnd));
-    cursor = blockEnd;
-  }
-  return children;
-}
-
-function renderMathMlNode(html: string, depth = 0): string {
-  if (depth > 16) return decodeHtmlEntities(html.replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, '')).replace(/\s+/g, '');
-  const trimmed = html.replace(/<annotation\b(?:[^>"']|"[^"]*"|'[^']*')*>[\s\S]*?<\/annotation>/gi, '').trim();
-  let out = '';
-  let cursor = 0;
-  while (cursor < trimmed.length) {
-    const openIdx = trimmed.indexOf('<', cursor);
-    if (openIdx < 0) {
-      out += decodeHtmlEntities(trimmed.slice(cursor));
-      break;
-    }
-    if (openIdx > cursor) out += decodeHtmlEntities(trimmed.slice(cursor, openIdx));
-    const tagMatch = /^<([a-zA-Z0-9:]+)(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?(\/?)>/.exec(trimmed.slice(openIdx));
-    if (!tagMatch) { cursor = openIdx + 1; continue; }
-    const tag = tagMatch[1]!.toLowerCase().replace(/^.*:/, '');
-    const afterOpen = openIdx + tagMatch[0].length;
-    if (tagMatch[2] === '/') { cursor = afterOpen; continue; }
-    const closeIdx = findMatchingClose(trimmed, tagMatch[1]!.toLowerCase(), afterOpen);
-    if (closeIdx < 0) { cursor = afterOpen; continue; }
-    const inner = trimmed.slice(afterOpen, closeIdx);
-    const closeEnd = trimmed.indexOf('>', closeIdx);
-    cursor = closeEnd < 0 ? trimmed.length : closeEnd + 1;
-
-    if (tag === 'msqrt') {
-      out += `sqrt(${renderMathMlNode(inner, depth + 1)})`;
-    } else if (tag === 'mroot') {
-      const [base, idx] = splitDirectMathChildren(inner);
-      out += `root(${renderMathMlNode(idx ?? '', depth + 1)}, ${renderMathMlNode(base ?? '', depth + 1)})`;
-    } else if (tag === 'mfrac') {
-      const [num, den] = splitDirectMathChildren(inner);
-      out += `(${renderMathMlNode(num ?? '', depth + 1)})/(${renderMathMlNode(den ?? '', depth + 1)})`;
-    } else if (tag === 'msup' || tag === 'mover') {
-      const [base, sup] = splitDirectMathChildren(inner);
-      out += `${renderMathMlNode(base ?? '', depth + 1)}^(${renderMathMlNode(sup ?? '', depth + 1)})`;
-    } else if (tag === 'msub' || tag === 'munder') {
-      const [base, sub] = splitDirectMathChildren(inner);
-      out += `${renderMathMlNode(base ?? '', depth + 1)}_(${renderMathMlNode(sub ?? '', depth + 1)})`;
-    } else if (tag === 'msubsup' || tag === 'munderover') {
-      const [base, sub, sup] = splitDirectMathChildren(inner);
-      out += `${renderMathMlNode(base ?? '', depth + 1)}_(${renderMathMlNode(sub ?? '', depth + 1)})^(${renderMathMlNode(sup ?? '', depth + 1)})`;
-    } else if (tag === 'mfenced') {
-      const open = /\bopen\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(tagMatch[0]);
-      const close = /\bclose\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(tagMatch[0]);
-      const openCh = open?.[1] ?? open?.[2] ?? '(';
-      const closeCh = close?.[1] ?? close?.[2] ?? ')';
-      const parts = splitDirectMathChildren(inner).map(part => renderMathMlNode(part, depth + 1).trim()).filter(Boolean);
-      out += `${openCh}${parts.length ? parts.join(', ') : renderMathMlNode(inner, depth + 1)}${closeCh}`;
-    } else if (tag === 'mtable') {
-      const rows = splitDirectMathChildren(inner).map(row => {
-        const rowInner = row.replace(/^<[^>]+>|<\/[^>]+>$/g, '');
-        return splitDirectMathChildren(rowInner).map(cell => renderMathMlNode(cell, depth + 1).trim()).join(', ');
-      });
-      out += `[${rows.join('; ')}]`;
-    } else if (tag === 'mspace') {
-      out += ' ';
-    } else {
-      out += renderMathMlNode(inner, depth + 1);
-    }
-  }
-  return out.replace(/\s+/g, ' ').trim();
-}
-
-function wrapUnaryFractionArgs(input: string): string {
-  // Strip invisible MathML operator characters (U+2061..U+2064) and wrap bare unary fn(num)/(den) -> fn((num)/(den)).
-  const cleaned = input.replace(/[\u2061-\u2064]/g, '');
-  const inner1 = '[^()]*(?:\\([^()]*\\)[^()]*)*';
-  const inner2 = `[^()]*(?:\\(${inner1}\\)[^()]*)*`;
-  const unaryFracRe = new RegExp(`\\b(erf|erfc|sin|cos|tan|exp|ln|log)\\s*\\((${inner2})\\)\\s*\\/\\s*\\((${inner2})\\)`, 'g');
-  return cleaned.replace(unaryFracRe, '$1(($2)/($3))');
-}
-
-function renderMathMlFallback(inner: string): string {
-  return wrapUnaryFractionArgs(renderMathMlNode(inner, 0))
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function dedupeRepeatedNoteElements(html: string): string {
-  const seen = new Set<string>();
-  const openPattern = /<(span|div|aside|p)\b[^>]*\b(?:class|role)=["'][^"']*(?:ltx_note|footnote|note)[^"']*["'][^>]*>/gi;
-  let out = '';
-  let cursor = 0;
-  let match: RegExpExecArray | null;
-  while ((match = openPattern.exec(html)) !== null) {
-    if (match.index < cursor) continue;
-    const tag = match[1]!.toLowerCase();
-    const afterOpen = match.index + match[0].length;
-    const closeIdx = findMatchingClose(html, tag, afterOpen);
-    if (closeIdx < 0) continue;
-    const closeEnd = html.indexOf('>', closeIdx);
-    const blockEnd = closeEnd < 0 ? html.length : closeEnd + 1;
-    const text = stripTags(html.slice(afterOpen, closeIdx));
-    if (Buffer.byteLength(text) >= 60) {
-      if (seen.has(text)) {
-        out += html.slice(cursor, match.index) + ' ';
-        cursor = blockEnd;
-        openPattern.lastIndex = cursor;
-        continue;
-      }
-      seen.add(text);
-    }
-  }
-  return out + html.slice(cursor);
-}
-
-function stripNoiseBlocks(html: string): string {
-  const cleaned = html
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    // Strip Parsoid data-mw JSON attributes upfront so embedded '>' or entities never split tags.
-    .replace(/\s+data-mw\s*=\s*(?:"[^"]*"|'[^']*')/gi, '')
-    // Drop heading permalink anchors whose visible text is solely ¶ or #.
-    .replace(/<a\b(?:[^>"']|"[^"]*"|'[^']*')*>\s*(?:&para;|&#182;|&#x0*b6;|\u00b6|#)\s*<\/a>/gi, '')
-    .replace(/<(script|style|noscript|svg|iframe|template|head)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
-    // Preserve clean TeX from MathML <math> blocks (via alttext, annotation, or MathML fallback) without splitting symbols.
-    .replace(/<math\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/math>/gi, (_match, attrs: string, inner: string) => {
-      const tex = /<annotation\b(?:[^>"']|"[^"]*"|'[^']*')*encoding=["']application\/x-tex["'](?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/annotation>/i.exec(inner);
-      const rawTex = tex?.[1]
-        ?? (/\balttext\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrs)?.[1] ?? /\balttext\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrs)?.[2]);
-      if (rawTex) {
-        const cleanedTex = decodeHtmlEntities(rawTex).replace(/^\{\\displaystyle\s*([\s\S]*)\}$/, '$1').replace(/\s+/g, ' ').trim();
-        if (cleanedTex) return ` ${cleanedTex} `;
-      }
-      return ` ${renderMathMlFallback(inner)} `;
-    });
-  return dedupeRepeatedNoteElements(cleaned);
-}
-
-function stripChromeBlocks(html: string): string {
-  let cleaned = stripBalancedByPattern(html, /<(nav|header|footer|aside|button)\b[^>]*>/gi);
-  cleaned = stripBalancedByPattern(cleaned, /<(div|section|span|p|ul|ol|aside)\b[^>]*\b(?:aria-hidden=["']true["']|hidden(?:\s*=\s*["'](?:hidden|true|)["'])?(?=[\s/>]))[^>]*>/gi);
-  cleaned = stripBalancedByPattern(cleaned, /<(div|section|ul|table)\b[^>]*\brole=["'](?:navigation|banner|contentinfo|complementary|search)["'][^>]*>/gi);
-  cleaned = stripBalancedByPattern(
-    cleaned,
-    /<(div|section|ul|table|span|p)\b[^>]*\b(?:class|id)=["'](?:[^"']*[\s_-])?(?:sidebar|footer|navbar|breadcrumb|breadcrumbs|feedback|mw-editsection|ambox|navbox|catlinks|mw-jump-link|vector-header|vector-column-start|vector-page-toolbar|noprint)(?:[\s_-][^"']*)?["'][^>]*>/gi,
-  );
-  return cleaned;
-}
-
-function stripLinkDenseBlocks(html: string): string {
-  // General Readability-style link-density pruning: drops nav bars, link-heavy sidebars,
-  // breadcrumbs, and footer link rows regardless of site-specific class/id naming.
-  const openPattern = /<(ul|ol|tr|div|section)\b[^>]*>/gi;
-  let out = '';
-  let cursor = 0;
-  let match: RegExpExecArray | null;
-  while ((match = openPattern.exec(html)) !== null) {
-    if (match.index < cursor) continue;
-    const tag = match[1]!.toLowerCase();
-    const afterOpen = match.index + match[0].length;
-    const closeIdx = findMatchingClose(html, tag, afterOpen);
-    if (closeIdx < 0) continue;
-    const closeEnd = html.indexOf('>', closeIdx);
-    const blockEnd = closeEnd < 0 ? html.length : closeEnd + 1;
-    const inner = html.slice(afterOpen, closeIdx);
-    if (inner.length <= 20_000 && !/<(?:article|main)\b/i.test(inner)) {
-      let linkCount = 0;
-      let linkChars = 0;
-      for (const link of inner.matchAll(/<a\b[^>]*>([\s\S]*?)<\/a>/gi)) {
-        linkCount++;
-        linkChars += stripTags(link[1]!).length;
-      }
-      if (linkCount >= 5) {
-        const totalChars = stripTags(inner).length;
-        const nonLinkChars = Math.max(0, totalChars - linkChars);
-        if (totalChars > 0 && linkChars / totalChars >= 0.65 && nonLinkChars < 80) {
-          out += html.slice(cursor, match.index) + ' ';
-          cursor = blockEnd;
-          openPattern.lastIndex = cursor;
-          continue;
-        }
-      }
-    }
-  }
-  return out + html.slice(cursor);
-}
-
-function extractMainHtml(html: string): string | undefined {
-  const collect = (openPattern: RegExp): string[] => {
-    const list: string[] = [];
-    openPattern.lastIndex = 0;
-    let match: RegExpExecArray | null;
-    while ((match = openPattern.exec(html)) !== null) {
-      const tag = match[1]!.toLowerCase();
-      const afterOpen = match.index + match[0].length;
-      const closeIdx = findMatchingClose(html, tag, afterOpen);
-      if (closeIdx > afterOpen) list.push(html.slice(afterOpen, closeIdx));
-    }
-    return list;
-  };
-  const pickBest = (candidates: string[]): string | undefined => {
-    if (!candidates.length) return undefined;
-    return candidates
-      .map(fragment => ({ fragment, score: stripTags(fragment).length }))
-      .sort((a, b) => b.score - a.score)[0]?.fragment;
-  };
-  // Prefer <article> over <main> when substantial so app shells wrapping file trees + sidebars + <article> isolate the article.
-  const bestArticle = pickBest(collect(/<(article)\b[^>]*>/gi));
-  if (bestArticle && stripTags(bestArticle).length >= 120) return bestArticle;
-  const mains = [...collect(/<(main)\b[^>]*>/gi), ...collect(/<(div|section)\b[^>]*\brole=["']main["'][^>]*>/gi)];
-  return pickBest(mains) ?? bestArticle;
-}
-
-function escapeTableCell(text: string): string {
-  return text.replace(/\|/g, '\\|');
-}
-
-function formatTableRow(rowInner: string): string | undefined {
-  const cells: string[] = [];
-  let hasHeader = false;
-  for (const cellMatch of rowInner.matchAll(/<(t[dh])\b(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/\1>/gi)) {
-    if (cellMatch[1]!.toLowerCase() === 'th') hasHeader = true;
-    const rawCell = cellMatch[2]!;
-    const cellText = decodeHtmlEntities(
-      rawCell
-        .replace(/<br\s*\/?>/gi, ' ')
-        .replace(/<\/?(?:a|span|em|strong|b|i|u|s|sub|small|mark|abbr|cite|var|kbd|samp|time)(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>/gi, '')
-        .replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, ' '),
-    ).replace(/\s+/g, ' ').trim();
-    cells.push(escapeTableCell(cellText));
-  }
-  if (cells.length >= 2 && cells.some(Boolean)) {
-    // Layout tables (e.g. HN) use empty spacer <td> cells without <th> headers; render them as plain lines instead of pipes.
-    if (!hasHeader && cells.some(c => !c)) {
-      return `\n${cells.filter(Boolean).join(' ')}\n`;
-    }
-    return `\n| ${cells.join(' | ')} |\n`;
-  }
-  // DocBook / Postgres single-cell table rows stack Signature / Description / Example(s) as multiple <p> blocks inside one <td>.
-  // Cap at 3 columns (merging extra example paragraphs into column 3) so data rows stay aligned with 3-column headers.
-  if (cells.length === 1) {
-    const tdMatch = /<t[dh]\b(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/t[dh]>/i.exec(rowInner);
-    if (tdMatch) {
-      const paragraphs: string[] = [];
-      for (const pMatch of tdMatch[1]!.matchAll(/<p\b(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/p>/gi)) {
-        const pText = decodeHtmlEntities(
-          pMatch[1]!
-            .replace(/<br\s*\/?>/gi, ' ')
-            .replace(/<\/?(?:a|span|em|strong|b|i|u|s|sub|small|mark|abbr|cite|var|kbd|samp|time)(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>/gi, '')
-            .replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, ' '),
-        ).replace(/\s+/g, ' ').trim();
-        if (pText) paragraphs.push(escapeTableCell(pText));
-      }
-      if (paragraphs.length >= 2) {
-        const cols = paragraphs.length > 3
-          ? [paragraphs[0]!, paragraphs[1]!, paragraphs.slice(2).join('; ')]
-          : paragraphs;
-        return `\n| ${cols.join(' | ')} |\n`;
-      }
-    }
-  }
-  return undefined;
-}
-
-function dedupeRepeatingLineSequences(lines: string[]): string[] {
-  // Collapse repeated multi-line blocks across arbitrary DOM subtrees (even when separated by blank lines from <div> tags).
-  const nonEmpty: { idx: number; text: string }[] = [];
-  for (let i = 0; i < lines.length; i++) {
-    const trimmed = lines[i]!.trim();
-    if (trimmed && trimmed !== '```') nonEmpty.push({ idx: i, text: trimmed });
-  }
-  const dropIndices = new Set<number>();
-  const seenWindows = new Set<string>();
-  let inCode = false;
-  const codeLineIndices = new Set<number>();
-  for (let i = 0; i < lines.length; i++) {
-    if (lines[i] === '```') { inCode = !inCode; codeLineIndices.add(i); continue; }
-    if (inCode) codeLineIndices.add(i);
-  }
-  const maxWin = 8;
-  for (let pos = 0; pos < nonEmpty.length; pos++) {
-    if (dropIndices.has(nonEmpty[pos]!.idx) || codeLineIndices.has(nonEmpty[pos]!.idx)) continue;
-    let matchedLen = 0;
-    for (let len = Math.min(maxWin, nonEmpty.length - pos); len >= 2; len--) {
-      let valid = true;
-      const parts: string[] = [];
-      for (let k = 0; k < len; k++) {
-        const entry = nonEmpty[pos + k]!;
-        if (dropIndices.has(entry.idx) || codeLineIndices.has(entry.idx)) { valid = false; break; }
-        parts.push(entry.text);
-      }
-      if (!valid) continue;
-      const key = parts.join(' ').replace(/\s+/g, ' ').trim();
-      if (Buffer.byteLength(key) < 60) continue;
-      if (seenWindows.has(key)) {
-        matchedLen = len;
-        break;
-      }
-    }
-    if (matchedLen > 0) {
-      for (let k = 0; k < matchedLen; k++) dropIndices.add(nonEmpty[pos + k]!.idx);
-      pos += matchedLen - 1;
-      continue;
-    }
-    for (let len = 2; len <= Math.min(maxWin, nonEmpty.length - pos); len++) {
-      let valid = true;
-      const parts: string[] = [];
-      for (let k = 0; k < len; k++) {
-        const entry = nonEmpty[pos + k]!;
-        if (codeLineIndices.has(entry.idx)) { valid = false; break; }
-        parts.push(entry.text);
-      }
-      if (!valid) break;
-      const key = parts.join(' ').replace(/\s+/g, ' ').trim();
-      if (Buffer.byteLength(key) >= 60) seenWindows.add(key);
-    }
-  }
-  return lines.filter((_, idx) => !dropIndices.has(idx));
-}
-
-function htmlFragmentToText(fragment: string): string {
-  // Preserve <pre> code blocks and inline <code> spans verbatim without injecting spaces between highlight <span> tokens.
-  const codeBlocks: string[] = [];
-  const inlineCodes: string[] = [];
-  const prePlaceholder = 'MISAKAPREBLOCK';
-  const codePlaceholder = 'MISAKAINLINECODE';
-  const withPlaceholders = fragment
-    .replace(/<pre\b(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/pre>/gi, (_match, inner: string) => {
-      const code = decodeHtmlEntities(
-        inner
-          .replace(/<br\s*\/?>/gi, '\n')
-          .replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, ''),
-      ).replace(/\r\n?/g, '\n').replace(/^\n+|\n+$/g, '');
-      if (!code.trim()) return '\n';
-      const idx = codeBlocks.length;
-      codeBlocks.push(code);
-      return `${prePlaceholder}${idx}E`;
-    })
-    .replace(/<code\b(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/code>/gi, (_match, inner: string) => {
-      const code = decodeHtmlEntities(
-        inner.replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, ''),
-      ).replace(/\s+/g, ' ').trim();
-      if (!code) return '';
-      const idx = inlineCodes.length;
-      inlineCodes.push(code);
-      return `${codePlaceholder}${idx}E`;
-    })
-    // Collapse HTML source soft line wraps outside <pre> into single spaces before turning real block tags and table rows into newlines.
-    .replace(/\r?\n/g, ' ');
-  const tableInlineCodes = new Set<number>();
-  const withTables = withPlaceholders.replace(/<tr\b(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/tr>/gi, (full, rowInner: string) => {
-    const formatted = formatTableRow(rowInner);
-    if (!formatted) return full;
-    for (const m of formatted.matchAll(new RegExp(`${codePlaceholder}(\\d+)E`, 'g'))) {
-      tableInlineCodes.add(Number(m[1]));
-    }
-    return formatted;
-  });
-  const cleaned = withTables
-    .replace(new RegExp(`${prePlaceholder}(\\d+)E`, 'g'), `\n${prePlaceholder}$1E\n`)
-    // Preserve mathematical superscripts in plain HTML (eating space/&nbsp; before <sup> so "<i>σ</i>&nbsp;<sup>2</sup>" -> "σ^(2)").
-    .replace(/((?:[ \t]|&nbsp;|&#160;|&#x0*a0;)*)<sup\b(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/sup>/gi, (_match, lead: string, inner: string) => {
-      if (/<a\b/i.test(inner)) return `${lead}${inner}`;
-      const text = decodeHtmlEntities(inner.replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, '')).trim();
-      if (!text || text.length > 24 || /^\[?\d+\]?$/.test(text) && inner.includes('[')) return `${lead}${text}`;
-      return `^(${text})`;
-    })
-    .replace(/<\/?(?:p|div|section|article|main|header|footer|aside|nav|li|tr|h[1-6]|br|hr|blockquote|pre)(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>/gi, '\n')
-    // Inline formatting tags should not inject spaces around punctuation/identifiers.
-    .replace(/<\/?(?:a|span|em|strong|b|i|u|s|sub|small|mark|abbr|cite|var|kbd|samp|time)(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>/gi, '')
-    // Quote-aware tag stripping prevents '>' inside attributes (e.g. Parsoid data-mw JSON) from leaking into body text.
-    .replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, ' ');
-  // Clean spaces around punctuation BEFORE restoring inline <code> placeholders so "the <code>: u32</code>" keeps its boundary space.
-  const normalizedBeforeCode = wrapUnaryFractionArgs(decodeHtmlEntities(cleaned))
-    .replace(/\[\s*(?:编辑|編輯|edit)\s*\]/gi, ' ')
-    .replace(/[ \t\r\f\v]+/g, ' ')
-    .replace(/[ \t]+([,.;:!?)\]])/g, '$1')
-    .replace(/([([])[ \t]+/g, '$1')
-    .replace(/\n[ \t]+/g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-  const normalized = normalizedBeforeCode
-    .replace(new RegExp(`${codePlaceholder}(\\d+)E`, 'g'), (_m, idx: string) => {
-      const code = inlineCodes[Number(idx)] ?? '';
-      return tableInlineCodes.has(Number(idx)) ? escapeTableCell(code) : code;
-    });
-  // Collapse consecutive identical lines (dual DOM) and repeated long single lines or multi-line sequences.
-  const lines = normalized.split('\n');
-  const deduped: string[] = [];
-  const seenLongLines = new Set<string>();
-  let prevNonEmpty = '';
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed) {
-      deduped.push('');
-      continue;
-    }
-    const preMatch = new RegExp(`^${prePlaceholder}(\\d+)E$`).exec(trimmed);
-    if (preMatch) {
-      const code = codeBlocks[Number(preMatch[1])];
-      if (code !== undefined) {
-        if (deduped.length && deduped.at(-1) !== '') deduped.push('');
-        deduped.push('```', code, '```');
-        prevNonEmpty = '';
-      }
-      continue;
-    }
-    if (trimmed === prevNonEmpty) continue;
-    if (Buffer.byteLength(trimmed) >= 60) {
-      if (seenLongLines.has(trimmed)) continue;
-      seenLongLines.add(trimmed);
-    }
-    prevNonEmpty = trimmed;
-    deduped.push(trimmed);
-  }
-  return dedupeRepeatingLineSequences(deduped).join('\n').replace(/\n{3,}/g, '\n\n').trim();
-}
-
+// Lightweight fallback extractor used only when HTML exceeds MAX_DEFUDDLE_HTML_BYTES or Defuddle fails.
 export function extractHtmlText(html: string): { title: string; content: string } {
   const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
   const title = titleMatch ? stripTags(titleMatch[1]!) : '';
-  const body = stripNoiseBlocks(html);
-  const mainHtml = extractMainHtml(body);
-  if (mainHtml) {
-    const cleanedMain = stripChromeBlocks(mainHtml);
-    const prunedMain = htmlFragmentToText(stripLinkDenseBlocks(cleanedMain));
-    if (prunedMain.length >= 120) return { title, content: prunedMain };
-    const mainText = htmlFragmentToText(cleanedMain);
-    if (mainText.length >= 120) return { title, content: mainText };
-  }
-  const withoutChrome = stripChromeBlocks(body);
-  const prunedBody = htmlFragmentToText(stripLinkDenseBlocks(withoutChrome));
-  if (prunedBody.length >= 80) return { title, content: prunedBody };
-  const bodyText = htmlFragmentToText(withoutChrome);
-  if (bodyText.length > 0) return { title, content: bodyText };
-  return { title, content: htmlFragmentToText(body) };
+  const cleaned = html
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<(script|style|noscript|svg|iframe|template|head|nav|header|footer|aside)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<\/?(?:p|div|section|article|main|li|tr|h[1-6]|br|hr|blockquote|pre)(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>/gi, '\n')
+    .replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, ' ');
+  const content = decodeHtmlEntities(cleaned)
+    .replace(/[ \t\r\f\v]+/g, ' ')
+    .replace(/\n[ \t]+/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return { title, content };
 }
 
 function unwrapDuckDuckGoUrl(raw: string): string {
@@ -954,19 +472,10 @@ export function extractHtmlImages(html: string, baseUrl: string): string[] {
     seen.add(key);
     images.push(checked);
   };
-  const scanImgs = (fragment: string) => {
-    for (const match of fragment.matchAll(/<img\b[^>]*\bsrc=["']([^"']+)["'][^>]*>/gi)) {
-      if (images.length >= 8) break;
-      if (isTinyOrDecorativeImgTag(match[0])) continue;
-      push(match[1]);
-    }
-  };
-  const body = stripNoiseBlocks(html);
-  const mainHtml = extractMainHtml(body);
-  if (mainHtml) {
-    scanImgs(stripLinkDenseBlocks(stripChromeBlocks(mainHtml)));
-  } else {
-    scanImgs(stripLinkDenseBlocks(stripChromeBlocks(body)));
+  for (const match of html.matchAll(/<img\b[^>]*\bsrc=["']([^"']+)["'][^>]*>/gi)) {
+    if (images.length >= 8) break;
+    if (isTinyOrDecorativeImgTag(match[0])) continue;
+    push(match[1]);
   }
   // Fall back to OpenGraph / Twitter cover cards only when article images did not fill the slots.
   if (images.length < 8) {
@@ -1011,6 +520,57 @@ function decodeTextBody(body: Buffer, headerCharset?: string): string {
   }
 }
 
+const MAX_DEFUDDLE_HTML_BYTES = 1_500_000;
+
+async function extractHtmlWithDefuddle(html: string, url: string): Promise<{
+  title: string;
+  summary: string;
+  content: string;
+  images: string[];
+}> {
+  if (Buffer.byteLength(html) > MAX_DEFUDDLE_HTML_BYTES) {
+    const fallback = extractHtmlText(html);
+    return { title: fallback.title, summary: '', content: fallback.content, images: extractHtmlImages(html, url) };
+  }
+  try {
+    const [{ parseHTML }, { Defuddle }] = await Promise.all([
+      import('linkedom'),
+      import('defuddle/node'),
+    ]);
+    const { document } = parseHTML(html);
+    const parsed = await Defuddle(document as unknown as Document, url, {
+      separateMarkdown: true,
+      useAsync: false,
+      removeSmallImages: true,
+      removeHiddenElements: true,
+      removeLowScoring: true,
+      standardize: true,
+    });
+    const content = (parsed.contentMarkdown ?? '').trim();
+    const cleanedHtml = (parsed.content ?? '').trim();
+    if (!content) {
+      const fallback = extractHtmlText(html);
+      return { title: parsed.title?.trim() || fallback.title, summary: parsed.description?.trim() ?? '', content: fallback.content, images: extractHtmlImages(html, url) };
+    }
+    const images = cleanedHtml ? extractHtmlImages(cleanedHtml, url) : [];
+    if (!images.length && parsed.image) {
+      const checked = safeUrl(stripTrackingParams(parsed.image));
+      if (checked && !/\.(?:svg|ico)(?:[?#]|$)/i.test(checked) && !isNonContentImageUrl(checked)) {
+        images.push(checked);
+      }
+    }
+    return {
+      title: parsed.title?.trim() || extractHtmlText(html).title,
+      summary: parsed.description?.trim() ?? '',
+      content,
+      images,
+    };
+  } catch {
+    const fallback = extractHtmlText(html);
+    return { title: fallback.title, summary: '', content: fallback.content, images: extractHtmlImages(html, url) };
+  }
+}
+
 async function fetchPublicPage(
   input: DeepSeekFetchInput,
   provider: AiSearchEngine,
@@ -1038,12 +598,16 @@ async function fetchPublicPage(
   if (!textType) throw new AiProtocolError('INVALID_INPUT', undefined, false);
   const raw = decodeTextBody(body, charset);
   const isHtml = contentType.includes('html');
-  const mdTitle = !isHtml ? /^\s*#\s+(.+?)\s*$/m.exec(raw)?.[1]?.trim() ?? '' : '';
-  const extracted = isHtml ? extractHtmlText(raw) : { title: mdTitle, content: raw.trim() };
-  const images = isHtml ? extractHtmlImages(raw, finalUrl) : [];
+  if (isHtml) {
+    const extracted = await extractHtmlWithDefuddle(raw, finalUrl);
+    return project(provider, 'fetch', [{
+      url: finalUrl, title: extracted.title, snippet: '', summary: extracted.summary, content: extracted.content,
+      ...(extracted.images.length ? { images: extracted.images } : {}),
+    }], false);
+  }
+  const mdTitle = /^\s*#\s+(.+?)\s*$/m.exec(raw)?.[1]?.trim() ?? '';
   return project(provider, 'fetch', [{
-    url: finalUrl, title: extracted.title, snippet: '', summary: '', content: extracted.content,
-    ...(images.length ? { images } : {}),
+    url: finalUrl, title: mdTitle, snippet: '', summary: '', content: raw.trim(),
   }], false);
 }
 

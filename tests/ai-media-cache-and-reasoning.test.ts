@@ -8,7 +8,7 @@ import { ActionExecutor, createInvocation } from '../src/actions.js';
 import { AI_MEDIA_CACHE_TTL_MS, AiMediaCache } from '../src/ai/media-cache.js';
 import { aiScope } from '../src/ai/policy.js';
 import type { AiProvider, GenerationRequest } from '../src/ai/providers.js';
-import { createWebRetrieval, extractHtmlImages, extractHtmlText } from '../src/ai/retrieval.js';
+import { createWebRetrieval, extractHtmlImages } from '../src/ai/retrieval.js';
 import { AiService } from '../src/ai/service.js';
 import type { AiDelivery } from '../src/ai/telegram-port.js';
 import { coreFixture } from './support/core.js';
@@ -230,154 +230,71 @@ describe('web fetch image extraction and direct image download', () => {
     await expect(retrieval.fetch({ url: 'https://example.com/fake.png' }, { signal: controller.signal })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
   });
 
-  it('extracts nested role=main text without Sphinx nav chrome, deduplicates Wikimedia thumb images, and maps 404/PDF accurately', async () => {
+  it('extracts clean Markdown via Defuddle + linkedom, filters non-content images, decodes CP1252, and maps 404/403/PDF accurately', async () => {
     const html = `
-      <html><head><title>Article Title</title><meta property="og:image" content="https://example.com/cover-preview.png" /></head><body>
-        <div class="related" role="navigation"><div>Navigation index modules Theme Auto Light Dark</div></div>
-        <aside>Sidebar ads<img src="/side-ad.png" /></aside>
-        <div role="main">
-          <div class="section">
-            <h1>Main Heading<a class="headerlink" href="#main">&para;</a></h1>
-            <p>${'This is the real article body paragraph with meaningful technical content. '.repeat(3)}</p>
-          </div>
-          <div class="section">
-            <p>Second nested section that must not be cut off by inner closing divs.</p>
-            <p>Ashish Vaswani <span class="ltx_note">thanks: Shared author note repeated across multiple authors. Jakob proposed the model architecture.</span></p>
-            <p>Noam Shazeer <span class="ltx_note">thanks: Shared author note repeated across multiple authors. Jakob proposed the model architecture.</span></p>
-            <p>The concatenation of the ascii_lowercase
-and ascii_uppercase constants 12&hairsp;-&hairsp;14 described below.</p>
-            <button type="button">Copy markdown</button>
-            <span aria-hidden="true">Loading...</span>
-            <div hidden>Hidden modal text</div>
-            <table><tr><td>1.</td><td></td><td>Permission received from Arm</td></tr></table>
-            <p>Add the <code>: u32</code> type annotation.</p>
-            <table><tr><th>Length</th><th>Signed</th><th>Unsigned</th></tr><tr><td>8-bit</td><td>i8</td><td>u8</td></tr></table>
-            <table><tr><td class="func_table_entry"><p><code>32 | 3</code></p><p>Bitwise OR</p><p><code>32 | 3</code> → 35</p><p>extra example 1</p><p>extra example 2</p></td></tr></table>
-            <div><div>人民日报图文数据库（1946-2026）</div><div>上一版</div><div>下一版</div><div>点击查看往期</div><div>关闭</div></div>
-            <p>中间正文</p>
-            <div><div>人民日报图文数据库（1946-2026）</div><div>上一版</div><div>下一版</div><div>点击查看往期</div><div>关闭</div></div>
-            <p>Variance is <i>σ</i>&nbsp;<sup>2</sup> and citation<sup><a href="#ref1">[1]</a></sup>.</p>
-            <math><mrow><mi>erf</mi><mo>&#x2061;</mo><mfrac><mrow><mi>x</mi><mo>−</mo><mi>μ</mi></mrow><msqrt><mrow><mn>2</mn><msup><mi>σ</mi><mn>2</mn></msup></mrow></msqrt></mfrac></mrow></math>
-            <table data-mw='{"parts":[{"template":{"params":{"participants":{"wt":"a -> b {{Plain list|* [[Ashish Vaswani]]}}"}},"i":0}}]}'><tr><td>Clean cell</td></tr></table>
-            <math alttext="{\\displaystyle \\frac{1}{\\sqrt{2\\pi\\sigma^2}}}"><semantics><mrow><mfrac><mn>1</mn><msqrt><mrow><mn>2</mn><mi>π</mi><msup><mi>σ</mi><mn>2</mn></msup></mrow></msqrt></mfrac></mrow></semantics></math>
-            <math><mrow><mfrac><mn>1</mn><msqrt><mrow><mn>2</mn><mi>π</mi></mrow></msqrt></mfrac></mrow></math>
-            <pre><code><span class="k">const</span> <span class="v">fs</span> = <span class="fn">require</span>(<span class="s">'node:fs'</span>);
-  <span class="fn">console</span>.<span class="fn">log</span>(fs);</code></pre>
-            <math><semantics><mrow><mi>A</mi><mi>t</mi><mi>t</mi><mi>e</mi><mi>n</mi><mi>t</mi><mi>i</mi><mi>o</mi><mi>n</mi></mrow><annotation encoding="application/x-tex">Attention(Query, Key, Value)</annotation></semantics></math>
-            <p>Named entities: foo&mdash;bar&hellip; &lsquo;quote&rsquo; &ldquo;hi&rdquo; &copy; 2026 &rarr; OK.</p>
-            <p>Signature: <code><span class="n">abs</span>(<span class="p">number</span>, <span class="o">/</span>)</code> and <code><span class="n">x</span>.<span class="n">__aiter__</span>()</code>.</p>
-            <math><mrow><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></munderover><msubsup><mi>a</mi><mi>i</mi><mn>2</mn></msubsup><mo>+</mo><mtable><mtr><mtd><mn>1</mn></mtd><mtd><mn>0</mn></mtd></mtr><mtr><mtd><mn>0</mn></mtd><mtd><mn>2</mn></mtd></mtr></mtable></mrow></math>
-            <p>Equal contribution. Listing order is random. This long repeated author footnote should appear only once in extracted output.</p>
-            <p>Intervening author name</p>
-            <p>Equal contribution. Listing order is random. This long repeated author footnote should appear only once in extracted output.</p>
-            <img src="/assets/ar5iv_card.png" alt="ar5iv" width="600" height="400" />
-            <img src="/img/arrow2.png" alt="arrow" width="100" height="100" />
-            <img src="/dyz/01.png" alt="num" width="100" height="100" />
-            <p>351,742 Commits</p>
-            <p>351,742 Commits</p>
-            <span class="mw-editsection">[ 编辑 ]</span>
-            <div class="sidebar">Non-ARIA sidebar noise</div>
-            <img src="https://upload.wikimedia.org/wikipedia/commons/3/3a/EAST_Tokamak.jpg?utm_source=zh.wikipedia.org" alt="EAST" width="800" height="600" />
-            <img src="https://upload.wikimedia.org/wikipedia/commons/thumb/3/3a/EAST_Tokamak.jpg/250px-EAST_Tokamak.jpg" alt="EAST thumb" width="250" height="180" />
-            <img src="/platform-025c2239.webp" alt="Platform" width="800" height="600" />
-            <img src="/platform-dark-5652b3aa.webp" alt="Platform dark" width="800" height="600" />
-            <img src="https://opengraph.githubassets.com/123/owner/repo" alt="OG" width="1200" height="600" />
-            <img src="https://pypi-camo.freetls.fastly.net/506b1a4c/68747470" alt="Badge" width="300" height="200" />
-            <img src="/og-card.webp" alt="OG Card" width="1200" height="600" />
-            <img src="/kubernetes-open-graph.png" alt="K8s" width="1200" height="600" />
-            <img src="/social_previews/card.png" alt="Preview" width="800" height="600" />
-            <img src="/icons/social/bibsonomy.png" alt="Bibsonomy" width="200" height="200" />
-            <img src="/arxiv-logo-fb.png" alt="arXiv" width="400" height="400" />
-            <img src="/static/icon-192.png" alt="App" width="192" height="192" />
-            <img src="/touch-icon-144.png" alt="Touch" width="144" height="144" />
-            <img src="/users/u1/!32x32r/photo.jpg" alt="Avatar" width="300" height="300" />
-            <img src="/grey-placeholder.png" width="800" height="600" />
-            <img src="/no-alt-badge.png" width="120" height="120" />
-            <img src="/hero.jpg?w=400" alt="Hero" width="400" height="300" />
-            <img src="/hero.jpg?w=1200" alt="Hero HD" width="1200" height="900" />
-            <img src="/small-icon.png" style="width: 24px; height: 24px" />
-            <img src="/favicon.ico" />
-          </div>
-        </div>
+      <!doctype html>
+      <html><head>
+        <title>Article Title</title>
+        <meta name="description" content="Concise article summary." />
+        <meta property="og:image" content="https://example.com/cover-preview.png" />
+      </head><body>
+        <header><nav><a href="/">Home</a><a href="/about">About</a></nav></header>
+        <article>
+          <h1>Main Heading<a class="headerlink" href="#main">&para;</a></h1>
+          <p>${'This is the real article body paragraph with meaningful technical content. '.repeat(3)}</p>
+          <p>Named entities: foo&mdash;bar&hellip; 12&hairsp;-&hairsp;14 &copy; 2026.</p>
+          <p>Add the <code>: u32</code> type annotation and call <code>abs(number, /)</code>.</p>
+          <pre><code class="language-js"><span class="k">const</span> fs = <span class="fn">require</span>(<span class="s">'node:fs'</span>);
+  console.log(fs);</code></pre>
+          <table><thead><tr><th>Length</th><th>Signed</th><th>Unsigned</th></tr></thead><tbody><tr><td>8-bit</td><td>i8</td><td>u8</td></tr></tbody></table>
+          <img src="https://upload.wikimedia.org/wikipedia/commons/3/3a/EAST_Tokamak.jpg?utm_source=zh.wikipedia.org" alt="EAST" width="800" height="600" />
+          <img src="https://upload.wikimedia.org/wikipedia/commons/thumb/3/3a/EAST_Tokamak.jpg/250px-EAST_Tokamak.jpg" alt="EAST thumb" width="250" height="180" />
+          <img src="/platform-025c2239.webp" alt="Platform" width="800" height="600" />
+          <img src="/platform-dark-5652b3aa.webp" alt="Platform dark" width="800" height="600" />
+          <img src="https://opengraph.githubassets.com/123/owner/repo" alt="OG" width="1200" height="600" />
+          <img src="https://pypi-camo.freetls.fastly.net/506b1a4c/68747470" alt="Badge" width="300" height="200" />
+          <img src="/assets/ar5iv_card.png" alt="ar5iv" width="600" height="400" />
+          <img src="/img/arrow2.png" alt="arrow" width="100" height="100" />
+          <img src="/dyz/01.png" alt="num" width="100" height="100" />
+          <img src="/grey-placeholder.png" width="800" height="600" />
+          <img src="/no-alt-badge.png" width="120" height="120" />
+          <img src="/hero.jpg?w=400" alt="Hero" width="400" height="300" />
+          <img src="/hero.jpg?w=1200" alt="Hero HD" width="1200" height="900" />
+          <img src="/small-icon.png" style="width: 24px; height: 24px" />
+          <img src="/favicon.ico" />
+        </article>
         <footer>Copyright notice</footer>
       </body></html>
     `;
-    const extracted = extractHtmlText(html);
-    expect(extracted.title).toBe('Article Title');
-    expect(extracted.content).toContain('Main Heading');
-    expect(extracted.content).not.toContain('\u00b6');
-    expect(extracted.content).toContain('Ashish Vaswani');
-    expect(extracted.content).toContain('Noam Shazeer');
-    expect(extracted.content.match(/Jakob proposed the model architecture/g)).toHaveLength(1);
-    expect(extracted.content.match(/人民日报图文数据库/g)).toHaveLength(1);
-    expect(extracted.content).toContain('The concatenation of the ascii_lowercase and ascii_uppercase constants 12-14 described below.');
-    expect(extracted.content).not.toContain('Copy markdown');
-    expect(extracted.content).not.toContain('Loading...');
-    expect(extracted.content).not.toContain('Hidden modal text');
-    expect(extracted.content).toContain('1. Permission received from Arm');
-    expect(extracted.content).not.toContain('| 1. |');
-    expect(extracted.content).toContain('Add the : u32 type annotation.');
-    expect(extracted.content).toContain('| Length | Signed | Unsigned |');
-    expect(extracted.content).toContain('| 8-bit | i8 | u8 |');
-    expect(extracted.content).toContain('| 32 \\| 3 | Bitwise OR | 32 \\| 3 → 35; extra example 1; extra example 2 |');
-    expect(extracted.content).toContain('Variance is \u03c3^(2) and citation[1].');
-    expect(extracted.content).toContain('erf((x\u2212\u03bc)/(sqrt(2\u03c3^(2))))');
-    expect(extracted.content).toContain('Second nested section that must not be cut off');
-    expect(extracted.content).toContain('Clean cell');
-    expect(extracted.content).toContain('\\frac{1}{\\sqrt{2\\pi\\sigma^2}}');
-    expect(extracted.content).toContain('(1)/(sqrt(2π))');
-    expect(extracted.content).toContain("const fs = require('node:fs');\n  console.log(fs);");
-    expect(extracted.content).toContain('Attention(Query, Key, Value)');
-    expect(extracted.content).not.toContain('Plain list');
-    expect(extracted.content).not.toContain('A t t e n t i o n');
-    expect(extracted.content).not.toContain('require (');
-    expect(extracted.content).not.toContain('Navigation index modules');
-    expect(extracted.content).not.toContain('Non-ARIA sidebar noise');
-    expect(extracted.content).not.toContain('[ 编辑 ]');
-    expect(extracted.content).not.toContain('Sidebar ads');
-    expect(extracted.content).not.toContain('Copyright notice');
-    expect(extracted.content).toContain('Named entities: foo\u2014bar\u2026 \u2018quote\u2019 \u201chi\u201d \u00a9 2026 \u2192 OK.');
-    expect(extracted.content).toContain('Signature: abs(number, /) and x.__aiter__().');
-    expect(extracted.content).toContain('\u2211_(i=1)^(n)a_(i)^(2)+[1, 0; 0, 2]');
-    expect(extracted.content.match(/Equal contribution\. Listing order is random/g)).toHaveLength(1);
-    expect(extracted.content.match(/351,742 Commits/g)).toHaveLength(1);
 
     const images = extractHtmlImages(html, 'https://example.com/post');
-    expect(images).not.toContain('https://example.com/assets/ar5iv_card.png');
-    expect(images).not.toContain('https://example.com/img/arrow2.png');
-    expect(images).not.toContain('https://example.com/dyz/01.png');
     expect(images[0]).toBe('https://upload.wikimedia.org/wikipedia/commons/3/3a/EAST_Tokamak.jpg');
     expect(images).not.toContain('https://upload.wikimedia.org/wikipedia/commons/thumb/3/3a/EAST_Tokamak.jpg/250px-EAST_Tokamak.jpg');
     expect(images).toContain('https://example.com/platform-025c2239.webp');
     expect(images).not.toContain('https://example.com/platform-dark-5652b3aa.webp');
     expect(images).not.toContain('https://opengraph.githubassets.com/123/owner/repo');
     expect(images).not.toContain('https://pypi-camo.freetls.fastly.net/506b1a4c/68747470');
-    expect(images).not.toContain('https://example.com/og-card.webp');
-    expect(images).not.toContain('https://example.com/kubernetes-open-graph.png');
-    expect(images).not.toContain('https://example.com/social_previews/card.png');
-    expect(images).not.toContain('https://example.com/icons/social/bibsonomy.png');
-    expect(images).not.toContain('https://example.com/arxiv-logo-fb.png');
-    expect(images).not.toContain('https://example.com/static/icon-192.png');
-    expect(images).not.toContain('https://example.com/touch-icon-144.png');
-    expect(images).not.toContain('https://example.com/users/u1/!32x32r/photo.jpg');
+    expect(images).not.toContain('https://example.com/assets/ar5iv_card.png');
+    expect(images).not.toContain('https://example.com/img/arrow2.png');
+    expect(images).not.toContain('https://example.com/dyz/01.png');
     expect(images).not.toContain('https://example.com/grey-placeholder.png');
     expect(images).not.toContain('https://example.com/no-alt-badge.png');
     expect(images).toContain('https://example.com/hero.jpg?w=400');
     expect(images).not.toContain('https://example.com/hero.jpg?w=1200');
     expect(images).not.toContain('https://example.com/small-icon.png');
     expect(images).not.toContain('https://example.com/favicon.ico');
-    // Cover fallback image is appended only after real article images
     expect(images.at(-1)).toBe('https://example.com/cover-preview.png');
 
     const retrieval = createWebRetrieval({
       engine: 'duckduckgo',
       lookup: async () => [{ address: '93.184.216.34', family: 4 }],
       http: async url => {
+        if (url.pathname === '/article') return { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' }, body: Readable.from([Buffer.from(html)]) };
         if (url.pathname === '/missing') return { status: 404, headers: { 'content-type': 'text/plain' }, body: Readable.from([Buffer.from('not found')]) };
         if (url.pathname === '/blocked') return { status: 403, headers: { 'content-type': 'text/html' }, body: Readable.from([Buffer.from('cloudflare block')]) };
         if (url.pathname === '/cp1252') {
           // 0x97 is Windows-1252 em-dash '—' (invalid standalone UTF-8 byte)
-          const buf = Buffer.concat([Buffer.from('<html><body><p>machines '), Buffer.from([0x97]), Buffer.from(' CPU</p></body></html>')]);
+          const buf = Buffer.concat([Buffer.from('<html><body><article><p>machines '), Buffer.from([0x97]), Buffer.from(' CPU</p></article></body></html>')]);
           return { status: 200, headers: { 'content-type': 'text/html' }, body: Readable.from([buf]) };
         }
         if (url.pathname === '/doc.md') {
@@ -387,6 +304,14 @@ and ascii_uppercase constants 12&hairsp;-&hairsp;14 described below.</p>
       },
     });
     const controller = new AbortController();
+    const article = await retrieval.fetch({ url: 'https://example.com/article' }, { signal: controller.signal });
+    expect(article.results[0]?.title).toBe('Article Title');
+    expect(article.results[0]?.summary).toBe('Concise article summary.');
+    expect(article.results[0]?.content).toContain("const fs = require('node:fs');\n  console.log(fs);");
+    expect(article.results[0]?.content).toContain('`: u32`');
+    expect(article.results[0]?.content).toContain('`abs(number, /)`');
+    expect(article.results[0]?.content).toContain('| Length | Signed | Unsigned |');
+    expect(article.results[0]?.content).not.toContain('Copyright notice');
     await expect(retrieval.fetch({ url: 'https://example.com/missing' }, { signal: controller.signal })).rejects.toMatchObject({ code: 'NOT_FOUND', status: 404 });
     await expect(retrieval.fetch({ url: 'https://example.com/blocked' }, { signal: controller.signal })).rejects.toMatchObject({ code: 'FORBIDDEN', status: 403 });
     await expect(retrieval.fetch({ url: 'https://example.com/doc.pdf' }, { signal: controller.signal })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
