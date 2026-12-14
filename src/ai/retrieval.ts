@@ -209,6 +209,13 @@ function renderMathMlNode(html: string, depth = 0): string {
     } else if (tag === 'msubsup' || tag === 'munderover') {
       const [base, sub, sup] = splitDirectMathChildren(inner);
       out += `${renderMathMlNode(base ?? '', depth + 1)}_(${renderMathMlNode(sub ?? '', depth + 1)})^(${renderMathMlNode(sup ?? '', depth + 1)})`;
+    } else if (tag === 'mfenced') {
+      const open = /\bopen\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(tagMatch[0]);
+      const close = /\bclose\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(tagMatch[0]);
+      const openCh = open?.[1] ?? open?.[2] ?? '(';
+      const closeCh = close?.[1] ?? close?.[2] ?? ')';
+      const parts = splitDirectMathChildren(inner).map(part => renderMathMlNode(part, depth + 1).trim()).filter(Boolean);
+      out += `${openCh}${parts.length ? parts.join(', ') : renderMathMlNode(inner, depth + 1)}${closeCh}`;
     } else if (tag === 'mtable') {
       const rows = splitDirectMathChildren(inner).map(row => {
         const rowInner = row.replace(/^<[^>]+>|<\/[^>]+>$/g, '');
@@ -228,11 +235,41 @@ function renderMathMlFallback(inner: string): string {
   return renderMathMlNode(inner, 0).replace(/\s+/g, ' ').trim();
 }
 
+function dedupeRepeatedNoteElements(html: string): string {
+  const seen = new Set<string>();
+  const openPattern = /<(span|div|aside|p)\b[^>]*\b(?:class|role)=["'][^"']*(?:ltx_note|footnote|note)[^"']*["'][^>]*>/gi;
+  let out = '';
+  let cursor = 0;
+  let match: RegExpExecArray | null;
+  while ((match = openPattern.exec(html)) !== null) {
+    if (match.index < cursor) continue;
+    const tag = match[1]!.toLowerCase();
+    const afterOpen = match.index + match[0].length;
+    const closeIdx = findMatchingClose(html, tag, afterOpen);
+    if (closeIdx < 0) continue;
+    const closeEnd = html.indexOf('>', closeIdx);
+    const blockEnd = closeEnd < 0 ? html.length : closeEnd + 1;
+    const text = stripTags(html.slice(afterOpen, closeIdx));
+    if (Buffer.byteLength(text) >= 60) {
+      if (seen.has(text)) {
+        out += html.slice(cursor, match.index) + ' ';
+        cursor = blockEnd;
+        openPattern.lastIndex = cursor;
+        continue;
+      }
+      seen.add(text);
+    }
+  }
+  return out + html.slice(cursor);
+}
+
 function stripNoiseBlocks(html: string): string {
-  return html
+  const cleaned = html
     .replace(/<!--[\s\S]*?-->/g, ' ')
     // Strip Parsoid data-mw JSON attributes upfront so embedded '>' or entities never split tags.
     .replace(/\s+data-mw\s*=\s*(?:"[^"]*"|'[^']*')/gi, '')
+    // Drop heading permalink anchors whose visible text is solely ¶ or #.
+    .replace(/<a\b(?:[^>"']|"[^"]*"|'[^']*')*>\s*(?:&para;|&#182;|&#x0*b6;|\u00b6|#)\s*<\/a>/gi, '')
     .replace(/<(script|style|noscript|svg|iframe|template|head)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
     // Preserve clean TeX from MathML <math> blocks (via alttext, annotation, or MathML fallback) without splitting symbols.
     .replace(/<math\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/math>/gi, (_match, attrs: string, inner: string) => {
@@ -240,11 +277,12 @@ function stripNoiseBlocks(html: string): string {
       const rawTex = tex?.[1]
         ?? (/\balttext\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrs)?.[1] ?? /\balttext\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrs)?.[2]);
       if (rawTex) {
-        const cleaned = decodeHtmlEntities(rawTex).replace(/^\{\\displaystyle\s*([\s\S]*)\}$/, '$1').replace(/\s+/g, ' ').trim();
-        if (cleaned) return ` ${cleaned} `;
+        const cleanedTex = decodeHtmlEntities(rawTex).replace(/^\{\\displaystyle\s*([\s\S]*)\}$/, '$1').replace(/\s+/g, ' ').trim();
+        if (cleanedTex) return ` ${cleanedTex} `;
       }
       return ` ${renderMathMlFallback(inner)} `;
     });
+  return dedupeRepeatedNoteElements(cleaned);
 }
 
 function stripChromeBlocks(html: string): string {
@@ -349,9 +387,16 @@ function htmlFragmentToText(fragment: string): string {
       return `${codePlaceholder}${idx}E`;
     });
   const cleaned = withPlaceholders
+    // Preserve mathematical superscripts in plain HTML (e.g. σ<sup>2</sup> -> σ^(2)) while skipping citation links like <sup><a>[1]</a></sup>.
+    .replace(/<sup\b(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/sup>/gi, (_match, inner: string) => {
+      if (/<a\b/i.test(inner)) return inner;
+      const text = decodeHtmlEntities(inner.replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, '')).trim();
+      if (!text || text.length > 24 || /^\[?\d+\]?$/.test(text) && inner.includes('[')) return text;
+      return `^(${text})`;
+    })
     .replace(/<\/?(?:p|div|section|article|main|header|footer|aside|nav|li|tr|h[1-6]|br|hr|blockquote|pre)(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>/gi, '\n')
     // Inline formatting tags should not inject spaces around punctuation/identifiers.
-    .replace(/<\/?(?:a|span|em|strong|b|i|u|s|sub|sup|small|mark|abbr|cite|var|kbd|samp|time)(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>/gi, '')
+    .replace(/<\/?(?:a|span|em|strong|b|i|u|s|sub|small|mark|abbr|cite|var|kbd|samp|time)(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>/gi, '')
     // Quote-aware tag stripping prevents '>' inside attributes (e.g. Parsoid data-mw JSON) from leaking into body text.
     .replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, ' ');
   const restoredInline = decodeHtmlEntities(cleaned)
@@ -385,7 +430,8 @@ function htmlFragmentToText(fragment: string): string {
       continue;
     }
     if (trimmed === prevNonEmpty) continue;
-    if (trimmed.length >= 80) {
+    // Use UTF-8 byte length (>= 60 bytes ≈ 20 CJK chars or 60 ASCII chars) so repeated CJK banners are also deduped.
+    if (Buffer.byteLength(trimmed) >= 60) {
       if (seenLongLines.has(trimmed)) continue;
       seenLongLines.add(trimmed);
     }

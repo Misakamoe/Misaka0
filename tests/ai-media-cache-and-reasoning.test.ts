@@ -237,11 +237,18 @@ describe('web fetch image extraction and direct image download', () => {
         <aside>Sidebar ads<img src="/side-ad.png" /></aside>
         <div role="main">
           <div class="section">
-            <h1>Main Heading</h1>
+            <h1>Main Heading<a class="headerlink" href="#main">&para;</a></h1>
             <p>${'This is the real article body paragraph with meaningful technical content. '.repeat(3)}</p>
           </div>
           <div class="section">
             <p>Second nested section that must not be cut off by inner closing divs.</p>
+            <p>Ashish Vaswani <span class="ltx_note">thanks: Shared author note repeated across multiple authors. Jakob proposed the model architecture.</span></p>
+            <p>Noam Shazeer <span class="ltx_note">thanks: Shared author note repeated across multiple authors. Jakob proposed the model architecture.</span></p>
+            <p>人民日报图文数据库（1946-2026）上一版下一版点击查看往期关闭</p>
+            <p>中间正文</p>
+            <p>人民日报图文数据库（1946-2026）上一版下一版点击查看往期关闭</p>
+            <p>Variance is <i>σ</i><sup>2</sup> and citation<sup><a href="#ref1">[1]</a></sup>.</p>
+            <math><mrow><mi>erf</mi><mfenced><mfrac><mrow><mi>x</mi><mo>−</mo><mi>μ</mi></mrow><msqrt><mrow><mn>2</mn><msup><mi>σ</mi><mn>2</mn></msup></mrow></msqrt></mfrac></mfenced></mrow></math>
             <table data-mw='{"parts":[{"template":{"params":{"participants":{"wt":"a -> b {{Plain list|* [[Ashish Vaswani]]}}"}},"i":0}}]}'><tr><td>Clean cell</td></tr></table>
             <math alttext="{\\displaystyle \\frac{1}{\\sqrt{2\\pi\\sigma^2}}}"><semantics><mrow><mfrac><mn>1</mn><msqrt><mrow><mn>2</mn><mi>π</mi><msup><mi>σ</mi><mn>2</mn></msup></mrow></msqrt></mfrac></mrow></semantics></math>
             <math><mrow><mfrac><mn>1</mn><msqrt><mrow><mn>2</mn><mi>π</mi></mrow></msqrt></mfrac></mrow></math>
@@ -289,6 +296,13 @@ describe('web fetch image extraction and direct image download', () => {
     const extracted = extractHtmlText(html);
     expect(extracted.title).toBe('Article Title');
     expect(extracted.content).toContain('Main Heading');
+    expect(extracted.content).not.toContain('\u00b6');
+    expect(extracted.content).toContain('Ashish Vaswani');
+    expect(extracted.content).toContain('Noam Shazeer');
+    expect(extracted.content.match(/Jakob proposed the model architecture/g)).toHaveLength(1);
+    expect(extracted.content.match(/人民日报图文数据库/g)).toHaveLength(1);
+    expect(extracted.content).toContain('Variance is \u03c3^(2) and citation[1].');
+    expect(extracted.content).toContain('erf((x\u2212\u03bc)/(sqrt(2\u03c3^(2))))');
     expect(extracted.content).toContain('Second nested section that must not be cut off');
     expect(extracted.content).toContain('Clean cell');
     expect(extracted.content).toContain('\\frac{1}{\\sqrt{2\\pi\\sigma^2}}');
