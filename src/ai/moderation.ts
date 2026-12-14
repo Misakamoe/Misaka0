@@ -188,8 +188,7 @@ export class AiModeration {
     const encoded = JSON.stringify({ system: request.system, text: input.text, model: profile.model });
     if (Buffer.byteLength(encoded) + 2048 > budget.maxInputTokens) throw new AppError('AI_CONTEXT_LIMIT');
     const pricing = selection.preset.pricing;
-    if (!pricing && budget.maxCostMicros === 0) throw new AppError('AI_BUDGET_LIMIT');
-    if (pricing && Math.ceil(budget.maxInputTokens * pricing.inputMicrosPerMillion / 1_000_000
+    if (!usageMode && pricing && Math.ceil(budget.maxInputTokens * pricing.inputMicrosPerMillion / 1_000_000
       + budget.maxOutputTokens * pricing.outputMicrosPerMillion / 1_000_000) > budget.maxCostMicros) throw new AppError('AI_BUDGET_LIMIT');
     await authorize();
     store.taskAdmit(scope, { version: 1, id, principal, kind: input.kind, policyKey: selection.policyKey,
@@ -226,7 +225,7 @@ export class AiModeration {
         actual = { inputTokens: result.usage.inputTokens, outputTokens: result.usage.outputTokens,
           costMicros: Math.ceil(result.usage.inputTokens * pricing.inputMicrosPerMillion / 1_000_000 + result.usage.outputTokens * pricing.outputMicrosPerMillion / 1_000_000) };
       }
-      if (actual && actual.costMicros > budget.maxCostMicros) throw new AppError('AI_BUDGET_LIMIT');
+      if (!usageMode && actual && actual.costMicros > budget.maxCostMicros) throw new AppError('AI_BUDGET_LIMIT');
       if (result.toolCalls.length || result.artifacts?.length || result.continuation?.pending.length
         || typeof result.text !== 'string' || Buffer.byteLength(result.text) > 16_384) throw new AppError('INVALID_OUTPUT');
       let parsed: unknown;

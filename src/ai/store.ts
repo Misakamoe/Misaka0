@@ -820,8 +820,7 @@ export class AiStore implements AiCredentialBackend {
       if (previous) throw new AppError(['unknown', 'dispatched'].includes(previous.state) ? 'OUTCOME_UNKNOWN' : 'CONFLICT');
       if (this.count(key, 'task') >= 10_000 || this.getRow(key, 'usage', task.id)) throw new AppError('CAPACITY');
       const global = Number(this.statement("SELECT coalesce(sum(amount),0) AS amount FROM entries WHERE kind='usage' AND parent=?").get(task.period)!.amount);
-      // Group tasks share the monetary ceiling even when their preset permits bounded media counting.
-      if (global + reserved.costMicros > this.getSettings().settings.limits.dailyCostMicros) throw new AppError('AI_BUDGET_LIMIT');
+      if (budgetMode !== 'usage' && global + reserved.costMicros > this.getSettings().settings.limits.dailyCostMicros) throw new AppError('AI_BUDGET_LIMIT');
       this.countRunAdmission();
       this.insert(key, 'task', task, { id: task.id, state: task.state, parent: task.period });
       const usage = parse(aiUsageReservationSchema, { id: task.id, period: task.period, reserved, actual: null, state: 'reserved',

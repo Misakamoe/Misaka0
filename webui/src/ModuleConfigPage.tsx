@@ -700,12 +700,29 @@ function ModerationConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
       {snapshot.paused && <p className="notice error">{t('moduleConfig.moderation.paused')} <button type="button" disabled={busy} onClick={resumeGroup}>{t('moduleConfig.moderation.resume')}</button></p>}
       <div className="ai-form-grid">
         <div className="ai-check-row full">
-          <label><input type="checkbox" checked={draft.listening} disabled={busy} onChange={event => setDraft({ ...draft, listening: event.target.checked })} />{t('moduleConfig.moderation.listening')}</label>
-          <label><input type="checkbox" checked={draft.rules.enabled} disabled={busy} onChange={event => setDraft({ ...draft, rules: { ...draft.rules, enabled: event.target.checked } })} />{t('moduleConfig.moderation.rules')}</label>
-          <label><input type="checkbox" checked={draft.rules.blockInvites} disabled={busy} onChange={event => setDraft({ ...draft, rules: { ...draft.rules, blockInvites: event.target.checked } })} />{t('moduleConfig.moderation.blockInvites')}</label>
+          <label><input type="checkbox" checked={draft.listening} disabled={busy} onChange={event => {
+            const on = event.target.checked;
+            setDraft({
+              ...draft,
+              listening: on,
+              rules: on && !draft.rules.enabled && !draft.digest.enabled ? { ...draft.rules, enabled: true } : !on ? { ...draft.rules, enabled: false } : draft.rules,
+              digest: on && !draft.rules.enabled && !draft.digest.enabled ? { ...draft.digest, enabled: true } : !on ? { ...draft.digest, enabled: false } : draft.digest,
+            });
+          }} />{t('moduleConfig.moderation.listening')}</label>
+          <label><input type="checkbox" checked={draft.rules.enabled} disabled={busy} onChange={event => {
+            const on = event.target.checked;
+            setDraft({ ...draft, listening: on ? true : draft.listening, rules: { ...draft.rules, enabled: on } });
+          }} />{t('moduleConfig.moderation.rules')}</label>
+          <label><input type="checkbox" checked={draft.rules.blockInvites} disabled={busy} onChange={event => {
+            const on = event.target.checked;
+            setDraft({ ...draft, listening: on ? true : draft.listening, rules: { ...draft.rules, enabled: on ? true : draft.rules.enabled, blockInvites: on } });
+          }} />{t('moduleConfig.moderation.blockInvites')}</label>
           <label><input type="checkbox" checked={draft.verification.enabled} disabled={busy} onChange={event => setDraft({ ...draft, verification: { ...draft.verification, enabled: event.target.checked } })} />{t('moduleConfig.moderation.verification')}</label>
           <label><input type="checkbox" checked={draft.reports.enabled} disabled={busy} onChange={event => setDraft({ ...draft, reports: { ...draft.reports, enabled: event.target.checked } })} />{t('moduleConfig.moderation.reports')}</label>
-          <label><input type="checkbox" checked={draft.digest.enabled} disabled={busy} onChange={event => setDraft({ ...draft, digest: { ...draft.digest, enabled: event.target.checked } })} />{t('moduleConfig.moderation.digest')}</label>
+          <label><input type="checkbox" checked={draft.digest.enabled} disabled={busy} onChange={event => {
+            const on = event.target.checked;
+            setDraft({ ...draft, listening: on ? true : draft.listening, digest: { ...draft.digest, enabled: on } });
+          }} />{t('moduleConfig.moderation.digest')}</label>
           <label><input type="checkbox" checked={draft.cleanup.enabled} disabled={busy} onChange={event => setDraft({ ...draft, cleanup: { ...draft.cleanup, enabled: event.target.checked } })} />{t('moduleConfig.moderation.cleanup')}</label>
         </div>
         <div>

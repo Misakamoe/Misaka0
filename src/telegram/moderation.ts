@@ -207,8 +207,19 @@ export function createModerationAdapter(bot: Bot, options: {
   }
   function changed(snapshot: ModerationSnapshot, field: Switch, value: boolean): ModerationSettings {
     const next = structuredClone(snapshot.settings);
-    if (field === 'listening') next.listening = value;
-    else next[field].enabled = value;
+    if (field === 'listening') {
+      next.listening = value;
+      if (value && !next.rules.enabled && !next.digest.enabled) {
+        next.rules.enabled = true;
+        next.digest.enabled = true;
+      } else if (!value) {
+        next.rules.enabled = false;
+        next.digest.enabled = false;
+      }
+    } else {
+      next[field].enabled = value;
+      if (value && (field === 'rules' || field === 'digest')) next.listening = true;
+    }
     return next;
   }
   async function settingsCommand(ctx: Context, argument: string): Promise<void> {
@@ -238,7 +249,11 @@ export function createModerationAdapter(bot: Bot, options: {
     if (field === 'keywords') next.rules.keywordGroups = value === 'clear' ? [] : value.split('|').map(group => group.split('&').map(term => term.trim()));
     else if (field === 'block' || field === 'allow') next.rules[field === 'block' ? 'blockedDomains' : 'allowedDomains'] = value === 'clear' ? [] : value.split(/\s+/);
     else if (field === 'exempt') next.rules.exemptUserIds = value === 'clear' ? [] : value.split(/\s+/).map(number);
-    else if (field === 'invites') { if (value !== 'on' && value !== 'off') throw new AppError('INVALID_INPUT'); next.rules.blockInvites = value === 'on'; }
+    else if (field === 'invites') {
+      if (value !== 'on' && value !== 'off') throw new AppError('INVALID_INPUT');
+      next.rules.blockInvites = value === 'on';
+      if (value === 'on') { next.rules.enabled = true; next.listening = true; }
+    }
     else if (field === 'cutoff') next.digest.time = value;
     else if (field === 'timezone') next.digest.timeZone = value === 'bot' ? null : value;
     else if (field === 'language') next.language = value === 'bot' ? null : z.enum(['en', 'zh-CN', 'zh-TW', 'ja']).parse(value);

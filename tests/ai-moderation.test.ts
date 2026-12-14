@@ -294,22 +294,21 @@ describe('shared stateless moderation inference', () => {
     expect(bytes).toEqual(Buffer.alloc(jpeg().length, 7));
   });
 
-  it.each(['instance', 'task'] as const)('never inherits the interactive usage-mode %s cost exemption', async limit => {
+  it.each(['instance', 'task'] as const)('allows usage-mode moderation tasks regardless of %s cost cap', async limit => {
     const configured = settings(); configured.presets[0]!.budgetMode = 'usage';
     if (limit === 'instance') configured.limits.dailyCostMicros = 999;
     else configured.presets[0]!.budget.maxCostMicros = 0;
     const f = await fixture(configured);
-    await expect(f.port.run(f.input())).rejects.toThrow('AI_BUDGET_LIMIT');
-    expect(f.generate).not.toHaveBeenCalled();
-    expect(f.store.safeStatus().reservedCostMicros).toBe(0);
+    await expect(f.port.run(f.input())).resolves.toHaveProperty('verdict', 'not_advertisement');
+    expect(f.generate).toHaveBeenCalledTimes(1);
   });
 
-  it('rejects an unpriced zero reservation but accepts explicitly configured zero prices', async () => {
+  it('accepts both unpriced zero-cap presets and explicitly configured zero prices', async () => {
     const configured = settings(); delete configured.presets[0]!.pricing;
     configured.presets[0]!.budget.maxCostMicros = 0; configured.limits.dailyCostMicros = 0;
     const f = await fixture(configured);
-    await expect(f.port.run(f.input())).rejects.toThrow('AI_BUDGET_LIMIT');
-    expect(f.generate).not.toHaveBeenCalled();
+    await expect(f.port.run(f.input({ id: 'unpriced-zero' }))).resolves.toHaveProperty('verdict', 'not_advertisement');
+    expect(f.store.safeStatus().reservedCostMicros).toBe(0);
     configured.presets[0]!.pricing = { currency: 'CNY', inputMicrosPerMillion: 0, outputMicrosPerMillion: 0 };
     f.store.updateSettings(configured, 1);
     await expect(f.port.run(f.input())).resolves.toHaveProperty('verdict', 'not_advertisement');
