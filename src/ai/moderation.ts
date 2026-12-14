@@ -67,9 +67,8 @@ export class AiModeration {
       prune: (now, chatId) => { if (chatId !== undefined) scope(chatId); return this.deps.cleanupStore()?.moderationPrune(this.deps.botId, now, chatId) ?? 0; },
       inputBudget: chatId => {
         const selected = this.deps.select(chatId);
-        // Six bytes per UTF-16 code unit covers JSON escaping as well as UTF-8; reserve native protocol framing.
         const overhead = Math.max(instructions('report', 'zh-CN').length, instructions('digest', 'zh-CN').length) + selected.preset.model.length + 2048;
-        return Math.max(0, Math.min(32_768, Math.floor((selected.preset.budget.maxInputTokens - overhead) / 6)));
+        return Math.max(0, Math.min(120_000, Math.floor((selected.preset.budget.maxInputTokens - overhead) * 0.85)));
       },
     };
   }

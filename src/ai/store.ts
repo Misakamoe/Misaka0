@@ -719,7 +719,8 @@ export class AiStore implements AiCredentialBackend {
 
   moderationPut(scope: AiScope, input: ModerationContentRecord): void {
     const key = this.moderationScope(scope);
-    serialize(input);
+    const maxBytes = input.purpose === 'snapshot' ? 262_144 : 65_536;
+    serialize(input, maxBytes);
     if (Object.keys(input).some(key => !['id', 'purpose', 'createdAt', 'expiresAt', 'payload'].includes(key))) throw new AppError('INVALID_INPUT');
     const record = parse(aiModerationContentSchema, { ...input, version: 1 });
     parse(identifier, record.id);
@@ -737,7 +738,7 @@ export class AiStore implements AiCredentialBackend {
         record.createdAt = previous.createdAt;
         record.expiresAt = Math.min(previous.expiresAt, record.expiresAt);
       }
-      const bytes = Buffer.byteLength(serialize(record));
+      const bytes = Buffer.byteLength(serialize(record, maxBytes));
       if (record.purpose === 'cleanup') {
         const totals = this.statement("SELECT count(*) AS count, coalesce(sum(amount),0) AS bytes FROM entries WHERE kind='moderation' AND state='cleanup'").get()!;
         const local = Number(this.statement("SELECT count(*) AS count FROM entries WHERE kind='moderation' AND state='cleanup' AND scope=?").get(key)!.count);

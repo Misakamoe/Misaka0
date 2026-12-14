@@ -1443,7 +1443,7 @@ export class ModerationService {
           const message = bucket[i]; if (!message) continue; found = true;
           const size = Buffer.byteLength(JSON.stringify({ topic: message.threadId ?? 0, text: digestText(message) })) + 1;
           const retained = Buffer.byteLength(JSON.stringify(message)) + 1;
-          if (used + size <= budget && snapshotBytes + retained <= 60_000) { selected.push(message); used += size; snapshotBytes += retained; }
+          if (used + size <= budget && snapshotBytes + retained <= 240_000) { selected.push(message); used += size; snapshotBytes += retained; }
         }
         if (!found) break;
       }
