@@ -192,23 +192,6 @@ export function parseYahooHtml(html: string, limit: number): RawItem[] {
   return items;
 }
 
-export function parseWikipediaSearch(rawJson: string, lang: 'zh' | 'en', limit: number): RawItem[] {
-  let parsed: unknown;
-  try { parsed = JSON.parse(rawJson); } catch { return []; }
-  const list = (parsed as { query?: { search?: unknown[] } })?.query?.search;
-  if (!Array.isArray(list)) return [];
-  const items: RawItem[] = [];
-  for (const entry of list.slice(0, limit)) {
-    const row = entry as { title?: unknown; snippet?: unknown };
-    const title = typeof row.title === 'string' ? row.title.trim() : '';
-    if (!title) continue;
-    const url = `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(title.replace(/\s+/g, '_'))}`;
-    const snippet = typeof row.snippet === 'string' ? stripTags(row.snippet) : '';
-    items.push({ title, url, snippet, summary: '', content: '' });
-  }
-  return items;
-}
-
 const NOISE_QUERY_TOKENS = new Set([
   'site', 'http', 'https', 'www', 'com', 'org', 'net', 'io', 'dev', 'gov', 'edu',
   'the', 'and', 'for', 'with', 'from', 'this', 'that', 'what', 'how', 'new', 'news',
@@ -789,7 +772,6 @@ export function createWebRetrieval(settings: {
         };
         const encoded = encodeURIComponent(query);
         const formBody = Buffer.from(`q=${encoded}`);
-        const wikiLang: 'zh' | 'en' = /[\u4e00-\u9fff]/.test(query) ? 'zh' : 'en';
         type SearchAttempt = {
           stage: string;
           url: string;
@@ -834,15 +816,6 @@ export function createWebRetrieval(settings: {
           },
           checkRelevance: true,
           parse: body => parseYahooHtml(body, count),
-        };
-        const wikiApi: SearchAttempt = {
-          stage: `wiki-${wikiLang}`,
-          url: `https://${wikiLang}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encoded}&srlimit=${count}&format=json`,
-          headers: {
-            'user-agent': 'Misaka0/2.0 (+https://github.com/Misakamoe/Misaka0)',
-            accept: 'application/json',
-          },
-          parse: body => parseWikipediaSearch(body, wikiLang, count),
         };
 
         let lastError: unknown;
@@ -933,9 +906,8 @@ export function createWebRetrieval(settings: {
         };
 
         let items = await raceWave([ddgHtmlPost, yahooHtml]);
-        if (!items.length && !signal.aborted) {
-          const secondWave: SearchAttempt[] = [...(ddgBlocked ? [] : [ddgLitePost]), wikiApi];
-          items = await raceWave(secondWave);
+        if (!items.length && !ddgBlocked && !signal.aborted) {
+          items = await raceWave([ddgLitePost]);
         }
         if (!items.length && lastError) {
           if (sawRateLimit) throw new AiProtocolError('QUOTA', 429, false);
