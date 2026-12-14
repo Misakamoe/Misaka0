@@ -46,7 +46,11 @@ export function LimitsSearchPanel({
   const initialEngine = resolveSearchEngine(settings.search);
   const [searchEnabled, setSearchEnabled] = useState(Boolean(settings.search?.enabled));
   const [searchEngine, setSearchEngine] = useState<AiSearchEngine>(initialEngine);
-  const [searchBaseUrl, setSearchBaseUrl] = useState(settings.search?.baseUrl ?? '');
+  const [baseUrlsByEngine, setBaseUrlsByEngine] = useState<Partial<Record<AiSearchEngine, string>>>(() => (
+    settings.search?.baseUrl ? { [initialEngine]: settings.search.baseUrl } : {}
+  ));
+  const searchBaseUrl = baseUrlsByEngine[searchEngine] ?? '';
+  const setSearchBaseUrl = (value: string) => setBaseUrlsByEngine(current => ({ ...current, [searchEngine]: value }));
   const [searchMaxResults, setSearchMaxResults] = useState(settings.search?.maxResults ?? 5);
   const initialRef = settings.search?.credentialRef ?? `vault:search-${initialEngine}`;
   const [credMode, setCredMode] = useState<'vault' | 'env'>(initialRef.startsWith('env:') ? 'env' : 'vault');

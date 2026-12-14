@@ -1543,4 +1543,21 @@ describe('search readiness, accounting and real model roundtrips', () => {
     expect(f.delivery.failed).not.toHaveBeenCalled();
     expect(f.delivery.completed).toHaveBeenCalledWith(expect.objectContaining({ runId: ticket.runId }), 'Finished after long reasoning.', expect.any(AbortSignal));
   });
+
+  it('retains saved search vault credential state in admin() after switching search engines', async () => {
+    const f = await fixture();
+    const adminCtx = invocation({ source: 'http' });
+    const snap0 = f.ai.admin(adminCtx);
+    const snap1 = await f.ai.updateSettings(adminCtx, {
+      ...snap0.settings,
+      search: { enabled: true, engine: 'tavily', maxResults: 5, credentialRef: 'vault:search-tavily' },
+    }, snap0.revision, [{ operation: 'replace', ref: 'vault:search-tavily', value: 'tvly-test-secret-12345' }]);
+    expect(snap1.credentials).toContainEqual({ ref: 'vault:search-tavily', hasValue: true, source: 'vault' });
+
+    const snap2 = await f.ai.updateSettings(adminCtx, {
+      ...snap1.settings,
+      search: { enabled: true, engine: 'duckduckgo', maxResults: 5 },
+    }, snap1.revision);
+    expect(snap2.credentials).toContainEqual({ ref: 'vault:search-tavily', hasValue: true, source: 'vault' });
+  });
 });

@@ -471,8 +471,14 @@ export class AiService implements AiTelegramPort {
   admin(context: InvocationContext): AiAdminSnapshot {
     if (!this.options.access.isAdmin(context.actorId) || context.chat.type !== 'private' || context.source === 'ai') throw new AppError('FORBIDDEN');
     const snapshot = this.store?.getSettings() ?? { revision: 0, settings: aiDefaults() };
+    const savedSearchVaultRefs = this.vault
+      ? ['searxng', 'tavily', 'brave', 'serper', 'exa', 'deepseek']
+        .map(engine => `vault:search-${engine}`)
+        .filter(ref => this.vault!.state('instance', ref).hasValue)
+      : [];
     const refs = [...new Set([...snapshot.settings.providers.map(item => item.credentialRef),
       ...(snapshot.settings.search?.credentialRef ? [snapshot.settings.search.credentialRef] : []),
+      ...savedSearchVaultRefs,
       ...(snapshot.settings.mcp ?? []).flatMap(item => item.credentialRef ? [item.credentialRef] : []),
       ...(snapshot.settings.sandbox?.profiles ?? []).flatMap(item => item.credentialRef ? [item.credentialRef] : [])])];
     return { ...snapshot, credentials: this.vault ? refs.map(ref => this.vault!.state('instance', ref)) : [],

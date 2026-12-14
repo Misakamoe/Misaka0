@@ -39,7 +39,7 @@ export function PresetPanel({
   const [maxInputTokens, setMaxInputTokens] = useState(65_536);
   const [maxOutputTokens, setMaxOutputTokens] = useState(8192);
   const [maxToolCalls, setMaxToolCalls] = useState(8);
-  const [maxDurationSec, setMaxDurationSec] = useState(180);
+  const [maxDurationSec, setMaxDurationSec] = useState(60);
   const [maxCostMicros, setMaxCostMicros] = useState(100_000);
   const [chatTokenLimit, setChatTokenLimit] = useState<'' | 'max_tokens' | 'max_completion_tokens'>('');
   const [reasoningEffort, setReasoningEffort] = useState<'' | AiReasoningEffort>('');
