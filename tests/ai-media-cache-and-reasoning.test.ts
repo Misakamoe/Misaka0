@@ -244,6 +244,12 @@ describe('web fetch image extraction and direct image download', () => {
             <p>Second nested section that must not be cut off by inner closing divs.</p>
             <p>Ashish Vaswani <span class="ltx_note">thanks: Shared author note repeated across multiple authors. Jakob proposed the model architecture.</span></p>
             <p>Noam Shazeer <span class="ltx_note">thanks: Shared author note repeated across multiple authors. Jakob proposed the model architecture.</span></p>
+            <p>The concatenation of the ascii_lowercase
+and ascii_uppercase constants 12&hairsp;-&hairsp;14 described below.</p>
+            <button type="button">Copy markdown</button>
+            <span aria-hidden="true">Loading...</span>
+            <div hidden>Hidden modal text</div>
+            <table><tr><td>1.</td><td></td><td>Permission received from Arm</td></tr></table>
             <p>Add the <code>: u32</code> type annotation.</p>
             <table><tr><th>Length</th><th>Signed</th><th>Unsigned</th></tr><tr><td>8-bit</td><td>i8</td><td>u8</td></tr></table>
             <table><tr><td class="func_table_entry"><p><code>32 | 3</code></p><p>Bitwise OR</p><p><code>32 | 3</code> → 35</p><p>extra example 1</p><p>extra example 2</p></td></tr></table>
@@ -304,6 +310,12 @@ describe('web fetch image extraction and direct image download', () => {
     expect(extracted.content).toContain('Noam Shazeer');
     expect(extracted.content.match(/Jakob proposed the model architecture/g)).toHaveLength(1);
     expect(extracted.content.match(/人民日报图文数据库/g)).toHaveLength(1);
+    expect(extracted.content).toContain('The concatenation of the ascii_lowercase and ascii_uppercase constants 12-14 described below.');
+    expect(extracted.content).not.toContain('Copy markdown');
+    expect(extracted.content).not.toContain('Loading...');
+    expect(extracted.content).not.toContain('Hidden modal text');
+    expect(extracted.content).toContain('1. Permission received from Arm');
+    expect(extracted.content).not.toContain('| 1. |');
     expect(extracted.content).toContain('Add the : u32 type annotation.');
     expect(extracted.content).toContain('| Length | Signed | Unsigned |');
     expect(extracted.content).toContain('| 8-bit | i8 | u8 |');
@@ -368,6 +380,9 @@ describe('web fetch image extraction and direct image download', () => {
           const buf = Buffer.concat([Buffer.from('<html><body><p>machines '), Buffer.from([0x97]), Buffer.from(' CPU</p></body></html>')]);
           return { status: 200, headers: { 'content-type': 'text/html' }, body: Readable.from([buf]) };
         }
+        if (url.pathname === '/doc.md') {
+          return { status: 200, headers: { 'content-type': 'text/markdown; charset=utf-8' }, body: Readable.from([Buffer.from('# Dockerfile reference\n\nBody text.')]) };
+        }
         return { status: 200, headers: { 'content-type': 'application/pdf' }, body: Readable.from([Buffer.from('%PDF-1.7')]) };
       },
     });
@@ -377,6 +392,8 @@ describe('web fetch image extraction and direct image download', () => {
     await expect(retrieval.fetch({ url: 'https://example.com/doc.pdf' }, { signal: controller.signal })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
     const cp1252 = await retrieval.fetch({ url: 'https://example.com/cp1252' }, { signal: controller.signal });
     expect(cp1252.results[0]?.content).toBe('machines \u2014 CPU');
+    const md = await retrieval.fetch({ url: 'https://example.com/doc.md' }, { signal: controller.signal });
+    expect(md.results[0]?.title).toBe('Dockerfile reference');
   });
 
   it('delivers an owned cached image directly via ai.files.deliver with expiresAt metadata', async () => {

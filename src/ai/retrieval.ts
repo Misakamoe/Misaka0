@@ -73,7 +73,8 @@ function project(provider: AiSearchEngine, operation: 'search' | 'fetch', values
 
 const NAMED_HTML_ENTITIES: Readonly<Record<string, string>> = {
   amp: '&', lt: '<', gt: '>', quot: '"', apos: '\'', nbsp: ' ',
-  ensp: ' ', emsp: ' ', thinsp: ' ', shy: '',
+  ensp: ' ', emsp: ' ', thinsp: ' ', hairsp: '', verythinspace: '',
+  numsp: ' ', puncsp: ' ', nobreak: '', zerowidthspace: '', zwj: '', zwnj: '', lrm: '', rlm: '', shy: '',
   mdash: '\u2014', ndash: '\u2013', hellip: '\u2026',
   lsquo: '\u2018', rsquo: '\u2019', ldquo: '\u201c', rdquo: '\u201d',
   laquo: '\u00ab', raquo: '\u00bb', rsaquo: '\u203a', lsaquo: '\u2039',
@@ -297,7 +298,8 @@ function stripNoiseBlocks(html: string): string {
 }
 
 function stripChromeBlocks(html: string): string {
-  let cleaned = stripBalancedByPattern(html, /<(nav|header|footer|aside)\b[^>]*>/gi);
+  let cleaned = stripBalancedByPattern(html, /<(nav|header|footer|aside|button)\b[^>]*>/gi);
+  cleaned = stripBalancedByPattern(cleaned, /<(div|section|span|p|ul|ol|aside)\b[^>]*\b(?:aria-hidden=["']true["']|hidden(?:\s*=\s*["'](?:hidden|true|)["'])?(?=[\s/>]))[^>]*>/gi);
   cleaned = stripBalancedByPattern(cleaned, /<(div|section|ul|table)\b[^>]*\brole=["'](?:navigation|banner|contentinfo|complementary|search)["'][^>]*>/gi);
   cleaned = stripBalancedByPattern(
     cleaned,
@@ -376,8 +378,10 @@ function escapeTableCell(text: string): string {
 
 function formatTableRow(rowInner: string): string | undefined {
   const cells: string[] = [];
-  for (const cellMatch of rowInner.matchAll(/<t[dh]\b(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/t[dh]>/gi)) {
-    const rawCell = cellMatch[1]!;
+  let hasHeader = false;
+  for (const cellMatch of rowInner.matchAll(/<(t[dh])\b(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/\1>/gi)) {
+    if (cellMatch[1]!.toLowerCase() === 'th') hasHeader = true;
+    const rawCell = cellMatch[2]!;
     const cellText = decodeHtmlEntities(
       rawCell
         .replace(/<br\s*\/?>/gi, ' ')
@@ -387,6 +391,10 @@ function formatTableRow(rowInner: string): string | undefined {
     cells.push(escapeTableCell(cellText));
   }
   if (cells.length >= 2 && cells.some(Boolean)) {
+    // Layout tables (e.g. HN) use empty spacer <td> cells without <th> headers; render them as plain lines instead of pipes.
+    if (!hasHeader && cells.some(c => !c)) {
+      return `\n${cells.filter(Boolean).join(' ')}\n`;
+    }
     return `\n| ${cells.join(' | ')} |\n`;
   }
   // DocBook / Postgres single-cell table rows stack Signature / Description / Example(s) as multiple <p> blocks inside one <td>.
@@ -487,7 +495,7 @@ function htmlFragmentToText(fragment: string): string {
       if (!code.trim()) return '\n';
       const idx = codeBlocks.length;
       codeBlocks.push(code);
-      return `\n${prePlaceholder}${idx}E\n`;
+      return `${prePlaceholder}${idx}E`;
     })
     .replace(/<code\b(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/code>/gi, (_match, inner: string) => {
       const code = decodeHtmlEntities(
@@ -497,7 +505,9 @@ function htmlFragmentToText(fragment: string): string {
       const idx = inlineCodes.length;
       inlineCodes.push(code);
       return `${codePlaceholder}${idx}E`;
-    });
+    })
+    // Collapse HTML source soft line wraps outside <pre> into single spaces before turning real block tags and table rows into newlines.
+    .replace(/\r?\n/g, ' ');
   const tableInlineCodes = new Set<number>();
   const withTables = withPlaceholders.replace(/<tr\b(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/tr>/gi, (full, rowInner: string) => {
     const formatted = formatTableRow(rowInner);
@@ -508,6 +518,7 @@ function htmlFragmentToText(fragment: string): string {
     return formatted;
   });
   const cleaned = withTables
+    .replace(new RegExp(`${prePlaceholder}(\\d+)E`, 'g'), `\n${prePlaceholder}$1E\n`)
     // Preserve mathematical superscripts in plain HTML (eating space/&nbsp; before <sup> so "<i>σ</i>&nbsp;<sup>2</sup>" -> "σ^(2)").
     .replace(/((?:[ \t]|&nbsp;|&#160;|&#x0*a0;)*)<sup\b(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/sup>/gi, (_match, lead: string, inner: string) => {
       if (/<a\b/i.test(inner)) return `${lead}${inner}`;
@@ -1027,7 +1038,8 @@ async function fetchPublicPage(
   if (!textType) throw new AiProtocolError('INVALID_INPUT', undefined, false);
   const raw = decodeTextBody(body, charset);
   const isHtml = contentType.includes('html');
-  const extracted = isHtml ? extractHtmlText(raw) : { title: '', content: raw.trim() };
+  const mdTitle = !isHtml ? /^\s*#\s+(.+?)\s*$/m.exec(raw)?.[1]?.trim() ?? '' : '';
+  const extracted = isHtml ? extractHtmlText(raw) : { title: mdTitle, content: raw.trim() };
   const images = isHtml ? extractHtmlImages(raw, finalUrl) : [];
   return project(provider, 'fetch', [{
     url: finalUrl, title: extracted.title, snippet: '', summary: '', content: extracted.content,
