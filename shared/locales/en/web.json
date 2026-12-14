@@ -37,7 +37,7 @@
       "id": "Preset ID", "provider": "Compute Node", "system": "System prompt (optional)",
       "inputCaps": "Inputs", "outputCaps": "Outputs", "caps": { "text": "Text", "image": "Image", "audio": "Audio", "document": "Document", "file": "File" },
       "budgetMode": "Budget mode", "modes": { "usage": "Usage mode (recommended)", "cost": "Cost mode" },
-      "maxDurationSec": "Timeout (sec)", "maxInputTokens": "Max input tokens", "maxOutputTokens": "Max output tokens",
+      "maxDurationSec": "Idle timeout (sec)", "maxInputTokens": "Max input tokens", "maxOutputTokens": "Max output tokens",
       "maxToolCalls": "Max tool calls", "maxCostMicros": "Max cost (micro-CNY)", "chatTokenLimit": "Token limit field", "tokenFieldDefault": "Default (max_tokens)",
       "toolsCount": "Tools: {{count}}", "empty": "No presets yet.", "needProvider": "Add at least one provider first.",
       "invalidId": "Invalid preset ID.", "duplicateId": "Preset ID already exists.", "selectProvider": "Select a provider.", "invalidModel": "Enter a valid model ID.",

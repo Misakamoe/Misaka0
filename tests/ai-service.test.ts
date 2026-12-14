@@ -1525,4 +1525,22 @@ describe('search readiness, accounting and real model roundtrips', () => {
     expect(listResult).toMatchObject({ status: 'succeeded' });
     expect(f.delivery.completed).toHaveBeenCalledWith(expect.objectContaining({ runId: ticket.runId }), 'Skill saved and listed.', expect.any(AbortSignal));
   });
+
+  it('uses idle timeout so continuous reasoning/text streaming past maxDurationMs completes without TIMEOUT', async () => {
+    const selected = settings();
+    selected.presets[0]!.budget.maxDurationMs = 1000;
+    const f = await fixture({ settings: selected });
+    f.generate.mockImplementationOnce(async (_req, opts) => {
+      for (let i = 0; i < 4; i++) {
+        await new Promise(resolve => setTimeout(resolve, 350));
+        await opts.onReasoning?.(`step ${i} `, opts.signal);
+      }
+      await opts.onText?.('Finished after long reasoning.', opts.signal);
+      return final('Finished after long reasoning.');
+    });
+    const ticket = await start(f, alice(), { text: 'think long' });
+    await vi.waitFor(() => expect(f.ai.runView(alice(), ticket.runId).state).toBe('completed'), { timeout: 5000 });
+    expect(f.delivery.failed).not.toHaveBeenCalled();
+    expect(f.delivery.completed).toHaveBeenCalledWith(expect.objectContaining({ runId: ticket.runId }), 'Finished after long reasoning.', expect.any(AbortSignal));
+  });
 });

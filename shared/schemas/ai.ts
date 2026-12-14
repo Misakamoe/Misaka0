@@ -136,7 +136,7 @@ export const aiDefaultTools: readonly string[] = Object.freeze([
   'core.info', 'modules.list',
 ]);
 export function aiInteractiveBudget(): AiBudget {
-  return { maxInputTokens: 128_000, maxOutputTokens: 16_384, maxToolCalls: 16, maxDurationMs: 180_000, maxCostMicros: 100_000 };
+  return { maxInputTokens: 128_000, maxOutputTokens: 16_384, maxToolCalls: 16, maxDurationMs: 60_000, maxCostMicros: 100_000 };
 }
 export function aiDefaults(): AiSettings {
   return { enabled: false, providers: [], presets: [], grants: [], deniedUserIds: [], limits: {

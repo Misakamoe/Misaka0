@@ -115,7 +115,7 @@
         "usage": "用量模式（推薦）",
         "cost": "金額模式"
       },
-      "maxDurationSec": "單次逾時（秒）",
+      "maxDurationSec": "無回應逾時（秒）",
       "maxInputTokens": "最大輸入 Token",
       "maxOutputTokens": "最大輸出 Token",
       "maxToolCalls": "最大工具呼叫次數",

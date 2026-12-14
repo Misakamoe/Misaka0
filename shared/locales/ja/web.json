@@ -37,7 +37,7 @@
       "id": "プリセット ID", "provider": "演算ノード", "system": "システムプロンプト（任意）",
       "inputCaps": "入力", "outputCaps": "出力", "caps": { "text": "テキスト", "image": "画像", "audio": "音声", "document": "ドキュメント", "file": "ファイル" },
       "budgetMode": "制限モード", "modes": { "usage": "使用量モード（推奨）", "cost": "金額モード" },
-      "maxDurationSec": "タイムアウト（秒）", "maxInputTokens": "最大入力トークン", "maxOutputTokens": "最大出力トークン",
+      "maxDurationSec": "無応答タイムアウト（秒）", "maxInputTokens": "最大入力トークン", "maxOutputTokens": "最大出力トークン",
       "maxToolCalls": "最大ツール回数", "maxCostMicros": "1回の上限（マイクロ元）", "chatTokenLimit": "トークン上限パラメータ", "tokenFieldDefault": "デフォルト (max_tokens)",
       "toolsCount": "ツール: {{count}}", "empty": "プリセットはありません。", "needProvider": "先にプロバイダーを追加してください。",
       "invalidId": "プリセット ID が無効です。", "duplicateId": "そのプリセット ID は既に存在します。", "selectProvider": "プロバイダーを選択してください。", "invalidModel": "モデル ID を入力してください。",

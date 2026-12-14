@@ -1503,9 +1503,17 @@ export class AiService implements AiTelegramPort {
   }
 
   private async executeRun(active: ActiveRun): Promise<void> {
-    const checkpoint = active.checkpoint; const started = this.now();
+    const checkpoint = active.checkpoint;
+    const idleMs = Math.max(1000, checkpoint.remainingMs);
     const deadline = new AbortController();
-    const timer = setTimeout(() => deadline.abort(), checkpoint.remainingMs); timer.unref();
+    let idleTimer = setTimeout(() => deadline.abort(), idleMs); idleTimer.unref();
+    const hardTimer = setTimeout(() => deadline.abort(), Math.max(idleMs * 6, 600_000)); hardTimer.unref();
+    const touch = () => {
+      if (deadline.signal.aborted) return;
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => deadline.abort(), idleMs);
+      idleTimer.unref();
+    };
     const workSignal = AbortSignal.any([active.controller.signal, deadline.signal]); active.workSignal = workSignal;
     const target = this.target(active); let reserved = false; let terminal = true; let provider: AiProvider | undefined;
     let partialText = '';
@@ -1565,6 +1573,7 @@ export class AiService implements AiTelegramPort {
         if (!call) throw new AppError('CONFLICT');
         const result = await this.executor!.confirm(this.context(active, 'telegram'), approval);
         this.acceptToolResult(active, call, result);
+        touch();
       }
       for (;;) {
         throwIfAborted(workSignal);
@@ -1577,7 +1586,7 @@ export class AiService implements AiTelegramPort {
           const result = await this.executor!.executeTool(context, call.name, call.arguments);
           if (result.status === 'pending_confirmation') {
             if (this.approvalDeadlines.size >= 16) throw new AppError('CAPACITY');
-            checkpoint.remainingMs = Math.max(0, checkpoint.remainingMs - (this.now() - started));
+            checkpoint.remainingMs = idleMs;
             this.save(active, 'waiting-approval'); terminal = false;
             this.approvalDeadlines.set(active.run.id, { scope: active.scope, expires: Date.parse(result.confirmation.expiresAt) });
             this.scheduleApprovalExpiry();
@@ -1586,6 +1595,7 @@ export class AiService implements AiTelegramPort {
             return;
           }
           this.acceptToolResult(active, call, result);
+          touch();
         }
         if (++checkpoint.steps > requestLimit) throw new AppError('AI_TOOL_LIMIT');
         // Interactive usage caps each request; monetary and standing-task budgets remain whole-run.
@@ -1619,6 +1629,7 @@ export class AiService implements AiTelegramPort {
           onFiles: files => { checkpoint.files = json(files, 8192) as AiJsonValue[]; this.save(active, 'running'); },
           onReasoning: async (delta, effectiveSignal) => {
             throwIfAborted(workSignal); throwIfAborted(effectiveSignal);
+            if (delta) touch();
             const next = partialReasoning + delta;
             partialReasoning = next.length > 3000 ? next.slice(-3000) : next;
             const combined = runReasoning + delta;
@@ -1627,6 +1638,7 @@ export class AiService implements AiTelegramPort {
           },
           onText: async (delta, effectiveSignal) => {
             throwIfAborted(workSignal); throwIfAborted(effectiveSignal);
+            if (delta) touch();
             const text = partialText + delta;
             if (text.length > aiOutputTextLimits.characters || Buffer.byteLength(JSON.stringify(text)) > aiOutputTextLimits.bytes) throw new AppError('AI_OUTPUT_LIMIT');
             partialText = text;
@@ -1635,6 +1647,7 @@ export class AiService implements AiTelegramPort {
             if (visible) await this.delivery!.progress(target, visible, active.controller.signal);
           } });
         throwIfAborted(workSignal);
+        touch();
         this.selection(this.context(active));
         active.billingBeforeRequest = undefined;
         if (generated.cleanup) checkpoint.files = json(generated.cleanup, 8192) as AiJsonValue[];
@@ -1711,7 +1724,8 @@ export class AiService implements AiTelegramPort {
         try { await this.delivery!.failed(target, code, active.controller.signal, partialText); } catch { /* Never retry a failed or ambiguous delivery. */ }
       }
     } finally {
-      clearTimeout(timer);
+      clearTimeout(idleTimer);
+      clearTimeout(hardTimer);
       if (terminal) {
         active.controller.abort();
         if (checkpoint.started) await this.delivery?.retire(target);

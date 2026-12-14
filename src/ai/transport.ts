@@ -240,7 +240,14 @@ export function createAiTransport(dependencies: AiTransportDependencies = {}): A
     if (activeRequests >= 8) throw new AiProtocolError('CAPACITY', undefined, false);
     activeRequests++;
     const timeout = new AbortController();
-    const timer = setTimeout(() => timeout.abort(), limits.timeoutMs); timer.unref();
+    let idleTimer = setTimeout(() => timeout.abort(), limits.timeoutMs); idleTimer.unref();
+    const hardTimer = setTimeout(() => timeout.abort(), Math.max(limits.timeoutMs * 6, 600_000)); hardTimer.unref();
+    const resetIdle = () => {
+      if (timeout.signal.aborted) return;
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => timeout.abort(), limits.timeoutMs);
+      idleTimer.unref();
+    };
     const signal = AbortSignal.any([options.signal, timeout.signal]);
     let response: NetworkResponse | undefined;
     let dispatched = false;
@@ -303,8 +310,10 @@ export function createAiTransport(dependencies: AiTransportDependencies = {}): A
       }
       if (options.onEvent) {
         if (mime !== 'text/event-stream') throw new AiProtocolError('INVALID_RESPONSE');
+        resetIdle();
         for await (const event of parseSse(response.body as AsyncIterable<Buffer>, limits)) {
           signal.throwIfAborted();
+          resetIdle();
           await abortable(Promise.resolve(options.onEvent(event)), signal);
         }
         signal.throwIfAborted();
@@ -329,7 +338,7 @@ export function createAiTransport(dependencies: AiTransportDependencies = {}): A
         const drained = finished(response.body, { cleanup: true }).catch(() => undefined);
         response.body.destroy(); await drained;
       }
-      clearTimeout(timer); signal.removeEventListener('abort', abort); activeRequests--;
+      clearTimeout(idleTimer); clearTimeout(hardTimer); signal.removeEventListener('abort', abort); activeRequests--;
     }
   }
   return {
