@@ -139,7 +139,13 @@ function stripBalancedByPattern(html: string, openPattern: RegExp): string {
 function stripNoiseBlocks(html: string): string {
   return html
     .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<(script|style|noscript|svg|iframe|template|head)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ');
+    .replace(/<(script|style|noscript|svg|iframe|template|head)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    // Preserve clean TeX from MathML <math> blocks instead of splitting every <mi>/<mo> symbol with spaces.
+    .replace(/<math\b[^>]*>([\s\S]*?)<\/math>/gi, (_match, inner: string) => {
+      const tex = /<annotation\b[^>]*encoding=["']application\/x-tex["'][^>]*>([\s\S]*?)<\/annotation>/i.exec(inner);
+      if (tex?.[1]) return ` ${decodeHtmlEntities(tex[1]).trim()} `;
+      return ` ${decodeHtmlEntities(inner.replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, '')).replace(/\s+/g, ' ').trim()} `;
+    });
 }
 
 function stripChromeBlocks(html: string): string {
@@ -218,8 +224,9 @@ function extractMainHtml(html: string): string | undefined {
 
 function htmlFragmentToText(fragment: string): string {
   const cleaned = fragment
-    .replace(/<\/?(?:p|div|section|article|main|header|footer|aside|nav|li|tr|h[1-6]|br|hr|blockquote|pre)[^>]*>/gi, '\n')
-    .replace(/<[^>]+>/g, ' ');
+    .replace(/<\/?(?:p|div|section|article|main|header|footer|aside|nav|li|tr|h[1-6]|br|hr|blockquote|pre)(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>/gi, '\n')
+    // Quote-aware tag stripping prevents '>' inside attributes (e.g. Parsoid data-mw JSON) from leaking into body text.
+    .replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, ' ');
   const normalized = decodeHtmlEntities(cleaned)
     .replace(/\[\s*(?:编辑|編輯|edit)\s*\]/gi, ' ')
     .replace(/[ \t\r\f\v]+/g, ' ')
@@ -569,8 +576,11 @@ function imageDedupeKey(rawUrl: string): string {
 function isNonContentImageUrl(url: string): boolean {
   try {
     const parsed = new URL(url);
-    const file = parsed.pathname.split('/').pop() ?? '';
-    return /(?:^|[-_.])(?:placeholder|spacer|blank|pixel|sprite|favicon|social[-_]?image|opengraph|og[-_]?image|share[-_]?card)(?:[-_.]|$)/i.test(file);
+    const pathname = parsed.pathname.toLowerCase();
+    const file = pathname.split('/').pop() ?? '';
+    if (/(?:^|\/)(?:social[_-]?previews?|icons?|avatars?|favicons?)(?:\/|$)/.test(pathname)) return true;
+    if (/[!/](?:[1-5]?\d)x(?:[1-5]?\d)[a-z]?(?:\/|$)/.test(pathname)) return true;
+    return /(?:^|[-_.])(?:placeholder|spacer|blank|pixel|sprite|favicon|touch[-_]?icon|icon[-_.]\d+|logo|social[-_]?image|opengraph|og[-_]?image|share[-_]?card)(?:[-_.]|$)/i.test(file);
   } catch {
     return false;
   }
