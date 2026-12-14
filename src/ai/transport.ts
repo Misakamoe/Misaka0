@@ -6,7 +6,7 @@ import { finished } from 'node:stream/promises';
 import { abortable, normalizePublicUrl, publicAddress, resolveFeedAddresses, type NetworkResponse } from '../network.js';
 import type { ErrorCode } from '../../shared/schemas/index.js';
 
-export type AiErrorCode = 'INVALID_INPUT' | 'UNSAFE_URL' | 'NOT_FOUND' | 'AUTH' | 'QUOTA' | 'CAPACITY' | 'NETWORK' | 'TIMEOUT' | 'CANCELLED' | 'TOO_LARGE' | 'INPUT_LIMIT' | 'OUTPUT_LIMIT' | 'INVALID_RESPONSE' | 'INCOMPLETE' | 'UNSUPPORTED' | 'CONTINUATION_MISMATCH' | 'INPUT_DISABLED' | 'OUTPUT_UNSUPPORTED' | 'MEDIA_COUNT_UNAVAILABLE';
+export type AiErrorCode = 'INVALID_INPUT' | 'UNSAFE_URL' | 'NOT_FOUND' | 'FORBIDDEN' | 'AUTH' | 'QUOTA' | 'CAPACITY' | 'NETWORK' | 'TIMEOUT' | 'CANCELLED' | 'TOO_LARGE' | 'INPUT_LIMIT' | 'OUTPUT_LIMIT' | 'INVALID_RESPONSE' | 'INCOMPLETE' | 'UNSUPPORTED' | 'CONTINUATION_MISMATCH' | 'INPUT_DISABLED' | 'OUTPUT_UNSUPPORTED' | 'MEDIA_COUNT_UNAVAILABLE';
 export class AiProtocolError extends Error {
   constructor(
     readonly code: AiErrorCode,
@@ -18,6 +18,7 @@ export class AiProtocolError extends Error {
 export function protocolErrorCode(error: AiProtocolError): ErrorCode {
   switch (error.code) {
     case 'AUTH': return 'AI_PROVIDER_AUTH';
+    case 'FORBIDDEN': return 'FORBIDDEN';
     case 'QUOTA': return 'AI_PROVIDER_QUOTA';
     case 'INPUT_LIMIT': return 'AI_CONTEXT_LIMIT';
     case 'OUTPUT_LIMIT': return 'AI_OUTPUT_LIMIT';

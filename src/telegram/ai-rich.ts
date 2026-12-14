@@ -208,12 +208,18 @@ function extractMath(text: string): { source: string; sentinel: string; entries:
   return entries.length ? { source: out, sentinel, entries } : { source: text, sentinel: '', entries: [] };
 }
 
-function extractExpandableQuotes(text: string): { source: string; sentinel: string; entries: string[] } {
+function stripUnmatchedTrailingBold(line: string): string {
+  if (!line.endsWith('**')) return line;
+  const count = (line.match(/\*\*/g) ?? []).length;
+  return (count & 1) === 1 ? line.slice(0, -2) : line;
+}
+
+function extractExpandableQuotes(text: string): { source: string; sentinel: string; entries: { summary: string; body: string }[] } {
   if (!text.includes('**>')) return { source: text, sentinel: '', entries: [] };
   let sentinel = 'MISAKAEQ';
   while (text.includes(sentinel)) sentinel += 'X';
   const lines = text.split('\n');
-  const entries: string[] = [];
+  const entries: { summary: string; body: string }[] = [];
   const out: string[] = [];
   let inFence: { ch: string; len: number } | undefined;
   let i = 0;
@@ -229,19 +235,22 @@ function extractExpandableQuotes(text: string): { source: string; sentinel: stri
         continue;
       }
       if (/^[ \t]{0,3}\*\*>/.test(line)) {
-        const collected: string[] = [line.replace(/^[ \t]{0,3}\*\*>[ \t]?/, '')];
+        const collected: string[] = [stripUnmatchedTrailingBold(line.replace(/^[ \t]{0,3}\*\*>[ \t]?/, ''))];
         i++;
         while (i < lines.length && /^[ \t]{0,3}>/.test(lines[i]!)) {
-          collected.push(lines[i]!.replace(/^[ \t]{0,3}>[ \t]?/, ''));
+          collected.push(stripUnmatchedTrailingBold(lines[i]!.replace(/^[ \t]{0,3}>[ \t]?/, '')));
           i++;
         }
         if (collected.length && collected.at(-1)!.endsWith('||')) {
-          collected[collected.length - 1] = collected.at(-1)!.slice(0, -2);
+          collected[collected.length - 1] = stripUnmatchedTrailingBold(collected.at(-1)!.slice(0, -2));
         }
-        const body = collected.join('\n').trim();
-        if (body) {
+        const cleanedLines = collected.map(item => item.trimEnd());
+        const firstNonEmpty = cleanedLines.findIndex(item => item.trim().length > 0);
+        if (firstNonEmpty >= 0) {
+          const summary = cleanedLines[firstNonEmpty]!.trim();
+          const rest = cleanedLines.slice(firstNonEmpty + 1).join('\n').trim();
           const id = entries.length;
-          entries.push(body);
+          entries.push({ summary, body: rest || summary });
           out.push('', `${sentinel}${id}E`, '');
           continue;
         }
@@ -255,6 +264,108 @@ function extractExpandableQuotes(text: string): { source: string; sentinel: stri
     i++;
   }
   return entries.length ? { source: out.join('\n'), sentinel, entries } : { source: text, sentinel: '', entries: [] };
+}
+
+function extractUnderline(text: string): { source: string; sentinel: string; entries: string[] } {
+  if (!text.includes('__')) return { source: text, sentinel: '', entries: [] };
+  let sentinel = 'MISAKAUL';
+  while (text.includes(sentinel)) sentinel += 'X';
+  const entries: string[] = [];
+  let out = '';
+  let i = 0;
+  let lineStart = true;
+
+  while (i < text.length) {
+    if (lineStart) {
+      let probe = i;
+      while (probe < text.length && (text[probe] === ' ' || text[probe] === '>')) probe++;
+      const ch = text[probe];
+      if (ch === '`' || ch === '~') {
+        let len = 0;
+        while (probe + len < text.length && text[probe + len] === ch) len++;
+        if (len >= 3) {
+          const lineEnd = text.indexOf('\n', probe + len);
+          if (lineEnd < 0) { out += text.slice(i); break; }
+          let cur = lineEnd + 1;
+          let closed = false;
+          while (cur < text.length) {
+            const nextNl = text.indexOf('\n', cur);
+            const end = nextNl < 0 ? text.length : nextNl;
+            let p = cur;
+            while (p < end && (text[p] === ' ' || text[p] === '>')) p++;
+            let closeLen = 0;
+            while (p + closeLen < end && text[p + closeLen] === ch) closeLen++;
+            if (closeLen >= len && text.slice(p + closeLen, end).trim() === '') {
+              cur = nextNl < 0 ? text.length : nextNl + 1;
+              closed = true;
+              break;
+            }
+            cur = nextNl < 0 ? text.length : nextNl + 1;
+          }
+          out += text.slice(i, closed ? cur : text.length);
+          i = closed ? cur : text.length;
+          lineStart = true;
+          continue;
+        }
+      }
+    }
+
+    const c = text[i]!;
+    if (c === '`' && !isEscaped(text, i)) {
+      let ticks = 0;
+      while (i + ticks < text.length && text[i + ticks] === '`') ticks++;
+      const closer = '`'.repeat(ticks);
+      let closeIdx = text.indexOf(closer, i + ticks);
+      while (closeIdx >= 0 && (text[closeIdx + ticks] === '`' || text[closeIdx - 1] === '`')) {
+        closeIdx = text.indexOf(closer, closeIdx + 1);
+      }
+      if (closeIdx >= 0) {
+        const segment = text.slice(i, closeIdx + ticks);
+        out += segment;
+        i = closeIdx + ticks;
+        lineStart = segment.endsWith('\n');
+        continue;
+      }
+    }
+
+    if (c === '_' && text[i + 1] === '_' && text[i + 2] !== '_' && !isEscaped(text, i)) {
+      const before = i > 0 ? text[i - 1]! : '';
+      if (!/[A-Za-z0-9_]/.test(before)) {
+        const next = text[i + 2];
+        if (next && next !== ' ' && next !== '\t' && next !== '\n' && next !== '\r') {
+          let closeIdx = -1;
+          for (let j = i + 2; j < text.length - 1; j++) {
+            if (text[j] === '\n' || text[j] === '\r') break;
+            if (text[j] === '_' && text[j + 1] === '_' && text[j + 2] !== '_' && !isEscaped(text, j)) {
+              const prev = text[j - 1]!;
+              const after = text[j + 2] ?? '';
+              if (prev !== ' ' && prev !== '\t' && !/[A-Za-z0-9_]/.test(after)) {
+                closeIdx = j;
+                break;
+              }
+            }
+          }
+          if (closeIdx > i + 2) {
+            const inner = text.slice(i + 2, closeIdx);
+            if (inner.trim()) {
+              const id = entries.length;
+              entries.push(inner);
+              out += `${sentinel}${id}E`;
+              i = closeIdx + 2;
+              lineStart = false;
+              continue;
+            }
+          }
+        }
+      }
+    }
+
+    out += c;
+    lineStart = c === '\n';
+    i++;
+  }
+
+  return entries.length ? { source: out, sentinel, entries } : { source: text, sentinel: '', entries: [] };
 }
 
 function linkUrl(target: string | null): string | undefined {
@@ -276,9 +387,11 @@ export function aiAnswerContent(text: string): AnswerContent {
   const literal: AnswerContent = { blocks: [{ type: 'paragraph', text }], skip_entity_detection: true };
   const math = extractMath(text);
   const expandable = extractExpandableQuotes(math.source);
+  const underline = extractUnderline(expandable.source);
   const mathTokenRe = math.sentinel ? new RegExp(`${math.sentinel}(I|B)(\\d+)E`, 'g') : undefined;
   const blockTokenRe = math.sentinel ? new RegExp(`${math.sentinel}B(\\d+)E`, 'g') : undefined;
   const expandableTokenRe = expandable.sentinel ? new RegExp(`^${expandable.sentinel}(\\d+)E$`) : undefined;
+  const underlineTokenRe = underline.sentinel ? new RegExp(`${underline.sentinel}(\\d+)E`, 'g') : undefined;
 
   let nodes = 0;
   let blocks = 0;
@@ -305,20 +418,22 @@ export function aiAnswerContent(text: string): AnswerContent {
     parts.forEach(append);
     return result.length === 1 ? result[0]! : result.length ? result : '';
   };
-  const expandSpoilers = (value: string, depth: number): RichText => {
-    if (!value.includes('||')) return leaf(value);
+  const expandInlineMarks = (value: string, depth: number): RichText => {
+    if (!value.includes('||') && !value.includes('++')) return leaf(value);
     const parts: RichText[] = [];
     let cursor = 0;
     let i = 0;
     while (i < value.length - 1) {
-      if (value[i] === '|' && value[i + 1] === '|' && !isEscaped(value, i)) {
-        const close = value.indexOf('||', i + 2);
+      const ch = value[i]!;
+      if ((ch === '|' || ch === '+') && value[i + 1] === ch && !isEscaped(value, i)) {
+        const delim = ch + ch;
+        const close = value.indexOf(delim, i + 2);
         if (close > i + 2 && !isEscaped(value, close)) {
           const inner = value.slice(i + 2, close);
           if (inner.trim() && !inner.includes('\n')) {
             if (i > cursor) parts.push(leaf(value.slice(cursor, i)));
             take(depth + 1);
-            parts.push({ type: 'spoiler', text: leaf(inner) });
+            parts.push({ type: ch === '|' ? 'spoiler' : 'underline', text: leaf(inner) });
             cursor = close + 2;
             i = cursor;
             continue;
@@ -331,21 +446,38 @@ export function aiAnswerContent(text: string): AnswerContent {
     if (cursor < value.length) parts.push(leaf(value.slice(cursor)));
     return joined(parts);
   };
+  const expandUnderlineTokens = (value: string, depth: number): RichText => {
+    if (!underlineTokenRe || !value.includes(underline.sentinel)) return expandInlineMarks(value, depth);
+    const parts: RichText[] = [];
+    let cursor = 0;
+    underlineTokenRe.lastIndex = 0;
+    for (const match of value.matchAll(underlineTokenRe)) {
+      const start = match.index;
+      if (start > cursor) parts.push(expandInlineMarks(value.slice(cursor, start), depth));
+      const inner = underline.entries[Number(match[1])];
+      if (inner === undefined) throw new Error('Invalid underline token');
+      take(depth + 1);
+      parts.push({ type: 'underline', text: expandInlineMath(inner, depth + 1) });
+      cursor = start + match[0].length;
+    }
+    if (cursor < value.length) parts.push(expandInlineMarks(value.slice(cursor), depth));
+    return joined(parts);
+  };
   const expandInlineMath = (value: string, depth: number): RichText => {
-    if (!mathTokenRe || !value.includes(math.sentinel)) return expandSpoilers(value, depth);
+    if (!mathTokenRe || !value.includes(math.sentinel)) return expandUnderlineTokens(value, depth);
     const parts: RichText[] = [];
     let cursor = 0;
     mathTokenRe.lastIndex = 0;
     for (const match of value.matchAll(mathTokenRe)) {
       const start = match.index;
-      if (start > cursor) parts.push(expandSpoilers(value.slice(cursor, start), depth));
+      if (start > cursor) parts.push(expandUnderlineTokens(value.slice(cursor, start), depth));
       const entry = math.entries[Number(match[2])];
       if (!entry) throw new Error('Invalid math token');
       take(depth + 1);
       parts.push({ type: 'mathematical_expression', expression: leaf(entry.expression) });
       cursor = start + match[0].length;
     }
-    if (cursor < value.length) parts.push(expandSpoilers(value.slice(cursor), depth));
+    if (cursor < value.length) parts.push(expandUnderlineTokens(value.slice(cursor), depth));
     return joined(parts);
   };
   const inline = (ast: MarkdownToJSX.ASTNode[], depth: number): RichText => joined(ast.map(node => {
@@ -382,20 +514,24 @@ export function aiAnswerContent(text: string): AnswerContent {
     if (expandableTokenRe && astNodes.length === 1 && astNodes[0]?.type === RuleType.text) {
       const eqMatch = expandableTokenRe.exec(astNodes[0].text.trim());
       if (eqMatch) {
-        const body = expandable.entries[Number(eqMatch[1])];
-        if (body === undefined) throw new Error('Invalid expandable quote token');
-        const eqAst = parser(body, {
+        const entry = expandable.entries[Number(eqMatch[1])];
+        if (!entry) throw new Error('Invalid expandable quote token');
+        const summaryAst = parser(entry.summary, {
           disableParsingRawHTML: true, disableAutoLink: true, disableFrontmatter: true,
           evalUnserializableExpressions: false, optimizeForStreaming: false, forceBlock: true,
         });
-        const eqParts: RichText[] = [];
-        for (const eqNode of eqAst) {
-          if (eqParts.length) eqParts.push(leaf('\n'));
-          if (eqNode.type === RuleType.paragraph) eqParts.push(inline(eqNode.children, depth + 1));
-          else eqParts.push(inline([eqNode], depth + 1));
-        }
+        const summaryNodes = summaryAst[0]?.type === RuleType.paragraph ? summaryAst[0].children : summaryAst;
+        const bodyAst = parser(entry.body, {
+          disableParsingRawHTML: true, disableAutoLink: true, disableFrontmatter: true,
+          evalUnserializableExpressions: false, optimizeForStreaming: false, forceBlock: true,
+        });
         take(depth, 1);
-        result.push({ type: 'expandable_blockquote', text: joined(eqParts) });
+        take(depth + 1);
+        result.push({
+          type: 'details',
+          summary: { type: 'bold', text: inline(summaryNodes, depth + 2) },
+          blocks: render(bodyAst, depth + 1),
+        });
         return;
       }
     }
@@ -498,8 +634,41 @@ export function aiAnswerContent(text: string): AnswerContent {
           if (start !== undefined && (!Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(start + node.items.length))) {
             throw new Error('Unsupported list numbering');
           }
+          const trimLeadingSpace = (nodes: MarkdownToJSX.ASTNode[]): MarkdownToJSX.ASTNode[] => {
+            if (!nodes.length) return nodes;
+            const first = nodes[0]!;
+            if (first.type === RuleType.text && first.text.startsWith(' ')) {
+              const restText = first.text.slice(1);
+              return restText ? [{ ...first, text: restText }, ...nodes.slice(1)] : nodes.slice(1);
+            }
+            return nodes;
+          };
           result.push({ type: 'list', items: node.items.map((item, index) => {
             take(depth + 1, 1);
+            if (start === undefined) {
+              const first = item[0];
+              if (first?.type === RuleType.gfmTask) {
+                const rest = trimLeadingSpace(item.slice(1));
+                if (rest.length) {
+                  return {
+                    blocks: render(rest, depth + 2),
+                    has_checkbox: true as const,
+                    ...(first.completed ? { is_checked: true as const } : {}),
+                  };
+                }
+              } else if (first?.type === RuleType.paragraph && first.children[0]?.type === RuleType.gfmTask) {
+                const task = first.children[0];
+                const restChildren = trimLeadingSpace(first.children.slice(1));
+                const rest = restChildren.length ? [{ ...first, children: restChildren }, ...item.slice(1)] : item.slice(1);
+                if (rest.length) {
+                  return {
+                    blocks: render(rest, depth + 2),
+                    has_checkbox: true as const,
+                    ...(task.completed ? { is_checked: true as const } : {}),
+                  };
+                }
+              }
+            }
             return { blocks: render(item, depth + 2), ...(start === undefined ? {} : { type: '1' as const, value: start + index }) };
           }) });
           break;
@@ -533,7 +702,7 @@ export function aiAnswerContent(text: string): AnswerContent {
   };
 
   try {
-    const ast = parser(expandable.source, {
+    const ast = parser(underline.source, {
       disableParsingRawHTML: true, disableAutoLink: true, disableFrontmatter: true,
       evalUnserializableExpressions: false, optimizeForStreaming: false, forceBlock: true,
     });

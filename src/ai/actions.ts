@@ -152,7 +152,8 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
       // Leave room for the Action envelope inside the provider's 8 KiB tool-result limit.
       for (const field of ['content', 'summary', 'snippet'] as const) {
         if (!next[field] || Buffer.byteLength(JSON.stringify(candidate)) <= 6000) continue;
-        const chars = Array.from(next[field]);
+        const original = next[field];
+        const chars = Array.from(original);
         let lo = 0;
         let hi = chars.length;
         while (lo < hi) {
@@ -161,7 +162,7 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
           if (Buffer.byteLength(JSON.stringify(candidate)) <= 6000) lo = mid;
           else hi = mid - 1;
         }
-        next[field] = trimAtBoundary(next[field], lo).text;
+        next[field] = trimAtBoundary(original, lo).text;
         truncated = true;
         candidate.truncated = true;
       }

@@ -84,12 +84,16 @@ describe('AI-only native Markdown rendering', () => {
     ] }], skip_entity_detection: true });
   });
 
-  it('keeps loose list paragraphs and read-only task markers', () => {
+  it('keeps loose list paragraphs and renders GFM tasks as native checkboxes', () => {
     expect(aiAnswerContent('- one\n\n  paragraph\n\n- two')).toEqual({ blocks: [{ type: 'list', items: [
       { blocks: [paragraph('one'), paragraph('paragraph')] }, { blocks: [paragraph('two')] },
     ] }], skip_entity_detection: true });
-    expect(aiAnswerContent('- [x] done\n- [ ] todo')).toEqual({ blocks: [{ type: 'list', items: [
-      { blocks: [paragraph('[x] done')] }, { blocks: [paragraph('[ ] todo')] },
+    expect(aiAnswerContent('- [x] **done**\n- [ ] todo\n  - [x] nested')).toEqual({ blocks: [{ type: 'list', items: [
+      { has_checkbox: true, is_checked: true, blocks: [paragraph({ type: 'bold', text: 'done' })] },
+      { has_checkbox: true, blocks: [
+        paragraph('todo'),
+        { type: 'list', items: [{ has_checkbox: true, is_checked: true, blocks: [paragraph('nested')] }] },
+      ] },
     ] }], skip_entity_detection: true });
   });
 
@@ -293,17 +297,28 @@ describe('AI rich presentation safety', () => {
     expect(aiAnswerContent(source)).toEqual(literal(source));
   });
 
-  it('renders Telegram ||spoiler||, inline \\[...\\] LaTeX, **> expandable blockquotes, and GitHub alert blockquotes', () => {
+  it('renders Telegram ||spoiler||, __underline__/++underline++, inline \\[...\\] LaTeX, **> details collapsible blocks, and GitHub alert blockquotes', () => {
     expect(aiAnswerContent('Answer is ||hidden secret|| and `||code||` stays literal.')).toEqual({
       blocks: [paragraph(['Answer is ', { type: 'spoiler', text: 'hidden secret' }, ' and ', { type: 'code', text: '||code||' }, ' stays literal.'])],
+      skip_entity_detection: true,
+    });
+    expect(aiAnswerContent('This is __underlined__ and ++also++ while foo__bar__baz and `__code__` stay literal.')).toEqual({
+      blocks: [paragraph([
+        'This is ', { type: 'underline', text: 'underlined' }, ' and ', { type: 'underline', text: 'also' },
+        ' while foo__bar__baz and ', { type: 'code', text: '__code__' }, ' stay literal.',
+      ])],
       skip_entity_detection: true,
     });
     expect(aiAnswerContent('Maxwell: \\[\\nabla \\times \\vec{B} = \\mu_0 \\vec{J}\\] and \\[link\\] stays literal.')).toEqual({
       blocks: [paragraph(['Maxwell: ', { type: 'mathematical_expression', expression: '\\nabla \\times \\vec{B} = \\mu_0 \\vec{J}' }, ' and [link] stays literal.'])],
       skip_entity_detection: true,
     });
-    expect(aiAnswerContent('**> First **bold** line\n> Second line||')).toEqual({
-      blocks: [{ type: 'expandable_blockquote', text: ['First ', { type: 'bold', text: 'bold' }, ' line\nSecond line'] }],
+    expect(aiAnswerContent('**> Collapsible summary**\n> Second _italic_ and `code` line**')).toEqual({
+      blocks: [{
+        type: 'details',
+        summary: { type: 'bold', text: 'Collapsible summary' },
+        blocks: [paragraph(['Second ', { type: 'italic', text: 'italic' }, ' and ', { type: 'code', text: 'code' }, ' line'])],
+      }],
       skip_entity_detection: true,
     });
     expect(aiAnswerContent('> [!NOTE]\n> keep note')).toEqual({

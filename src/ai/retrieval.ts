@@ -144,7 +144,11 @@ function stripNoiseBlocks(html: string): string {
 
 function stripChromeBlocks(html: string): string {
   let cleaned = stripBalancedByPattern(html, /<(nav|header|footer|aside)\b[^>]*>/gi);
-  cleaned = stripBalancedByPattern(cleaned, /<(div|section|ul)\b[^>]*\brole=["'](?:navigation|banner|contentinfo|complementary|search)["'][^>]*>/gi);
+  cleaned = stripBalancedByPattern(cleaned, /<(div|section|ul|table)\b[^>]*\brole=["'](?:navigation|banner|contentinfo|complementary|search)["'][^>]*>/gi);
+  cleaned = stripBalancedByPattern(
+    cleaned,
+    /<(div|section|ul|table|span|p)\b[^>]*\b(?:class|id)=["'](?:[^"']*[\s_-])?(?:sidebar|footer|navbar|breadcrumb|breadcrumbs|feedback|mw-editsection|ambox|navbox|catlinks|mw-jump-link|vector-header|vector-column-start|vector-page-toolbar|noprint)(?:[\s_-][^"']*)?["'][^>]*>/gi,
+  );
   return cleaned;
 }
 
@@ -172,11 +176,27 @@ function htmlFragmentToText(fragment: string): string {
   const cleaned = fragment
     .replace(/<\/?(?:p|div|section|article|main|header|footer|aside|nav|li|tr|h[1-6]|br|hr|blockquote|pre)[^>]*>/gi, '\n')
     .replace(/<[^>]+>/g, ' ');
-  return decodeHtmlEntities(cleaned)
+  const normalized = decodeHtmlEntities(cleaned)
+    .replace(/\[\s*(?:编辑|編輯|edit)\s*\]/gi, ' ')
     .replace(/[ \t\r\f\v]+/g, ' ')
     .replace(/\n[ \t]+/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+  // Collapse consecutive identical non-empty lines produced by responsive desktop/mobile dual DOM.
+  const lines = normalized.split('\n');
+  const deduped: string[] = [];
+  let prevNonEmpty = '';
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      deduped.push('');
+      continue;
+    }
+    if (trimmed === prevNonEmpty) continue;
+    prevNonEmpty = trimmed;
+    deduped.push(trimmed);
+  }
+  return deduped.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
 export function extractHtmlText(html: string): { title: string; content: string } {
@@ -360,6 +380,7 @@ async function safeHttpGet(
     maxBytes?: number;
     maxRedirects?: number;
     timeoutMs?: number;
+    authenticated?: boolean;
   },
 ): Promise<{ finalUrl: string; status: number; contentType: string; body: Buffer }> {
   const http = options.http ?? networkGet;
@@ -416,7 +437,7 @@ async function safeHttpGet(
         response.body.destroy();
         throw new AiProtocolError(
           response.status === 404 ? 'NOT_FOUND'
-            : response.status === 401 || response.status === 403 ? 'AUTH'
+            : response.status === 401 || response.status === 403 ? (options.authenticated ? 'AUTH' : 'FORBIDDEN')
               : response.status === 429 ? 'QUOTA' : 'NETWORK',
           response.status,
           false,
@@ -456,21 +477,34 @@ function detectImageMime(bytes: Buffer): 'image/png' | 'image/jpeg' | 'image/web
 function imageDedupeKey(rawUrl: string): string {
   try {
     const parsed = new URL(rawUrl);
-    for (const key of ['w', 'width', 'h', 'height', 'size', 'resize', 'dpr', 'quality', 'q']) {
-      parsed.searchParams.delete(key);
+    for (const key of [...parsed.searchParams.keys()]) {
+      if (['w', 'width', 'h', 'height', 'size', 'resize', 'dpr', 'quality', 'q', 'fbclid', 'gclid', 'ref'].includes(key.toLowerCase())
+        || key.toLowerCase().startsWith('utm_')) {
+        parsed.searchParams.delete(key);
+      }
     }
     // Normalize Wikimedia thumbnail paths (/wikipedia/<proj>/thumb/<a/ab/File.ext>/<N>px-<File.ext>)
-    // to their canonical original path so full-size and thumbnail variants collapse into one slot.
+    // and light/dark or retina (@2x/@3x) variants so duplicates collapse into one slot.
     let pathname = parsed.pathname;
     const wikiThumb = /^(\/wikipedia\/[^/]+)\/thumb\/([^/]+\/[^/]+\/[^/]+)\/[^/]+$/i.exec(pathname);
     if (wikiThumb) {
       pathname = `${wikiThumb[1]}/${wikiThumb[2]}`;
     } else {
-      pathname = pathname.replace(/\/(\d+px-)?([^/]+)$/, (_m, _px, file: string) => `/${file}`);
+      pathname = pathname.replace(/\/(\d+px-)?([^/]+)$/, (_m, _px, file: string) =>
+        `/${file.replace(/(?:[-_](?:dark|light)|@[23]x)(?=\.[^.]+$)/i, '')}`);
     }
     return `${parsed.origin}${pathname}${parsed.search ? `?${parsed.searchParams.toString()}` : ''}`;
   } catch {
     return rawUrl;
+  }
+}
+
+function isPlaceholderImageUrl(url: string): boolean {
+  try {
+    const file = new URL(url).pathname.split('/').pop() ?? '';
+    return /(?:^|[-_.])(?:placeholder|spacer|blank|pixel|sprite|favicon)(?:[-_.]|$)/i.test(file);
+  } catch {
+    return false;
   }
 }
 
@@ -499,7 +533,7 @@ export function extractHtmlImages(html: string, baseUrl: string): string[] {
     let resolved: string;
     try { resolved = new URL(decoded, baseUrl).href; } catch { return; }
     const checked = safeUrl(resolved);
-    if (!checked || /\.(?:svg|ico)(?:[?#]|$)/i.test(checked)) return;
+    if (!checked || /\.(?:svg|ico)(?:[?#]|$)/i.test(checked) || isPlaceholderImageUrl(checked)) return;
     const key = imageDedupeKey(checked);
     if (seen.has(key)) return;
     seen.add(key);
@@ -855,7 +889,7 @@ export function createWebRetrieval(settings: {
         const { origin, basePath } = endpointParts(settings.baseUrl, '', '');
         const url = `${origin}${basePath}/search?q=${encodeURIComponent(query)}&format=json`;
         const response = await safeHttpGet(url, {
-          signal, http: settings.http, lookup: settings.lookup,
+          signal, http: settings.http, lookup: settings.lookup, authenticated: Boolean(apiKey),
           headers: { accept: 'application/json', ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) },
         });
         let data: unknown;

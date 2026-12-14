@@ -242,8 +242,15 @@ describe('web fetch image extraction and direct image download', () => {
           </div>
           <div class="section">
             <p>Second nested section that must not be cut off by inner closing divs.</p>
-            <img src="https://upload.wikimedia.org/wikipedia/commons/3/3a/EAST_Tokamak.jpg" width="800" height="600" />
+            <p>351,742 Commits</p>
+            <p>351,742 Commits</p>
+            <span class="mw-editsection">[ 编辑 ]</span>
+            <div class="sidebar">Non-ARIA sidebar noise</div>
+            <img src="https://upload.wikimedia.org/wikipedia/commons/3/3a/EAST_Tokamak.jpg?utm_source=zh.wikipedia.org" width="800" height="600" />
             <img src="https://upload.wikimedia.org/wikipedia/commons/thumb/3/3a/EAST_Tokamak.jpg/250px-EAST_Tokamak.jpg" width="250" height="180" />
+            <img src="/platform.webp" width="800" height="600" />
+            <img src="/platform-dark.webp" width="800" height="600" />
+            <img src="/grey-placeholder.png" width="800" height="600" />
             <img src="/hero.jpg?w=400" width="400" height="300" />
             <img src="/hero.jpg?w=1200" width="1200" height="900" />
             <img src="/small-icon.png" style="width: 24px; height: 24px" />
@@ -258,12 +265,18 @@ describe('web fetch image extraction and direct image download', () => {
     expect(extracted.content).toContain('Main Heading');
     expect(extracted.content).toContain('Second nested section that must not be cut off');
     expect(extracted.content).not.toContain('Navigation index modules');
+    expect(extracted.content).not.toContain('Non-ARIA sidebar noise');
+    expect(extracted.content).not.toContain('[ 编辑 ]');
     expect(extracted.content).not.toContain('Sidebar ads');
     expect(extracted.content).not.toContain('Copyright notice');
+    expect(extracted.content.match(/351,742 Commits/g)).toHaveLength(1);
 
     const images = extractHtmlImages(html, 'https://example.com/post');
-    expect(images[0]).toBe('https://upload.wikimedia.org/wikipedia/commons/3/3a/EAST_Tokamak.jpg');
+    expect(images[0]).toBe('https://upload.wikimedia.org/wikipedia/commons/3/3a/EAST_Tokamak.jpg?utm_source=zh.wikipedia.org');
     expect(images).not.toContain('https://upload.wikimedia.org/wikipedia/commons/thumb/3/3a/EAST_Tokamak.jpg/250px-EAST_Tokamak.jpg');
+    expect(images).toContain('https://example.com/platform.webp');
+    expect(images).not.toContain('https://example.com/platform-dark.webp');
+    expect(images).not.toContain('https://example.com/grey-placeholder.png');
     expect(images).toContain('https://example.com/hero.jpg?w=400');
     expect(images).not.toContain('https://example.com/hero.jpg?w=1200');
     expect(images).not.toContain('https://example.com/small-icon.png');
@@ -276,11 +289,13 @@ describe('web fetch image extraction and direct image download', () => {
       lookup: async () => [{ address: '93.184.216.34', family: 4 }],
       http: async url => {
         if (url.pathname === '/missing') return { status: 404, headers: { 'content-type': 'text/plain' }, body: Readable.from([Buffer.from('not found')]) };
+        if (url.pathname === '/blocked') return { status: 403, headers: { 'content-type': 'text/html' }, body: Readable.from([Buffer.from('cloudflare block')]) };
         return { status: 200, headers: { 'content-type': 'application/pdf' }, body: Readable.from([Buffer.from('%PDF-1.7')]) };
       },
     });
     const controller = new AbortController();
     await expect(retrieval.fetch({ url: 'https://example.com/missing' }, { signal: controller.signal })).rejects.toMatchObject({ code: 'NOT_FOUND', status: 404 });
+    await expect(retrieval.fetch({ url: 'https://example.com/blocked' }, { signal: controller.signal })).rejects.toMatchObject({ code: 'FORBIDDEN', status: 403 });
     await expect(retrieval.fetch({ url: 'https://example.com/doc.pdf' }, { signal: controller.signal })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
   });
 
