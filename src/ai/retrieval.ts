@@ -6,7 +6,6 @@ import { createInterface } from 'node:readline';
 import type { Readable, Writable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { decodeHTML } from 'entities';
-import { XMLParser } from 'fast-xml-parser';
 import { DomUtils, parseDocument } from 'htmlparser2';
 import { z } from 'zod';
 import type { AiSearchEngine } from '../../shared/schemas/ai.js';
@@ -163,29 +162,6 @@ export function parseDuckDuckGoLiteHtml(html: string, limit: number): RawItem[] 
   return items;
 }
 
-const bingRssParser = new XMLParser({ ignoreAttributes: true, parseTagValue: false, trimValues: true });
-
-export function parseBingRss(xml: string, limit: number): RawItem[] {
-  let parsed: unknown;
-  try { parsed = bingRssParser.parse(xml); } catch { return []; }
-  const channel = (parsed as { rss?: { channel?: { item?: unknown } } })?.rss?.channel;
-  const rawList = channel?.item;
-  const entries = Array.isArray(rawList) ? rawList : rawList ? [rawList] : [];
-  const items: RawItem[] = [];
-  const seen = new Set<string>();
-  for (const entry of entries) {
-    if (items.length >= limit) break;
-    const row = entry as { title?: unknown; link?: unknown; description?: unknown };
-    const title = typeof row.title === 'string' ? stripTags(row.title) : '';
-    const url = typeof row.link === 'string' ? safeUrl(decodeHTML(row.link).trim()) : undefined;
-    if (!url || !title || seen.has(url)) continue;
-    seen.add(url);
-    const snippet = typeof row.description === 'string' ? stripTags(row.description) : '';
-    items.push({ title, url, snippet, summary: '', content: '' });
-  }
-  return items;
-}
-
 function unwrapYahooUrl(raw: string): string {
   const decoded = decodeHTML(raw).trim();
   const ru = /\/RU=([^/]+)\//i.exec(decoded);
@@ -233,19 +209,43 @@ export function parseWikipediaSearch(rawJson: string, lang: 'zh' | 'en', limit: 
   return items;
 }
 
-/** Reject unrelated anti-bot filler pages (e.g. degraded Bing RSS responses on datacenter IPs). */
+const NOISE_QUERY_TOKENS = new Set([
+  'site', 'http', 'https', 'www', 'com', 'org', 'net', 'io', 'dev', 'gov', 'edu',
+  'the', 'and', 'for', 'with', 'from', 'this', 'that', 'what', 'how', 'new', 'news',
+]);
+
+/** Reject unrelated anti-bot filler pages on datacenter IPs. */
 export function hasQueryRelevance(query: string, items: readonly RawItem[]): boolean {
   if (!items.length) return false;
   const normalized = query.toLowerCase();
+  // Enforce site:<host> constraint when explicitly requested in query.
+  const siteMatch = /\bsite:([a-z0-9.-]+)/i.exec(normalized);
+  if (siteMatch) {
+    const requiredHost = siteMatch[1]!.toLowerCase();
+    const matchedSite = items.some(item => {
+      try { return new URL(item.url).hostname.toLowerCase().includes(requiredHost); } catch { return false; }
+    });
+    if (!matchedSite) return false;
+  }
+  const withoutOperators = normalized.replace(/\bsite:[a-z0-9.-]+/gi, ' ');
   const tokens: string[] = [];
-  for (const word of normalized.match(/[a-z0-9]{2,}/g) ?? []) tokens.push(word);
-  for (const run of normalized.match(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]{2,}/g) ?? []) {
-    if (run.length <= 4) tokens.push(run);
-    for (let i = 0; i < run.length - 1 && tokens.length < 16; i++) tokens.push(run.slice(i, i + 2));
+  const pushToken = (t: string) => {
+    if (!t || NOISE_QUERY_TOKENS.has(t) || /^(?:19|20)\d{2}$/.test(t) || /^\d{1,2}$/.test(t) || tokens.includes(t)) return;
+    tokens.push(t);
+  };
+  for (const word of withoutOperators.match(/[a-z0-9]{2,}/g) ?? []) pushToken(word);
+  for (const run of withoutOperators.match(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]{2,}/g) ?? []) {
+    if (run.length <= 4) pushToken(run);
+    for (let i = 0; i < run.length - 1 && tokens.length < 16; i++) pushToken(run.slice(i, i + 2));
   }
   if (!tokens.length) return true;
   const corpus = items.map(item => `${item.title} ${item.snippet} ${item.url}`.toLowerCase()).join('\n');
-  return tokens.some(token => corpus.includes(token));
+  const requiredMatches = tokens.length === 1 ? 1 : Math.min(3, Math.ceil(tokens.length / 2));
+  let matched = 0;
+  for (const token of tokens) {
+    if (corpus.includes(token) && ++matched >= requiredMatches) return true;
+  }
+  return false;
 }
 
 async function resolvePublicHost(
@@ -812,16 +812,6 @@ export function createWebRetrieval(settings: {
           },
           parse: body => parseDuckDuckGoHtml(body, count),
         };
-        const bingRss: SearchAttempt = {
-          stage: 'bing-rss',
-          url: `https://www.bing.com/search?q=${encoded}&format=rss`,
-          headers: {
-            'user-agent': browserHeaders['user-agent'],
-            accept: 'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.1',
-          },
-          checkRelevance: true,
-          parse: body => parseBingRss(body, count),
-        };
         const ddgLitePost: SearchAttempt = {
           stage: 'ddg-lite-post',
           url: 'https://lite.duckduckgo.com/lite/',
@@ -942,9 +932,9 @@ export function createWebRetrieval(settings: {
           }
         };
 
-        let items = await raceWave([ddgHtmlPost, bingRss]);
+        let items = await raceWave([ddgHtmlPost, yahooHtml]);
         if (!items.length && !signal.aborted) {
-          const secondWave: SearchAttempt[] = [...(ddgBlocked ? [] : [ddgLitePost]), yahooHtml, wikiApi];
+          const secondWave: SearchAttempt[] = [...(ddgBlocked ? [] : [ddgLitePost]), wikiApi];
           items = await raceWave(secondWave);
         }
         if (!items.length && lastError) {

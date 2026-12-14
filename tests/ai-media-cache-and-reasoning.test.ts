@@ -388,7 +388,7 @@ describe('web fetch image extraction and direct image download', () => {
     });
   });
 
-  it('races DuckDuckGo with Bing RSS, skips ddg-lite after 202 rate limit, surfaces QUOTA, and reports unrecognized fields on INVALID_INPUT', async () => {
+  it('races DuckDuckGo with Yahoo, skips ddg-lite after 202 rate limit, surfaces QUOTA, and reports unrecognized fields on INVALID_INPUT', async () => {
     const requested: string[] = [];
     const retrieval = createWebRetrieval({
       engine: 'duckduckgo',
@@ -403,7 +403,7 @@ describe('web fetch image extraction and direct image download', () => {
     });
     await expect(retrieval.search({ query: 'typescript 6', count: 5 }, { signal: new AbortController().signal })).rejects.toMatchObject({ code: 'QUOTA', status: 429 });
     expect(requested).toContain('POST html.duckduckgo.com/html/');
-    expect(requested).toContain('GET www.bing.com/search');
+    expect(requested).toContain('GET search.yahoo.com/search');
     expect(requested).not.toContain('POST lite.duckduckgo.com/lite/');
 
     const core = await coreFixture();
