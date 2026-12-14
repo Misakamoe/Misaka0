@@ -231,11 +231,17 @@ function renderMathMlNode(html: string, depth = 0): string {
   return out.replace(/\s+/g, ' ').trim();
 }
 
+function wrapUnaryFractionArgs(input: string): string {
+  // Strip invisible MathML operator characters (U+2061..U+2064) and wrap bare unary fn(num)/(den) -> fn((num)/(den)).
+  const cleaned = input.replace(/[\u2061-\u2064]/g, '');
+  const inner1 = '[^()]*(?:\\([^()]*\\)[^()]*)*';
+  const inner2 = `[^()]*(?:\\(${inner1}\\)[^()]*)*`;
+  const unaryFracRe = new RegExp(`\\b(erf|erfc|sin|cos|tan|exp|ln|log)\\s*\\((${inner2})\\)\\s*\\/\\s*\\((${inner2})\\)`, 'g');
+  return cleaned.replace(unaryFracRe, '$1(($2)/($3))');
+}
+
 function renderMathMlFallback(inner: string): string {
-  const balanced = '[^()]*(?:\\([^()]*\\)[^()]*)*';
-  const unaryFracRe = new RegExp(`\\b(erf|erfc|sin|cos|tan|exp|ln|log)\\((${balanced})\\)\\/\\((${balanced})\\)`, 'g');
-  return renderMathMlNode(inner, 0)
-    .replace(unaryFracRe, '$1(($2)/($3))')
+  return wrapUnaryFractionArgs(renderMathMlNode(inner, 0))
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -364,6 +370,10 @@ function extractMainHtml(html: string): string | undefined {
   return pickBest(mains) ?? bestArticle;
 }
 
+function escapeTableCell(text: string): string {
+  return text.replace(/\|/g, '\\|');
+}
+
 function formatTableRow(rowInner: string): string | undefined {
   const cells: string[] = [];
   for (const cellMatch of rowInner.matchAll(/<t[dh]\b(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/t[dh]>/gi)) {
@@ -374,12 +384,13 @@ function formatTableRow(rowInner: string): string | undefined {
         .replace(/<\/?(?:a|span|em|strong|b|i|u|s|sub|small|mark|abbr|cite|var|kbd|samp|time)(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>/gi, '')
         .replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, ' '),
     ).replace(/\s+/g, ' ').trim();
-    cells.push(cellText);
+    cells.push(escapeTableCell(cellText));
   }
   if (cells.length >= 2 && cells.some(Boolean)) {
     return `\n| ${cells.join(' | ')} |\n`;
   }
-  // DocBook / Postgres single-cell table rows stack Signature / Description / Example as multiple <p> blocks inside one <td>.
+  // DocBook / Postgres single-cell table rows stack Signature / Description / Example(s) as multiple <p> blocks inside one <td>.
+  // Cap at 3 columns (merging extra example paragraphs into column 3) so data rows stay aligned with 3-column headers.
   if (cells.length === 1) {
     const tdMatch = /<t[dh]\b(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/t[dh]>/i.exec(rowInner);
     if (tdMatch) {
@@ -391,10 +402,13 @@ function formatTableRow(rowInner: string): string | undefined {
             .replace(/<\/?(?:a|span|em|strong|b|i|u|s|sub|small|mark|abbr|cite|var|kbd|samp|time)(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>/gi, '')
             .replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, ' '),
         ).replace(/\s+/g, ' ').trim();
-        if (pText) paragraphs.push(pText);
+        if (pText) paragraphs.push(escapeTableCell(pText));
       }
       if (paragraphs.length >= 2) {
-        return `\n| ${paragraphs.join(' | ')} |\n`;
+        const cols = paragraphs.length > 3
+          ? [paragraphs[0]!, paragraphs[1]!, paragraphs.slice(2).join('; ')]
+          : paragraphs;
+        return `\n| ${cols.join(' | ')} |\n`;
       }
     }
   }
@@ -484,11 +498,18 @@ function htmlFragmentToText(fragment: string): string {
       inlineCodes.push(code);
       return `${codePlaceholder}${idx}E`;
     });
-  const withTables = withPlaceholders.replace(/<tr\b(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/tr>/gi, (full, rowInner: string) =>
-    formatTableRow(rowInner) ?? full);
+  const tableInlineCodes = new Set<number>();
+  const withTables = withPlaceholders.replace(/<tr\b(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/tr>/gi, (full, rowInner: string) => {
+    const formatted = formatTableRow(rowInner);
+    if (!formatted) return full;
+    for (const m of formatted.matchAll(new RegExp(`${codePlaceholder}(\\d+)E`, 'g'))) {
+      tableInlineCodes.add(Number(m[1]));
+    }
+    return formatted;
+  });
   const cleaned = withTables
-    // Preserve mathematical superscripts in plain HTML (eating space before <sup> so "<i>σ</i> <sup>2</sup>" -> "σ^(2)").
-    .replace(/([ \t]*)<sup\b(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/sup>/gi, (_match, lead: string, inner: string) => {
+    // Preserve mathematical superscripts in plain HTML (eating space/&nbsp; before <sup> so "<i>σ</i>&nbsp;<sup>2</sup>" -> "σ^(2)").
+    .replace(/((?:[ \t]|&nbsp;|&#160;|&#x0*a0;)*)<sup\b(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/sup>/gi, (_match, lead: string, inner: string) => {
       if (/<a\b/i.test(inner)) return `${lead}${inner}`;
       const text = decodeHtmlEntities(inner.replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, '')).trim();
       if (!text || text.length > 24 || /^\[?\d+\]?$/.test(text) && inner.includes('[')) return `${lead}${text}`;
@@ -500,19 +521,19 @@ function htmlFragmentToText(fragment: string): string {
     // Quote-aware tag stripping prevents '>' inside attributes (e.g. Parsoid data-mw JSON) from leaking into body text.
     .replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, ' ');
   // Clean spaces around punctuation BEFORE restoring inline <code> placeholders so "the <code>: u32</code>" keeps its boundary space.
-  const balancedParen = '[^()]*(?:\\([^()]*\\)[^()]*)*';
-  const unaryFracRe = new RegExp(`\\b(erf|erfc|sin|cos|tan|exp|ln|log)\\((${balancedParen})\\)\\/\\((${balancedParen})\\)`, 'g');
-  const normalizedBeforeCode = decodeHtmlEntities(cleaned)
+  const normalizedBeforeCode = wrapUnaryFractionArgs(decodeHtmlEntities(cleaned))
     .replace(/\[\s*(?:编辑|編輯|edit)\s*\]/gi, ' ')
     .replace(/[ \t\r\f\v]+/g, ' ')
     .replace(/[ \t]+([,.;:!?)\]])/g, '$1')
     .replace(/([([])[ \t]+/g, '$1')
-    .replace(unaryFracRe, '$1(($2)/($3))')
     .replace(/\n[ \t]+/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
   const normalized = normalizedBeforeCode
-    .replace(new RegExp(`${codePlaceholder}(\\d+)E`, 'g'), (_m, idx: string) => inlineCodes[Number(idx)] ?? '');
+    .replace(new RegExp(`${codePlaceholder}(\\d+)E`, 'g'), (_m, idx: string) => {
+      const code = inlineCodes[Number(idx)] ?? '';
+      return tableInlineCodes.has(Number(idx)) ? escapeTableCell(code) : code;
+    });
   // Collapse consecutive identical lines (dual DOM) and repeated long single lines or multi-line sequences.
   const lines = normalized.split('\n');
   const deduped: string[] = [];
