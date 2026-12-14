@@ -364,6 +364,99 @@ function extractMainHtml(html: string): string | undefined {
   return pickBest(mains) ?? bestArticle;
 }
 
+function formatTableRow(rowInner: string): string | undefined {
+  const cells: string[] = [];
+  for (const cellMatch of rowInner.matchAll(/<t[dh]\b(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/t[dh]>/gi)) {
+    const rawCell = cellMatch[1]!;
+    const cellText = decodeHtmlEntities(
+      rawCell
+        .replace(/<br\s*\/?>/gi, ' ')
+        .replace(/<\/?(?:a|span|em|strong|b|i|u|s|sub|small|mark|abbr|cite|var|kbd|samp|time)(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>/gi, '')
+        .replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, ' '),
+    ).replace(/\s+/g, ' ').trim();
+    cells.push(cellText);
+  }
+  if (cells.length >= 2 && cells.some(Boolean)) {
+    return `\n| ${cells.join(' | ')} |\n`;
+  }
+  // DocBook / Postgres single-cell table rows stack Signature / Description / Example as multiple <p> blocks inside one <td>.
+  if (cells.length === 1) {
+    const tdMatch = /<t[dh]\b(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/t[dh]>/i.exec(rowInner);
+    if (tdMatch) {
+      const paragraphs: string[] = [];
+      for (const pMatch of tdMatch[1]!.matchAll(/<p\b(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/p>/gi)) {
+        const pText = decodeHtmlEntities(
+          pMatch[1]!
+            .replace(/<br\s*\/?>/gi, ' ')
+            .replace(/<\/?(?:a|span|em|strong|b|i|u|s|sub|small|mark|abbr|cite|var|kbd|samp|time)(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>/gi, '')
+            .replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, ' '),
+        ).replace(/\s+/g, ' ').trim();
+        if (pText) paragraphs.push(pText);
+      }
+      if (paragraphs.length >= 2) {
+        return `\n| ${paragraphs.join(' | ')} |\n`;
+      }
+    }
+  }
+  return undefined;
+}
+
+function dedupeRepeatingLineSequences(lines: string[]): string[] {
+  // Collapse repeated multi-line blocks across arbitrary DOM subtrees (even when separated by blank lines from <div> tags).
+  const nonEmpty: { idx: number; text: string }[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i]!.trim();
+    if (trimmed && trimmed !== '```') nonEmpty.push({ idx: i, text: trimmed });
+  }
+  const dropIndices = new Set<number>();
+  const seenWindows = new Set<string>();
+  let inCode = false;
+  const codeLineIndices = new Set<number>();
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i] === '```') { inCode = !inCode; codeLineIndices.add(i); continue; }
+    if (inCode) codeLineIndices.add(i);
+  }
+  const maxWin = 8;
+  for (let pos = 0; pos < nonEmpty.length; pos++) {
+    if (dropIndices.has(nonEmpty[pos]!.idx) || codeLineIndices.has(nonEmpty[pos]!.idx)) continue;
+    let matchedLen = 0;
+    for (let len = Math.min(maxWin, nonEmpty.length - pos); len >= 2; len--) {
+      let valid = true;
+      const parts: string[] = [];
+      for (let k = 0; k < len; k++) {
+        const entry = nonEmpty[pos + k]!;
+        if (dropIndices.has(entry.idx) || codeLineIndices.has(entry.idx)) { valid = false; break; }
+        parts.push(entry.text);
+      }
+      if (!valid) continue;
+      const key = parts.join(' ').replace(/\s+/g, ' ').trim();
+      if (Buffer.byteLength(key) < 60) continue;
+      if (seenWindows.has(key)) {
+        matchedLen = len;
+        break;
+      }
+    }
+    if (matchedLen > 0) {
+      for (let k = 0; k < matchedLen; k++) dropIndices.add(nonEmpty[pos + k]!.idx);
+      pos += matchedLen - 1;
+      continue;
+    }
+    for (let len = 2; len <= Math.min(maxWin, nonEmpty.length - pos); len++) {
+      let valid = true;
+      const parts: string[] = [];
+      for (let k = 0; k < len; k++) {
+        const entry = nonEmpty[pos + k]!;
+        if (codeLineIndices.has(entry.idx)) { valid = false; break; }
+        parts.push(entry.text);
+      }
+      if (!valid) break;
+      const key = parts.join(' ').replace(/\s+/g, ' ').trim();
+      if (Buffer.byteLength(key) >= 60) seenWindows.add(key);
+    }
+  }
+  return lines.filter((_, idx) => !dropIndices.has(idx));
+}
+
 function htmlFragmentToText(fragment: string): string {
   // Preserve <pre> code blocks and inline <code> spans verbatim without injecting spaces between highlight <span> tokens.
   const codeBlocks: string[] = [];
@@ -391,28 +484,14 @@ function htmlFragmentToText(fragment: string): string {
       inlineCodes.push(code);
       return `${codePlaceholder}${idx}E`;
     });
-  const withTables = withPlaceholders.replace(/<tr\b(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/tr>/gi, (full, rowInner: string) => {
-    const cells: string[] = [];
-    for (const cellMatch of rowInner.matchAll(/<t[dh]\b(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/t[dh]>/gi)) {
-      const cellText = decodeHtmlEntities(
-        cellMatch[1]!
-          .replace(/<br\s*\/?>/gi, ' ')
-          .replace(/<\/?(?:a|span|em|strong|b|i|u|s|sub|small|mark|abbr|cite|var|kbd|samp|time)(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>/gi, '')
-          .replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, ' '),
-      ).replace(/\s+/g, ' ').trim();
-      cells.push(cellText);
-    }
-    if (cells.length >= 2 && cells.some(Boolean)) {
-      return `\n| ${cells.join(' | ')} |\n`;
-    }
-    return full;
-  });
+  const withTables = withPlaceholders.replace(/<tr\b(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/tr>/gi, (full, rowInner: string) =>
+    formatTableRow(rowInner) ?? full);
   const cleaned = withTables
-    // Preserve mathematical superscripts in plain HTML (e.g. σ<sup>2</sup> -> σ^(2)) while skipping citation links like <sup><a>[1]</a></sup>.
-    .replace(/<sup\b(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/sup>/gi, (_match, inner: string) => {
-      if (/<a\b/i.test(inner)) return inner;
+    // Preserve mathematical superscripts in plain HTML (eating space before <sup> so "<i>σ</i> <sup>2</sup>" -> "σ^(2)").
+    .replace(/([ \t]*)<sup\b(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/sup>/gi, (_match, lead: string, inner: string) => {
+      if (/<a\b/i.test(inner)) return `${lead}${inner}`;
       const text = decodeHtmlEntities(inner.replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, '')).trim();
-      if (!text || text.length > 24 || /^\[?\d+\]?$/.test(text) && inner.includes('[')) return text;
+      if (!text || text.length > 24 || /^\[?\d+\]?$/.test(text) && inner.includes('[')) return `${lead}${text}`;
       return `^(${text})`;
     })
     .replace(/<\/?(?:p|div|section|article|main|header|footer|aside|nav|li|tr|h[1-6]|br|hr|blockquote|pre)(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>/gi, '\n')
@@ -421,48 +500,32 @@ function htmlFragmentToText(fragment: string): string {
     // Quote-aware tag stripping prevents '>' inside attributes (e.g. Parsoid data-mw JSON) from leaking into body text.
     .replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, ' ');
   // Clean spaces around punctuation BEFORE restoring inline <code> placeholders so "the <code>: u32</code>" keeps its boundary space.
+  const balancedParen = '[^()]*(?:\\([^()]*\\)[^()]*)*';
+  const unaryFracRe = new RegExp(`\\b(erf|erfc|sin|cos|tan|exp|ln|log)\\((${balancedParen})\\)\\/\\((${balancedParen})\\)`, 'g');
   const normalizedBeforeCode = decodeHtmlEntities(cleaned)
     .replace(/\[\s*(?:编辑|編輯|edit)\s*\]/gi, ' ')
     .replace(/[ \t\r\f\v]+/g, ' ')
     .replace(/[ \t]+([,.;:!?)\]])/g, '$1')
     .replace(/([([])[ \t]+/g, '$1')
+    .replace(unaryFracRe, '$1(($2)/($3))')
     .replace(/\n[ \t]+/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
   const normalized = normalizedBeforeCode
     .replace(new RegExp(`${codePlaceholder}(\\d+)E`, 'g'), (_m, idx: string) => inlineCodes[Number(idx)] ?? '');
-  // Collapse consecutive identical lines (dual DOM) and repeated long paragraphs/blocks (including multi-line modals).
+  // Collapse consecutive identical lines (dual DOM) and repeated long single lines or multi-line sequences.
   const lines = normalized.split('\n');
   const deduped: string[] = [];
   const seenLongLines = new Set<string>();
-  const seenLongBlocks = new Set<string>();
   let prevNonEmpty = '';
-  let blockBuffer: string[] = [];
-  const flushBlock = () => {
-    if (!blockBuffer.length) return;
-    if (blockBuffer.length > 1) {
-      const key = blockBuffer.join(' ').replace(/\s+/g, ' ').trim();
-      if (Buffer.byteLength(key) >= 60) {
-        if (seenLongBlocks.has(key)) {
-          blockBuffer = [];
-          return;
-        }
-        seenLongBlocks.add(key);
-      }
-    }
-    if (deduped.length && deduped.at(-1) !== '') deduped.push('');
-    deduped.push(...blockBuffer);
-    blockBuffer = [];
-  };
   for (const line of lines) {
     const trimmed = line.trim();
     if (!trimmed) {
-      flushBlock();
+      deduped.push('');
       continue;
     }
     const preMatch = new RegExp(`^${prePlaceholder}(\\d+)E$`).exec(trimmed);
     if (preMatch) {
-      flushBlock();
       const code = codeBlocks[Number(preMatch[1])];
       if (code !== undefined) {
         if (deduped.length && deduped.at(-1) !== '') deduped.push('');
@@ -477,10 +540,9 @@ function htmlFragmentToText(fragment: string): string {
       seenLongLines.add(trimmed);
     }
     prevNonEmpty = trimmed;
-    blockBuffer.push(trimmed);
+    deduped.push(trimmed);
   }
-  flushBlock();
-  return deduped.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  return dedupeRepeatingLineSequences(deduped).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
 export function extractHtmlText(html: string): { title: string; content: string } {

@@ -246,10 +246,11 @@ describe('web fetch image extraction and direct image download', () => {
             <p>Noam Shazeer <span class="ltx_note">thanks: Shared author note repeated across multiple authors. Jakob proposed the model architecture.</span></p>
             <p>Add the <code>: u32</code> type annotation.</p>
             <table><tr><th>Length</th><th>Signed</th><th>Unsigned</th></tr><tr><td>8-bit</td><td>i8</td><td>u8</td></tr></table>
-            <div>人民日报图文数据库（1946-2026）<br/>上一版<br/>下一版<br/>点击查看往期<br/>关闭</div>
+            <table><tr><td class="func_table_entry"><p>numeric_type + numeric_type</p><p>Addition</p><p>2 + 3 → 5</p></td></tr></table>
+            <div><div>人民日报图文数据库（1946-2026）</div><div>上一版</div><div>下一版</div><div>点击查看往期</div><div>关闭</div></div>
             <p>中间正文</p>
-            <div>人民日报图文数据库（1946-2026）<br/>上一版<br/>下一版<br/>点击查看往期<br/>关闭</div>
-            <p>Variance is <i>σ</i><sup>2</sup> and citation<sup><a href="#ref1">[1]</a></sup>.</p>
+            <div><div>人民日报图文数据库（1946-2026）</div><div>上一版</div><div>下一版</div><div>点击查看往期</div><div>关闭</div></div>
+            <p>Variance is <i>σ</i> <sup>2</sup> and citation<sup><a href="#ref1">[1]</a></sup>.</p>
             <math><mrow><mi>erf</mi><mfrac><mrow><mi>x</mi><mo>−</mo><mi>μ</mi></mrow><mrow><mi>σ</mi><msqrt><mn>2</mn></msqrt></mrow></mfrac></mrow></math>
             <table data-mw='{"parts":[{"template":{"params":{"participants":{"wt":"a -> b {{Plain list|* [[Ashish Vaswani]]}}"}},"i":0}}]}'><tr><td>Clean cell</td></tr></table>
             <math alttext="{\\displaystyle \\frac{1}{\\sqrt{2\\pi\\sigma^2}}}"><semantics><mrow><mfrac><mn>1</mn><msqrt><mrow><mn>2</mn><mi>π</mi><msup><mi>σ</mi><mn>2</mn></msup></mrow></msqrt></mfrac></mrow></semantics></math>
@@ -306,6 +307,7 @@ describe('web fetch image extraction and direct image download', () => {
     expect(extracted.content).toContain('Add the : u32 type annotation.');
     expect(extracted.content).toContain('| Length | Signed | Unsigned |');
     expect(extracted.content).toContain('| 8-bit | i8 | u8 |');
+    expect(extracted.content).toContain('| numeric_type + numeric_type | Addition | 2 + 3 → 5 |');
     expect(extracted.content).toContain('Variance is \u03c3^(2) and citation[1].');
     expect(extracted.content).toContain('erf((x\u2212\u03bc)/(\u03c3sqrt(2)))');
     expect(extracted.content).toContain('Second nested section that must not be cut off');
