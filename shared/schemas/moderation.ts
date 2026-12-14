@@ -83,5 +83,3 @@ export type ModerationDigest = z.infer<typeof moderationDigestSchema>;
 export const moderationConfirmationSubjectSchema = z.strictObject({
   kind: z.literal('moderation'), operation: z.string().min(1).max(64), userId: id.optional(), messageId: id.optional(),
 });
-
-export const moderationInputJsonSchema = (schema: z.ZodType) => z.toJSONSchema(schema, { target: 'draft-7', io: 'input' });

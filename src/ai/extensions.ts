@@ -527,4 +527,3 @@ export function createAgentExtensions(options: AgentExtensionDependencies) {
     },
   };
 }
-export type AgentExtensions = ReturnType<typeof createAgentExtensions>;

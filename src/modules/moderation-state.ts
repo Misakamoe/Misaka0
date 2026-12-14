@@ -87,7 +87,6 @@ export type Claim = z.infer<typeof claimSchema>;
 export type Report = z.infer<typeof reportSchema>;
 export type Challenge = z.infer<typeof challengeSchema>;
 export type Digest = z.infer<typeof digestSchema>;
-export type Lease = z.infer<typeof leaseSchema>;
 export const hashValue = (value: unknown): string => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 export const normalize = (text: string): string => text.normalize('NFKC').toLocaleLowerCase('en-US');
 

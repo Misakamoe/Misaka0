@@ -6,8 +6,7 @@ import { aiAdminSecretUpdateSchema, aiAdminSettingsUpdateSchema, aiAdminSnapshot
 import { aiControlIdSchema, aiControlMutationSchema, aiControlPageSchema, aiOpaqueIdSchema, aiRunStartSchema,
   aiRunTicketSchema, aiRunViewSchema } from '../../shared/schemas/ai-control.js';
 import { emptyInputSchema } from '../../shared/schemas/index.js';
-import type { ActionExecutor, InvocationContext } from '../actions.js';
-import { AppError } from '../errors.js';
+import type { ActionExecutor } from '../actions.js';
 import { aiScope } from './policy.js';
 import type { AiService } from './service.js';
 
@@ -208,8 +207,4 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
     aiDescription: 'Invoke an admin-approved callable model preset (such as a dedicated image generation/editing or specialist model). Pass any unexpired image reference from earlier user uploads or earlier AI-generated images in attachments when editing or transforming images. Generated images/files are cached locally for 24h and delivered directly to the chat.',
     execute: async (input, context) => presetInvokeOutput.parse(await service.invokePreset(context, input)),
   });
-}
-
-export function requirePrivateHuman(context: InvocationContext): void {
-  if (context.source === 'ai' || context.chat.type !== 'private' || context.chat.id !== context.actorId) throw new AppError('FORBIDDEN');
 }

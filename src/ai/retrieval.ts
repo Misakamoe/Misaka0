@@ -1,8 +1,13 @@
+import { spawn, type ChildProcessByStdio } from 'node:child_process';
 import type { LookupAddress } from 'node:dns';
+import { existsSync } from 'node:fs';
 import { isIP } from 'node:net';
+import { createInterface } from 'node:readline';
+import type { Readable, Writable } from 'node:stream';
+import { fileURLToPath } from 'node:url';
 import { decodeHTML } from 'entities';
 import { XMLParser } from 'fast-xml-parser';
-import { parseHTML } from 'linkedom';
+import { DomUtils, parseDocument } from 'htmlparser2';
 import { z } from 'zod';
 import type { AiSearchEngine } from '../../shared/schemas/ai.js';
 import { abortable, networkGet, NetworkError, normalizePublicUrl, publicAddress, readBody, resolveFeedAddresses, type NetworkTransport } from '../network.js';
@@ -74,10 +79,6 @@ function project(provider: AiSearchEngine, operation: 'search' | 'fetch', values
   return result;
 }
 
-function decodeHtmlEntities(input: string): string {
-  return decodeHTML(input);
-}
-
 function stripTags(html: string): string {
   return decodeHTML(html.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
 }
@@ -110,20 +111,33 @@ function unwrapDuckDuckGoUrl(raw: string): string {
   } catch { return ''; }
 }
 
+type HtmlEl = ReturnType<typeof DomUtils.findAll>[number];
+
+function hasClass(el: HtmlEl, name: string): boolean {
+  const cls = el.attribs?.class;
+  return Boolean(cls && cls.split(/\s+/).includes(name));
+}
+
+function elText(el: HtmlEl | undefined): string {
+  return el ? DomUtils.textContent(el).replace(/\s+/g, ' ').trim() : '';
+}
+
 export function parseDuckDuckGoHtml(html: string, limit: number): RawItem[] {
   const items: RawItem[] = [];
   const seen = new Set<string>();
-  const { document } = parseHTML(html);
-  for (const link of document.querySelectorAll('a.result__a')) {
+  const doc = parseDocument(html);
+  const links = DomUtils.findAll(el => el.name === 'a' && hasClass(el, 'result__a'), doc.children);
+  for (const link of links) {
     if (items.length >= limit) break;
-    const url = safeUrl(unwrapDuckDuckGoUrl(link.getAttribute('href') ?? ''));
-    const title = (link.textContent ?? '').replace(/\s+/g, ' ').trim();
+    const url = safeUrl(unwrapDuckDuckGoUrl(link.attribs?.href ?? ''));
+    const title = elText(link);
     if (!url || !title || seen.has(url)) continue;
     seen.add(url);
-    const container = link.closest('.result') ?? link.parentElement?.parentElement;
-    const snippetEl = container?.querySelector('.result__snippet');
-    const snippet = (snippetEl?.textContent ?? '').replace(/\s+/g, ' ').trim();
-    items.push({ title, url, snippet, summary: '', content: '' });
+    let container = link.parent;
+    while (container && container.type === 'tag' && !hasClass(container, 'result')) container = container.parent;
+    const scope = container && container.type === 'tag' ? container.children : (link.parent && 'children' in link.parent ? link.parent.children : []);
+    const snippetEl = DomUtils.findOne(el => hasClass(el, 'result__snippet'), scope);
+    items.push({ title, url, snippet: elText(snippetEl ?? undefined), summary: '', content: '' });
   }
   return items;
 }
@@ -131,18 +145,20 @@ export function parseDuckDuckGoHtml(html: string, limit: number): RawItem[] {
 export function parseDuckDuckGoLiteHtml(html: string, limit: number): RawItem[] {
   const items: RawItem[] = [];
   const seen = new Set<string>();
-  const { document } = parseHTML(html);
-  for (const link of document.querySelectorAll('a.result-link')) {
+  const doc = parseDocument(html);
+  const links = DomUtils.findAll(el => el.name === 'a' && hasClass(el, 'result-link'), doc.children);
+  for (const link of links) {
     if (items.length >= limit) break;
-    const url = safeUrl(unwrapDuckDuckGoUrl(link.getAttribute('href') ?? ''));
-    const title = (link.textContent ?? '').replace(/\s+/g, ' ').trim();
+    const url = safeUrl(unwrapDuckDuckGoUrl(link.attribs?.href ?? ''));
+    const title = elText(link);
     if (!url || !title || seen.has(url)) continue;
     seen.add(url);
-    const row = link.closest('tr');
-    const nextRow = row?.nextElementSibling;
-    const snippetEl = nextRow?.querySelector('td.result-snippet') ?? row?.querySelector('td.result-snippet');
-    const snippet = (snippetEl?.textContent ?? '').replace(/\s+/g, ' ').trim();
-    items.push({ title, url, snippet, summary: '', content: '' });
+    let row = link.parent;
+    while (row && row.type === 'tag' && row.name !== 'tr') row = row.parent;
+    const next = row ? DomUtils.nextElementSibling(row) : null;
+    const snippetEl = (next ? DomUtils.findOne(el => el.name === 'td' && hasClass(el, 'result-snippet'), next.children) : null)
+      ?? (row && row.type === 'tag' ? DomUtils.findOne(el => el.name === 'td' && hasClass(el, 'result-snippet'), row.children) : null);
+    items.push({ title, url, snippet: elText(snippetEl ?? undefined), summary: '', content: '' });
   }
   return items;
 }
@@ -182,19 +198,20 @@ function unwrapYahooUrl(raw: string): string {
 export function parseYahooHtml(html: string, limit: number): RawItem[] {
   const items: RawItem[] = [];
   const seen = new Set<string>();
-  const { document } = parseHTML(html);
-  for (const block of document.querySelectorAll('div.dd.algo, div.algo-sr')) {
+  const doc = parseDocument(html);
+  const blocks = DomUtils.findAll(el => el.name === 'div' && ((hasClass(el, 'dd') && hasClass(el, 'algo')) || hasClass(el, 'algo-sr')), doc.children);
+  for (const block of blocks) {
     if (items.length >= limit) break;
-    const link = block.querySelector('a[href]');
+    const link = DomUtils.findOne(el => el.name === 'a' && Boolean(el.attribs?.href), block.children);
     if (!link) continue;
-    const url = safeUrl(unwrapYahooUrl(link.getAttribute('href') ?? ''));
-    const title = (link.textContent ?? '').replace(/\s+/g, ' ').trim();
+    const url = safeUrl(unwrapYahooUrl(link.attribs?.href ?? ''));
+    const title = elText(link);
     if (!url || !title || seen.has(url)) continue;
     if (/\.yahoo\.com$/i.test(new URL(url).hostname)) continue;
     seen.add(url);
-    const snippetEl = block.querySelector('p') ?? block.querySelector('div.compText');
-    const snippet = (snippetEl?.textContent ?? '').replace(/\s+/g, ' ').trim();
-    items.push({ title, url, snippet, summary: '', content: '' });
+    const snippetEl = DomUtils.findOne(el => el.name === 'p', block.children)
+      ?? DomUtils.findOne(el => el.name === 'div' && hasClass(el, 'compText'), block.children);
+    items.push({ title, url, snippet: elText(snippetEl ?? undefined), summary: '', content: '' });
   }
   return items;
 }
@@ -435,7 +452,7 @@ export function extractHtmlImages(html: string, baseUrl: string): string[] {
   const images: string[] = [];
   const push = (raw: string | undefined) => {
     if (!raw || images.length >= 8) return;
-    const decoded = decodeHtmlEntities(raw).trim();
+    const decoded = decodeHTML(raw).trim();
     if (!decoded || /^(data:|javascript:|blob:)/i.test(decoded)) return;
     let resolved: string;
     try { resolved = new URL(decoded, baseUrl).href; } catch { return; }
@@ -495,8 +512,109 @@ function decodeTextBody(body: Buffer, headerCharset?: string): string {
 }
 
 const MAX_DEFUDDLE_HTML_BYTES = 1_500_000;
+const DEFUDDLE_WORKER_TIMEOUT_MS = 10_000;
 
-async function extractHtmlWithDefuddle(html: string, url: string): Promise<{
+interface DefuddleWorkerReply {
+  id: number;
+  ok: boolean;
+  title?: string;
+  summary?: string;
+  content?: string;
+  cleanedHtml?: string;
+  image?: string;
+}
+
+let workerProc: ChildProcessByStdio<Writable, Readable, null> | undefined;
+let workerPending = new Map<number, { resolve: (reply: DefuddleWorkerReply) => void; reject: (err: Error) => void }>();
+let workerSeq = 0;
+let workerExitHooked = false;
+
+function resolveWorkerPath(): string | undefined {
+  const current = fileURLToPath(import.meta.url);
+  const ext = current.endsWith('.ts') ? '.ts' : '.js';
+  const candidate = fileURLToPath(new URL(`./defuddle-worker${ext}`, import.meta.url));
+  return existsSync(candidate) ? candidate : undefined;
+}
+
+function resetWorker(reason: string): void {
+  const proc = workerProc;
+  workerProc = undefined;
+  if (proc && !proc.killed) proc.kill('SIGKILL');
+  const pending = workerPending;
+  workerPending = new Map();
+  for (const entry of pending.values()) entry.reject(new Error(reason));
+}
+
+function ensureWorker(): ChildProcessByStdio<Writable, Readable, null> | undefined {
+  if (workerProc && !workerProc.killed && workerProc.exitCode === null) return workerProc;
+  const script = resolveWorkerPath();
+  if (!script) return undefined;
+  const proc = spawn(process.execPath, ['--max-old-space-size=128', script], {
+    stdio: ['pipe', 'pipe', 'ignore'],
+    env: { NODE_NO_WARNINGS: '1' },
+  });
+  proc.unref();
+  workerProc = proc;
+  if (!workerExitHooked) {
+    workerExitHooked = true;
+    process.once('exit', () => { if (workerProc && !workerProc.killed) workerProc.kill('SIGKILL'); });
+  }
+  const rl = createInterface({ input: proc.stdout, crlfDelay: Infinity });
+  rl.on('line', line => {
+    try {
+      const msg = JSON.parse(line) as DefuddleWorkerReply;
+      const entry = workerPending.get(msg.id);
+      if (entry) {
+        workerPending.delete(msg.id);
+        entry.resolve(msg);
+      }
+    } catch { /* ignore malformed lines */ }
+  });
+  proc.once('exit', () => {
+    if (workerProc === proc) resetWorker('worker_exited');
+  });
+  proc.once('error', () => {
+    if (workerProc === proc) resetWorker('worker_error');
+  });
+  return proc;
+}
+
+function runDefuddleWorker(html: string, url: string, signal: AbortSignal): Promise<DefuddleWorkerReply | undefined> {
+  const proc = ensureWorker();
+  if (!proc) return Promise.resolve(undefined);
+  const id = ++workerSeq;
+  return new Promise<DefuddleWorkerReply | undefined>((resolve, reject) => {
+    const onAbort = () => {
+      workerPending.delete(id);
+      clearTimeout(timer);
+      resolve(undefined);
+    };
+    const timer = setTimeout(() => {
+      workerPending.delete(id);
+      signal.removeEventListener('abort', onAbort);
+      resetWorker('worker_timeout');
+      resolve(undefined);
+    }, DEFUDDLE_WORKER_TIMEOUT_MS);
+    timer.unref();
+    if (signal.aborted) { clearTimeout(timer); resolve(undefined); return; }
+    signal.addEventListener('abort', onAbort, { once: true });
+    workerPending.set(id, {
+      resolve: reply => { clearTimeout(timer); signal.removeEventListener('abort', onAbort); resolve(reply); },
+      reject: err => { clearTimeout(timer); signal.removeEventListener('abort', onAbort); reject(err); },
+    });
+    proc.stdin.write(`${JSON.stringify({ id, html, url })}\n`, err => {
+      if (err) {
+        workerPending.delete(id);
+        clearTimeout(timer);
+        signal.removeEventListener('abort', onAbort);
+        resetWorker('worker_write_failed');
+        resolve(undefined);
+      }
+    });
+  }).catch(() => undefined);
+}
+
+async function extractHtmlWithDefuddle(html: string, url: string, signal: AbortSignal): Promise<{
   title: string;
   summary: string;
   content: string;
@@ -506,43 +624,30 @@ async function extractHtmlWithDefuddle(html: string, url: string): Promise<{
     const fallback = extractHtmlText(html);
     return { title: fallback.title, summary: '', content: fallback.content, images: extractHtmlImages(html, url) };
   }
-  try {
-    const [{ parseHTML }, { Defuddle }] = await Promise.all([
-      import('linkedom'),
-      import('defuddle/node'),
-    ]);
-    const { document } = parseHTML(html);
-    const parsed = await Defuddle(document as unknown as Document, url, {
-      separateMarkdown: true,
-      useAsync: false,
-      removeSmallImages: true,
-      removeHiddenElements: true,
-      removeLowScoring: true,
-      standardize: true,
-    });
-    const content = (parsed.contentMarkdown ?? '').trim();
-    const cleanedHtml = (parsed.content ?? '').trim();
-    if (!content) {
-      const fallback = extractHtmlText(html);
-      return { title: parsed.title?.trim() || fallback.title, summary: parsed.description?.trim() ?? '', content: fallback.content, images: extractHtmlImages(html, url) };
-    }
-    const images = cleanedHtml ? extractHtmlImages(cleanedHtml, url) : [];
-    if (!images.length && parsed.image) {
-      const checked = safeUrl(stripTrackingParams(parsed.image));
-      if (checked && !/\.(?:svg|ico)(?:[?#]|$)/i.test(checked) && !isNonContentImageUrl(checked)) {
-        images.push(checked);
-      }
-    }
-    return {
-      title: parsed.title?.trim() || extractHtmlText(html).title,
-      summary: parsed.description?.trim() ?? '',
-      content,
-      images,
-    };
-  } catch {
+  const parsed = await runDefuddleWorker(html, url, signal);
+  if (!parsed?.ok) {
     const fallback = extractHtmlText(html);
     return { title: fallback.title, summary: '', content: fallback.content, images: extractHtmlImages(html, url) };
   }
+  const content = (parsed.content ?? '').trim();
+  const cleanedHtml = (parsed.cleanedHtml ?? '').trim();
+  if (!content) {
+    const fallback = extractHtmlText(html);
+    return { title: parsed.title?.trim() || fallback.title, summary: parsed.summary?.trim() ?? '', content: fallback.content, images: extractHtmlImages(html, url) };
+  }
+  const images = cleanedHtml ? extractHtmlImages(cleanedHtml, url) : [];
+  if (!images.length && parsed.image) {
+    const checked = safeUrl(stripTrackingParams(parsed.image));
+    if (checked && !/\.(?:svg|ico)(?:[?#]|$)/i.test(checked) && !isNonContentImageUrl(checked)) {
+      images.push(checked);
+    }
+  }
+  return {
+    title: parsed.title?.trim() || extractHtmlText(html).title,
+    summary: parsed.summary?.trim() ?? '',
+    content,
+    images,
+  };
 }
 
 async function fetchPublicPage(
@@ -573,7 +678,7 @@ async function fetchPublicPage(
   const raw = decodeTextBody(body, charset);
   const isHtml = contentType.includes('html');
   if (isHtml) {
-    const extracted = await extractHtmlWithDefuddle(raw, finalUrl);
+    const extracted = await extractHtmlWithDefuddle(raw, finalUrl, options.signal);
     return project(provider, 'fetch', [{
       url: finalUrl, title: extracted.title, snippet: '', summary: extracted.summary, content: extracted.content,
       ...(extracted.images.length ? { images: extracted.images } : {}),

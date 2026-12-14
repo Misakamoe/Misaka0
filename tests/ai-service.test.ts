@@ -1385,7 +1385,7 @@ describe('search readiness, accounting and real model roundtrips', () => {
     const firstEntered = Promise.withResolvers<void>();
     const releaseFirst = Promise.withResolvers<void>();
     let callCount = 0;
-    f.generate.mockImplementation(async (req, opts) => {
+    f.generate.mockImplementation(async (_req, opts) => {
       callCount++;
       if (callCount === 1) {
         firstEntered.resolve();

@@ -1,0 +1,103 @@
+:root {
+  /* 御坂ゼロ × Academy City Holographic Terminal (Dark-Only: Deep Obsidian + Multi-Tone Terminal Blue + Ultra-Transparent Glass) */
+  font-family: Inter, "MiSans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color-scheme: dark;
+  --bg: #02050b;
+  --surface: rgba(8, 16, 28, .42);
+  --subtle: rgba(12, 24, 42, .56);
+  --subtle-hover: rgba(18, 36, 62, .72);
+  --text: #f3f8ff;
+  --muted: #8aa2b8;
+  --line: rgba(152, 204, 244, .18);
+  --control-line: rgba(152, 202, 242, .30);
+  --accent: #3ea8ff;
+  --accent-soft: rgba(62, 168, 255, .16);
+  --accent-glow: #68e8ff;
+  --accent-hi: #b8e2ff;
+  --sec: #68e8ff;
+  --sec-hi: #d8fbff;
+  --goggle: #52ee98;
+  --goggle-soft: rgba(82, 238, 152, .16);
+  --railgun-orange: #ff9438;
+  --railgun-orange-soft: rgba(255, 148, 56, .18);
+  --danger: #f06c6c;
+  --danger-hover: #f78787;
+  --danger-soft: rgba(240, 108, 108, .16);
+  --focus: #3ea8ff;
+  --chestnut: #8db4d8;
+  --chestnut-soft: rgba(62, 168, 255, .14);
+  --badge-gold: #f0c46c;
+  --shadow-sm: 0 8px 24px rgba(0, 0, 0, .48);
+  --shadow-md: 0 14px 36px rgba(0, 0, 0, .58);
+  --shadow: 0 18px 46px rgba(0, 0, 0, .68);
+  --shadow-lg: 0 24px 60px rgba(0, 0, 0, .78);
+  --backdrop: rgba(2, 5, 11, .72);
+  --topbar-bg: rgba(5, 11, 20, .74);
+  --glass-card: linear-gradient(152deg, rgba(10, 18, 30, .38) 0%, rgba(3, 7, 14, .26) 100%);
+  --glass-card-hover: linear-gradient(152deg, rgba(14, 26, 44, .48) 0%, rgba(5, 11, 22, .34) 100%);
+  --glass-bg: rgba(6, 13, 24, .72);
+  --glass-control: rgba(9, 20, 36, .42);
+  --glass-control-hover: rgba(16, 34, 58, .58);
+  --glass-border: rgba(178, 224, 255, .42);
+  --glass-border-hover: rgba(184, 226, 255, .74);
+  --glass-outline: rgba(152, 202, 242, .32);
+  --glass-shadow: 0 18px 48px rgba(0, 0, 0, .76), 0 0 22px rgba(62, 168, 255, .16);
+  --glass-rim: inset 0 1px 0 rgba(232, 248, 255, .36);
+  --inset-input: inset 0 1.5px 4px rgba(0, 0, 0, .44);
+  --bevel-btn: inset 0 1px 0 rgba(216, 240, 255, .14), 0 4px 14px rgba(0, 0, 0, .36);
+  --seg-off: rgba(132, 198, 248, .12);
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 20px;
+  --tg-inset-top: 0px;
+  --tg-inset-bottom: 0px;
+  --tg-inset-left: 0px;
+  --tg-inset-right: 0px;
+
+  /* Academy City top-down map & optical screen tokens (Clear Map + Ultra-Transparent Screen) */
+  --map-base: #02050b;
+  --map-water: rgba(1, 5, 12, .94);
+  --map-water-edge: rgba(74, 156, 214, .30);
+  --map-park: rgba(16, 46, 58, .24);
+  --map-block: rgba(96, 174, 228, .055);
+  --map-alley: rgba(92, 166, 220, .09);
+  --map-street: rgba(108, 186, 238, .17);
+  --map-arterial: rgba(134, 208, 250, .29);
+  --map-highway-casing: rgba(176, 232, 255, .42);
+  --map-highway-fill: rgba(3, 8, 16, .92);
+  --map-rail: rgba(196, 238, 255, .30);
+  --map-node: rgba(232, 248, 255, .72);
+  --map-opacity: .56;
+  --cursor-color: #ff9c42;
+  --cursor-glow: rgba(255, 156, 66, .24);
+  --cursor-ring: rgba(255, 174, 96, .66);
+  --scr-spot: rgba(255, 164, 84, .06);
+  --scr-spot-sec: rgba(62, 168, 255, .10);
+  --scr-spot-grid: rgba(132, 214, 255, .20);
+  --scr-border-spot-a: rgba(255, 204, 148, .74);
+  --scr-border-spot-b: rgba(88, 194, 255, .78);
+  --scr-scan: rgba(206, 236, 255, .026);
+  --scr-blur: 6px;
+  --scr-shadow:
+    0 16px 42px rgba(0, 0, 0, .72),
+    0 0 1px rgba(226, 246, 255, .68),
+    0 0 22px rgba(62, 168, 255, .18),
+    inset 0 1px 0 rgba(236, 250, 255, .48),
+    inset 0 0 22px rgba(62, 168, 255, .11);
+  --scr-shadow-hover:
+    0 20px 50px rgba(0, 0, 0, .82),
+    0 0 2px rgba(238, 250, 255, .86),
+    0 0 34px rgba(62, 168, 255, .30),
+    inset 0 1px 0 rgba(246, 253, 255, .64),
+    inset 0 0 28px rgba(104, 232, 255, .16);
+
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+* { box-sizing: border-box; }
+::selection { background: var(--accent-soft); color: var(--text); }
+body { margin: 0; min-width: 320px; background: var(--bg); color: var(--text); }
+a { color: var(--accent-hi); text-underline-offset: 3px; }
+button, input, select, textarea { font: inherit; }
