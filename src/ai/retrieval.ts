@@ -71,6 +71,24 @@ function project(provider: AiSearchEngine, operation: 'search' | 'fetch', values
   return result;
 }
 
+const NAMED_HTML_ENTITIES: Readonly<Record<string, string>> = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: '\'', nbsp: ' ',
+  ensp: ' ', emsp: ' ', thinsp: ' ', shy: '',
+  mdash: '\u2014', ndash: '\u2013', hellip: '\u2026',
+  lsquo: '\u2018', rsquo: '\u2019', ldquo: '\u201c', rdquo: '\u201d',
+  laquo: '\u00ab', raquo: '\u00bb', rsaquo: '\u203a', lsaquo: '\u2039',
+  bull: '\u2022', middot: '\u00b7', para: '\u00b6', sect: '\u00a7',
+  copy: '\u00a9', reg: '\u00ae', trade: '\u2122', deg: '\u00b0',
+  minus: '\u2212', times: '\u00d7', divide: '\u00f7', plusmn: '\u00b1',
+  rarr: '\u2192', larr: '\u2190', harr: '\u2194', uarr: '\u2191', darr: '\u2193',
+  rArr: '\u21d2', lArr: '\u21d0', hArr: '\u21d4',
+  ne: '\u2260', le: '\u2264', ge: '\u2265', approx: '\u2248', equiv: '\u2261',
+  infin: '\u221e', sum: '\u2211', prod: '\u220f', int: '\u222b', radic: '\u221a', part: '\u2202',
+  alpha: '\u03b1', beta: '\u03b2', gamma: '\u03b3', delta: '\u03b4', epsilon: '\u03b5',
+  theta: '\u03b8', lambda: '\u03bb', mu: '\u03bc', pi: '\u03c0', sigma: '\u03c3', omega: '\u03c9',
+  Delta: '\u0394', Sigma: '\u03a3', Omega: '\u03a9', Pi: '\u03a0',
+};
+
 function decodeHtmlEntities(input: string): string {
   return input
     .replace(/&#x([0-9a-fA-F]{1,6});/g, (_, hex: string) => {
@@ -81,17 +99,7 @@ function decodeHtmlEntities(input: string): string {
       const code = Number.parseInt(dec, 10);
       return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
     })
-    .replace(/&(amp|lt|gt|quot|apos|nbsp);/gi, (match, name: string) => {
-      switch (name.toLowerCase()) {
-        case 'amp': return '&';
-        case 'lt': return '<';
-        case 'gt': return '>';
-        case 'quot': return '"';
-        case 'apos': return '\'';
-        case 'nbsp': return ' ';
-        default: return match;
-      }
-    });
+    .replace(/&([A-Za-z]{2,12});/g, (match, name: string) => NAMED_HTML_ENTITIES[name] ?? NAMED_HTML_ENTITIES[name.toLowerCase()] ?? match);
 }
 
 function stripTags(html: string): string {
@@ -136,23 +144,88 @@ function stripBalancedByPattern(html: string, openPattern: RegExp): string {
   return out + html.slice(cursor);
 }
 
-function renderMathMlFallback(inner: string): string {
-  // Recursively convert core MathML structures so fractions, roots, and powers keep their mathematical meaning.
-  let out = inner.replace(/<annotation\b(?:[^>"']|"[^"]*"|'[^']*')*>[\s\S]*?<\/annotation>/gi, '');
-  const tagText = (s: string) => decodeHtmlEntities(s.replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, '')).replace(/\s+/g, '');
-  for (let pass = 0; pass < 6; pass++) {
-    const next = out
-      .replace(/<msqrt\b[^>]*>([\s\S]*?)<\/msqrt>/gi, (_m, a: string) => `<mrow>sqrt(${tagText(a)})</mrow>`)
-      .replace(/<mfrac\b[^>]*>\s*<([a-z0-9:]+)\b[^>]*>([\s\S]*?)<\/\1>\s*<([a-z0-9:]+)\b[^>]*>([\s\S]*?)<\/\3>\s*<\/mfrac>/gi,
-        (_m, _t1, a: string, _t2, b: string) => `<mrow>(${tagText(a)})/(${tagText(b)})</mrow>`)
-      .replace(/<msup\b[^>]*>\s*<([a-z0-9:]+)\b[^>]*>([\s\S]*?)<\/\1>\s*<([a-z0-9:]+)\b[^>]*>([\s\S]*?)<\/\3>\s*<\/msup>/gi,
-        (_m, _t1, a: string, _t2, b: string) => `<mrow>${tagText(a)}^(${tagText(b)})</mrow>`)
-      .replace(/<msub\b[^>]*>\s*<([a-z0-9:]+)\b[^>]*>([\s\S]*?)<\/\1>\s*<([a-z0-9:]+)\b[^>]*>([\s\S]*?)<\/\3>\s*<\/msub>/gi,
-        (_m, _t1, a: string, _t2, b: string) => `<mrow>${tagText(a)}_${tagText(b)}</mrow>`);
-    if (next === out) break;
-    out = next;
+function splitDirectMathChildren(fragment: string): string[] {
+  const children: string[] = [];
+  let cursor = 0;
+  while (cursor < fragment.length) {
+    const openIdx = fragment.indexOf('<', cursor);
+    if (openIdx < 0) break;
+    const tagMatch = /^<([a-zA-Z0-9:]+)(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?(\/?)>/.exec(fragment.slice(openIdx));
+    if (!tagMatch) { cursor = openIdx + 1; continue; }
+    const tag = tagMatch[1]!.toLowerCase();
+    const afterOpen = openIdx + tagMatch[0].length;
+    if (tagMatch[2] === '/') {
+      children.push('');
+      cursor = afterOpen;
+      continue;
+    }
+    const closeIdx = findMatchingClose(fragment, tag, afterOpen);
+    if (closeIdx < 0) break;
+    const closeEnd = fragment.indexOf('>', closeIdx);
+    const blockEnd = closeEnd < 0 ? fragment.length : closeEnd + 1;
+    children.push(fragment.slice(openIdx, blockEnd));
+    cursor = blockEnd;
   }
-  return decodeHtmlEntities(out.replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, '')).replace(/\s+/g, ' ').trim();
+  return children;
+}
+
+function renderMathMlNode(html: string, depth = 0): string {
+  if (depth > 16) return decodeHtmlEntities(html.replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, '')).replace(/\s+/g, '');
+  const trimmed = html.replace(/<annotation\b(?:[^>"']|"[^"]*"|'[^']*')*>[\s\S]*?<\/annotation>/gi, '').trim();
+  let out = '';
+  let cursor = 0;
+  while (cursor < trimmed.length) {
+    const openIdx = trimmed.indexOf('<', cursor);
+    if (openIdx < 0) {
+      out += decodeHtmlEntities(trimmed.slice(cursor));
+      break;
+    }
+    if (openIdx > cursor) out += decodeHtmlEntities(trimmed.slice(cursor, openIdx));
+    const tagMatch = /^<([a-zA-Z0-9:]+)(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?(\/?)>/.exec(trimmed.slice(openIdx));
+    if (!tagMatch) { cursor = openIdx + 1; continue; }
+    const tag = tagMatch[1]!.toLowerCase().replace(/^.*:/, '');
+    const afterOpen = openIdx + tagMatch[0].length;
+    if (tagMatch[2] === '/') { cursor = afterOpen; continue; }
+    const closeIdx = findMatchingClose(trimmed, tagMatch[1]!.toLowerCase(), afterOpen);
+    if (closeIdx < 0) { cursor = afterOpen; continue; }
+    const inner = trimmed.slice(afterOpen, closeIdx);
+    const closeEnd = trimmed.indexOf('>', closeIdx);
+    cursor = closeEnd < 0 ? trimmed.length : closeEnd + 1;
+
+    if (tag === 'msqrt') {
+      out += `sqrt(${renderMathMlNode(inner, depth + 1)})`;
+    } else if (tag === 'mroot') {
+      const [base, idx] = splitDirectMathChildren(inner);
+      out += `root(${renderMathMlNode(idx ?? '', depth + 1)}, ${renderMathMlNode(base ?? '', depth + 1)})`;
+    } else if (tag === 'mfrac') {
+      const [num, den] = splitDirectMathChildren(inner);
+      out += `(${renderMathMlNode(num ?? '', depth + 1)})/(${renderMathMlNode(den ?? '', depth + 1)})`;
+    } else if (tag === 'msup' || tag === 'mover') {
+      const [base, sup] = splitDirectMathChildren(inner);
+      out += `${renderMathMlNode(base ?? '', depth + 1)}^(${renderMathMlNode(sup ?? '', depth + 1)})`;
+    } else if (tag === 'msub' || tag === 'munder') {
+      const [base, sub] = splitDirectMathChildren(inner);
+      out += `${renderMathMlNode(base ?? '', depth + 1)}_(${renderMathMlNode(sub ?? '', depth + 1)})`;
+    } else if (tag === 'msubsup' || tag === 'munderover') {
+      const [base, sub, sup] = splitDirectMathChildren(inner);
+      out += `${renderMathMlNode(base ?? '', depth + 1)}_(${renderMathMlNode(sub ?? '', depth + 1)})^(${renderMathMlNode(sup ?? '', depth + 1)})`;
+    } else if (tag === 'mtable') {
+      const rows = splitDirectMathChildren(inner).map(row => {
+        const rowInner = row.replace(/^<[^>]+>|<\/[^>]+>$/g, '');
+        return splitDirectMathChildren(rowInner).map(cell => renderMathMlNode(cell, depth + 1).trim()).join(', ');
+      });
+      out += `[${rows.join('; ')}]`;
+    } else if (tag === 'mspace') {
+      out += ' ';
+    } else {
+      out += renderMathMlNode(inner, depth + 1);
+    }
+  }
+  return out.replace(/\s+/g, ' ').trim();
+}
+
+function renderMathMlFallback(inner: string): string {
+  return renderMathMlNode(inner, 0).replace(/\s+/g, ' ').trim();
 }
 
 function stripNoiseBlocks(html: string): string {
@@ -249,33 +322,52 @@ function extractMainHtml(html: string): string | undefined {
 }
 
 function htmlFragmentToText(fragment: string): string {
-  // Preserve <pre> code blocks verbatim without injecting spaces between highlight.js/prism <span> tokens.
+  // Preserve <pre> code blocks and inline <code> spans verbatim without injecting spaces between highlight <span> tokens.
   const codeBlocks: string[] = [];
-  const placeholder = 'MISAKAPREBLOCK';
-  const withPlaceholders = fragment.replace(/<pre\b(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/pre>/gi, (_match, inner: string) => {
-    const code = decodeHtmlEntities(
-      inner
-        .replace(/<br\s*\/?>/gi, '\n')
-        .replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, ''),
-    ).replace(/\r\n?/g, '\n').replace(/^\n+|\n+$/g, '');
-    if (!code.trim()) return '\n';
-    const idx = codeBlocks.length;
-    codeBlocks.push(code);
-    return `\n${placeholder}${idx}E\n`;
-  });
+  const inlineCodes: string[] = [];
+  const prePlaceholder = 'MISAKAPREBLOCK';
+  const codePlaceholder = 'MISAKAINLINECODE';
+  const withPlaceholders = fragment
+    .replace(/<pre\b(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/pre>/gi, (_match, inner: string) => {
+      const code = decodeHtmlEntities(
+        inner
+          .replace(/<br\s*\/?>/gi, '\n')
+          .replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, ''),
+      ).replace(/\r\n?/g, '\n').replace(/^\n+|\n+$/g, '');
+      if (!code.trim()) return '\n';
+      const idx = codeBlocks.length;
+      codeBlocks.push(code);
+      return `\n${prePlaceholder}${idx}E\n`;
+    })
+    .replace(/<code\b(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/code>/gi, (_match, inner: string) => {
+      const code = decodeHtmlEntities(
+        inner.replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, ''),
+      ).replace(/\s+/g, ' ').trim();
+      if (!code) return '';
+      const idx = inlineCodes.length;
+      inlineCodes.push(code);
+      return `${codePlaceholder}${idx}E`;
+    });
   const cleaned = withPlaceholders
     .replace(/<\/?(?:p|div|section|article|main|header|footer|aside|nav|li|tr|h[1-6]|br|hr|blockquote|pre)(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>/gi, '\n')
+    // Inline formatting tags should not inject spaces around punctuation/identifiers.
+    .replace(/<\/?(?:a|span|em|strong|b|i|u|s|sub|sup|small|mark|abbr|cite|var|kbd|samp|time)(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>/gi, '')
     // Quote-aware tag stripping prevents '>' inside attributes (e.g. Parsoid data-mw JSON) from leaking into body text.
     .replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, ' ');
-  const normalized = decodeHtmlEntities(cleaned)
+  const restoredInline = decodeHtmlEntities(cleaned)
+    .replace(new RegExp(`${codePlaceholder}(\\d+)E`, 'g'), (_m, idx: string) => inlineCodes[Number(idx)] ?? '');
+  const normalized = restoredInline
     .replace(/\[\s*(?:编辑|編輯|edit)\s*\]/gi, ' ')
     .replace(/[ \t\r\f\v]+/g, ' ')
+    .replace(/[ \t]+([,.;:!?)\]])/g, '$1')
+    .replace(/([([])[ \t]+/g, '$1')
     .replace(/\n[ \t]+/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
-  // Collapse consecutive identical non-empty lines produced by responsive desktop/mobile dual DOM.
+  // Collapse consecutive identical lines (dual DOM) and repeated long boilerplate paragraphs (e.g. ar5iv author footnotes).
   const lines = normalized.split('\n');
   const deduped: string[] = [];
+  const seenLongLines = new Set<string>();
   let prevNonEmpty = '';
   for (const line of lines) {
     const trimmed = line.trim();
@@ -283,7 +375,7 @@ function htmlFragmentToText(fragment: string): string {
       deduped.push('');
       continue;
     }
-    const preMatch = new RegExp(`^${placeholder}(\\d+)E$`).exec(trimmed);
+    const preMatch = new RegExp(`^${prePlaceholder}(\\d+)E$`).exec(trimmed);
     if (preMatch) {
       const code = codeBlocks[Number(preMatch[1])];
       if (code !== undefined) {
@@ -293,6 +385,10 @@ function htmlFragmentToText(fragment: string): string {
       continue;
     }
     if (trimmed === prevNonEmpty) continue;
+    if (trimmed.length >= 80) {
+      if (seenLongLines.has(trimmed)) continue;
+      seenLongLines.add(trimmed);
+    }
     prevNonEmpty = trimmed;
     deduped.push(trimmed);
   }
@@ -634,7 +730,8 @@ function isNonContentImageUrl(url: string): boolean {
     if (/(?:^|[.-])(?:opengraph|camo)(?:[.-]|$)/.test(hostname)) return true;
     if (/(?:^|\/)(?:social[_-]?previews?|icons?|avatars?|favicons?)(?:\/|$)/.test(pathname)) return true;
     if (/[!/](?:[1-5]?\d)x(?:[1-5]?\d)[a-z]?(?:\/|$)/.test(pathname)) return true;
-    return /(?:^|[-_.])(?:placeholder|spacer|blank|pixel|sprite|favicon|touch[-_]?icon|icon[-_.]\d+|logo|social[-_]?image|open[-_]?graph|og[-_]?(?:image|card|banner)|share[-_]?card)(?:[-_.]|$)/i.test(file);
+    if (/^\d{1,3}\.(?:png|gif|jpg|jpeg|webp)$/i.test(file)) return true;
+    return /(?:^|[-_.])(?:placeholder|spacer|blank|pixel|sprite|favicon|touch[-_]?icon|icon[-_.]\d+|logo|arrow\d*|social[-_]?image|open[-_]?graph|og[-_]?(?:image|card|banner)|share[-_]?card)(?:[-_.]|$)|[-_]card(?=\.[^.]+$)/i.test(file);
   } catch {
     return false;
   }

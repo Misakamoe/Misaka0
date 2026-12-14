@@ -232,7 +232,7 @@ describe('web fetch image extraction and direct image download', () => {
 
   it('extracts nested role=main text without Sphinx nav chrome, deduplicates Wikimedia thumb images, and maps 404/PDF accurately', async () => {
     const html = `
-      <html><head><title>Article Title</title><meta property="og:image" content="https://example.com/social-card.png" /></head><body>
+      <html><head><title>Article Title</title><meta property="og:image" content="https://example.com/cover-preview.png" /></head><body>
         <div class="related" role="navigation"><div>Navigation index modules Theme Auto Light Dark</div></div>
         <aside>Sidebar ads<img src="/side-ad.png" /></aside>
         <div role="main">
@@ -248,6 +248,15 @@ describe('web fetch image extraction and direct image download', () => {
             <pre><code><span class="k">const</span> <span class="v">fs</span> = <span class="fn">require</span>(<span class="s">'node:fs'</span>);
   <span class="fn">console</span>.<span class="fn">log</span>(fs);</code></pre>
             <math><semantics><mrow><mi>A</mi><mi>t</mi><mi>t</mi><mi>e</mi><mi>n</mi><mi>t</mi><mi>i</mi><mi>o</mi><mi>n</mi></mrow><annotation encoding="application/x-tex">Attention(Query, Key, Value)</annotation></semantics></math>
+            <p>Named entities: foo&mdash;bar&hellip; &lsquo;quote&rsquo; &ldquo;hi&rdquo; &copy; 2026 &rarr; OK.</p>
+            <p>Signature: <code><span class="n">abs</span>(<span class="p">number</span>, <span class="o">/</span>)</code> and <code><span class="n">x</span>.<span class="n">__aiter__</span>()</code>.</p>
+            <math><mrow><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></munderover><msubsup><mi>a</mi><mi>i</mi><mn>2</mn></msubsup><mo>+</mo><mtable><mtr><mtd><mn>1</mn></mtd><mtd><mn>0</mn></mtd></mtr><mtr><mtd><mn>0</mn></mtd><mtd><mn>2</mn></mtd></mtr></mtable></mrow></math>
+            <p>Equal contribution. Listing order is random. This long repeated author footnote should appear only once in extracted output.</p>
+            <p>Intervening author name</p>
+            <p>Equal contribution. Listing order is random. This long repeated author footnote should appear only once in extracted output.</p>
+            <img src="/assets/ar5iv_card.png" alt="ar5iv" width="600" height="400" />
+            <img src="/img/arrow2.png" alt="arrow" width="100" height="100" />
+            <img src="/dyz/01.png" alt="num" width="100" height="100" />
             <p>351,742 Commits</p>
             <p>351,742 Commits</p>
             <span class="mw-editsection">[ 编辑 ]</span>
@@ -294,9 +303,16 @@ describe('web fetch image extraction and direct image download', () => {
     expect(extracted.content).not.toContain('[ 编辑 ]');
     expect(extracted.content).not.toContain('Sidebar ads');
     expect(extracted.content).not.toContain('Copyright notice');
+    expect(extracted.content).toContain('Named entities: foo\u2014bar\u2026 \u2018quote\u2019 \u201chi\u201d \u00a9 2026 \u2192 OK.');
+    expect(extracted.content).toContain('Signature: abs(number, /) and x.__aiter__().');
+    expect(extracted.content).toContain('\u2211_(i=1)^(n)a_(i)^(2)+[1, 0; 0, 2]');
+    expect(extracted.content.match(/Equal contribution\. Listing order is random/g)).toHaveLength(1);
     expect(extracted.content.match(/351,742 Commits/g)).toHaveLength(1);
 
     const images = extractHtmlImages(html, 'https://example.com/post');
+    expect(images).not.toContain('https://example.com/assets/ar5iv_card.png');
+    expect(images).not.toContain('https://example.com/img/arrow2.png');
+    expect(images).not.toContain('https://example.com/dyz/01.png');
     expect(images[0]).toBe('https://upload.wikimedia.org/wikipedia/commons/3/3a/EAST_Tokamak.jpg');
     expect(images).not.toContain('https://upload.wikimedia.org/wikipedia/commons/thumb/3/3a/EAST_Tokamak.jpg/250px-EAST_Tokamak.jpg');
     expect(images).toContain('https://example.com/platform-025c2239.webp');
@@ -317,8 +333,8 @@ describe('web fetch image extraction and direct image download', () => {
     expect(images).not.toContain('https://example.com/hero.jpg?w=1200');
     expect(images).not.toContain('https://example.com/small-icon.png');
     expect(images).not.toContain('https://example.com/favicon.ico');
-    // Social preview card is appended only after real article images
-    expect(images.at(-1)).toBe('https://example.com/social-card.png');
+    // Cover fallback image is appended only after real article images
+    expect(images.at(-1)).toBe('https://example.com/cover-preview.png');
 
     const retrieval = createWebRetrieval({
       engine: 'duckduckgo',
