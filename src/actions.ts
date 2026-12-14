@@ -461,8 +461,16 @@ export class ActionExecutor {
 
   private parse(action: AnyAction, rawInput: unknown): unknown {
     const result = action.input.safeParse(rawInput);
-    if (!result.success) throw new AppError('INVALID_INPUT', [...new Set(result.error.issues.map(issue => issue.path.filter(part => typeof part !== 'symbol').join('.')).filter(Boolean))]);
-    if (Buffer.byteLength(canonical(result.data)) > MAX_ACTION_BYTES) throw new AppError('CAPACITY');
+    if (!result.success) {
+      const fields = [...new Set(result.error.issues.flatMap(issue => {
+        const path = issue.path.filter(part => typeof part !== 'symbol').join('.');
+        if (issue.code === 'unrecognized_keys' && Array.isArray(issue.keys)) {
+          return issue.keys.map(key => (path ? `${path}.${key}` : key));
+        }
+        return path ? [path] : [];
+      }))];
+      throw new AppError('INVALID_INPUT', fields);
+    }
     return result.data;
   }
 

@@ -311,17 +311,19 @@ async function safeHttpGet(
     lookup?: (hostname: string, signal: AbortSignal) => Promise<LookupAddress[]>;
     maxBytes?: number;
     maxRedirects?: number;
+    timeoutMs?: number;
   },
 ): Promise<{ finalUrl: string; status: number; contentType: string; body: Buffer }> {
   const http = options.http ?? networkGet;
   const maxBytes = options.maxBytes ?? 1024 * 1024;
   const maxRedirects = options.maxRedirects ?? 3;
+  const timeoutMs = options.timeoutMs ?? 20_000;
   let current = safeUrl(target);
   if (!current) throw new AiProtocolError('UNSAFE_URL', undefined, false);
   let method: 'GET' | 'POST' = options.method ?? 'GET';
   let requestBody = options.body;
   const timer = new AbortController();
-  const deadline = setTimeout(() => timer.abort(), 20_000);
+  const deadline = setTimeout(() => timer.abort(), timeoutMs);
   deadline.unref();
   const signal = AbortSignal.any([options.signal, timer.signal]);
   try {
@@ -481,7 +483,7 @@ function imageFileName(finalUrl: string, mimeType: string): string {
 async function fetchPublicPage(
   input: DeepSeekFetchInput,
   provider: AiSearchEngine,
-  options: { signal: AbortSignal; http?: NetworkTransport; lookup?: (hostname: string, signal: AbortSignal) => Promise<LookupAddress[]> },
+  options: { signal: AbortSignal; http?: NetworkTransport; lookup?: (hostname: string, signal: AbortSignal) => Promise<LookupAddress[]>; timeoutMs?: number },
 ): Promise<RetrievalResult> {
   const parsed = deepSeekFetchInputSchema.safeParse(input);
   if (!parsed.success) throw new AiProtocolError('INVALID_INPUT', undefined, false);
@@ -661,16 +663,6 @@ export function createWebRetrieval(settings: {
             headers: browserHeaders,
             parse: body => parseDuckDuckGoLiteHtml(body, count),
           },
-          {
-            stage: 'yahoo-html',
-            url: `https://search.yahoo.com/search?p=${encoded}&ei=UTF-8`,
-            headers: {
-              'user-agent': browserHeaders['user-agent'],
-              'accept-language': 'en-US,en;q=0.9',
-            },
-            checkRelevance: true,
-            parse: body => parseYahooHtml(body, count),
-          },
           // Guard Bing RSS with relevance filtering to reject unrelated anti-bot filler on datacenter IPs.
           {
             stage: 'bing-rss',
@@ -681,6 +673,16 @@ export function createWebRetrieval(settings: {
             },
             checkRelevance: true,
             parse: body => parseBingRss(body, count),
+          },
+          {
+            stage: 'yahoo-html',
+            url: `https://search.yahoo.com/search?p=${encoded}&ei=UTF-8`,
+            headers: {
+              'user-agent': browserHeaders['user-agent'],
+              'accept-language': 'en-US,en;q=0.9',
+            },
+            checkRelevance: true,
+            parse: body => parseYahooHtml(body, count),
           },
           {
             stage: `wiki-${wikiLang}`,
@@ -694,8 +696,12 @@ export function createWebRetrieval(settings: {
         ];
         let items: RawItem[] = [];
         let lastError: unknown;
+        let sawRateLimit = false;
+        let sawTimeout = false;
+        const skippedStages = new Set<string>();
         for (const attempt of attempts) {
           if (signal.aborted) break;
+          if (skippedStages.has(attempt.stage)) continue;
           const host = new URL(attempt.url).hostname;
           try {
             const response = await safeHttpGet(attempt.url, {
@@ -705,6 +711,7 @@ export function createWebRetrieval(settings: {
               http: settings.http,
               lookup: settings.lookup,
               headers: attempt.headers,
+              timeoutMs: 6_000,
             });
             const decoded = new TextDecoder('utf-8', { fatal: false }).decode(response.body);
             const parsedItems = attempt.parse(decoded);
@@ -724,21 +731,33 @@ export function createWebRetrieval(settings: {
           } catch (error) {
             if (signal.aborted) throw error;
             lastError = error;
+            const status = error instanceof AiProtocolError ? error.status : undefined;
+            if (error instanceof AiProtocolError && (error.code === 'QUOTA' || status === 429 || status === 202)) {
+              sawRateLimit = true;
+              if (attempt.stage === 'ddg-html-post') skippedStages.add('ddg-html-get');
+              if (attempt.stage === 'ddg-lite-post') skippedStages.add('ddg-lite-get');
+            } else if (error instanceof AiProtocolError && error.code === 'TIMEOUT') {
+              sawTimeout = true;
+            }
             settings.onDiagnostic?.({
               engine: settings.engine,
               stage: attempt.stage,
               host,
-              ...(error instanceof AiProtocolError && error.status !== undefined ? { httpStatus: error.status } : {}),
+              ...(status !== undefined ? { httpStatus: status } : {}),
               code: error instanceof AiProtocolError ? error.code : 'NETWORK',
             });
           }
         }
-        if (!items.length && lastError) throw lastError;
+        if (!items.length && lastError) {
+          if (sawRateLimit) throw new AiProtocolError('QUOTA', 429, false);
+          if (sawTimeout) throw new AiProtocolError('TIMEOUT', undefined, false);
+          throw lastError;
+        }
         if (needContent && items.length) {
           for (const item of items.slice(0, 2)) {
             if (signal.aborted) break;
             try {
-              const fetched = await fetchPublicPage({ url: item.url }, 'duckduckgo', { signal, http: settings.http, lookup: settings.lookup });
+              const fetched = await fetchPublicPage({ url: item.url }, 'duckduckgo', { signal, http: settings.http, lookup: settings.lookup, timeoutMs: 6_000 });
               const first = fetched.results[0];
               if (first?.content) item.content = first.content;
             } catch { /* Individual page fetch failure does not fail the search result list. */ }

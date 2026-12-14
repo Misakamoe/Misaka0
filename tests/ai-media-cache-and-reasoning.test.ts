@@ -338,4 +338,43 @@ describe('web fetch image extraction and direct image download', () => {
       data: { reference: ref, name: 'cached.png', mimeType: 'image/png', size: TINY_PNG.byteLength, delivered: true, expiresAt: expect.any(String) },
     });
   });
+
+  it('skips duplicate DuckDuckGo GET after 202 rate limit, surfaces QUOTA, and reports unrecognized fields on INVALID_INPUT', async () => {
+    const requested: string[] = [];
+    const retrieval = createWebRetrieval({
+      engine: 'duckduckgo',
+      lookup: async () => [{ address: '93.184.216.34', family: 4 }],
+      http: async (url, opts) => {
+        requested.push(`${opts.method ?? 'GET'} ${url.hostname}${url.pathname}`);
+        if (url.hostname.endsWith('duckduckgo.com')) {
+          return { status: 202, headers: { 'content-type': 'text/html' }, body: Readable.from([Buffer.from('challenge')]) };
+        }
+        return { status: 503, headers: { 'content-type': 'text/plain' }, body: Readable.from([Buffer.from('down')]) };
+      },
+    });
+    await expect(retrieval.search({ query: 'typescript 6', count: 5 }, { signal: new AbortController().signal })).rejects.toMatchObject({ code: 'QUOTA', status: 429 });
+    expect(requested).toContain('POST html.duckduckgo.com/html/');
+    expect(requested).not.toContain('GET html.duckduckgo.com/html/');
+    expect(requested).toContain('POST lite.duckduckgo.com/lite/');
+    expect(requested).not.toContain('GET lite.duckduckgo.com/lite/');
+
+    const core = await coreFixture();
+    cleanups.push(core.close);
+    const ai = new AiService({
+      config: { botToken: '12345:TEST_TOKEN', adminIds: [1], dataDir: core.directory, logLevel: 'silent', pollingTimeout: 1, requestTimeout: 5, dropPendingUpdates: false, web: { enabled: false, host: '127.0.0.1', port: 8080 }, ai: { secrets: { TEST_KEY: 'sk-test-123456' } } },
+      access: core.access,
+    });
+    const executor = new ActionExecutor({
+      access: core.access, configuration: core.configuration, aliases: core.aliases, rss: core.rss, rate: core.rate,
+      weather: core.weather, stickers: core.stickers, subconv: core.subconv, effects: core.effects, ai,
+      status: () => ({ uptimeSeconds: 1, updateCount: 0, authorizedGroupCount: 0, polling: 'running', http: 'disabled', lastApiError: null }),
+      aiPolicy: { available: ctx => ai.available(ctx), authorize: (ctx, id, eff) => ai.authorize(ctx, id, eff), approvalExempt: (ctx, id) => ai.approvalExempt(ctx, id) },
+    });
+    ai.attachExecutor(executor);
+    await ai.initialize();
+    cleanups.push(() => ai.stop());
+    const user = createInvocation({ actorId: 1, botId: 12345, source: 'telegram', language: 'en', chat: { id: 1, type: 'private' } });
+    const rejected = await executor.execute(user, 'ai.search', { query: 'hello', limit: 3 });
+    expect(rejected).toMatchObject({ status: 'rejected', error: { code: 'INVALID_INPUT', fields: ['limit'] } });
+  });
 });

@@ -260,7 +260,7 @@ export function createAiTransport(dependencies: AiTransportDependencies = {}): A
           return value;
         });
         response = await abortable(pending, signal);
-        if (response.status === 429 && attempt < maxRetries) {
+        if ([429, 502, 503, 504].includes(response.status) && attempt < maxRetries) {
           const delayMs = parseRetryAfterMs(response.headers['retry-after']) ?? retryBackoffMs[attempt] ?? 2500;
           response.body.destroy();
           response = undefined;

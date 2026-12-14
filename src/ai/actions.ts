@@ -101,7 +101,7 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
     aiDescription: 'Forget one explicitly saved personal fact only after the owner confirms deletion at the displayed revision.',
     execute: (input, context) => ({ deleted: service.data(context).memoryDelete(aiScope(context), input.id, input.revision) }) });
 
-  const retrieval = { scopes: ['private', 'group'], sources: ['telegram', 'http', 'ai'], permission: 'any', aiVisible: true, timeoutMs: 35_000, effect: 'read' } as const;
+  const retrieval = { scopes: ['private', 'group'], sources: ['telegram', 'http', 'ai'], permission: 'any', aiVisible: true, timeoutMs: 22_000, effect: 'read' } as const;
   executor.register({ ...personal, sources: ['ai'], aiVisible: true, id: 'ai.files.from_sticker', effect: 'read',
     aiDescription: 'Import one current private sticker.sources handle into an owned file reference for approved script processing. No private Telegram file ID or URL is exposed. Animated/video stickers are files, not general video understanding.',
     input: z.strictObject({ sourceRef: z.string().regex(/^[a-f0-9]{24}$/) }),
