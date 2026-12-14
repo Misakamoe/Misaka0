@@ -246,13 +246,14 @@ describe('web fetch image extraction and direct image download', () => {
             <p>351,742 Commits</p>
             <span class="mw-editsection">[ 编辑 ]</span>
             <div class="sidebar">Non-ARIA sidebar noise</div>
-            <img src="https://upload.wikimedia.org/wikipedia/commons/3/3a/EAST_Tokamak.jpg?utm_source=zh.wikipedia.org" width="800" height="600" />
-            <img src="https://upload.wikimedia.org/wikipedia/commons/thumb/3/3a/EAST_Tokamak.jpg/250px-EAST_Tokamak.jpg" width="250" height="180" />
-            <img src="/platform.webp" width="800" height="600" />
-            <img src="/platform-dark.webp" width="800" height="600" />
+            <img src="https://upload.wikimedia.org/wikipedia/commons/3/3a/EAST_Tokamak.jpg?utm_source=zh.wikipedia.org" alt="EAST" width="800" height="600" />
+            <img src="https://upload.wikimedia.org/wikipedia/commons/thumb/3/3a/EAST_Tokamak.jpg/250px-EAST_Tokamak.jpg" alt="EAST thumb" width="250" height="180" />
+            <img src="/platform-025c2239.webp" alt="Platform" width="800" height="600" />
+            <img src="/platform-dark-5652b3aa.webp" alt="Platform dark" width="800" height="600" />
             <img src="/grey-placeholder.png" width="800" height="600" />
-            <img src="/hero.jpg?w=400" width="400" height="300" />
-            <img src="/hero.jpg?w=1200" width="1200" height="900" />
+            <img src="/no-alt-badge.png" width="120" height="120" />
+            <img src="/hero.jpg?w=400" alt="Hero" width="400" height="300" />
+            <img src="/hero.jpg?w=1200" alt="Hero HD" width="1200" height="900" />
             <img src="/small-icon.png" style="width: 24px; height: 24px" />
             <img src="/favicon.ico" />
           </div>
@@ -272,11 +273,12 @@ describe('web fetch image extraction and direct image download', () => {
     expect(extracted.content.match(/351,742 Commits/g)).toHaveLength(1);
 
     const images = extractHtmlImages(html, 'https://example.com/post');
-    expect(images[0]).toBe('https://upload.wikimedia.org/wikipedia/commons/3/3a/EAST_Tokamak.jpg?utm_source=zh.wikipedia.org');
+    expect(images[0]).toBe('https://upload.wikimedia.org/wikipedia/commons/3/3a/EAST_Tokamak.jpg');
     expect(images).not.toContain('https://upload.wikimedia.org/wikipedia/commons/thumb/3/3a/EAST_Tokamak.jpg/250px-EAST_Tokamak.jpg');
-    expect(images).toContain('https://example.com/platform.webp');
-    expect(images).not.toContain('https://example.com/platform-dark.webp');
+    expect(images).toContain('https://example.com/platform-025c2239.webp');
+    expect(images).not.toContain('https://example.com/platform-dark-5652b3aa.webp');
     expect(images).not.toContain('https://example.com/grey-placeholder.png');
+    expect(images).not.toContain('https://example.com/no-alt-badge.png');
     expect(images).toContain('https://example.com/hero.jpg?w=400');
     expect(images).not.toContain('https://example.com/hero.jpg?w=1200');
     expect(images).not.toContain('https://example.com/small-icon.png');

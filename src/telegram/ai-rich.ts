@@ -235,22 +235,58 @@ function extractExpandableQuotes(text: string): { source: string; sentinel: stri
         continue;
       }
       if (/^[ \t]{0,3}\*\*>/.test(line)) {
-        const collected: string[] = [stripUnmatchedTrailingBold(line.replace(/^[ \t]{0,3}\*\*>[ \t]?/, ''))];
+        const summary = stripUnmatchedTrailingBold(line.replace(/^[ \t]{0,3}\*\*>[ \t]?/, '')).trim();
         i++;
-        while (i < lines.length && /^[ \t]{0,3}>/.test(lines[i]!)) {
-          collected.push(stripUnmatchedTrailingBold(lines[i]!.replace(/^[ \t]{0,3}>[ \t]?/, '')));
-          i++;
+        const bodyLines: string[] = [];
+        if (i < lines.length && /^[ \t]{0,3}>/.test(lines[i]!)) {
+          while (i < lines.length && /^[ \t]{0,3}>/.test(lines[i]!)) {
+            bodyLines.push(stripUnmatchedTrailingBold(lines[i]!.replace(/^[ \t]{0,3}>[ \t]?/, '')));
+            i++;
+          }
+          if (bodyLines.length && bodyLines.at(-1)!.endsWith('||')) {
+            bodyLines[bodyLines.length - 1] = stripUnmatchedTrailingBold(bodyLines.at(-1)!.slice(0, -2));
+          }
+        } else {
+          // Support compact **> Title followed directly by body lines without repeating '>' prefixes.
+          let innerFence: { ch: string; len: number } | undefined;
+          while (i < lines.length) {
+            const cur = lines[i]!;
+            const curTrim = cur.trimStart();
+            if (innerFence) {
+              bodyLines.push(cur);
+              if (new RegExp(`^${innerFence.ch}{${innerFence.len},}\\s*$`).test(curTrim)) innerFence = undefined;
+              i++;
+              continue;
+            }
+            if (/^[ \t]{0,3}\*\*>/.test(cur)) break;
+            const fMatch = /^(`{3,}|~{3,})/.exec(curTrim);
+            if (fMatch) {
+              innerFence = { ch: fMatch[1]![0]!, len: fMatch[1]!.length };
+              bodyLines.push(cur);
+              i++;
+              continue;
+            }
+            if (!cur.trim()) {
+              // Keep blank line inside the collapsible body only when followed by a list or fenced code block.
+              let peek = i + 1;
+              while (peek < lines.length && !lines[peek]!.trim()) peek++;
+              const nextLine = lines[peek]?.trimStart() ?? '';
+              if (nextLine && /^(?:[-*+]\s|\d+\.\s|`{3,}|~{3,})/.test(nextLine)) {
+                bodyLines.push('');
+                i++;
+                continue;
+              }
+              break;
+            }
+            if (/^(?:#{1,6}\s|[-*_]{3,}\s*$)/.test(curTrim) && bodyLines.length > 0) break;
+            bodyLines.push(stripUnmatchedTrailingBold(cur));
+            i++;
+          }
         }
-        if (collected.length && collected.at(-1)!.endsWith('||')) {
-          collected[collected.length - 1] = stripUnmatchedTrailingBold(collected.at(-1)!.slice(0, -2));
-        }
-        const cleanedLines = collected.map(item => item.trimEnd());
-        const firstNonEmpty = cleanedLines.findIndex(item => item.trim().length > 0);
-        if (firstNonEmpty >= 0) {
-          const summary = cleanedLines[firstNonEmpty]!.trim();
-          const rest = cleanedLines.slice(firstNonEmpty + 1).join('\n').trim();
+        const body = bodyLines.join('\n').trim();
+        if (summary) {
           const id = entries.length;
-          entries.push({ summary, body: rest || summary });
+          entries.push({ summary, body: body || summary });
           out.push('', `${sentinel}${id}E`, '');
           continue;
         }
@@ -386,8 +422,8 @@ export function aiAnswerContent(text: string): AnswerContent {
   }
   const literal: AnswerContent = { blocks: [{ type: 'paragraph', text }], skip_entity_detection: true };
   const math = extractMath(text);
-  const expandable = extractExpandableQuotes(math.source);
-  const underline = extractUnderline(expandable.source);
+  const underline = extractUnderline(math.source);
+  const expandable = extractExpandableQuotes(underline.source);
   const mathTokenRe = math.sentinel ? new RegExp(`${math.sentinel}(I|B)(\\d+)E`, 'g') : undefined;
   const blockTokenRe = math.sentinel ? new RegExp(`${math.sentinel}B(\\d+)E`, 'g') : undefined;
   const expandableTokenRe = expandable.sentinel ? new RegExp(`^${expandable.sentinel}(\\d+)E$`) : undefined;
@@ -520,7 +556,10 @@ export function aiAnswerContent(text: string): AnswerContent {
           disableParsingRawHTML: true, disableAutoLink: true, disableFrontmatter: true,
           evalUnserializableExpressions: false, optimizeForStreaming: false, forceBlock: true,
         });
-        const summaryNodes = summaryAst[0]?.type === RuleType.paragraph ? summaryAst[0].children : summaryAst;
+        const firstSummary = summaryAst[0];
+        const summaryText: RichText = firstSummary?.type === RuleType.paragraph || firstSummary?.type === RuleType.heading
+          ? inline(firstSummary.children, depth + 2)
+          : leaf(entry.summary);
         const bodyAst = parser(entry.body, {
           disableParsingRawHTML: true, disableAutoLink: true, disableFrontmatter: true,
           evalUnserializableExpressions: false, optimizeForStreaming: false, forceBlock: true,
@@ -529,7 +568,7 @@ export function aiAnswerContent(text: string): AnswerContent {
         take(depth + 1);
         result.push({
           type: 'details',
-          summary: { type: 'bold', text: inline(summaryNodes, depth + 2) },
+          summary: { type: 'bold', text: summaryText },
           blocks: render(bodyAst, depth + 1),
         });
         return;
@@ -681,10 +720,12 @@ export function aiAnswerContent(text: string): AnswerContent {
           result.push({ type: 'table', is_bordered: true, is_compact: true,
             cells: [node.header, ...node.cells].map((row, rowIndex) => {
               take(depth + 1, 1);
-              if (row.length > columns) throw new Error('Unsupported table width');
               return Array.from({ length: columns }, (_, column) => {
                 take(depth + 2);
-                return { text: inline(row[column] ?? [], depth + 3), align: node.align[column] ?? 'left', valign: 'top' as const,
+                const cellNodes = column === columns - 1 && row.length > columns
+                  ? row.slice(column).flatMap((part, idx) => (idx ? [{ type: RuleType.text, text: ' | ' }, ...part] : part))
+                  : (row[column] ?? []);
+                return { text: inline(cellNodes, depth + 3), align: node.align[column] ?? 'left', valign: 'top' as const,
                   ...(rowIndex === 0 ? { is_header: true as const } : {}) };
               });
             }) });
@@ -702,7 +743,7 @@ export function aiAnswerContent(text: string): AnswerContent {
   };
 
   try {
-    const ast = parser(underline.source, {
+    const ast = parser(expandable.source, {
       disableParsingRawHTML: true, disableAutoLink: true, disableFrontmatter: true,
       evalUnserializableExpressions: false, optimizeForStreaming: false, forceBlock: true,
     });

@@ -152,24 +152,68 @@ function stripChromeBlocks(html: string): string {
   return cleaned;
 }
 
+function stripLinkDenseBlocks(html: string): string {
+  // General Readability-style link-density pruning: drops nav bars, link-heavy sidebars,
+  // breadcrumbs, and footer link rows regardless of site-specific class/id naming.
+  const openPattern = /<(ul|ol|tr|div|section)\b[^>]*>/gi;
+  let out = '';
+  let cursor = 0;
+  let match: RegExpExecArray | null;
+  while ((match = openPattern.exec(html)) !== null) {
+    if (match.index < cursor) continue;
+    const tag = match[1]!.toLowerCase();
+    const afterOpen = match.index + match[0].length;
+    const closeIdx = findMatchingClose(html, tag, afterOpen);
+    if (closeIdx < 0) continue;
+    const closeEnd = html.indexOf('>', closeIdx);
+    const blockEnd = closeEnd < 0 ? html.length : closeEnd + 1;
+    const inner = html.slice(afterOpen, closeIdx);
+    if (inner.length <= 20_000 && !/<(?:article|main)\b/i.test(inner)) {
+      let linkCount = 0;
+      let linkChars = 0;
+      for (const link of inner.matchAll(/<a\b[^>]*>([\s\S]*?)<\/a>/gi)) {
+        linkCount++;
+        linkChars += stripTags(link[1]!).length;
+      }
+      if (linkCount >= 5) {
+        const totalChars = stripTags(inner).length;
+        const nonLinkChars = Math.max(0, totalChars - linkChars);
+        if (totalChars > 0 && linkChars / totalChars >= 0.65 && nonLinkChars < 80) {
+          out += html.slice(cursor, match.index) + ' ';
+          cursor = blockEnd;
+          openPattern.lastIndex = cursor;
+          continue;
+        }
+      }
+    }
+  }
+  return out + html.slice(cursor);
+}
+
 function extractMainHtml(html: string): string | undefined {
-  const candidates: string[] = [];
-  const collect = (openPattern: RegExp) => {
+  const collect = (openPattern: RegExp): string[] => {
+    const list: string[] = [];
     openPattern.lastIndex = 0;
     let match: RegExpExecArray | null;
     while ((match = openPattern.exec(html)) !== null) {
       const tag = match[1]!.toLowerCase();
       const afterOpen = match.index + match[0].length;
       const closeIdx = findMatchingClose(html, tag, afterOpen);
-      if (closeIdx > afterOpen) {
-        candidates.push(html.slice(afterOpen, closeIdx));
-      }
+      if (closeIdx > afterOpen) list.push(html.slice(afterOpen, closeIdx));
     }
+    return list;
   };
-  collect(/<(article|main)\b[^>]*>/gi);
-  collect(/<(div|section)\b[^>]*\brole=["']main["'][^>]*>/gi);
-  if (!candidates.length) return undefined;
-  return candidates.sort((a, b) => b.length - a.length)[0];
+  const pickBest = (candidates: string[]): string | undefined => {
+    if (!candidates.length) return undefined;
+    return candidates
+      .map(fragment => ({ fragment, score: stripTags(fragment).length }))
+      .sort((a, b) => b.score - a.score)[0]?.fragment;
+  };
+  // Prefer <article> over <main> when substantial so app shells wrapping file trees + sidebars + <article> isolate the article.
+  const bestArticle = pickBest(collect(/<(article)\b[^>]*>/gi));
+  if (bestArticle && stripTags(bestArticle).length >= 120) return bestArticle;
+  const mains = [...collect(/<(main)\b[^>]*>/gi), ...collect(/<(div|section)\b[^>]*\brole=["']main["'][^>]*>/gi)];
+  return pickBest(mains) ?? bestArticle;
 }
 
 function htmlFragmentToText(fragment: string): string {
@@ -205,11 +249,17 @@ export function extractHtmlText(html: string): { title: string; content: string 
   const body = stripNoiseBlocks(html);
   const mainHtml = extractMainHtml(body);
   if (mainHtml) {
-    const mainText = htmlFragmentToText(stripChromeBlocks(mainHtml));
+    const cleanedMain = stripChromeBlocks(mainHtml);
+    const prunedMain = htmlFragmentToText(stripLinkDenseBlocks(cleanedMain));
+    if (prunedMain.length >= 120) return { title, content: prunedMain };
+    const mainText = htmlFragmentToText(cleanedMain);
     if (mainText.length >= 120) return { title, content: mainText };
   }
-  const withoutChrome = htmlFragmentToText(stripChromeBlocks(body));
-  if (withoutChrome.length > 0) return { title, content: withoutChrome };
+  const withoutChrome = stripChromeBlocks(body);
+  const prunedBody = htmlFragmentToText(stripLinkDenseBlocks(withoutChrome));
+  if (prunedBody.length >= 80) return { title, content: prunedBody };
+  const bodyText = htmlFragmentToText(withoutChrome);
+  if (bodyText.length > 0) return { title, content: bodyText };
   return { title, content: htmlFragmentToText(body) };
 }
 
@@ -474,24 +524,41 @@ function detectImageMime(bytes: Buffer): 'image/png' | 'image/jpeg' | 'image/web
   return undefined;
 }
 
+function stripTrackingParams(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    let changed = false;
+    for (const key of [...parsed.searchParams.keys()]) {
+      const lower = key.toLowerCase();
+      if (lower.startsWith('utm_') || lower === 'fbclid' || lower === 'gclid') {
+        parsed.searchParams.delete(key);
+        changed = true;
+      }
+    }
+    return changed ? parsed.href : rawUrl;
+  } catch {
+    return rawUrl;
+  }
+}
+
 function imageDedupeKey(rawUrl: string): string {
   try {
     const parsed = new URL(rawUrl);
     for (const key of [...parsed.searchParams.keys()]) {
-      if (['w', 'width', 'h', 'height', 'size', 'resize', 'dpr', 'quality', 'q', 'fbclid', 'gclid', 'ref'].includes(key.toLowerCase())
-        || key.toLowerCase().startsWith('utm_')) {
+      const lower = key.toLowerCase();
+      if (['w', 'width', 'h', 'height', 'size', 'resize', 'dpr', 'quality', 'q', 'fbclid', 'gclid', 'ref'].includes(lower)
+        || lower.startsWith('utm_')) {
         parsed.searchParams.delete(key);
       }
     }
-    // Normalize Wikimedia thumbnail paths (/wikipedia/<proj>/thumb/<a/ab/File.ext>/<N>px-<File.ext>)
-    // and light/dark or retina (@2x/@3x) variants so duplicates collapse into one slot.
+    // Normalize Wikimedia thumbnail paths, light/dark variants, retina suffixes, and build hashes.
     let pathname = parsed.pathname;
     const wikiThumb = /^(\/wikipedia\/[^/]+)\/thumb\/([^/]+\/[^/]+\/[^/]+)\/[^/]+$/i.exec(pathname);
     if (wikiThumb) {
       pathname = `${wikiThumb[1]}/${wikiThumb[2]}`;
     } else {
       pathname = pathname.replace(/\/(\d+px-)?([^/]+)$/, (_m, _px, file: string) =>
-        `/${file.replace(/(?:[-_](?:dark|light)|@[23]x)(?=\.[^.]+$)/i, '')}`);
+        `/${file.replace(/(?:[-_](?:dark|light)|[-_.][0-9a-f]{6,}|@[23]x)+(?=\.[^.]+$)/gi, '')}`);
     }
     return `${parsed.origin}${pathname}${parsed.search ? `?${parsed.searchParams.toString()}` : ''}`;
   } catch {
@@ -499,25 +566,30 @@ function imageDedupeKey(rawUrl: string): string {
   }
 }
 
-function isPlaceholderImageUrl(url: string): boolean {
+function isNonContentImageUrl(url: string): boolean {
   try {
-    const file = new URL(url).pathname.split('/').pop() ?? '';
-    return /(?:^|[-_.])(?:placeholder|spacer|blank|pixel|sprite|favicon)(?:[-_.]|$)/i.test(file);
+    const parsed = new URL(url);
+    const file = parsed.pathname.split('/').pop() ?? '';
+    return /(?:^|[-_.])(?:placeholder|spacer|blank|pixel|sprite|favicon|social[-_]?image|opengraph|og[-_]?image|share[-_]?card)(?:[-_.]|$)/i.test(file);
   } catch {
     return false;
   }
 }
 
-function isTinyImgTag(tag: string): boolean {
+function isTinyOrDecorativeImgTag(tag: string): boolean {
+  if (/\baria-hidden\s*=\s*["']true["']/i.test(tag) || /\brole\s*=\s*["'](?:presentation|none)["']/i.test(tag)) return true;
+  const altMatch = /\balt\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(tag);
+  const hasAlt = Boolean((altMatch?.[1] ?? altMatch?.[2] ?? '').trim());
+  const minPx = hasAlt ? 64 : 200;
   for (const match of tag.matchAll(/\b(?:width|height)\s*=\s*["']?(\d+)(?:px)?["']?/gi)) {
     const px = Number.parseInt(match[1]!, 10);
-    if (Number.isFinite(px) && px > 0 && px < 64) return true;
+    if (Number.isFinite(px) && px > 0 && px < minPx) return true;
   }
   const styleMatch = /\bstyle\s*=\s*["']([^"']+)["']/i.exec(tag);
   if (styleMatch) {
     for (const match of styleMatch[1]!.matchAll(/\b(?:width|height)\s*:\s*(\d+)px\b/gi)) {
       const px = Number.parseInt(match[1]!, 10);
-      if (Number.isFinite(px) && px > 0 && px < 64) return true;
+      if (Number.isFinite(px) && px > 0 && px < minPx) return true;
     }
   }
   return false;
@@ -532,8 +604,8 @@ export function extractHtmlImages(html: string, baseUrl: string): string[] {
     if (!decoded || /^(data:|javascript:|blob:)/i.test(decoded)) return;
     let resolved: string;
     try { resolved = new URL(decoded, baseUrl).href; } catch { return; }
-    const checked = safeUrl(resolved);
-    if (!checked || /\.(?:svg|ico)(?:[?#]|$)/i.test(checked) || isPlaceholderImageUrl(checked)) return;
+    const checked = safeUrl(stripTrackingParams(resolved));
+    if (!checked || /\.(?:svg|ico)(?:[?#]|$)/i.test(checked) || isNonContentImageUrl(checked)) return;
     const key = imageDedupeKey(checked);
     if (seen.has(key)) return;
     seen.add(key);
@@ -542,16 +614,18 @@ export function extractHtmlImages(html: string, baseUrl: string): string[] {
   const scanImgs = (fragment: string) => {
     for (const match of fragment.matchAll(/<img\b[^>]*\bsrc=["']([^"']+)["'][^>]*>/gi)) {
       if (images.length >= 8) break;
-      if (isTinyImgTag(match[0])) continue;
+      if (isTinyOrDecorativeImgTag(match[0])) continue;
       push(match[1]);
     }
   };
   const body = stripNoiseBlocks(html);
   const mainHtml = extractMainHtml(body);
-  if (mainHtml) scanImgs(stripChromeBlocks(mainHtml));
-  if (images.length < 8) scanImgs(stripChromeBlocks(body));
-  if (images.length < 8) scanImgs(body);
-  // Fall back to OpenGraph / Twitter preview cards only when article images did not fill the slots.
+  if (mainHtml) {
+    scanImgs(stripLinkDenseBlocks(stripChromeBlocks(mainHtml)));
+  } else {
+    scanImgs(stripLinkDenseBlocks(stripChromeBlocks(body)));
+  }
+  // Fall back to OpenGraph / Twitter cover cards only when article images did not fill the slots.
   if (images.length < 8) {
     for (const match of html.matchAll(/<meta\b[^>]*\b(?:property|name)=["'](?:og:image|og:image:secure_url|twitter:image)["'][^>]*\bcontent=["']([^"']+)["'][^>]*>/gi)) {
       push(match[1]);

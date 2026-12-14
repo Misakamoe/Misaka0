@@ -321,6 +321,61 @@ describe('AI rich presentation safety', () => {
       }],
       skip_entity_detection: true,
     });
+    const compactDetails = [
+      '**> 甲 空行实验',
+      '这是折叠体内的一段正文。',
+      '',
+      '- 列表甲',
+      '- 列表乙',
+      '',
+      '**> 乙 无段落直接列表',
+      '- 列表甲',
+      '- 列表乙',
+      '',
+      '**> 丙 行内样式',
+      '这行含 **粗体** 、*斜体* 、`行内代码` 与 [一个链接](https://example.com) 。',
+      '',
+      '**> 丁 代码块',
+      '```js',
+      'const a = 1;',
+      '```',
+      '',
+      '折叠块外的普通总结。',
+    ].join('\n');
+    expect(aiAnswerContent(compactDetails)).toEqual({
+      blocks: [
+        {
+          type: 'details',
+          summary: { type: 'bold', text: '甲 空行实验' },
+          blocks: [
+            paragraph('这是折叠体内的一段正文。'),
+            { type: 'list', items: [{ blocks: [paragraph('列表甲')] }, { blocks: [paragraph('列表乙')] }] },
+          ],
+        },
+        {
+          type: 'details',
+          summary: { type: 'bold', text: '乙 无段落直接列表' },
+          blocks: [
+            { type: 'list', items: [{ blocks: [paragraph('列表甲')] }, { blocks: [paragraph('列表乙')] }] },
+          ],
+        },
+        {
+          type: 'details',
+          summary: { type: 'bold', text: '丙 行内样式' },
+          blocks: [paragraph([
+            '这行含 ', { type: 'bold', text: '粗体' }, ' 、', { type: 'italic', text: '斜体' }, ' 、',
+            { type: 'code', text: '行内代码' }, ' 与 ', { type: 'url', text: '一个链接', url: 'https://example.com' }, ' 。',
+          ])],
+        },
+        {
+          type: 'details',
+          summary: { type: 'bold', text: '丁 代码块' },
+          blocks: [{ type: 'pre', text: 'const a = 1;', language: 'js' }],
+        },
+        paragraph('折叠块外的普通总结。'),
+      ],
+      skip_entity_detection: true,
+    });
     expect(aiAnswerContent('> [!NOTE]\n> keep note')).toEqual({
       blocks: [{ type: 'blockquote', blocks: [paragraph({ type: 'bold', text: 'NOTE' }), paragraph('keep note')] }],
       skip_entity_detection: true,

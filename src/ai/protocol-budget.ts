@@ -11,8 +11,10 @@ export async function enforceInputBudget(context: ProtocolContext, request: Gene
       const records = body.messages as Record<string, unknown>[];
       if (records.some(record => Array.isArray(record.content) && record.content.some(value => object(value).type !== 'text'))) throw new AiProtocolError('UNSUPPORTED', undefined, false);
     }
-    // Text-only callers can use the conservative encoded-byte bound without a second API request.
-    if (request.maxInputTokens !== undefined && Buffer.byteLength(boundedJson(body, context.limits.requestBytes)) > request.maxInputTokens) throw new AiProtocolError('INPUT_LIMIT', undefined, false);
+    // Text-only callers use a conservative ~2.5 UTF-8 bytes/token bound without a second API request.
+    if (request.maxInputTokens !== undefined && Math.ceil(Buffer.byteLength(boundedJson(body, context.limits.requestBytes)) / 2.5) > request.maxInputTokens) {
+      throw new AiProtocolError('INPUT_LIMIT', undefined, false);
+    }
     return;
   }
   const { protocol, origin, basePath, model, apiKey } = context.profile;
@@ -21,7 +23,9 @@ export async function enforceInputBudget(context: ProtocolContext, request: Gene
     if (context.profile.mediaTokenPolicy !== 'bounded') throw new AiProtocolError('MEDIA_COUNT_UNAVAILABLE', undefined, false);
     // Bound textual context separately; compressed image bytes are not a token count.
     boundedJson(body, context.limits.requestBytes);
-    if (Buffer.byteLength(boundedJson(compactBody, context.limits.requestBytes)) > limit) throw new AiProtocolError('INPUT_LIMIT', undefined, false);
+    if (Math.ceil(Buffer.byteLength(boundedJson(compactBody, context.limits.requestBytes)) / 2.5) > limit) {
+      throw new AiProtocolError('INPUT_LIMIT', undefined, false);
+    }
     if (context.files.some(ref => ref.expiresAt <= Date.now())) throw new AiProtocolError('CONTINUATION_MISMATCH', undefined, false);
     options.signal.throwIfAborted();
   };
