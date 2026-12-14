@@ -293,9 +293,17 @@ describe('AI rich presentation safety', () => {
     expect(aiAnswerContent(source)).toEqual(literal(source));
   });
 
-  it('renders Telegram ||spoiler|| syntax and GitHub alert blockquotes without falling back to literal text', () => {
+  it('renders Telegram ||spoiler||, inline \\[...\\] LaTeX, **> expandable blockquotes, and GitHub alert blockquotes', () => {
     expect(aiAnswerContent('Answer is ||hidden secret|| and `||code||` stays literal.')).toEqual({
       blocks: [paragraph(['Answer is ', { type: 'spoiler', text: 'hidden secret' }, ' and ', { type: 'code', text: '||code||' }, ' stays literal.'])],
+      skip_entity_detection: true,
+    });
+    expect(aiAnswerContent('Maxwell: \\[\\nabla \\times \\vec{B} = \\mu_0 \\vec{J}\\] and \\[link\\] stays literal.')).toEqual({
+      blocks: [paragraph(['Maxwell: ', { type: 'mathematical_expression', expression: '\\nabla \\times \\vec{B} = \\mu_0 \\vec{J}' }, ' and [link] stays literal.'])],
+      skip_entity_detection: true,
+    });
+    expect(aiAnswerContent('**> First **bold** line\n> Second line||')).toEqual({
+      blocks: [{ type: 'expandable_blockquote', text: ['First ', { type: 'bold', text: 'bold' }, ' line\nSecond line'] }],
       skip_entity_detection: true,
     });
     expect(aiAnswerContent('> [!NOTE]\n> keep note')).toEqual({

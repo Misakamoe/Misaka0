@@ -98,6 +98,44 @@ function stripTags(html: string): string {
   return decodeHtmlEntities(html.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
 }
 
+function findMatchingClose(html: string, tag: string, afterOpen: number): number {
+  const re = new RegExp(`<(\\/?)${tag}\\b[^>]*>`, 'gi');
+  re.lastIndex = afterOpen;
+  let depth = 1;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(html)) !== null) {
+    if (match[1] === '/') {
+      depth--;
+      if (depth === 0) return match.index;
+    } else if (!match[0].endsWith('/>')) {
+      depth++;
+    }
+  }
+  return -1;
+}
+
+function stripBalancedByPattern(html: string, openPattern: RegExp): string {
+  let out = '';
+  let cursor = 0;
+  openPattern.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = openPattern.exec(html)) !== null) {
+    if (match.index < cursor) continue;
+    const tag = match[1]!.toLowerCase();
+    const afterOpen = match.index + match[0].length;
+    const closeIdx = findMatchingClose(html, tag, afterOpen);
+    out += html.slice(cursor, match.index) + ' ';
+    if (closeIdx < 0) {
+      cursor = afterOpen;
+    } else {
+      const closeEnd = html.indexOf('>', closeIdx);
+      cursor = closeEnd < 0 ? html.length : closeEnd + 1;
+    }
+    openPattern.lastIndex = cursor;
+  }
+  return out + html.slice(cursor);
+}
+
 function stripNoiseBlocks(html: string): string {
   return html
     .replace(/<!--[\s\S]*?-->/g, ' ')
@@ -105,17 +143,27 @@ function stripNoiseBlocks(html: string): string {
 }
 
 function stripChromeBlocks(html: string): string {
-  return html.replace(/<(nav|header|footer|aside)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ');
+  let cleaned = stripBalancedByPattern(html, /<(nav|header|footer|aside)\b[^>]*>/gi);
+  cleaned = stripBalancedByPattern(cleaned, /<(div|section|ul)\b[^>]*\brole=["'](?:navigation|banner|contentinfo|complementary|search)["'][^>]*>/gi);
+  return cleaned;
 }
 
 function extractMainHtml(html: string): string | undefined {
   const candidates: string[] = [];
-  for (const match of html.matchAll(/<(article|main)\b[^>]*>([\s\S]*?)<\/\1>/gi)) {
-    if (match[2]) candidates.push(match[2]);
-  }
-  for (const match of html.matchAll(/<(div|section)\b[^>]*\brole=["']main["'][^>]*>([\s\S]*?)<\/\1>/gi)) {
-    if (match[2]) candidates.push(match[2]);
-  }
+  const collect = (openPattern: RegExp) => {
+    openPattern.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = openPattern.exec(html)) !== null) {
+      const tag = match[1]!.toLowerCase();
+      const afterOpen = match.index + match[0].length;
+      const closeIdx = findMatchingClose(html, tag, afterOpen);
+      if (closeIdx > afterOpen) {
+        candidates.push(html.slice(afterOpen, closeIdx));
+      }
+    }
+  };
+  collect(/<(article|main)\b[^>]*>/gi);
+  collect(/<(div|section)\b[^>]*\brole=["']main["'][^>]*>/gi);
   if (!candidates.length) return undefined;
   return candidates.sort((a, b) => b.length - a.length)[0];
 }
@@ -411,7 +459,16 @@ function imageDedupeKey(rawUrl: string): string {
     for (const key of ['w', 'width', 'h', 'height', 'size', 'resize', 'dpr', 'quality', 'q']) {
       parsed.searchParams.delete(key);
     }
-    return `${parsed.origin}${parsed.pathname}${parsed.search ? `?${parsed.searchParams.toString()}` : ''}`;
+    // Normalize Wikimedia thumbnail paths (/wikipedia/<proj>/thumb/<a/ab/File.ext>/<N>px-<File.ext>)
+    // to their canonical original path so full-size and thumbnail variants collapse into one slot.
+    let pathname = parsed.pathname;
+    const wikiThumb = /^(\/wikipedia\/[^/]+)\/thumb\/([^/]+\/[^/]+\/[^/]+)\/[^/]+$/i.exec(pathname);
+    if (wikiThumb) {
+      pathname = `${wikiThumb[1]}/${wikiThumb[2]}`;
+    } else {
+      pathname = pathname.replace(/\/(\d+px-)?([^/]+)$/, (_m, _px, file: string) => `/${file}`);
+    }
+    return `${parsed.origin}${pathname}${parsed.search ? `?${parsed.searchParams.toString()}` : ''}`;
   } catch {
     return rawUrl;
   }
@@ -448,12 +505,6 @@ export function extractHtmlImages(html: string, baseUrl: string): string[] {
     seen.add(key);
     images.push(checked);
   };
-  for (const match of html.matchAll(/<meta\b[^>]*\b(?:property|name)=["'](?:og:image|og:image:secure_url|twitter:image)["'][^>]*\bcontent=["']([^"']+)["'][^>]*>/gi)) {
-    push(match[1]);
-  }
-  for (const match of html.matchAll(/<meta\b[^>]*\bcontent=["']([^"']+)["'][^>]*\b(?:property|name)=["'](?:og:image|og:image:secure_url|twitter:image)["'][^>]*>/gi)) {
-    push(match[1]);
-  }
   const scanImgs = (fragment: string) => {
     for (const match of fragment.matchAll(/<img\b[^>]*\bsrc=["']([^"']+)["'][^>]*>/gi)) {
       if (images.length >= 8) break;
@@ -466,6 +517,15 @@ export function extractHtmlImages(html: string, baseUrl: string): string[] {
   if (mainHtml) scanImgs(stripChromeBlocks(mainHtml));
   if (images.length < 8) scanImgs(stripChromeBlocks(body));
   if (images.length < 8) scanImgs(body);
+  // Fall back to OpenGraph / Twitter preview cards only when article images did not fill the slots.
+  if (images.length < 8) {
+    for (const match of html.matchAll(/<meta\b[^>]*\b(?:property|name)=["'](?:og:image|og:image:secure_url|twitter:image)["'][^>]*\bcontent=["']([^"']+)["'][^>]*>/gi)) {
+      push(match[1]);
+    }
+    for (const match of html.matchAll(/<meta\b[^>]*\bcontent=["']([^"']+)["'][^>]*\b(?:property|name)=["'](?:og:image|og:image:secure_url|twitter:image)["'][^>]*>/gi)) {
+      push(match[1]);
+    }
+  }
   return images;
 }
 
@@ -615,7 +675,7 @@ export function createWebRetrieval(settings: {
         const encoded = encodeURIComponent(query);
         const formBody = Buffer.from(`q=${encoded}`);
         const wikiLang: 'zh' | 'en' = /[\u4e00-\u9fff]/.test(query) ? 'zh' : 'en';
-        const attempts: {
+        type SearchAttempt = {
           stage: string;
           url: string;
           method?: 'GET' | 'POST';
@@ -623,102 +683,84 @@ export function createWebRetrieval(settings: {
           headers: Record<string, string>;
           checkRelevance?: boolean;
           parse: (body: string) => RawItem[];
-        }[] = [
-          // DuckDuckGo HTML rejects GET with HTTP 400 on many servers; form POST returns real results.
-          {
-            stage: 'ddg-html-post',
-            url: 'https://html.duckduckgo.com/html/',
-            method: 'POST',
-            body: formBody,
-            headers: {
-              ...browserHeaders,
-              'content-type': 'application/x-www-form-urlencoded',
-              referer: 'https://html.duckduckgo.com/',
-              origin: 'https://html.duckduckgo.com',
-            },
-            parse: body => parseDuckDuckGoHtml(body, count),
+        };
+        const ddgHtmlPost: SearchAttempt = {
+          stage: 'ddg-html-post',
+          url: 'https://html.duckduckgo.com/html/',
+          method: 'POST',
+          body: formBody,
+          headers: {
+            ...browserHeaders,
+            'content-type': 'application/x-www-form-urlencoded',
+            referer: 'https://html.duckduckgo.com/',
+            origin: 'https://html.duckduckgo.com',
           },
-          {
-            stage: 'ddg-html-get',
-            url: `https://html.duckduckgo.com/html/?q=${encoded}`,
-            headers: browserHeaders,
-            parse: body => parseDuckDuckGoHtml(body, count),
+          parse: body => parseDuckDuckGoHtml(body, count),
+        };
+        const bingRss: SearchAttempt = {
+          stage: 'bing-rss',
+          url: `https://www.bing.com/search?q=${encoded}&format=rss`,
+          headers: {
+            'user-agent': browserHeaders['user-agent'],
+            accept: 'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.1',
           },
-          {
-            stage: 'ddg-lite-post',
-            url: 'https://lite.duckduckgo.com/lite/',
-            method: 'POST',
-            body: formBody,
-            headers: {
-              ...browserHeaders,
-              'content-type': 'application/x-www-form-urlencoded',
-              referer: 'https://lite.duckduckgo.com/',
-              origin: 'https://lite.duckduckgo.com',
-            },
-            parse: body => parseDuckDuckGoLiteHtml(body, count),
+          checkRelevance: true,
+          parse: body => parseBingRss(body, count),
+        };
+        const ddgLitePost: SearchAttempt = {
+          stage: 'ddg-lite-post',
+          url: 'https://lite.duckduckgo.com/lite/',
+          method: 'POST',
+          body: formBody,
+          headers: {
+            ...browserHeaders,
+            'content-type': 'application/x-www-form-urlencoded',
+            referer: 'https://lite.duckduckgo.com/',
+            origin: 'https://lite.duckduckgo.com',
           },
-          {
-            stage: 'ddg-lite-get',
-            url: `https://lite.duckduckgo.com/lite/?q=${encoded}`,
-            headers: browserHeaders,
-            parse: body => parseDuckDuckGoLiteHtml(body, count),
+          parse: body => parseDuckDuckGoLiteHtml(body, count),
+        };
+        const yahooHtml: SearchAttempt = {
+          stage: 'yahoo-html',
+          url: `https://search.yahoo.com/search?p=${encoded}&ei=UTF-8`,
+          headers: {
+            'user-agent': browserHeaders['user-agent'],
+            'accept-language': 'en-US,en;q=0.9',
           },
-          // Guard Bing RSS with relevance filtering to reject unrelated anti-bot filler on datacenter IPs.
-          {
-            stage: 'bing-rss',
-            url: `https://www.bing.com/search?q=${encoded}&format=rss`,
-            headers: {
-              'user-agent': browserHeaders['user-agent'],
-              accept: 'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.1',
-            },
-            checkRelevance: true,
-            parse: body => parseBingRss(body, count),
+          checkRelevance: true,
+          parse: body => parseYahooHtml(body, count),
+        };
+        const wikiApi: SearchAttempt = {
+          stage: `wiki-${wikiLang}`,
+          url: `https://${wikiLang}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encoded}&srlimit=${count}&format=json`,
+          headers: {
+            'user-agent': 'Misaka0/2.0 (+https://github.com/Misakamoe/Misaka0)',
+            accept: 'application/json',
           },
-          {
-            stage: 'yahoo-html',
-            url: `https://search.yahoo.com/search?p=${encoded}&ei=UTF-8`,
-            headers: {
-              'user-agent': browserHeaders['user-agent'],
-              'accept-language': 'en-US,en;q=0.9',
-            },
-            checkRelevance: true,
-            parse: body => parseYahooHtml(body, count),
-          },
-          {
-            stage: `wiki-${wikiLang}`,
-            url: `https://${wikiLang}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encoded}&srlimit=${count}&format=json`,
-            headers: {
-              'user-agent': 'Misaka0/2.0 (+https://github.com/Misakamoe/Misaka0)',
-              accept: 'application/json',
-            },
-            parse: body => parseWikipediaSearch(body, wikiLang, count),
-          },
-        ];
-        let items: RawItem[] = [];
+          parse: body => parseWikipediaSearch(body, wikiLang, count),
+        };
+
         let lastError: unknown;
         let sawRateLimit = false;
         let sawTimeout = false;
-        const skippedStages = new Set<string>();
-        for (const attempt of attempts) {
-          if (signal.aborted) break;
-          if (skippedStages.has(attempt.stage)) continue;
+        let ddgBlocked = false;
+
+        const runAttempt = async (attempt: SearchAttempt, waveSignal: AbortSignal): Promise<RawItem[]> => {
           const host = new URL(attempt.url).hostname;
           try {
             const response = await safeHttpGet(attempt.url, {
               method: attempt.method,
               body: attempt.body,
-              signal,
+              signal: waveSignal,
               http: settings.http,
               lookup: settings.lookup,
               headers: attempt.headers,
-              timeoutMs: 6_000,
+              timeoutMs: 5_000,
             });
             const decoded = new TextDecoder('utf-8', { fatal: false }).decode(response.body);
             const parsedItems = attempt.parse(decoded);
             if (parsedItems.length > 0 && (!attempt.checkRelevance || hasQueryRelevance(query, parsedItems))) {
-              items = parsedItems;
-              lastError = undefined;
-              break;
+              return parsedItems;
             }
             settings.onDiagnostic?.({
               engine: settings.engine,
@@ -728,16 +770,18 @@ export function createWebRetrieval(settings: {
               code: parsedItems.length ? 'IRRELEVANT_FALLBACK' : 'EMPTY_RESULTS',
               detail: parsedItems.length ? `filtered=${parsedItems.length}` : `bytes=${response.body.byteLength}`,
             });
+            return [];
           } catch (error) {
             if (signal.aborted) throw error;
+            if (waveSignal.aborted) return [];
             lastError = error;
             const status = error instanceof AiProtocolError ? error.status : undefined;
             if (error instanceof AiProtocolError && (error.code === 'QUOTA' || status === 429 || status === 202)) {
               sawRateLimit = true;
-              if (attempt.stage === 'ddg-html-post') skippedStages.add('ddg-html-get');
-              if (attempt.stage === 'ddg-lite-post') skippedStages.add('ddg-lite-get');
+              if (attempt.stage.startsWith('ddg-')) ddgBlocked = true;
             } else if (error instanceof AiProtocolError && error.code === 'TIMEOUT') {
               sawTimeout = true;
+              if (attempt.stage.startsWith('ddg-')) ddgBlocked = true;
             }
             settings.onDiagnostic?.({
               engine: settings.engine,
@@ -746,7 +790,47 @@ export function createWebRetrieval(settings: {
               ...(status !== undefined ? { httpStatus: status } : {}),
               code: error instanceof AiProtocolError ? error.code : 'NETWORK',
             });
+            return [];
           }
+        };
+
+        // Race each wave in parallel so a blackholed/slow DuckDuckGo host never starves Bing/Yahoo/Wiki.
+        const raceWave = async (wave: SearchAttempt[]): Promise<RawItem[]> => {
+          if (!wave.length || signal.aborted) return [];
+          const controller = new AbortController();
+          const waveSignal = AbortSignal.any([signal, controller.signal]);
+          try {
+            return await new Promise<RawItem[]>((resolve, reject) => {
+              let settled = false;
+              let remaining = wave.length;
+              for (const attempt of wave) {
+                void runAttempt(attempt, waveSignal).then(result => {
+                  if (settled) return;
+                  if (result.length > 0) {
+                    settled = true;
+                    controller.abort();
+                    resolve(result);
+                    return;
+                  }
+                  remaining--;
+                  if (remaining === 0) resolve([]);
+                }, err => {
+                  if (settled) return;
+                  settled = true;
+                  controller.abort();
+                  reject(err);
+                });
+              }
+            });
+          } finally {
+            controller.abort();
+          }
+        };
+
+        let items = await raceWave([ddgHtmlPost, bingRss]);
+        if (!items.length && !signal.aborted) {
+          const secondWave: SearchAttempt[] = [...(ddgBlocked ? [] : [ddgLitePost]), yahooHtml, wikiApi];
+          items = await raceWave(secondWave);
         }
         if (!items.length && lastError) {
           if (sawRateLimit) throw new AiProtocolError('QUOTA', 429, false);

@@ -203,9 +203,9 @@ describe('web fetch image extraction and direct image download', () => {
       </body></html>
     `;
     expect(extractHtmlImages(html, 'https://example.com/posts/1')).toEqual([
-      'https://example.com/assets/hero.png',
       'https://cdn.example.com/card.webp',
       'https://example.com/gallery/pic1.jpg',
+      'https://example.com/assets/hero.png',
     ]);
   });
 
@@ -230,34 +230,46 @@ describe('web fetch image extraction and direct image download', () => {
     await expect(retrieval.fetch({ url: 'https://example.com/fake.png' }, { signal: controller.signal })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
   });
 
-  it('extracts article/main text without nav chrome, filters <64px icons, deduplicates resized image URLs, and maps 404/PDF accurately', async () => {
+  it('extracts nested role=main text without Sphinx nav chrome, deduplicates Wikimedia thumb images, and maps 404/PDF accurately', async () => {
     const html = `
-      <html><head><title>Article Title</title></head><body>
-        <header><nav><a href="/">Home</a><img src="/nav-logo.png" width="32" height="32" /></nav></header>
+      <html><head><title>Article Title</title><meta property="og:image" content="https://example.com/social-card.png" /></head><body>
+        <div class="related" role="navigation"><div>Navigation index modules Theme Auto Light Dark</div></div>
         <aside>Sidebar ads<img src="/side-ad.png" /></aside>
-        <article>
-          <h1>Main Heading</h1>
-          <p>${'This is the real article body paragraph with meaningful technical content. '.repeat(3)}</p>
-          <img src="/hero.jpg?w=400" width="400" height="300" />
-          <img src="/hero.jpg?w=1200" width="1200" height="900" />
-          <img src="/small-icon.png" style="width: 24px; height: 24px" />
-          <img src="/favicon.ico" />
-        </article>
+        <div role="main">
+          <div class="section">
+            <h1>Main Heading</h1>
+            <p>${'This is the real article body paragraph with meaningful technical content. '.repeat(3)}</p>
+          </div>
+          <div class="section">
+            <p>Second nested section that must not be cut off by inner closing divs.</p>
+            <img src="https://upload.wikimedia.org/wikipedia/commons/3/3a/EAST_Tokamak.jpg" width="800" height="600" />
+            <img src="https://upload.wikimedia.org/wikipedia/commons/thumb/3/3a/EAST_Tokamak.jpg/250px-EAST_Tokamak.jpg" width="250" height="180" />
+            <img src="/hero.jpg?w=400" width="400" height="300" />
+            <img src="/hero.jpg?w=1200" width="1200" height="900" />
+            <img src="/small-icon.png" style="width: 24px; height: 24px" />
+            <img src="/favicon.ico" />
+          </div>
+        </div>
         <footer>Copyright notice</footer>
       </body></html>
     `;
     const extracted = extractHtmlText(html);
     expect(extracted.title).toBe('Article Title');
     expect(extracted.content).toContain('Main Heading');
+    expect(extracted.content).toContain('Second nested section that must not be cut off');
+    expect(extracted.content).not.toContain('Navigation index modules');
     expect(extracted.content).not.toContain('Sidebar ads');
     expect(extracted.content).not.toContain('Copyright notice');
 
     const images = extractHtmlImages(html, 'https://example.com/post');
-    expect(images[0]).toBe('https://example.com/hero.jpg?w=400');
+    expect(images[0]).toBe('https://upload.wikimedia.org/wikipedia/commons/3/3a/EAST_Tokamak.jpg');
+    expect(images).not.toContain('https://upload.wikimedia.org/wikipedia/commons/thumb/3/3a/EAST_Tokamak.jpg/250px-EAST_Tokamak.jpg');
+    expect(images).toContain('https://example.com/hero.jpg?w=400');
     expect(images).not.toContain('https://example.com/hero.jpg?w=1200');
-    expect(images).not.toContain('https://example.com/nav-logo.png');
     expect(images).not.toContain('https://example.com/small-icon.png');
     expect(images).not.toContain('https://example.com/favicon.ico');
+    // Social preview card is appended only after real article images
+    expect(images.at(-1)).toBe('https://example.com/social-card.png');
 
     const retrieval = createWebRetrieval({
       engine: 'duckduckgo',
@@ -339,7 +351,7 @@ describe('web fetch image extraction and direct image download', () => {
     });
   });
 
-  it('skips duplicate DuckDuckGo GET after 202 rate limit, surfaces QUOTA, and reports unrecognized fields on INVALID_INPUT', async () => {
+  it('races DuckDuckGo with Bing RSS, skips ddg-lite after 202 rate limit, surfaces QUOTA, and reports unrecognized fields on INVALID_INPUT', async () => {
     const requested: string[] = [];
     const retrieval = createWebRetrieval({
       engine: 'duckduckgo',
@@ -354,9 +366,8 @@ describe('web fetch image extraction and direct image download', () => {
     });
     await expect(retrieval.search({ query: 'typescript 6', count: 5 }, { signal: new AbortController().signal })).rejects.toMatchObject({ code: 'QUOTA', status: 429 });
     expect(requested).toContain('POST html.duckduckgo.com/html/');
-    expect(requested).not.toContain('GET html.duckduckgo.com/html/');
-    expect(requested).toContain('POST lite.duckduckgo.com/lite/');
-    expect(requested).not.toContain('GET lite.duckduckgo.com/lite/');
+    expect(requested).toContain('GET www.bing.com/search');
+    expect(requested).not.toContain('POST lite.duckduckgo.com/lite/');
 
     const core = await coreFixture();
     cleanups.push(core.close);

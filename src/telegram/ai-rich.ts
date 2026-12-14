@@ -114,26 +114,35 @@ function extractMath(text: string): { source: string; sentinel: string; entries:
       }
     }
 
-    // Block math: \[ ... \] (must stand on its own line(s) so inline escaped \[link\] stays literal)
+    // Math: \[ ... \] (standalone line(s) => block math; inline => inline math only when content looks like LaTeX/math so \[link\] stays literal)
     if (c === '\\' && text[i + 1] === '[' && !isEscaped(text, i)) {
       const prevNl = text.lastIndexOf('\n', i - 1);
       const beforeOnLine = text.slice(prevNl + 1, i);
-      if (/^[ \t>]*$/.test(beforeOnLine)) {
-        let closeIdx = -1;
-        for (let j = i + 2; j < text.length - 1; j++) {
-          if (text[j] === '\\' && text[j + 1] === ']' && !isEscaped(text, j)) {
-            const nextNl = text.indexOf('\n', j + 2);
-            const afterOnLine = text.slice(j + 2, nextNl < 0 ? text.length : nextNl);
-            if (/^[ \t]*$/.test(afterOnLine)) {
-              closeIdx = j;
-              break;
-            }
-          }
+      const standaloneStart = /^[ \t>]*$/.test(beforeOnLine);
+      let closeIdx = -1;
+      let standaloneEnd = false;
+      for (let j = i + 2; j < text.length - 1; j++) {
+        if (!standaloneStart && text[j] === '\n' && text[j + 1] === '\n') break;
+        if (text[j] === '\\' && text[j + 1] === ']' && !isEscaped(text, j)) {
+          const nextNl = text.indexOf('\n', j + 2);
+          const afterOnLine = text.slice(j + 2, nextNl < 0 ? text.length : nextNl);
+          standaloneEnd = /^[ \t]*$/.test(afterOnLine);
+          closeIdx = j;
+          break;
         }
-        if (closeIdx > i + 2) {
-          const inner = text.slice(i + 2, closeIdx);
-          if (inner.trim()) {
+      }
+      if (closeIdx > i + 2) {
+        const inner = text.slice(i + 2, closeIdx);
+        const trimmed = inner.trim();
+        if (trimmed) {
+          if (standaloneStart && standaloneEnd) {
             out += pushMath('block', inner);
+            i = closeIdx + 2;
+            lineStart = false;
+            continue;
+          }
+          if (/\\[A-Za-z]+|[=^_<>±×÷∑∫]/.test(trimmed)) {
+            out += pushMath('inline', inner);
             i = closeIdx + 2;
             lineStart = false;
             continue;
@@ -199,6 +208,55 @@ function extractMath(text: string): { source: string; sentinel: string; entries:
   return entries.length ? { source: out, sentinel, entries } : { source: text, sentinel: '', entries: [] };
 }
 
+function extractExpandableQuotes(text: string): { source: string; sentinel: string; entries: string[] } {
+  if (!text.includes('**>')) return { source: text, sentinel: '', entries: [] };
+  let sentinel = 'MISAKAEQ';
+  while (text.includes(sentinel)) sentinel += 'X';
+  const lines = text.split('\n');
+  const entries: string[] = [];
+  const out: string[] = [];
+  let inFence: { ch: string; len: number } | undefined;
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i]!;
+    const trimmed = line.trimStart();
+    if (!inFence) {
+      const fenceMatch = /^(`{3,}|~{3,})/.exec(trimmed);
+      if (fenceMatch) {
+        inFence = { ch: fenceMatch[1]![0]!, len: fenceMatch[1]!.length };
+        out.push(line);
+        i++;
+        continue;
+      }
+      if (/^[ \t]{0,3}\*\*>/.test(line)) {
+        const collected: string[] = [line.replace(/^[ \t]{0,3}\*\*>[ \t]?/, '')];
+        i++;
+        while (i < lines.length && /^[ \t]{0,3}>/.test(lines[i]!)) {
+          collected.push(lines[i]!.replace(/^[ \t]{0,3}>[ \t]?/, ''));
+          i++;
+        }
+        if (collected.length && collected.at(-1)!.endsWith('||')) {
+          collected[collected.length - 1] = collected.at(-1)!.slice(0, -2);
+        }
+        const body = collected.join('\n').trim();
+        if (body) {
+          const id = entries.length;
+          entries.push(body);
+          out.push('', `${sentinel}${id}E`, '');
+          continue;
+        }
+        continue;
+      }
+    } else {
+      const closeRe = new RegExp(`^${inFence.ch}{${inFence.len},}\\s*$`);
+      if (closeRe.test(trimmed)) inFence = undefined;
+    }
+    out.push(line);
+    i++;
+  }
+  return entries.length ? { source: out.join('\n'), sentinel, entries } : { source: text, sentinel: '', entries: [] };
+}
+
 function linkUrl(target: string | null): string | undefined {
   if (!target || target.length > 2048 || !/^https?:\/\//i.test(target)
     || /[\p{Cc}\p{Cf}\s\\]/u.test(target) || /%(?:0[\da-f]|1[\da-f]|7f)/i.test(target)
@@ -217,8 +275,10 @@ export function aiAnswerContent(text: string): AnswerContent {
   }
   const literal: AnswerContent = { blocks: [{ type: 'paragraph', text }], skip_entity_detection: true };
   const math = extractMath(text);
-  const mathTokenRe = math.sentinel ? new RegExp(`${math.sentinel}([BI])(\\d+)E`, 'g') : undefined;
+  const expandable = extractExpandableQuotes(math.source);
+  const mathTokenRe = math.sentinel ? new RegExp(`${math.sentinel}(I|B)(\\d+)E`, 'g') : undefined;
   const blockTokenRe = math.sentinel ? new RegExp(`${math.sentinel}B(\\d+)E`, 'g') : undefined;
+  const expandableTokenRe = expandable.sentinel ? new RegExp(`^${expandable.sentinel}(\\d+)E$`) : undefined;
 
   let nodes = 0;
   let blocks = 0;
@@ -319,6 +379,26 @@ export function aiAnswerContent(text: string): AnswerContent {
     }
   }));
   const pushParagraphOrMathBlocks = (result: Blocks, astNodes: MarkdownToJSX.ASTNode[], depth: number) => {
+    if (expandableTokenRe && astNodes.length === 1 && astNodes[0]?.type === RuleType.text) {
+      const eqMatch = expandableTokenRe.exec(astNodes[0].text.trim());
+      if (eqMatch) {
+        const body = expandable.entries[Number(eqMatch[1])];
+        if (body === undefined) throw new Error('Invalid expandable quote token');
+        const eqAst = parser(body, {
+          disableParsingRawHTML: true, disableAutoLink: true, disableFrontmatter: true,
+          evalUnserializableExpressions: false, optimizeForStreaming: false, forceBlock: true,
+        });
+        const eqParts: RichText[] = [];
+        for (const eqNode of eqAst) {
+          if (eqParts.length) eqParts.push(leaf('\n'));
+          if (eqNode.type === RuleType.paragraph) eqParts.push(inline(eqNode.children, depth + 1));
+          else eqParts.push(inline([eqNode], depth + 1));
+        }
+        take(depth, 1);
+        result.push({ type: 'expandable_blockquote', text: joined(eqParts) });
+        return;
+      }
+    }
     if (!blockTokenRe || !astNodes.some(n => n.type === RuleType.text && n.text.includes(`${math.sentinel}B`))) {
       take(depth, 1);
       result.push({ type: 'paragraph', text: inline(astNodes, depth + 1) });
@@ -453,7 +533,7 @@ export function aiAnswerContent(text: string): AnswerContent {
   };
 
   try {
-    const ast = parser(math.source, {
+    const ast = parser(expandable.source, {
       disableParsingRawHTML: true, disableAutoLink: true, disableFrontmatter: true,
       evalUnserializableExpressions: false, optimizeForStreaming: false, forceBlock: true,
     });
