@@ -293,11 +293,22 @@ describe('AI rich presentation safety', () => {
     expect(aiAnswerContent(source)).toEqual(literal(source));
   });
 
-  it('resolves ordinary reference links but preserves unsupported footnotes and alerts', () => {
+  it('renders Telegram ||spoiler|| syntax and GitHub alert blockquotes without falling back to literal text', () => {
+    expect(aiAnswerContent('Answer is ||hidden secret|| and `||code||` stays literal.')).toEqual({
+      blocks: [paragraph(['Answer is ', { type: 'spoiler', text: 'hidden secret' }, ' and ', { type: 'code', text: '||code||' }, ' stays literal.'])],
+      skip_entity_detection: true,
+    });
+    expect(aiAnswerContent('> [!NOTE]\n> keep note')).toEqual({
+      blocks: [{ type: 'blockquote', blocks: [paragraph({ type: 'bold', text: 'NOTE' }), paragraph('keep note')] }],
+      skip_entity_detection: true,
+    });
+  });
+
+  it('resolves ordinary reference links while preserving unsupported footnotes', () => {
     expect(aiAnswerContent('[label][ref]\n\n[ref]: https://localhost:8080/path')).toEqual({
       blocks: [paragraph({ type: 'url', text: 'label', url: 'https://localhost:8080/path' })], skip_entity_detection: true,
     });
-    for (const source of ['text[^note]\n\n[^note]: **full** definition', '[^unused]: keep definition', '> [!NOTE]\n> keep note']) {
+    for (const source of ['text[^note]\n\n[^note]: **full** definition', '[^unused]: keep definition']) {
       expect(aiAnswerContent(source)).toEqual(literal(source));
     }
   });

@@ -245,21 +245,47 @@ export function aiAnswerContent(text: string): AnswerContent {
     parts.forEach(append);
     return result.length === 1 ? result[0]! : result.length ? result : '';
   };
+  const expandSpoilers = (value: string, depth: number): RichText => {
+    if (!value.includes('||')) return leaf(value);
+    const parts: RichText[] = [];
+    let cursor = 0;
+    let i = 0;
+    while (i < value.length - 1) {
+      if (value[i] === '|' && value[i + 1] === '|' && !isEscaped(value, i)) {
+        const close = value.indexOf('||', i + 2);
+        if (close > i + 2 && !isEscaped(value, close)) {
+          const inner = value.slice(i + 2, close);
+          if (inner.trim() && !inner.includes('\n')) {
+            if (i > cursor) parts.push(leaf(value.slice(cursor, i)));
+            take(depth + 1);
+            parts.push({ type: 'spoiler', text: leaf(inner) });
+            cursor = close + 2;
+            i = cursor;
+            continue;
+          }
+        }
+      }
+      i++;
+    }
+    if (!parts.length) return leaf(value);
+    if (cursor < value.length) parts.push(leaf(value.slice(cursor)));
+    return joined(parts);
+  };
   const expandInlineMath = (value: string, depth: number): RichText => {
-    if (!mathTokenRe || !value.includes(math.sentinel)) return leaf(value);
+    if (!mathTokenRe || !value.includes(math.sentinel)) return expandSpoilers(value, depth);
     const parts: RichText[] = [];
     let cursor = 0;
     mathTokenRe.lastIndex = 0;
     for (const match of value.matchAll(mathTokenRe)) {
       const start = match.index;
-      if (start > cursor) parts.push(leaf(value.slice(cursor, start)));
+      if (start > cursor) parts.push(expandSpoilers(value.slice(cursor, start), depth));
       const entry = math.entries[Number(match[2])];
       if (!entry) throw new Error('Invalid math token');
       take(depth + 1);
       parts.push({ type: 'mathematical_expression', expression: leaf(entry.expression) });
       cursor = start + match[0].length;
     }
-    if (cursor < value.length) parts.push(leaf(value.slice(cursor)));
+    if (cursor < value.length) parts.push(expandSpoilers(value.slice(cursor), depth));
     return joined(parts);
   };
   const inline = (ast: MarkdownToJSX.ASTNode[], depth: number): RichText => joined(ast.map(node => {
@@ -370,12 +396,21 @@ export function aiAnswerContent(text: string): AnswerContent {
           take(depth, 1);
           result.push({ type: 'divider' });
           break;
-        case RuleType.blockQuote:
+        case RuleType.blockQuote: {
           flush();
           take(depth, 1);
-          if (node.alert) throw new Error('Unsupported alert');
-          result.push({ type: 'blockquote', blocks: render(node.children, depth + 1) });
+          const inner = render(node.children, depth + 1);
+          if (node.alert) {
+            const label = String(node.alert).trim().slice(0, 32).toUpperCase();
+            if (label) {
+              take(depth + 1, 1);
+              take(depth + 2);
+              inner.unshift({ type: 'paragraph', text: { type: 'bold', text: leaf(label) } });
+            }
+          }
+          result.push({ type: 'blockquote', blocks: inner });
           break;
+        }
         case RuleType.orderedList: case RuleType.unorderedList: {
           flush();
           take(depth, 1);
