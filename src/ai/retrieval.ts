@@ -232,7 +232,12 @@ function renderMathMlNode(html: string, depth = 0): string {
 }
 
 function renderMathMlFallback(inner: string): string {
-  return renderMathMlNode(inner, 0).replace(/\s+/g, ' ').trim();
+  const balanced = '[^()]*(?:\\([^()]*\\)[^()]*)*';
+  const unaryFracRe = new RegExp(`\\b(erf|erfc|sin|cos|tan|exp|ln|log)\\((${balanced})\\)\\/\\((${balanced})\\)`, 'g');
+  return renderMathMlNode(inner, 0)
+    .replace(unaryFracRe, '$1(($2)/($3))')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function dedupeRepeatedNoteElements(html: string): string {
@@ -386,7 +391,23 @@ function htmlFragmentToText(fragment: string): string {
       inlineCodes.push(code);
       return `${codePlaceholder}${idx}E`;
     });
-  const cleaned = withPlaceholders
+  const withTables = withPlaceholders.replace(/<tr\b(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/tr>/gi, (full, rowInner: string) => {
+    const cells: string[] = [];
+    for (const cellMatch of rowInner.matchAll(/<t[dh]\b(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/t[dh]>/gi)) {
+      const cellText = decodeHtmlEntities(
+        cellMatch[1]!
+          .replace(/<br\s*\/?>/gi, ' ')
+          .replace(/<\/?(?:a|span|em|strong|b|i|u|s|sub|small|mark|abbr|cite|var|kbd|samp|time)(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>/gi, '')
+          .replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, ' '),
+      ).replace(/\s+/g, ' ').trim();
+      cells.push(cellText);
+    }
+    if (cells.length >= 2 && cells.some(Boolean)) {
+      return `\n| ${cells.join(' | ')} |\n`;
+    }
+    return full;
+  });
+  const cleaned = withTables
     // Preserve mathematical superscripts in plain HTML (e.g. σ<sup>2</sup> -> σ^(2)) while skipping citation links like <sup><a>[1]</a></sup>.
     .replace(/<sup\b(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/sup>/gi, (_match, inner: string) => {
       if (/<a\b/i.test(inner)) return inner;
@@ -399,9 +420,8 @@ function htmlFragmentToText(fragment: string): string {
     .replace(/<\/?(?:a|span|em|strong|b|i|u|s|sub|small|mark|abbr|cite|var|kbd|samp|time)(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>/gi, '')
     // Quote-aware tag stripping prevents '>' inside attributes (e.g. Parsoid data-mw JSON) from leaking into body text.
     .replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, ' ');
-  const restoredInline = decodeHtmlEntities(cleaned)
-    .replace(new RegExp(`${codePlaceholder}(\\d+)E`, 'g'), (_m, idx: string) => inlineCodes[Number(idx)] ?? '');
-  const normalized = restoredInline
+  // Clean spaces around punctuation BEFORE restoring inline <code> placeholders so "the <code>: u32</code>" keeps its boundary space.
+  const normalizedBeforeCode = decodeHtmlEntities(cleaned)
     .replace(/\[\s*(?:编辑|編輯|edit)\s*\]/gi, ' ')
     .replace(/[ \t\r\f\v]+/g, ' ')
     .replace(/[ \t]+([,.;:!?)\]])/g, '$1')
@@ -409,35 +429,57 @@ function htmlFragmentToText(fragment: string): string {
     .replace(/\n[ \t]+/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
-  // Collapse consecutive identical lines (dual DOM) and repeated long boilerplate paragraphs (e.g. ar5iv author footnotes).
+  const normalized = normalizedBeforeCode
+    .replace(new RegExp(`${codePlaceholder}(\\d+)E`, 'g'), (_m, idx: string) => inlineCodes[Number(idx)] ?? '');
+  // Collapse consecutive identical lines (dual DOM) and repeated long paragraphs/blocks (including multi-line modals).
   const lines = normalized.split('\n');
   const deduped: string[] = [];
   const seenLongLines = new Set<string>();
+  const seenLongBlocks = new Set<string>();
   let prevNonEmpty = '';
+  let blockBuffer: string[] = [];
+  const flushBlock = () => {
+    if (!blockBuffer.length) return;
+    if (blockBuffer.length > 1) {
+      const key = blockBuffer.join(' ').replace(/\s+/g, ' ').trim();
+      if (Buffer.byteLength(key) >= 60) {
+        if (seenLongBlocks.has(key)) {
+          blockBuffer = [];
+          return;
+        }
+        seenLongBlocks.add(key);
+      }
+    }
+    if (deduped.length && deduped.at(-1) !== '') deduped.push('');
+    deduped.push(...blockBuffer);
+    blockBuffer = [];
+  };
   for (const line of lines) {
     const trimmed = line.trim();
     if (!trimmed) {
-      deduped.push('');
+      flushBlock();
       continue;
     }
     const preMatch = new RegExp(`^${prePlaceholder}(\\d+)E$`).exec(trimmed);
     if (preMatch) {
+      flushBlock();
       const code = codeBlocks[Number(preMatch[1])];
       if (code !== undefined) {
+        if (deduped.length && deduped.at(-1) !== '') deduped.push('');
         deduped.push('```', code, '```');
         prevNonEmpty = '';
       }
       continue;
     }
     if (trimmed === prevNonEmpty) continue;
-    // Use UTF-8 byte length (>= 60 bytes ≈ 20 CJK chars or 60 ASCII chars) so repeated CJK banners are also deduped.
     if (Buffer.byteLength(trimmed) >= 60) {
       if (seenLongLines.has(trimmed)) continue;
       seenLongLines.add(trimmed);
     }
     prevNonEmpty = trimmed;
-    deduped.push(trimmed);
+    blockBuffer.push(trimmed);
   }
+  flushBlock();
   return deduped.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
