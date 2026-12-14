@@ -465,7 +465,9 @@ export class ActionExecutor {
       const fields = [...new Set(result.error.issues.flatMap(issue => {
         const path = issue.path.filter(part => typeof part !== 'symbol').join('.');
         if (issue.code === 'unrecognized_keys' && Array.isArray(issue.keys)) {
-          return issue.keys.map(key => (path ? `${path}.${key}` : key));
+          return issue.keys
+            .filter((key): key is string => typeof key === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,31}$/.test(key))
+            .map(key => (path ? `${path}.${key}` : key));
         }
         return path ? [path] : [];
       }))];
