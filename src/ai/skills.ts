@@ -3,6 +3,7 @@ import { constants } from 'node:fs';
 import { mkdir, open, rename, unlink, type FileHandle } from 'node:fs/promises';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
+import { isMap, isPair, isScalar, parseDocument } from 'yaml';
 import { z } from 'zod';
 import { aiExtensionScopeSchema, aiSkillInstallSchema, type AiExtensionScope } from '../../shared/schemas/ai-extensions.js';
 
@@ -365,25 +366,16 @@ export function skillReviewDigest(entry: Omit<InstalledSkill, 'reviewedDigest'>)
   });
 }
 
-function scalar(raw: string): string {
-  const value = raw.trim();
-  if (value.startsWith('"')) {
-    try {
-      const parsed: unknown = JSON.parse(value);
-      if (typeof parsed === 'string') return parsed;
-    } catch { /* Unsupported YAML escapes fail closed. */ }
-    throw new ExtensionError('INVALID_EXTENSION');
-  }
-  if (value.startsWith("'")) {
-    if (!/^'(?:[^']|'')*'$/.test(value)) throw new ExtensionError('INVALID_EXTENSION');
-    return value.slice(1, -1).replaceAll("''", "'");
-  }
-  // A deliberately data-only YAML subset: no tags, aliases, flow maps or merges.
-  if (/^[!&*[{>|%@`]/.test(value) || /:\s/.test(value)) throw new ExtensionError('INVALID_EXTENSION');
-  return value.replace(/\s+#.*$/, '').trimEnd();
+function assertPlainYamlScalar(node: unknown): string {
+  if (!isScalar(node) || node.tag || node.anchor) throw new ExtensionError('INVALID_EXTENSION');
+  const value = node.value;
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (value === null || value === undefined) return '';
+  throw new ExtensionError('INVALID_EXTENSION');
 }
 
-/** Parses standard Skill fields, scalar/block strings and a flat metadata map. */
+/** Parses standard Skill fields, scalar/block strings and a flat metadata map via yaml. */
 export function parseSkillDocument(text: string): SkillDocument {
   if (Buffer.byteLength(text) > maxFileBytes || text.includes('\0')) throw new ExtensionError('EXTENSION_LIMIT');
   const lines = text.replaceAll('\r\n', '\n').split('\n');
@@ -392,33 +384,39 @@ export function parseSkillDocument(text: string): SkillDocument {
   if (end < 1 || end > 200 || Buffer.byteLength(lines.slice(0, end).join('\n')) > 8192) {
     throw new ExtensionError('INVALID_EXTENSION');
   }
+  const frontmatter = lines.slice(1, end).join('\n');
+  const doc = parseDocument(frontmatter, { schema: 'core', uniqueKeys: true, merge: false });
+  if (doc.errors.length > 0 || !isMap(doc.contents) || doc.contents.tag || doc.contents.anchor || doc.contents.flow) {
+    throw new ExtensionError('INVALID_EXTENSION');
+  }
   const fields: Record<string, string> = Object.create(null) as Record<string, string>;
   const metadata: Record<string, string> = Object.create(null) as Record<string, string>;
   const keys = new Set<string>();
   const accepted = new Set(['name', 'description', 'license', 'compatibility', 'metadata', 'allowed-tools']);
-  for (let i = 1; i < end; i++) {
-    const line = lines[i]!;
-    if (!line.trim() || line.startsWith('#')) continue;
-    const match = /^([a-z][a-z-]*):(?: +(.*))?$/.exec(line);
-    if (!match || !accepted.has(match[1]!) || keys.has(match[1]!)) throw new ExtensionError('INVALID_EXTENSION');
-    const key = match[1]!;
+  for (const pair of doc.contents.items) {
+    if (!isPair(pair) || !isScalar(pair.key) || pair.key.tag || pair.key.anchor || typeof pair.key.value !== 'string') {
+      throw new ExtensionError('INVALID_EXTENSION');
+    }
+    const key = pair.key.value;
+    if (!accepted.has(key) || keys.has(key)) throw new ExtensionError('INVALID_EXTENSION');
     keys.add(key);
-    const value = match[2] ?? '';
     if (key === 'metadata') {
-      if (value) throw new ExtensionError('INVALID_EXTENSION');
-      while (i + 1 < end && lines[i + 1]!.startsWith('  ')) {
-        const item = /^ {2}([a-zA-Z0-9_.-]{1,64}): +(.*)$/.exec(lines[++i]!);
-        if (!item || forbiddenKeys.has(item[1]!) || Object.hasOwn(metadata, item[1]!)) throw new ExtensionError('INVALID_EXTENSION');
-        metadata[item[1]!] = scalar(item[2]!);
+      if (pair.value === null || pair.value === undefined) continue;
+      if (!isMap(pair.value) || pair.value.tag || pair.value.anchor || pair.value.flow) throw new ExtensionError('INVALID_EXTENSION');
+      for (const entry of pair.value.items) {
+        if (!isPair(entry) || !isScalar(entry.key) || entry.key.tag || entry.key.anchor || typeof entry.key.value !== 'string') {
+          throw new ExtensionError('INVALID_EXTENSION');
+        }
+        const metaKey = entry.key.value;
+        if (!/^[a-zA-Z0-9_.-]{1,64}$/.test(metaKey) || forbiddenKeys.has(metaKey) || Object.hasOwn(metadata, metaKey)) {
+          throw new ExtensionError('INVALID_EXTENSION');
+        }
+        metadata[metaKey] = assertPlainYamlScalar(entry.value);
         if (Object.keys(metadata).length > 32) throw new ExtensionError('EXTENSION_LIMIT');
       }
-    } else if (/^[|>][-+]?$/.test(value)) {
-      const parts: string[] = [];
-      while (i + 1 < end && (lines[i + 1]!.startsWith('  ') || !lines[i + 1]!.trim())) {
-        parts.push(lines[++i]!.slice(2));
-      }
-      fields[key] = parts.join(value.startsWith('>') ? ' ' : '\n') + (value.endsWith('-') ? '' : '\n');
-    } else fields[key] = scalar(value);
+    } else {
+      fields[key] = assertPlainYamlScalar(pair.value);
+    }
   }
   if (!fields.name || fields.name.length > 64 || !namePattern.test(fields.name)
     || !fields.description?.trim() || fields.description.length > 1024

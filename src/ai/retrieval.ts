@@ -1,5 +1,8 @@
 import type { LookupAddress } from 'node:dns';
 import { isIP } from 'node:net';
+import { decodeHTML } from 'entities';
+import { XMLParser } from 'fast-xml-parser';
+import { parseHTML } from 'linkedom';
 import { z } from 'zod';
 import type { AiSearchEngine } from '../../shared/schemas/ai.js';
 import { abortable, networkGet, NetworkError, normalizePublicUrl, publicAddress, readBody, resolveFeedAddresses, type NetworkTransport } from '../network.js';
@@ -72,30 +75,11 @@ function project(provider: AiSearchEngine, operation: 'search' | 'fetch', values
 }
 
 function decodeHtmlEntities(input: string): string {
-  return input
-    .replace(/&#x([0-9a-fA-F]{1,6});/g, (_, hex: string) => {
-      const code = Number.parseInt(hex, 16);
-      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
-    })
-    .replace(/&#(\d{1,7});/g, (_, dec: string) => {
-      const code = Number.parseInt(dec, 10);
-      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
-    })
-    .replace(/&(amp|lt|gt|quot|apos|nbsp);/gi, (match, name: string) => {
-      switch (name.toLowerCase()) {
-        case 'amp': return '&';
-        case 'lt': return '<';
-        case 'gt': return '>';
-        case 'quot': return '"';
-        case 'apos': return '\'';
-        case 'nbsp': return ' ';
-        default: return match;
-      }
-    });
+  return decodeHTML(input);
 }
 
 function stripTags(html: string): string {
-  return decodeHtmlEntities(html.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+  return decodeHTML(html.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
 }
 
 // Lightweight fallback extractor used only when HTML exceeds MAX_DEFUDDLE_HTML_BYTES or Defuddle fails.
@@ -107,7 +91,7 @@ export function extractHtmlText(html: string): { title: string; content: string 
     .replace(/<(script|style|noscript|svg|iframe|template|head|nav|header|footer|aside)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
     .replace(/<\/?(?:p|div|section|article|main|li|tr|h[1-6]|br|hr|blockquote|pre)(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>/gi, '\n')
     .replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, ' ');
-  const content = decodeHtmlEntities(cleaned)
+  const content = decodeHTML(cleaned)
     .replace(/[ \t\r\f\v]+/g, ' ')
     .replace(/\n[ \t]+/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
@@ -116,7 +100,7 @@ export function extractHtmlText(html: string): { title: string; content: string 
 }
 
 function unwrapDuckDuckGoUrl(raw: string): string {
-  const trimmed = decodeHtmlEntities(raw).trim();
+  const trimmed = decodeHTML(raw).trim();
   if (!trimmed) return '';
   try {
     const parsed = new URL(trimmed.startsWith('//') ? `https:${trimmed}` : trimmed, 'https://html.duckduckgo.com');
@@ -129,20 +113,16 @@ function unwrapDuckDuckGoUrl(raw: string): string {
 export function parseDuckDuckGoHtml(html: string, limit: number): RawItem[] {
   const items: RawItem[] = [];
   const seen = new Set<string>();
-  const linkRegex = /<a\b[^>]*class="[^"]*\bresult__a\b[^"]*"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
-  const matches = [...html.matchAll(linkRegex)];
-  for (let index = 0; index < matches.length && items.length < limit; index++) {
-    const current = matches[index]!;
-    const rawHref = current[1] ?? '';
-    const title = stripTags(current[2] ?? '');
-    const url = safeUrl(unwrapDuckDuckGoUrl(rawHref));
+  const { document } = parseHTML(html);
+  for (const link of document.querySelectorAll('a.result__a')) {
+    if (items.length >= limit) break;
+    const url = safeUrl(unwrapDuckDuckGoUrl(link.getAttribute('href') ?? ''));
+    const title = (link.textContent ?? '').replace(/\s+/g, ' ').trim();
     if (!url || !title || seen.has(url)) continue;
     seen.add(url);
-    const sliceStart = (current.index ?? 0) + current[0].length;
-    const sliceEnd = index + 1 < matches.length ? (matches[index + 1]!.index ?? sliceStart + 2000) : Math.min(html.length, sliceStart + 2500);
-    const segment = html.slice(sliceStart, sliceEnd);
-    const snippetMatch = /<(?:a|div|span)\b[^>]*class="[^"]*\bresult__snippet\b[^"]*"[^>]*>([\s\S]*?)<\/(?:a|div|span)>/i.exec(segment);
-    const snippet = snippetMatch ? stripTags(snippetMatch[1]!) : '';
+    const container = link.closest('.result') ?? link.parentElement?.parentElement;
+    const snippetEl = container?.querySelector('.result__snippet');
+    const snippet = (snippetEl?.textContent ?? '').replace(/\s+/g, ' ').trim();
     items.push({ title, url, snippet, summary: '', content: '' });
   }
   return items;
@@ -151,52 +131,47 @@ export function parseDuckDuckGoHtml(html: string, limit: number): RawItem[] {
 export function parseDuckDuckGoLiteHtml(html: string, limit: number): RawItem[] {
   const items: RawItem[] = [];
   const seen = new Set<string>();
-  const linkRegex = /<a\b[^>]*class="[^"]*\bresult-link\b[^"]*"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
-  const matches = [...html.matchAll(linkRegex)];
-  for (let index = 0; index < matches.length && items.length < limit; index++) {
-    const current = matches[index]!;
-    const url = safeUrl(unwrapDuckDuckGoUrl(current[1] ?? ''));
-    const title = stripTags(current[2] ?? '');
+  const { document } = parseHTML(html);
+  for (const link of document.querySelectorAll('a.result-link')) {
+    if (items.length >= limit) break;
+    const url = safeUrl(unwrapDuckDuckGoUrl(link.getAttribute('href') ?? ''));
+    const title = (link.textContent ?? '').replace(/\s+/g, ' ').trim();
     if (!url || !title || seen.has(url)) continue;
     seen.add(url);
-    const sliceStart = (current.index ?? 0) + current[0].length;
-    const sliceEnd = index + 1 < matches.length ? (matches[index + 1]!.index ?? sliceStart + 2000) : Math.min(html.length, sliceStart + 2500);
-    const segment = html.slice(sliceStart, sliceEnd);
-    const snippetMatch = /<td\b[^>]*class="[^"]*\bresult-snippet\b[^"]*"[^>]*>([\s\S]*?)<\/td>/i.exec(segment);
-    const snippet = snippetMatch ? stripTags(snippetMatch[1]!) : '';
+    const row = link.closest('tr');
+    const nextRow = row?.nextElementSibling;
+    const snippetEl = nextRow?.querySelector('td.result-snippet') ?? row?.querySelector('td.result-snippet');
+    const snippet = (snippetEl?.textContent ?? '').replace(/\s+/g, ' ').trim();
     items.push({ title, url, snippet, summary: '', content: '' });
   }
   return items;
 }
 
-function unwrapXmlText(raw: string): string {
-  const unwrapped = raw.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1');
-  return stripTags(unwrapped);
-}
+const bingRssParser = new XMLParser({ ignoreAttributes: true, parseTagValue: false, trimValues: true });
 
 export function parseBingRss(xml: string, limit: number): RawItem[] {
+  let parsed: unknown;
+  try { parsed = bingRssParser.parse(xml); } catch { return []; }
+  const channel = (parsed as { rss?: { channel?: { item?: unknown } } })?.rss?.channel;
+  const rawList = channel?.item;
+  const entries = Array.isArray(rawList) ? rawList : rawList ? [rawList] : [];
   const items: RawItem[] = [];
   const seen = new Set<string>();
-  const itemRegex = /<item\b[^>]*>([\s\S]*?)<\/item>/gi;
-  for (const match of xml.matchAll(itemRegex)) {
+  for (const entry of entries) {
     if (items.length >= limit) break;
-    const block = match[1] ?? '';
-    const titleMatch = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(block);
-    const linkMatch = /<link\b[^>]*>([\s\S]*?)<\/link>/i.exec(block);
-    const descMatch = /<description\b[^>]*>([\s\S]*?)<\/description>/i.exec(block);
-    const title = titleMatch ? unwrapXmlText(titleMatch[1]!) : '';
-    const rawUrl = linkMatch ? decodeHtmlEntities(linkMatch[1]!.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')).trim() : '';
-    const url = safeUrl(rawUrl);
+    const row = entry as { title?: unknown; link?: unknown; description?: unknown };
+    const title = typeof row.title === 'string' ? stripTags(row.title) : '';
+    const url = typeof row.link === 'string' ? safeUrl(decodeHTML(row.link).trim()) : undefined;
     if (!url || !title || seen.has(url)) continue;
     seen.add(url);
-    const snippet = descMatch ? unwrapXmlText(descMatch[1]!) : '';
+    const snippet = typeof row.description === 'string' ? stripTags(row.description) : '';
     items.push({ title, url, snippet, summary: '', content: '' });
   }
   return items;
 }
 
 function unwrapYahooUrl(raw: string): string {
-  const decoded = decodeHtmlEntities(raw).trim();
+  const decoded = decodeHTML(raw).trim();
   const ru = /\/RU=([^/]+)\//i.exec(decoded);
   if (ru) {
     try { return decodeURIComponent(ru[1]!); } catch { /* fall through */ }
@@ -207,19 +182,18 @@ function unwrapYahooUrl(raw: string): string {
 export function parseYahooHtml(html: string, limit: number): RawItem[] {
   const items: RawItem[] = [];
   const seen = new Set<string>();
-  const blockRegex = /<div\b[^>]*class="[^"]*\b(?:dd\s+algo|algo-sr)\b[^"]*"[^>]*>([\s\S]*?)(?=<div\b[^>]*class="[^"]*\b(?:dd\s+algo|algo-sr)\b|<\/ol>|$)/gi;
-  for (const match of html.matchAll(blockRegex)) {
+  const { document } = parseHTML(html);
+  for (const block of document.querySelectorAll('div.dd.algo, div.algo-sr')) {
     if (items.length >= limit) break;
-    const block = match[1] ?? '';
-    const linkMatch = /<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i.exec(block);
-    if (!linkMatch) continue;
-    const url = safeUrl(unwrapYahooUrl(linkMatch[1] ?? ''));
-    const title = stripTags(linkMatch[2] ?? '');
+    const link = block.querySelector('a[href]');
+    if (!link) continue;
+    const url = safeUrl(unwrapYahooUrl(link.getAttribute('href') ?? ''));
+    const title = (link.textContent ?? '').replace(/\s+/g, ' ').trim();
     if (!url || !title || seen.has(url)) continue;
     if (/\.yahoo\.com$/i.test(new URL(url).hostname)) continue;
     seen.add(url);
-    const snippetMatch = /<p\b[^>]*>([\s\S]*?)<\/p>/i.exec(block) ?? /<div\b[^>]*class="[^"]*\bcompText\b[^"]*"[^>]*>([\s\S]*?)<\/div>/i.exec(block);
-    const snippet = snippetMatch ? stripTags(snippetMatch[1]!) : '';
+    const snippetEl = block.querySelector('p') ?? block.querySelector('div.compText');
+    const snippet = (snippetEl?.textContent ?? '').replace(/\s+/g, ' ').trim();
     items.push({ title, url, snippet, summary: '', content: '' });
   }
   return items;

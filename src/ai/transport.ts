@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { isIP } from 'node:net';
 import type { LookupAddress } from 'node:dns';
 import { finished } from 'node:stream/promises';
+import { createParser } from 'eventsource-parser';
 import { abortable, normalizePublicUrl, publicAddress, resolveFeedAddresses, type NetworkResponse } from '../network.js';
 import type { ErrorCode } from '../../shared/schemas/index.js';
 
@@ -92,45 +93,47 @@ export function approvedHttpsOrigin(input: string): string {
 export interface SseEvent { event: string; data: string }
 export async function* parseSse(chunks: AsyncIterable<Uint8Array>, limits: Pick<ProtocolLimits, 'responseBytes' | 'eventBytes' | 'events'>): AsyncGenerator<SseEvent> {
   const decoder = new TextDecoder('utf-8', { fatal: true });
-  let line = ''; let data: string[] = []; let event = ''; let bytes = 0; let eventBytes = 0; let count = 0; let skipLf = false;
-  function acceptLine(): SseEvent | undefined {
-    eventBytes += Buffer.byteLength(line) + 1;
-    if (eventBytes > limits.eventBytes) throw new AiProtocolError('TOO_LARGE');
-    if (line === '') {
-      const result = data.length ? { event: event || 'message', data: data.join('\n') } : undefined;
-      data = []; event = ''; eventBytes = 0;
-      if (result && ++count > limits.events) throw new AiProtocolError('TOO_LARGE');
-      return result;
-    }
-    if (!line.startsWith(':')) {
-      const colon = line.indexOf(':');
-      const field = colon < 0 ? line : line.slice(0, colon);
-      const value = colon < 0 ? '' : line.slice(colon + 1).replace(/^ /, '');
-      if (field === 'data') data.push(value);
-      else if (field === 'event') event = value;
-    }
-    return undefined;
-  }
+  const queue: SseEvent[] = [];
+  let bytes = 0; let eventBytes = 0; let count = 0; let trailingNonEmpty = false; let sawContentSinceDispatch = false;
+  const parser = createParser({
+    onEvent(ev) {
+      if (++count > limits.events) throw new AiProtocolError('TOO_LARGE');
+      if (Buffer.byteLength(ev.data) + Buffer.byteLength(ev.event ?? '') > limits.eventBytes) throw new AiProtocolError('TOO_LARGE');
+      queue.push({ event: ev.event || 'message', data: ev.data });
+      eventBytes = 0;
+      sawContentSinceDispatch = false;
+    },
+    onComment() {
+      // Comments do not open an event; reset eventBytes if only comments were seen.
+    },
+  });
   try {
     for await (const chunk of chunks) {
       bytes += chunk.byteLength;
       if (bytes > limits.responseBytes) throw new AiProtocolError('TOO_LARGE');
       const decoded = decoder.decode(chunk, { stream: true });
-      let start = 0;
-      for (let index = 0; index < decoded.length; index++) {
-        const char = decoded[index];
-        if (skipLf) { skipLf = false; if (char === '\n') { start = index + 1; continue; } }
-        if (char !== '\n' && char !== '\r') continue;
-        line += decoded.slice(start, index); start = index + 1;
-        const result = acceptLine(); line = ''; skipLf = char === '\r';
-        if (result) yield result;
+      if (!decoded) continue;
+      eventBytes += Buffer.byteLength(decoded);
+      if (decoded.trim().length > 0) {
+        const nonCommentLines = decoded.split(/\r\n|\r|\n/).filter(l => l.length > 0 && !l.startsWith(':'));
+        if (nonCommentLines.length > 0) sawContentSinceDispatch = true;
       }
-      line += decoded.slice(start);
-      if (eventBytes + Buffer.byteLength(line) > limits.eventBytes) throw new AiProtocolError('TOO_LARGE');
+      trailingNonEmpty = !/(?:\r\n|\r|\n)$/.test(decoded);
+      parser.feed(decoded);
+      if (eventBytes > limits.eventBytes) throw new AiProtocolError('TOO_LARGE');
+      while (queue.length) yield queue.shift()!;
     }
-    line += decoder.decode();
+    const tail = decoder.decode();
+    if (tail) {
+      eventBytes += Buffer.byteLength(tail);
+      if (eventBytes > limits.eventBytes) throw new AiProtocolError('TOO_LARGE');
+      trailingNonEmpty = true;
+      sawContentSinceDispatch = true;
+      parser.feed(tail);
+      while (queue.length) yield queue.shift()!;
+    }
     // A truncated event is not a completed provider response, even if its JSON happens to parse.
-    if (line || data.length || event) throw new AiProtocolError('INCOMPLETE');
+    if (trailingNonEmpty || sawContentSinceDispatch) throw new AiProtocolError('INCOMPLETE');
   } catch (error) {
     if (error instanceof AiProtocolError) throw error;
     throw new AiProtocolError('INVALID_RESPONSE');
