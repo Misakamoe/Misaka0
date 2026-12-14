@@ -29,23 +29,25 @@ function splitKeywords(text: string): string[] {
 function useActionState() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [errorFields, setErrorFields] = useState<string[]>();
   const [saved, setSaved] = useState(false);
 
   const run = useCallback(async (work: () => Promise<void>, options: { markSaved?: boolean; onError?: (failure: unknown) => void } = {}) => {
-    setBusy(true); setError(undefined);
+    setBusy(true); setError(undefined); setErrorFields(undefined);
     if (options.markSaved !== false) setSaved(false);
     try {
       await work();
       if (options.markSaved !== false) setSaved(true);
     } catch (failure) {
       setError(failure instanceof ApiError ? failure.code : errorCode(failure));
+      setErrorFields(failure instanceof ApiError && failure.fields?.length ? failure.fields : undefined);
       options.onError?.(failure);
     } finally {
       setBusy(false);
     }
   }, []);
 
-  return { busy, error, saved, setError, setSaved, run };
+  return { busy, error, errorFields, saved, setError, setSaved, run };
 }
 
 function LoadingGate({ error, onRetry }: { error?: string; onRetry(): void }) {
@@ -55,12 +57,12 @@ function LoadingGate({ error, onRetry }: { error?: string; onRetry(): void }) {
     : <p className="loading" role="status">{t('state.loading')}</p>;
 }
 
-function PanelHeader({ title, description, error, saved }: { title: string; description: string; error?: string; saved?: boolean }) {
+function PanelHeader({ title, description, error, errorFields, saved }: { title: string; description: string; error?: string; errorFields?: string[]; saved?: boolean }) {
   const { t } = useTranslation();
   return <>
     <h2>{title}</h2>
     <p className="help">{description}</p>
-    {error && <p role="alert" className="notice error">{t(`common:errors.${error}`)}</p>}
+    {error && <p role="alert" className="notice error">{t(`common:errors.${error}`)}{errorFields?.length ? ` (${errorFields.join(', ')})` : ''}</p>}
     {saved && <p role="status" className="notice">{t('state.saved')}</p>}
   </>;
 }
@@ -630,7 +632,7 @@ function ModerationConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   const [blockedText, setBlockedText] = useState('');
   const [allowedText, setAllowedText] = useState('');
   const [exemptText, setExemptText] = useState('');
-  const { busy, error, saved, setError, setSaved, run } = useActionState();
+  const { busy, error, errorFields, saved, setError, setSaved, run } = useActionState();
 
   const loadGroups = useCallback(async () => {
     setError(undefined);
@@ -689,7 +691,7 @@ function ModerationConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   if (!groups.length) return <section className="ai-panel"><h2>{t('modules.moderationName')}</h2><p className="help">{t('moduleConfig.moderation.noGroups')}</p></section>;
 
   return <section className="ai-panel">
-    <PanelHeader title={t('modules.moderationName')} description={t('modules.moderationDescription')} error={error} saved={saved} />
+    <PanelHeader title={t('modules.moderationName')} description={t('modules.moderationDescription')} error={error} errorFields={errorFields} saved={saved} />
     <div style={{ marginBottom: 16 }}>
       <label htmlFor="mod-group-select">{t('moduleConfig.moderation.group')}</label>
       <select id="mod-group-select" value={chatId ?? ''} disabled={busy} onChange={event => setChatId(Number(event.target.value))}>

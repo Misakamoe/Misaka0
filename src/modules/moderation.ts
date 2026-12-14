@@ -138,21 +138,37 @@ export class ModerationService {
       || actor.chat.id >= 0 || !Number.isSafeInteger(actor.actorId) || actor.actorId <= 0
       || actor.actorId === this.options.botId || !this.options.allowed(actor.chat.id)) throw new AppError('FORBIDDEN');
   }
+  private rightField(prefix: 'actor' | 'bot', right: ModerationRight): string {
+    switch (right) {
+      case 'delete': return `${prefix}.can_delete_messages`;
+      case 'restrict': return `${prefix}.can_restrict_members`;
+      case 'invite': return `${prefix}.can_invite_users`;
+      case 'pin': return `${prefix}.can_pin_messages`;
+      case 'change': return `${prefix}.can_change_info`;
+    }
+  }
   private async human(actor: ModerationActor, rights: ModerationRight[]): Promise<void> {
     this.scope(actor);
     if (this.options.isAdmin(actor.actorId)) return;
     const member = await this.options.effects.member(actor.chat.id, actor.actorId, actor.signal);
     this.scope(actor);
-    if (member.id !== actor.actorId || member.bot || !member.present || member.status !== 'creator'
-      && (member.status !== 'administrator' || rights.some(right => !member.rights[right]))) throw new AppError('FORBIDDEN');
+    if (member.id !== actor.actorId || member.bot || !member.present) throw new AppError('FORBIDDEN');
+    if (member.status === 'creator') return;
+    if (member.status !== 'administrator') throw new AppError('FORBIDDEN', ['actor.administrator']);
+    const missing = rights.filter(right => !member.rights[right]).map(right => this.rightField('actor', right));
+    if (missing.length) throw new AppError('FORBIDDEN', missing);
   }
   private async bot(chatId: number, rights: ModerationRight[], signal: AbortSignal): Promise<ModerationMember> {
     this.live(signal);
     if (!this.options.allowed(chatId) || this.invalidating.has(chatId)) throw new AppError('FORBIDDEN');
     const bot = await this.options.effects.member(chatId, this.options.botId, signal);
     this.live(signal);
-    if (!this.options.allowed(chatId) || this.invalidating.has(chatId) || bot.id !== this.options.botId || !bot.bot || !bot.present
-      || !['creator', 'administrator'].includes(bot.status) || rights.some(right => !bot.rights[right])) throw new AppError('FORBIDDEN');
+    if (!this.options.allowed(chatId) || this.invalidating.has(chatId) || bot.id !== this.options.botId || !bot.bot || !bot.present) {
+      throw new AppError('FORBIDDEN');
+    }
+    if (!['creator', 'administrator'].includes(bot.status)) throw new AppError('FORBIDDEN', ['bot.administrator']);
+    const missing = rights.filter(right => !bot.rights[right]).map(right => this.rightField('bot', right));
+    if (missing.length) throw new AppError('FORBIDDEN', missing);
     return bot;
   }
   private async eligible(chatId: number, userId: number, signal: AbortSignal, banned = false): Promise<ModerationMember> {
