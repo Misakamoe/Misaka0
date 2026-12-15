@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { AiProtocolError } from './transport.js';
 import type { GenerationOptions, GenerationRequest, GenerationResult, ProtocolContext } from './providers.js';
-import { OutputCollector, cleanToolSchema, list, object, parseJson, string, token } from './protocol-common.js';
+import { OutputCollector, cleanToolSchema, list, object, parseJson, safeTag, string, token } from './protocol-common.js';
 import { enforceInputBudget } from './protocol-budget.js';
 
 export async function generate(context: ProtocolContext, request: GenerationRequest, options: GenerationOptions): Promise<GenerationResult> {
@@ -43,8 +43,15 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
     ...(customHeaders && Object.keys(customHeaders).length ? { allowCustomHeaders: true } : {}), body }, {
     signal: options.signal, limits: context.limits, onEvent: async event => {
       const data = object(parseJson(event.data));
-      if (data.error) throw new AiProtocolError('NETWORK');
-      if (data.promptFeedback && object(data.promptFeedback).blockReason) throw new AiProtocolError('UNSUPPORTED');
+      if (data.error) {
+        const errObj = typeof data.error === 'object' ? data.error as Record<string, unknown> : undefined;
+        const tag = safeTag(errObj?.status) ?? safeTag(errObj?.code);
+        throw new AiProtocolError('NETWORK', undefined, 'unknown', tag ? `google.error:${tag}` : 'google.error');
+      }
+      if (data.promptFeedback && object(data.promptFeedback).blockReason) {
+        const tag = safeTag(object(data.promptFeedback).blockReason);
+        throw new AiProtocolError('UNSUPPORTED', undefined, 'unknown', tag ? `google.block:${tag}` : 'google.block');
+      }
       if (data.usageMetadata) {
         const usage = object(data.usageMetadata);
         const visible = token(usage.candidatesTokenCount); const thinking = token(usage.thoughtsTokenCount);
@@ -90,7 +97,7 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
       }
       if (candidate.finishReason !== undefined) {
         const finish = string(candidate.finishReason);
-        if (finish !== 'STOP') throw new AiProtocolError(finish === 'MAX_TOKENS' ? 'OUTPUT_LIMIT' : 'UNSUPPORTED');
+        if (finish !== 'STOP') throw new AiProtocolError(finish === 'MAX_TOKENS' ? 'OUTPUT_LIMIT' : 'UNSUPPORTED', undefined, 'unknown', `google.finish:${safeTag(finish) ?? 'unknown'}`);
         completed = true;
       }
     },

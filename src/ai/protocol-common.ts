@@ -8,6 +8,12 @@ export function object(value: unknown): Record<string, unknown> {
 export function list(value: unknown): unknown[] { if (!Array.isArray(value)) throw new AiProtocolError('INVALID_RESPONSE'); return value; }
 export function string(value: unknown): string { if (typeof value !== 'string') throw new AiProtocolError('INVALID_RESPONSE'); return value; }
 export function parseJson(value: string): unknown { try { return JSON.parse(value) as unknown; } catch { throw new AiProtocolError('INVALID_RESPONSE'); } }
+export function safeTag(value: unknown): string | undefined {
+  if (typeof value === 'number' && Number.isSafeInteger(value)) return String(value);
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return /^[A-Za-z0-9_.:/-]{1,48}$/.test(trimmed) ? trimmed : undefined;
+}
 export function index(value: unknown): number { if (!Number.isSafeInteger(value) || (value as number) < 0 || (value as number) > 1024) throw new AiProtocolError('INVALID_RESPONSE'); return value as number; }
 export function token(value: unknown): number | undefined {
   if (value === undefined || value === null) return undefined;

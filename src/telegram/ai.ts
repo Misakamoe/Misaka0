@@ -50,6 +50,7 @@ export interface AiAdapterDependencies {
   access: Pick<AccessService, 'isAdmin' | 'isAllowed'>;
   configuration: Pick<ConfigurationService, 'resolveLanguage'>;
   health: ApiHealth;
+  logger?: { warn(obj: Record<string, unknown>): void };
   signal: AbortSignal;
   token: string;
   fetch?: typeof fetch;
@@ -101,8 +102,10 @@ function choiceContent(panelId: string, generation: number, choice: ChoiceState,
 }
 
 let answerRenderer: Promise<typeof import('./ai-rich.js')> | undefined;
-async function answer(text: string): Promise<StructuredMessage> {
-  return (await (answerRenderer ??= import('./ai-rich.js'))).aiAnswerContent(text);
+async function answer(text: string, logger?: { warn(obj: Record<string, unknown>): void }): Promise<StructuredMessage> {
+  return (await (answerRenderer ??= import('./ai-rich.js'))).aiAnswerContent(text, reason => {
+    logger?.warn({ event: 'telegram.rich.fallback', component: 'telegram', detail: reason });
+  });
 }
 
 function captureFile(message: Message): AiCapturedFile | undefined {
@@ -473,7 +476,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
   async function preview(run: Run) {
     if (run.finalizing || !live(run.target)) return;
     let content: StructuredMessage;
-    if (run.hasOutput) content = await answer(run.text);
+    if (run.hasOutput) content = await answer(run.text, deps.logger);
     else if (run.reasoning) {
       content = {
         blocks: [
@@ -517,7 +520,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     try {
       const t = translator(target.language);
       const content: StructuredMessage = text.length > maxText ? rich(t('bot:ai.outputTooLong'))
-        : text ? await answer(text) : notice ? { blocks: [], skip_entity_detection: true } : rich(t('bot:ai.emptyReply'));
+        : text ? await answer(text, deps.logger) : notice ? { blocks: [], skip_entity_detection: true } : rich(t('bot:ai.emptyReply'));
       // A truncated fence or other model markup must not absorb the trusted failure notice.
       if (notice) content.blocks.push({ type: 'paragraph', text: notice });
       if (target.chat.type === 'private') {
@@ -595,7 +598,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     async choices(target, choice, turnSignal) {
       const run = live(target, turnSignal);
       if (!run || run.finalizing) return undefined;
-      const rendered = await answer(choice.prompt);
+      const rendered = await answer(choice.prompt, deps.logger);
       const state: ChoiceState = {
         promptBlocks: rendered.blocks,
         options: choice.options.map(item => ({ ...item })),

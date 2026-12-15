@@ -21,7 +21,7 @@ const fileSchema = z.strictObject({ schema_version: z.literal(1), revision: revi
   users: z.record(z.string().regex(/^[1-9]\d*$/), weatherDefaultSchema),
   providerConfig: providerConfigFileSchema.optional(),
 });
-export interface WeatherOptions { qweatherHost?: string; qweatherKey?: string; openWeatherKey?: string; openMeteo?: boolean; json?: ProviderJson; now?: () => number }
+export interface WeatherOptions { qweatherHost?: string; qweatherKey?: string; openWeatherKey?: string; openMeteo?: boolean; json?: ProviderJson; now?: () => number; logger?: { warn(obj: Record<string, unknown>): void } }
 export interface WeatherIntent { query: string; mode: 'current' | 'forecast'; days: number }
 export function parseWeatherIntent(input: string, forecast = false): WeatherIntent {
   let query = input.normalize('NFKC').trim();
@@ -399,6 +399,13 @@ export class WeatherService {
             return { ...value, fallback: index > 0 };
           } catch (error) {
             throwIfAborted(this.abort.signal); last = error;
+            this.options.logger?.warn({
+              event: 'weather.fallback',
+              component: 'weather',
+              module: 'weather',
+              engine: provider,
+              code: error instanceof ProviderError ? error.code : 'NETWORK',
+            });
             this.cooldown.set(provider, this.now() + (error instanceof ProviderError && error.code === 'NOT_FOUND' ? 0 : Math.max(60_000, error instanceof ProviderError ? error.retryAfterMs ?? 0 : 0)));
           }
         }

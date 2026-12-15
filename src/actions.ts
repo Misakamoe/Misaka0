@@ -4,9 +4,9 @@ import { aiToolCatalogSchema, type AiToolCatalog } from '../shared/schemas/ai-ad
 import {
   confirmationSubjectSchema, coreSettingsMetadata, coreSettingsSchema, emptyInputSchema, groupMutationResultSchema,
   groupMutationSchema, groupPageInputSchema, groupPageSchema, groupStateInputSchema, groupStateSchema, infoSchema, inputJsonSchema,
-  localeSchema, logExportSchema, moduleListSchema, preferenceInputSchema, preferenceSchema, settingsSnapshotSchema,
+  localeSchema, logExportInputSchema, logExportSchema, moduleListSchema, preferenceInputSchema, preferenceSchema, settingsSnapshotSchema,
   settingsUpdateSchema, statusSchema, telegramBotSettingsSchema, telegramBotSettingsUpdateSchema, userIdSchema,
-  type ActionResult, type Confirmation, type ConfirmationSubject, type Locale, type LogExport, type RuntimeStatus,
+  type ActionResult, type Confirmation, type ConfirmationSubject, type Locale, type LogExport, type LogExportInput, type RuntimeStatus,
   type TelegramBotSettings, type TelegramBotSettingsUpdate,
 } from '../shared/schemas/index.js';
 import type { AccessService } from './access.js';
@@ -121,6 +121,7 @@ export interface AuditRecord {
   invocationId: string;
   outcome: ActionResult['status'];
   code?: string;
+  fields?: string[];
   durationMs: number;
 }
 
@@ -139,7 +140,7 @@ export interface ActionServices {
   remind?: RemindService;
   effects: TelegramEffects;
   status: () => RuntimeStatus;
-  logs?: () => LogExport;
+  logs?: (filter?: LogExportInput) => LogExport;
   aiEnabled?: boolean;
   ai?: AiService;
   aiNativeDelivery?: (context: InvocationContext, file: { bytes: Uint8Array; name: string; mimeType: string }) => Promise<void>;
@@ -652,7 +653,7 @@ export class ActionExecutor {
   private audit(context: InvocationContext, id: string, result: ActionResult, durationMs: number): void {
     this.services.audit?.({ actorId: context.actorId, actionId: this.registry.has(id) ? id : 'unknown', source: context.source,
       invocationId: context.invocationId, outcome: result.status, durationMs,
-      ...('error' in result ? { code: result.error.code } : {}),
+      ...('error' in result ? { code: result.error.code, ...(result.error.fields?.length ? { fields: result.error.fields } : {}) } : {}),
     });
   }
 
@@ -690,8 +691,8 @@ export class ActionExecutor {
     this.register({ ...aiAdmin, id: 'core.status', input: emptyInputSchema, output: statusSchema, effect: 'read',
       aiDescription: 'Inspect runtime health, uptime, polling/HTTP state, recent Telegram API error code, AI usage counters, and CPU/memory resource metrics (private superadmin only).',
       execute: () => this.services.status() });
-    this.register({ ...aiAdmin, id: 'core.logs.export', input: emptyInputSchema, output: logExportSchema, aiOutput: logExportSchema, effect: 'read',
-      aiDescription: 'Read recent redacted in-memory diagnostic logs (timestamps, levels, action/error codes, stages, durations; secrets stripped; private superadmin only).',
+    this.register({ ...aiAdmin, id: 'core.logs.export', input: logExportInputSchema, output: logExportSchema, aiOutput: logExportSchema, effect: 'read',
+      aiDescription: 'Read recent redacted in-memory diagnostic logs (timestamps, levels, action/error codes, stages, durations; secrets stripped; optional level/component/event/limit filters; private superadmin only).',
       modelOutput: output => {
         if (Buffer.byteLength(output.content) <= 12_000) return output;
         const lines = output.content.split('\n');
@@ -707,7 +708,7 @@ export class ActionExecutor {
         kept.reverse();
         return { ...output, content: `...(older lines truncated for model context)\n${kept.join('\n')}` };
       },
-      execute: () => this.services.logs ? this.services.logs() : { generatedAt: new Date().toISOString(), botTimeZone: 'Asia/Shanghai', count: 0, capacity: 500, content: '(no logs yet)\n' } });
+      execute: input => this.services.logs ? this.services.logs(input) : { generatedAt: new Date().toISOString(), botTimeZone: 'Asia/Shanghai', count: 0, capacity: 500, content: '(no logs yet)\n' } });
     this.register({ ...aiAdmin, id: 'groups.list', input: groupPageInputSchema, output: groupPageSchema, effect: 'read',
       aiDescription: 'List authorized Telegram groups with pagination, presence, and revisions (private superadmin only).',
       execute: input => this.services.access.list(input.page) });

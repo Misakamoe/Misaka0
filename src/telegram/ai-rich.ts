@@ -415,7 +415,7 @@ function linkUrl(target: string | null): string | undefined {
 }
 
 // Only AI-model output belongs here; panels and RSS have separate rendering policies.
-export function aiAnswerContent(text: string): AnswerContent {
+export function aiAnswerContent(text: string, onFallback?: (reason: string) => void): AnswerContent {
   if (typeof text !== 'string') throw new AppError('INVALID_OUTPUT');
   if (text.length > aiOutputTextLimits.characters || Buffer.byteLength(JSON.stringify(text)) > aiOutputTextLimits.bytes) {
     throw new AppError('AI_OUTPUT_LIMIT');
@@ -753,9 +753,11 @@ export function aiAnswerContent(text: string): AnswerContent {
       evalUnserializableExpressions: false, optimizeForStreaming: false, forceBlock: true,
     });
     const content: AnswerContent = { blocks: render(ast, 1), skip_entity_detection: true };
-    if (!content.blocks.length || Buffer.byteLength(JSON.stringify(content)) > 128 * 1024) return literal;
+    if (!content.blocks.length) { onFallback?.('empty_blocks'); return literal; }
+    if (Buffer.byteLength(JSON.stringify(content)) > 128 * 1024) { onFallback?.('size_limit'); return literal; }
     return content;
   } catch {
+    onFallback?.('render_error');
     return literal;
   }
 }

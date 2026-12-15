@@ -597,24 +597,32 @@ function runDefuddleWorker(html: string, url: string, signal: AbortSignal): Prom
   }).catch(() => undefined);
 }
 
-async function extractHtmlWithDefuddle(html: string, url: string, signal: AbortSignal): Promise<{
+async function extractHtmlWithDefuddle(
+  html: string,
+  url: string,
+  signal: AbortSignal,
+  onFallback?: (reason: string) => void,
+): Promise<{
   title: string;
   summary: string;
   content: string;
   images: string[];
 }> {
   if (Buffer.byteLength(html) > MAX_DEFUDDLE_HTML_BYTES) {
+    onFallback?.('size_limit');
     const fallback = extractHtmlText(html);
     return { title: fallback.title, summary: '', content: fallback.content, images: extractHtmlImages(html, url) };
   }
   const parsed = await runDefuddleWorker(html, url, signal);
   if (!parsed?.ok) {
+    onFallback?.('worker_failed');
     const fallback = extractHtmlText(html);
     return { title: fallback.title, summary: '', content: fallback.content, images: extractHtmlImages(html, url) };
   }
   const content = (parsed.content ?? '').trim();
   const cleanedHtml = (parsed.cleanedHtml ?? '').trim();
   if (!content) {
+    onFallback?.('empty_content');
     const fallback = extractHtmlText(html);
     return { title: parsed.title?.trim() || fallback.title, summary: parsed.summary?.trim() ?? '', content: fallback.content, images: extractHtmlImages(html, url) };
   }
@@ -633,10 +641,12 @@ async function extractHtmlWithDefuddle(html: string, url: string, signal: AbortS
   };
 }
 
+type RetrievalDiagnostic = (event: { engine: AiSearchEngine; stage: string; host: string; httpStatus?: number; code: string; detail?: string }) => void;
+
 async function fetchPublicPage(
   input: DeepSeekFetchInput,
   provider: AiSearchEngine,
-  options: { signal: AbortSignal; http?: NetworkTransport; lookup?: (hostname: string, signal: AbortSignal) => Promise<LookupAddress[]>; timeoutMs?: number },
+  options: { signal: AbortSignal; http?: NetworkTransport; lookup?: (hostname: string, signal: AbortSignal) => Promise<LookupAddress[]>; timeoutMs?: number; onDiagnostic?: RetrievalDiagnostic },
 ): Promise<RetrievalResult> {
   const parsed = deepSeekFetchInputSchema.safeParse(input);
   if (!parsed.success) throw new AiProtocolError('INVALID_INPUT', undefined, false);
@@ -656,12 +666,19 @@ async function fetchPublicPage(
     projected.fetchedMedia = { name, mimeType: detectedImage, bytes: body };
     return projected;
   }
+  const host = new URL(finalUrl).hostname;
   const textType = contentType.startsWith('text/') || ['application/json', 'application/xml', 'application/xhtml+xml'].includes(contentType);
-  if (!textType) throw new AiProtocolError('INVALID_INPUT', undefined, false);
+  if (!textType) {
+    const detail = `content_type:${contentType ? contentType.slice(0, 48) : 'missing'}`;
+    options.onDiagnostic?.({ engine: provider, stage: 'fetch', host, code: 'INVALID_INPUT', detail });
+    throw new AiProtocolError('INVALID_INPUT', undefined, false, detail);
+  }
   const raw = decodeTextBody(body, charset);
   const isHtml = contentType.includes('html');
   if (isHtml) {
-    const extracted = await extractHtmlWithDefuddle(raw, finalUrl, options.signal);
+    const extracted = await extractHtmlWithDefuddle(raw, finalUrl, options.signal, reason => {
+      options.onDiagnostic?.({ engine: provider, stage: 'defuddle', host, code: 'FALLBACK', detail: reason });
+    });
     return project(provider, 'fetch', [{
       url: finalUrl, title: extracted.title, snippet: '', summary: extracted.summary, content: extracted.content,
       ...(extracted.images.length ? { images: extracted.images } : {}),
@@ -680,6 +697,7 @@ const fetchResponseSchema = z.object({ title: z.string(), content: z.string() })
 
 export function createDeepSeekRetrieval(settings: {
   apiKey: string; transport?: AiTransport; lookup?: (hostname: string, signal: AbortSignal) => Promise<LookupAddress[]>;
+  onDiagnostic?: RetrievalDiagnostic;
 }): DeepSeekRetrieval {
   const apiKey = settings.apiKey;
   if (!apiKey || apiKey.length > 2048 || /[^\x21-\x7e]/.test(apiKey)) throw new AiProtocolError('INVALID_INPUT', undefined, false);
@@ -690,8 +708,19 @@ export function createDeepSeekRetrieval(settings: {
         headers: { authorization: `Bearer ${apiKey}` }, body,
       }, { signal, limits: { requestBytes: 16_384, responseBytes: 1024 * 1024, timeoutMs: 30_000 } });
     } catch (error) {
+      if (!signal.aborted) {
+        const status = error instanceof AiProtocolError ? error.status : undefined;
+        settings.onDiagnostic?.({
+          engine: 'deepseek',
+          stage: operation,
+          host: 'api.deepseek.com',
+          ...(status !== undefined ? { httpStatus: status } : {}),
+          code: error instanceof AiProtocolError ? error.code : 'NETWORK',
+          ...(error instanceof AiProtocolError && error.detail ? { detail: error.detail } : {}),
+        });
+      }
       // DeepSeek bills only successful result-bearing retrievals, not confirmed HTTP failures.
-      if (error instanceof AiProtocolError && error.status !== undefined && error.status !== 200) throw new AiProtocolError(error.code, error.status, false);
+      if (error instanceof AiProtocolError && error.status !== undefined && error.status !== 200) throw new AiProtocolError(error.code, error.status, false, error.detail);
       throw error;
     }
   };
@@ -746,10 +775,10 @@ export function createWebRetrieval(settings: {
   transport?: AiTransport;
   http?: NetworkTransport;
   lookup?: (hostname: string, signal: AbortSignal) => Promise<LookupAddress[]>;
-  onDiagnostic?: (event: { engine: AiSearchEngine; stage: string; host: string; httpStatus?: number; code: string; detail?: string }) => void;
+  onDiagnostic?: RetrievalDiagnostic;
 }): WebRetrieval {
   if (settings.engine === 'deepseek') {
-    return createDeepSeekRetrieval({ apiKey: settings.apiKey ?? '', transport: settings.transport, lookup: settings.lookup });
+    return createDeepSeekRetrieval({ apiKey: settings.apiKey ?? '', transport: settings.transport, lookup: settings.lookup, onDiagnostic: settings.onDiagnostic });
   }
   const transport = settings.transport ?? createAiTransport({ lookup: settings.lookup });
   const apiKey = settings.apiKey?.trim() ?? '';
@@ -908,6 +937,8 @@ export function createWebRetrieval(settings: {
         let items = await raceWave([ddgHtmlPost, yahooHtml]);
         if (!items.length && !ddgBlocked && !signal.aborted) {
           items = await raceWave([ddgLitePost]);
+        } else if (!items.length && ddgBlocked && !signal.aborted) {
+          settings.onDiagnostic?.({ engine: settings.engine, stage: 'ddg-lite-skip', host: 'lite.duckduckgo.com', code: 'SKIPPED', detail: 'ddg_blocked' });
         }
         if (!items.length && lastError) {
           if (sawRateLimit) throw new AiProtocolError('QUOTA', 429, false);
@@ -918,14 +949,45 @@ export function createWebRetrieval(settings: {
           for (const item of items.slice(0, 2)) {
             if (signal.aborted) break;
             try {
-              const fetched = await fetchPublicPage({ url: item.url }, 'duckduckgo', { signal, http: settings.http, lookup: settings.lookup, timeoutMs: 6_000 });
+              const fetched = await fetchPublicPage({ url: item.url }, 'duckduckgo', { signal, http: settings.http, lookup: settings.lookup, timeoutMs: 6_000, onDiagnostic: settings.onDiagnostic });
               const first = fetched.results[0];
               if (first?.content) item.content = first.content;
-            } catch { /* Individual page fetch failure does not fail the search result list. */ }
+            } catch (error) {
+              if (!signal.aborted) {
+                let host = 'unknown';
+                try { host = new URL(item.url).hostname; } catch { /* ignore */ }
+                const status = error instanceof AiProtocolError ? error.status : undefined;
+                settings.onDiagnostic?.({
+                  engine: settings.engine,
+                  stage: 'need_content_fetch',
+                  host,
+                  ...(status !== undefined ? { httpStatus: status } : {}),
+                  code: error instanceof AiProtocolError ? error.code : 'NETWORK',
+                  ...(error instanceof AiProtocolError && error.detail ? { detail: error.detail } : {}),
+                });
+              }
+            }
           }
         }
         return project('duckduckgo', 'search', items, false);
       }
+
+      const reportSearchError = (stage: string, origin: string, error: unknown): never => {
+        if (!signal.aborted) {
+          let host = 'unknown';
+          try { host = new URL(origin).hostname; } catch { /* ignore */ }
+          const status = error instanceof AiProtocolError ? error.status : undefined;
+          settings.onDiagnostic?.({
+            engine: settings.engine,
+            stage,
+            host,
+            ...(status !== undefined ? { httpStatus: status } : {}),
+            code: error instanceof AiProtocolError ? error.code : 'NETWORK',
+            ...(error instanceof AiProtocolError && error.detail ? { detail: error.detail } : {}),
+          });
+        }
+        throw error;
+      };
 
       if (settings.engine === 'searxng') {
         if (!settings.baseUrl) throw new AiProtocolError('INVALID_INPUT', undefined, false);
@@ -934,10 +996,10 @@ export function createWebRetrieval(settings: {
         const response = await safeHttpGet(url, {
           signal, http: settings.http, lookup: settings.lookup, authenticated: Boolean(apiKey),
           headers: { accept: 'application/json', ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) },
-        });
+        }).catch(error => reportSearchError('search', origin, error));
         let data: unknown;
         try { data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(response.body)); }
-        catch { throw new AiProtocolError('INVALID_RESPONSE', undefined, false); }
+        catch { reportSearchError('search', origin, new AiProtocolError('INVALID_RESPONSE', undefined, false)); }
         const list = Array.isArray((data as { results?: unknown }).results) ? (data as { results: unknown[] }).results : [];
         const items: RawItem[] = list.slice(0, count).map(entry => {
           const obj = entry && typeof entry === 'object' ? entry as Record<string, unknown> : {};
@@ -953,7 +1015,8 @@ export function createWebRetrieval(settings: {
         const raw = await transport.post({
           origin, path: `${basePath}/search`, headers: { authorization: `Bearer ${apiKey}` },
           body: { query, max_results: count, search_depth: 'basic', include_raw_content: needContent ? 'markdown' : false },
-        }, { signal, limits: { requestBytes: 16_384, responseBytes: 1024 * 1024, timeoutMs: 25_000 } });
+        }, { signal, limits: { requestBytes: 16_384, responseBytes: 1024 * 1024, timeoutMs: 25_000 } })
+          .catch(error => reportSearchError('search', origin, error));
         const list = Array.isArray((raw as { results?: unknown })?.results) ? (raw as { results: unknown[] }).results : [];
         const items: RawItem[] = list.slice(0, count).map(entry => {
           const obj = entry && typeof entry === 'object' ? entry as Record<string, unknown> : {};
@@ -968,7 +1031,8 @@ export function createWebRetrieval(settings: {
         const res = await transport.request({
           method: 'GET', origin, path: `${basePath}/web/search?q=${encodeURIComponent(query)}&count=${count}&text_decorations=false&extra_snippets=true`,
           headers: { 'x-subscription-token': apiKey },
-        }, { signal, limits: { requestBytes: 16_384, responseBytes: 1024 * 1024, timeoutMs: 25_000 } });
+        }, { signal, limits: { requestBytes: 16_384, responseBytes: 1024 * 1024, timeoutMs: 25_000 } })
+          .catch(error => reportSearchError('search', origin, error));
         const web = (res.value as { web?: { results?: unknown } })?.web;
         const list = Array.isArray(web?.results) ? web.results : [];
         const items: RawItem[] = list.slice(0, count).map(entry => {
@@ -987,7 +1051,8 @@ export function createWebRetrieval(settings: {
         const raw = await transport.post({
           origin, path: `${basePath}/search`, headers: { 'x-api-key': apiKey },
           body: { q: query, num: count },
-        }, { signal, limits: { requestBytes: 16_384, responseBytes: 1024 * 1024, timeoutMs: 25_000 } });
+        }, { signal, limits: { requestBytes: 16_384, responseBytes: 1024 * 1024, timeoutMs: 25_000 } })
+          .catch(error => reportSearchError('search', origin, error));
         const list = Array.isArray((raw as { organic?: unknown })?.organic) ? (raw as { organic: unknown[] }).organic : [];
         const items: RawItem[] = list.slice(0, count).map(entry => {
           const obj = entry && typeof entry === 'object' ? entry as Record<string, unknown> : {};
@@ -1006,7 +1071,8 @@ export function createWebRetrieval(settings: {
           numResults: count,
           contents: needContent ? { highlights: true, text: { maxCharacters: 4000 } } : { highlights: true },
         },
-      }, { signal, limits: { requestBytes: 16_384, responseBytes: 1024 * 1024, timeoutMs: 25_000 } });
+      }, { signal, limits: { requestBytes: 16_384, responseBytes: 1024 * 1024, timeoutMs: 25_000 } })
+        .catch(error => reportSearchError('search', origin, error));
       const list = Array.isArray((raw as { results?: unknown })?.results) ? (raw as { results: unknown[] }).results : [];
       const items: RawItem[] = list.slice(0, count).map(entry => {
         const obj = entry && typeof entry === 'object' ? entry as Record<string, unknown> : {};
@@ -1022,7 +1088,7 @@ export function createWebRetrieval(settings: {
     },
 
     async fetch(input, { signal }) {
-      return fetchPublicPage(input, settings.engine, { signal, http: settings.http, lookup: settings.lookup });
+      return fetchPublicPage(input, settings.engine, { signal, http: settings.http, lookup: settings.lookup, onDiagnostic: settings.onDiagnostic });
     },
   };
 }

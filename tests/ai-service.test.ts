@@ -1631,14 +1631,15 @@ describe('search readiness, accounting and real model roundtrips', () => {
       .toMatchObject({ status: 'rejected', error: { code: 'FORBIDDEN' } });
 
     // Private superadmin AI run can inspect redacted AI settings + automated diagnostics and propose an approval-gated fix
-    let inspectedData: { revision: number; diagnostics: string[] } | undefined;
+    let inspectedData: { revision: number; diagnostics: string[]; runtime: { approvalFailure: boolean; automationFailed: boolean; activeRuns: number; queuedRuns: number } } | undefined;
     f.generate
       .mockImplementationOnce(async req => calls(req, [{ action: 'ai.admin.inspect', arguments: {} }]))
       .mockImplementationOnce(async req => {
-        const res = req.toolResults?.[0]?.result as { status: string; data?: { revision: number; diagnostics: string[] } };
+        const res = req.toolResults?.[0]?.result as { status: string; data?: typeof inspectedData };
         expect(res.status).toBe('succeeded');
         inspectedData = res.data;
         expect(JSON.stringify(res)).not.toContain('mock-key');
+        expect(inspectedData?.runtime).toMatchObject({ approvalFailure: false, automationFailed: false });
         return calls(req, [{ action: 'ai.admin.settings.update', arguments: { revision: inspectedData!.revision, providerPatches: [{ id: 'broken', enabled: false }] } }]);
       })
       .mockResolvedValueOnce(final('Disabled broken provider.'));

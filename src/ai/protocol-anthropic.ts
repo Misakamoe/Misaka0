@@ -1,6 +1,6 @@
 import { AiProtocolError, boundedJson } from './transport.js';
 import type { GenerationOptions, GenerationRequest, GenerationResult, PreparedContent, ProtocolContext } from './providers.js';
-import { OutputCollector, argumentsObject, cleanToolSchema, index, object, parseJson, string, token } from './protocol-common.js';
+import { OutputCollector, argumentsObject, cleanToolSchema, index, object, parseJson, safeTag, string, token } from './protocol-common.js';
 import { enforceInputBudget } from './protocol-budget.js';
 
 function content(part: PreparedContent, context: ProtocolContext): Record<string, unknown> {
@@ -49,7 +49,11 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
       const data = object(parseJson(event.data)); const type = string(data.type);
       if (event.event !== 'message' && event.event !== type) throw new AiProtocolError('INVALID_RESPONSE');
       if (type === 'ping') return;
-      if (type === 'error') throw new AiProtocolError('NETWORK');
+      if (type === 'error') {
+        const errObj = data.error && typeof data.error === 'object' ? data.error as Record<string, unknown> : undefined;
+        const tag = safeTag(errObj?.type);
+        throw new AiProtocolError('NETWORK', undefined, 'unknown', tag ? `anthropic.error:${tag}` : 'anthropic.error');
+      }
       if (type === 'message_start') {
         if (started) throw new AiProtocolError('INVALID_RESPONSE');
         const message = object(data.message);
@@ -62,7 +66,7 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
       if (type === 'content_block_start') {
         const key = index(data.index); const value = object(data.content_block);
         if (blocks.has(key) || blocks.size >= context.limits.toolCalls + 32) throw new AiProtocolError('TOO_LARGE');
-        if (!['text', 'thinking', 'redacted_thinking', 'tool_use'].includes(string(value.type))) throw new AiProtocolError('UNSUPPORTED');
+        if (!['text', 'thinking', 'redacted_thinking', 'tool_use'].includes(string(value.type))) throw new AiProtocolError('UNSUPPORTED', undefined, 'unknown', `anthropic.block:${safeTag(value.type) ?? 'unknown'}`);
         if (value.type === 'tool_use' && value.caller && object(value.caller).type !== 'direct') throw new AiProtocolError('UNSUPPORTED');
         if (value.type === 'tool_use' && ++tools > context.limits.toolCalls) throw new AiProtocolError('TOO_LARGE');
         if (value.type === 'text') await output.append(value.text);
@@ -84,7 +88,7 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
           const text = string(delta.partial_json); block.bytes += Buffer.byteLength(text);
           if (block.bytes > context.limits.toolArgumentsBytes) throw new AiProtocolError('TOO_LARGE');
           block.args += text;
-        } else throw new AiProtocolError('UNSUPPORTED');
+        } else throw new AiProtocolError('UNSUPPORTED', undefined, 'unknown', `anthropic.delta:${safeTag(delta.type) ?? 'unknown'}`);
         return;
       }
       if (type === 'content_block_stop') {
@@ -107,12 +111,12 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
       if (type === 'message_stop') {
         if (finish === 'max_tokens') throw new AiProtocolError('OUTPUT_LIMIT');
         if ([...blocks.values()].some(block => !block.stopped) || !finish) throw new AiProtocolError('INCOMPLETE');
-        if (!['end_turn', 'tool_use', 'stop_sequence'].includes(finish)) throw new AiProtocolError('UNSUPPORTED');
+        if (!['end_turn', 'tool_use', 'stop_sequence'].includes(finish)) throw new AiProtocolError('UNSUPPORTED', undefined, 'unknown', `anthropic.finish:${safeTag(finish) ?? 'unknown'}`);
         if (Boolean(output.calls.length) !== (finish === 'tool_use')) throw new AiProtocolError('INVALID_RESPONSE');
         if (output.usage.inputTokens !== undefined && output.usage.outputTokens !== undefined) output.usage.totalTokens = output.usage.inputTokens + output.usage.outputTokens;
         completed = true; output.usage.billable = true; return;
       }
-      throw new AiProtocolError('UNSUPPORTED');
+      throw new AiProtocolError('UNSUPPORTED', undefined, 'unknown', `anthropic.event:${safeTag(type) ?? 'unknown'}`);
     },
   });
   if (!completed) throw new AiProtocolError('INCOMPLETE');

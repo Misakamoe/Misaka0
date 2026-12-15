@@ -205,6 +205,7 @@ export class AiService implements AiTelegramPort {
   private approvalTimer?: ReturnType<typeof setTimeout>;
   private approvalWork?: Promise<void>;
   private approvalFailure = false;
+  private automationFailed = false;
   private readonly initializationLock = new AsyncMutex();
   private mediaCache?: AiMediaCache;
 
@@ -329,7 +330,12 @@ export class AiService implements AiTelegramPort {
     this.automations = new AiAutomations({ store: this.store, select: context => this.selection(context),
       isMember: this.options.isMember ?? (async () => false),
       run: (context, input, automation, signal) => this.runAutomation(context, input, automation, signal),
-      stopRun: (id, scope) => this.stopAutomation(id, scope), now: this.options.now });
+      stopRun: (id, scope) => this.stopAutomation(id, scope),
+      onError: () => {
+        this.automationFailed = true;
+        this.options.logger?.warn({ event: 'ai.automation.failed', component: 'ai.automation', code: 'INTERNAL_ERROR' });
+      },
+      now: this.options.now });
     this.automations.register(this.executor);
     this.automationGrant = (context, actionId) => this.automations!.authorizeTool(context, actionId);
   }
@@ -468,6 +474,25 @@ export class AiService implements AiTelegramPort {
     return this.automationGrant?.(context, actionId) ?? false;
   }
   automationGrant?: (context: InvocationContext, actionId: string) => boolean;
+
+  runtimeHealth(): {
+    initializationError?: string;
+    approvalFailure: boolean;
+    automationFailed: boolean;
+    activeRuns: number;
+    queuedRuns: number;
+  } {
+    const initCode = this.initializationError
+      ? (this.initializationError instanceof AppError ? this.initializationError.code : 'STORAGE_ERROR')
+      : undefined;
+    return {
+      ...(initCode ? { initializationError: initCode } : {}),
+      approvalFailure: this.approvalFailure,
+      automationFailed: this.automationFailed,
+      activeRuns: this.activeRuns.size,
+      queuedRuns: this.queue.length,
+    };
+  }
 
   admin(context: InvocationContext, options: { allowAi?: boolean } = {}): AiAdminSnapshot {
     if (!this.options.access.isAdmin(context.actorId) || context.chat.type !== 'private'
@@ -838,10 +863,26 @@ export class AiService implements AiTelegramPort {
         } catch (error) {
           // Newer OpenAI gpt-image-* endpoints reject response_format and always return b64_json.
           if (error instanceof AiProtocolError && error.status === 400) {
+            this.options.logger?.warn({
+              event: 'ai.image.retry',
+              component: 'ai.image',
+              stage: 'omit_response_format',
+              httpStatus: 400,
+              code: 'INVALID_INPUT',
+            });
             raw = await postImage(false);
           } else throw error;
         }
         const entries = Array.isArray((raw as { data?: unknown })?.data) ? (raw as { data: unknown[] }).data : [];
+        const fetchGenerated = async (url: string) => {
+          const downloaded = await downloadGeneratedImage(url, context.signal, this.options.imageNetwork).catch(() => undefined);
+          if (!downloaded && !context.signal.aborted) {
+            let host = 'unknown';
+            try { host = new URL(url).hostname; } catch { /* ignore */ }
+            this.options.logger?.warn({ event: 'ai.image.download_failed', component: 'ai.image', host, code: 'UNAVAILABLE' });
+          }
+          return downloaded;
+        };
         for (const entry of entries.slice(0, 3)) {
           const item = entry && typeof entry === 'object'
             ? entry as { b64_json?: unknown; url?: unknown; revised_prompt?: unknown; output_format?: unknown; text?: unknown } : {};
@@ -849,7 +890,7 @@ export class AiService implements AiTelegramPort {
             const bytes = decodeBase64Image(item.b64_json);
             if (bytes) artifacts.push({ mimeType: detectImageMime(bytes, item.output_format), bytes });
           } else if (typeof item.url === 'string' && item.url.startsWith('https://')) {
-            const downloaded = await downloadGeneratedImage(item.url, context.signal, this.options.imageNetwork).catch(() => undefined);
+            const downloaded = await fetchGenerated(item.url);
             if (downloaded) artifacts.push(downloaded);
           } else if (typeof item.text === 'string' && item.text.length) {
             const dataMatch = /!\[[^\]]*\]\((data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\s]+)\)/i.exec(item.text);
@@ -858,7 +899,7 @@ export class AiService implements AiTelegramPort {
               const bytes = decodeBase64Image(dataMatch[1]!);
               if (bytes) artifacts.push({ mimeType: detectImageMime(bytes, item.output_format), bytes });
             } else if (urlMatch) {
-              const downloaded = await downloadGeneratedImage(urlMatch[1]!, context.signal, this.options.imageNetwork).catch(() => undefined);
+              const downloaded = await fetchGenerated(urlMatch[1]!);
               if (downloaded) artifacts.push(downloaded);
             }
           }
@@ -872,9 +913,12 @@ export class AiService implements AiTelegramPort {
             const bytes = decodeBase64Image(dataMatch[1]!);
             if (bytes) artifacts.push({ mimeType: detectImageMime(bytes), bytes });
           } else if (urlMatch) {
-            const downloaded = await downloadGeneratedImage(urlMatch[1]!, context.signal, this.options.imageNetwork).catch(() => undefined);
+            const downloaded = await fetchGenerated(urlMatch[1]!);
             if (downloaded) artifacts.push(downloaded);
           }
+        }
+        if (!artifacts.length && !text) {
+          this.options.logger?.warn({ event: 'ai.image.empty_result', component: 'ai.image', code: 'INVALID_OUTPUT', detail: `entries=${entries.length}` });
         }
         raw = undefined;
       } else {
@@ -1224,7 +1268,13 @@ export class AiService implements AiTelegramPort {
       this.store?.recordCreate(active.scope, 'receipt', `message:${messageId}`, {
         payload: { conversationId: active.run.conversationId, runId: active.run.id }, state: 'delivered',
       });
-    } catch { /* Duplicate or storage-bounded receipt must not fail an already-delivered message. */ }
+    } catch (error) {
+      this.options.logger?.warn({
+        event: 'ai.receipt.record_failed',
+        component: 'ai',
+        code: error instanceof AppError ? error.code : 'STORAGE_ERROR',
+      });
+    }
   }
 
   async deliverChoices(
@@ -1385,7 +1435,14 @@ export class AiService implements AiTelegramPort {
     const next = Math.min(...[...this.approvalDeadlines.values()].map(item => item.expires));
     this.approvalTimer = setTimeout(() => {
       this.approvalTimer = undefined;
-      this.approvalWork = this.expireApproval().catch(() => { this.approvalFailure = true; })
+      this.approvalWork = this.expireApproval().catch(error => {
+        this.approvalFailure = true;
+        this.options.logger?.warn({
+          event: 'ai.approval.expire_failed',
+          component: 'ai',
+          code: error instanceof AppError ? error.code : 'STORAGE_ERROR',
+        });
+      })
         .finally(() => { this.approvalWork = undefined; this.scheduleApprovalExpiry(); });
     }, Math.min(2_147_000_000, Math.max(0, next - this.now())));
     this.approvalTimer.unref();
@@ -1632,6 +1689,7 @@ export class AiService implements AiTelegramPort {
       const profile = this.profile(selection);
       profile.mediaTokenPolicy = usageMode ? 'bounded' : 'strict';
       provider = this.options.provider ? this.options.provider(profile) : createAiProvider(profile, { fileScope: `${aiScopeId(active.scope)}:${active.run.id}`,
+        ...(this.options.logger ? { onDiagnostic: event => this.options.logger!.warn({ event: 'ai.transport', component: 'ai.transport', ...event }) } : {}),
         rehydrateMedia: (digest, signal) => this.rehydrateMedia(active, digest, signal) });
       const approval = this.confirmations.get(active.run.id);
       if (approval) {
@@ -1757,11 +1815,13 @@ export class AiService implements AiTelegramPort {
     } catch (error) {
       terminal = true;
       let code = error instanceof AppError ? error.code : active.controller.signal.aborted ? 'CANCELLED' : 'UNAVAILABLE';
+      let protocolLogged = false;
       if (!(error instanceof AppError)) {
         const { AiProtocolError, protocolErrorCode } = await import('./transport.js');
         if (error instanceof AiProtocolError) {
           if (error.billable === false && active.billingBeforeRequest !== undefined) checkpoint.billingUnknown = active.billingBeforeRequest || Boolean(checkpoint.files?.length);
           code = protocolErrorCode(error);
+          protocolLogged = true;
           this.options.logger?.warn({
             event: 'ai.protocol',
             component: 'ai.protocol',
@@ -1774,6 +1834,9 @@ export class AiService implements AiTelegramPort {
       if (code !== 'OUTCOME_UNKNOWN') {
         if (active.controller.signal.aborted) code = 'CANCELLED';
         else if (deadline.signal.aborted) code = 'TIMEOUT';
+      }
+      if (!protocolLogged && code !== 'CANCELLED') {
+        this.options.logger?.warn({ event: 'ai.run.failed', component: 'ai', code });
       }
       const authorized = this.available(this.context(active, 'ai', undefined, active.controller.signal));
       if (partialText && authorized && code !== 'CANCELLED' && code !== 'OUTCOME_UNKNOWN') {
@@ -1967,7 +2030,14 @@ export class AiService implements AiTelegramPort {
       if (!Number.isSafeInteger(messageId) || messageId! < 1) throw new AppError('OUTCOME_UNKNOWN');
       store.recordPut(active.scope, 'outbox', { id: outbox.id, expectedRevision: outbox.revision, payload: { runId: active.run.id }, state: 'sent', conversationId: active.run.conversationId });
       if (messageId) store.recordCreate(active.scope, 'receipt', `message:${messageId}`, { payload: { conversationId: active.run.conversationId, runId: active.run.id }, state: 'delivered' });
-    } catch { throw new AppError('OUTCOME_UNKNOWN'); }
+    } catch (error) {
+      this.options.logger?.warn({
+        event: 'ai.delivery.failed',
+        component: 'ai',
+        code: error instanceof AppError ? error.code : 'OUTCOME_UNKNOWN',
+      });
+      throw new AppError('OUTCOME_UNKNOWN');
+    }
     finally { if (artifactBytes > 0) maybeReclaimMemory(artifactBytes); }
   }
 

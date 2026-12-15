@@ -56,6 +56,7 @@ export interface TelegramDependencies {
   shuo?: ShuoService;
   remind?: RemindService;
   health: ApiHealth & { recordUpdate(): void };
+  logger?: { warn(obj: Record<string, unknown>): void };
   signal: AbortSignal;
 }
 
@@ -203,7 +204,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
   let stopped = false;
   const languageOf = (ctx: Context) => configuration.resolveLanguage(ctx.from!.id, ctx.from?.language_code);
   const call = <T>(operation: () => Promise<T>) => telegramCall(health, signal, operation);
-  const ai = createAiTelegramAdapter(bot, { ai: deps.ai, executor, access, configuration, health, signal, token: config.botToken });
+  const ai = createAiTelegramAdapter(bot, { ai: deps.ai, executor, access, configuration, health, logger: deps.logger, signal, token: config.botToken });
   const relay = createRelayTelegramAdapter(bot, { relay: deps.relay, executor, access, configuration, health, signal });
   const moderation = createModerationAdapter(bot, { service: deps.moderation, executor, access, configuration, health, signal });
   const shuo = deps.shuo ? createShuoTelegramAdapter(bot, { executor, access, configuration, sessions, health, signal }) : undefined;

@@ -447,4 +447,33 @@ describe('independent DeepSeek retrieval', () => {
     expect(result.toolCalls).toEqual([{ id: 'call_empty', name: tool.name, arguments: {} }]);
     expect(result.usage).toMatchObject({ inputTokens: 10, outputTokens: 4, totalTokens: 14, billable: true });
   });
+
+  it('preserves sanitized AiProtocolError.detail across createAiProvider for OpenAI, Anthropic, and Google stream errors', async () => {
+    const anthropicMock = mockTransport(
+      'event: error\ndata: {"type":"error","error":{"type":"overloaded_error","message":"sensitive raw text"}}\n\n',
+    );
+    await expect(createAiProvider(profile('anthropic-messages'), { transport: anthropicMock.transport })
+      .generate(initial, { signal: signal() })).rejects.toMatchObject({
+      code: 'NETWORK',
+      detail: 'anthropic.error:overloaded_error',
+    });
+
+    const googleMock = mockTransport(
+      'data: {"promptFeedback":{"blockReason":"SAFETY"}}\n\n',
+    );
+    await expect(createAiProvider(profile('google-generate-content'), { transport: googleMock.transport })
+      .generate(initial, { signal: signal() })).rejects.toMatchObject({
+      code: 'UNSUPPORTED',
+      detail: 'google.block:SAFETY',
+    });
+
+    const openaiMock = mockTransport(
+      'data: {"choices":[{"index":0,"delta":{"weird_field":1}}]}\n\n',
+    );
+    await expect(createAiProvider(profile('openai-chat-completions'), { transport: openaiMock.transport })
+      .generate(initial, { signal: signal() })).rejects.toMatchObject({
+      code: 'UNSUPPORTED',
+      detail: 'chat.delta:weird_field',
+    });
+  });
 });

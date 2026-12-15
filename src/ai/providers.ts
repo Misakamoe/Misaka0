@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { AppError } from '../errors.js';
-import { AiProtocolError, approvedHttpsOrigin, boundedJson, createAiTransport, protocolLimits, type AiErrorCode, type AiTransport, type ProtocolLimits } from './transport.js';
+import { AiProtocolError, approvedHttpsOrigin, boundedJson, createAiTransport, protocolLimits, type AiErrorCode, type AiTransport, type AiTransportDependencies, type ProtocolLimits } from './transport.js';
 
 export type ProviderProtocol = 'openai-responses' | 'anthropic-messages' | 'google-generate-content' | 'openai-chat-completions';
 export type Modality = 'text' | 'image' | 'audio' | 'file';
@@ -86,6 +86,7 @@ export interface ProtocolContext {
 }
 export interface AiProviderDependencies {
   transport?: AiTransport; fileScope?: string;
+  onDiagnostic?: AiTransportDependencies['onDiagnostic'];
   /** Resolve exact original bytes from this admitted run only, never a model-supplied path or URL. */
   rehydrateMedia?: (sha256: string, signal: AbortSignal) => Promise<PreparedContent>;
 }
@@ -117,7 +118,7 @@ export function createAiProvider(input: ProviderProfile, dependencies: AiProvide
     || profile.capabilities.output.includes('file')) throw new AiProtocolError('OUTPUT_UNSUPPORTED', undefined, false);
   const limits = protocolLimits(profile.limits);
   limits.requestBytes = Math.min(limits.requestBytes, inlineImageTransport(profile) ? 2_097_152 : 1_048_576);
-  const transport = dependencies.transport ?? createAiTransport();
+  const transport = dependencies.transport ?? createAiTransport(dependencies.onDiagnostic ? { onDiagnostic: dependencies.onDiagnostic } : undefined);
   const fileScope = dependencies.fileScope;
   const rehydrateMedia = dependencies.rehydrateMedia;
   if (fileScope !== undefined && (typeof fileScope !== 'string' || !fileScope || Buffer.byteLength(fileScope) > 512)) throw new AiProtocolError('INVALID_INPUT', undefined, false);
@@ -225,7 +226,7 @@ export function createAiProvider(input: ProviderProfile, dependencies: AiProvide
       }
       if (!context.inferenceStarted && retained) throw new AiFileCleanupError(code, structuredClone(context.files.slice(0, retained)), false);
       if (error instanceof AppError) throw error;
-      throw new AiProtocolError(code, error instanceof AiProtocolError ? error.status : undefined, billable);
+      throw new AiProtocolError(code, error instanceof AiProtocolError ? error.status : undefined, billable, error instanceof AiProtocolError ? error.detail : undefined);
     } finally { clearTimeout(timer); context.countMedia.clear(); context.media.clear(); }
   }, async release(references, signal) {
     const values = Array.isArray(references) ? references : (references as NativeContinuation).files ?? [];

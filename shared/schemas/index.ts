@@ -86,6 +86,14 @@ export const statusSchema = z.strictObject({
 });
 export type RuntimeStatus = z.infer<typeof statusSchema>;
 
+export const logExportInputSchema = z.strictObject({
+  level: z.enum(['all', 'info', 'warn', 'error']).optional(),
+  component: z.string().regex(/^[a-z0-9_.-]{1,48}$/i).optional(),
+  event: z.string().regex(/^[a-z0-9_.-]{1,64}$/i).optional(),
+  limit: z.number().int().min(1).max(500).optional(),
+});
+export type LogExportInput = z.infer<typeof logExportInputSchema>;
+
 export const logExportSchema = z.strictObject({
   generatedAt: z.iso.datetime(),
   botTimeZone: z.string().min(1).max(64),

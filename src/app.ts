@@ -104,9 +104,9 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
       return member.status !== 'left' && member.status !== 'kicked' && (member.status !== 'restricted' || member.is_member);
     } });
   const aliases = new AliasService(storage, commands.map(command => command.name));
-  const rate = new RateService(storage, { key: config.providers?.exchangeRateKey, coinGeckoKey: config.providers?.coinGeckoKey, json: options.rateJson });
+  const rate = new RateService(storage, { key: config.providers?.exchangeRateKey, coinGeckoKey: config.providers?.coinGeckoKey, json: options.rateJson, logger });
   const weather = new WeatherService(storage, { qweatherHost: config.providers?.qweatherHost, qweatherKey: config.providers?.qweatherKey,
-    openWeatherKey: config.providers?.openWeatherKey, openMeteo: config.providers?.openMeteo, json: options.weatherJson });
+    openWeatherKey: config.providers?.openWeatherKey, openMeteo: config.providers?.openMeteo, json: options.weatherJson, logger });
   const stickers = new StickerService({ transport: options.stickerTransport ?? createStickerTransport(bot, config.botToken), convert: options.stickerConverter,
     resources, tempDirectory: join(config.dataDir, 'tmp', 'sticker') });
   const subconv = new SubconvService(storage);
@@ -127,13 +127,25 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
     uptimeSeconds: 0, updateCount: 0, authorizedGroupCount: 0,
     polling: 'stopped', http: config.web.enabled ? 'stopped' : 'disabled', lastApiError: null, apiErrorCount: 0,
   };
+  let lastMiddlewareApiError: { code: string; at: number } | undefined;
   const metrics = {
     recordUpdate: () => { health.updateCount += 1; },
-    recordApiError: (code: string) => {
+    recordApiError: (code: string, meta?: { method?: string; detail?: string }) => {
       const safe = /^[A-Z_0-9]{1,64}$/.test(code) ? code : 'TELEGRAM_ERROR';
-      health.lastApiError = { code: safe, at: new Date().toISOString() };
+      const now = Date.now();
+      if (!meta?.method && lastMiddlewareApiError && lastMiddlewareApiError.code === safe && now - lastMiddlewareApiError.at < 100) {
+        return;
+      }
+      if (meta?.method) lastMiddlewareApiError = { code: safe, at: now };
+      health.lastApiError = { code: safe, at: new Date(now).toISOString() };
       health.apiErrorCount = (health.apiErrorCount ?? 0) + 1;
-      logger.warn({ event: 'telegram_api_error', code: safe });
+      logger.warn({
+        event: 'telegram_api_error',
+        component: 'telegram',
+        code: safe,
+        ...(meta?.method ? { method: meta.method } : {}),
+        ...(meta?.detail ? { detail: meta.detail } : {}),
+      });
     },
   };
   const status = (): RuntimeStatus => {
@@ -173,10 +185,10 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
   bot.api.config.use(async (previous, method, payload, signal) => {
     try {
       const response = await previous(method, payload, signal);
-      if (!response.ok) metrics.recordApiError(`TELEGRAM_${response.error_code}`);
+      if (!response.ok) metrics.recordApiError(`TELEGRAM_${response.error_code}`, { method });
       return response;
     } catch (error) {
-      if (!signal?.aborted) metrics.recordApiError(apiCode(error));
+      if (!signal?.aborted) metrics.recordApiError(apiCode(error), { method });
       throw error;
     }
   });
@@ -193,19 +205,19 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
   });
   const executor: ActionExecutor = new ActionExecutor({
     access, configuration, aliases, rss, rate, weather, stickers, subconv, relay, moderation, shuo, remind, ai, effects: createTelegramEffects(bot, configuration, metrics, config.adminIds), status,
-    logs: () => logBuffer.exportText(),
+    logs: filter => logBuffer.exportText(undefined, filter),
     aiPolicy: { available: context => ai.available(context), authorize: (context, id, effect) => ai.authorize(context, id, effect),
       approvalExempt: (context, id) => ai.approvalExempt(context, id) },
     aiNativeDelivery: (context, file) => ai.deliverNative(context, file),
     onResult: (context, id, result) => ai.observeAction(context, id, result),
-    audit: record => logger.info({ event: 'action', ...record }),
+    audit: record => (record.outcome === 'succeeded' ? logger.info : logger.warn).call(logger, { event: 'action', component: 'action', ...record }),
     groupAdmin: async (chatId, userId, signal) => {
       const member = await bot.api.getChatMember(chatId, userId, telegramSignal(signal));
       return member.status === 'administrator' || member.status === 'creator';
     },
   });
   ai.attachExecutor(executor);
-  const telegram = createTelegramAdapter(bot, { config, executor, access, configuration, stickers, relay, moderation, shuo, remind, ai, health: metrics, signal: shutdown.signal });
+  const telegram = createTelegramAdapter(bot, { config, executor, access, configuration, stickers, relay, moderation, shuo, remind, ai, health: metrics, logger, signal: shutdown.signal });
   const completion = Promise.withResolvers<void>();
   // Consumers may attach after start; an early startup failure must not be unhandled.
   void completion.promise.catch(() => undefined);

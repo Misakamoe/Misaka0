@@ -144,6 +144,7 @@ export type AiHttpTransport = (url: URL, options: AiHttpRequest) => Promise<Netw
 export interface AiTransportDependencies {
   request?: AiHttpTransport;
   lookup?: (hostname: string, signal: AbortSignal) => Promise<LookupAddress[]>;
+  onDiagnostic?: (event: { stage: string; host: string; httpStatus?: number; code: string; detail?: string; attempt?: number; delayMs?: number }) => void;
 }
 export type MultipartPart = { name: string; value: string } | { name: string; filename: string; mimeType: string; bytes: Uint8Array };
 export interface AiPostRequest { origin: string; path: string; headers: Record<string, string>; body?: unknown; multipart?: readonly MultipartPart[]; allowCustomHeaders?: boolean }
@@ -273,9 +274,18 @@ export function createAiTransport(dependencies: AiTransportDependencies = {}): A
         response = await abortable(pending, signal);
         if ([429, 502, 503, 504].includes(response.status) && attempt < maxRetries) {
           const delayMs = parseRetryAfterMs(response.headers['retry-after']) ?? retryBackoffMs[attempt] ?? 2500;
+          dependencies.onDiagnostic?.({
+            stage: 'retry',
+            host: url.hostname,
+            httpStatus: response.status,
+            code: response.status === 429 ? 'QUOTA' : 'NETWORK',
+            attempt: attempt + 1,
+            delayMs,
+          });
           response.body.destroy();
           response = undefined;
           await sleepAbortable(delayMs, signal);
+          resetIdle();
           continue;
         }
         break;
@@ -312,7 +322,7 @@ export function createAiTransport(dependencies: AiTransportDependencies = {}): A
         throw new AiProtocolError('INCOMPLETE');
       }
       if (options.onEvent) {
-        if (mime !== 'text/event-stream') throw new AiProtocolError('INVALID_RESPONSE');
+        if (mime !== 'text/event-stream') throw new AiProtocolError('INVALID_RESPONSE', response.status, 'unknown', `content_type:${mime ? mime.slice(0, 48) : 'missing'}`);
         resetIdle();
         for await (const event of parseSse(response.body as AsyncIterable<Buffer>, limits)) {
           signal.throwIfAborted();
@@ -322,7 +332,7 @@ export function createAiTransport(dependencies: AiTransportDependencies = {}): A
         signal.throwIfAborted();
         return { status: response.status, headers: response.headers, value: undefined };
       }
-      if (mime !== 'application/json') throw new AiProtocolError('INVALID_RESPONSE');
+      if (mime !== 'application/json') throw new AiProtocolError('INVALID_RESPONSE', response.status, 'unknown', `content_type:${mime ? mime.slice(0, 48) : 'missing'}`);
       const chunks: Buffer[] = []; let size = 0;
       for await (const chunk of response.body as AsyncIterable<Buffer>) {
         signal.throwIfAborted(); size += chunk.length;
@@ -334,7 +344,7 @@ export function createAiTransport(dependencies: AiTransportDependencies = {}): A
       catch { throw new AiProtocolError('INVALID_RESPONSE'); }
     } catch (error) {
       if (signal.aborted) throw new AiProtocolError(options.signal.aborted ? 'CANCELLED' : 'TIMEOUT', undefined, dispatched ? 'unknown' : false);
-      if (error instanceof AiProtocolError) throw dispatched ? error : new AiProtocolError(error.code, error.status, false);
+      if (error instanceof AiProtocolError) throw dispatched ? error : new AiProtocolError(error.code, error.status, false, error.detail);
       throw new AiProtocolError('NETWORK', undefined, dispatched ? 'unknown' : false);
     } finally {
       if (response) {

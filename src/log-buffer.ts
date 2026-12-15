@@ -1,4 +1,5 @@
 import pino, { type DestinationStream, type Logger } from 'pino';
+import type { LogExportInput } from '../shared/schemas/index.js';
 import { formatDateTime, resolveBotTimeZone } from '../shared/time.js';
 
 export const LOG_BUFFER_CAPACITY = 500;
@@ -6,6 +7,7 @@ const MAX_LINE_BYTES = 1024;
 const ALLOWED_FIELDS = new Set([
   'event', 'code', 'action', 'actionId', 'outcome', 'source', 'status', 'durationMs',
   'fields', 'component', 'module', 'engine', 'stage', 'host', 'httpStatus', 'detail', 'msg',
+  'method', 'attempt', 'delayMs',
 ]);
 const SECRET_KEY = /token|secret|key|password|authorization|cookie|initdata|credential/i;
 const SENSITIVE_VALUE = /(?:Bearer\s+[A-Za-z0-9._~+/=-]{8,}|\b[1-9]\d{4,19}:[A-Za-z0-9_-]{20,}\b|\bsk-[A-Za-z0-9_-]{12,}\b)/gi;
@@ -84,7 +86,7 @@ export class LogBuffer {
     return this.entries.length;
   }
 
-  exportText(timeZone = resolveBotTimeZone(process.env.TZ)): {
+  exportText(timeZone = resolveBotTimeZone(process.env.TZ), filter?: LogExportInput): {
     generatedAt: string;
     botTimeZone: string;
     count: number;
@@ -92,7 +94,26 @@ export class LogBuffer {
     content: string;
   } {
     const zone = resolveBotTimeZone(timeZone);
-    const lines = this.entries.map(entry => {
+    const levelOrder: Record<string, number> = { TRACE: 10, DEBUG: 20, INFO: 30, WARN: 40, ERROR: 50, FATAL: 60 };
+    const minLevel = filter?.level === 'error' ? 50 : filter?.level === 'warn' ? 40 : filter?.level === 'info' ? 30 : 0;
+    const componentPrefix = filter?.component?.toLowerCase();
+    const eventPrefix = filter?.event?.toLowerCase();
+    let matched = this.entries.filter(entry => {
+      if (minLevel > 0 && (levelOrder[entry.level] ?? 30) < minLevel) return false;
+      if (componentPrefix) {
+        const comp = String(entry.fields.component ?? entry.fields.module ?? '').toLowerCase();
+        if (!comp.startsWith(componentPrefix)) return false;
+      }
+      if (eventPrefix) {
+        const ev = String(entry.fields.event ?? '').toLowerCase();
+        if (!ev.startsWith(eventPrefix)) return false;
+      }
+      return true;
+    });
+    if (filter?.limit && matched.length > filter.limit) {
+      matched = matched.slice(-filter.limit);
+    }
+    const lines = matched.map(entry => {
       const stamp = formatDateTime(entry.time, 'en-CA', zone, { dateStyle: 'short', timeStyle: 'medium' });
       const body = Object.entries(entry.fields)
         .map(([key, value]) => `${key}=${String(value)}`)
@@ -100,12 +121,13 @@ export class LogBuffer {
       const line = `[${stamp} ${zone}] [${entry.level}]${body ? ` ${body}` : ''}`;
       return Buffer.byteLength(line) > MAX_LINE_BYTES ? `${line.slice(0, 512)}...` : line;
     });
+    const hasFilter = Boolean(filter && (filter.level && filter.level !== 'all' || filter.component || filter.event));
     return {
       generatedAt: new Date().toISOString(),
       botTimeZone: zone,
-      count: this.entries.length,
+      count: matched.length,
       capacity: this.capacity,
-      content: lines.length ? `${lines.join('\n')}\n` : '(no logs yet)\n',
+      content: lines.length ? `${lines.join('\n')}\n` : hasFilter ? '(no matching logs)\n' : '(no logs yet)\n',
     };
   }
 }

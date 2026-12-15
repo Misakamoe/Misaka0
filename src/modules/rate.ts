@@ -17,7 +17,7 @@ const providerConfigFileSchema = z.strictObject({
   coinGeckoKey: providerApiKeySchema.optional(),
 });
 const fileSchema = z.strictObject({ schema_version: z.literal(1), revision: revisionSchema, fiat: fiatSchema.nullable(), crypto: z.record(z.string(), coinSchema), providerConfig: providerConfigFileSchema.optional() });
-export interface RateOptions { key?: string; coinGeckoKey?: string; json?: ProviderJson; now?: () => number }
+export interface RateOptions { key?: string; coinGeckoKey?: string; json?: ProviderJson; now?: () => number; logger?: { warn(obj: Record<string, unknown>): void } }
 export class RateService {
   private readonly file: JsonDocument<z.infer<typeof fileSchema>>;
   private readonly json: ProviderJson;
@@ -146,6 +146,13 @@ export class RateService {
           fiat = await fetchKeyedFiat(key);
         } catch (primaryError) {
           throwIfAborted(this.abort.signal);
+          this.options.logger?.warn({
+            event: 'rate.fallback',
+            component: 'rate',
+            module: 'rate',
+            stage: 'fiat_open_fallback',
+            code: primaryError instanceof ProviderError ? primaryError.code : 'NETWORK',
+          });
           try {
             fiat = await fetchOpenFiat();
           } catch {

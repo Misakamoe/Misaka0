@@ -1,6 +1,6 @@
 import { AiProtocolError } from './transport.js';
 import type { GenerationOptions, GenerationRequest, GenerationResult, PreparedContent, ProtocolContext } from './providers.js';
-import { OutputCollector, cleanToolSchema, index, list, object, parseJson, string, token } from './protocol-common.js';
+import { OutputCollector, cleanToolSchema, index, list, object, parseJson, safeTag, string, token } from './protocol-common.js';
 import { enforceInputBudget } from './protocol-budget.js';
 
 function content(part: PreparedContent, assistant: boolean, chat: boolean, context: ProtocolContext): Record<string, unknown> {
@@ -45,7 +45,13 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
     signal: options.signal, limits: context.limits, onEvent: async event => {
       if (completed) throw new AiProtocolError('INVALID_RESPONSE');
       const data = object(parseJson(event.data)); const type = string(data.type);
-      if (type === 'error' || type === 'response.failed') throw new AiProtocolError('NETWORK');
+      if (type === 'error' || type === 'response.failed') {
+        const errObj = data.error && typeof data.error === 'object' ? data.error as Record<string, unknown>
+          : data.response && typeof data.response === 'object' && (data.response as Record<string, unknown>).error && typeof (data.response as Record<string, unknown>).error === 'object'
+            ? (data.response as Record<string, unknown>).error as Record<string, unknown> : undefined;
+        const tag = safeTag(errObj?.code) ?? safeTag(errObj?.type) ?? type;
+        throw new AiProtocolError('NETWORK', undefined, 'unknown', `responses.error:${tag}`);
+      }
       if (type === 'response.incomplete') {
         const response = data.response === undefined ? {} : object(data.response);
         const details = response.incomplete_details === undefined ? {} : object(response.incomplete_details);
@@ -143,7 +149,11 @@ async function generateChat(context: ProtocolContext, request: GenerationRequest
       if (done) throw new AiProtocolError('INVALID_RESPONSE');
       if (event.data === '[DONE]') { done = true; return; }
       const data = object(parseJson(event.data));
-      if (data.error) throw new AiProtocolError('NETWORK');
+      if (data.error) {
+        const errObj = typeof data.error === 'object' ? data.error as Record<string, unknown> : undefined;
+        const tag = safeTag(errObj?.code) ?? safeTag(errObj?.type);
+        throw new AiProtocolError('NETWORK', undefined, 'unknown', tag ? `chat.error:${tag}` : 'chat.error');
+      }
       if (data.usage) {
         const usage = object(data.usage);
         output.usage = { inputTokens: token(usage.prompt_tokens), outputTokens: token(usage.completion_tokens), totalTokens: token(usage.total_tokens), billable: true };

@@ -29,7 +29,15 @@ const retrievalOutput = z.strictObject({ trust: z.literal('untrusted'), results:
   media: retrievalMedia.optional(),
   usage: z.strictObject({ provider: aiSearchEngineSchema, operation: z.enum(['search', 'fetch']), requests: z.literal(1), billable: z.boolean() }) });
 
+const aiRuntimeHealthSchema = z.strictObject({
+  initializationError: z.string().max(64).optional(),
+  approvalFailure: z.boolean(),
+  automationFailed: z.boolean(),
+  activeRuns: z.number().int().nonnegative(),
+  queuedRuns: z.number().int().nonnegative(),
+});
 const aiAdminInspectSchema = aiAdminSnapshotSchema.extend({
+  runtime: aiRuntimeHealthSchema,
   diagnostics: z.array(z.string().max(256)).max(32),
 });
 const aiAdminSelfUpdateSchema = z.strictObject({
@@ -67,24 +75,50 @@ const aiAdminSelfUpdateSchema = z.strictObject({
   }).optional(),
 });
 
-function buildAiDiagnostics(snapshot: AiAdminSnapshot): string[] {
+function buildAiDiagnostics(
+  snapshot: AiAdminSnapshot,
+  runtime?: z.infer<typeof aiRuntimeHealthSchema>,
+): string[] {
   const issues: string[] = [];
   const { settings, credentials, sandbox } = snapshot;
   const credMap = new Map(credentials.map(item => [item.ref, item]));
   const providerMap = new Map(settings.providers.map(item => [item.id, item]));
+  const presetMap = new Map(settings.presets.map(item => [item.id, item]));
   const enabledProviders = settings.providers.filter(item => item.enabled);
+  if (runtime?.initializationError) issues.push(`AI store initialization failed (${runtime.initializationError}).`);
+  if (runtime?.approvalFailure) issues.push('Approval expiry background worker failed; AI selection is latched in STORAGE_ERROR until restart.');
+  if (runtime?.automationFailed) issues.push('AI automation scheduler stopped after an internal error.');
   if (settings.enabled && !enabledProviders.length) issues.push('AI is enabled but no provider is enabled.');
   if (settings.enabled && !settings.presets.length) issues.push('AI is enabled but no preset is configured.');
   for (const provider of enabledProviders) {
     const cred = credMap.get(provider.credentialRef);
     if (!cred?.hasValue) issues.push(`Enabled provider "${provider.id}" is missing credential "${provider.credentialRef}".`);
   }
+  const activeCallableCount = settings.presets.filter(preset => {
+    if (!preset.callable) return false;
+    const provider = providerMap.get(preset.providerId);
+    return Boolean(provider?.enabled);
+  }).length;
   for (const preset of settings.presets) {
     const provider = providerMap.get(preset.providerId);
     if (!provider) issues.push(`Preset "${preset.id}" references missing provider "${preset.providerId}".`);
     else if (!provider.enabled) issues.push(`Preset "${preset.id}" references disabled provider "${preset.providerId}".`);
     if (preset.callable && (!provider || !provider.enabled)) {
       issues.push(`Callable preset "${preset.id}" cannot be invoked because provider "${preset.providerId}" is unavailable.`);
+    }
+    if (preset.budgetMode === 'cost' && !preset.pricing) {
+      issues.push(`Preset "${preset.id}" uses cost budgetMode without pricing configured.`);
+    }
+    if ((preset.tools ?? []).includes('ai.preset.invoke') && activeCallableCount === 0) {
+      issues.push(`Preset "${preset.id}" enables ai.preset.invoke, but no enabled callable preset is available (tool is auto-hidden).`);
+    }
+  }
+  for (const grant of settings.grants) {
+    const preset = presetMap.get(grant.presetId);
+    if (!preset) issues.push(`Grant "${grant.id}" references missing preset "${grant.presetId}".`);
+    else {
+      const provider = providerMap.get(preset.providerId);
+      if (!provider || !provider.enabled) issues.push(`Grant "${grant.id}" uses preset "${grant.presetId}" whose provider "${preset.providerId}" is unavailable.`);
     }
   }
   const search = settings.search;
@@ -94,7 +128,10 @@ function buildAiDiagnostics(snapshot: AiAdminSnapshot): string[] {
     if (engine !== 'duckduckgo' && engine !== 'searxng') {
       const ref = search.credentialRef;
       const cred = ref ? credMap.get(ref) : undefined;
-      if (!ref || !cred?.hasValue) issues.push(`Search engine "${engine}" is enabled without an active API credential.`);
+      const providerFallback = engine === 'deepseek' && search.providerId ? providerMap.get(search.providerId) : undefined;
+      const providerCred = providerFallback ? credMap.get(providerFallback.credentialRef) : undefined;
+      const hasCredential = Boolean(ref && cred?.hasValue) || Boolean(providerFallback && providerCred?.hasValue);
+      if (!hasCredential) issues.push(`Search engine "${engine}" is enabled without an active API credential.`);
     }
   }
   if (!sandbox.qualified && sandbox.reasons.length) {
@@ -105,13 +142,25 @@ function buildAiDiagnostics(snapshot: AiAdminSnapshot): string[] {
 
 function compactAdminSnapshot<T extends AiAdminSnapshot>(snapshot: T): T {
   if (Buffer.byteLength(JSON.stringify(snapshot)) <= 14_000) return snapshot;
-  return {
+  const stage1: T = {
     ...snapshot,
     settings: {
       ...snapshot.settings,
       presets: snapshot.settings.presets.map(preset => preset.system && preset.system.length > 240
         ? { ...preset, system: `${preset.system.slice(0, 237)}...` }
         : preset),
+    },
+  };
+  if (Buffer.byteLength(JSON.stringify(stage1)) <= 14_000) return stage1;
+  return {
+    ...stage1,
+    settings: {
+      ...stage1.settings,
+      presets: stage1.settings.presets.map(preset => {
+        const copy = { ...preset };
+        delete copy.system;
+        return copy;
+      }),
     },
   };
 }
@@ -126,7 +175,8 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
     modelOutput: output => compactAdminSnapshot(output),
     execute: (_input, context) => {
       const snapshot = service.admin(context, { allowAi: true });
-      return { ...snapshot, diagnostics: buildAiDiagnostics(snapshot) };
+      const runtime = service.runtimeHealth();
+      return { ...snapshot, runtime, diagnostics: buildAiDiagnostics(snapshot, runtime) };
     } });
   executor.register({ ...admin, sources: ['telegram', 'http', 'ai'], aiVisible: true, id: 'ai.admin.settings.update', input: aiAdminSelfUpdateSchema, output: aiAdminSnapshotSchema, aiOutput: aiAdminSnapshotSchema, effect: 'permission',
     aiDescription: 'Propose a targeted patch to AI settings (enabled, search, providerPatches, presetPatches, limits) using the current revision (never accepts raw API keys; private superadmin only; requires explicit confirmation).',

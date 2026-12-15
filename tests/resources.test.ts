@@ -99,4 +99,30 @@ describe('shared resource admission', () => {
     expect(exported.content).toContain('[REDACTED]');
     expect(exported.content).toContain('event=provider_error');
   });
+
+  it('filters buffered logs by level, component, event, and limit while preserving method/attempt/delayMs', () => {
+    const buffer = new LogBuffer(20);
+    buffer.record({ time: Date.parse('2026-12-10T00:00:00.000Z'), level: 30, event: 'action', component: 'action', actionId: 'core.status', outcome: 'succeeded' });
+    buffer.record({ time: Date.parse('2026-12-10T00:01:00.000Z'), level: 40, event: 'telegram_api_error', component: 'telegram', code: 'TELEGRAM_400', method: 'sendRichMessage' });
+    buffer.record({ time: Date.parse('2026-12-10T00:02:00.000Z'), level: 40, event: 'ai.transport', component: 'ai.transport', stage: 'retry', httpStatus: 502, attempt: 1, delayMs: 1000 });
+    buffer.record({ time: Date.parse('2026-12-10T00:03:00.000Z'), level: 50, event: 'rss_stopped', component: 'rss', code: 'STORAGE_ERROR' });
+
+    const warnOnly = buffer.exportText('UTC', { level: 'warn' });
+    expect(warnOnly.count).toBe(3);
+    expect(warnOnly.content).not.toContain('outcome=succeeded');
+    expect(warnOnly.content).toContain('method=sendRichMessage');
+    expect(warnOnly.content).toContain('attempt=1 delayMs=1000');
+
+    const byComponent = buffer.exportText('UTC', { component: 'ai' });
+    expect(byComponent.count).toBe(1);
+    expect(byComponent.content).toContain('event=ai.transport');
+
+    const errorLimit = buffer.exportText('UTC', { level: 'error', limit: 1 });
+    expect(errorLimit.count).toBe(1);
+    expect(errorLimit.content).toContain('event=rss_stopped');
+
+    const empty = buffer.exportText('UTC', { component: 'weather' });
+    expect(empty.count).toBe(0);
+    expect(empty.content).toBe('(no matching logs)\n');
+  });
 });
