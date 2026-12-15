@@ -213,7 +213,12 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       if (!control && backoffUntil > Date.now()) await delay(backoffUntil - Date.now(), undefined, { signal: requestSignal });
       try { return await operation(telegramSignal(requestSignal)); }
       catch (error) {
-        deps.health.recordApiError(error instanceof GrammyError ? `TELEGRAM_${error.error_code}` : 'TELEGRAM_UNAVAILABLE');
+        const code = error instanceof GrammyError ? `TELEGRAM_${error.error_code}` : 'TELEGRAM_UNAVAILABLE';
+        const detail = error instanceof GrammyError
+          ? error.description.replace(/https?:\/\/\S+/gi, '[url]').replace(/\d{6,}/g, '[id]').slice(0, 140)
+          : undefined;
+        if (detail) (deps.health.recordApiError as (c: string, m?: { method?: string; detail?: string }) => void)(code, { detail });
+        else deps.health.recordApiError(code);
         if (error instanceof GrammyError && error.error_code === 429) {
           const seconds = error.parameters.retry_after;
           const wait = Number.isFinite(seconds) && seconds! >= 0 ? Math.max(1000, seconds! * 1000) : 1000;
@@ -315,6 +320,29 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     await send(ctx, text, [], undefined, fresh ? { panel: fresh } : undefined).catch(() => undefined);
   }
 
+  function flattenBlocksToParagraphs(blocks: StructuredMessage['blocks']): string[] {
+    const lines: string[] = [];
+    const readText = (value: unknown): string => {
+      if (typeof value === 'string') return value;
+      if (Array.isArray(value)) return value.map(readText).join('');
+      if (value && typeof value === 'object' && 'text' in value) return readText((value as { text: unknown }).text);
+      return '';
+    };
+    const walk = (items: readonly unknown[]): void => {
+      for (const item of items) {
+        if (!item || typeof item !== 'object') continue;
+        const block = item as Record<string, unknown>;
+        if (typeof block.text === 'string' || Array.isArray(block.text) || (block.text && typeof block.text === 'object')) {
+          const text = readText(block.text).trim();
+          if (text) lines.push(text);
+        }
+        if (Array.isArray(block.blocks)) walk(block.blocks);
+      }
+    };
+    walk(blocks);
+    return lines;
+  }
+
   async function send(ctx: InvocationContext, text: string | StructuredMessage, items: Control[] = [], expiresAt?: number,
     prepared?: { panel: Panel<Controls>; replyTo?: number }): Promise<void> {
     const panel = prepared?.panel ?? (items.length ? panels.create(binding(ctx), { items }, expiresAt) : undefined);
@@ -322,10 +350,20 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       const rows = panel ? buttons(panel) : [];
       const content = typeof text === 'string' ? rich(text, rows) : { ...text,
         blocks: [...text.blocks, ...rows.map(buttons => ({ type: 'buttons' as const, buttons }))], skip_entity_detection: true };
-      const message = await api(s => bot.api.sendRichMessage(ctx.chat.id, content, {
+      const sendOpts = {
         message_thread_id: ctx.chat.threadId, protect_content: true,
         ...(prepared?.replyTo === undefined ? {} : { reply_parameters: { message_id: prepared.replyTo, allow_sending_without_reply: false } }),
-      }, s), ctx.signal, true, false, !prepared);
+      };
+      let message;
+      try {
+        message = await api(s => bot.api.sendRichMessage(ctx.chat.id, content, sendOpts, s), ctx.signal, true, false, !prepared);
+      } catch (error) {
+        if (typeof text === 'string' || !(error instanceof AppError) || error.code !== 'UNAVAILABLE') throw error;
+        const plain = flattenBlocksToParagraphs(text.blocks).join('\n\n').slice(0, 3800) || '...';
+        const fallbackContent = rich(plain, rows);
+        if (panel?.value.proposal) panel.value.proposal = { blocks: [{ type: 'paragraph', text: plain }] };
+        message = await api(s => bot.api.sendRichMessage(ctx.chat.id, fallbackContent, sendOpts, s), ctx.signal, true, false, false);
+      }
       throwIfAborted(ctx.signal);
       if (panel) await panels.attach(panel, message.message_id);
     } catch (error) { if (panel) await panels.close(panel, 'expired'); throw error; }
