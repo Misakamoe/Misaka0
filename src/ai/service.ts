@@ -481,16 +481,20 @@ export class AiService implements AiTelegramPort {
     automationFailed: boolean;
     activeRuns: number;
     queuedRuns: number;
+    activeReservedCostMicros: number;
+    unpricedUnknownCostMicros: number;
   } {
     const initCode = this.initializationError
       ? (this.initializationError instanceof AppError ? this.initializationError.code : 'STORAGE_ERROR')
       : undefined;
+    const costBreakdown = this.store?.usageCostBreakdown() ?? { activeReservedCostMicros: 0, unpricedUnknownCostMicros: 0 };
     return {
       ...(initCode ? { initializationError: initCode } : {}),
       approvalFailure: this.approvalFailure,
       automationFailed: this.automationFailed,
       activeRuns: this.activeRuns.size,
       queuedRuns: this.queue.length,
+      ...costBreakdown,
     };
   }
 

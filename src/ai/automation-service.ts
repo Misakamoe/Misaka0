@@ -85,10 +85,17 @@ export class AiAutomations {
       this.human(context);
       return { kind: context.chat.type === 'private' ? 'user' as const : 'chat' as const, id: context.chat.id };
     };
+    const validatedTarget = (input: { definition: AutomationDefinition }, context: InvocationContext) => {
+      this.human(context);
+      validateAutomation(input.definition, this.now());
+      return { kind: context.chat.type === 'private' ? 'user' as const : 'chat' as const, id: context.chat.id };
+    };
     executor.register({ ...common, id: 'ai.automations.create', input: automationCreateSchema, output: automationViewSchema,
-      effect: 'write', target, execute: (input, context) => this.create(context, input.definition) });
+      aiDescription: 'Create a declarative AI automation in the current chat/topic (requires human confirmation; expiresAt must be in the future and within 366 days).',
+      effect: 'write', target: validatedTarget, execute: (input, context) => this.create(context, input.definition) });
     executor.register({ ...common, id: 'ai.automations.update', input: automationUpdateSchema, output: automationViewSchema,
-      effect: 'write', target, execute: (input, context) => this.update(context, input.id, input.revision, input.definition) });
+      aiDescription: 'Update an existing AI automation at its current revision (requires human confirmation; expiresAt must be in the future and within 366 days).',
+      effect: 'write', target: validatedTarget, execute: (input, context) => this.update(context, input.id, input.revision, input.definition) });
     executor.register({ ...common, id: 'ai.automations.pause', input: automationMutationSchema, output: automationViewSchema,
       effect: 'personal_write', target, execute: (input, context) => this.pause(context, input.id, input.revision) });
     executor.register({ ...common, id: 'ai.automations.remove', input: automationMutationSchema, output: z.strictObject({ removed: z.boolean() }),

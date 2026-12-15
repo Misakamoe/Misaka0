@@ -569,7 +569,7 @@ describe('informed AI approvals', () => {
     await f.delivery().approval(destination, approval, approval.actionId, s, input);
     const card = f.messages.at(-1)!; const serialized = JSON.stringify(card.rich_message);
     expect(richText(card)).toContain(translator(language)('bot:ai.rssSubject', { title: subject.title }));
-    expect(richText(card)).toContain(JSON.stringify(input));
+    expect(richText(card)).toContain(JSON.stringify(input, null, 2));
     expect(card.rich_message).toMatchObject({ skip_entity_detection: true });
     expect(serialized).toContain(JSON.stringify({ type: 'code', text: subject.id }));
     expect(serialized).not.toContain('"type":"mention"');
@@ -636,7 +636,7 @@ describe('informed AI approvals', () => {
     expect(card.rich_message!.blocks.slice(0, original.length)).toEqual(original);
     expect(richText(card)).toContain(translator('en')('bot:ai.approvalAccepted'));
     await f.delivery().completed(target(), 'Final answer', s);
-    expect(richText(card)).toContain('NASA News'); expect(richText(card)).toContain(JSON.stringify(input));
+    expect(richText(card)).toContain('NASA News'); expect(richText(card)).toContain(JSON.stringify(input, null, 2));
     expect(f.calls.some(call => ['deleteMessage', 'deleteMessages', 'sendMessageDraft'].includes(call.method))).toBe(false);
   });
 
@@ -660,8 +660,12 @@ describe('informed AI approvals', () => {
     await f.delivery().approval(target(-100, 9), approval, approval.actionId, s, input);
     const card = f.calls.filter(call => call.method === 'sendRichMessage').at(-1)!;
     expect(card.payload).toMatchObject({ chat_id: -100, message_thread_id: 9, protect_content: true, rich_message: {
-      skip_entity_detection: true, blocks: expect.arrayContaining([{ type: 'paragraph', text: JSON.stringify(input) },
-        { type: 'paragraph', text: expect.arrayContaining([expect.objectContaining({ type: 'date_time', unix_time: Math.floor(Date.parse(approval.expiresAt) / 1000) })]) }]),
+      skip_entity_detection: true, blocks: expect.arrayContaining([
+        { type: 'pre', language: 'json', text: JSON.stringify(input, null, 2) },
+        { type: 'blockquote', blocks: expect.arrayContaining([
+          { type: 'paragraph', text: expect.arrayContaining([expect.objectContaining({ type: 'date_time', unix_time: Math.floor(Date.parse(approval.expiresAt) / 1000) })]) },
+        ]) },
+      ]),
     } });
     const text = richText(f.messages.at(-1)!);
     expect(text).toContain('rss.update');
@@ -679,12 +683,12 @@ describe('informed AI approvals', () => {
     const input = { profileId: 'reviewed-mcp', tool: 'send_message', arguments: { destination: 'channel-A', body: 'literal <message>' } };
     await f.delivery().started(target(), s);
     await f.delivery().approval(target(), first, first.actionId, s, input);
-    expect(richText(f.messages.at(-1)!)).toContain(JSON.stringify(input));
+    expect(richText(f.messages.at(-1)!)).toContain(JSON.stringify(input, null, 2));
     const changed = { ...input, arguments: { ...input.arguments, destination: 'channel-B' } };
     await expect(f.delivery().approval(target(), first, first.actionId, s, changed)).rejects.toMatchObject({ code: 'CONFLICT' });
     await f.delivery().approval(target(), second, second.actionId, s, changed);
     expect(richText(f.messages.at(-1)!)).toContain('ai.mcp.call');
-    expect(richText(f.messages.at(-1)!)).toContain(JSON.stringify(changed));
+    expect(richText(f.messages.at(-1)!)).toContain(JSON.stringify(changed, null, 2));
     expect(richText(f.messages.at(-1)!)).not.toContain('channel-A');
     expect(f.calls.filter(call => call.method === 'sendRichMessage')).toHaveLength(2);
   });
@@ -695,8 +699,10 @@ describe('informed AI approvals', () => {
     await f.delivery().approval(target(), approval, approval.actionId, s, input);
     const documents = f.calls.filter(call => call.method === 'sendDocument');
     expect(documents).toHaveLength(length <= 1500 ? 0 : 1);
-    if (length <= 1500) expect(richText(f.messages.at(-1)!)).toContain(JSON.stringify(input));
-    else expect(await proposalContents(documents[0]!.payload)).toBe(JSON.stringify(input));
+    if (length <= 1500) {
+      expect(richText(f.messages.at(-1)!)).toContain(JSON.stringify(input, null, 2));
+      expect(f.messages.at(-1)!.rich_message!.blocks.some(block => block.type === 'expandable_blockquote')).toBe(true);
+    } else expect(await proposalContents(documents[0]!.payload)).toBe(JSON.stringify(input));
   });
 
   it('uses pendingDetails for human automation approvals, not raw command JSON, and rejects foreign controls', async () => {
@@ -708,7 +714,7 @@ describe('informed AI approvals', () => {
     await f.bot.handleUpdate(update('/tasks update {"raw":"not the normalized proposal"}', { chat: -100, thread: 7 }));
     expect(f.pendingDetails).toHaveBeenCalledWith(expect.objectContaining({ actorId: 3, source: 'telegram', chat: { id: -100, type: 'supergroup', threadId: 7 } }), approval.token);
     const message = f.messages.at(-1)!; const data = callbacks(message)[0]!;
-    expect(richText(message)).toContain(JSON.stringify(input));
+    expect(richText(message)).toContain(JSON.stringify(input, null, 2));
     expect(richText(message)).not.toContain('not the normalized proposal');
     expect(data).not.toContain(approval.token);
     await f.bot.handleUpdate(click(message, data, 4));
@@ -726,7 +732,7 @@ describe('informed AI approvals', () => {
     await f.delivery().started(target(), s);
     await f.delivery().approval(target(), approval, approval.actionId, s);
     expect(f.pendingDetails).toHaveBeenCalledWith(expect.objectContaining({ actorId: 3, source: 'telegram' }), approval.token);
-    expect(richText(f.messages.at(-1)!)).toContain(JSON.stringify(input));
+    expect(richText(f.messages.at(-1)!)).toContain(JSON.stringify(input, null, 2));
   });
 
   it.each([3, -100])('sends the complete large proposal once to its actual audience %s before its bound card', async chat => {

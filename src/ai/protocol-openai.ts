@@ -43,7 +43,7 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
     ...(customHeaders && Object.keys(customHeaders).length ? { allowCustomHeaders: true } : {}),
     body }, {
     signal: options.signal, limits: context.limits, onEvent: async event => {
-      if (completed) throw new AiProtocolError('INVALID_RESPONSE');
+      if (completed) throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', 'responses.after_completed');
       const data = object(parseJson(event.data)); const type = string(data.type);
       if (type === 'error' || type === 'response.failed') {
         const errObj = data.error && typeof data.error === 'object' ? data.error as Record<string, unknown>
@@ -146,7 +146,7 @@ async function generateChat(context: ProtocolContext, request: GenerationRequest
     ...(customHeaders && Object.keys(customHeaders).length ? { allowCustomHeaders: true } : {}),
     body }, {
     signal: options.signal, limits: context.limits, onEvent: async event => {
-      if (done) throw new AiProtocolError('INVALID_RESPONSE');
+      if (done) throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', 'chat.after_done');
       if (event.data === '[DONE]') { done = true; return; }
       const data = object(parseJson(event.data));
       if (data.error) {
@@ -162,7 +162,7 @@ async function generateChat(context: ProtocolContext, request: GenerationRequest
       if (choices.length > 1) throw new AiProtocolError('UNSUPPORTED');
       if (!choices.length) return;
       const choice = object(choices[0]);
-      if (choice.index !== undefined && choice.index !== null && choice.index !== 0) throw new AiProtocolError('INVALID_RESPONSE');
+      if (choice.index !== undefined && choice.index !== null && choice.index !== 0) throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', 'chat.choice_index');
       const delta = choice.delta === undefined || choice.delta === null ? {} : object(choice.delta);
       const finishReason = choice.finish_reason === undefined || choice.finish_reason === null || choice.finish_reason === '' ? undefined : string(choice.finish_reason);
       if (finish) {
@@ -173,7 +173,7 @@ async function generateChat(context: ProtocolContext, request: GenerationRequest
         });
         const normalizedTrailing = finishReason?.toLowerCase();
         const repeatedFinish = normalizedTrailing !== undefined && (normalizedTrailing === finish || normalizedTrailing === 'end_turn' && finish === 'stop');
-        if (hasPayload || finishReason !== undefined && !repeatedFinish) throw new AiProtocolError('INVALID_RESPONSE');
+        if (hasPayload || finishReason !== undefined && !repeatedFinish) throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', 'chat.trailing_chunk');
         return;
       }
       const unsupportedDelta = Object.entries(delta).find(([key, value]) => ![
@@ -234,7 +234,7 @@ async function generateChat(context: ProtocolContext, request: GenerationRequest
     },
   });
   if (!done || !finish) throw new AiProtocolError('INCOMPLETE');
-  if (finish === 'tool_calls' && !calls.size) throw new AiProtocolError('INVALID_RESPONSE');
+  if (finish === 'tool_calls' && !calls.size) throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', 'chat.missing_tool_calls');
   for (const [, call] of [...calls].sort(([left], [right]) => left - right)) output.call(call.id, call.name, call.arguments);
   const message = { role: 'assistant', content: output.text || null,
     ...(reasoning ? { reasoning_content: reasoning } : {}),

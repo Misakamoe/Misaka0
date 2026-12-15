@@ -61,7 +61,7 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
       const candidates = data.candidates === undefined ? [] : list(data.candidates);
       if (candidates.length > 1) throw new AiProtocolError('UNSUPPORTED');
       if (!candidates.length) return;
-      if (completed) throw new AiProtocolError('INVALID_RESPONSE');
+      if (completed) throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', 'google.after_completed');
       const candidate = object(candidates[0]);
       if (candidate.index !== undefined && candidate.index !== 0) throw new AiProtocolError('UNSUPPORTED');
       if (candidate.content) {

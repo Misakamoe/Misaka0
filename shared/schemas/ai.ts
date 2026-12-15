@@ -46,7 +46,7 @@ export const aiBudgetSchema = z.strictObject({
 });
 export const aiPresetSchema = z.strictObject({
   id: name, providerId: name, model: z.string().min(1).max(256).regex(/^[^\s\p{Cc}]+$/u),
-  system: z.string().max(16_384).optional(), tools: z.array(name).max(64).refine(unique),
+  system: z.string().max(16_384).optional(), tools: z.array(name).max(128).refine(unique),
   inputCapabilities: z.array(z.enum(['text', 'image', 'audio', 'document'])).min(1).max(4).refine(unique),
   outputCapabilities: z.array(z.enum(['text', 'image', 'audio', 'file'])).min(1).max(4).refine(unique),
   budget: aiBudgetSchema, budgetMode: z.enum(['cost', 'usage']).optional(),

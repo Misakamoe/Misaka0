@@ -24,7 +24,7 @@ export const currencyDefinitionSchema = z.strictObject({
 export const rateInputSchema = z.strictObject({
   query: z.string().min(1).max(500).optional(), amount: z.string().min(1).max(64).optional(),
   from: z.string().min(1).max(128).optional(), to: z.string().min(1).max(128).optional(),
-}).refine(input => input.query ? !input.amount && !input.from && !input.to : Boolean(input.from && input.to));
+}).refine(input => input.query ? !input.amount && !input.from && !input.to : Boolean(input.from && input.to), { path: ['query'] });
 export const ratePageInputSchema = z.strictObject({ page: z.number().int().min(0).max(100_000).default(0) });
 export const rateCurrenciesSchema = z.strictObject({ items: z.array(currencyDefinitionSchema).max(10), total: z.number().int().nonnegative(), page: z.number().int().nonnegative(), pageSize: z.literal(10) });
 export const rateResultSchema = z.discriminatedUnion('kind', [

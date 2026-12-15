@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { aiToolCatalogSchema, type AiToolCatalog } from '../shared/schemas/ai-admin.js';
 import {
@@ -58,6 +59,17 @@ export interface InvocationContext extends Readonly<InvocationInput> {
   readonly deadline: number;
   readonly dataScope: Readonly<{ kind: 'user'; id: number }>;
 }
+
+function resolvePackageVersion(): string {
+  for (const relative of ['../package.json', '../../package.json']) {
+    try {
+      const parsed = JSON.parse(readFileSync(new URL(relative, import.meta.url), 'utf8')) as { version?: unknown };
+      if (typeof parsed.version === 'string' && parsed.version.trim()) return parsed.version.trim();
+    } catch { /* try next candidate path */ }
+  }
+  return '0.0.0';
+}
+const APP_VERSION = resolvePackageVersion();
 
 const trustedContexts = new WeakSet<object>();
 
@@ -685,7 +697,7 @@ export class ActionExecutor {
     const humanAdmin = { scopes: ['private'], sources: ['telegram', 'http'], permission: 'superadmin', aiVisible: false, timeoutMs: 30_000 } as const;
     const aiAdmin = { scopes: ['private'], sources: ['telegram', 'http', 'ai'], permission: 'superadmin', aiVisible: true, timeoutMs: 30_000 } as const;
     this.register({ ...common, id: 'core.info', input: emptyInputSchema, output: infoSchema, permission: 'any', effect: 'read', aiVisible: true,
-      execute: (_input, context) => ({ runtime: 'grammy' as const, version: '2.0.2', moduleCount: modules.length, aiAvailable: this.aiAvailable(context) }) });
+      execute: (_input, context) => ({ runtime: 'grammy' as const, version: APP_VERSION, moduleCount: modules.length, aiAvailable: this.aiAvailable(context) }) });
     this.register({ ...common, id: 'modules.list', input: emptyInputSchema, output: moduleListSchema, permission: 'any', effect: 'read', aiVisible: true,
       execute: () => modules.map(module => module.metadata) });
     this.register({ ...aiAdmin, id: 'core.status', input: emptyInputSchema, output: statusSchema, effect: 'read',

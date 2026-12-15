@@ -27,7 +27,7 @@ export interface AiToolSelectorProps {
   invalid?: boolean;
 }
 
-export function AiToolSelector({ id, value, onChange, disabled, limit = 64, label, state, invalid }: AiToolSelectorProps) {
+export function AiToolSelector({ id, value, onChange, disabled, limit = 128, label, state, invalid }: AiToolSelectorProps) {
   const { t, i18n } = useTranslation();
   const [search, setSearch] = useState('');
   const [selectedOnly, setSelectedOnly] = useState(false);
@@ -159,6 +159,6 @@ export function AiToolSelector({ id, value, onChange, disabled, limit = 64, labe
 export function AiToolPicker({ id, value, onChange, disabled, readonly, schema, label, registry, rawErrors }: WidgetProps) {
   const state = (registry.formContext as { aiTools?: AiToolPickerState }).aiTools;
   const selected: string[] = Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
-  const limit = typeof schema.maxItems === 'number' ? schema.maxItems : 64;
+  const limit = typeof schema.maxItems === 'number' ? schema.maxItems : 128;
   return <AiToolSelector id={id} value={selected} onChange={onChange} disabled={Boolean(disabled || readonly)} limit={limit} label={label} state={state} invalid={Boolean(rawErrors?.length)} />;
 }

@@ -6,7 +6,7 @@ import { coreFixture, invocation } from './support/core.js';
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => { for (const close of cleanup.splice(0).reverse()) await close(); });
 const location = { id: 'qweather:haidian', name: '海淀', label: '中国 / 北京市 / 北京 / 海淀', latitude: 39.96, longitude: 116.30, country: '中国', timezone: 'Asia/Shanghai' };
-const current = { condition: { code: 100, text: '晴' }, temperature: { value: 0 }, feelsLike: { value: -1 }, humidity: 0.5, wind: { speed: { value: 2 } }, precipitation: { amount: { value: 0 } } };
+const current = { currentTime: '2026-11-10T02:00:00Z', condition: { code: 100, text: '晴' }, temperature: { value: 0 }, feelsLike: { value: -1 }, humidity: 0.5, wind: { speed: { value: 2 } }, precipitation: { amount: { value: 0 } } };
 async function fixture() {
   const json = vi.fn<ProviderJson>(async url => url.pathname.includes('/geo/')
     ? { code: '200', location: [{ id: 'haidian', name: '海淀', adm1: '北京市', adm2: '北京', country: '中国', lat: '39.96', lon: '116.30', tz: 'Asia/Shanghai' }] }
@@ -31,7 +31,7 @@ describe('weather service and location privacy', () => {
     expect(result.locations[0]).toMatchObject({ latitude: 39.96, longitude: 116.30 });
     expect(f.json.mock.calls[0]![0].searchParams.get('location')).toBe('116.3,39.96');
     const weather = await f.weather.query({ location, mode: 'current', days: 3 }, 'zh-CN', new AbortController().signal);
-    expect(weather).toMatchObject({ temperature: 0, humidity: 50, windKph: 7.2, precipitation: 0, provider: 'qweather', code: 100 });
+    expect(weather).toMatchObject({ temperature: 0, humidity: 50, windKph: 7.2, precipitation: 0, provider: 'qweather', code: 100, observedAt: '2026-11-10T02:00:00.000Z' });
     expect(f.json.mock.calls[1]![0].pathname).toContain('/39.96/116.30');
     expect(f.weather.getDefault(10)).toEqual({ revision: 0, location: null });
   });

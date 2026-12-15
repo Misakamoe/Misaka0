@@ -136,7 +136,7 @@ export async function* parseSse(chunks: AsyncIterable<Uint8Array>, limits: Pick<
     if (trailingNonEmpty || sawContentSinceDispatch) throw new AiProtocolError('INCOMPLETE');
   } catch (error) {
     if (error instanceof AiProtocolError) throw error;
-    throw new AiProtocolError('INVALID_RESPONSE');
+    throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', 'sse_parse');
   }
 }
 export interface AiHttpRequest { addresses: LookupAddress[]; headers: Record<string, string>; body: Buffer; signal: AbortSignal; method: 'POST' | 'GET' | 'DELETE' }
@@ -341,7 +341,7 @@ export function createAiTransport(dependencies: AiTransportDependencies = {}): A
       }
       signal.throwIfAborted();
       try { return { status: response.status, headers: response.headers, value: JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, size))) as unknown }; }
-      catch { throw new AiProtocolError('INVALID_RESPONSE'); }
+      catch { throw new AiProtocolError('INVALID_RESPONSE', response.status, 'unknown', 'body_json_parse'); }
     } catch (error) {
       if (signal.aborted) throw new AiProtocolError(options.signal.aborted ? 'CANCELLED' : 'TIMEOUT', undefined, dispatched ? 'unknown' : false);
       if (error instanceof AiProtocolError) throw dispatched ? error : new AiProtocolError(error.code, error.status, false, error.detail);

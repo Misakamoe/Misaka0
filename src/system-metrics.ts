@@ -156,7 +156,7 @@ export class SystemMetrics {
     if ((this.options.platform ?? process.platform) === 'linux') {
       const [memory, membership, mounts] = await Promise.all([safeRead('/proc/meminfo', 32768), safeRead('/proc/self/cgroup', 8192), safeRead('/proc/self/mountinfo', 65536)]);
       const availableKb = number(memory?.match(/^MemAvailable:\s+(\d+)\s+kB\s*$/m)?.[1]);
-      if (availableKb !== null && Number.isSafeInteger(availableKb * 1024) && availableKb * 1024 <= host.memoryTotalBytes) available = availableKb * 1024;
+      if (availableKb !== null && Number.isSafeInteger(availableKb * 1024)) available = Math.min(availableKb * 1024, host.memoryTotalBytes);
       const location = membership !== undefined && mounts !== undefined ? cgroupLocation(membership, mounts) : undefined;
       if (location) {
         const locations: string[] = [];

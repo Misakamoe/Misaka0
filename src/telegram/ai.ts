@@ -9,6 +9,7 @@ import type { InputRichMessageWithoutUpload, Message, RichMessageButton } from '
 import { aiOutputTextLimits, type AiConversation, type AiMemory, type AiPage, type AiSettingsSnapshot, type AiTurn } from '../../shared/schemas/ai.js';
 import type { AutomationView } from '../../shared/schemas/ai-automation.js';
 import { confirmationSchema, errorCodeSchema, type ActionResult, type Confirmation } from '../../shared/schemas/index.js';
+import { formatDateTime, resolveBotTimeZone } from '../../shared/time.js';
 import { createInvocation, type ActionExecutor, type InvocationContext } from '../actions.js';
 import type { AccessService } from '../access.js';
 import type { AiCapturedFile, AiChoiceOption, AiDelivery, AiDeliveryTarget, AiTelegramPort } from '../ai/telegram-port.js';
@@ -378,21 +379,34 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     const entry: Proposal = { key: scopeKey(ctx), runId: run?.target.runId, expiresAt, digest, controller };
     proposals.set(confirmation.token, entry);
     const t = translator(ctx.language);
-    const content: StructuredMessage = { blocks: [
-      { type: 'paragraph', text: { type: 'bold', text: t('bot:ai.approval', { tool: confirmation.actionId, target: confirmation.target }) } },
+    const toolNameKey = `web:ai.toolPicker.names.${confirmation.actionId.replaceAll('.', '_')}`;
+    const localizedTool = t(toolNameKey, { defaultValue: '' });
+    const toolLabel = localizedTool && localizedTool !== toolNameKey && !localizedTool.includes(confirmation.actionId)
+      ? `${localizedTool} (${confirmation.actionId})` : confirmation.actionId;
+    const expiryLabel = formatDateTime(expiresAt, ctx.language, resolveBotTimeZone(process.env.TZ), { dateStyle: 'short', timeStyle: 'medium', showZone: true });
+    const revision = input !== null && typeof input === 'object' && !Array.isArray(input) ? (input as Record<string, unknown>).revision : undefined;
+    const document = json.length > 1500;
+    const prettyJson = document ? '' : JSON.stringify(JSON.parse(json), null, 2);
+    const foldParams = !document && (prettyJson.length > 320 || prettyJson.split('\n').length > 10);
+    const paramBlock = { type: 'pre' as const, language: 'json', text: prettyJson };
+    const metaBlocks: StructuredMessage['blocks'] = [
+      { type: 'paragraph', text: [
+        t('bot:ai.approvalExpiry'), ' ',
+        { type: 'date_time', text: expiryLabel, unix_time: Math.floor(expiresAt / 1000), date_time_format: 'Dt' },
+        ...(revision !== undefined ? [' · ', t('bot:ai.approvalRevision', { revision: JSON.stringify(revision) })] : []),
+      ] },
       { type: 'paragraph', text: t('bot:ai.approvalScope', { botId: ctx.botId, actorId: ctx.actorId, chatType: ctx.chat.type,
         chatId: ctx.chat.id, threadId: ctx.chat.threadId ?? 0 }) },
-      { type: 'paragraph', text: [t('bot:ai.approvalExpiry'), ' ', { type: 'date_time', text: confirmation.expiresAt,
-        unix_time: Math.floor(expiresAt / 1000), date_time_format: 'Dt' }] },
+    ];
+    const content: StructuredMessage = { blocks: [
+      { type: 'paragraph', text: { type: 'bold', text: t('bot:ai.approval', { tool: toolLabel, target: confirmation.target }) } },
+      ...(subject ? [{ type: 'paragraph' as const, text: [
+        t('bot:ai.rssSubject', { title: plainValue(subject.title, 128).trim() || t('bot:rss.untitled') }), ' ', { type: 'code' as const, text: subject.id },
+      ] }] : []),
+      { type: 'paragraph', text: t(document ? 'bot:ai.largeProposal' : 'bot:ai.proposal') },
+      ...(!document ? [foldParams ? { type: 'expandable_blockquote' as const, blocks: [paramBlock] } : paramBlock] : []),
+      { type: 'blockquote', blocks: metaBlocks },
     ] };
-    if (subject) content.blocks.splice(1, 0, { type: 'paragraph', text: [
-      t('bot:ai.rssSubject', { title: plainValue(subject.title, 128).trim() || t('bot:rss.untitled') }), ' ', { type: 'code', text: subject.id },
-    ] });
-    const revision = input !== null && typeof input === 'object' && !Array.isArray(input) ? (input as Record<string, unknown>).revision : undefined;
-    if (revision !== undefined) content.blocks.push({ type: 'paragraph', text: t('bot:ai.approvalRevision', { revision: JSON.stringify(revision) }) });
-    const document = json.length > 1500;
-    content.blocks.push({ type: 'paragraph', text: t(document ? 'bot:ai.largeProposal' : 'bot:ai.proposal') });
-    if (!document) content.blocks.push({ type: 'paragraph', text: json });
     panel.value.proposal = content;
     const work = (async () => {
       try {

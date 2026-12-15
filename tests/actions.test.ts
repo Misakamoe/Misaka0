@@ -60,7 +60,10 @@ describe('shared Action execution and trusted context', () => {
     const ai = data(await f.executor.executeTool(invocation(), 'core.info', {}));
     expect(http).toEqual(telegram);
     expect(ai).toEqual(telegram);
-    expect(ai).toEqual({ runtime: 'grammy', version: '2.0.2', moduleCount: modules.length, aiAvailable: true });
+    expect(ai).toEqual({ runtime: 'grammy', version: expect.stringMatching(/^\d+\.\d+\.\d+/), moduleCount: modules.length, aiAvailable: true });
+    expect((ai as { version: string }).version).toBe('2.2.0');
+    expect(await f.executor.executeTool(invocation(), 'rate.convert', { query: '100 USD CNY', from: 'USD', to: 'CNY' }))
+      .toMatchObject({ status: 'rejected', error: { code: 'INVALID_INPUT', fields: ['query'] } });
     expect(f.effects.describeGroup).not.toHaveBeenCalled();
     expect(data(await f.executor.execute(invocation(), 'modules.list', {}))).toEqual([aliasMetadata, rssMetadata, rateMetadata, weatherMetadata, stickerMetadata, subconvMetadata, relayMetadata, moderationMetadata, shuoMetadata, remindMetadata]);
   });

@@ -2,22 +2,22 @@ import { AiProtocolError, boundedJson } from './transport.js';
 import type { GeneratedArtifact, GenerationOptions, GenerationResult, GenerationUsage, ProtocolContext, ProviderToolCall } from './providers.js';
 
 export function object(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new AiProtocolError('INVALID_RESPONSE');
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', 'expected_object');
   return value as Record<string, unknown>;
 }
-export function list(value: unknown): unknown[] { if (!Array.isArray(value)) throw new AiProtocolError('INVALID_RESPONSE'); return value; }
-export function string(value: unknown): string { if (typeof value !== 'string') throw new AiProtocolError('INVALID_RESPONSE'); return value; }
-export function parseJson(value: string): unknown { try { return JSON.parse(value) as unknown; } catch { throw new AiProtocolError('INVALID_RESPONSE'); } }
+export function list(value: unknown): unknown[] { if (!Array.isArray(value)) throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', 'expected_array'); return value; }
+export function string(value: unknown): string { if (typeof value !== 'string') throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', 'expected_string'); return value; }
+export function parseJson(value: string): unknown { try { return JSON.parse(value) as unknown; } catch { throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', 'json_parse'); } }
 export function safeTag(value: unknown): string | undefined {
   if (typeof value === 'number' && Number.isSafeInteger(value)) return String(value);
   if (typeof value !== 'string') return undefined;
   const trimmed = value.trim();
   return /^[A-Za-z0-9_.:/-]{1,48}$/.test(trimmed) ? trimmed : undefined;
 }
-export function index(value: unknown): number { if (!Number.isSafeInteger(value) || (value as number) < 0 || (value as number) > 1024) throw new AiProtocolError('INVALID_RESPONSE'); return value as number; }
+export function index(value: unknown): number { if (!Number.isSafeInteger(value) || (value as number) < 0 || (value as number) > 1024) throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', 'invalid_index'); return value as number; }
 export function token(value: unknown): number | undefined {
   if (value === undefined || value === null) return undefined;
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new AiProtocolError('INVALID_RESPONSE');
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', 'invalid_token_count');
   return value;
 }
 export function base64(bytes: Uint8Array): string { return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64'); }
@@ -30,9 +30,13 @@ export function cleanToolSchema(schema: Record<string, unknown>): Record<string,
 export function argumentsObject(value: unknown, context: ProtocolContext): Record<string, unknown> {
   if (typeof value === 'string') {
     if (Buffer.byteLength(value) > context.limits.toolArgumentsBytes) throw new AiProtocolError('TOO_LARGE');
-    value = value.trim() ? parseJson(value) : {};
+    try { value = value.trim() ? JSON.parse(value) as unknown : {}; }
+    catch { throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', 'tool_args_json'); }
   }
-  const result = object(value); boundedJson(result, context.limits.toolArgumentsBytes); return result;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', 'tool_args_object');
+  const result = value as Record<string, unknown>;
+  boundedJson(result, context.limits.toolArgumentsBytes);
+  return result;
 }
 export class OutputCollector {
   text = ''; textBytes = 0; artifactBytes = 0;
@@ -56,7 +60,9 @@ export class OutputCollector {
   }
   call(id: unknown, name: unknown, args: unknown): void {
     const call = { id: string(id), name: string(name), arguments: argumentsObject(args, this.context) };
-    if (!/^[\x21-\x7e]{1,256}$/.test(call.id) || !this.toolNames.has(call.name) || this.calls.some(item => item.id === call.id)) throw new AiProtocolError('INVALID_RESPONSE');
+    if (!/^[\x21-\x7e]{1,256}$/.test(call.id)) throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', 'tool_call_id');
+    if (!this.toolNames.has(call.name)) throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', 'tool_unadvertised');
+    if (this.calls.some(item => item.id === call.id)) throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', 'tool_call_duplicate');
     if (this.calls.length >= this.context.limits.toolCalls) throw new AiProtocolError('TOO_LARGE');
     this.calls.push(call);
   }
@@ -66,7 +72,7 @@ export class OutputCollector {
       : /^audio\/(?:wav|mpeg|mp3|ogg|flac|L16(?:;codec=pcm;rate=\d{4,6})?)$/.test(mimeType) ? 'audio'
         : ['application/pdf', 'text/plain'].includes(mimeType) ? 'file' : undefined;
     if (!type || !this.context.profile.capabilities.output.includes(type)) throw new AiProtocolError('UNSUPPORTED');
-    if (!encoded || encoded.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) throw new AiProtocolError('INVALID_RESPONSE');
+    if (!encoded || encoded.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', 'artifact_base64');
     const size = encoded.length / 4 * 3 - (encoded.endsWith('==') ? 2 : encoded.endsWith('=') ? 1 : 0);
     this.artifactBytes += size;
     if (this.artifactBytes > this.context.limits.artifactBytes || this.artifacts.length >= 4) throw new AiProtocolError('TOO_LARGE');

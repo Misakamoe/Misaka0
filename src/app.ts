@@ -210,7 +210,7 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
       approvalExempt: (context, id) => ai.approvalExempt(context, id) },
     aiNativeDelivery: (context, file) => ai.deliverNative(context, file),
     onResult: (context, id, result) => ai.observeAction(context, id, result),
-    audit: record => (record.outcome === 'succeeded' ? logger.info : logger.warn).call(logger, { event: 'action', component: 'action', ...record }),
+    audit: record => (record.outcome === 'succeeded' || record.outcome === 'pending_confirmation' ? logger.info : logger.warn).call(logger, { event: 'action', component: 'action', ...record }),
     groupAdmin: async (chatId, userId, signal) => {
       const member = await bot.api.getChatMember(chatId, userId, telegramSignal(signal));
       return member.status === 'administrator' || member.status === 'creator';

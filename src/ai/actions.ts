@@ -35,6 +35,8 @@ const aiRuntimeHealthSchema = z.strictObject({
   automationFailed: z.boolean(),
   activeRuns: z.number().int().nonnegative(),
   queuedRuns: z.number().int().nonnegative(),
+  activeReservedCostMicros: z.number().int().nonnegative(),
+  unpricedUnknownCostMicros: z.number().int().nonnegative(),
 });
 const aiAdminInspectSchema = aiAdminSnapshotSchema.extend({
   runtime: aiRuntimeHealthSchema,

@@ -308,6 +308,8 @@ export class WeatherService {
         result.humidity = data.humidity === undefined ? null : Math.round((number(data.humidity) ?? 0) * 100);
         result.windKph = number(object(object(data.wind).speed).value) === undefined ? null : number(object(object(data.wind).speed).value)! * 3.6;
         result.precipitation = number(object(object(data.precipitation).amount).value) ?? null;
+        const obs = string(data.currentTime) || string(data.obsTime) || string(object(data.metadata).reportedTime);
+        if (obs && Number.isFinite(Date.parse(obs))) result.observedAt = new Date(Date.parse(obs)).toISOString();
       } else result.days = list(data.days).slice(0, input.days).map(value => {
         const day = object(value); const part = object(day.daytime); const rain = object(part.precipitation);
         return { date: localDate(day.forecastStartTime, input.location.timezone), min: number(object(day.temperatureMin).value) ?? null,

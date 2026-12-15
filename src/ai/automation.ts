@@ -35,8 +35,9 @@ export function nextAutomationTime(trigger: AutomationTrigger, after: number): n
 
 export function validateAutomation(definition: AutomationDefinition, now: number): number | null {
   const expires = Date.parse(definition.expiresAt);
-  if (expires <= now || expires > now + 366 * 86_400_000 || new Set(definition.tools).size !== definition.tools.length) throw new AppError('INVALID_INPUT');
+  if (expires <= now || expires > now + 366 * 86_400_000) throw new AppError('INVALID_INPUT', ['definition.expiresAt']);
+  if (new Set(definition.tools).size !== definition.tools.length) throw new AppError('INVALID_INPUT', ['definition.tools']);
   const next = nextAutomationTime(definition.trigger, now);
-  if (definition.trigger.kind !== 'event' && (next === null || next >= expires)) throw new AppError('INVALID_INPUT');
+  if (definition.trigger.kind !== 'event' && (next === null || next >= expires)) throw new AppError('INVALID_INPUT', ['definition.trigger']);
   return next;
 }

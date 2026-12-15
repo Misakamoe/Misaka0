@@ -130,7 +130,7 @@ export function createAiProvider(input: ProviderProfile, dependencies: AiProvide
     if (request.maxInputTokens !== undefined && (!Number.isSafeInteger(request.maxInputTokens) || request.maxInputTokens < 0 || request.maxInputTokens > 131_072)
       || request.toolChoice !== undefined && request.toolChoice !== 'none') throw new AiProtocolError('INVALID_INPUT', undefined, false);
     if (request.maxInputTokens === 0) throw new AiProtocolError('INPUT_LIMIT', undefined, false);
-    if (!Array.isArray(request.messages) || request.messages.length > 128 || (request.tools?.length ?? 0) > 64
+    if (!Array.isArray(request.messages) || request.messages.length > 128 || (request.tools?.length ?? 0) > 128
       || (request.toolResults?.length ?? 0) > limits.toolCalls) throw new AiProtocolError('TOO_LARGE', undefined, false);
     let bytes = 0; let parts = 0; let mediaCount = 0;
     for (const message of request.messages) {

@@ -45,9 +45,9 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
     'x-api-key': context.profile.apiKey, 'anthropic-version': context.profile.anthropicVersion ?? '2026-10-21',
   }, ...(customHeaders && Object.keys(customHeaders).length ? { allowCustomHeaders: true } : {}), body }, {
     signal: options.signal, limits: context.limits, onEvent: async event => {
-      if (completed) throw new AiProtocolError('INVALID_RESPONSE');
+      if (completed) throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', 'anthropic.after_completed');
       const data = object(parseJson(event.data)); const type = string(data.type);
-      if (event.event !== 'message' && event.event !== type) throw new AiProtocolError('INVALID_RESPONSE');
+      if (event.event !== 'message' && event.event !== type) throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', 'anthropic.event_mismatch');
       if (type === 'ping') return;
       if (type === 'error') {
         const errObj = data.error && typeof data.error === 'object' ? data.error as Record<string, unknown> : undefined;
@@ -112,7 +112,7 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
         if (finish === 'max_tokens') throw new AiProtocolError('OUTPUT_LIMIT');
         if ([...blocks.values()].some(block => !block.stopped) || !finish) throw new AiProtocolError('INCOMPLETE');
         if (!['end_turn', 'tool_use', 'stop_sequence'].includes(finish)) throw new AiProtocolError('UNSUPPORTED', undefined, 'unknown', `anthropic.finish:${safeTag(finish) ?? 'unknown'}`);
-        if (Boolean(output.calls.length) !== (finish === 'tool_use')) throw new AiProtocolError('INVALID_RESPONSE');
+        if (Boolean(output.calls.length) !== (finish === 'tool_use')) throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', 'anthropic.tool_use_mismatch');
         if (output.usage.inputTokens !== undefined && output.usage.outputTokens !== undefined) output.usage.totalTokens = output.usage.inputTokens + output.usage.outputTokens;
         completed = true; output.usage.billable = true; return;
       }

@@ -72,7 +72,7 @@ export function registerRssActions(executor: Pick<ActionExecutor, 'register'>, s
 export function registerRateActions(executor: Pick<ActionExecutor, 'register'>, service: RateService): void {
   const common = { permission: 'any', scopes: ['private', 'group'], sources: ['telegram', 'http', 'ai'], effect: 'read', timeoutMs: 40_000, aiVisible: true } as const;
   executor.register({ ...common, id: 'rate.convert', input: rateInputSchema, output: rateResultSchema,
-    aiDescription: 'Convert fiat or supported cryptocurrency amounts using native rates. Resolve ambiguous currencies and report stale-rate status and attribution.', execute: (input, context) => service.convert(input, context.signal) });
+    aiDescription: 'Convert fiat or supported cryptocurrency amounts using native rates. Prefer structured { amount, from, to } (e.g. { amount: "100", from: "USD", to: "CNY" }). If using query, omit amount/from/to and pass only "<amount> <from> <to>" without connector words like "to" or "in" (which are ISO region codes). Resolve ambiguous currencies and report stale-rate status and attribution.', execute: (input, context) => service.convert(input, context.signal) });
   executor.register({ ...common, id: 'rate.currencies', input: ratePageInputSchema, output: rateCurrenciesSchema,
     aiDescription: 'List supported currencies in bounded pages for native conversion.', execute: (input, context) => service.currencies(input.page, context.signal) });
   executor.register({ id: 'rate.provider.get', permission: 'superadmin', scopes: ['private'], sources: ['http'], aiVisible: false, timeoutMs: 15_000, effect: 'read',

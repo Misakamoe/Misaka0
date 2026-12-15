@@ -999,6 +999,16 @@ export class AiStore implements AiCredentialBackend {
     return parse(aiSafeStatusSchema, { available: true, schemaVersion: 2, ...counts, storageBytes: pages * bytes }, 'STORAGE_ERROR');
   }
 
+  usageCostBreakdown(): { activeReservedCostMicros: number; unpricedUnknownCostMicros: number } {
+    const row = this.statement(`SELECT
+      coalesce(sum(CASE WHEN kind='usage' AND state='reserved' THEN amount ELSE 0 END),0) AS activeReservedCostMicros,
+      coalesce(sum(CASE WHEN kind='usage' AND state='unknown' THEN amount ELSE 0 END),0) AS unpricedUnknownCostMicros FROM entries`).get()!;
+    return {
+      activeReservedCostMicros: Number(row.activeReservedCostMicros ?? 0),
+      unpricedUnknownCostMicros: Number(row.unpricedUnknownCostMicros ?? 0),
+    };
+  }
+
   close(): void {
     if (this.#closed) return;
     this.#closed = true;
