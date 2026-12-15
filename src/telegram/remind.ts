@@ -201,14 +201,17 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
       const list = v.list;
       if (!list?.items.length) blocks.push({ type: 'paragraph', text: t('bot:remind.empty') });
       else for (const item of list.items) {
-        const icon = item.state === 'active' ? '🔔' : item.state === 'paused' ? '⏸️' : '✅';
+        const icon = item.state === 'active' ? '•' : item.state === 'paused' ? '‖' : '✓';
         const nextText = item.nextAt ? formatDateTime(item.nextAt, panel.binding.language, tz) : t(`bot:remind.state.${item.state}`);
         blocks.push({ type: 'paragraph', text: `${icon} ${item.text}\n${itemScheduleLabel(t, item.schedule)} · ${nextText}` });
       }
       const rows: RichMessageButton[][] = [[btn(t('bot:remind.newButton'), 'new')]];
       for (const item of list?.items ?? []) {
         const short = Array.from(item.text).slice(0, 14).join('');
-        rows.push([btn(`${item.state === 'active' ? '⏸️' : '▶️'} ${short}`, `tg:${item.id}:${item.revision}`), btn(`🗑️ ${t('bot:remind.deleteButton')}`, `dl:${item.id}:${item.revision}`)]);
+        rows.push([
+          btn(`${item.state === 'active' ? '‖' : '▷'} ${short}`, `tg:${item.id}:${item.revision}`),
+          { ...btn(t('bot:remind.deleteButton'), `dl:${item.id}:${item.revision}`), style: 'danger' },
+        ]);
       }
       if (list && list.totalPages > 1) {
         const nav: RichMessageButton[] = [];

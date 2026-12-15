@@ -128,9 +128,9 @@ export function createEmbyTelegramAdapter(bot: Bot, deps: {
 
     if (panel.items.length > 1) {
       rows.push([
-        { text: '◀', callback_data: `emb:${panel.id}:prev` },
+        { text: '◁', callback_data: `emb:${panel.id}:prev` },
         { text: `${panel.index + 1} / ${panel.items.length}`, disabled: true },
-        { text: '▶', callback_data: `emb:${panel.id}:next` },
+        { text: '▷', callback_data: `emb:${panel.id}:next` },
       ]);
     }
     return rows;
