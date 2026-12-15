@@ -1637,7 +1637,7 @@ export class AiService implements AiTelegramPort {
     const [id, { scope }] = entry;
     this.approvalDeadlines.delete(id);
     const run = this.store.runGet(scope, id);
-    if (!run || !['waiting-approval', 'failed'].includes(run.state)) return;
+    if (!run || run.state !== 'waiting-approval') return;
     const checkpoint = checkpointSchema.parse(run.continuation);
     const expired = this.store.runUpdate(scope, run.id, { revision: run.revision, state: 'failed', continuation: json({ ...checkpoint,
       native: undefined, system: undefined, pending: [], results: [], toolIndex: 0, error: 'CONFIRMATION_EXPIRED' }) });
@@ -1903,7 +1903,13 @@ export class AiService implements AiTelegramPort {
             this.approvalDeadlines.set(active.run.id, { scope: active.scope, expires: Date.parse(result.confirmation.expiresAt) });
             this.scheduleApprovalExpiry();
             const details = this.executor!.pendingDetails(this.context(active, 'telegram'), result.confirmation.token);
-            await this.delivery!.approval(target, details.confirmation, call.name, active.controller.signal, json(details.input, 16_384));
+            try {
+              await this.delivery!.approval(target, details.confirmation, call.name, active.controller.signal, json(details.input, 16_384));
+            } catch (error) {
+              this.approvalDeadlines.delete(active.run.id);
+              this.scheduleApprovalExpiry();
+              throw error;
+            }
             return;
           }
           this.acceptToolResult(active, call, result);
