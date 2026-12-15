@@ -204,11 +204,10 @@ export function createEmbyTelegramAdapter(bot: Bot, deps: {
     panel.messageId = sent.message_id;
   }
 
-  async function updatePanel(ctx: Context, panel: EmbyPanelState, refreshPhoto: boolean): Promise<void> {
+  async function updatePanel(ctx: Context, panel: EmbyPanelState): Promise<void> {
     if (!panel.messageId) return;
     const t = translator(languageOf(ctx));
-    const item = panel.items[panel.index]!;
-    const photo = refreshPhoto ? await resolvePhotoMedia(item) : await resolvePhotoMedia(item);
+    const photo = await resolvePhotoMedia(panel.items[panel.index]!);
 
     if (photo) {
       try {
@@ -301,14 +300,14 @@ export function createEmbyTelegramAdapter(bot: Bot, deps: {
       panel.seasonPicker = undefined;
       panel.index = (panel.index + (op === 'next' ? 1 : -1) + panel.items.length) % panel.items.length;
       await answer();
-      await updatePanel(ctx, panel, true);
+      await updatePanel(ctx, panel);
       return;
     }
 
     if (op === 'sb') {
       panel.seasonPicker = undefined;
       await answer();
-      await updatePanel(ctx, panel, false);
+      await updatePanel(ctx, panel);
       return;
     }
 
@@ -317,7 +316,7 @@ export function createEmbyTelegramAdapter(bot: Bot, deps: {
       if (panel.seasonPicker.selected.has(season)) panel.seasonPicker.selected.delete(season);
       else panel.seasonPicker.selected.add(season);
       await answer();
-      await updatePanel(ctx, panel, false);
+      await updatePanel(ctx, panel);
       return;
     }
 
@@ -325,7 +324,7 @@ export function createEmbyTelegramAdapter(bot: Bot, deps: {
       const allSelected = panel.seasonPicker.seasons.every(s => panel.seasonPicker!.selected.has(s));
       panel.seasonPicker.selected = allSelected ? new Set() : new Set(panel.seasonPicker.seasons);
       await answer();
-      await updatePanel(ctx, panel, false);
+      await updatePanel(ctx, panel);
       return;
     }
 
@@ -350,7 +349,7 @@ export function createEmbyTelegramAdapter(bot: Bot, deps: {
       panel.items[panel.index] = { ...item, status: res.data.status, ...(res.data.missingSeasons ? { missingSeasons: res.data.missingSeasons } : {}) };
       panel.seasonPicker = undefined;
       await answer(res.data.message);
-      await updatePanel(ctx, panel, false);
+      await updatePanel(ctx, panel);
       return;
     }
 
@@ -363,7 +362,7 @@ export function createEmbyTelegramAdapter(bot: Bot, deps: {
         if (status === 'in_library' || status === 'requested') {
           panel.items[panel.index] = { ...item, status };
           await answer(statusLabel(t, status));
-          await updatePanel(ctx, panel, false);
+          await updatePanel(ctx, panel);
           return;
         }
         if (missingSeasons.length === 0) {
@@ -373,7 +372,7 @@ export function createEmbyTelegramAdapter(bot: Bot, deps: {
         if (missingSeasons.length > 1) {
           panel.seasonPicker = { seasons: missingSeasons, selected: new Set(missingSeasons) };
           await answer();
-          await updatePanel(ctx, panel, false);
+          await updatePanel(ctx, panel);
           return;
         }
         const subRes = await deps.executor.execute<EmbySubscribeResult>(inv, 'emby.subscribe', {
@@ -383,7 +382,7 @@ export function createEmbyTelegramAdapter(bot: Bot, deps: {
         if (subRes.status !== 'succeeded') { await answer(t('bot:emby.failed')); return; }
         panel.items[panel.index] = { ...item, status: subRes.data.status };
         await answer(subRes.data.message);
-        await updatePanel(ctx, panel, false);
+        await updatePanel(ctx, panel);
         return;
       }
 
@@ -391,7 +390,7 @@ export function createEmbyTelegramAdapter(bot: Bot, deps: {
       if (subRes.status !== 'succeeded') { await answer(t('bot:emby.failed')); return; }
       panel.items[panel.index] = { ...item, status: subRes.data.status };
       await answer(subRes.data.message);
-      await updatePanel(ctx, panel, false);
+      await updatePanel(ctx, panel);
     }
   }
 

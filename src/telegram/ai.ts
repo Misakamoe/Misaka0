@@ -214,12 +214,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       if (!control && backoffUntil > Date.now()) await delay(backoffUntil - Date.now(), undefined, { signal: requestSignal });
       try { return await operation(telegramSignal(requestSignal)); }
       catch (error) {
-        const code = error instanceof GrammyError ? `TELEGRAM_${error.error_code}` : 'TELEGRAM_UNAVAILABLE';
-        const detail = error instanceof GrammyError
-          ? error.description.replace(/https?:\/\/\S+/gi, '[url]').replace(/\d{6,}/g, '[id]').slice(0, 140)
-          : undefined;
-        if (detail) (deps.health.recordApiError as (c: string, m?: { method?: string; detail?: string }) => void)(code, { detail });
-        else deps.health.recordApiError(code);
+        deps.health.recordApiError(error instanceof GrammyError ? `TELEGRAM_${error.error_code}` : 'TELEGRAM_UNAVAILABLE');
         if (error instanceof GrammyError && error.error_code === 429) {
           const seconds = error.parameters.retry_after;
           const wait = Number.isFinite(seconds) && seconds! >= 0 ? Math.max(1000, seconds! * 1000) : 1000;
