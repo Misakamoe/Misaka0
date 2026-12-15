@@ -136,7 +136,7 @@
     "status": "ネットワーク状態", "configured": "ミサカネットワーク", "storageAvailable": "ストレージ", "pendingRuns": "稼働中", "storageBytes": "使用容量", "reservedCostMicros": "予約費用", "settledCostMicros": "確定費用",
     "envVars": {
       "title": "暗号化機密パラメータ",
-      "help": "金庫に隔離保存され、サーバー側でのみ注入・応答マスクされます。ミサカ個体には名称と用途のみ公開され、実値は参照不可です。ai.fetch ヘッダーで {{ENV:名称}} を指定できます。",
+      "help": "金庫に隔離保存され、サーバー側でのみ注入・応答マスクされます。ミサカ個体には名称と用途のみ公開され、実値は参照不可です。ai.fetch ヘッダーで {{placeholder}} を指定できます。",
       "search": "機密パラメータを検索", "searchPlaceholder": "名称・説明・送信先ホストで絞り込み", "add": "パラメータ登録",
       "createTitle": "機密パラメータの新規登録", "editTitle": "パラメータ {{name}} を編集",
       "name": "パラメータ識別子", "nameHelp": "英大文字・数字・アンダースコアのみ（例：GITHUB_TOKEN）",

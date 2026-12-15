@@ -136,7 +136,7 @@
     "status": "Network Status", "configured": "Misaka Network", "storageAvailable": "Storage", "pendingRuns": "Active runs", "storageBytes": "Storage", "reservedCostMicros": "Reserved", "settledCostMicros": "Settled",
     "envVars": {
       "title": "Encrypted Cipher Variables",
-      "help": "Sealed in the vault, injected only server-side, and scrubbed from responses. Misaka units see names and descriptions only—never plaintext. Reference {{ENV:NAME}} in ai.fetch headers.",
+      "help": "Sealed in the vault, injected only server-side, and scrubbed from responses. Misaka units see names and descriptions only—never plaintext. Reference {{placeholder}} in ai.fetch headers.",
       "search": "Search cipher vars", "searchPlaceholder": "Filter by name, description, or host", "add": "Register var",
       "createTitle": "New cipher variable", "editTitle": "Edit variable {{name}}",
       "name": "Variable ID", "nameHelp": "Uppercase A-Z, digits, and underscores only (e.g. GITHUB_TOKEN).",

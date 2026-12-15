@@ -76,7 +76,7 @@ export function EnvVarPanel({
     <div className="section-tools">
       <div>
         <h2 id="ai-env-title">{t('ai.envVars.title')}</h2>
-        <p className="help">{t('ai.envVars.help')}</p>
+        <p className="help">{t('ai.envVars.help', { placeholder: '{{ENV:NAME}}' })}</p>
       </div>
       <div className="ai-overview-actions">
         {list.length > 0 && <input id="ai-env-search" type="search" value={search} autoComplete="off"
