@@ -90,6 +90,13 @@ export const aiSettingsSchema = z.strictObject({
   skills: z.array(aiSkillSettingSchema).max(32).optional(),
   mcp: z.array(aiMcpSettingSchema).max(16).optional(),
   sandbox: aiSandboxSettingSchema.optional(),
+  envVars: z.array(z.strictObject({
+    name: z.string().regex(/^[A-Z][A-Z0-9_]{0,63}$/),
+    description: z.string().max(200).optional(),
+    credentialRef: aiCredentialRefSchema,
+    enabled: z.boolean().default(true),
+    allowedHosts: z.array(z.string().min(1).max(255).regex(/^(\*\.)?[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/)).max(16).optional(),
+  })).max(64).optional(),
 }).superRefine((settings, context) => {
   const providers = new Set(settings.providers.map(item => item.id));
   const presets = new Set(settings.presets.map(item => item.id));
@@ -97,6 +104,7 @@ export const aiSettingsSchema = z.strictObject({
   if (providers.size !== settings.providers.length || presets.size !== settings.presets.length
     || !unique(settings.grants.map(item => item.id)) || !unique(settings.grants.map(item => `${item.kind}:${item.subjectId}`))
     || !unique((settings.skills ?? []).map(item => item.id)) || !unique((settings.mcp ?? []).map(item => item.id))
+    || !unique((settings.envVars ?? []).map(item => item.name))
     || settings.presets.some(item => !providers.has(item.providerId)) || settings.grants.some(item => !presets.has(item.presetId))
     || (searchEngine === 'deepseek' && settings.search?.providerId && !providers.has(settings.search.providerId))) context.addIssue({ code: 'custom', message: 'INVALID_INPUT' });
   for (const preset of settings.presets) {
@@ -121,6 +129,7 @@ export type AiPreset = z.infer<typeof aiPresetSchema>;
 export type AiBudget = z.infer<typeof aiBudgetSchema>;
 export type AiGrant = z.infer<typeof aiGrantSchema>;
 export type AiLimits = z.infer<typeof aiLimitsSchema>;
+export type AiEnvVar = NonNullable<z.infer<typeof aiSettingsSchema>['envVars']>[number];
 export type AiSettings = z.infer<typeof aiSettingsSchema>;
 export const aiOutputTextLimits = Object.freeze({ characters: 30_720, bytes: 60_000 });
 export const aiInteractiveDailyRuns = 0;

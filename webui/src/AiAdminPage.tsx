@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Confirmation } from '../../shared/schemas';
 import { aiDefaultTools, resolveSearchEngine, type AiCredentialChange, type AiSettings } from '../../shared/schemas/ai';
-import { aiAdminSnapshotSchema, aiAdminStorageCompactResultSchema, aiToolCatalogSchema, type AiAdminSnapshot, type AiToolCatalog } from '../../shared/schemas/ai-admin';
+import { aiAdminSnapshotSchema, aiToolCatalogSchema, type AiAdminSnapshot, type AiToolCatalog } from '../../shared/schemas/ai-admin';
 import { DEFAULT_BOT_TIME_ZONE } from '../../shared/time';
 import { action, ApiError, errorCode, query } from './api';
 import { AiSetupForm } from './AiSetupForm';
@@ -14,10 +14,11 @@ import { PresetPanel } from './ai/PresetPanel';
 import { GrantPanel } from './ai/GrantPanel';
 import { LimitsSearchPanel } from './ai/LimitsSearchPanel';
 import { ConversationPanel } from './ai/ConversationPanel';
+import { EnvVarPanel } from './ai/EnvVarPanel';
 
 const AiExtensionPanel = lazy(() => import('./AiExtensionPanel').then(module => ({ default: module.AiExtensionPanel })));
 
-type AiTab = 'providers' | 'presets' | 'grants' | 'limits' | 'conversations' | 'skills' | 'mcp' | 'tools';
+type AiTab = 'providers' | 'presets' | 'grants' | 'limits' | 'conversations' | 'env' | 'skills' | 'mcp' | 'tools';
 
 function unifiedPresetTools(settings: AiSettings): string[] {
   if (!settings.presets.length) return [...aiDefaultTools];
@@ -87,8 +88,6 @@ export function AiAdminPage({
   const [skipQuickSetup, setSkipQuickSetup] = useState(false);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const [compacting, setCompacting] = useState(false);
-  const [compactNotice, setCompactNotice] = useState<string>();
   const [saved, setSaved] = useState(false);
   const [childDirty, setChildDirty] = useState(false);
   const [extensionBusy, setExtensionBusy] = useState(false);
@@ -189,34 +188,13 @@ export function AiAdminPage({
     || (searchEngine !== undefined && ['tavily', 'brave', 'serper', 'exa'].includes(searchEngine) && hasCred(search.credentialRef))
   ));
 
-  async function compactStorage() {
-    if (compacting || busy || Boolean(pending) || extensionBusy) return;
-    setCompacting(true);
-    setError(undefined);
-    setCompactNotice(undefined);
-    try {
-      const raw = await query<unknown>('/api/ai/admin/storage/compact', 'POST', {});
-      const parsed = aiAdminStorageCompactResultSchema.safeParse(raw);
-      if (!parsed.success) throw new ApiError('INVALID_OUTPUT');
-      setCompactNotice(t('ai.compactDone', {
-        before: formatBytes(parsed.data.beforeBytes),
-        after: formatBytes(parsed.data.afterBytes),
-        reclaimed: formatBytes(parsed.data.reclaimedBytes),
-      }));
-      reload();
-    } catch (failure) {
-      setError(errorCode(failure));
-    } finally {
-      setCompacting(false);
-    }
-  }
-
   const tabs: { id: AiTab; label: string }[] = [
     { id: 'providers', label: t('ai.tabs.providers') },
     { id: 'presets', label: t('ai.tabs.presets') },
     { id: 'grants', label: t('ai.tabs.grants') },
     { id: 'limits', label: t('ai.tabs.limits') },
     { id: 'conversations', label: t('ai.tabs.conversations') },
+    { id: 'env', label: t('ai.tabs.envVars') },
   ];
 
   return <div className="ai-panel">
@@ -225,7 +203,6 @@ export function AiAdminPage({
       {error === 'CONFLICT' && <button type="button" onClick={reload}>{t('common:actions.refresh')}</button>}
     </div>}
     {saved && <p role="status" className="notice">{t('state.saved')}</p>}
-    {compactNotice && <p role="status" className="notice">{compactNotice}</p>}
     {!data.status.available && <p className="notice error">{t('ai.storageUnavailable')}</p>}
 
     <section className="ai-overview" aria-labelledby="ai-status">
@@ -245,11 +222,6 @@ export function AiAdminPage({
         {data.settings.enabled
           ? <button type="button" className="danger-text" disabled={locked} onClick={() => setConfirmDisable(true)}>{t('ai.disable')}</button>
           : <button type="button" className="primary" disabled={locked || !data.settings.providers.length} onClick={() => void saveSettings({ ...data.settings, enabled: true }).catch(() => {})}>{t('ai.enable')}</button>}
-        {data.status.available && (
-          <button type="button" disabled={locked || compacting || data.status.pendingRuns > 0} onClick={() => void compactStorage()}>
-            {t(compacting ? 'ai.compacting' : 'ai.compactStorage')}
-          </button>
-        )}
         {!fresh && <>
           <button type="button" className={tab === 'skills' ? 'primary' : undefined} aria-pressed={tab === 'skills'}
             onClick={() => { setTab(current => current === 'skills' ? 'providers' : 'skills'); setChildDirty(false); setSaved(false); }}>
@@ -297,6 +269,9 @@ export function AiAdminPage({
         disabled={locked} clearSensitive={clearSensitive} onDirty={setChildDirty} onSave={saveSettings} />}
 
       {tab === 'conversations' && <ConversationPanel key={`conversations-${version}`} disabled={locked} timeZone={timeZone} onStorageChanged={reload} />}
+
+      {tab === 'env' && <EnvVarPanel key={`env-${data.revision}-${version}`} settings={data.settings} credentials={data.credentials}
+        disabled={locked} clearSensitive={clearSensitive} onDirty={setChildDirty} onSave={saveSettings} />}
 
       {(tab === 'skills' || tab === 'mcp') && <Suspense fallback={<p role="status">{t('state.loading')}</p>}>
         <AiExtensionPanel key={`${tab}-${data.revision}-${version}`} section={tab} settings={data.settings} available={data.status.available}

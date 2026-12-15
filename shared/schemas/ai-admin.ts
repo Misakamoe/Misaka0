@@ -12,7 +12,7 @@ export type AiPersonalSetup = z.infer<typeof aiPersonalSetupSchema>;
 
 export const aiAdminSnapshotSchema = z.strictObject({
   revision: z.number().int().nonnegative(), settings: aiSettingsSchema,
-  credentials: z.array(aiCredentialStateSchema).max(64), status: aiSafeStatusSchema,
+  credentials: z.array(aiCredentialStateSchema).max(192), status: aiSafeStatusSchema,
   sandbox: z.strictObject({ qualified: z.boolean(), reasons: z.array(z.string().max(128)).max(16) }),
 });
 export type AiAdminSnapshot = z.infer<typeof aiAdminSnapshotSchema>;
@@ -114,10 +114,3 @@ export const aiAdminConversationMutationSchema = z.strictObject({
 export const aiAdminConversationRenameSchema = aiAdminConversationMutationSchema.extend({
   title: z.string().min(1).max(160),
 });
-export const aiAdminStorageCompactResultSchema = z.strictObject({
-  beforeBytes: nonNegInt,
-  afterBytes: nonNegInt,
-  reclaimedBytes: nonNegInt,
-  freelistBytes: nonNegInt,
-});
-export type AiAdminStorageCompactResult = z.infer<typeof aiAdminStorageCompactResultSchema>;

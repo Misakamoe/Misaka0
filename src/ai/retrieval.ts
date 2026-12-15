@@ -18,9 +18,16 @@ export const deepSeekSearchInputSchema = z.strictObject({
   query: z.string().min(1).max(256).refine(value => [...value].length <= 128 && value.trim().length > 0 && !/[\p{Cc}\p{Cf}]/u.test(value)),
   count: z.number().int().min(1).max(50).default(5), needContent: z.boolean().default(false),
 });
+const forbiddenFetchHeaders = new Set(['host', 'content-length', 'transfer-encoding', 'connection', 'proxy-authorization', 'te', 'trailer', 'upgrade']);
+export const fetchHeadersSchema = z.record(
+  z.string().min(1).max(64).regex(/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/).refine(name => !forbiddenFetchHeaders.has(name.toLowerCase())),
+  z.string().max(2048).refine(value => !/[\r\n\0]/.test(value)),
+).refine(headers => Object.keys(headers).length <= 8);
+
 export const deepSeekFetchInputSchema = z.strictObject({
   url: z.string().min(1).max(2048),
   sendToChat: z.boolean().default(false),
+  headers: fetchHeadersSchema.optional(),
 });
 export type DeepSeekSearchInput = z.input<typeof deepSeekSearchInputSchema>;
 export type DeepSeekFetchInput = z.input<typeof deepSeekFetchInputSchema>;
@@ -265,6 +272,8 @@ async function safeHttpGet(
   const timeoutMs = options.timeoutMs ?? 20_000;
   let current = safeUrl(target);
   if (!current) throw new AiProtocolError('UNSAFE_URL', undefined, false);
+  const initialOrigin = new URL(current).origin;
+  let customHeaders = options.headers;
   let method: 'GET' | 'POST' = options.method ?? 'GET';
   let requestBody = options.body;
   const timer = new AbortController();
@@ -281,7 +290,7 @@ async function safeHttpGet(
         'user-agent': 'Mozilla/5.0 (compatible; Misaka/0.1; +https://github.com/Misakamoe/Misaka0)',
         'accept-encoding': 'gzip, deflate, br',
         accept: 'text/html, application/xhtml+xml, application/json, text/plain;q=0.9, */*;q=0.1',
-        ...options.headers,
+        ...customHeaders,
       };
       if (method === 'POST' && requestBody) {
         headers['content-length'] = String(requestBody.byteLength);
@@ -302,6 +311,8 @@ async function safeHttpGet(
         try { nextHref = new URL(response.headers.location, parsed).href; } catch { throw new AiProtocolError('UNSAFE_URL', undefined, false); }
         const checked = safeUrl(nextHref);
         if (!checked) throw new AiProtocolError('UNSAFE_URL', undefined, false);
+        // Strip custom/authenticated headers before following any cross-origin redirect.
+        if (new URL(checked).origin !== initialOrigin) customHeaders = undefined;
         current = checked;
         if ([301, 302, 303].includes(response.status)) {
           method = 'GET';
@@ -655,6 +666,7 @@ async function fetchPublicPage(
     maxBytes: 5 * 1024 * 1024,
     headers: {
       accept: 'text/html, application/xhtml+xml, application/json, text/plain;q=0.9, image/png, image/jpeg, image/webp, image/gif;q=0.8, */*;q=0.1',
+      ...parsed.data.headers,
     },
   });
   const detectedImage = contentType.startsWith('image/') || contentType === 'application/octet-stream'
@@ -736,6 +748,10 @@ export function createDeepSeekRetrieval(settings: {
     async fetch(input, { signal: caller }) {
       const parsed = deepSeekFetchInputSchema.safeParse(input);
       if (!parsed.success) throw new AiProtocolError('INVALID_INPUT', undefined, false);
+      // Never forward caller-supplied/secret headers through DeepSeek's hosted proxy; fetch directly instead.
+      if (parsed.data.headers && Object.keys(parsed.data.headers).length > 0) {
+        return fetchPublicPage(parsed.data, 'deepseek', { signal: caller, lookup: settings.lookup });
+      }
       const url = safeUrl(parsed.data.url);
       if (!url) throw new AiProtocolError('UNSAFE_URL', undefined, false);
       const timer = new AbortController(); const deadline = setTimeout(() => timer.abort(), 30_000); deadline.unref();

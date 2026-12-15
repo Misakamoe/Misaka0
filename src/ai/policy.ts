@@ -31,6 +31,7 @@ export function aiPolicyParts(settings: AiSettings): Map<string, unknown> {
     ['stdio', settings.sandbox?.stdioProfiles ?? []]] as const) {
     for (const value of values) parts.set(`${kind}:${value.id}`, value);
   }
+  for (const envVar of settings.envVars ?? []) parts.set(`env:${envVar.name}`, envVar);
   return parts;
 }
 
@@ -55,6 +56,9 @@ export function aiPolicyDependencies(context: Pick<InvocationContext, 'actorId' 
     if (settings.search?.credentialRef) keys.push(`credential:${settings.search.credentialRef}`);
     const search = settings.providers.find(item => item.id === settings.search?.providerId);
     if (search) keys.push(`provider:${search.id}`, `credential:${search.credentialRef}`);
+    for (const envVar of settings.envVars ?? []) {
+      if (envVar.enabled) keys.push(`env:${envVar.name}`, `credential:${envVar.credentialRef}`);
+    }
   }
   if (tools.some(tool => tool.startsWith('ai.skills.'))) {
     for (const skill of settings.skills ?? []) if (skill.scopes.some(matches)) keys.push(`skill:${skill.id}`);

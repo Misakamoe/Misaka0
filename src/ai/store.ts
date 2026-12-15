@@ -1017,6 +1017,13 @@ export class AiStore implements AiCredentialBackend {
     return { items, total: matched.length, nextOffset };
   }
 
+  storageFreelistBytes(): { totalBytes: number; freelistBytes: number } {
+    const pageSize = Number(this.statement('PRAGMA page_size').get()!.page_size);
+    const totalPages = Number(this.statement('PRAGMA page_count').get()!.page_count);
+    const freelistPages = Number(this.statement('PRAGMA freelist_count').get()!.freelist_count);
+    return { totalBytes: totalPages * pageSize, freelistBytes: freelistPages * pageSize };
+  }
+
   compactStorage(): { beforeBytes: number; afterBytes: number; reclaimedBytes: number; freelistBytes: number } {
     if (this.#closed) throw new AppError('CANCELLED');
     if (this.#db.isTransaction) throw new AppError('CONFLICT');

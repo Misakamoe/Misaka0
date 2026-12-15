@@ -176,7 +176,6 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     ['POST', '/api/ai/admin/conversations/rename', 'ai.admin.conversations.rename'],
     ['POST', '/api/ai/admin/conversations/clear', 'ai.admin.conversations.clear'],
     ['POST', '/api/ai/admin/conversations/delete', 'ai.admin.conversations.delete'],
-    ['POST', '/api/ai/admin/storage/compact', 'ai.admin.storage.compact'],
     ['POST', '/api/ai/admin/extensions/skills/install', 'ai.skills.install'],
     ['POST', '/api/ai/providers/test', 'ai.admin.provider.test'],
     ['POST', '/api/ai/providers/models', 'ai.admin.provider.models'],

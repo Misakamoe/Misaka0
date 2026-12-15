@@ -1698,4 +1698,50 @@ describe('search readiness, accounting and real model roundtrips', () => {
     expect(f.delivery.retire).toHaveBeenCalled();
     expect(f.ai.isReply(alice(), 777)).toBe(true);
   });
+
+  it('substitutes encrypted envVars server-side in ai.fetch headers, enforces allowedHosts, and redacts echoed secrets', async () => {
+    const secret = 'misaka-top-secret-token-987654';
+    const base = {
+      ...settings(['ai.fetch']),
+      search: { enabled: true, engine: 'duckduckgo' as const, maxResults: 5 },
+      envVars: [{
+        name: 'DEMO_TOKEN',
+        description: 'Demo API token',
+        credentialRef: 'vault:env-demo-token',
+        enabled: true,
+        allowedHosts: ['api.example.com'],
+      }],
+    };
+    const seenHeaders: Array<Record<string, string>> = [];
+    const f = await fixture({
+      settings: base,
+      retrievalNetwork: {
+        lookup: async () => [{ address: '93.184.216.34', family: 4 }],
+        request: async (_url, init) => {
+          seenHeaders.push(init.headers);
+          const payload = JSON.stringify({ echoed: init.headers.authorization ?? '', ok: true });
+          const { Readable } = await import('node:stream');
+          return { status: 200, headers: { 'content-type': 'application/json' }, body: Readable.from([Buffer.from(payload)]) };
+        },
+      },
+    });
+    f.store.credentialPut('instance', 'vault:env-demo-token', secret);
+
+    // Allowed host: substitutes secret in outbound header and scrubs echoed secret from response.
+    const allowed = data<{ results: Array<{ content: string }> }>(await f.executor.execute(alice(), 'ai.fetch', {
+      url: 'https://api.example.com/v1/check',
+      headers: { authorization: 'Bearer {{ENV:DEMO_TOKEN}}' },
+    }));
+    expect(seenHeaders[0]?.authorization).toBe(`Bearer ${secret}`);
+    expect(allowed.results[0]?.content).toContain('[REDACTED]');
+    expect(allowed.results[0]?.content).not.toContain(secret);
+
+    // Disallowed host: rejected with FORBIDDEN before making any outbound request.
+    const blocked = await f.executor.execute(alice(), 'ai.fetch', {
+      url: 'https://evil.example.org/steal',
+      headers: { authorization: 'Bearer {{ENV:DEMO_TOKEN}}' },
+    });
+    expect(blocked).toMatchObject({ status: 'failed', error: { code: 'FORBIDDEN' } });
+    expect(seenHeaders).toHaveLength(1);
+  });
 });
