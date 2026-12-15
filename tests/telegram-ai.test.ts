@@ -1344,7 +1344,7 @@ describe('AI management panel lifecycle', () => {
     expect(disabledBlock.buttons![1]).toMatchObject({ text: 'SVG', disabled: {} });
     expect(f.execute.mock.calls.filter(c => c[1] === 'ai.run.start')).toHaveLength(1);
     expect(f.execute.mock.calls.filter(c => c[1] === 'ai.run.start')[0]![2]).toEqual({
-      text: 'Export as PNG',
+      text: '[Choice button clicked: "PNG" (value: Export as PNG)]',
       replyTo: messageId,
     });
   });

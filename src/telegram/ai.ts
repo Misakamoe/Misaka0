@@ -664,7 +664,11 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       const items: Control[] = choice.options.map(option => ({
         label: option.label,
         action: 'ai.run.start',
-        input: { text: option.value },
+        input: {
+          text: option.label === option.value
+            ? `[Choice button clicked: "${option.label}"]`
+            : `[Choice button clicked: "${option.label}" (value: ${option.value})]`,
+        },
       }));
       const panel = panels.create(binding(target), { items, choice: state });
       const content = choiceContent(panel.id, 0, state);
@@ -1158,7 +1162,10 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
             locked, { reply_markup: { inline_keyboard: [] } }, s)).then(() => undefined));
           if (!active) return true;
           await panels.close(panel, 'used');
-          const started = await deps.executor.execute(invocation, 'ai.run.start', { text: chosen.value, replyTo: panel.messageId });
+          const choiceText = chosen.label === chosen.value
+            ? `[Choice button clicked: "${chosen.label}"]`
+            : `[Choice button clicked: "${chosen.label}" (value: ${chosen.value})]`;
+          const started = await deps.executor.execute(invocation, 'ai.run.start', { text: choiceText, replyTo: panel.messageId });
           if (started.status !== 'succeeded') {
             const t = translator(invocation.language);
             await send(invocation, t(started.status === 'pending_confirmation' ? 'bot:ai.failed' : `common:errors.${started.error.code}`));
