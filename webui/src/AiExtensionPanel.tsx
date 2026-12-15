@@ -200,65 +200,57 @@ export function AiExtensionPanel({ section, settings, available, disabled, onDir
     {error && <div role="alert" className="notice error"><p>{t(`common:errors.${error}`)}</p>{blocked ? <><p>{t('ai.refreshRequired')}</p><button type="button" onClick={onReload}>{t('state.reload')}</button></> : !status && available ? <button type="button" onClick={() => setVersion(value => value + 1)}>{t('common:actions.retry')}</button> : null}</div>}
     {sizeError && <p role="alert" className="error-text">{t('ai.extensions.bodyLimit')}</p>}
 
-    <div className="ai-tool-groups">
-      {probe && <section className="ai-tool-group" aria-labelledby="ai-local-probe-result">
-        <div className="ai-tool-group-head">
-          <div className="ai-tool-group-trigger static">
-            <span id="ai-local-probe-result" className="ai-tool-group-title">{t('ai.extensions.probeResult')}</span>
-          </div>
-        </div>
-        <div className="ai-tool-group-body">
-          <p role="status" className="notice">{t(probe.localEnabled ? 'ai.extensions.probeQualified' : 'ai.extensions.probeUnqualified')}</p>
-          <Literal value={probe} />
-        </div>
-      </section>}
+    {probe && <div className="extension-body" style={{ marginBottom: 14 }} aria-labelledby="ai-local-probe-result">
+      <h3 id="ai-local-probe-result">{t('ai.extensions.probeResult')}</h3>
+      <p role="status" className="notice">{t(probe.localEnabled ? 'ai.extensions.probeQualified' : 'ai.extensions.probeUnqualified')}</p>
+      <Literal value={probe} />
+    </div>}
 
-      <section className="ai-tool-group" aria-labelledby="ai-extension-workflow-title">
-        <div className="ai-tool-group-head">
-          <div className="ai-tool-group-trigger static">
-            <span id="ai-extension-workflow-title" className="ai-tool-group-title">{t('ai.extensions.workflow')}</span>
-            {profiles.length > 0 && <span className="ai-tool-group-count">{profiles.length}</span>}
-          </div>
-        </div>
-        <div className="ai-tool-group-body extension-body">
-          <div className="schema-field"><label htmlFor="ai-extension-kind">{t('ai.extensions.workflow')}</label><select id="ai-extension-kind" value={kind} onChange={event => {
+    <div className="extension-body">
+      <div className="ai-form-grid" style={{ marginBottom: 12 }}>
+        <div className={profiles.length > 0 ? undefined : 'full'}>
+          <label htmlFor="ai-extension-kind">{t('ai.extensions.workflow')}</label>
+          <select id="ai-extension-kind" value={kind} onChange={event => {
             const next = event.target.value as Kind; const value = { kind: next, initial: blank(next) };
             if (dirty) setReplacement(value); else reset(value);
-          }}>{visibleKinds.map(value => <option value={value} key={value}>{t(`ai.extensions.workflows.${value}`)}</option>)}</select></div>
-          {profiles.length > 0 && <div className="schema-field"><label htmlFor="ai-extension-profile">{t('ai.extensions.savedProfile')}</label><div className="ai-pill-row"><select id="ai-extension-profile" value={selected} onChange={event => setSelected(event.target.value)}><option value="">{t('ai.extensions.chooseProfile')}</option>{profiles.map(profile => <option value={profile.id} key={profile.id}>{profile.id}</option>)}</select><button type="button" disabled={!selected} onClick={() => {
-            const profile = profiles.find(value => value.id === selected); if (!profile) return;
-            const next = { kind, initial: kind === 'skill' && 'digest' in profile ? { id: profile.id, digest: profile.digest } : { profile: structuredClone(profile) } };
-            if (dirty) setReplacement(next); else reset(next);
-          }}>{t('ai.extensions.loadProfile')}</button></div></div>}
-          <AiSchemaForm key={formKey} contract={workflows[kind].schema as z.ZodType<Record<string, unknown>>} initialValue={initial} idPrefix="extension" submitKey="ai.extensions.preview" requireDirty={false} clearDirtyOnSubmit={false} onDirty={value => { if (locked) return; setDirty(value); if (value) { setReview(undefined); setProbe(undefined); setCopied(false); } }} onSave={async body => {
-            if (locked) return;
-            setSizeError(false); setReview(undefined); setError(undefined);
-            if (new TextEncoder().encode(JSON.stringify(body)).byteLength > 32_768) { setSizeError(true); return; }
-            if (['mcp', 'sandbox', 'local', 'stdio'].includes(kind) && !(body.profile as { scope?: unknown }).scope) { setError('INVALID_INPUT'); return; }
-            await submit({ kind, body });
-          }} />
+          }}>{visibleKinds.map(value => <option value={value} key={value}>{t(`ai.extensions.workflows.${value}`)}</option>)}</select>
         </div>
-      </section>
-
-      {review && <section className="ai-tool-group" aria-labelledby="ai-extension-result">
-        <div className="ai-tool-group-head">
-          <div className="ai-tool-group-trigger static">
-            <span id="ai-extension-result" className="ai-tool-group-title">{t('ai.extensions.result')}</span>
+        {profiles.length > 0 && <div>
+          <label htmlFor="ai-extension-profile">{t('ai.extensions.savedProfile')}</label>
+          <div className="ai-pill-row">
+            <select id="ai-extension-profile" value={selected} onChange={event => setSelected(event.target.value)}>
+              <option value="">{t('ai.extensions.chooseProfile')}</option>
+              {profiles.map(profile => <option value={profile.id} key={profile.id}>{profile.id}</option>)}
+            </select>
+            <button type="button" disabled={!selected} onClick={() => {
+              const profile = profiles.find(value => value.id === selected); if (!profile) return;
+              const next = { kind, initial: kind === 'skill' && 'digest' in profile ? { id: profile.id, digest: profile.digest } : { profile: structuredClone(profile) } };
+              if (dirty) setReplacement(next); else reset(next);
+            }}>{t('ai.extensions.loadProfile')}</button>
           </div>
-        </div>
-        <div className="ai-tool-group-body">
-          <p className="notice">{t('ai.extensions.untrusted')}</p>
-          <div className="schema-field"><label htmlFor="ai-review-digest">{t('ai.fields.digest')}</label><input id="ai-review-digest" className="mono" readOnly value={review.result.digest} onFocus={event => event.target.select()} /></div>
-          <button type="button" onClick={async () => { setCopyFailed(false); try { await navigator.clipboard.writeText(review.result.digest); setCopied(true); } catch { setCopyFailed(true); } }}>{t('ai.extensions.copyDigest')}</button>
-          {copied && <p role="status" className="help">{t('ai.extensions.copied')}</p>}{copyFailed && <p role="status" className="help">{t('ai.extensions.copyFallback')}</p>}
-          <p className="help">{t('ai.extensions.activation')}</p>{review.proposal.kind === 'install' || review.proposal.kind === 'skill' ? <details><summary>{t('ai.extensions.submitted')}</summary><Preview proposal={review.proposal} /></details> : <><h4>{t('ai.extensions.submitted')}</h4><Preview proposal={review.proposal} /></>}
-          {'manifest' in review.result ? <><Scopes scopes={review.result.scopes} /><h4>{review.result.name}</h4><Literal value={review.result.description} /><h4>{t('ai.extensions.manifest')}</h4>{review.result.manifest.map(file => <p className="help" style={{ overflowWrap: 'anywhere' }} key={file.path}><code>{file.path}</code><br /><code>{file.sha256}</code></p>)}<Literal value={review.result.body} /><h4>{t('ai.extensions.declaredTools')}</h4><Literal value={review.result.declaredTools} /><h4>{t('ai.fields.tools')}</h4><Literal value={review.result.tools} /></>
-            : 'tools' in review.result ? <><h4>{t('ai.extensions.toolSchemas')}</h4>{review.result.tools.map(item => <details key={item.name} open><summary>{item.name}</summary><Literal value={item} /></details>)}<h4>{t('ai.extensions.discovery')}</h4><Literal value={review.result.review} /></>
-              : <><p className="notice">{t('policyHash' in review.result ? 'ai.extensions.localReviewHelp' : 'ai.extensions.notQualification')}</p><Literal value={review.result} /></>}
-          {localReview && !status?.localEnabled && <p className="notice">{t('ai.extensions.activationNeedsQualification')}</p>}
-          <button type="button" className="primary" disabled={locked || dirty || localReview && !status?.localEnabled} onClick={() => { void activateReviewed(); }}>{t('ai.extensions.activate')}</button>
-        </div>
-      </section>}
+        </div>}
+      </div>
+      <AiSchemaForm key={formKey} contract={workflows[kind].schema as z.ZodType<Record<string, unknown>>} initialValue={initial} idPrefix="extension" submitKey="ai.extensions.preview" requireDirty={false} clearDirtyOnSubmit={false} onDirty={value => { if (locked) return; setDirty(value); if (value) { setReview(undefined); setProbe(undefined); setCopied(false); } }} onSave={async body => {
+        if (locked) return;
+        setSizeError(false); setReview(undefined); setError(undefined);
+        if (new TextEncoder().encode(JSON.stringify(body)).byteLength > 32_768) { setSizeError(true); return; }
+        if (['mcp', 'sandbox', 'local', 'stdio'].includes(kind) && !(body.profile as { scope?: unknown }).scope) { setError('INVALID_INPUT'); return; }
+        await submit({ kind, body });
+      }} />
+
+      {review && <div style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid var(--line)' }} aria-labelledby="ai-extension-result">
+        <h3 id="ai-extension-result">{t('ai.extensions.result')}</h3>
+        <p className="notice">{t('ai.extensions.untrusted')}</p>
+        <div className="schema-field"><label htmlFor="ai-review-digest">{t('ai.fields.digest')}</label><input id="ai-review-digest" className="mono" readOnly value={review.result.digest} onFocus={event => event.target.select()} /></div>
+        <button type="button" onClick={async () => { setCopyFailed(false); try { await navigator.clipboard.writeText(review.result.digest); setCopied(true); } catch { setCopyFailed(true); } }}>{t('ai.extensions.copyDigest')}</button>
+        {copied && <p role="status" className="help">{t('ai.extensions.copied')}</p>}{copyFailed && <p role="status" className="help">{t('ai.extensions.copyFallback')}</p>}
+        <p className="help">{t('ai.extensions.activation')}</p>{review.proposal.kind === 'install' || review.proposal.kind === 'skill' ? <details><summary>{t('ai.extensions.submitted')}</summary><Preview proposal={review.proposal} /></details> : <><h4>{t('ai.extensions.submitted')}</h4><Preview proposal={review.proposal} /></>}
+        {'manifest' in review.result ? <><Scopes scopes={review.result.scopes} /><h4>{review.result.name}</h4><Literal value={review.result.description} /><h4>{t('ai.extensions.manifest')}</h4>{review.result.manifest.map(file => <p className="help" style={{ overflowWrap: 'anywhere' }} key={file.path}><code>{file.path}</code><br /><code>{file.sha256}</code></p>)}<Literal value={review.result.body} /><h4>{t('ai.extensions.declaredTools')}</h4><Literal value={review.result.declaredTools} /><h4>{t('ai.fields.tools')}</h4><Literal value={review.result.tools} /></>
+          : 'tools' in review.result ? <><h4>{t('ai.extensions.toolSchemas')}</h4>{review.result.tools.map(item => <details key={item.name} open><summary>{item.name}</summary><Literal value={item} /></details>)}<h4>{t('ai.extensions.discovery')}</h4><Literal value={review.result.review} /></>
+            : <><p className="notice">{t('policyHash' in review.result ? 'ai.extensions.localReviewHelp' : 'ai.extensions.notQualification')}</p><Literal value={review.result} /></>}
+        {localReview && !status?.localEnabled && <p className="notice">{t('ai.extensions.activationNeedsQualification')}</p>}
+        <button type="button" className="primary" disabled={locked || dirty || localReview && !status?.localEnabled} onClick={() => { void activateReviewed(); }}>{t('ai.extensions.activate')}</button>
+      </div>}
     </div>
     {replacement && <ConfirmDialog title={t('state.leaveTitle')} confirm={t('state.discard')} onCancel={() => setReplacement(undefined)} onConfirm={() => { reset(replacement); setReplacement(undefined); }}><p>{t('state.leaveHelp')}</p></ConfirmDialog>}
     {pending && <ConfirmDialog title={t('ai.extensions.approveTitle')} danger busy={busy} onCancel={() => setPending(undefined)} onConfirm={() => {

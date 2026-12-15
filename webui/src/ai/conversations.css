@@ -1,6 +1,25 @@
-/* Enhanced frosted glass blur for tabs, tool/skill/mcp/env pickers, and conversation views */
+/* Enhanced frosted glass blur for tabs, native select pickers, tool/skill/mcp/env pickers, and conversation views */
 :root {
   --scr-blur: 14px;
+}
+
+@supports (appearance: base-select) {
+  select::picker(select) {
+    border-radius: 4px 14px 4px 14px;
+    border: 1px solid var(--glass-border);
+    background: rgba(4, 11, 22, .92);
+    -webkit-backdrop-filter: blur(22px) saturate(170%);
+    backdrop-filter: blur(22px) saturate(170%);
+    box-shadow: var(--scr-shadow-hover);
+  }
+  select option {
+    border-radius: 3px 9px 3px 9px;
+  }
+  select option:checked {
+    background: var(--accent-soft);
+    color: var(--accent-hi);
+    box-shadow: inset 0 0 0 1px var(--glass-border);
+  }
 }
 
 .ai-tabs {
@@ -46,6 +65,21 @@
   border: 1px solid var(--control-line);
   -webkit-backdrop-filter: blur(12px) saturate(160%);
   backdrop-filter: blur(12px) saturate(160%);
+}
+
+.ai-tool-picker .schema-editor {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  overflow: visible;
+}
+.ai-tool-picker .schema-editor::before,
+.ai-tool-picker .schema-editor::after {
+  display: none;
 }
 
 .ai-env-editor {
