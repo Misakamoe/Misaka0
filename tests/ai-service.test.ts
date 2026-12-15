@@ -1560,4 +1560,46 @@ describe('search readiness, accounting and real model roundtrips', () => {
     }, snap1.revision);
     expect(snap2.credentials).toContainEqual({ ref: 'vault:search-tavily', hasValue: true, source: 'vault' });
   });
+
+  it('exposes callable preset IDs in ai.preset.invoke schema enum/description and hides the tool when none are available', async () => {
+    const withCallable = settings(['ai.preset.invoke']);
+    withCallable.providers.push(
+      { id: 'img-on', protocol: 'openai-chat-completions', baseUrl: 'https://img.example.org', allowedOrigins: ['https://img.example.org'], credentialRef: 'env:MOCK_PROVIDER', enabled: true },
+      { id: 'img-off', protocol: 'openai-chat-completions', baseUrl: 'https://off.example.org', allowedOrigins: ['https://off.example.org'], credentialRef: 'env:MOCK_PROVIDER', enabled: false },
+    );
+    withCallable.presets.push(
+      { id: 'I', providerId: 'img-on', model: 'img-model', inputCapabilities: ['text'], outputCapabilities: ['image'], callable: true, callableDescription: 'Poster generator', tools: [], budget: { maxInputTokens: 4096, maxOutputTokens: 1024, maxToolCalls: 0, maxDurationMs: 60_000, maxCostMicros: 50_000 } },
+      { id: 'D', providerId: 'img-off', model: 'img-model', inputCapabilities: ['text'], outputCapabilities: ['image'], callable: true, tools: [], budget: { maxInputTokens: 4096, maxOutputTokens: 1024, maxToolCalls: 0, maxDurationMs: 60_000, maxCostMicros: 50_000 } },
+      { id: 'H', providerId: 'img-on', model: 'img-model', inputCapabilities: ['text'], outputCapabilities: ['image'], callable: false, tools: [], budget: { maxInputTokens: 4096, maxOutputTokens: 1024, maxToolCalls: 0, maxDurationMs: 60_000, maxCostMicros: 50_000 } },
+    );
+    const f1 = await fixture({ settings: withCallable });
+    let capturedTools1: GenerationRequest['tools'];
+    let capturedSystem1 = '';
+    f1.generate.mockImplementationOnce(async req => {
+      capturedTools1 = req.tools;
+      capturedSystem1 = req.system ?? '';
+      return final('ok');
+    });
+    const t1 = await start(f1, alice(), { text: 'draw a poster' });
+    await settled(f1, t1.runId);
+    const invokeTool = capturedTools1?.find(tool => tool.name === 'ai__preset__invoke' || tool.description.includes('Available presetIds:'));
+    expect(invokeTool).toBeDefined();
+    expect(invokeTool!.description).toContain('"I" (inputs: text; outputs: image; Poster generator)');
+    expect(invokeTool!.description).not.toContain('"D"');
+    expect(invokeTool!.description).not.toContain('"H"');
+    expect((invokeTool!.inputSchema.properties as Record<string, Record<string, unknown>>).presetId).toMatchObject({ enum: ['I'] });
+    expect(capturedSystem1).toContain('- I (inputs: text; outputs: image): Poster generator');
+    expect(capturedSystem1).not.toContain('- D ');
+
+    const withoutCallable = settings(['ai.preset.invoke']);
+    const f2 = await fixture({ settings: withoutCallable });
+    let capturedTools2: GenerationRequest['tools'];
+    f2.generate.mockImplementationOnce(async req => {
+      capturedTools2 = req.tools;
+      return final('no image preset');
+    });
+    const t2 = await start(f2, alice(), { text: 'draw a poster' });
+    await settled(f2, t2.runId);
+    expect(capturedTools2?.some(tool => tool.description.includes('callable model preset'))).toBe(false);
+  });
 });
