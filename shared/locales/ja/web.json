@@ -15,7 +15,7 @@
       "anthropic-messages": "Anthropic Messages",
       "google-generate-content": "Google Gemini"
     },
-    "tabs": { "providers": "演算ノード", "presets": "樹形図プリセット", "grants": "接続許可", "limits": "制限・書庫", "extensions": "拡張機能" },
+    "tabs": { "providers": "演算ノード", "presets": "樹形図プリセット", "grants": "接続許可", "limits": "制限・書庫", "conversations": "セッション" },
     "providers": {
       "title": "演算ノード（プロバイダー）", "add": "ノード追加", "createTitle": "演算ノード新規作成", "editTitle": "演算ノード編集", "edit": "編集",
       "id": "ノード ID", "baseUrlHelp": "公式エンドポイントまたはカスタム HTTPS 中継/プロキシ URL に対応。",
@@ -133,7 +133,25 @@
       "builtinSkills": "組み込みスキル: skill-authoring（AI から常に利用可能、上のカスタム数には含まれません）。"
     },
     "title": "ミサカネットワーク制御盤", "description": "演算ノード・樹形図プリセット・接続許可・書庫検索・拡張を管理します。",
-    "status": "ネットワーク状態", "configured": "ミサカネットワーク", "storageAvailable": "ストレージ", "pendingRuns": "稼働中", "storageBytes": "使用容量", "reservedCostMicros": "予約費用", "settledCostMicros": "確定費用",
+    "status": "ネットワーク状態", "configured": "ミサカネットワーク", "storageAvailable": "ストレージ", "pendingRuns": "稼働中", "storageBytes": "使用容量", "compactStorage": "ストレージ圧縮", "compacting": "圧縮中…", "compactDone": "ストレージを圧縮しました：{{before}} → {{after}}（{{reclaimed}} 回収）", "reservedCostMicros": "予約費用", "settledCostMicros": "確定費用",
+    "conversations": {
+      "title": "セッション管理", "filterLabel": "スコープで絞り込み",
+      "filter": { "all": "すべて", "private": "自分の個人チャット", "group": "グループ" },
+      "searchPlaceholder": "タイトル・チャット ID・セッション ID で絞り込み",
+      "total": "全 {{count}} 件",
+      "privacyNote": "管理者自身の個人セッションと許可グループのみ表示します（他ユーザーの個人履歴は非表示）。履歴の消去・削除を行っても直近 30 日間のトークン集計は減少しません。",
+      "historyTitle": "会話履歴", "untitled": "無題のセッション",
+      "scopePrivate": "個人", "scopeGroup": "グループ {{chatId}}", "scopeGroupTopic": "グループ {{chatId}} #{{threadId}}",
+      "turnsCount": "{{count}} 件のメッセージ", "runsCount": "{{count}} 回の実行",
+      "viewHistory": "履歴を表示", "rename": "名前変更", "renameTitle": "セッション名の変更", "renameLabel": "セッション名", "renamed": "セッション名を変更しました",
+      "clear": "履歴を消去", "clearTitle": "会話履歴を消去しますか？", "clearHelp": "「{{title}}」の全メッセージと完了済み実行記録を消去します（セッション自体は残ります）。",
+      "cleared": "履歴を消去しました（「ストレージ圧縮」でディスク容量を回収できます）",
+      "delete": "削除", "deleteTitle": "セッションを削除しますか？", "deleteHelp": "「{{title}}」とそのメッセージ・実行記録を完全に削除します（直近 30 日間のトークン集計は保持されます）。",
+      "deleted": "セッションを削除しました（「ストレージ圧縮」でディスク容量を回収できます）",
+      "empty": "該当するセッションがありません", "emptyHistory": "このセッションにはまだメッセージがありません", "emptyTurn": "（空のメッセージ）",
+      "loadMore": "さらに読み込む", "reasoning": "思考プロセス", "artifactsCount": "添付：{{count}}",
+      "roles": { "user": "ユーザー", "assistant": "御坂ゼロ", "tool": "ツール" }
+    },
     "privacy": "設定のみ管理し、会話履歴や平文キーは表示しません。",
     "storageUnavailable": "AI データベースが利用できません。データディレクトリとマスターキーを確認してください。",
     "blank": "プロバイダーが未設定です。下のクイック設定をご利用ください。",

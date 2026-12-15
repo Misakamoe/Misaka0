@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { errorCodeSchema } from './index.js';
-import { aiCredentialChangeSchema, aiCredentialRefSchema, aiCredentialStateSchema, aiCredentialValueSchema, aiCustomHeadersSchema, aiEndpointSchema, aiPresetSchema, aiProtocolSchema, aiSafeStatusSchema, aiSettingsSchema } from './ai.js';
+import { aiConversationSchema, aiCredentialChangeSchema, aiCredentialRefSchema, aiCredentialStateSchema, aiCredentialValueSchema, aiCustomHeadersSchema, aiEndpointSchema, aiPresetSchema, aiProtocolSchema, aiSafeStatusSchema, aiSettingsSchema, aiTurnPageSchema } from './ai.js';
 
 export const aiPersonalSetupSchema = z.strictObject({
   revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), protocol: aiProtocolSchema,
@@ -62,3 +62,62 @@ export const aiToolCatalogSchema = z.strictObject({
   })).max(256).refine(items => new Set(items.map(item => item.id)).size === items.length),
 });
 export type AiToolCatalog = z.infer<typeof aiToolCatalogSchema>;
+
+const conversationId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/);
+const nonNegInt = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+const positiveInt = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
+
+export const aiAdminConversationTargetSchema = z.strictObject({
+  chatId: z.number().int().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER).refine(value => value !== 0),
+  threadId: positiveInt.optional(),
+});
+export type AiAdminConversationTarget = z.infer<typeof aiAdminConversationTargetSchema>;
+
+export const aiAdminConversationItemSchema = aiConversationSchema.extend({
+  scope: z.strictObject({
+    chatId: z.number().int().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER),
+    threadId: positiveInt.optional(),
+    kind: z.enum(['private', 'group']),
+  }),
+  turns: nonNegInt,
+  runs: nonNegInt,
+  hasPendingRun: z.boolean(),
+});
+export type AiAdminConversationItem = z.infer<typeof aiAdminConversationItemSchema>;
+
+export const aiAdminConversationListInputSchema = z.strictObject({
+  kind: z.enum(['all', 'private', 'group']).optional(),
+  offset: nonNegInt.max(10_000).optional(),
+  limit: z.number().int().min(1).max(50).optional(),
+});
+export const aiAdminConversationListSchema = z.strictObject({
+  items: z.array(aiAdminConversationItemSchema).max(50),
+  total: nonNegInt,
+  nextOffset: nonNegInt.nullable(),
+});
+export type AiAdminConversationList = z.infer<typeof aiAdminConversationListSchema>;
+
+export const aiAdminConversationHistoryInputSchema = z.strictObject({
+  scope: aiAdminConversationTargetSchema,
+  id: conversationId,
+  after: nonNegInt.optional(),
+  limit: z.number().int().min(1).max(50).optional(),
+});
+export const aiAdminConversationHistorySchema = aiTurnPageSchema;
+export type AiAdminConversationHistory = z.infer<typeof aiAdminConversationHistorySchema>;
+
+export const aiAdminConversationMutationSchema = z.strictObject({
+  scope: aiAdminConversationTargetSchema,
+  id: conversationId,
+  revision: nonNegInt,
+});
+export const aiAdminConversationRenameSchema = aiAdminConversationMutationSchema.extend({
+  title: z.string().min(1).max(160),
+});
+export const aiAdminStorageCompactResultSchema = z.strictObject({
+  beforeBytes: nonNegInt,
+  afterBytes: nonNegInt,
+  reclaimedBytes: nonNegInt,
+  freelistBytes: nonNegInt,
+});
+export type AiAdminStorageCompactResult = z.infer<typeof aiAdminStorageCompactResultSchema>;

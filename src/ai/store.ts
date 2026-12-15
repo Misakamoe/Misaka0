@@ -479,7 +479,7 @@ export class AiStore implements AiCredentialBackend {
       const row = this.requiredRow(key, 'conversation', id, revision);
       if (this.hasPendingRun(scope, id)) throw new AppError('CONFLICT');
       const conversation = this.decode(row) as AiConversation;
-      this.statement("DELETE FROM entries WHERE scope=? AND parent=? AND kind IN ('turn','summary')").run(key, id);
+      this.statement("DELETE FROM entries WHERE scope=? AND parent=? AND (kind IN ('turn','summary') OR kind='run' AND state NOT IN ('queued','running','waiting-approval','unknown'))").run(key, id);
       return this.decode(this.update(row, { title: conversation.title })) as AiConversation;
     });
   }
@@ -956,14 +956,114 @@ export class AiStore implements AiCredentialBackend {
   private credentialScope(owner: string): string { return `credential:${parse(identifier, owner)}`; }
   private credentialId(ref: string): string { return parse(z.string().regex(/^vault:[A-Za-z][A-Za-z0-9_.-]{0,63}$/), ref); }
 
+  adminConversationList(
+    botId: number,
+    actorId: number,
+    options: { kind?: 'all' | 'private' | 'group'; offset?: number; limit?: number } = {},
+  ): {
+    items: Array<AiConversation & {
+      scope: { chatId: number; threadId?: number; kind: 'private' | 'group' };
+      turns: number;
+      runs: number;
+      hasPendingRun: boolean;
+    }>;
+    total: number;
+    nextOffset: number | null;
+  } {
+    parse(number.min(1), botId);
+    parse(number.min(1), actorId);
+    const kind = options.kind ?? 'all';
+    const offset = Math.max(0, options.offset ?? 0);
+    const limit = Math.min(50, Math.max(1, options.limit ?? 25));
+    const stats = new Map<string, { turns: number; runs: number; pending: boolean }>();
+    for (const raw of this.statement(`SELECT scope, parent,
+      count(CASE WHEN kind='turn' THEN 1 END) AS turns,
+      count(CASE WHEN kind='run' THEN 1 END) AS runs,
+      max(CASE WHEN kind='run' AND state IN ('queued','running','waiting-approval','unknown') THEN 1 ELSE 0 END) AS pending
+      FROM entries WHERE kind IN ('turn','run') AND scope LIKE ? GROUP BY scope, parent`).iterate(`[${botId},%`)) {
+      const entry = raw as { scope: string; parent: string; turns: number; runs: number; pending: number };
+      stats.set(`${entry.scope}:${entry.parent}`, {
+        turns: Number(entry.turns ?? 0),
+        runs: Number(entry.runs ?? 0),
+        pending: Boolean(entry.pending),
+      });
+    }
+    const matched: Array<AiConversation & {
+      scope: { chatId: number; threadId?: number; kind: 'private' | 'group' };
+      turns: number;
+      runs: number;
+      hasPendingRun: boolean;
+    }> = [];
+    for (const raw of this.statement("SELECT * FROM entries WHERE kind='conversation' AND scope LIKE ? ORDER BY updated_at DESC, sequence DESC").iterate(`[${botId},%`)) {
+      const row = parse(rowSchema, raw, 'STORAGE_ERROR');
+      const scope = storedScope(row.scope);
+      if (scope.botId !== botId) continue;
+      // Never expose another user's private conversations to an administrator.
+      if (scope.ownerId !== undefined && scope.ownerId !== actorId) continue;
+      const scopeKind: 'private' | 'group' = scope.ownerId !== undefined ? 'private' : 'group';
+      if (kind !== 'all' && scopeKind !== kind) continue;
+      const conversation = this.decode(row) as AiConversation;
+      const stat = stats.get(`${row.scope}:${row.id}`);
+      matched.push({
+        ...conversation,
+        scope: { chatId: scope.chatId, ...(scope.threadId !== undefined ? { threadId: scope.threadId } : {}), kind: scopeKind },
+        turns: stat?.turns ?? 0,
+        runs: stat?.runs ?? 0,
+        hasPendingRun: stat?.pending ?? false,
+      });
+    }
+    const items = matched.slice(offset, offset + limit);
+    const nextOffset = offset + items.length < matched.length ? offset + items.length : null;
+    return { items, total: matched.length, nextOffset };
+  }
+
+  compactStorage(): { beforeBytes: number; afterBytes: number; reclaimedBytes: number; freelistBytes: number } {
+    if (this.#closed) throw new AppError('CANCELLED');
+    if (this.#db.isTransaction) throw new AppError('CONFLICT');
+    const pageSize = Number(this.statement('PRAGMA page_size').get()!.page_size);
+    const beforePages = Number(this.statement('PRAGMA page_count').get()!.page_count);
+    const freelistPages = Number(this.statement('PRAGMA freelist_count').get()!.freelist_count);
+    const beforeBytes = beforePages * pageSize;
+    const freelistBytes = freelistPages * pageSize;
+    this.#db.exec('VACUUM');
+    this.#db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+    const afterPages = Number(this.statement('PRAGMA page_count').get()!.page_count);
+    const afterBytes = afterPages * pageSize;
+    return {
+      beforeBytes,
+      afterBytes,
+      reclaimedBytes: Math.max(0, beforeBytes - afterBytes),
+      freelistBytes,
+    };
+  }
+
   usageSummary(): { requests: number; inputTokens: number; outputTokens: number } {
     const since = new Date(this.#now() - 30 * 86_400_000).toISOString();
-    const requests = Number(this.statement("SELECT count(*) AS count FROM entries WHERE kind IN ('run','task') AND created_at>=?").get(since)!.count);
+    let requests = 0;
     let inputTokens = 0;
     let outputTokens = 0;
+    const countedIds = new Set<string>();
+    // Count settled usage rows first so deleting conversations/runs never erases 30-day token totals.
+    for (const row of this.statement("SELECT * FROM entries WHERE kind='usage' AND state='settled' AND created_at>=? ORDER BY sequence DESC").iterate(since)) {
+      try {
+        const usage = this.decode(row as Row) as AiUsageReservation;
+        const refId = 'taskId' in usage ? usage.taskId : usage.runId;
+        if (refId) {
+          countedIds.add(refId);
+          requests += 1;
+        }
+        if (usage.actual) {
+          inputTokens += usage.actual.inputTokens;
+          outputTokens += usage.actual.outputTokens;
+        }
+      } catch { /* ignore corrupted/legacy rows in summary */ }
+    }
     for (const row of this.statement("SELECT * FROM entries WHERE kind='run' AND created_at>=? ORDER BY sequence DESC").iterate(since)) {
       try {
-        const decoded = this.decode(row as Row) as AiRun;
+        const typed = row as Row;
+        if (countedIds.has(typed.id)) continue;
+        requests += 1;
+        const decoded = this.decode(typed) as AiRun;
         const cont = decoded.continuation;
         if (cont && typeof cont === 'object' && !Array.isArray(cont)) {
           const inp = (cont as Record<string, unknown>).inputTokens;
@@ -973,14 +1073,9 @@ export class AiStore implements AiCredentialBackend {
         }
       } catch { /* ignore corrupted/legacy rows in summary */ }
     }
-    for (const row of this.statement("SELECT * FROM entries WHERE kind='usage' AND state='settled' AND created_at>=? ORDER BY sequence DESC").iterate(since)) {
-      try {
-        const usage = this.decode(row as Row) as AiUsageReservation;
-        if ('taskId' in usage && usage.actual) {
-          inputTokens += usage.actual.inputTokens;
-          outputTokens += usage.actual.outputTokens;
-        }
-      } catch { /* ignore */ }
+    for (const row of this.statement("SELECT id FROM entries WHERE kind='task' AND created_at>=?").iterate(since)) {
+      const id = (row as { id?: unknown }).id;
+      if (typeof id === 'string' && !countedIds.has(id)) requests += 1;
     }
     return { requests, inputTokens, outputTokens };
   }

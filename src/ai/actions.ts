@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import { aiConversationNewInputSchema, aiConversationPageSchema, aiConversationSchema, aiMemoryPageSchema, aiMemorySchema,
   aiSearchEngineSchema, aiTurnPageSchema } from '../../shared/schemas/ai.js';
-import { aiAdminSecretUpdateSchema, aiAdminSettingsUpdateSchema, aiAdminSnapshotSchema, aiPersonalSetupSchema,
+import { aiAdminConversationHistoryInputSchema, aiAdminConversationHistorySchema, aiAdminConversationListInputSchema, aiAdminConversationListSchema,
+  aiAdminConversationMutationSchema, aiAdminConversationRenameSchema, aiAdminSecretUpdateSchema, aiAdminSettingsUpdateSchema, aiAdminSnapshotSchema,
+  aiAdminStorageCompactResultSchema, aiPersonalSetupSchema,
   aiProviderModelsInputSchema, aiProviderModelsResultSchema, aiProviderTestInputSchema, aiProviderTestResultSchema, aiToolCatalogSchema,
   type AiAdminSnapshot } from '../../shared/schemas/ai-admin.js';
 import { aiControlIdSchema, aiControlMutationSchema, aiControlPageSchema, aiOpaqueIdSchema, aiRunStartSchema,
@@ -246,6 +248,18 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
     effect: 'permission', execute: (input, context) => service.updateSettings(context, { ...service.admin(context).settings, enabled: false }, input.revision) });
   executor.register({ ...admin, sources: ['http'], id: 'ai.admin.secret.update', input: aiAdminSecretUpdateSchema, output: aiAdminSnapshotSchema,
     effect: 'permission', execute: (input, context) => service.replaceSecret(context, input.revision, input.change) });
+  executor.register({ ...admin, sources: ['http'], id: 'ai.admin.conversations.list', input: aiAdminConversationListInputSchema, output: aiAdminConversationListSchema,
+    effect: 'read', execute: (input, context) => service.adminListConversations(context, input) });
+  executor.register({ ...admin, sources: ['http'], id: 'ai.admin.conversations.history', input: aiAdminConversationHistoryInputSchema, output: aiAdminConversationHistorySchema,
+    effect: 'read', execute: (input, context) => service.adminConversationHistory(context, input) });
+  executor.register({ ...admin, sources: ['http'], id: 'ai.admin.conversations.rename', input: aiAdminConversationRenameSchema, output: aiConversationSchema,
+    effect: 'personal_write', execute: (input, context) => service.adminRenameConversation(context, input) });
+  executor.register({ ...admin, sources: ['http'], id: 'ai.admin.conversations.clear', input: aiAdminConversationMutationSchema, output: aiConversationSchema,
+    effect: 'personal_write', execute: (input, context) => service.adminChangeConversation(context, input, 'clear') });
+  executor.register({ ...admin, sources: ['http'], id: 'ai.admin.conversations.delete', input: aiAdminConversationMutationSchema, output: z.strictObject({ deleted: z.boolean() }),
+    effect: 'personal_write', execute: (input, context) => service.adminChangeConversation(context, input, 'delete') });
+  executor.register({ ...admin, sources: ['http'], id: 'ai.admin.storage.compact', input: emptyInputSchema, output: aiAdminStorageCompactResultSchema,
+    effect: 'personal_write', timeoutMs: 60_000, execute: (_input, context) => service.adminCompactStorage(context) });
 
   executor.register({ ...owner, id: 'ai.run.start', input: aiRunStartSchema, output: aiRunTicketSchema, effect: 'personal_write',
     execute: (input, context) => service.startRun(context, input) });

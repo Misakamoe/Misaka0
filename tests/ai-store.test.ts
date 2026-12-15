@@ -447,4 +447,60 @@ describe('authenticated write-only vault', () => {
     expect(() => reloaded.resolve('bot:100', 'vault:test')).toThrow('UNAVAILABLE');
     expect(reloaded.resolve('bot:101', 'vault:test')).toBe('independent-credential');
   });
+
+  it('retains 30-day token usage after deleting conversations, prunes finished runs on clear, isolates admin list, and compacts storage', async () => {
+    const { store } = await fixture();
+    const aConv = store.conversationNew(alice, { title: 'Alice Private' });
+    const bConv = store.conversationNew(bob, { title: 'Bob Secret Private' });
+    const gConv = store.conversationNew(group, { title: 'Group Chat' });
+
+    store.turnAppend(alice, aConv.id, [
+      { actorId: 1, role: 'user', content: 'A'.repeat(20_000) },
+      { actorId: 1, role: 'assistant', content: 'B'.repeat(20_000) },
+    ]);
+    const run = store.runCreate(alice, {
+      conversationId: aConv.id,
+      actorId: 1,
+      presetId: 'fixed',
+      settingsRevision: 0,
+      continuation: { inputTokens: 1200, outputTokens: 340, payload: 'R'.repeat(40_000) },
+    });
+    const period = new Date().toISOString().slice(0, 10);
+    store.usageReserve(alice, {
+      id: run.id,
+      actorId: 1,
+      period,
+      runId: run.id,
+      amount: { inputTokens: 2000, outputTokens: 500, costMicros: 100 },
+      limitCostMicros: 100_000,
+    });
+    const running = store.runUpdate(alice, run.id, { revision: run.revision, state: 'running', continuation: { inputTokens: 1200, outputTokens: 340 } });
+    store.runUpdate(alice, run.id, { revision: running.revision, state: 'completed', continuation: { inputTokens: 1200, outputTokens: 340 } });
+    store.usageSettle(alice, run.id, { inputTokens: 1200, outputTokens: 340, costMicros: 42 });
+
+    // Admin list for Alice (actorId=1) shows Alice's private and group conversations, never Bob's private conversation.
+    const adminList = store.adminConversationList(100, 1);
+    expect(adminList.total).toBe(2);
+    expect(adminList.items.map(item => item.id).sort()).toEqual([aConv.id, gConv.id].sort());
+    expect(adminList.items.some(item => item.id === bConv.id)).toBe(false);
+    expect(store.adminConversationList(100, 1, { kind: 'group' }).items.map(item => item.id)).toEqual([gConv.id]);
+
+    // Before delete: 1 request, 1200 input, 340 output (not double-counted).
+    expect(store.usageSummary()).toEqual({ requests: 1, inputTokens: 1200, outputTokens: 340 });
+
+    // Clear removes turns and finished runs.
+    const cleared = store.conversationClear(alice, aConv.id, aConv.revision);
+    expect(store.conversationHistory(alice, aConv.id).items).toEqual([]);
+    expect(store.runGet(alice, run.id)).toBeUndefined();
+
+    // Delete conversation: 30-day usage summary must remain intact.
+    expect(store.conversationDelete(alice, aConv.id, cleared.revision)).toBe(true);
+    expect(store.usageSummary()).toEqual({ requests: 1, inputTokens: 1200, outputTokens: 340 });
+
+    // Compacting reclaims freed SQLite pages.
+    const compact = store.compactStorage();
+    expect(compact.freelistBytes).toBeGreaterThan(0);
+    expect(compact.afterBytes).toBeLessThan(compact.beforeBytes);
+    expect(compact.reclaimedBytes).toBe(compact.beforeBytes - compact.afterBytes);
+  });
 });

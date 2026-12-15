@@ -15,7 +15,7 @@
       "anthropic-messages": "Anthropic Messages",
       "google-generate-content": "Google Gemini"
     },
-    "tabs": { "providers": "Compute Nodes", "presets": "Tree Diagram", "grants": "Clearance", "limits": "Limits & Bank", "extensions": "Extensions" },
+    "tabs": { "providers": "Compute Nodes", "presets": "Tree Diagram", "grants": "Clearance", "limits": "Limits & Bank", "conversations": "Sessions" },
     "providers": {
       "title": "Compute Nodes (Providers)", "add": "Add node", "createTitle": "New compute node", "editTitle": "Edit compute node", "edit": "Edit",
       "id": "Node ID", "baseUrlHelp": "Supports official endpoints or custom HTTPS proxies/relays.",
@@ -133,7 +133,25 @@
       "builtinSkills": "Built-in skill: skill-authoring (always available to AI; not counted in custom skills above)."
     },
     "title": "Misaka Network Control", "description": "Manage compute nodes, Tree Diagram presets, clearance grants, Bank search, and extensions.",
-    "status": "Network Status", "configured": "Misaka Network", "storageAvailable": "Storage", "pendingRuns": "Active runs", "storageBytes": "Storage", "reservedCostMicros": "Reserved", "settledCostMicros": "Settled",
+    "status": "Network Status", "configured": "Misaka Network", "storageAvailable": "Storage", "pendingRuns": "Active runs", "storageBytes": "Storage", "compactStorage": "Compact storage", "compacting": "Compacting…", "compactDone": "Storage compacted: {{before}} → {{after}} (reclaimed {{reclaimed}})", "reservedCostMicros": "Reserved", "settledCostMicros": "Settled",
+    "conversations": {
+      "title": "Session Management", "filterLabel": "Filter sessions by scope",
+      "filter": { "all": "All", "private": "My Private", "group": "Groups" },
+      "searchPlaceholder": "Filter by title, chat ID, or session ID",
+      "total": "{{count}} sessions",
+      "privacyNote": "Shows only your own private sessions and authorized group sessions. Other users' private histories are never exposed. Clearing or deleting sessions does not reduce 30-day token totals.",
+      "historyTitle": "Conversation History", "untitled": "Untitled session",
+      "scopePrivate": "Private", "scopeGroup": "Group {{chatId}}", "scopeGroupTopic": "Group {{chatId}} #{{threadId}}",
+      "turnsCount": "{{count}} messages", "runsCount": "{{count}} runs",
+      "viewHistory": "View history", "rename": "Rename", "renameTitle": "Rename session", "renameLabel": "Session title", "renamed": "Session renamed",
+      "clear": "Clear history", "clearTitle": "Clear conversation history?", "clearHelp": "Removes all messages and completed run records in \"{{title}}\" while keeping the session.",
+      "cleared": "History cleared (use Compact storage to reclaim disk space)",
+      "delete": "Delete", "deleteTitle": "Delete session?", "deleteHelp": "Permanently deletes \"{{title}}\" and its messages and run records (30-day token totals are preserved).",
+      "deleted": "Session deleted (use Compact storage to reclaim disk space)",
+      "empty": "No matching sessions", "emptyHistory": "No messages in this session", "emptyTurn": "(empty)",
+      "loadMore": "Load more", "reasoning": "Reasoning", "artifactsCount": "Attachments: {{count}}",
+      "roles": { "user": "User", "assistant": "Misaka Zero", "tool": "Tool" }
+    },
     "privacy": "Configuration only; chat history and plaintext keys are never shown here.",
     "storageUnavailable": "AI database is unavailable. Check the data directory and master key.",
     "blank": "No providers configured yet. Use Quick Setup below.",

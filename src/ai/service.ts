@@ -1007,6 +1007,84 @@ export class AiService implements AiTelegramPort {
     return conversation;
   }
 
+  private adminConversationScope(context: InvocationContext, target: { chatId: number; threadId?: number }): AiScope {
+    this.admin(context);
+    if (context.source !== 'http') throw new AppError('FORBIDDEN');
+    if (target.chatId > 0) {
+      if (target.chatId !== context.actorId || target.threadId !== undefined) throw new AppError('FORBIDDEN');
+      return { botId: context.botId, chatId: context.actorId, ownerId: context.actorId };
+    }
+    if (target.chatId < 0) {
+      return { botId: context.botId, chatId: target.chatId, ...(target.threadId !== undefined ? { threadId: target.threadId } : {}) };
+    }
+    throw new AppError('INVALID_INPUT');
+  }
+
+  private adminStore(): AiStore {
+    if (!this.store) throw new AppError('UNAVAILABLE');
+    return this.store;
+  }
+
+  adminListConversations(context: InvocationContext, input: { kind?: 'all' | 'private' | 'group'; offset?: number; limit?: number }) {
+    this.admin(context);
+    if (context.source !== 'http') throw new AppError('FORBIDDEN');
+    return this.adminStore().adminConversationList(context.botId, context.actorId, input);
+  }
+
+  adminConversationHistory(context: InvocationContext, input: { scope: { chatId: number; threadId?: number }; id: string; after?: number; limit?: number }) {
+    const scope = this.adminConversationScope(context, input.scope);
+    return this.adminStore().conversationHistory(scope, input.id, { after: input.after ?? 0, limit: input.limit ?? 30 });
+  }
+
+  adminRenameConversation(context: InvocationContext, input: { scope: { chatId: number; threadId?: number }; id: string; revision: number; title: string }): AiConversation {
+    const scope = this.adminConversationScope(context, input.scope);
+    return this.adminStore().conversationRename(scope, input.id, input.title, input.revision);
+  }
+
+  async adminChangeConversation(
+    context: InvocationContext,
+    input: { scope: { chatId: number; threadId?: number }; id: string; revision: number },
+    operation: 'clear',
+  ): Promise<AiConversation>;
+  async adminChangeConversation(
+    context: InvocationContext,
+    input: { scope: { chatId: number; threadId?: number }; id: string; revision: number },
+    operation: 'delete',
+  ): Promise<{ deleted: boolean }>;
+  async adminChangeConversation(
+    context: InvocationContext,
+    input: { scope: { chatId: number; threadId?: number }; id: string; revision: number },
+    operation: 'clear' | 'delete',
+  ): Promise<AiConversation | { deleted: boolean }> {
+    const scope = this.adminConversationScope(context, input.scope);
+    const store = this.adminStore();
+    const key = `${aiScopeId(scope)}:${input.id}`;
+    const conversation = store.conversationGet(scope, input.id);
+    if (!conversation) throw new AppError('NOT_FOUND');
+    if (conversation.revision !== input.revision || this.conversationEdits.has(key)) throw new AppError('CONFLICT');
+    this.conversationEdits.add(key);
+    try {
+      let after = 0;
+      for (;;) {
+        const page = store.runListPending(scope, { after, limit: 20 });
+        for (const run of page.items) if (run.conversationId === input.id) await this.cancelStoredRun(scope, run);
+        if (page.nextCursor === null) break;
+        after = page.nextCursor;
+      }
+      throwIfAborted(context.signal);
+      return operation === 'clear'
+        ? store.conversationClear(scope, input.id, input.revision)
+        : { deleted: store.conversationDelete(scope, input.id, input.revision) };
+    } finally { this.conversationEdits.delete(key); }
+  }
+
+  adminCompactStorage(context: InvocationContext): { beforeBytes: number; afterBytes: number; reclaimedBytes: number; freelistBytes: number } {
+    this.admin(context);
+    if (context.source !== 'http') throw new AppError('FORBIDDEN');
+    if (this.configuring || this.activeRuns.size > 0 || this.activeModeration) throw new AppError('CONFLICT');
+    return this.adminStore().compactStorage();
+  }
+
   changeConversation(context: InvocationContext, id: string, revision: number, operation: 'clear'): Promise<AiConversation>;
   changeConversation(context: InvocationContext, id: string, revision: number, operation: 'delete'): Promise<{ deleted: boolean }>;
   async changeConversation(context: InvocationContext, id: string, revision: number, operation: 'clear' | 'delete'): Promise<AiConversation | { deleted: boolean }> {
