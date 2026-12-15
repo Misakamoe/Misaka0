@@ -33,7 +33,7 @@ const checkpointSchema = z.strictObject({
   remainingMs: z.number().nonnegative(), calls: z.number().int().nonnegative(), steps: z.number().int().nonnegative(),
   costMicros: z.number().int().nonnegative(), inputTokens: z.number().int().nonnegative(), outputTokens: z.number().int().nonnegative(),
   billingUnknown: z.boolean(), started: z.boolean(), system: z.string().optional(), native: aiJsonValueSchema.optional(),
-  pending: z.array(z.strictObject({ id: z.string(), name: z.string(), arguments: z.record(z.string(), aiJsonValueSchema) })).max(64),
+  pending: z.array(z.strictObject({ id: z.string(), name: z.string(), arguments: z.record(z.string(), aiJsonValueSchema), skippedByLimit: z.boolean().optional() })).max(64),
   results: z.array(z.strictObject({ id: z.string(), name: z.string(), result: aiJsonValueSchema })).max(64),
   toolIndex: z.number().int().nonnegative(), error: z.string().optional(), automationId: z.string().optional(),
   allowedTools: z.array(z.string()).max(24).optional(),
@@ -1892,6 +1892,16 @@ export class AiService implements AiTelegramPort {
         this.selection(this.context(active));
         while (checkpoint.toolIndex < checkpoint.pending.length) {
           const call = checkpoint.pending[checkpoint.toolIndex]!;
+          if (call.skippedByLimit) {
+            checkpoint.results.push({
+              id: call.id,
+              name: call.name,
+              result: { status: 'rejected', error: { code: 'AI_TOOL_LIMIT' }, note: 'Tool call budget reached for this run. Summarize gathered results and answer now.' },
+            });
+            checkpoint.toolIndex += 1;
+            this.save(active, 'running');
+            continue;
+          }
           const invocationId = `${active.run.id}:${checkpoint.steps}:${checkpoint.toolIndex}`;
           const context = this.context(active, 'ai', invocationId);
           this.authorize(context, call.name, 'read');
@@ -1928,10 +1938,20 @@ export class AiService implements AiTelegramPort {
           ? Math.max(1024, Math.min(128 * 1024, remainingInput - overheadBytes - 1024))
           : Math.max(1024, Math.min(MAX_CONTEXT_BYTES, remainingInput - overheadBytes - 512));
         const messages = checkpoint.native ? [] : await this.initialMessages(active, contextBudget);
+        const toolBudgetExhausted = tools.length > 0 && checkpoint.calls >= selection.preset.budget.maxToolCalls;
+        const providerToolResults = checkpoint.native
+          ? checkpoint.results.map((result, index) => {
+            const isLast = index === checkpoint.results.length - 1;
+            const payload = toolBudgetExhausted && isLast && result.result && typeof result.result === 'object' && !Array.isArray(result.result)
+              ? { ...result.result, _notice: 'Tool call budget reached for this run. Do not call any more tools; provide your complete final answer based on the gathered results.' }
+              : result.result;
+            return { ...result, name: providerToolName(result.name), result: payload };
+          }) as ProviderToolResult[]
+          : undefined;
         const request: GenerationRequest & { maxInputTokens: number; maxOutputTokens: number } = { system: prefix.system, messages, tools,
           maxInputTokens: remainingInput, maxOutputTokens: remainingOutput, ...(checkpoint.native ? { continuation: checkpoint.native as unknown as NativeContinuation,
-            toolResults: checkpoint.results.map(result => ({ ...result, name: providerToolName(result.name) })) as ProviderToolResult[] } : {}),
-          ...(tools.length && checkpoint.calls >= selection.preset.budget.maxToolCalls ? { toolChoice: 'none' as const } : {}) };
+            toolResults: providerToolResults } : {}),
+          ...(toolBudgetExhausted ? { toolChoice: 'none' as const } : {}) };
         const pricing = selection.preset.pricing;
         if (!usageMode && !pricing && checkpoint.steps > 1) throw new AppError('AI_PRICING_REQUIRED');
         if (!usageMode && pricing && checkpoint.costMicros + Math.ceil(remainingInput * pricing.inputMicrosPerMillion / 1_000_000
@@ -1984,14 +2004,21 @@ export class AiService implements AiTelegramPort {
         if (!usageMode && checkpoint.outputTokens > selection.preset.budget.maxOutputTokens) throw new AppError('AI_OUTPUT_LIMIT');
         if (generated.toolCalls.length) {
           if (!usageMode && (generated.usage.inputTokens === undefined || generated.usage.outputTokens === undefined || generated.usage.billable === 'unknown' || !pricing)) throw new AppError('AI_BUDGET_LIMIT');
-          if (checkpoint.calls + generated.toolCalls.length > selection.preset.budget.maxToolCalls) throw new AppError('AI_TOOL_LIMIT');
+          const remainingCalls = selection.preset.budget.maxToolCalls - checkpoint.calls;
+          if (remainingCalls <= 0) throw new AppError('AI_TOOL_LIMIT');
           if (!generated.continuation) throw new AppError('INVALID_OUTPUT');
-          checkpoint.calls += generated.toolCalls.length;
+          const allowedCount = Math.min(remainingCalls, generated.toolCalls.length);
+          checkpoint.calls += allowedCount;
           checkpoint.native = json(generated.continuation, 196_000);
-          checkpoint.pending = generated.toolCalls.map(call => {
+          checkpoint.pending = generated.toolCalls.map((call, index) => {
             const name = toolNames.get(call.name);
             if (!name) throw new AppError('FORBIDDEN');
-            return { ...call, name, arguments: json(call.arguments, 32_768) as Record<string, AiJsonValue> };
+            return {
+              ...call,
+              name,
+              arguments: json(call.arguments, 32_768) as Record<string, AiJsonValue>,
+              ...(index >= allowedCount ? { skippedByLimit: true } : {}),
+            };
           });
           checkpoint.results = []; checkpoint.toolIndex = 0;
           this.save(active, 'running'); continue;
@@ -2029,7 +2056,12 @@ export class AiService implements AiTelegramPort {
         else if (deadline.signal.aborted) code = 'TIMEOUT';
       }
       if (!protocolLogged && code !== 'CANCELLED') {
-        this.options.logger?.warn({ event: 'ai.run.failed', component: 'ai', code });
+        this.options.logger?.warn({
+          event: 'ai.run.failed',
+          component: 'ai',
+          code,
+          ...(code === 'AI_TOOL_LIMIT' ? { toolCallsUsed: checkpoint.calls } : {}),
+        });
       }
       const authorized = this.available(this.context(active, 'ai', undefined, active.controller.signal));
       if (partialText && authorized && code !== 'CANCELLED' && code !== 'OUTCOME_UNKNOWN') {
