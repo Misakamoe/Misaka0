@@ -618,7 +618,7 @@ describe('informed AI approvals', () => {
     expect(f.calls.map(call => call.method)).toEqual(['sendRichMessageDraft']);
   });
 
-  it('keeps approval details in place while processing and after acceptance instead of replacing the card with short text', async () => {
+  it('keeps approval details while processing/accepted and auto-deletes the approval card only after final completion', async () => {
     const f = fixture(); const s = f.controller.signal;
     const approval = { ...confirmation('stable-card', 'rss.remove'), subject: { kind: 'rss' as const, id: '3ab58ce2bce3', title: 'NASA News' } };
     const input = { id: approval.subject.id, revision: 2 };
@@ -635,9 +635,20 @@ describe('informed AI approvals', () => {
     gate.resolve(success({ accepted: true })); await clickWork;
     expect(card.rich_message!.blocks.slice(0, original.length)).toEqual(original);
     expect(richText(card)).toContain(translator('en')('bot:ai.approvalAccepted'));
+    expect(f.calls.some(call => call.method === 'deleteMessage')).toBe(false);
     await f.delivery().completed(target(), 'Final answer', s);
-    expect(richText(card)).toContain('NASA News'); expect(richText(card)).toContain(JSON.stringify(input, null, 2));
-    expect(f.calls.some(call => ['deleteMessage', 'deleteMessages', 'sendMessageDraft'].includes(call.method))).toBe(false);
+    expect(f.calls.some(call => call.method === 'deleteMessage' && call.payload.message_id === card.message_id)).toBe(true);
+  });
+
+  it('retains the accepted approval card when the run fails instead of completing', async () => {
+    const f = fixture(); const s = f.controller.signal;
+    const approval = { ...confirmation('failed-after-accept', 'rss.remove'), subject: { kind: 'rss' as const, id: '3ab58ce2bce3', title: 'NASA News' } };
+    await f.delivery().started(target(), s); await f.delivery().approval(target(), approval, approval.actionId, s, { id: approval.subject.id, revision: 2 });
+    const card = f.messages.at(-1)!; const action = callbacks(card)[0]!;
+    f.execute.mockResolvedValueOnce(success({ accepted: true }));
+    await f.bot.handleUpdate(click(card, action));
+    await f.delivery().failed(target(), 'UNAVAILABLE', s);
+    expect(f.calls.some(call => call.method === 'deleteMessage')).toBe(false);
   });
 
   it('retains the displayed approval details on expiry without keeping executable controls', async () => {

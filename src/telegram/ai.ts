@@ -42,6 +42,7 @@ type Run = {
   target: AiDeliveryTarget; controller: AbortController; signal: AbortSignal; turnSignal: AbortSignal; detach: () => void;
   draftId: number; messageId?: number; panel: Panel<Controls>; text: string; reasoning?: string; hasOutput: boolean;
   nextAt: number; timer?: ReturnType<typeof setTimeout>; work?: Promise<void>; retirement?: Promise<void>; finalizing: boolean; uncertain: boolean;
+  approvedMessages?: number[];
 };
 type Album = { context: InvocationContext; files: AiCapturedFile[]; text: string; replyTo?: number; invalid: boolean; timer: ReturnType<typeof setTimeout> };
 
@@ -421,7 +422,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     const localizedTool = t(toolNameKey, { defaultValue: '' });
     const toolLabel = localizedTool && localizedTool !== toolNameKey && !localizedTool.includes(confirmation.actionId)
       ? `${localizedTool} (${confirmation.actionId})` : confirmation.actionId;
-    const expiryLabel = formatDateTime(expiresAt, ctx.language, resolveBotTimeZone(process.env.TZ), { dateStyle: 'short', timeStyle: 'medium', showZone: true });
+    const expiryLabel = formatDateTime(expiresAt, ctx.language, resolveBotTimeZone(process.env.TZ), { dateStyle: 'short', timeStyle: 'short' });
     const revision = input !== null && typeof input === 'object' && !Array.isArray(input) ? (input as Record<string, unknown>).revision : undefined;
     const document = json.length > 1500;
     const prettyJson = document ? '' : JSON.stringify(JSON.parse(json), null, 2);
@@ -575,15 +576,24 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
         : text ? await answer(text, deps.logger) : notice ? { blocks: [], skip_entity_detection: true } : rich(t('bot:ai.emptyReply'));
       // A truncated fence or other model markup must not absorb the trusted failure notice.
       if (notice) content.blocks.push({ type: 'paragraph', text: notice });
+      const cleanupApproved = async () => {
+        if (notice || !run.approvedMessages?.length) return;
+        const ids = run.approvedMessages.splice(0);
+        for (const msgId of ids) {
+          await bot.api.deleteMessage(target.chat.id, msgId, telegramSignal(signal)).catch(() => undefined);
+        }
+      };
       if (target.chat.type === 'private') {
         const message = await track(api(s => bot.api.sendRichMessage(target.chat.id, content, {
           message_thread_id: target.chat.threadId, protect_content: false,
         }, s), run.signal, true));
+        await cleanupApproved();
         return message.message_id;
       }
       if (run.messageId !== undefined) await track(api(s => bot.api.editMessageText(target.chat.id, run.messageId!, content, {
         reply_markup: { inline_keyboard: [] },
       }, s), run.signal, true));
+      await cleanupApproved();
       // Do not let the expiry hook overwrite the completed answer.
       run.panel.messageId = undefined;
       return run.messageId;
@@ -850,6 +860,14 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       if (action === 'ai.conversations.export' && (data as { delivered?: boolean }).delivered !== true) throw new AppError('INVALID_OUTPUT');
       const conversation = data as Partial<AiConversation>;
       const text = action === 'ai.run.confirm' ? t('bot:ai.approvalAccepted') : t('bot:ai.saved');
+      if (action === 'ai.run.confirm' && panel?.messageId !== undefined) {
+        const runId = typeof input.runId === 'string' ? input.runId : panel.value.runId;
+        const activeRun = runId ? runs.get(runId) : undefined;
+        if (activeRun && activeRun.target.chat.id === ctx.chat.id) {
+          activeRun.approvedMessages ??= [];
+          if (!activeRun.approvedMessages.includes(panel.messageId)) activeRun.approvedMessages.push(panel.messageId);
+        }
+      }
       await receipt(ctx, text + (action.startsWith('ai.conversations.') && typeof conversation.title === 'string'
         ? '\n\n' + t('bot:ai.conversation', { title: conversation.title, id: conversation.id, revision: conversation.revision }) : ''), action, panel);
       return;
