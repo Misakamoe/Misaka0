@@ -81,7 +81,7 @@
     },
     "toolPicker": {
       "title": "Allowed Tools", "help": "Select tools this preset can call.",
-      "search": "Search tools", "reload": "Reload", "selectedOnly": "Selected only", "selected": "{{selected}} / {{limit}} selected", "clear": "Clear",
+      "search": "Search tools", "reload": "Reload", "selectedOnly": "Selected only", "selected": "{{selected}} / {{limit}} selected", "resetDefaults": "Reset defaults", "clear": "Clear",
       "loading": "Loading tools...", "loadFailed": "Failed to load tools.", "atLimit": "Maximum {{limit}} tools allowed.",
       "unknown": "Other saved tools", "unknownHelp": "Saved tool IDs not in the current catalog.",
       "saved": "Saved tools", "savedHelp": "Catalog unavailable; keeping saved selection.", "empty": "No tools available.", "noMatches": "No matching tools.",

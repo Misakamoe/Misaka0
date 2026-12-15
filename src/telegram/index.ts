@@ -2051,7 +2051,11 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       if (waiting && !message.reply_to_message) { suppressAlbum(ctx); return; }
       if (await relay.input(ctx)) return;
       if (message.reply_to_message || message.external_reply) {
-        if (ai.ownsReply(ctx) || message.chat.type !== 'private' && !message.reply_to_message?.from?.is_bot
+        const sameScopePrivateUserReply = message.chat.type === 'private' && !waiting && !message.external_reply
+          && Boolean(message.reply_to_message) && !message.reply_to_message?.from?.is_bot
+          && message.reply_to_message!.chat.id === message.chat.id
+          && messageTopicId(message.reply_to_message!) === messageTopicId(message);
+        if (ai.ownsReply(ctx) || sameScopePrivateUserReply || message.chat.type !== 'private' && !message.reply_to_message?.from?.is_bot
           && !literal && mentionsBot(ctx)) await ai.input(ctx);
         else { suppressAlbum(ctx); if (deps.ai) await ai.blockedReply(ctx); }
         return;

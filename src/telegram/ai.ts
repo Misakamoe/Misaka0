@@ -668,10 +668,11 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       const input = new InputFile(file.bytes, file.name);
       const options = { message_thread_id: target.chat.threadId, protect_content: file.protectContent !== false };
       try {
-        await track(api<Message>(s => file.mimeType === 'image/jpeg' || file.mimeType === 'image/png'
+        const sent = await track(api<Message>(s => file.mimeType === 'image/jpeg' || file.mimeType === 'image/png'
           ? bot.api.sendPhoto(target.chat.id, input, options, s)
           : file.mimeType === 'audio/mpeg' ? bot.api.sendAudio(target.chat.id, input, options, s)
             : bot.api.sendDocument(target.chat.id, input, { ...options, disable_content_type_detection: true }, s), run.signal, true));
+        return sent.message_id;
       } catch (error) { run.uncertain = safeError(error).code === 'OUTCOME_UNKNOWN'; throw error; }
     },
   };

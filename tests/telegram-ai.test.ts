@@ -1333,4 +1333,15 @@ describe('AI management panel lifecycle', () => {
       replyTo: messageId,
     });
   });
+
+  it('routes private replies quoting the user own prior message through createTelegramAdapter into AI', async () => {
+    const f = fixture();
+    const prior = update('Original note from user', { actor: 3, chat: 3 }).message!;
+    await f.bot.handleUpdate(update('Explain this note', { actor: 3, chat: 3, reply: prior }));
+    const starts = f.execute.mock.calls.filter(c => c[1] === 'ai.run.start');
+    expect(starts).toHaveLength(1);
+    expect(starts[0]![2]).toEqual({
+      text: '[Quoted message]\nOriginal note from user\n\nExplain this note',
+    });
+  });
 });

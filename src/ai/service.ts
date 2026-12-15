@@ -738,7 +738,8 @@ export class AiService implements AiTelegramPort {
         let delivered = false;
         if (fetchInput?.sendToChat && active && this.delivery) {
           throwIfAborted(context.signal);
-          await this.delivery.file(this.target(active), { name: fetched.name, mimeType: fetched.mimeType, bytes: fetched.bytes, protectContent: false }, context.signal);
+          const sentId = await this.delivery.file(this.target(active), { name: fetched.name, mimeType: fetched.mimeType, bytes: fetched.bytes, protectContent: false }, context.signal);
+          this.recordDeliveredMessage(active, sentId);
           delivered = true;
         }
         const saved = await this.saveLocalArtifact(context, { name: fetched.name, mimeType: fetched.mimeType, bytes: fetched.bytes, kind: 'image' });
@@ -917,7 +918,8 @@ export class AiService implements AiTelegramPort {
           throwIfAborted(context.signal);
           const ext = file.mimeType.split('/')[1]?.replace(/[^a-z0-9]/g, '') || 'png';
           const name = `${targetPreset.id}-${index + 1}.${ext}`;
-          await this.delivery.file(target, { name, mimeType: file.mimeType, bytes: file.bytes, protectContent: false }, context.signal);
+          const sentId = await this.delivery.file(target, { name, mimeType: file.mimeType, bytes: file.bytes, protectContent: false }, context.signal);
+          this.recordDeliveredMessage(active, sentId);
           const saved = await this.saveLocalArtifact(context, { name, mimeType: file.mimeType, bytes: file.bytes, kind: 'image' });
           if (saved) (active.generatedArtifacts ??= []).push(saved.reference);
           deliveredFiles.push({ name, mimeType: file.mimeType, size: file.bytes.byteLength, ...(saved ? { reference: saved.reference, expiresAt: saved.expiresAt } : {}) });
@@ -1201,9 +1203,10 @@ export class AiService implements AiTelegramPort {
     const loaded = await this.loadReadableMedia(context, reference, context.signal);
     if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(loaded.mimeType)) throw new AppError('INVALID_INPUT');
     throwIfAborted(context.signal);
-    await this.delivery.file(this.target(active), {
+    const sentId = await this.delivery.file(this.target(active), {
       name: loaded.name, mimeType: loaded.mimeType, bytes: loaded.bytes, protectContent: false,
     }, context.signal);
+    this.recordDeliveredMessage(active, sentId);
     (active.generatedArtifacts ??= []).push(reference);
     return {
       reference,
@@ -1215,9 +1218,18 @@ export class AiService implements AiTelegramPort {
     };
   }
 
+  private recordDeliveredMessage(active: ActiveRun, messageId: number | void): void {
+    if (!messageId || !Number.isSafeInteger(messageId) || messageId < 1) return;
+    try {
+      this.store?.recordCreate(active.scope, 'receipt', `message:${messageId}`, {
+        payload: { conversationId: active.run.conversationId, runId: active.run.id }, state: 'delivered',
+      });
+    } catch { /* Duplicate or storage-bounded receipt must not fail an already-delivered message. */ }
+  }
+
   async deliverChoices(
     context: InvocationContext,
-    input: { prompt: string; options: readonly { label: string; value?: string; style?: 'primary' | 'success' | 'danger' }[]; align?: 'left' | 'center' | 'right' },
+    input: { prompt: string; options: readonly { label: string; value?: string; style?: 'default' | 'primary' | 'success' | 'danger' }[]; align?: 'left' | 'center' | 'right' },
   ): Promise<{ delivered: true; optionCount: number }> {
     this.authorize(context, 'ai.ui.choices', 'read');
     const active = context.aiRunId ? this.activeRuns.get(context.aiRunId) : undefined;
@@ -1227,7 +1239,7 @@ export class AiService implements AiTelegramPort {
     const normalized = input.options.map(option => ({
       label: option.label.trim(),
       value: (option.value ?? option.label).trim(),
-      ...(option.style ? { style: option.style } : {}),
+      ...(option.style && option.style !== 'default' ? { style: option.style } : {}),
     }));
     if (normalized.some(option => !option.label || !option.value)) throw new AppError('INVALID_INPUT');
     throwIfAborted(context.signal);
@@ -1237,11 +1249,7 @@ export class AiService implements AiTelegramPort {
       ...(input.align ? { align: input.align } : {}),
     }, context.signal);
     active.deliveredChoices = { prompt: input.prompt, messageId };
-    if (messageId && Number.isSafeInteger(messageId) && messageId >= 1) {
-      this.store!.recordCreate(active.scope, 'receipt', `message:${messageId}`, {
-        payload: { conversationId: active.run.conversationId, runId: active.run.id }, state: 'delivered',
-      });
-    }
+    this.recordDeliveredMessage(active, messageId);
     return { delivered: true, optionCount: normalized.length };
   }
 
@@ -1948,8 +1956,9 @@ export class AiService implements AiTelegramPort {
       for (const [index, file] of (generated.artifacts ?? []).entries()) {
         throwIfAborted(signal);
         this.selection(this.context(active));
-        await this.delivery!.file(target, { name: `misaka-${index + 1}.${file.mimeType.split('/')[1]?.replace(/[^a-z0-9]/g, '') ?? 'bin'}`,
+        const sentId = await this.delivery!.file(target, { name: `misaka-${index + 1}.${file.mimeType.split('/')[1]?.replace(/[^a-z0-9]/g, '') ?? 'bin'}`,
           mimeType: file.mimeType, bytes: file.bytes, protectContent: false }, signal);
+        this.recordDeliveredMessage(active, sentId);
       }
       throwIfAborted(signal);
       this.selection(this.context(active));

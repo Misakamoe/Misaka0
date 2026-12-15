@@ -220,6 +220,7 @@
       "reload": "刷新列表",
       "selectedOnly": "仅看已选",
       "selected": "已选 {{selected}} / {{limit}}",
+      "resetDefaults": "恢复默认",
       "clear": "清空",
       "loading": "加载工具列表中...",
       "loadFailed": "工具列表加载失败",

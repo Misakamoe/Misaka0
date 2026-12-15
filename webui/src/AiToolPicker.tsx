@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { WidgetProps } from '@rjsf/utils';
 import { useTranslation } from 'react-i18next';
 import type { ErrorCode } from '../../shared/schemas';
+import { aiDefaultTools } from '../../shared/schemas/ai';
 import type { AiToolCatalog } from '../../shared/schemas/ai-admin';
 
 export interface AiToolPickerState {
@@ -45,6 +46,8 @@ export function AiToolSelector({ id, value, onChange, disabled, limit = 64, labe
   });
   const known = new Set(items.map(item => item.id));
   const unknown = selected.filter(item => !known.has(item) && matches(item));
+  const defaults = aiDefaultTools.filter(tool => known.size ? known.has(tool) : true).slice(0, limit);
+  const isDefault = selected.length === defaults.length && defaults.every(tool => selected.includes(tool));
   function toggle(tool: string, checked: boolean) {
     if (locked) return;
     if (!checked) onChange(selected.filter(item => item !== tool));
@@ -79,6 +82,7 @@ export function AiToolSelector({ id, value, onChange, disabled, limit = 64, labe
     <div className="ai-tool-selection">
       <label><input type="checkbox" checked={selectedOnly} onChange={event => setSelectedOnly(event.target.checked)} />{t('ai.toolPicker.selectedOnly')}</label>
       <span id={`${id}-count`} className="help" aria-live="polite">{t('ai.toolPicker.selected', { selected: selected.length, limit })}</span>
+      <button type="button" disabled={locked || Boolean(state?.loading || state?.error) || isDefault} onClick={() => onChange(defaults)}>{t('ai.toolPicker.resetDefaults')}</button>
       <button type="button" disabled={locked || !selected.length} onClick={() => onChange([])}>{t('ai.toolPicker.clear')}</button>
     </div>
     {selected.length >= limit && <p className="help">{t('ai.toolPicker.atLimit', { limit })}</p>}

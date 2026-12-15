@@ -1672,7 +1672,7 @@ describe('search readiness, accounting and real model roundtrips', () => {
           align: 'center',
           options: [
             { label: 'Watercolor', value: 'Use watercolor style', style: 'primary' },
-            { label: 'Minimalist', value: 'Use minimalist style' },
+            { label: 'Minimalist', value: 'Use minimalist style', style: 'default' },
           ],
         },
       }]))

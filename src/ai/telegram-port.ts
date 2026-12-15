@@ -48,7 +48,7 @@ export interface AiDelivery {
   completed(target: AiDeliveryTarget, text: string, signal: AbortSignal): Promise<number | undefined>;
   failed(target: AiDeliveryTarget, code: string, signal: AbortSignal, partialText?: string): Promise<void>;
   retire(target: AiDeliveryTarget): Promise<void>;
-  file(target: AiDeliveryTarget, file: AiOutputFile, signal: AbortSignal): Promise<void>;
+  file(target: AiDeliveryTarget, file: AiOutputFile, signal: AbortSignal): Promise<number | void>;
 }
 
 // Only the trusted Telegram adapter supplies file provenance or delivery methods.

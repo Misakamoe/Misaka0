@@ -358,7 +358,7 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
   const choiceOptionSchema = z.strictObject({
     label: z.string().min(1).max(64),
     value: z.string().min(1).max(256).optional(),
-    style: z.enum(['primary', 'success', 'danger']).optional(),
+    style: z.enum(['default', 'primary', 'success', 'danger']).optional(),
   });
   const choiceOutputSchema = z.strictObject({
     delivered: z.literal(true),
