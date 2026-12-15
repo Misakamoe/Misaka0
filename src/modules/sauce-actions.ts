@@ -31,7 +31,7 @@ export function registerSauceActions(
   executor.register({
     ...adminConfig,
     id: 'sauce.config.update',
-    effect: 'write',
+    effect: 'permission',
     input: sauceConfigUpdateInputSchema,
     output: sauceConfigViewSchema,
     execute: input => service.updateConfig(input),

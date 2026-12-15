@@ -254,8 +254,8 @@
         "core": "基本情報",
         "ai": "AI ツール",
         "other": "その他",
-        "emby": "Emby リクエスト",
-        "sauce": "画像検索"
+        "emby": "映像アーカイブ · Emby",
+        "sauce": "光学逆探知 · 画像検索"
       },
       "effects": {
         "read": "読取",
@@ -859,10 +859,10 @@
     "remindDescription": "/remind やミサカネットワークからトークン消費なしのアラーム型リマインダーを作成します。",
     "moderationName": "風紀委員（グループ管理）",
     "moderationDescription": "許可学区内の /mod で入室認証・広告対策・AI 通報審査・日次要約を管理します。",
-    "embyName": "Emby リクエスト",
-    "embyDescription": "ポスター付きの作品検索・人気一覧・シーズン選択リクエストとグループ公開設定に対応",
-    "sauceName": "画像逆検索",
-    "sauceDescription": "trace.moe・SauceNAO・IQDB でアニメ場面やイラストの出典を検索"
+    "embyName": "映像アーカイブ（Emby）",
+    "embyDescription": "ポスター付き検索・人気一覧・シーズン選択リクエストとチャンネル権限開放に対応",
+    "sauceName": "光学逆探知（画像検索）",
+    "sauceDescription": "trace.moe・SauceNAO・IQDB でアニメ場面やイラスト出典を逆探知"
   },
   "preferences": {
     "title": "個体設定",
@@ -1071,30 +1071,30 @@
       "wd6": "土"
     },
     "emby": {
-      "help": "Emby リクエストサイトの URL、暗号化保存するアカウント情報、利用を許可するグループを設定します。AI ツールにも自動連携されます。",
-      "enabled": "Emby リクエストモジュールを有効化",
-      "baseUrl": "リクエストサイト URL（HTTPS）",
-      "username": "ユーザー名",
-      "password": "パスワード",
-      "passwordSaved": "暗号化保存済み（空欄で維持）",
-      "clearPassword": "保存済みパスワードを削除",
-      "allowAllGroups": "すべての許可済みグループで利用を許可",
-      "allowedGroups": "許可するグループを指定",
+      "help": "Emby リクエストサイトの接続先、暗号化認証情報、利用許可グループを設定します。有効化すると AI 演算コアにも検索・リクエスト機能が連携されます。",
+      "enabled": "映像アーカイブ（Emby）モジュールを有効化",
+      "baseUrl": "接続先 URL（HTTPS）",
+      "username": "認証アカウント",
+      "password": "認証パスワード",
+      "passwordSaved": "ミサカネットワークにて暗号化保管済み（空欄で維持）",
+      "clearPassword": "保管済みパスワードを消去",
+      "allowAllGroups": "すべての許可済みグループへ開放",
+      "allowedGroups": "開放するグループチャンネル",
       "noGroups": "許可済みグループがありません。先にグループ管理で追加してください。",
-      "test": "接続テスト",
-      "testOk": "接続成功（ユーザー: {{username}}）"
+      "test": "接続プローブを実行",
+      "testOk": "ハンドシェイク成功（認証アカウント: {{username}}）、とミサカは報告します。"
     },
     "sauce": {
-      "help": "画像逆検索の既定エンジンと任意の暗号化 API キーを設定します。trace.moe と IQDB はキー不要、SauceNAO キーを設定するとイラスト精度が向上します。",
-      "enabled": "画像逆検索モジュールを有効化",
-      "allowGroups": "許可済みグループでの利用を許可",
-      "defaultEngine": "既定の検索モード",
-      "engineAuto": "自動統合（推奨）",
+      "help": "光学逆探知（画像逆検索）の既定エンジンと任意の暗号化キーを設定します。trace.moe と IQDB はキー不要、SauceNAO キーを追加するとイラスト精度が向上します。",
+      "enabled": "光学逆探知（画像検索）モジュールを有効化",
+      "allowGroups": "許可済みグループチャンネルでの利用を許可",
+      "defaultEngine": "既定の逆探知モード",
+      "engineAuto": "自動統合解析（推奨）",
       "saucenaoKey": "SauceNAO API キー（任意）",
       "tracemoeKey": "trace.moe API キー（任意）",
-      "keySaved": "暗号化保存済み（空欄で維持）",
-      "clearSaucenaoKey": "SauceNAO キーを削除",
-      "clearTracemoeKey": "trace.moe キーを削除"
+      "keySaved": "ミサカネットワークにて暗号化保管済み（空欄で維持）",
+      "clearSaucenaoKey": "SauceNAO キーを消去",
+      "clearTracemoeKey": "trace.moe キーを消去"
     }
   }
 }

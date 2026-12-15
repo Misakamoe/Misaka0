@@ -115,8 +115,8 @@
     "settings": "Language preferences",
     "webui": "Open Academy City Terminal",
     "alias": "Manage command aliases",
-    "emby": "Search titles or submit Emby media requests",
-    "sauce": "Reverse image search (send or reply to an image)"
+    "emby": "Search media archive or submit Emby requests",
+    "sauce": "Optical reverse image search (send or reply to an image)"
   },
   "help": {
     "intro": "**御坂ゼロ**\n\nAcademy City terminal unit standing by—equipped with Misaka Network AI, Bank RSS, FX rates, weather telemetry, sticker transcoding, subconv, Relay Terminal, Judgment moderation, Academy Feed, and aliases, says Misaka as Misaka reports.\nSend /commands to browse all commands.",
@@ -705,36 +705,36 @@
     "browser": "Open in browser"
   },
   "emby": {
-    "forbidden": "Emby requests are not enabled for this chat.",
-    "notConfigured": "Emby portal is not configured yet. Configure it in WebUI first.",
-    "failed": "Emby request failed. Please try again later.",
-    "empty": "No matching titles found. Try another keyword.",
-    "btnRequest": "🎬 Request",
+    "forbidden": "This channel is not cleared for Media Archive access, Misaka reports.",
+    "notConfigured": "The Emby archive node is not configured yet. Set it up in the console first, Misaka advises.",
+    "failed": "The Emby archive link failed to respond. Please retry shortly, Misaka reports.",
+    "empty": "No matching titles were located. Try a different keyword, Misaka suggests.",
+    "btnRequest": "🎬 Submit Request",
     "btnComplete": "🧩 Request Missing",
-    "btnInLibrary": "✅ In Library",
-    "btnRequested": "⏳ Requested",
-    "pickSeasonsHint": "Select the seasons to request:",
+    "btnInLibrary": "✅ Archived",
+    "btnRequested": "⏳ Queued",
+    "pickSeasonsHint": "Select seasons to queue for archival, Misaka awaits confirmation:",
     "seasonSpecial": "Specials",
     "seasonNumber": "Season {{n}}",
     "selectAll": "Toggle All",
-    "confirmSeasons": "Submit Request",
-    "pickAtLeastOne": "Select at least one season.",
-    "noMissingSeasons": "No missing seasons available to request.",
+    "confirmSeasons": "Confirm Request",
+    "pickAtLeastOne": "Select at least one season first, Misaka reminds.",
+    "noMissingSeasons": "No missing seasons detected, Misaka reports.",
     "status": {
-      "available": "Available to request",
-      "in_library": "In library",
-      "requested": "Requested",
+      "available": "Available",
+      "in_library": "Archived",
+      "requested": "Queued",
       "partial": "Partial",
       "unknown": "Unknown"
     }
   },
   "sauce": {
-    "title": "🔍 Reverse Image Search",
+    "title": "🔍 Optical Trace Results",
     "author": "Artist",
-    "usage": "Send an image with /sauce or reply to an image with /sauce [anime|art|iqdb].",
-    "forbidden": "Reverse image search is not enabled for this chat.",
-    "noMatch": "No matching sources found.",
-    "failed": "Image search failed. Please try again later.",
-    "saucenaoKeyHint": "Tip: SauceNAO key is not configured; add one in WebUI for better artwork matching."
+    "usage": "Send an image with /sauce or reply to an image with /sauce [anime|art|iqdb], Misaka instructs.",
+    "forbidden": "Optical Trace is not enabled for this channel, Misaka reports.",
+    "noMatch": "No reliable source match was detected, Misaka reports.",
+    "failed": "Optical Trace link failed. Please retry shortly, Misaka reports.",
+    "saucenaoKeyHint": "Note: SauceNAO key is not sealed; add one in the console for higher illustration precision."
   }
 }

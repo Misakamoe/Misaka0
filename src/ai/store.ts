@@ -33,7 +33,7 @@ const rowSchema = z.strictObject({
 });
 type Row = z.infer<typeof rowSchema>;
 type RowData = Omit<Row, 'sequence' | 'ciphertext'>;
-const usageAmountSchema = z.strictObject({ inputTokens: number.max(131_072 * 17), outputTokens: number.max(1_000_000), costMicros: number.max(1_000_000_000) });
+const usageAmountSchema = z.strictObject({ inputTokens: number.max(131_072 * 65), outputTokens: number.max(32_768 * 65), costMicros: number.max(1_000_000_000) });
 const usageFields = { id: identifier, period: z.iso.date(),
   runId: identifier.optional(), reserved: usageAmountSchema, actual: usageAmountSchema.nullable(),
   budgetMode: z.enum(['cost', 'usage']).optional(),

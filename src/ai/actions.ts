@@ -67,7 +67,7 @@ const aiAdminSelfUpdateSchema = z.strictObject({
     tools: z.array(z.string().min(2).max(64)).max(128).optional(),
     budgetMode: z.enum(['usage', 'cost']).optional(),
     maxDurationMs: z.number().int().min(5_000).max(300_000).optional(),
-    maxToolCalls: z.number().int().min(0).max(16).optional(),
+    maxToolCalls: z.number().int().min(0).max(64).optional(),
     maxInputTokens: z.number().int().min(1024).max(1_000_000).optional(),
     maxOutputTokens: z.number().int().min(256).max(128_000).optional(),
   })).max(16).optional(),

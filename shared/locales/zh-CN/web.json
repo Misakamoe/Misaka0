@@ -254,8 +254,8 @@
         "core": "基础信息",
         "ai": "AI 工具",
         "other": "其他",
-        "emby": "Emby 求片",
-        "sauce": "以图搜图"
+        "emby": "映像档案 · Emby",
+        "sauce": "光学溯源 · 识图"
       },
       "effects": {
         "read": "读取",
@@ -859,10 +859,10 @@
     "remindDescription": "通过 /remind 或御坂网络创建零 Token 消耗的闹钟级定时提醒",
     "moderationName": "风纪委员（群管理）",
     "moderationDescription": "在已许可学区内通过 /mod 管理入群核验、反广告、AI 举报审查与每日摘要",
-    "embyName": "Emby 求片",
-    "embyDescription": "对接 Emby 求片站，支持带海报搜索、热门榜单、选季补全与群权限开放",
-    "sauceName": "以图搜图",
-    "sauceDescription": "通过 trace.moe、SauceNAO 与 IQDB 检索番剧截图与二次元插画出处"
+    "embyName": "映像档案（Emby）",
+    "embyDescription": "接入 Emby 求片站，支持带海报检索、热门榜单、选季补全与频道权限下放",
+    "sauceName": "光学溯源（识图）",
+    "sauceDescription": "经由 trace.moe、SauceNAO 与 IQDB 逆向解析番剧帧与插画出处"
   },
   "preferences": {
     "title": "个体偏好",
@@ -1071,30 +1071,30 @@
       "wd6": "周六"
     },
     "emby": {
-      "help": "配置 Emby 求片站地址、登录账号密码（加密存储）及允许使用的授权群。同时自动向 AI 暴露搜片与求片工具。",
-      "enabled": "启用 Emby 求片模块",
-      "baseUrl": "求片站地址（HTTPS）",
-      "username": "登录账号",
-      "password": "登录密码",
-      "passwordSaved": "已加密保存（留空保持不变）",
-      "clearPassword": "清空已保存密码",
-      "allowAllGroups": "对所有已授权群开放使用",
-      "allowedGroups": "指定开放群聊",
-      "noGroups": "暂无已授权群聊，请先在群聊管理中授权群聊。",
-      "test": "测试登录",
-      "testOk": "连接成功，当前账号：{{username}}"
+      "help": "在此绑定 Emby 求片站终端地址、加密凭证与允许访问的已授权群聊。启用后，御坂网络与 AI 演算核心将同步挂载搜片与求片能力。",
+      "enabled": "启用映像档案（Emby）模块",
+      "baseUrl": "求片站接入地址（HTTPS）",
+      "username": "鉴权账号",
+      "password": "鉴权密码",
+      "passwordSaved": "已由御坂网络加密封存（留空保持不变）",
+      "clearPassword": "清除已封存密码",
+      "allowAllGroups": "向所有已授权群聊开放调阅与求片",
+      "allowedGroups": "指定开放群聊频道",
+      "noGroups": "暂无已授权群聊，请先前往群聊频道完成授权。",
+      "test": "探测链路连接",
+      "testOk": "链路握手成功，当前鉴权身份：{{username}}，御坂如此汇报。"
     },
     "sauce": {
-      "help": "配置以图搜图默认引擎与可选 API 密钥（加密存储）。trace.moe 与 IQDB 免密钥可用，配置 SauceNAO 密钥可大幅提升插画识图命中率。",
-      "enabled": "启用以图搜图模块",
-      "allowGroups": "允许在已授权群聊中使用",
-      "defaultEngine": "默认识图模式",
-      "engineAuto": "自动综合（推荐）",
+      "help": "配置光学溯源（以图搜图）默认检索协议与可选加密密钥。trace.moe 与 IQDB 免密钥直连，补充 SauceNAO 密钥可显著提升插画命中精度。",
+      "enabled": "启用光学溯源（识图）模块",
+      "allowGroups": "允许在已授权群聊频道中使用",
+      "defaultEngine": "默认溯源引擎策略",
+      "engineAuto": "自动综合解析（推荐）",
       "saucenaoKey": "SauceNAO API 密钥（可选）",
       "tracemoeKey": "trace.moe API 密钥（可选）",
-      "keySaved": "已加密保存（留空保持不变）",
-      "clearSaucenaoKey": "清空 SauceNAO 密钥",
-      "clearTracemoeKey": "清空 trace.moe 密钥"
+      "keySaved": "已由御坂网络加密封存（留空保持不变）",
+      "clearSaucenaoKey": "清除 SauceNAO 密钥",
+      "clearTracemoeKey": "清除 trace.moe 密钥"
     }
   }
 }

@@ -41,7 +41,7 @@ export const aiProviderSchema = z.strictObject({
 }).refine(value => allowedEndpoint(value.baseUrl, value.allowedOrigins), { message: 'INVALID_INPUT' });
 export const aiBudgetSchema = z.strictObject({
   maxInputTokens: integer.min(1).max(131_072), maxOutputTokens: integer.min(1).max(32_768),
-  maxToolCalls: integer.max(16), maxDurationMs: integer.min(1000).max(600_000),
+  maxToolCalls: integer.max(64), maxDurationMs: integer.min(1000).max(600_000),
   maxCostMicros: integer.max(1_000_000_000),
 });
 export const aiPresetSchema = z.strictObject({
@@ -151,7 +151,7 @@ export const aiDefaultTools: readonly string[] = Object.freeze([
   'ai.admin.inspect', 'ai.admin.settings.update',
 ]);
 export function aiInteractiveBudget(): AiBudget {
-  return { maxInputTokens: 128_000, maxOutputTokens: 16_384, maxToolCalls: 16, maxDurationMs: 60_000, maxCostMicros: 100_000 };
+  return { maxInputTokens: 128_000, maxOutputTokens: 16_384, maxToolCalls: 24, maxDurationMs: 60_000, maxCostMicros: 100_000 };
 }
 export function aiDefaults(): AiSettings {
   return { enabled: false, providers: [], presets: [], grants: [], deniedUserIds: [], limits: {

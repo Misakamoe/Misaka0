@@ -37,7 +37,7 @@ export function registerEmbyActions(
   executor.register({
     ...adminConfig,
     id: 'emby.config.update',
-    effect: 'write',
+    effect: 'permission',
     input: embyConfigUpdateInputSchema,
     output: embyConfigViewSchema,
     execute: input => service.updateConfig(input),

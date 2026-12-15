@@ -38,7 +38,7 @@ export function PresetPanel({
   const [budgetMode, setBudgetMode] = useState<'usage' | 'cost'>('usage');
   const [maxInputTokens, setMaxInputTokens] = useState(65_536);
   const [maxOutputTokens, setMaxOutputTokens] = useState(8192);
-  const [maxToolCalls, setMaxToolCalls] = useState(8);
+  const [maxToolCalls, setMaxToolCalls] = useState(24);
   const [maxDurationSec, setMaxDurationSec] = useState(60);
   const [maxCostMicros, setMaxCostMicros] = useState(100_000);
   const [chatTokenLimit, setChatTokenLimit] = useState<'' | 'max_tokens' | 'max_completion_tokens'>('');
@@ -150,7 +150,7 @@ export function PresetPanel({
       budget: {
         maxInputTokens: Math.max(1, Math.min(131_072, Math.round(maxInputTokens))),
         maxOutputTokens: Math.max(1, Math.min(32_768, Math.round(maxOutputTokens))),
-        maxToolCalls: Math.max(0, Math.min(16, Math.round(maxToolCalls))),
+        maxToolCalls: Math.max(0, Math.min(64, Math.round(maxToolCalls))),
         maxDurationMs: Math.max(1000, Math.min(600_000, Math.round(maxDurationSec * 1000))),
         maxCostMicros: Math.max(0, Math.min(1_000_000_000, Math.round(maxCostMicros))),
       },
@@ -272,7 +272,7 @@ export function PresetPanel({
         </div>
         <div>
           <label htmlFor="ai-preset-tool-calls">{t('ai.presets.maxToolCalls')}</label>
-          <NumberInput id="ai-preset-tool-calls" min={0} max={16} value={maxToolCalls} disabled={disabled} onValueChange={setMaxToolCalls} />
+          <NumberInput id="ai-preset-tool-calls" min={0} max={64} value={maxToolCalls} disabled={disabled} onValueChange={setMaxToolCalls} />
         </div>
         {budgetMode === 'cost' && <div>
           <label htmlFor="ai-preset-cost">{t('ai.presets.maxCostMicros')}</label>

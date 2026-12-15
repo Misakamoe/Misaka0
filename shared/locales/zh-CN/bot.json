@@ -115,8 +115,8 @@
     "settings": "语言偏好设置",
     "webui": "打开学园都市演算终端",
     "alias": "管理指令别名",
-    "emby": "搜索影视或向 Emby 提交求片",
-    "sauce": "以图搜图（发图或回复图片使用）"
+    "emby": "检索映像档案或提交 Emby 求片",
+    "sauce": "光学溯源以图搜图（发图或回复图片）"
   },
   "help": {
     "intro": "**御坂ゼロ**\n\n学园都市演算终端已就绪——内置御坂网络 AI、书库 RSS、汇率、气象观测、贴纸转码、订阅转换、中继终端、风纪委员、学园动态与别名，御坂如此报告。\n发送 /commands 可查阅全部指令。",
@@ -705,36 +705,36 @@
     "browser": "浏览器接入"
   },
   "emby": {
-    "forbidden": "当前会话未开放 Emby 求片权限。",
-    "notConfigured": "Emby 求片站尚未配置，请在 WebUI 中完成设置。",
-    "failed": "Emby 请求失败，请稍后重试。",
-    "empty": "没有找到相关影视作品，换个关键词试试。",
-    "btnRequest": "🎬 求片入库",
-    "btnComplete": "🧩 补全季度",
-    "btnInLibrary": "✅ 已在片库",
-    "btnRequested": "⏳ 已在片单",
-    "pickSeasonsHint": "请勾选需要求片的季度：",
+    "forbidden": "当前频道尚未获准接入映像档案，御坂如此说明。",
+    "notConfigured": "映像档案节点尚未完成配置，请先在控制台完成接入，御坂提醒道。",
+    "failed": "映像档案链路响应异常，请稍后重试，御坂如此汇报。",
+    "empty": "未能检索到匹配的映像条目，请换个关键词试试，御坂建议道。",
+    "btnRequest": "🎬 提交求片",
+    "btnComplete": "🧩 补全缺失季",
+    "btnInLibrary": "✅ 已在档案库",
+    "btnRequested": "⏳ 已列入片单",
+    "pickSeasonsHint": "请勾选需要补全的季度，御坂等待确认：",
     "seasonSpecial": "特别篇",
     "seasonNumber": "第 {{n}} 季",
     "selectAll": "全选 / 反选",
     "confirmSeasons": "确认提交",
-    "pickAtLeastOne": "请至少选择一个季度。",
-    "noMissingSeasons": "当前暂无可补全季度。",
+    "pickAtLeastOne": "请至少勾选一个季度，御坂提醒道。",
+    "noMissingSeasons": "当前未检出缺失季度，御坂如此汇报。",
     "status": {
-      "available": "可求片",
-      "in_library": "已入库",
-      "requested": "已在片单",
-      "partial": "部分入库",
-      "unknown": "未知状态"
+      "available": "可提交求片",
+      "in_library": "已归档入库",
+      "requested": "已列入片单",
+      "partial": "部分已入库",
+      "unknown": "状态未知"
     }
   },
   "sauce": {
-    "title": "🔍 以图搜图结果",
+    "title": "🔍 光学溯源解析结果",
     "author": "作者",
-    "usage": "请发送图片并附带 /sauce，或回复一条图片消息后发送 /sauce [anime|art|iqdb]。",
-    "forbidden": "当前会话未开放以图搜图功能。",
-    "noMatch": "未找到匹配的出处。",
-    "failed": "识图请求失败，请稍后重试。",
-    "saucenaoKeyHint": "提示：未配置 SauceNAO 密钥，仅使用了免密钥引擎；可在 WebUI 中配置以提升插画命中率。"
+    "usage": "请发送图片并附带 /sauce，或回复图片消息发送 /sauce [anime|art|iqdb]，御坂如此指引。",
+    "forbidden": "当前频道未开放光学溯源权限，御坂如此说明。",
+    "noMatch": "未能比对出可靠出处，御坂如此汇报。",
+    "failed": "光学溯源链路异常，请稍后重试，御坂如此汇报。",
+    "saucenaoKeyHint": "注：未封存 SauceNAO 密钥，仅启用了免密钥引擎；在控制台补充密钥可提升插画命中率。"
   }
 }

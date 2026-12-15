@@ -254,8 +254,8 @@
         "core": "Core",
         "ai": "AI Tools",
         "other": "Other",
-        "emby": "Emby Requests",
-        "sauce": "Image Search"
+        "emby": "Media Archive · Emby",
+        "sauce": "Optical Trace · Sauce"
       },
       "effects": {
         "read": "Read",
@@ -861,10 +861,10 @@
     "remindDescription": "Create zero-token alarm-grade reminders via /remind or Misaka Network.",
     "moderationName": "Judgment (Moderation)",
     "moderationDescription": "Manage anti-spam, entry verification, AI reports, and digests via /mod.",
-    "embyName": "Emby Requests",
-    "embyDescription": "Search movies/TV with posters, browse recommendations, pick seasons, and submit Emby requests with optional group access",
-    "sauceName": "Reverse Image Search",
-    "sauceDescription": "Find anime scenes and illustration sources via trace.moe, SauceNAO, and IQDB"
+    "embyName": "Media Archive (Emby)",
+    "embyDescription": "Connect to an Emby request portal with posters, hot picks, season selection, and group access controls",
+    "sauceName": "Optical Trace (Image Search)",
+    "sauceDescription": "Reverse-trace anime frames and illustrations via trace.moe, SauceNAO, and IQDB"
   },
   "preferences": {
     "title": "Unit Preferences",
@@ -1073,28 +1073,28 @@
       "wd6": "Sat"
     },
     "emby": {
-      "help": "Configure your Emby request portal URL, encrypted account credentials, and allowed groups. Also exposes search and request tools to AI.",
-      "enabled": "Enable Emby request module",
-      "baseUrl": "Portal URL (HTTPS)",
-      "username": "Username",
+      "help": "Bind your Emby request portal URL, encrypted credentials, and permitted group channels. Enabling this also mounts search and request tools for the AI core.",
+      "enabled": "Enable Media Archive (Emby) module",
+      "baseUrl": "Portal Endpoint URL (HTTPS)",
+      "username": "Account",
       "password": "Password",
-      "passwordSaved": "Saved encrypted (leave blank to keep)",
-      "clearPassword": "Clear saved password",
-      "allowAllGroups": "Allow all authorized groups",
-      "allowedGroups": "Allowed groups",
+      "passwordSaved": "Sealed in vault (leave blank to keep)",
+      "clearPassword": "Clear sealed password",
+      "allowAllGroups": "Allow all authorized group channels",
+      "allowedGroups": "Permitted group channels",
       "noGroups": "No authorized groups yet. Authorize a group first in Groups.",
-      "test": "Test login",
-      "testOk": "Connected as {{username}}"
+      "test": "Probe Connection",
+      "testOk": "Handshake succeeded as {{username}}, Misaka reports."
     },
     "sauce": {
-      "help": "Configure reverse image search defaults and optional encrypted API keys. trace.moe and IQDB work without keys; adding a SauceNAO key improves artwork matching.",
-      "enabled": "Enable reverse image search module",
-      "allowGroups": "Allow in authorized groups",
-      "defaultEngine": "Default search mode",
+      "help": "Configure Optical Trace reverse image search defaults and optional encrypted keys. trace.moe and IQDB work key-free; adding a SauceNAO key improves illustration accuracy.",
+      "enabled": "Enable Optical Trace (Image Search) module",
+      "allowGroups": "Allow in authorized group channels",
+      "defaultEngine": "Default trace strategy",
       "engineAuto": "Auto combined (recommended)",
       "saucenaoKey": "SauceNAO API key (optional)",
       "tracemoeKey": "trace.moe API key (optional)",
-      "keySaved": "Saved encrypted (leave blank to keep)",
+      "keySaved": "Sealed in vault (leave blank to keep)",
       "clearSaucenaoKey": "Clear SauceNAO key",
       "clearTracemoeKey": "Clear trace.moe key"
     }
