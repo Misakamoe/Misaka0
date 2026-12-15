@@ -12,7 +12,7 @@ import { rateMetadata } from '../src/modules/rate.js';
 import { weatherMetadata } from '../src/modules/weather.js';
 import { stickerMetadata } from '../src/modules/sticker.js';
 import { subconvMetadata } from '../src/modules/subconv.js';
-import { relayMetadata, moderationMetadata, shuoMetadata, remindMetadata } from '../src/modules/metadata.js';
+import { relayMetadata, moderationMetadata, shuoMetadata, remindMetadata, embyMetadata, sauceMetadata } from '../src/modules/metadata.js';
 import { modules } from '../src/modules/index.js';
 import { coreFixture, invocation } from './support/core.js';
 
@@ -65,7 +65,7 @@ describe('shared Action execution and trusted context', () => {
     expect(await f.executor.executeTool(invocation(), 'rate.convert', { query: '100 USD CNY', from: 'USD', to: 'CNY' }))
       .toMatchObject({ status: 'rejected', error: { code: 'INVALID_INPUT', fields: ['query'] } });
     expect(f.effects.describeGroup).not.toHaveBeenCalled();
-    expect(data(await f.executor.execute(invocation(), 'modules.list', {}))).toEqual([aliasMetadata, rssMetadata, rateMetadata, weatherMetadata, stickerMetadata, subconvMetadata, relayMetadata, moderationMetadata, shuoMetadata, remindMetadata]);
+    expect(data(await f.executor.execute(invocation(), 'modules.list', {}))).toEqual([aliasMetadata, rssMetadata, rateMetadata, weatherMetadata, stickerMetadata, subconvMetadata, relayMetadata, moderationMetadata, shuoMetadata, remindMetadata, embyMetadata, sauceMetadata]);
   });
 
   it('rejects unregistered/archived actions and AI sources without disabling human entry points', async () => {
