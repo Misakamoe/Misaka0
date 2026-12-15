@@ -547,6 +547,8 @@ export const nativeModuleSkills = Object.freeze([
   { id: 'sticker', description: 'Convert or deliver stickers only from trusted captured media belonging to this owner. Apply resource limits; deliver originals when conversion is unavailable.' },
   { id: 'subconv', description: 'Generate subscription links for the private owner only. Keep source credentials and generated sensitive URLs out of model history; deliver directly using safe handles.' },
   { id: 'remind', description: 'Create, list, pause/resume, or delete alarm-grade zero-token reminders for the current caller and chat/topic. Prefer remind.create over AI automations for simple timed reminders.' },
+  { id: 'emby', description: 'Search movies/TV shows, browse recommendations, inspect missing TV seasons, and submit media requests on the configured Emby request portal (respecting group permissions). Search and recommend automatically deliver posters.' },
+  { id: 'sauce', description: 'Reverse image search (anime scenes via trace.moe, illustrations via SauceNAO, booru via IQDB) using an owned conversation imageRef or public HTTPS imageUrl.' },
 ].map((item) => Object.freeze(item)));
 
 const BUILTIN_SKILL_AUTHORING_TEXT = [

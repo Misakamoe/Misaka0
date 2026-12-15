@@ -14,6 +14,8 @@ import {
 } from '../../shared/schemas/subconv';
 import type { RateProviderConfig } from '../../shared/schemas/rate';
 import type { RemindList, RemindSchedule, RemindView } from '../../shared/schemas/remind';
+import type { EmbyConfigView, EmbyTestResult } from '../../shared/schemas/emby';
+import type { SauceConfigView, SauceEngineMode } from '../../shared/schemas/sauce';
 import type { WeatherLocation, WeatherProviderConfig } from '../../shared/schemas/weather';
 import { action, ApiError, errorCode, query } from './api';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -947,6 +949,204 @@ function RemindConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   </section>;
 }
 
+function EmbyConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
+  const { t } = useTranslation();
+  const [config, setConfig] = useState<EmbyConfigView>();
+  const [groups, setGroups] = useState<GroupPage['items']>([]);
+  const [enabled, setEnabled] = useState(false);
+  const [baseUrl, setBaseUrl] = useState('');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [clearPassword, setClearPassword] = useState(false);
+  const [allowAllGroups, setAllowAllGroups] = useState(false);
+  const [allowedGroupIds, setAllowedGroupIds] = useState<number[]>([]);
+  const [testResult, setTestResult] = useState<EmbyTestResult>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const [saved, setSaved] = useState(false);
+
+  const load = useCallback(async () => {
+    setError(undefined);
+    try {
+      const [cfg, groupPage] = await Promise.all([
+        query<EmbyConfigView>('/api/emby/config'),
+        query<GroupPage>('/api/groups?page=0').catch(() => undefined),
+      ]);
+      setConfig(cfg);
+      setEnabled(cfg.enabled);
+      setBaseUrl(cfg.baseUrl);
+      setUsername(cfg.username);
+      setPassword('');
+      setClearPassword(false);
+      setAllowAllGroups(cfg.allowAllAuthorizedGroups);
+      setAllowedGroupIds(cfg.allowedGroupIds);
+      if (groupPage) setGroups(groupPage.items);
+      onDirty(false);
+    } catch (err) { setError(errorCode(err)); }
+  }, [onDirty]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  function toggleGroup(id: number) {
+    setAllowedGroupIds(prev => prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]);
+    setSaved(false);
+    onDirty(true);
+  }
+
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    if (!config) return;
+    setBusy(true); setError(undefined); setSaved(false); setTestResult(undefined);
+    try {
+      const updated = await query<EmbyConfigView>('/api/emby/config', 'PUT', {
+        revision: config.revision,
+        enabled,
+        baseUrl: baseUrl.trim(),
+        username: username.trim(),
+        ...(password ? { password } : {}),
+        ...(clearPassword ? { clearPassword: true } : {}),
+        allowAllAuthorizedGroups: allowAllGroups,
+        allowedGroupIds,
+      });
+      setConfig(updated);
+      setPassword('');
+      setClearPassword(false);
+      setSaved(true);
+      onDirty(false);
+    } catch (err) { setError(errorCode(err)); }
+    finally { setBusy(false); }
+  }
+
+  async function runTest() {
+    setBusy(true); setError(undefined); setTestResult(undefined);
+    try {
+      const res = await query<EmbyTestResult>('/api/emby/test', 'POST', {});
+      setTestResult(res);
+    } catch (err) { setError(errorCode(err)); }
+    finally { setBusy(false); }
+  }
+
+  if (!config) return <section className="panel"><PanelHeader title={t('modules.embyName')} description={t('moduleConfig.emby.help')} error={error} />{!error && <p role="status">{t('state.loading')}</p>}</section>;
+  return <section className="panel">
+    <PanelHeader title={t('modules.embyName')} description={t('moduleConfig.emby.help')} error={error} saved={saved} />
+    <form className="config-grid" onSubmit={save}>
+      <label className="checkbox full"><input type="checkbox" checked={enabled} disabled={busy} onChange={event => { setEnabled(event.target.checked); setSaved(false); onDirty(true); }} />{t('moduleConfig.emby.enabled')}</label>
+      <div className="field full">
+        <label htmlFor="emby-url">{t('moduleConfig.emby.baseUrl')}</label>
+        <input id="emby-url" type="url" value={baseUrl} maxLength={512} disabled={busy} placeholder="https://invite-emby.example.com" onChange={event => { setBaseUrl(event.target.value); setSaved(false); onDirty(true); }} />
+      </div>
+      <div className="field">
+        <label htmlFor="emby-user">{t('moduleConfig.emby.username')}</label>
+        <input id="emby-user" value={username} maxLength={128} disabled={busy} onChange={event => { setUsername(event.target.value); setSaved(false); onDirty(true); }} />
+      </div>
+      <div className="field">
+        <label htmlFor="emby-pass">{t('moduleConfig.emby.password')}</label>
+        <input id="emby-pass" type="password" value={password} maxLength={256} disabled={busy} placeholder={config.hasPassword ? t('moduleConfig.emby.passwordSaved') : ''} onChange={event => { setPassword(event.target.value); setClearPassword(false); setSaved(false); onDirty(true); }} />
+      </div>
+      {config.hasPassword && <label className="checkbox full"><input type="checkbox" checked={clearPassword} disabled={busy} onChange={event => { setClearPassword(event.target.checked); if (event.target.checked) setPassword(''); setSaved(false); onDirty(true); }} />{t('moduleConfig.emby.clearPassword')}</label>}
+      <label className="checkbox full"><input type="checkbox" checked={allowAllGroups} disabled={busy} onChange={event => { setAllowAllGroups(event.target.checked); setSaved(false); onDirty(true); }} />{t('moduleConfig.emby.allowAllGroups')}</label>
+      {!allowAllGroups && <div className="field full">
+        <label>{t('moduleConfig.emby.allowedGroups')}</label>
+        {groups.length ? <div className="ai-pill-row">
+          {groups.map(group => <label key={group.id} className="checkbox">
+            <input type="checkbox" checked={allowedGroupIds.includes(group.id)} disabled={busy} onChange={() => toggleGroup(group.id)} />
+            {group.title || String(group.id)}
+          </label>)}
+        </div> : <p className="help">{t('moduleConfig.emby.noGroups')}</p>}
+      </div>}
+      <div className="full ai-pill-row">
+        <button type="submit" className="primary" disabled={busy}>{t('common:actions.save')}</button>
+        <button type="button" disabled={busy || !config.hasPassword || !config.baseUrl} onClick={runTest}>{t('moduleConfig.emby.test')}</button>
+      </div>
+      {testResult && <p className="help full" role="status">{t('moduleConfig.emby.testOk', { username: testResult.username ?? config.username })}</p>}
+    </form>
+  </section>;
+}
+
+function SauceConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
+  const { t } = useTranslation();
+  const [config, setConfig] = useState<SauceConfigView>();
+  const [enabled, setEnabled] = useState(true);
+  const [defaultEngine, setDefaultEngine] = useState<SauceEngineMode>('auto');
+  const [allowGroups, setAllowGroups] = useState(true);
+  const [saucenaoKey, setSaucenaoKey] = useState('');
+  const [clearSaucenaoKey, setClearSaucenaoKey] = useState(false);
+  const [tracemoeKey, setTracemoeKey] = useState('');
+  const [clearTracemoeKey, setClearTracemoeKey] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const [saved, setSaved] = useState(false);
+
+  const load = useCallback(async () => {
+    setError(undefined);
+    try {
+      const cfg = await query<SauceConfigView>('/api/sauce/config');
+      setConfig(cfg);
+      setEnabled(cfg.enabled);
+      setDefaultEngine(cfg.defaultEngine);
+      setAllowGroups(cfg.allowGroups);
+      setSaucenaoKey(''); setClearSaucenaoKey(false);
+      setTracemoeKey(''); setClearTracemoeKey(false);
+      onDirty(false);
+    } catch (err) { setError(errorCode(err)); }
+  }, [onDirty]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    if (!config) return;
+    setBusy(true); setError(undefined); setSaved(false);
+    try {
+      const updated = await query<SauceConfigView>('/api/sauce/config', 'PUT', {
+        revision: config.revision,
+        enabled,
+        defaultEngine,
+        allowGroups,
+        ...(saucenaoKey.trim() ? { saucenaoKey: saucenaoKey.trim() } : {}),
+        ...(clearSaucenaoKey ? { clearSaucenaoKey: true } : {}),
+        ...(tracemoeKey.trim() ? { tracemoeKey: tracemoeKey.trim() } : {}),
+        ...(clearTracemoeKey ? { clearTracemoeKey: true } : {}),
+      });
+      setConfig(updated);
+      setSaucenaoKey(''); setClearSaucenaoKey(false);
+      setTracemoeKey(''); setClearTracemoeKey(false);
+      setSaved(true);
+      onDirty(false);
+    } catch (err) { setError(errorCode(err)); }
+    finally { setBusy(false); }
+  }
+
+  if (!config) return <section className="panel"><PanelHeader title={t('modules.sauceName')} description={t('moduleConfig.sauce.help')} error={error} />{!error && <p role="status">{t('state.loading')}</p>}</section>;
+  return <section className="panel">
+    <PanelHeader title={t('modules.sauceName')} description={t('moduleConfig.sauce.help')} error={error} saved={saved} />
+    <form className="config-grid" onSubmit={save}>
+      <label className="checkbox full"><input type="checkbox" checked={enabled} disabled={busy} onChange={event => { setEnabled(event.target.checked); setSaved(false); onDirty(true); }} />{t('moduleConfig.sauce.enabled')}</label>
+      <label className="checkbox full"><input type="checkbox" checked={allowGroups} disabled={busy} onChange={event => { setAllowGroups(event.target.checked); setSaved(false); onDirty(true); }} />{t('moduleConfig.sauce.allowGroups')}</label>
+      <div className="field full">
+        <label htmlFor="sauce-engine">{t('moduleConfig.sauce.defaultEngine')}</label>
+        <MiuixSelect id="sauce-engine" value={defaultEngine} disabled={busy} options={[
+          { value: 'auto', label: t('moduleConfig.sauce.engineAuto') },
+          { value: 'tracemoe', label: 'trace.moe' },
+          { value: 'saucenao', label: 'SauceNAO' },
+          { value: 'iqdb', label: 'IQDB' },
+        ]} onChange={value => { setDefaultEngine(value as SauceEngineMode); setSaved(false); onDirty(true); }} />
+      </div>
+      <div className="field">
+        <label htmlFor="sauce-saucenao-key">{t('moduleConfig.sauce.saucenaoKey')}</label>
+        <input id="sauce-saucenao-key" type="password" value={saucenaoKey} maxLength={256} disabled={busy} placeholder={config.hasSaucenaoKey ? t('moduleConfig.sauce.keySaved') : ''} onChange={event => { setSaucenaoKey(event.target.value); setClearSaucenaoKey(false); setSaved(false); onDirty(true); }} />
+      </div>
+      <div className="field">
+        <label htmlFor="sauce-tracemoe-key">{t('moduleConfig.sauce.tracemoeKey')}</label>
+        <input id="sauce-tracemoe-key" type="password" value={tracemoeKey} maxLength={256} disabled={busy} placeholder={config.hasTracemoeKey ? t('moduleConfig.sauce.keySaved') : ''} onChange={event => { setTracemoeKey(event.target.value); setClearTracemoeKey(false); setSaved(false); onDirty(true); }} />
+      </div>
+      {config.hasSaucenaoKey && <label className="checkbox"><input type="checkbox" checked={clearSaucenaoKey} disabled={busy} onChange={event => { setClearSaucenaoKey(event.target.checked); if (event.target.checked) setSaucenaoKey(''); setSaved(false); onDirty(true); }} />{t('moduleConfig.sauce.clearSaucenaoKey')}</label>}
+      {config.hasTracemoeKey && <label className="checkbox"><input type="checkbox" checked={clearTracemoeKey} disabled={busy} onChange={event => { setClearTracemoeKey(event.target.checked); if (event.target.checked) setTracemoeKey(''); setSaved(false); onDirty(true); }} />{t('moduleConfig.sauce.clearTracemoeKey')}</label>}
+      <div className="full"><button type="submit" className="primary" disabled={busy}>{t('common:actions.save')}</button></div>
+    </form>
+  </section>;
+}
+
 export function ModuleConfigPage({ moduleId, onDirty }: { moduleId: string; onDirty(dirty: boolean): void }) {
   switch (moduleId) {
     case 'alias': return <AliasConfig onDirty={onDirty} />;
@@ -958,6 +1158,8 @@ export function ModuleConfigPage({ moduleId, onDirty }: { moduleId: string; onDi
     case 'moderation': return <ModerationConfig onDirty={onDirty} />;
     case 'shuo': return <ShuoConfig onDirty={onDirty} />;
     case 'remind': return <RemindConfig onDirty={onDirty} />;
+    case 'emby': return <EmbyConfig onDirty={onDirty} />;
+    case 'sauce': return <SauceConfig onDirty={onDirty} />;
     default: return null;
   }
 }

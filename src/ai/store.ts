@@ -1111,6 +1111,16 @@ export class AiStore implements AiCredentialBackend {
     };
   }
 
+  sealModuleSecret(plaintext: string, owner: string, purpose: string): string {
+    if (this.#closed) throw new AppError('STORAGE_ERROR');
+    return this.#cipher.seal(plaintext, owner, purpose);
+  }
+
+  openModuleSecret(envelope: string, owner: string, purpose: string): string {
+    if (this.#closed) throw new AppError('STORAGE_ERROR');
+    return this.#cipher.open(envelope, owner, purpose);
+  }
+
   close(): void {
     if (this.#closed) return;
     this.#closed = true;

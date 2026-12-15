@@ -40,6 +40,10 @@ import { createShuoTelegramAdapter } from './shuo.js';
 import type { ShuoService } from '../modules/shuo.js';
 import { createRemindTelegramAdapter } from './remind.js';
 import type { RemindService } from '../modules/remind.js';
+import { createEmbyTelegramAdapter } from './emby.js';
+import type { EmbyService } from '../modules/emby.js';
+import { createSauceTelegramAdapter } from './sauce.js';
+import type { SauceService } from '../modules/sauce.js';
 
 export { createTelegramEffects } from './effects.js';
 export { SessionStore, sessionKey } from './session.js';
@@ -55,6 +59,8 @@ export interface TelegramDependencies {
   moderation?: ModerationService;
   shuo?: ShuoService;
   remind?: RemindService;
+  emby?: EmbyService;
+  sauce?: SauceService;
   health: ApiHealth & { recordUpdate(): void };
   logger?: { warn(obj: Record<string, unknown>): void };
   signal: AbortSignal;
@@ -209,6 +215,8 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
   const moderation = createModerationAdapter(bot, { service: deps.moderation, executor, access, configuration, health, signal });
   const shuo = deps.shuo ? createShuoTelegramAdapter(bot, { executor, access, configuration, sessions, health, signal }) : undefined;
   const remind = deps.remind ? createRemindTelegramAdapter(bot, { executor, access, configuration, sessions, health, signal }) : undefined;
+  const emby = deps.emby ? createEmbyTelegramAdapter(bot, { executor, emby: deps.emby, access, configuration, signal }) : undefined;
+  const sauce = deps.sauce ? createSauceTelegramAdapter(bot, { token: config.botToken, sauce: deps.sauce, configuration, signal }) : undefined;
 
   const edit = (operation: () => Promise<unknown>) => call(async () => {
     try { await operation(); }
@@ -1600,6 +1608,8 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     if (metadata.private && !privateChat) { await send(ctx, t('bot:privateOnly')); return; }
     if (await shuo?.command(ctx, name, argument)) return;
     if (await remind?.command(ctx, name, argument)) return;
+    if (await emby?.command(ctx, name, argument)) return;
+    if (await sauce?.command(ctx, name, argument)) return;
     if (await relay.command(ctx, name, argument)) return;
     if (await ai.command(ctx, name, argument)) return;
     switch (name) {
@@ -1885,6 +1895,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       if (moderation.isCallback(ctx)) { if (await moderation.acknowledge(ctx)) await next(); return; }
       if (shuo?.isCallback(ctx)) { if (await shuo.acknowledge(ctx)) await next(); return; }
       if (remind?.isCallback(ctx)) { if (await remind.acknowledge(ctx)) await next(); return; }
+      if (emby?.isCallback(ctx)) { await next(); return; }
       if (await ai.callback(ctx)) return;
       if (ctx.callbackQuery) {
         const parsed = panelCallback(ctx.callbackQuery.data ?? '');
@@ -1984,6 +1995,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         else if (moderation.isCallback(ctx)) await moderation.callback(ctx);
         else if (shuo?.isCallback(ctx)) await shuo.callback(ctx);
         else if (remind?.isCallback(ctx)) await remind.callback(ctx);
+        else if (emby?.isCallback(ctx)) await emby.callback(ctx);
         else await handleCallback(ctx);
         return;
       }

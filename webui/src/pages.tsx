@@ -428,13 +428,15 @@ export function SettingsPage({ onDirty, moduleId }: { onDirty(value: boolean): v
 }
 
 const moduleOrder: readonly string[] = [
-  'remind', 'rss', 'moderation', 'shuo', 'relay', 'alias', 'subconv', 'weather', 'rate', 'sticker',
+  'remind', 'emby', 'sauce', 'rss', 'moderation', 'shuo', 'relay', 'alias', 'subconv', 'weather', 'rate', 'sticker',
 ];
 
 function ModuleIcon({ id }: { id: string }) {
   const props = { width: 20, height: 20, viewBox: '0 0 20 20', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true };
   switch (id) {
     case 'remind': return <svg {...props}><circle cx="10" cy="11" r="6" /><path d="M10 8v3.2l2.2 1.3M7.2 3.2L5 5M12.8 3.2L15 5" /></svg>;
+    case 'emby': return <svg {...props}><rect x="3" y="4.5" width="14" height="11" rx="2" /><path d="M8.5 7.8l4 2.2-4 2.2V7.8z" /></svg>;
+    case 'sauce': return <svg {...props}><circle cx="9.2" cy="9.2" r="5.2" /><path d="M13.2 13.2l3.3 3.3M7.2 9.2h4M9.2 7.2v4" /></svg>;
     case 'rss': return <svg {...props}><circle cx="5.5" cy="14.5" r="1.4" fill="currentColor" stroke="none" /><path d="M4.5 9.5a6 6 0 0 1 6 6M4.5 4.8a10.7 10.7 0 0 1 10.7 10.7" /></svg>;
     case 'moderation': return <svg {...props}><path d="M10 2.8l6 2.5v4.5c0 3.7-2.6 6.4-6 7.6-3.4-1.2-6-3.9-6-7.6V5.3l6-2.5z" /><path d="M7.5 10.2l1.8 1.8 3.4-3.6" /></svg>;
     case 'shuo': return <svg {...props}><path d="M4 14.5l.8-3.2L12.8 3.3a1.5 1.5 0 0 1 2.1 2.1l-8 8-2.9 1.1z" /><path d="M4 16.5h12" /></svg>;

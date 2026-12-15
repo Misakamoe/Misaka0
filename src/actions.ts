@@ -34,6 +34,10 @@ import type { ShuoService } from './modules/shuo.js';
 import { registerShuoActions } from './modules/shuo-actions.js';
 import type { RemindService } from './modules/remind.js';
 import { registerRemindActions } from './modules/remind-actions.js';
+import type { EmbyService } from './modules/emby.js';
+import { registerEmbyActions } from './modules/emby-actions.js';
+import type { SauceService } from './modules/sauce.js';
+import { registerSauceActions } from './modules/sauce-actions.js';
 
 export type InvocationSource = 'telegram' | 'http' | 'ai' | 'policy';
 export interface InvocationInput {
@@ -150,12 +154,15 @@ export interface ActionServices {
   moderation?: ModerationService;
   shuo?: ShuoService;
   remind?: RemindService;
+  emby?: EmbyService;
+  sauce?: SauceService;
   effects: TelegramEffects;
   status: () => RuntimeStatus;
   logs?: (filter?: LogExportInput) => LogExport;
   aiEnabled?: boolean;
   ai?: AiService;
   aiNativeDelivery?: (context: InvocationContext, file: { bytes: Uint8Array; name: string; mimeType: string }) => Promise<void>;
+  aiReadOwnedImage?: (context: InvocationContext, reference: string, signal: AbortSignal) => Promise<{ bytes: Uint8Array; mimeType: string; name: string }>;
   aiPolicy?: {
     available: (context: InvocationContext) => boolean;
     authorize: (context: InvocationContext, actionId: string, effect: Effect) => void;
@@ -244,6 +251,11 @@ export class ActionExecutor {
     if (services.moderation) registerModerationActions(this, services.moderation);
     if (services.shuo) registerShuoActions(this, services.shuo);
     if (services.remind) registerRemindActions(this, services.remind);
+    if (services.emby) registerEmbyActions(this, services.emby, { deliverNative: services.aiNativeDelivery });
+    if (services.sauce) registerSauceActions(this, services.sauce, {
+      readOwnedImage: services.aiReadOwnedImage,
+      deliverNative: services.aiNativeDelivery,
+    });
     if (services.ai) registerAiActions(this, services.ai);
   }
 
@@ -363,7 +375,7 @@ export class ActionExecutor {
       const root = action.id.includes('.') ? action.id.split('.')[0]! : '';
       let group = 'other';
       if (root === 'core' || root === 'modules' || root === 'groups' || root === 'telegram') group = 'core';
-      else if (['alias', 'rss', 'rate', 'weather', 'sticker', 'subconv', 'relay', 'remind'].includes(root)) group = root;
+      else if (['alias', 'rss', 'rate', 'weather', 'sticker', 'subconv', 'relay', 'remind', 'emby', 'sauce'].includes(root)) group = root;
       else if (action.id === 'ai.search' || action.id === 'ai.fetch') group = 'search';
       else if (action.id.startsWith('ai.memory.')) group = 'memory';
       else if (action.id.startsWith('ai.automation') || action.id.startsWith('ai.jobs')) group = 'automation';

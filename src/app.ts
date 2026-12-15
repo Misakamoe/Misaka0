@@ -24,6 +24,8 @@ import { ModerationService } from './modules/moderation.js';
 import { ShuoService } from './modules/shuo.js';
 import { createShuoGithubClient, type ShuoGithubClient } from './modules/shuo-github.js';
 import { RemindService } from './modules/remind.js';
+import { EmbyService, type EmbyHttpTransport } from './modules/emby.js';
+import { SauceService, type SauceHttpTransport } from './modules/sauce.js';
 import { createRemindTransport } from './telegram/remind.js';
 import { createModerationEffects } from './telegram/moderation-effects.js';
 import type { StickerConverter } from './modules/sticker-media.js';
@@ -71,6 +73,8 @@ export interface ApplicationOptions {
   resources?: ResourcePolicy;
   statusMetrics?: Pick<SystemMetrics, 'start' | 'snapshot' | 'stop'>;
   shuoGithub?: ShuoGithubClient;
+  embyTransport?: EmbyHttpTransport;
+  sauceTransport?: SauceHttpTransport;
 }
 
 function apiCode(error: unknown): string {
@@ -203,12 +207,16 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
     transport: createRemindTransport(bot, metrics),
     onError: error => { if (!stopping) logger.warn({ event: 'remind_error', code: error instanceof AppError ? error.code : 'INTERNAL_ERROR' }); },
   });
+  const secretCipher = ai.secretCipher();
+  const emby = new EmbyService(storage, { cipher: secretCipher, transport: options.embyTransport, isAdmin: id => access.isAdmin(id) });
+  const sauce = new SauceService(storage, { cipher: secretCipher, transport: options.sauceTransport, isAdmin: id => access.isAdmin(id) });
   const executor: ActionExecutor = new ActionExecutor({
-    access, configuration, aliases, rss, rate, weather, stickers, subconv, relay, moderation, shuo, remind, ai, effects: createTelegramEffects(bot, configuration, metrics, config.adminIds), status,
+    access, configuration, aliases, rss, rate, weather, stickers, subconv, relay, moderation, shuo, remind, emby, sauce, ai, effects: createTelegramEffects(bot, configuration, metrics, config.adminIds), status,
     logs: filter => logBuffer.exportText(undefined, filter),
     aiPolicy: { available: context => ai.available(context), authorize: (context, id, effect) => ai.authorize(context, id, effect),
       approvalExempt: (context, id) => ai.approvalExempt(context, id) },
     aiNativeDelivery: (context, file) => ai.deliverNative(context, file),
+    aiReadOwnedImage: (context, reference, signal) => ai.readOwnedImage(context, reference, signal),
     onResult: (context, id, result) => ai.observeAction(context, id, result),
     audit: record => (record.outcome === 'succeeded' || record.outcome === 'pending_confirmation' ? logger.info : logger.warn).call(logger, { event: 'action', component: 'action', ...record }),
     groupAdmin: async (chatId, userId, signal) => {
@@ -217,7 +225,7 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
     },
   });
   ai.attachExecutor(executor);
-  const telegram = createTelegramAdapter(bot, { config, executor, access, configuration, stickers, relay, moderation, shuo, remind, ai, health: metrics, logger, signal: shutdown.signal });
+  const telegram = createTelegramAdapter(bot, { config, executor, access, configuration, stickers, relay, moderation, shuo, remind, emby, sauce, ai, health: metrics, logger, signal: shutdown.signal });
   const completion = Promise.withResolvers<void>();
   // Consumers may attach after start; an early startup failure must not be unhandled.
   void completion.promise.catch(() => undefined);
@@ -336,6 +344,8 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
           relay.initialize(),
           shuo.initialize(),
           remind.initialize(),
+          emby.initialize(),
+          sauce.initialize(),
           ai.initialize(),
         ]);
         await moderation.initialize();
@@ -394,6 +404,6 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
     return stopTask;
   }
 
-  return { start, stop, done: completion.promise, status, bot, executor, access, configuration, rss, rate, weather, relay, shuo, remind, ai,
+  return { start, stop, done: completion.promise, status, bot, executor, access, configuration, rss, rate, weather, relay, shuo, remind, emby, sauce, ai,
     get web() { return web; }, get runner() { return runner; } };
 }

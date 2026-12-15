@@ -130,6 +130,8 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     ['/api/alias', 'alias.list'],
     ['/api/subconv/settings', 'subconv.settings.get'],
     ['/api/relay/settings', 'relay.settings.get'],
+    ['/api/emby/config', 'emby.config.get'],
+    ['/api/sauce/config', 'sauce.config.get'],
     ['/api/rss/recommendations', 'rss.recommendations'],
   ]) {
     app.get(path!, async (request, reply) => sendResult(reply, await deps.executor.execute(context(request), action!, request.query)));
@@ -191,6 +193,8 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     ['POST', '/api/alias/add', 'alias.add'], ['POST', '/api/alias/remove', 'alias.remove'],
     ['PUT', '/api/subconv/settings', 'subconv.settings.set'], ['POST', '/api/subconv/settings/reset', 'subconv.settings.reset'],
     ['PUT', '/api/relay/settings', 'relay.settings.set'],
+    ['PUT', '/api/emby/config', 'emby.config.update'], ['POST', '/api/emby/test', 'emby.test'],
+    ['PUT', '/api/sauce/config', 'sauce.config.update'],
   ] as const) {
     app.route({ method, url: path, handler: async (request, reply) => sendResult(reply, await deps.executor.execute(context(request), action, request.body)) });
   }

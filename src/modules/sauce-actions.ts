@@ -1,0 +1,86 @@
+import { emptyInputSchema } from '../../shared/schemas/index.js';
+import {
+  sauceConfigUpdateInputSchema,
+  sauceConfigViewSchema,
+  sauceSearchInputSchema,
+  sauceSearchResultSchema,
+} from '../../shared/schemas/sauce.js';
+import type { ActionExecutor, InvocationContext } from '../actions.js';
+import { AppError } from '../errors.js';
+import type { SauceService } from './sauce.js';
+
+export function registerSauceActions(
+  executor: ActionExecutor,
+  service: SauceService,
+  options: {
+    readOwnedImage?: (context: InvocationContext, reference: string, signal: AbortSignal) => Promise<{ bytes: Uint8Array; mimeType: string; name: string }>;
+    deliverNative?: (context: InvocationContext, file: { bytes: Uint8Array; name: string; mimeType: string }, signal?: AbortSignal) => Promise<void>;
+  } = {},
+): void {
+  const adminConfig = { scopes: ['private'], sources: ['http', 'telegram'], permission: 'superadmin', aiVisible: false, timeoutMs: 10_000 } as const;
+
+  executor.register({
+    ...adminConfig,
+    id: 'sauce.config.get',
+    effect: 'read',
+    input: emptyInputSchema,
+    output: sauceConfigViewSchema,
+    execute: () => service.config(),
+  });
+
+  executor.register({
+    ...adminConfig,
+    id: 'sauce.config.update',
+    effect: 'write',
+    input: sauceConfigUpdateInputSchema,
+    output: sauceConfigViewSchema,
+    execute: input => service.updateConfig(input),
+  });
+
+  executor.register({
+    id: 'sauce.search',
+    scopes: ['private', 'group'],
+    sources: ['telegram', 'http', 'ai'],
+    permission: 'any',
+    effect: 'read',
+    timeoutMs: 30_000,
+    aiVisible: true,
+    aiDescription: 'Reverse image search (anime scenes via trace.moe, artwork via SauceNAO, booru via IQDB). Pass an unexpired cached imageRef from the user\'s uploaded image in this conversation, OR a public HTTPS imageUrl. Returns matched title, author, episode/timestamp, similarity score, and source URLs.',
+    input: sauceSearchInputSchema,
+    output: sauceSearchResultSchema,
+    execute: async (input, context) => {
+      let bytes: Uint8Array;
+      let mimeType: string;
+      if (input.imageRef) {
+        if (!options.readOwnedImage) throw new AppError('UNAVAILABLE');
+        const loaded = await options.readOwnedImage(context, input.imageRef, context.signal);
+        bytes = loaded.bytes;
+        mimeType = loaded.mimeType;
+      } else if (input.imageUrl) {
+        const loaded = await service.fetchImageFromUrl(input.imageUrl, context.signal);
+        bytes = loaded.bytes;
+        mimeType = loaded.mimeType;
+      } else {
+        throw new AppError('INVALID_INPUT');
+      }
+      const result = await service.searchByBytes(context, bytes, mimeType, {
+        engine: input.engine,
+        limit: input.limit,
+      });
+      let previewDelivered: boolean | undefined;
+      if (context.source === 'ai' && input.sendPreview && options.deliverNative) {
+        const bestThumb = result.matches.find(item => item.similarity >= 60 && item.thumbnailUrl)?.thumbnailUrl;
+        if (bestThumb) {
+          const preview = await service.fetchPreviewImage(bestThumb, context.signal);
+          if (preview) {
+            try {
+              await options.deliverNative(context, preview, context.signal);
+              previewDelivered = true;
+            } catch { previewDelivered = false; }
+          }
+        }
+      }
+      return previewDelivered !== undefined ? { ...result, previewDelivered } : result;
+    },
+  });
+}

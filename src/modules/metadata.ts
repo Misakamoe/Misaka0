@@ -30,3 +30,9 @@ export const shuoMetadata: ModuleMetadata = {
 export const remindMetadata: ModuleMetadata = {
   id: 'remind', nameKey: 'web:modules.remindName', descriptionKey: 'web:modules.remindDescription', schema_version: 1, configurable: true,
 };
+export const embyMetadata: ModuleMetadata = {
+  id: 'emby', nameKey: 'web:modules.embyName', descriptionKey: 'web:modules.embyDescription', schema_version: 1, configurable: true,
+};
+export const sauceMetadata: ModuleMetadata = {
+  id: 'sauce', nameKey: 'web:modules.sauceName', descriptionKey: 'web:modules.sauceDescription', schema_version: 1, configurable: true,
+};

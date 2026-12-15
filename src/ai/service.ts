@@ -1402,6 +1402,25 @@ export class AiService implements AiTelegramPort {
     return payload.data.file;
   }
 
+  secretCipher(): { seal(plaintext: string, owner: string, purpose: string): string; open(envelope: string, owner: string, purpose: string): string } {
+    return {
+      seal: (plaintext, owner, purpose) => {
+        if (!this.store) throw new AppError('UNAVAILABLE');
+        return this.store.sealModuleSecret(plaintext, owner, purpose);
+      },
+      open: (envelope, owner, purpose) => {
+        if (!this.store) throw new AppError('UNAVAILABLE');
+        return this.store.openModuleSecret(envelope, owner, purpose);
+      },
+    };
+  }
+
+  async readOwnedImage(context: InvocationContext, reference: string, signal: AbortSignal): Promise<{ bytes: Uint8Array; mimeType: string; name: string }> {
+    const loaded = await this.loadReadableMedia(context, reference, signal);
+    if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(loaded.mimeType)) throw new AppError('INVALID_INPUT');
+    return { bytes: loaded.bytes, mimeType: loaded.mimeType, name: loaded.name };
+  }
+
   async deliverCachedFile(context: InvocationContext, reference: string): Promise<{
     reference: string; name: string; mimeType: string; size: number; delivered: boolean; expiresAt?: string;
   }> {

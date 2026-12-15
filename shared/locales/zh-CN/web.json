@@ -253,7 +253,9 @@
         "alias": "别名",
         "core": "基础信息",
         "ai": "AI 工具",
-        "other": "其他"
+        "other": "其他",
+        "emby": "Emby 求片",
+        "sauce": "以图搜图"
       },
       "effects": {
         "read": "读取",
@@ -856,7 +858,11 @@
     "remindName": "定时指令",
     "remindDescription": "通过 /remind 或御坂网络创建零 Token 消耗的闹钟级定时提醒",
     "moderationName": "风纪委员（群管理）",
-    "moderationDescription": "在已许可学区内通过 /mod 管理入群核验、反广告、AI 举报审查与每日摘要"
+    "moderationDescription": "在已许可学区内通过 /mod 管理入群核验、反广告、AI 举报审查与每日摘要",
+    "embyName": "Emby 求片",
+    "embyDescription": "对接 Emby 求片站，支持带海报搜索、热门榜单、选季补全与群权限开放",
+    "sauceName": "以图搜图",
+    "sauceDescription": "通过 trace.moe、SauceNAO 与 IQDB 检索番剧截图与二次元插画出处"
   },
   "preferences": {
     "title": "个体偏好",
@@ -1063,6 +1069,32 @@
       "wd4": "周四",
       "wd5": "周五",
       "wd6": "周六"
+    },
+    "emby": {
+      "help": "配置 Emby 求片站地址、登录账号密码（加密存储）及允许使用的授权群。同时自动向 AI 暴露搜片与求片工具。",
+      "enabled": "启用 Emby 求片模块",
+      "baseUrl": "求片站地址（HTTPS）",
+      "username": "登录账号",
+      "password": "登录密码",
+      "passwordSaved": "已加密保存（留空保持不变）",
+      "clearPassword": "清空已保存密码",
+      "allowAllGroups": "对所有已授权群开放使用",
+      "allowedGroups": "指定开放群聊",
+      "noGroups": "暂无已授权群聊，请先在群聊管理中授权群聊。",
+      "test": "测试登录",
+      "testOk": "连接成功，当前账号：{{username}}"
+    },
+    "sauce": {
+      "help": "配置以图搜图默认引擎与可选 API 密钥（加密存储）。trace.moe 与 IQDB 免密钥可用，配置 SauceNAO 密钥可大幅提升插画识图命中率。",
+      "enabled": "启用以图搜图模块",
+      "allowGroups": "允许在已授权群聊中使用",
+      "defaultEngine": "默认识图模式",
+      "engineAuto": "自动综合（推荐）",
+      "saucenaoKey": "SauceNAO API 密钥（可选）",
+      "tracemoeKey": "trace.moe API 密钥（可选）",
+      "keySaved": "已加密保存（留空保持不变）",
+      "clearSaucenaoKey": "清空 SauceNAO 密钥",
+      "clearTracemoeKey": "清空 trace.moe 密钥"
     }
   }
 }

@@ -26,6 +26,8 @@ export const commands = [
   { name: 'relay', admin: true, private: true, menu: true },
   { name: 'shuo', admin: true, private: true, menu: true },
   { name: 'remind', admin: false, private: false, menu: true },
+  { name: 'emby', admin: false, private: false, menu: true },
+  { name: 'sauce', admin: false, private: false, menu: true },
   { name: 'mod', admin: false, private: false, group: true, menu: true },
   { name: 'report', admin: false, private: false, group: true, menu: true },
   { name: 'warn', admin: false, private: false, group: true },
