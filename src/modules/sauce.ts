@@ -466,8 +466,8 @@ export class SauceService {
         enginesUsed.push('tracemoe');
         try {
           const hits = await this.queryTraceMoe(bytes, mimeType, tracemoeKey, context.signal);
-          // trace.moe recommends >=87% to avoid false positives on non-anime images in auto mode.
-          collected.push(...(mode === 'auto' ? hits.filter(h => h.similarity >= 87) : hits));
+          // trace.moe produces false positives around 87-89% on non-anime images; require >=90% in auto mode.
+          collected.push(...(mode === 'auto' ? hits.filter(h => h.similarity >= 90) : hits));
         } catch (err) { warnings.push(err instanceof AppError && err.code === 'RATE_LIMITED' ? 'tracemoe_rate_limited' : 'tracemoe_unavailable'); }
         return;
       }

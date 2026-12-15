@@ -533,6 +533,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
         skip_entity_detection: true,
       };
     } else content = rich(run.text);
+    if (!content.blocks.length) return;
     if (run.target.chat.type !== 'private') content.blocks.push(...buttons(run.panel).map(row => ({ type: 'buttons' as const, buttons: row })));
     if (run.target.chat.type === 'private') {
       await api(s => bot.api.sendRichMessageDraft(run.target.chat.id, run.draftId, content, {

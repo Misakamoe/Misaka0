@@ -45,7 +45,7 @@ export function registerSauceActions(
     effect: 'read',
     timeoutMs: 30_000,
     aiVisible: true,
-    aiDescription: 'Reverse image search (anime scenes via trace.moe, artwork via SauceNAO, booru via IQDB). Pass an unexpired cached imageRef from the user\'s uploaded image in this conversation, OR a public HTTPS imageUrl. Returns matched title, author, episode/timestamp, similarity score, and source URLs.',
+    aiDescription: 'Reverse image search (anime frames via trace.moe, illustrations/posters via SauceNAO, booru via IQDB). Pass an unexpired cached imageRef from this conversation OR a public HTTPS imageUrl. Note: trace.moe scores are anime-frame fingerprint similarities and are NOT directly comparable to SauceNAO scores—for live-action photos or non-anime artwork, prioritize SauceNAO/IQDB results and treat trace.moe matches skeptically.',
     input: sauceSearchInputSchema,
     output: sauceSearchResultSchema,
     execute: async (input, context) => {

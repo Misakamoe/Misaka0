@@ -16,7 +16,8 @@ export const embyMediaItemSchema = z.strictObject({
   posterPath: z.string().max(2048).optional(),
   posterUrl: z.string().max(2048).optional(),
   status: embyMediaStatusSchema,
-  missingSeasons: z.array(z.number().int().min(0).max(200)).max(200).optional(),
+  missingSeasons: z.array(z.number().int().min(1).max(200)).max(200).optional(),
+  hasMissingSpecials: z.boolean().optional(),
   raw: z.record(z.string(), z.unknown()).optional(),
 });
 export type EmbyMediaItem = z.infer<typeof embyMediaItemSchema>;

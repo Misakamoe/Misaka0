@@ -374,7 +374,16 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
       const t = translator(inv.language);
       if (!id) return;
       if (action === 'ok') {
-        await call(() => bot.api.editMessageReplyMarkup(message.chat.id, message.message_id, { reply_markup: { inline_keyboard: [] } }, apiSignal)).catch(() => undefined);
+        const body = ('text' in message && typeof message.text === 'string' && message.text.trim())
+          ? message.text.trim()
+          : t('bot:remind.firedTitle');
+        await call(() => bot.api.editMessageText(message.chat.id, message.message_id, {
+          blocks: [
+            { type: 'paragraph', text: body },
+            { type: 'paragraph', text: `✓ ${t('bot:remind.acknowledge')}` },
+          ],
+          skip_entity_detection: true,
+        }, {}, apiSignal)).catch(() => undefined);
         return;
       }
       const minutes = Number(action);

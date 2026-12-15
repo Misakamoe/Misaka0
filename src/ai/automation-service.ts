@@ -97,8 +97,10 @@ export class AiAutomations {
       aiDescription: 'Update an existing AI automation at its current revision (requires human confirmation; expiresAt must be in the future and within 366 days).',
       effect: 'write', target: validatedTarget, execute: (input, context) => this.update(context, input.id, input.revision, input.definition) });
     executor.register({ ...common, id: 'ai.automations.pause', input: automationMutationSchema, output: automationViewSchema,
+      aiDescription: 'Reversibly pause an active AI automation at its current revision without deleting it (executes directly in private chat; requires confirmation in groups).',
       effect: 'personal_write', target, execute: (input, context) => this.pause(context, input.id, input.revision) });
     executor.register({ ...common, id: 'ai.automations.remove', input: automationMutationSchema, output: z.strictObject({ removed: z.boolean() }),
+      aiDescription: 'PERMANENTLY and irreversibly delete an AI automation at its current revision (always requires human confirmation). Do NOT call this when the user only wants to pause a task.',
       effect: 'destructive', target, execute: async (input, context) => {
         this.human(context);
         const scope = aiScope(context);

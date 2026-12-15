@@ -83,32 +83,61 @@ function parseEngineArg(argument: string): SauceEngineMode | undefined {
   return undefined;
 }
 
+const ENGINE_ORDER = ['saucenao', 'iqdb', 'tracemoe'] as const;
+const ENGINE_LABEL: Record<(typeof ENGINE_ORDER)[number], string> = {
+  saucenao: 'SauceNAO',
+  iqdb: 'IQDB',
+  tracemoe: 'trace.moe',
+};
+
+function pickLeadMatch(matches: SauceSearchResult['matches']) {
+  return matches.find(m => m.engine === 'saucenao' && m.urls[0])
+    ?? matches.find(m => m.engine === 'iqdb' && m.urls[0])
+    ?? matches[0];
+}
+
 function buildResultRichContent(t: ReturnType<typeof translator>, result: SauceSearchResult, preview?: InputFile): RichContent {
   const blocks: RichBlocks = [];
   if (preview) {
     blocks.push({ type: 'photo', photo: { type: 'photo', media: preview } });
   }
   blocks.push({ type: 'paragraph', text: { type: 'bold', text: t('bot:sauce.title') } });
-  for (let i = 0; i < Math.min(result.matches.length, 5); i++) {
-    const m = result.matches[i]!;
-    const runs: RichText[] = [
-      { type: 'bold', text: `${i + 1}. [${m.similarity.toFixed(1)}%] ` },
-      m.urls[0] ? { type: 'url', text: m.title, url: m.urls[0] } : m.title,
-    ];
-    const details: string[] = [];
-    if (m.author) details.push(`${t('bot:sauce.author')}: ${m.author}`);
-    if (m.episode) details.push(`EP ${m.episode}${m.timestamp ? ` @ ${m.timestamp}` : ''}`);
-    else if (m.timestamp) details.push(m.timestamp);
-    if (m.sourceName) details.push(m.sourceName);
-    if (details.length) runs.push('\n', details.join(' · '));
-    blocks.push({ type: 'paragraph', text: runs });
+
+  const presentEngines = ENGINE_ORDER.filter(engine => result.matches.some(m => m.engine === engine));
+  const grouped = presentEngines.length > 1;
+  const groups = grouped
+    ? presentEngines.map(engine => ({
+      engine,
+      items: result.matches.filter(m => m.engine === engine).slice(0, 3),
+    }))
+    : [{ engine: presentEngines[0], items: result.matches.slice(0, 5) }];
+
+  for (const group of groups) {
+    if (grouped && group.engine) {
+      blocks.push({ type: 'paragraph', text: { type: 'bold', text: `▸ ${ENGINE_LABEL[group.engine]}` } });
+    }
+    for (let i = 0; i < group.items.length; i++) {
+      const m = group.items[i]!;
+      const runs: RichText[] = [
+        { type: 'bold', text: `${i + 1}. [${m.similarity.toFixed(1)}%] ` },
+        m.urls[0] ? { type: 'url', text: m.title, url: m.urls[0] } : m.title,
+      ];
+      const details: string[] = [];
+      if (m.author) details.push(`${t('bot:sauce.author')}: ${m.author}`);
+      if (m.episode) details.push(`EP ${m.episode}${m.timestamp ? ` @ ${m.timestamp}` : ''}`);
+      else if (m.timestamp) details.push(m.timestamp);
+      if (m.sourceName) details.push(m.sourceName);
+      if (details.length) runs.push('\n', details.join(' · '));
+      blocks.push({ type: 'paragraph', text: runs });
+    }
   }
   if (result.warnings.includes('saucenao_key_missing')) {
     blocks.push({ type: 'blockquote', blocks: [{ type: 'paragraph', text: t('bot:sauce.saucenaoKeyHint') }] });
   }
-  const topUrl = result.matches[0]?.urls[0];
+  const lead = pickLeadMatch(result.matches);
+  const topUrl = lead?.urls[0];
   if (topUrl) {
-    blocks.push({ type: 'buttons', buttons: [{ text: result.matches[0]!.sourceName || 'Source', url: topUrl, style: 'primary' }] });
+    blocks.push({ type: 'buttons', buttons: [{ text: lead.sourceName || ENGINE_LABEL[lead.engine], url: topUrl, style: 'primary' }] });
   }
   return { blocks, skip_entity_detection: true };
 }
@@ -172,7 +201,7 @@ export function createSauceTelegramAdapter(bot: Bot, deps: {
         return true;
       }
 
-      const bestThumb = result.matches[0]?.thumbnailUrl;
+      const bestThumb = pickLeadMatch(result.matches)?.thumbnailUrl ?? result.matches.find(m => m.thumbnailUrl)?.thumbnailUrl;
       if (bestThumb) {
         const preview = await deps.sauce.fetchPreviewImage(bestThumb, deps.signal);
         if (preview) {

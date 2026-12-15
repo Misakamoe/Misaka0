@@ -220,9 +220,13 @@ function normalizeMediaItem(baseUrl: string, entry: unknown): EmbyMediaItem | un
   const overview = string(obj.overview).trim().slice(0, 1000) || undefined;
   const originalTitle = string(obj.original_title ?? obj.originalTitle).trim().slice(0, 256) || undefined;
   const missingRaw = obj.missing_seasons ?? obj.missingSeasons;
-  const missingSeasons = Array.isArray(missingRaw)
-    ? missingRaw.map(v => number(v)).filter((v): v is number => v !== undefined && Number.isInteger(v) && v >= 0 && v <= 200)
+  const allMissing = Array.isArray(missingRaw)
+    ? [...new Set(missingRaw.map(v => number(v)).filter((v): v is number => v !== undefined && Number.isInteger(v) && v >= 0 && v <= 200))].sort((a, b) => a - b)
     : undefined;
+  const hasMissingSpecials = allMissing?.includes(0) ?? false;
+  const missingSeasons = allMissing ? allMissing.filter(s => s > 0) : undefined;
+  const rawStatus = normalizeStatus(obj.status);
+  const status = rawStatus === 'partial' && allMissing !== undefined && missingSeasons!.length === 0 ? 'in_library' : rawStatus;
   return {
     title: title.slice(0, 256),
     ...(originalTitle ? { originalTitle } : {}),
@@ -234,8 +238,9 @@ function normalizeMediaItem(baseUrl: string, entry: unknown): EmbyMediaItem | un
     ...(voteAverage !== undefined && voteAverage >= 0 && voteAverage <= 10 ? { voteAverage: Math.round(voteAverage * 10) / 10 } : {}),
     ...(posterPath ? { posterPath: posterPath.slice(0, 2048) } : {}),
     ...(posterUrl ? { posterUrl: posterUrl.slice(0, 2048) } : {}),
-    status: normalizeStatus(obj.status),
+    status,
     ...(missingSeasons ? { missingSeasons } : {}),
+    ...(hasMissingSpecials ? { hasMissingSpecials: true } : {}),
     raw: obj,
   };
 }
