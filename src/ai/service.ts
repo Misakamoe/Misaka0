@@ -1155,6 +1155,7 @@ export class AiService implements AiTelegramPort {
     const now = this.now();
     if (this.lastAutoCompactAt > 0 && now - this.lastAutoCompactAt < minIntervalMs) return undefined;
     try {
+      this.store.pruneStaleRecords();
       const { totalBytes, freelistBytes } = this.store.storageFreelistBytes();
       const shouldCompact = freelistBytes >= 262_144 || (totalBytes > 0 && freelistBytes >= 65_536 && freelistBytes * 4 >= totalBytes);
       if (!shouldCompact) return undefined;
@@ -1730,6 +1731,9 @@ export class AiService implements AiTelegramPort {
       continuation = json({ ...checkpoint, native: undefined });
     }
     active.run = this.store!.runUpdate(active.scope, active.run.id, { revision: active.run.revision, state, continuation });
+    if (state === 'failed' || state === 'cancelled') {
+      this.store?.deletePrefixReceipt(active.scope, active.checkpoint.prefixId);
+    }
   }
 
   private async initialMessages(active: ActiveRun, maxContextBytes = MAX_CONTEXT_BYTES): Promise<GenerationRequest['messages']> {
@@ -2028,8 +2032,10 @@ export class AiService implements AiTelegramPort {
           throw new AppError('AI_RESPONSE_INCOMPLETE');
         }
         await this.finishDelivery(active, generated, runReasoning.trim() || undefined);
-        checkpoint.native = undefined; checkpoint.pending = []; checkpoint.results = [];
+        const finishedPrefixId = checkpoint.prefixId;
+        checkpoint.native = undefined; checkpoint.pending = []; checkpoint.results = []; checkpoint.prefixId = undefined;
         this.save(active, 'completed');
+        this.store?.deletePrefixReceipt(active.scope, finishedPrefixId);
         break;
       }
     } catch (error) {

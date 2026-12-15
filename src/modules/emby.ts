@@ -499,11 +499,18 @@ export class EmbyService {
     const creds = this.assertUsable(context);
     const payload = this.buildUpstreamPayload(target);
     const raw = object(await this.apiJson(creds, 'POST', '/api/request/seasons', context.signal, payload));
-    const missing = list(raw.missing_seasons).map(v => number(v)).filter((v): v is number => v !== undefined && Number.isInteger(v) && v >= 0 && v <= 200);
+    const allMissing = [...new Set(
+      list(raw.missing_seasons).map(v => number(v)).filter((v): v is number => v !== undefined && Number.isInteger(v) && v >= 0 && v <= 200),
+    )].sort((a, b) => a - b);
+    const hasMissingSpecials = allMissing.includes(0);
+    const missingSeasons = allMissing.filter(s => s > 0);
+    const rawStatus = normalizeStatus(raw.status);
+    const status = rawStatus === 'partial' && missingSeasons.length === 0 ? 'in_library' : rawStatus;
     return {
       title: target.title,
-      status: normalizeStatus(raw.status),
-      missingSeasons: [...new Set(missing)].sort((a, b) => a - b),
+      status,
+      missingSeasons,
+      ...(hasMissingSpecials ? { hasMissingSpecials: true } : {}),
     };
   }
 

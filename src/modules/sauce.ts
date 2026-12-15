@@ -464,8 +464,11 @@ export class SauceService {
       }
       if (engine === 'tracemoe') {
         enginesUsed.push('tracemoe');
-        try { collected.push(...await this.queryTraceMoe(bytes, mimeType, tracemoeKey, context.signal)); }
-        catch (err) { warnings.push(err instanceof AppError && err.code === 'RATE_LIMITED' ? 'tracemoe_rate_limited' : 'tracemoe_unavailable'); }
+        try {
+          const hits = await this.queryTraceMoe(bytes, mimeType, tracemoeKey, context.signal);
+          // trace.moe recommends >=87% to avoid false positives on non-anime images in auto mode.
+          collected.push(...(mode === 'auto' ? hits.filter(h => h.similarity >= 87) : hits));
+        } catch (err) { warnings.push(err instanceof AppError && err.code === 'RATE_LIMITED' ? 'tracemoe_rate_limited' : 'tracemoe_unavailable'); }
         return;
       }
       enginesUsed.push('iqdb');
@@ -490,7 +493,14 @@ export class SauceService {
       }
     }
 
-    collected.sort((a, b) => b.similarity - a.similarity);
+    const rankScore = (m: SauceMatch): number => {
+      if (mode !== 'auto') return m.similarity;
+      // SauceNAO and trace.moe similarities are on different scales; boost SauceNAO/IQDB on confident hits.
+      if (m.engine === 'saucenao' && m.similarity >= 65) return m.similarity + 25;
+      if (m.engine === 'iqdb' && m.similarity >= 70) return m.similarity + 10;
+      return m.similarity;
+    };
+    collected.sort((a, b) => rankScore(b) - rankScore(a) || b.similarity - a.similarity);
     const deduped: SauceMatch[] = [];
     const seenUrl = new Set<string>();
     for (const match of collected) {

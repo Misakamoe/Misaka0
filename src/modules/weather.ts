@@ -308,7 +308,9 @@ export class WeatherService {
         result.humidity = data.humidity === undefined ? null : Math.round((number(data.humidity) ?? 0) * 100);
         result.windKph = number(object(object(data.wind).speed).value) === undefined ? null : number(object(object(data.wind).speed).value)! * 3.6;
         result.precipitation = number(object(object(data.precipitation).amount).value) ?? null;
-        const obs = string(data.currentTime) || string(data.obsTime) || string(object(data.metadata).reportedTime);
+        const meta = object(data.metadata);
+        const obs = string(data.currentTime) || string(data.obsTime) || string(data.updateTime)
+          || string(meta.reportedTime) || string(meta.readTime);
         if (obs && Number.isFinite(Date.parse(obs))) result.observedAt = new Date(Date.parse(obs)).toISOString();
       } else result.days = list(data.days).slice(0, input.days).map(value => {
         const day = object(value); const part = object(day.daytime); const rain = object(part.precipitation);
@@ -361,6 +363,11 @@ export class WeatherService {
       result.humidity = number(current.relative_humidity_2m) ?? null; result.windKph = number(current.wind_speed_10m) ?? null;
       result.precipitation = number(current.precipitation) ?? null; result.code = number(current.weather_code) ?? null;
       if (number(current.time)) result.observedAt = new Date(number(current.time)! * 1000).toISOString();
+      else if (string(current.time)) {
+        const rawTime = string(current.time).trim();
+        const parsedTime = Date.parse(/(?:Z|[+-]\d{2}:?\d{2})$/.test(rawTime) ? rawTime : `${rawTime}Z`);
+        if (Number.isFinite(parsedTime)) result.observedAt = new Date(parsedTime).toISOString();
+      }
       const zone = timezone(data.timezone) ?? input.location.timezone;
       result.location = { ...input.location, ...(zone ? { timezone: zone } : {}) };
       result.attributions = ['https://open-meteo.com/'];

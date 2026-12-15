@@ -710,7 +710,7 @@ describe('informed AI approvals', () => {
     expect(documents).toHaveLength(length <= 1500 ? 0 : 1);
     if (length <= 1500) {
       expect(richText(f.messages.at(-1)!)).toContain(JSON.stringify(input, null, 2));
-      expect(f.messages.at(-1)!.rich_message!.blocks.some(block => block.type === 'expandable_blockquote')).toBe(true);
+      expect(f.messages.at(-1)!.rich_message!.blocks.some(block => block.type === 'pre')).toBe(true);
     } else expect(await proposalContents(documents[0]!.payload)).toBe(JSON.stringify(input));
   });
 

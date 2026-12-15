@@ -107,7 +107,8 @@ export type EmbyMediaTarget = z.infer<typeof embyMediaTargetSchema>;
 export const embySeasonsResultSchema = z.strictObject({
   title: z.string().max(256),
   status: embyMediaStatusSchema,
-  missingSeasons: z.array(z.number().int().min(0).max(200)).max(200),
+  missingSeasons: z.array(z.number().int().min(1).max(200)).max(200),
+  hasMissingSpecials: z.boolean().optional(),
 });
 export type EmbySeasonsResult = z.infer<typeof embySeasonsResultSchema>;
 

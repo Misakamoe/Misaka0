@@ -1017,6 +1017,28 @@ export class AiStore implements AiCredentialBackend {
     return { items, total: matched.length, nextOffset };
   }
 
+  deletePrefixReceipt(scope: AiScope, prefixId: string | undefined): void {
+    if (!prefixId || !prefixId.startsWith('prefix:') || this.#closed) return;
+    const key = scopeKey(scope);
+    this.statement("DELETE FROM entries WHERE scope=? AND kind='receipt' AND id=?").run(key, prefixId);
+  }
+
+  pruneStaleRecords(): number {
+    if (this.#closed || this.#db.isTransaction) return 0;
+    const cutoff = new Date(this.#now() - 7 * 86_400_000).toISOString();
+    return this.transaction(() => {
+      const prefixes = this.statement(
+        "DELETE FROM entries WHERE kind='receipt' AND id LIKE 'prefix:%' AND NOT EXISTS ("
+        + "SELECT 1 FROM entries r WHERE r.scope=entries.scope AND r.kind='run' AND r.id=substr(entries.id, 8) "
+        + "AND r.state IN ('queued','running','waiting-approval','unknown'))",
+      ).run();
+      const outboxes = this.statement(
+        "DELETE FROM entries WHERE kind='outbox' AND id LIKE 'delivery:%' AND state='delivered' AND updated_at<?",
+      ).run(cutoff);
+      return Number(prefixes.changes ?? 0) + Number(outboxes.changes ?? 0);
+    });
+  }
+
   storageFreelistBytes(): { totalBytes: number; freelistBytes: number } {
     const pageSize = Number(this.statement('PRAGMA page_size').get()!.page_size);
     const totalPages = Number(this.statement('PRAGMA page_count').get()!.page_count);

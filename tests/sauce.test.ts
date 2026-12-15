@@ -107,10 +107,10 @@ describe('SauceService', () => {
     const first = await service.searchByBytes(ctx, FAKE_PNG, 'image/png');
     expect(first.cached).toBe(false);
     expect(first.enginesUsed).toEqual(expect.arrayContaining(['saucenao', 'tracemoe']));
-    expect(first.matches[0]!.title).toBe('とある科学の超電磁砲');
-    expect(first.matches[0]!.episode).toBe('1');
-    expect(first.matches[0]!.timestamp).toBe('02:05');
-    expect(first.matches[1]!.urls[0]).toBe('https://www.pixiv.net/artworks/98765432');
+    expect(first.matches[0]!.urls[0]).toBe('https://www.pixiv.net/artworks/98765432');
+    expect(first.matches[1]!.title).toBe('とある科学の超電磁砲');
+    expect(first.matches[1]!.episode).toBe('1');
+    expect(first.matches[1]!.timestamp).toBe('02:05');
 
     const callCountAfterFirst = calls;
     const second = await service.searchByBytes(ctx, FAKE_PNG, 'image/png');

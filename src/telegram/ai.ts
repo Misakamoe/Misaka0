@@ -421,7 +421,6 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     const revision = input !== null && typeof input === 'object' && !Array.isArray(input) ? (input as Record<string, unknown>).revision : undefined;
     const document = json.length > 1500;
     const prettyJson = document ? '' : JSON.stringify(JSON.parse(json), null, 2);
-    const foldParams = !document && (prettyJson.length > 320 || prettyJson.split('\n').length > 10);
     const paramBlock = { type: 'pre' as const, language: 'json', text: prettyJson };
     const metaBlocks: StructuredMessage['blocks'] = [
       { type: 'paragraph', text: [
@@ -438,7 +437,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
         t('bot:ai.rssSubject', { title: plainValue(subject.title, 128).trim() || t('bot:rss.untitled') }), ' ', { type: 'code' as const, text: subject.id },
       ] }] : []),
       { type: 'paragraph', text: t(document ? 'bot:ai.largeProposal' : 'bot:ai.proposal') },
-      ...(!document ? [foldParams ? { type: 'expandable_blockquote' as const, blocks: [{ type: 'paragraph' as const, text: prettyJson }] } : paramBlock] : []),
+      ...(!document ? [paramBlock] : []),
       ...metaBlocks,
     ] };
     panel.value.proposal = content;
