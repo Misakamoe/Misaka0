@@ -66,70 +66,99 @@ async function defaultEmbyTransport(input: {
   signal: AbortSignal;
   maxBytes?: number;
 }): Promise<EmbyHttpResponse> {
-  if (input.url.protocol !== 'https:' || input.url.username || input.url.password) {
-    throw new AppError('INVALID_INPUT');
-  }
-  throwIfAborted(input.signal);
-  const signal = AbortSignal.any([input.signal, AbortSignal.timeout(15_000)]);
-  let addresses = await resolveFeedAddresses(input.url.hostname, signal);
-  if (addresses.some(a => !publicAddress(a.address))) {
-    addresses = await resolvePublicAddresses(input.url.hostname, signal);
-  }
-  if (!addresses.length || addresses.some(a => !publicAddress(a.address))) {
-    throw new AppError('UNAVAILABLE');
-  }
   const maxBytes = input.maxBytes ?? MAX_JSON_BYTES;
-  const payload = input.body ? Buffer.from(input.body, 'utf8') : undefined;
-  return new Promise<EmbyHttpResponse>((resolve, reject) => {
-    const req = httpsRequest(input.url, {
-      method: input.method,
-      agent: false,
-      signal,
-      headers: {
-        accept: 'application/json, image/*;q=0.8, */*;q=0.5',
-        'accept-encoding': 'gzip, deflate, br',
-        'user-agent': 'Misaka0/2.2',
-        ...(payload ? { 'content-type': 'application/json', 'content-length': String(payload.byteLength) } : {}),
-        ...input.headers,
-      },
-      lookup: (_host, options, cb) => options.all ? cb(null, addresses) : cb(null, addresses[0]!.address, addresses[0]!.family),
-    }, response => {
-      const status = response.statusCode ?? 0;
-      const encoding = response.headers['content-encoding']?.trim().toLowerCase();
-      if (encoding && !['gzip', 'deflate', 'br', 'identity'].includes(encoding)) {
-        response.destroy();
-        reject(new AppError('UNAVAILABLE'));
-        return;
-      }
-      const decoder = encoding === 'gzip' ? createGunzip() : encoding === 'deflate' ? createInflate() : encoding === 'br' ? createBrotliDecompress() : undefined;
-      const decoded = decoder ?? response;
-      const chunks: Buffer[] = [];
-      let compressed = 0;
-      let size = 0;
-      const fail = () => { response.destroy(); decoded.destroy(); reject(new AppError('CAPACITY')); };
-      response.on('error', err => { if (decoded !== response) decoded.destroy(err); reject(err); });
-      response.on('data', (chunk: Buffer) => { compressed += chunk.length; if (compressed > maxBytes * 2) fail(); });
-      if (decoder) response.pipe(decoder);
-      decoded.on('error', reject);
-      decoded.on('data', (chunk: Buffer) => {
-        size += chunk.length;
-        if (size > maxBytes) fail();
-        else chunks.push(chunk);
+  let currentUrl = input.url;
+  let currentMethod = input.method;
+  let currentBody = input.body;
+  const currentHeaders = { ...input.headers };
+
+  for (let hop = 0; hop < 4; hop++) {
+    if (currentUrl.protocol !== 'https:' || currentUrl.username || currentUrl.password) {
+      throw new AppError('INVALID_INPUT');
+    }
+    throwIfAborted(input.signal);
+    const signal = AbortSignal.any([input.signal, AbortSignal.timeout(15_000)]);
+    let addresses = await resolveFeedAddresses(currentUrl.hostname, signal);
+    if (addresses.some(a => !publicAddress(a.address))) {
+      addresses = await resolvePublicAddresses(currentUrl.hostname, signal);
+    }
+    if (!addresses.length || addresses.some(a => !publicAddress(a.address))) {
+      throw new AppError('UNAVAILABLE');
+    }
+    const payload = currentBody ? Buffer.from(currentBody, 'utf8') : undefined;
+    const res = await new Promise<EmbyHttpResponse>((resolve, reject) => {
+      const req = httpsRequest(currentUrl, {
+        method: currentMethod,
+        agent: false,
+        signal,
+        headers: {
+          accept: 'application/json, image/*;q=0.8, */*;q=0.5',
+          'accept-encoding': 'gzip, deflate, br',
+          'user-agent': 'Misaka0/2.2',
+          ...(payload ? { 'content-type': 'application/json', 'content-length': String(payload.byteLength) } : {}),
+          ...currentHeaders,
+        },
+        lookup: (_host, options, cb) => options.all ? cb(null, addresses) : cb(null, addresses[0]!.address, addresses[0]!.family),
+      }, response => {
+        const status = response.statusCode ?? 0;
+        const encoding = response.headers['content-encoding']?.trim().toLowerCase();
+        if (encoding && !['gzip', 'deflate', 'br', 'identity'].includes(encoding)) {
+          response.destroy();
+          reject(new AppError('UNAVAILABLE'));
+          return;
+        }
+        const decoder = encoding === 'gzip' ? createGunzip() : encoding === 'deflate' ? createInflate() : encoding === 'br' ? createBrotliDecompress() : undefined;
+        const decoded = decoder ?? response;
+        const chunks: Buffer[] = [];
+        let compressed = 0;
+        let size = 0;
+        const fail = () => { response.destroy(); decoded.destroy(); reject(new AppError('CAPACITY')); };
+        response.on('error', err => { if (decoded !== response) decoded.destroy(err); reject(err); });
+        response.on('data', (chunk: Buffer) => { compressed += chunk.length; if (compressed > maxBytes * 2) fail(); });
+        if (decoder) response.pipe(decoder);
+        decoded.on('error', reject);
+        decoded.on('data', (chunk: Buffer) => {
+          size += chunk.length;
+          if (size > maxBytes) fail();
+          else chunks.push(chunk);
+        });
+        decoded.once('end', () => {
+          const headers: Record<string, string | string[] | undefined> = {};
+          for (const [k, v] of Object.entries(response.headers)) headers[k.toLowerCase()] = v;
+          resolve({ status, headers, body: Buffer.concat(chunks, size) });
+        });
       });
-      decoded.once('end', () => {
-        const headers: Record<string, string | string[] | undefined> = {};
-        for (const [k, v] of Object.entries(response.headers)) headers[k.toLowerCase()] = v;
-        resolve({ status, headers, body: Buffer.concat(chunks, size) });
-      });
+      req.on('error', err => reject(input.signal.aborted ? new AppError('CANCELLED') : err));
+      if (payload) req.write(payload);
+      req.end();
+    }).catch(error => {
+      if (input.signal.aborted) throw new AppError('CANCELLED');
+      if (error instanceof AppError) throw error;
+      throw new AppError('UNAVAILABLE');
     });
-    req.on('error', err => reject(input.signal.aborted ? new AppError('CANCELLED') : err));
-    if (payload) req.write(payload);
-    req.end();
-  }).catch(error => {
-    if (input.signal.aborted) throw new AppError('CANCELLED');
-    if (error instanceof AppError) throw error;
-    throw new AppError('UNAVAILABLE');
-  });
+
+    if ([301, 302, 303, 307, 308].includes(res.status)) {
+      const locHeader = res.headers.location;
+      const location = Array.isArray(locHeader) ? locHeader[0] : locHeader;
+      if (location && hop < 3) {
+        let nextUrl: URL;
+        try { nextUrl = new URL(location, currentUrl); } catch { return res; }
+        if (nextUrl.protocol !== 'https:') return res;
+        if (nextUrl.origin !== currentUrl.origin) {
+          delete currentHeaders.cookie;
+          delete currentHeaders.authorization;
+        }
+        if (res.status === 301 || res.status === 302 || res.status === 303) {
+          currentMethod = 'GET';
+          currentBody = undefined;
+        }
+        currentUrl = nextUrl;
+        continue;
+      }
+    }
+    return res;
+  }
+  throw new AppError('UNAVAILABLE');
 }
 
 function parseSetCookies(header: string | string[] | undefined): Map<string, string> {
@@ -163,6 +192,9 @@ export function resolveEmbyPosterUrl(baseUrl: string, posterPath?: string): stri
       return `${baseUrl}/api/image?url=${encodeURIComponent(trimmed)}`;
     }
     return trimmed.startsWith('https://') ? trimmed : `https://${trimmed.slice('http://'.length)}`;
+  }
+  if (trimmed.startsWith('/api/')) {
+    return `${baseUrl}${trimmed}`;
   }
   if (trimmed.startsWith('/')) {
     return `https://image.tmdb.org/t/p/w500${trimmed}`;
@@ -495,28 +527,55 @@ export class EmbyService {
     if (url.protocol !== 'https:' || url.username || url.password) return undefined;
     const doc = this.doc.snapshot();
     const isSameOrigin = Boolean(doc.baseUrl && url.origin === new URL(doc.baseUrl).origin);
-    let headers: Record<string, string> | undefined;
-    if (isSameOrigin && doc.username && doc.passwordCipher && this.cipher) {
-      try {
-        const password = this.cipher.open(doc.passwordCipher, CIPHER_OWNER, CIPHER_PURPOSE);
-        await this.ensureLogin({ baseUrl: doc.baseUrl, username: doc.username, password }, signal);
-        const cookie = this.cookieHeader();
-        if (cookie) headers = { cookie };
-      } catch { /* fall through without cookie */ }
-    }
-    try {
+
+    const tryDownload = async (target: URL, headers?: Record<string, string>) => {
       const res = await this.transport({
-        url,
+        url: target,
         method: 'GET',
         headers,
         signal,
         maxBytes: MAX_IMAGE_BYTES,
       });
-      if (res.status < 200 || res.status >= 300 || res.body.byteLength < 12) return undefined;
+      if (res.status < 200 || res.status >= 300 || res.body.byteLength < 12) return { status: res.status };
       const mimeType = detectImageMime(res.body);
-      if (!mimeType) return undefined;
+      if (!mimeType) return { status: res.status };
       const ext = mimeType === 'image/png' ? 'png' : mimeType === 'image/webp' ? 'webp' : 'jpg';
-      return { bytes: new Uint8Array(res.body), mimeType, name: `poster.${ext}` };
+      return { status: res.status, file: { bytes: new Uint8Array(res.body), mimeType, name: `poster.${ext}` } };
+    };
+
+    try {
+      let headers: Record<string, string> | undefined;
+      if (isSameOrigin && doc.username && doc.passwordCipher && this.cipher) {
+        const creds = { baseUrl: doc.baseUrl, username: doc.username, password: this.cipher.open(doc.passwordCipher, CIPHER_OWNER, CIPHER_PURPOSE) };
+        await this.ensureLogin(creds, signal).catch(() => undefined);
+        const cookie = this.cookieHeader();
+        headers = { referer: `${doc.baseUrl}/request`, ...(cookie ? { cookie } : {}) };
+        let attempt = await tryDownload(url, headers);
+        if (attempt.status === 401) {
+          await this.ensureLogin(creds, signal, true).catch(() => undefined);
+          const refreshed = this.cookieHeader();
+          attempt = await tryDownload(url, { referer: `${doc.baseUrl}/request`, ...(refreshed ? { cookie: refreshed } : {}) });
+        }
+        if (attempt.file) return attempt.file;
+      } else {
+        const attempt = await tryDownload(url, url.hostname.includes('doubanio.com') ? { referer: 'https://movie.douban.com/' } : undefined);
+        if (attempt.file) return attempt.file;
+      }
+
+      // Fallback: if same-origin /api/image?url=... proxy failed, try direct HTTPS fetch of the inner url (e.g. doubanio with Referer).
+      if (isSameOrigin && url.pathname === '/api/image') {
+        const inner = url.searchParams.get('url');
+        if (inner) {
+          try {
+            const innerUrl = new URL(inner.startsWith('http://') ? `https://${inner.slice(7)}` : inner);
+            if (innerUrl.protocol === 'https:' && !innerUrl.username && !innerUrl.password) {
+              const fallback = await tryDownload(innerUrl, innerUrl.hostname.includes('doubanio.com') ? { referer: 'https://movie.douban.com/' } : undefined);
+              if (fallback.file) return fallback.file;
+            }
+          } catch { /* ignore invalid inner url */ }
+        }
+      }
+      return undefined;
     } catch {
       return undefined;
     }

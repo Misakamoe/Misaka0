@@ -1,5 +1,5 @@
 import { InputFile, type Bot, type Context } from 'grammy';
-import type { Message } from 'grammy/types';
+import type { Message, RichText } from 'grammy/types';
 import type { SauceEngineMode, SauceSearchResult } from '../../shared/schemas/sauce.js';
 import { createInvocation } from '../actions.js';
 import type { ConfigurationService } from '../configuration.js';
@@ -8,6 +8,9 @@ import { translator } from '../i18n.js';
 import type { SauceService } from '../modules/sauce.js';
 import { telegramSignal } from './effects.js';
 import { sessionKey } from './session.js';
+
+type RichContent = Parameters<Bot['api']['sendRichMessage']>[1];
+type RichBlocks = RichContent['blocks'];
 
 const MAX_TELEGRAM_IMAGE_BYTES = 5 * 1024 * 1024;
 
@@ -80,24 +83,34 @@ function parseEngineArg(argument: string): SauceEngineMode | undefined {
   return undefined;
 }
 
-function formatResultCaption(t: ReturnType<typeof translator>, result: SauceSearchResult): string {
-  const lines: string[] = [t('bot:sauce.title')];
+function buildResultRichContent(t: ReturnType<typeof translator>, result: SauceSearchResult, preview?: InputFile): RichContent {
+  const blocks: RichBlocks = [];
+  if (preview) {
+    blocks.push({ type: 'photo', photo: { type: 'photo', media: preview } });
+  }
+  blocks.push({ type: 'paragraph', text: { type: 'bold', text: t('bot:sauce.title') } });
   for (let i = 0; i < Math.min(result.matches.length, 5); i++) {
     const m = result.matches[i]!;
-    const head = `${i + 1}. [${m.similarity.toFixed(1)}%] ${m.title}`;
+    const runs: RichText[] = [
+      { type: 'bold', text: `${i + 1}. [${m.similarity.toFixed(1)}%] ` },
+      m.urls[0] ? { type: 'url', text: m.title, url: m.urls[0] } : m.title,
+    ];
     const details: string[] = [];
     if (m.author) details.push(`${t('bot:sauce.author')}: ${m.author}`);
     if (m.episode) details.push(`EP ${m.episode}${m.timestamp ? ` @ ${m.timestamp}` : ''}`);
     else if (m.timestamp) details.push(m.timestamp);
     if (m.sourceName) details.push(m.sourceName);
-    lines.push(head);
-    if (details.length) lines.push(`   ${details.join(' · ')}`);
-    if (m.urls[0]) lines.push(`   ${m.urls[0]}`);
+    if (details.length) runs.push('\n', details.join(' · '));
+    blocks.push({ type: 'paragraph', text: runs });
   }
   if (result.warnings.includes('saucenao_key_missing')) {
-    lines.push('', t('bot:sauce.saucenaoKeyHint'));
+    blocks.push({ type: 'blockquote', blocks: [{ type: 'paragraph', text: t('bot:sauce.saucenaoKeyHint') }] });
   }
-  return lines.join('\n').slice(0, 1000);
+  const topUrl = result.matches[0]?.urls[0];
+  if (topUrl) {
+    blocks.push({ type: 'buttons', buttons: [{ text: result.matches[0]!.sourceName || 'Source', url: topUrl, style: 'primary' }] });
+  }
+  return { blocks, skip_entity_detection: true };
 }
 
 export function createSauceTelegramAdapter(bot: Bot, deps: {
@@ -106,6 +119,14 @@ export function createSauceTelegramAdapter(bot: Bot, deps: {
   configuration: ConfigurationService;
   signal: AbortSignal;
 }) {
+  async function sendNotice(chatId: number, threadId: number | undefined, text: string): Promise<void> {
+    const threadOpt = threadId ? { message_thread_id: threadId } : {};
+    await bot.api.sendRichMessage(chatId, {
+      blocks: [{ type: 'paragraph', text }],
+      skip_entity_detection: true,
+    }, threadOpt, telegramSignal(deps.signal));
+  }
+
   async function command(ctx: Context, name: string, argument: string): Promise<boolean> {
     if (name !== 'sauce') return false;
     const key = sessionKey(ctx);
@@ -132,13 +153,13 @@ export function createSauceTelegramAdapter(bot: Bot, deps: {
     });
 
     if (!deps.sauce.isChatAllowed(inv)) {
-      await bot.api.sendMessage(chat.id, t('bot:sauce.forbidden'), threadOpt, telegramSignal(deps.signal));
+      await sendNotice(chat.id, threadId, t('bot:sauce.forbidden'));
       return true;
     }
 
     const candidate = extractImageCandidate(ctx.message) ?? extractImageCandidate(ctx.message?.reply_to_message);
     if (!candidate) {
-      await bot.api.sendMessage(chat.id, t('bot:sauce.usage'), threadOpt, telegramSignal(deps.signal));
+      await sendNotice(chat.id, threadId, t('bot:sauce.usage'));
       return true;
     }
 
@@ -147,28 +168,24 @@ export function createSauceTelegramAdapter(bot: Bot, deps: {
       const bytes = await downloadTelegramImage(bot, deps.token, candidate.fileId, deps.signal);
       const result = await deps.sauce.searchByBytes(inv, bytes, candidate.mimeType, { engine, limit: 5 });
       if (!result.matches.length) {
-        await bot.api.sendMessage(chat.id, t('bot:sauce.noMatch'), threadOpt, telegramSignal(deps.signal));
+        await sendNotice(chat.id, threadId, t('bot:sauce.noMatch'));
         return true;
       }
 
-      const caption = formatResultCaption(t, result);
       const bestThumb = result.matches[0]?.thumbnailUrl;
       if (bestThumb) {
         const preview = await deps.sauce.fetchPreviewImage(bestThumb, deps.signal);
         if (preview) {
           try {
-            await bot.api.sendPhoto(chat.id, new InputFile(preview.bytes, preview.name), {
-              caption,
-              ...threadOpt,
-            }, telegramSignal(deps.signal));
+            await bot.api.sendRichMessage(chat.id, buildResultRichContent(t, result, new InputFile(preview.bytes, preview.name)), threadOpt, telegramSignal(deps.signal));
             return true;
-          } catch { /* fall through to text */ }
+          } catch { /* fall through to text-only rich card */ }
         }
       }
 
-      await bot.api.sendMessage(chat.id, caption, threadOpt, telegramSignal(deps.signal));
+      await bot.api.sendRichMessage(chat.id, buildResultRichContent(t, result), threadOpt, telegramSignal(deps.signal));
     } catch {
-      await bot.api.sendMessage(chat.id, t('bot:sauce.failed'), threadOpt, telegramSignal(deps.signal));
+      await sendNotice(chat.id, threadId, t('bot:sauce.failed'));
     }
     return true;
   }

@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { InlineKeyboard, InputFile, type Bot, type Context } from 'grammy';
+import { InputFile, type Bot, type Context } from 'grammy';
+import type { RichMessageButton, RichText } from 'grammy/types';
 import type {
   EmbyPublicMediaItem,
   EmbyRecommendResult,
@@ -10,10 +11,13 @@ import type {
 import type { AccessService } from '../access.js';
 import { createInvocation, type ActionExecutor } from '../actions.js';
 import type { ConfigurationService } from '../configuration.js';
-import type { EmbyService } from '../modules/emby.js';
 import { translator } from '../i18n.js';
+import type { EmbyService } from '../modules/emby.js';
 import { telegramSignal } from './effects.js';
 import { sessionKey } from './session.js';
+
+type RichContent = Parameters<Bot['api']['sendRichMessage']>[1];
+type RichBlocks = RichContent['blocks'];
 
 interface EmbyPanelState {
   id: string;
@@ -21,7 +25,6 @@ interface EmbyPanelState {
   threadId?: number;
   actorId: number;
   messageId?: number;
-  hasPhoto: boolean;
   items: EmbyPublicMediaItem[];
   index: number;
   seasonPicker?: {
@@ -86,127 +89,135 @@ export function createEmbyTelegramAdapter(bot: Bot, deps: {
     return t(`bot:emby.status.${status}`);
   }
 
-  function formatCaption(t: ReturnType<typeof translator>, panel: EmbyPanelState): string {
-    const item = panel.items[panel.index]!;
-    const lines: string[] = [];
-    const header = `${item.title}${item.year ? ` (${item.year})` : ''}`;
-    lines.push(header);
-    const metaParts = [item.type];
-    if (item.voteAverage !== undefined) metaParts.push(`★ ${item.voteAverage.toFixed(1)}`);
-    metaParts.push(statusLabel(t, item.status));
-    lines.push(metaParts.join(' · '));
-    if (item.overview) {
-      const summary = item.overview.length > 260 ? `${item.overview.slice(0, 257)}…` : item.overview;
-      lines.push('', summary);
-    }
-    if (panel.seasonPicker) {
-      lines.push('', t('bot:emby.pickSeasonsHint'));
-    }
-    lines.push('', `${panel.index + 1} / ${panel.items.length}`);
-    return lines.join('\n').slice(0, 1000);
-  }
-
-  function buildKeyboard(t: ReturnType<typeof translator>, panel: EmbyPanelState): InlineKeyboard {
-    const kb = new InlineKeyboard();
+  function buildButtonRows(t: ReturnType<typeof translator>, panel: EmbyPanelState): RichMessageButton[][] {
+    const rows: RichMessageButton[][] = [];
     const item = panel.items[panel.index]!;
     if (panel.seasonPicker) {
       const { seasons, selected } = panel.seasonPicker;
-      for (let i = 0; i < seasons.length; i++) {
-        const s = seasons[i]!;
-        const mark = selected.has(s) ? '✅ ' : '⬜ ';
+      let currentRow: RichMessageButton[] = [];
+      for (const s of seasons) {
+        const picked = selected.has(s);
         const label = s === 0 ? t('bot:emby.seasonSpecial') : t('bot:emby.seasonNumber', { n: s });
-        kb.text(`${mark}${label}`, `emb:${panel.id}:st:${s}`);
-        if ((i + 1) % 3 === 0) kb.row();
+        currentRow.push({
+          text: `${picked ? '✓ ' : ''}${label}`,
+          callback_data: `emb:${panel.id}:st:${s}`,
+          ...(picked ? { style: 'primary' as const } : {}),
+        });
+        if (currentRow.length === 3) {
+          rows.push(currentRow);
+          currentRow = [];
+        }
       }
-      kb.row();
-      kb.text(t('bot:emby.selectAll'), `emb:${panel.id}:sa`);
-      kb.text(t('bot:emby.confirmSeasons'), `emb:${panel.id}:sc`);
-      kb.row();
-      kb.text(t('bot:back'), `emb:${panel.id}:sb`);
-      return kb;
+      if (currentRow.length) rows.push(currentRow);
+      rows.push([
+        { text: t('bot:emby.selectAll'), callback_data: `emb:${panel.id}:sa` },
+        { text: t('bot:emby.confirmSeasons'), callback_data: `emb:${panel.id}:sc`, style: 'success' },
+      ]);
+      rows.push([{ text: t('bot:back'), callback_data: `emb:${panel.id}:sb` }]);
+      return rows;
     }
 
     if (item.status === 'in_library') {
-      kb.text(t('bot:emby.btnInLibrary'), `emb:${panel.id}:noop`);
+      rows.push([{ text: t('bot:emby.btnInLibrary'), disabled: true }]);
     } else if (item.status === 'requested') {
-      kb.text(t('bot:emby.btnRequested'), `emb:${panel.id}:noop`);
+      rows.push([{ text: t('bot:emby.btnRequested'), disabled: true }]);
     } else {
       const btnText = item.status === 'partial' ? t('bot:emby.btnComplete') : t('bot:emby.btnRequest');
-      kb.text(btnText, `emb:${panel.id}:req`);
+      rows.push([{ text: btnText, callback_data: `emb:${panel.id}:req`, style: 'primary' }]);
     }
 
     if (panel.items.length > 1) {
-      kb.row();
-      kb.text('◀', `emb:${panel.id}:prev`);
-      kb.text(`${panel.index + 1}/${panel.items.length}`, `emb:${panel.id}:noop`);
-      kb.text('▶', `emb:${panel.id}:next`);
+      rows.push([
+        { text: '◀', callback_data: `emb:${panel.id}:prev` },
+        { text: `${panel.index + 1} / ${panel.items.length}`, disabled: true },
+        { text: '▶', callback_data: `emb:${panel.id}:next` },
+      ]);
     }
-    return kb;
+    return rows;
+  }
+
+  async function resolvePhotoMedia(item: EmbyPublicMediaItem): Promise<InputFile | string | undefined> {
+    if (!item.posterUrl) return undefined;
+    const poster = await deps.emby.fetchPoster(item.posterUrl, deps.signal);
+    if (poster) return new InputFile(poster.bytes, poster.name);
+    // Fallback to public HTTPS poster URL (e.g. TMDB) if direct host download failed and it is not a cookie-gated same-origin proxy.
+    const cfgBase = deps.emby.config().baseUrl;
+    if (item.posterUrl.startsWith('https://') && (!cfgBase || !item.posterUrl.startsWith(cfgBase))) {
+      return item.posterUrl;
+    }
+    return undefined;
+  }
+
+  function buildRichContent(t: ReturnType<typeof translator>, panel: EmbyPanelState, photo?: InputFile | string): RichContent {
+    const item = panel.items[panel.index]!;
+    const header = `${item.title}${item.year ? ` (${item.year})` : ''}`;
+    const metaParts = [item.type];
+    if (item.voteAverage !== undefined) metaParts.push(`★ ${item.voteAverage.toFixed(1)}`);
+    metaParts.push(statusLabel(t, item.status));
+
+    const headerRuns: RichText[] = [
+      { type: 'bold', text: header },
+      '\n',
+      metaParts.join(' · '),
+    ];
+
+    const blocks: RichBlocks = [];
+    if (photo) {
+      blocks.push({ type: 'photo', photo: { type: 'photo', media: photo } });
+    }
+    blocks.push({ type: 'paragraph', text: headerRuns });
+    if (item.overview) {
+      const summary = item.overview.length > 260 ? `${item.overview.slice(0, 257)}…` : item.overview;
+      blocks.push({ type: 'blockquote', blocks: [{ type: 'paragraph', text: summary }] });
+    }
+    if (panel.seasonPicker) {
+      blocks.push({ type: 'paragraph', text: { type: 'bold', text: t('bot:emby.pickSeasonsHint') } });
+    }
+    for (const row of buildButtonRows(t, panel)) {
+      blocks.push({ type: 'buttons', buttons: row });
+    }
+    return { blocks, skip_entity_detection: true };
+  }
+
+  async function sendNotice(chatId: number, threadId: number | undefined, text: string): Promise<void> {
+    const threadOpt = threadId ? { message_thread_id: threadId } : {};
+    await bot.api.sendRichMessage(chatId, {
+      blocks: [{ type: 'paragraph', text }],
+      skip_entity_detection: true,
+    }, threadOpt, telegramSignal(deps.signal));
   }
 
   async function renderNewPanel(ctx: Context, panel: EmbyPanelState): Promise<void> {
     const t = translator(languageOf(ctx));
     const item = panel.items[panel.index]!;
-    const caption = formatCaption(t, panel);
-    const replyMarkup = buildKeyboard(t, panel);
     const threadOpt = panel.threadId ? { message_thread_id: panel.threadId } : {};
+    const photo = await resolvePhotoMedia(item);
 
-    if (item.posterUrl) {
-      const poster = await deps.emby.fetchPoster(item.posterUrl, deps.signal);
-      if (poster) {
-        try {
-          const sent = await bot.api.sendPhoto(panel.chatId, new InputFile(poster.bytes, poster.name), {
-            caption,
-            reply_markup: replyMarkup,
-            ...threadOpt,
-          }, telegramSignal(deps.signal));
-          panel.messageId = sent.message_id;
-          panel.hasPhoto = true;
-          return;
-        } catch { /* fallback to text message */ }
-      }
+    if (photo) {
+      try {
+        const sent = await bot.api.sendRichMessage(panel.chatId, buildRichContent(t, panel, photo), threadOpt, telegramSignal(deps.signal));
+        panel.messageId = sent.message_id;
+        return;
+      } catch { /* fallback to text-only rich card */ }
     }
-
-    const sent = await bot.api.sendMessage(panel.chatId, caption, {
-      reply_markup: replyMarkup,
-      ...threadOpt,
-    }, telegramSignal(deps.signal));
+    const sent = await bot.api.sendRichMessage(panel.chatId, buildRichContent(t, panel), threadOpt, telegramSignal(deps.signal));
     panel.messageId = sent.message_id;
-    panel.hasPhoto = false;
   }
 
-  async function updatePanel(ctx: Context, panel: EmbyPanelState, refreshMedia: boolean): Promise<void> {
+  async function updatePanel(ctx: Context, panel: EmbyPanelState, refreshPhoto: boolean): Promise<void> {
     if (!panel.messageId) return;
     const t = translator(languageOf(ctx));
     const item = panel.items[panel.index]!;
-    const caption = formatCaption(t, panel);
-    const replyMarkup = buildKeyboard(t, panel);
+    const photo = refreshPhoto ? await resolvePhotoMedia(item) : await resolvePhotoMedia(item);
 
-    if (refreshMedia && panel.hasPhoto && item.posterUrl) {
-      const poster = await deps.emby.fetchPoster(item.posterUrl, deps.signal);
-      if (poster) {
-        try {
-          await bot.api.editMessageMedia(panel.chatId, panel.messageId, {
-            type: 'photo',
-            media: new InputFile(poster.bytes, poster.name),
-            caption,
-          }, { reply_markup: replyMarkup }, telegramSignal(deps.signal));
-          return;
-        } catch { /* fall through to caption edit */ }
-      }
+    if (photo) {
+      try {
+        await bot.api.editMessageText(panel.chatId, panel.messageId, buildRichContent(t, panel, photo), {}, telegramSignal(deps.signal));
+        return;
+      } catch { /* fallback to text-only rich card */ }
     }
-
     try {
-      if (panel.hasPhoto) {
-        await bot.api.editMessageCaption(panel.chatId, panel.messageId, {
-          caption,
-          reply_markup: replyMarkup,
-        }, telegramSignal(deps.signal));
-      } else {
-        await bot.api.editMessageText(panel.chatId, panel.messageId, caption, {
-          reply_markup: replyMarkup,
-        }, telegramSignal(deps.signal));
-      }
+      await bot.api.editMessageText(panel.chatId, panel.messageId, buildRichContent(t, panel), {}, telegramSignal(deps.signal));
     } catch { /* ignore unchanged message error */ }
   }
 
@@ -215,7 +226,6 @@ export function createEmbyTelegramAdapter(bot: Bot, deps: {
     const inv = invocationOf(ctx);
     if (!inv) return true;
     const t = translator(inv.language);
-    const threadOpt = inv.chat.threadId ? { message_thread_id: inv.chat.threadId } : {};
 
     const keyword = argument.trim();
     let items: EmbyPublicMediaItem[];
@@ -224,7 +234,7 @@ export function createEmbyTelegramAdapter(bot: Bot, deps: {
       if (res.status !== 'succeeded') {
         const msgKey = res.status === 'failed' && res.error.code === 'FORBIDDEN' ? 'bot:emby.forbidden'
           : res.status === 'failed' && res.error.code === 'NOT_FOUND' ? 'bot:emby.notConfigured' : 'bot:emby.failed';
-        await bot.api.sendMessage(inv.chat.id, t(msgKey), threadOpt, telegramSignal(deps.signal));
+        await sendNotice(inv.chat.id, inv.chat.threadId, t(msgKey));
         return true;
       }
       items = [...res.data.movies, ...res.data.tvs];
@@ -233,14 +243,14 @@ export function createEmbyTelegramAdapter(bot: Bot, deps: {
       if (res.status !== 'succeeded') {
         const msgKey = res.status === 'failed' && res.error.code === 'FORBIDDEN' ? 'bot:emby.forbidden'
           : res.status === 'failed' && res.error.code === 'NOT_FOUND' ? 'bot:emby.notConfigured' : 'bot:emby.failed';
-        await bot.api.sendMessage(inv.chat.id, t(msgKey), threadOpt, telegramSignal(deps.signal));
+        await sendNotice(inv.chat.id, inv.chat.threadId, t(msgKey));
         return true;
       }
       items = res.data.items;
     }
 
     if (!items.length) {
-      await bot.api.sendMessage(inv.chat.id, t('bot:emby.empty'), threadOpt, telegramSignal(deps.signal));
+      await sendNotice(inv.chat.id, inv.chat.threadId, t('bot:emby.empty'));
       return true;
     }
 
@@ -251,7 +261,6 @@ export function createEmbyTelegramAdapter(bot: Bot, deps: {
       chatId: inv.chat.id,
       threadId: inv.chat.threadId,
       actorId: inv.actorId,
-      hasPhoto: false,
       items,
       index: 0,
       expiresAt: Date.now() + PANEL_TTL_MS,
@@ -275,15 +284,16 @@ export function createEmbyTelegramAdapter(bot: Bot, deps: {
     const t = translator(languageOf(ctx));
     const answer = (text?: string) => ctx.answerCallbackQuery(text ? { text } : undefined).catch(() => undefined);
 
-    if (!panelId || !op) { await answer(); return; }
-    if (op === 'noop') { await answer(); return; }
+    if (!panelId || !op || op === 'noop') { await answer(); return; }
 
     prune();
     const panel = panels.get(panelId);
     if (!panel) { await answer(t('bot:panelExpired')); return; }
     const inv = invocationOf(ctx);
-    if (!inv || inv.chat.id !== panel.chatId) { await answer(t('bot:emby.forbidden')); return; }
-    if (!deps.emby.isChatAllowed(inv)) { await answer(t('bot:emby.forbidden')); return; }
+    if (!inv || inv.chat.id !== panel.chatId || !deps.emby.isChatAllowed(inv)) {
+      await answer(t('bot:emby.forbidden'));
+      return;
+    }
 
     panel.expiresAt = Date.now() + PANEL_TTL_MS;
 
@@ -336,10 +346,7 @@ export function createEmbyTelegramAdapter(bot: Bot, deps: {
         ...targetPayload,
         requestedSeasons: chosen,
       });
-      if (res.status !== 'succeeded') {
-        await answer(t('bot:emby.failed'));
-        return;
-      }
+      if (res.status !== 'succeeded') { await answer(t('bot:emby.failed')); return; }
       panel.items[panel.index] = { ...item, status: res.data.status, ...(res.data.missingSeasons ? { missingSeasons: res.data.missingSeasons } : {}) };
       panel.seasonPicker = undefined;
       await answer(res.data.message);
