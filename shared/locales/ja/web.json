@@ -94,7 +94,7 @@
       "permissions": { "self": "本人", "superadmin": "管理者", "group_admin": "グループ管理", "chat_manager": "管理者" },
       "approvals": { "required": "承認要", "conditional": "条件付承認" },
       "names": {
-        "core_info": "ボット情報", "modules_list": "モジュール一覧", "alias_add": "エイリアス追加", "alias_list": "エイリアス一覧", "alias_remove": "エイリアス削除",
+        "core_info": "ボット情報", "core_status": "稼働状態・リソース", "core_logs_export": "診断ログ出力", "core_settings_get": "コア設定取得", "core_settings_schema": "コア設定スキーマ", "core_settings_update": "コア設定更新", "groups_list": "許可グループ一覧", "groups_state": "グループ許可状態", "telegram_bot_settings_get": "Bot 設定取得", "telegram_bot_settings_update": "Bot 設定更新", "modules_list": "モジュール一覧", "alias_add": "エイリアス追加", "alias_list": "エイリアス一覧", "alias_remove": "エイリアス削除",
         "rss_add": "購読追加", "rss_get": "購読詳細", "rss_list": "購読一覧", "rss_remove": "購読解除", "rss_update": "購読更新",
         "rate_convert": "為替換算", "rate_currencies": "通貨一覧", "weather_default_get": "デフォルト地点取得", "weather_default_set": "デフォルト地点設定", "weather_query": "天気取得", "weather_search": "地点検索",
         "sticker_cancel": "変換中止", "sticker_convert": "スタンプ変換", "sticker_inspect": "スタンプ情報", "sticker_sources": "スタンプ一覧",
@@ -103,7 +103,7 @@
         "ai_fetch": "Web ページ取得", "ai_search": "Web 検索", "ai_preset_invoke": "モデルプリセット呼出", "ai_memory_forget": "メモリ削除", "ai_memory_propose": "メモリ保存", "ai_memory_read": "メモリ読取", "ai_memory_revise": "メモリ更新",
         "ai_automations_create": "タスク作成", "ai_automations_list": "タスク一覧", "ai_automations_pause": "タスク停止", "ai_automations_remove": "タスク削除", "ai_automations_update": "タスク更新",
         "ai_skills_list": "スキル一覧", "ai_skills_load": "スキル読込", "ai_skills_save": "スキル保存", "ai_skills_remove": "スキル削除", "ai_mcp_stdio_call": "ローカル MCP 実行", "ai_mcp_stdio_list": "ローカル MCP 一覧", "ai_mcp_stdio_read": "ローカル MCP 読取", "ai_mcp_stdio_resource": "ローカル MCP リソース", "ai_sandbox_local_execute": "ローカル実行",
-        "ai_mcp_call": "MCP 実行", "ai_mcp_list": "MCP 一覧", "ai_mcp_read": "MCP 読取", "ai_mcp_resource": "MCP リソース", "ai_sandbox_execute": "リモート実行", "ai_extensions_list": "拡張一覧", "ai_files_from_sticker": "スタンプ取込", "ai_files_deliver": "キャッシュ画像送信"
+        "ai_mcp_call": "MCP 実行", "ai_mcp_list": "MCP 一覧", "ai_mcp_read": "MCP 読取", "ai_mcp_resource": "MCP リソース", "ai_sandbox_execute": "リモート実行", "ai_extensions_list": "拡張一覧", "ai_files_from_sticker": "スタンプ取込", "ai_files_deliver": "キャッシュ画像送信", "ai_admin_inspect": "AI 自己診断", "ai_admin_settings_update": "AI 設定更新"
       }
     },
     "dailyRunLimit": "1日の上限: {{limit}} 回 (UTC)",

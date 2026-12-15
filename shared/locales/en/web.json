@@ -94,7 +94,7 @@
       "permissions": { "self": "Self", "superadmin": "Admin", "group_admin": "Group admin", "chat_manager": "Manager" },
       "approvals": { "required": "Approval", "conditional": "Conditional" },
       "names": {
-        "core_info": "Bot info", "modules_list": "List modules", "alias_add": "Add alias", "alias_list": "List aliases", "alias_remove": "Remove alias",
+        "core_info": "Bot info", "core_status": "Runtime status", "core_logs_export": "Diagnostic logs", "core_settings_get": "Read core settings", "core_settings_schema": "Core settings schema", "core_settings_update": "Update core settings", "groups_list": "Authorized groups", "groups_state": "Group auth state", "telegram_bot_settings_get": "Read Bot settings", "telegram_bot_settings_update": "Update Bot settings", "modules_list": "List modules", "alias_add": "Add alias", "alias_list": "List aliases", "alias_remove": "Remove alias",
         "rss_add": "Add feed", "rss_get": "Feed details", "rss_list": "List feeds", "rss_remove": "Remove feed", "rss_update": "Update feed",
         "rate_convert": "Convert currency", "rate_currencies": "List currencies", "weather_default_get": "Get default location", "weather_default_set": "Set default location", "weather_query": "Check weather", "weather_search": "Search location",
         "sticker_cancel": "Cancel sticker", "sticker_convert": "Convert sticker", "sticker_inspect": "Inspect sticker", "sticker_sources": "List stickers",
@@ -103,7 +103,7 @@
         "ai_fetch": "Fetch web page", "ai_search": "Web search", "ai_preset_invoke": "Invoke model preset", "ai_memory_forget": "Delete memory", "ai_memory_propose": "Save memory", "ai_memory_read": "Read memory", "ai_memory_revise": "Update memory",
         "ai_automations_create": "Create task", "ai_automations_list": "List tasks", "ai_automations_pause": "Pause task", "ai_automations_remove": "Delete task", "ai_automations_update": "Update task",
         "ai_skills_list": "List skills", "ai_skills_load": "Load skill", "ai_skills_save": "Save skill", "ai_skills_remove": "Remove skill", "ai_mcp_stdio_call": "Call local MCP", "ai_mcp_stdio_list": "List local MCP", "ai_mcp_stdio_read": "Read local MCP", "ai_mcp_stdio_resource": "Local MCP resource", "ai_sandbox_local_execute": "Run local sandbox",
-        "ai_mcp_call": "Call MCP", "ai_mcp_list": "List MCP", "ai_mcp_read": "Read MCP", "ai_mcp_resource": "MCP resource", "ai_sandbox_execute": "Run remote sandbox", "ai_extensions_list": "List extensions", "ai_files_from_sticker": "Import sticker file", "ai_files_deliver": "Send cached image"
+        "ai_mcp_call": "Call MCP", "ai_mcp_list": "List MCP", "ai_mcp_read": "Read MCP", "ai_mcp_resource": "MCP resource", "ai_sandbox_execute": "Run remote sandbox", "ai_extensions_list": "List extensions", "ai_files_from_sticker": "Import sticker file", "ai_files_deliver": "Send cached image", "ai_admin_inspect": "Inspect AI diagnostics", "ai_admin_settings_update": "Update AI settings"
       }
     },
     "dailyRunLimit": "Daily limit: {{limit}} runs (UTC)",

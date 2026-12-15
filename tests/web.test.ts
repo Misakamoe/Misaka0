@@ -509,15 +509,21 @@ describe('HTTP adapters share the real Action executor', () => {
       return result.data;
     };
     const before = await read();
-    expect(before.items).toHaveLength(33);
+    expect(before.items).toHaveLength(44);
     await ai.initialize();
     const state = ai.admin(createInvocation({ actorId: 42, botId: 123456789, source: 'http', chat: { id: 42, type: 'private' }, language: 'en' }));
     expect(state.settings).toMatchObject({ enabled: false, presets: [], grants: [] });
     const catalog = await read();
-    expect(catalog.items).toHaveLength(53);
+    expect(catalog.items).toHaveLength(64);
     expect(catalog.items.map(item => item.id)).toEqual(catalog.items.map(item => item.id).sort());
-    expect(catalog.items.map(item => item.id)).toEqual(expect.arrayContaining(['ai.search', 'alias.add', 'ai.mcp.call', 'ai.mcp.stdio.call', 'ai.sandbox.local.execute']));
-    expect(catalog.items.some(item => item.id.startsWith('ai.admin.'))).toBe(false);
+    expect(catalog.items.map(item => item.id)).toEqual(expect.arrayContaining([
+      'ai.search', 'alias.add', 'ai.mcp.call', 'ai.mcp.stdio.call', 'ai.sandbox.local.execute',
+      'core.status', 'core.logs.export', 'telegram.bot.settings.get', 'telegram.bot.settings.update',
+      'ai.admin.inspect', 'ai.admin.settings.update',
+    ]));
+    for (const secretAdminId of ['ai.admin.get', 'ai.admin.tools', 'ai.admin.setup', 'ai.admin.update', 'ai.admin.secret.update']) {
+      expect(catalog.items.some(item => item.id === secretAdminId)).toBe(false);
+    }
     for (const query of ['?actorId=42', '?scope=private', '?tools=ai.search', '?page=0', '?page=0&page=1', '?confirmed=true']) {
       const response = await server.inject({ method: 'GET', url: `${url}${query}`, headers });
       expect(response.statusCode).toBe(400);

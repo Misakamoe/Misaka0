@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import Fastify from 'fastify';
 import { Bot } from 'grammy';
-import type { Update, UserFromGetMe } from 'grammy/types';
+import type { BotFullInfo, Update } from 'grammy/types';
 import { run, type RunnerHandle } from '@grammyjs/runner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ALLOWED_UPDATES, RUNNER_CONCURRENCY, createApplication, type ApplicationOptions } from '../src/app.js';
@@ -20,11 +20,11 @@ import { modules } from '../src/modules/index.js';
 type RunnerInput = Parameters<NonNullable<ApplicationOptions['runnerFactory']>>[0];
 type RunnerOptions = Parameters<NonNullable<ApplicationOptions['runnerFactory']>>[1];
 type ApiCall = { method: string; payload: Record<string, unknown>; signal?: AbortSignal };
-const me: UserFromGetMe = {
+const me: BotFullInfo = {
   id: 12345, is_bot: true, first_name: 'Lifecycle', username: 'lifecycle_bot',
-  can_join_groups: true, can_read_all_group_messages: false, supports_inline_queries: false,
+  can_join_groups: true, can_read_all_group_messages: false, supports_guest_queries: false, supports_inline_queries: false, needs_inline_query_location: false,
   can_connect_to_business: false, has_main_web_app: false, has_topics_enabled: false,
-  allows_users_to_create_topics: false, can_manage_bots: false, supports_join_request_queries: false,
+  allows_users_to_create_topics: false, has_topic_sidebar: false, can_manage_bots: false, supports_join_request_queries: false,
 };
 const cleanups: (() => Promise<unknown>)[] = [];
 beforeEach(() => vi.stubGlobal('fetch', vi.fn(() => { throw new Error('External network forbidden'); })));

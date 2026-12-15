@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Bot, Context, InputFile } from 'grammy';
-import type { Message, Update, UserFromGetMe } from 'grammy/types';
+import type { BotFullInfo, Message, Update } from 'grammy/types';
 import type { ActionResult, Confirmation } from '../shared/schemas/index.js';
 import type { AutomationView } from '../shared/schemas/ai-automation.js';
 import type { ActionExecutor, InvocationContext } from '../src/actions.js';
@@ -19,9 +19,9 @@ import { AppError } from '../src/errors.js';
 import { buttonRows, callbacks, recordContent, richText, telegramMessage } from './support/telegram.js';
 import { offlineStickers } from './support/core.js';
 
-const me: UserFromGetMe = { id: 12345, first_name: 'Offline', username: 'offline_bot', is_bot: true,
-  can_join_groups: true, can_read_all_group_messages: false, supports_inline_queries: false, can_connect_to_business: false,
-  has_main_web_app: false, has_topics_enabled: false, allows_users_to_create_topics: false, can_manage_bots: false, supports_join_request_queries: false };
+const me: BotFullInfo = { id: 12345, first_name: 'Offline', username: 'offline_bot', is_bot: true,
+  can_join_groups: true, can_read_all_group_messages: false, supports_guest_queries: false, supports_inline_queries: false, needs_inline_query_location: false, can_connect_to_business: false,
+  has_main_web_app: false, has_topics_enabled: false, allows_users_to_create_topics: false, has_topic_sidebar: false, can_manage_bots: false, supports_join_request_queries: false };
 let sequence = 100;
 const cleanups: (() => Promise<unknown>)[] = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });

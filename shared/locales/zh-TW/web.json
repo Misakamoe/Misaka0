@@ -277,6 +277,15 @@
       },
       "names": {
         "core_info": "機器人資訊",
+        "core_status": "執行狀態與資源",
+        "core_logs_export": "匯出診斷日誌",
+        "core_settings_get": "讀取核心設定",
+        "core_settings_schema": "核心設定結構",
+        "core_settings_update": "修改核心設定",
+        "groups_list": "已授權群組列表",
+        "groups_state": "群組授權狀態",
+        "telegram_bot_settings_get": "讀取 Bot 設定",
+        "telegram_bot_settings_update": "修改 Bot 設定",
         "modules_list": "模組列表",
         "alias_add": "新增別名",
         "alias_list": "別名列表",
@@ -330,7 +339,9 @@
         "ai_sandbox_execute": "遠端沙箱執行",
         "ai_extensions_list": "擴充列表",
         "ai_files_from_sticker": "匯入貼圖檔案",
-        "ai_files_deliver": "傳送快取圖片"
+        "ai_files_deliver": "傳送快取圖片",
+        "ai_admin_inspect": "AI 自我診斷",
+        "ai_admin_settings_update": "修改 AI 設定"
       }
     },
     "dailyRunLimit": "每日執行上限：{{limit}} 次 (UTC)",

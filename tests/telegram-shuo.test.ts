@@ -1,6 +1,6 @@
 import { setImmediate } from 'node:timers/promises';
 import { Bot, Context, InputFile } from 'grammy';
-import type { Message, Update, UserFromGetMe } from 'grammy/types';
+import type { BotFullInfo, Message, Update } from 'grammy/types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ActionResult, SettingsDescriptor } from '../shared/schemas/index.js';
 import { shuoDefaults, type ShuoPrepared } from '../shared/schemas/shuo.js';
@@ -18,11 +18,11 @@ import { SessionStore, sessionKey } from '../src/telegram/session.js';
 import { coreFixture, invocation, testToken } from './support/core.js';
 import { callbacks, recordContent, richText, telegramMessage } from './support/telegram.js';
 
-const me: UserFromGetMe = {
+const me: BotFullInfo = {
   id: 12345, is_bot: true, first_name: 'Offline shuo bot', username: 'offline_shuo_bot',
-  can_join_groups: true, can_read_all_group_messages: false, supports_inline_queries: false,
+  can_join_groups: true, can_read_all_group_messages: false, supports_guest_queries: false, supports_inline_queries: false, needs_inline_query_location: false,
   can_connect_to_business: false, has_main_web_app: false, has_topics_enabled: true,
-  allows_users_to_create_topics: true, can_manage_bots: false, supports_join_request_queries: false,
+  allows_users_to_create_topics: true, has_topic_sidebar: false, can_manage_bots: false, supports_join_request_queries: false,
 };
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const close of cleanups.splice(0).reverse()) await close(); vi.restoreAllMocks(); vi.useRealTimers(); });

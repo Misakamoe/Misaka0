@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Bot, Context } from 'grammy';
-import type { Message, Update, UserFromGetMe } from 'grammy/types';
+import type { BotFullInfo, Message, Update } from 'grammy/types';
 import type { ActionResult, GroupPage, LanguagePreference, Locale, Preference, SettingsSnapshot } from '../shared/schemas/index.js';
 import type { ActionExecutor, InvocationContext } from '../src/actions.js';
 import type { ConfigurationService } from '../src/configuration.js';
@@ -17,11 +17,11 @@ import { buttonRows, callbacks, liveCallbacks, recordContent, richText, telegram
 import { offlineStickers } from './support/core.js';
 import { SessionStore } from '../src/telegram/session.js';
 
-const me: UserFromGetMe = {
+const me: BotFullInfo = {
   id: 12345, is_bot: true, first_name: 'Offline', username: 'offline_bot',
-  can_join_groups: true, can_read_all_group_messages: false, supports_inline_queries: false,
+  can_join_groups: true, can_read_all_group_messages: false, supports_guest_queries: false, supports_inline_queries: false, needs_inline_query_location: false,
   can_connect_to_business: false, has_main_web_app: false,
-  has_topics_enabled: false, allows_users_to_create_topics: false, can_manage_bots: false, supports_join_request_queries: false,
+  has_topics_enabled: false, allows_users_to_create_topics: false, has_topic_sidebar: false, can_manage_bots: false, supports_join_request_queries: false,
 };
 const token = 'a'.repeat(40);
 const config: StartupConfig = {
@@ -88,6 +88,25 @@ function fixture() {
     await delay?.(record);
     if (fail?.(record)) return { ok: false, error_code: errorCode, description: errorDescription };
     let result: unknown = true;
+    if (method === 'getMe') result = { ...bot.botInfo };
+    if (method === 'setMySettings') {
+      const p = record.payload;
+      bot.botInfo = {
+        ...bot.botInfo,
+        ...(typeof p.can_join_groups === 'boolean' ? { can_join_groups: p.can_join_groups } : {}),
+        ...(typeof p.can_read_all_group_messages === 'boolean' ? { can_read_all_group_messages: p.can_read_all_group_messages } : {}),
+        ...(typeof p.supports_inline_queries === 'boolean' ? { supports_inline_queries: p.supports_inline_queries } : {}),
+        ...(typeof p.inline_query_placeholder === 'string' ? { inline_query_placeholder: p.inline_query_placeholder } : {}),
+        ...(typeof p.needs_inline_query_location === 'boolean' ? { needs_inline_query_location: p.needs_inline_query_location } : {}),
+        ...(typeof p.can_connect_to_business === 'boolean' ? { can_connect_to_business: p.can_connect_to_business } : {}),
+        ...(typeof p.can_manage_bots === 'boolean' ? { can_manage_bots: p.can_manage_bots } : {}),
+        ...(typeof p.supports_guest_queries === 'boolean' ? { supports_guest_queries: p.supports_guest_queries } : {}),
+        ...(typeof p.supports_join_request_queries === 'boolean' ? { supports_join_request_queries: p.supports_join_request_queries } : {}),
+        ...(typeof p.has_topics_enabled === 'boolean' ? { has_topics_enabled: p.has_topics_enabled } : {}),
+        ...(typeof p.allows_users_to_create_topics === 'boolean' ? { allows_users_to_create_topics: p.allows_users_to_create_topics } : {}),
+        ...(typeof p.has_topic_sidebar === 'boolean' ? { has_topic_sidebar: p.has_topic_sidebar } : {}),
+      };
+    }
     if (method === 'getChat') result = { id: -100, type: 'supergroup', title: '<b>Group</b>', accent_color_id: 1 };
     if (method === 'getChatMember') result = { user: me, status: 'member' };
     if (method === 'sendMessage' || method === 'sendRichMessage') {
@@ -1729,5 +1748,39 @@ describe('system membership and Telegram effects', () => {
     await f.bot.handleUpdate(f.click('lang:en', f.last(10), { user: 10 }));
     expect(f.execute.mock.calls.filter(call => call[1] === 'preferences.set')).toHaveLength(1);
     expect(f.health.recordApiError).toHaveBeenCalledWith('TELEGRAM_403');
+  });
+
+  it('reads and updates Bot API 10.5 settings via getMe and setMySettings', async () => {
+    const f = fixture();
+    const effects = createTelegramEffects(f.bot, f.configuration, f.health, config.adminIds);
+    const before = await effects.getBotSettings(f.controller.signal);
+    expect(before).toMatchObject({
+      id: 12345,
+      username: 'offline_bot',
+      canReadAllGroupMessages: false,
+      hasTopicsEnabled: false,
+      hasTopicSidebar: false,
+    });
+    const after = await effects.updateBotSettings({
+      canReadAllGroupMessages: true,
+      hasTopicsEnabled: true,
+      hasTopicSidebar: true,
+      canCommunicateWithBots: true,
+      callbackQueryMode: 'auto',
+    }, f.controller.signal);
+    expect(f.calls.find(call => call.method === 'setMySettings')?.payload).toEqual({
+      can_read_all_group_messages: true,
+      has_topics_enabled: true,
+      has_topic_sidebar: true,
+      can_communicate_with_bots: true,
+      callback_query_mode: 'auto',
+    });
+    expect(after).toMatchObject({
+      canReadAllGroupMessages: true,
+      hasTopicsEnabled: true,
+      hasTopicSidebar: true,
+    });
+    expect(f.bot.botInfo.has_topic_sidebar).toBe(true);
+    await expect(effects.updateBotSettings({}, f.controller.signal)).rejects.toThrow('INVALID_INPUT');
   });
 });

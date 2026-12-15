@@ -628,7 +628,8 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     const albumKey = message.media_group_id ? `${scopeKey(invocation)}:${message.media_group_id}` : undefined;
     const body = explicitText ?? message.text ?? message.caption ?? '';
     const entities = message.entities ?? message.caption_entities ?? [];
-    const mentioned = !message.forward_origin && !message.external_reply && entities.some(entity => entity.type === 'mention' && body.slice(entity.offset, entity.offset + entity.length).toLowerCase() === `@${ctx.me.username.toLowerCase()}`
+    const botUsernames = new Set([ctx.me.username, ...(ctx.me.active_usernames ?? [])].filter((u): u is string => Boolean(u)).map(u => `@${u.toLowerCase()}`));
+    const mentioned = !message.forward_origin && !message.external_reply && entities.some(entity => entity.type === 'mention' && botUsernames.has(body.slice(entity.offset, entity.offset + entity.length).toLowerCase())
       || entity.type === 'text_mention' && entity.user.id === ctx.me.id);
     if (explicitText === undefined && message.chat.type !== 'private' && !ownedReply && !mentioned && !(albumKey && albums.has(albumKey))) return false;
     if (reply?.from?.is_bot && !ownedReply) { await send(invocation, t('bot:ai.blockedReply')); return true; }

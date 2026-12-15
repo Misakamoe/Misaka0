@@ -2,11 +2,13 @@ import { z } from 'zod';
 import { aiConversationNewInputSchema, aiConversationPageSchema, aiConversationSchema, aiMemoryPageSchema, aiMemorySchema,
   aiSearchEngineSchema, aiTurnPageSchema } from '../../shared/schemas/ai.js';
 import { aiAdminSecretUpdateSchema, aiAdminSettingsUpdateSchema, aiAdminSnapshotSchema, aiPersonalSetupSchema,
-  aiProviderModelsInputSchema, aiProviderModelsResultSchema, aiProviderTestInputSchema, aiProviderTestResultSchema, aiToolCatalogSchema } from '../../shared/schemas/ai-admin.js';
+  aiProviderModelsInputSchema, aiProviderModelsResultSchema, aiProviderTestInputSchema, aiProviderTestResultSchema, aiToolCatalogSchema,
+  type AiAdminSnapshot } from '../../shared/schemas/ai-admin.js';
 import { aiControlIdSchema, aiControlMutationSchema, aiControlPageSchema, aiOpaqueIdSchema, aiRunStartSchema,
   aiRunTicketSchema, aiRunViewSchema } from '../../shared/schemas/ai-control.js';
 import { emptyInputSchema } from '../../shared/schemas/index.js';
 import type { ActionExecutor } from '../actions.js';
+import { AppError } from '../errors.js';
 import { aiScope } from './policy.js';
 import type { AiService } from './service.js';
 
@@ -27,11 +29,157 @@ const retrievalOutput = z.strictObject({ trust: z.literal('untrusted'), results:
   media: retrievalMedia.optional(),
   usage: z.strictObject({ provider: aiSearchEngineSchema, operation: z.enum(['search', 'fetch']), requests: z.literal(1), billable: z.boolean() }) });
 
+const aiAdminInspectSchema = aiAdminSnapshotSchema.extend({
+  diagnostics: z.array(z.string().max(256)).max(32),
+});
+const aiAdminSelfUpdateSchema = z.strictObject({
+  revision: z.number().int().nonnegative(),
+  enabled: z.boolean().optional(),
+  search: z.strictObject({
+    enabled: z.boolean().optional(),
+    engine: aiSearchEngineSchema.optional(),
+    maxResults: z.number().int().min(1).max(10).optional(),
+    baseUrl: z.string().max(2048).nullable().optional(),
+  }).optional(),
+  providerPatches: z.array(z.strictObject({
+    id: z.string().min(1).max(64),
+    enabled: z.boolean().optional(),
+    baseUrl: z.string().max(2048).optional(),
+  })).max(16).optional(),
+  presetPatches: z.array(z.strictObject({
+    id: z.string().min(1).max(64),
+    model: z.string().min(1).max(128).optional(),
+    system: z.string().max(4096).nullable().optional(),
+    callable: z.boolean().optional(),
+    callableDescription: z.string().max(256).nullable().optional(),
+    tools: z.array(z.string().min(2).max(64)).max(128).optional(),
+    budgetMode: z.enum(['usage', 'cost']).optional(),
+    maxDurationMs: z.number().int().min(5_000).max(300_000).optional(),
+    maxToolCalls: z.number().int().min(0).max(16).optional(),
+    maxInputTokens: z.number().int().min(1024).max(1_000_000).optional(),
+    maxOutputTokens: z.number().int().min(256).max(128_000).optional(),
+  })).max(16).optional(),
+  limits: z.strictObject({
+    maxConcurrentRuns: z.number().int().min(1).max(8).optional(),
+    maxQueuedRuns: z.number().int().min(0).max(32).optional(),
+    dailyRuns: z.number().int().min(0).max(100_000).optional(),
+    dailyCostMicros: z.number().int().min(0).max(1_000_000_000).optional(),
+  }).optional(),
+});
+
+function buildAiDiagnostics(snapshot: AiAdminSnapshot): string[] {
+  const issues: string[] = [];
+  const { settings, credentials, sandbox } = snapshot;
+  const credMap = new Map(credentials.map(item => [item.ref, item]));
+  const providerMap = new Map(settings.providers.map(item => [item.id, item]));
+  const enabledProviders = settings.providers.filter(item => item.enabled);
+  if (settings.enabled && !enabledProviders.length) issues.push('AI is enabled but no provider is enabled.');
+  if (settings.enabled && !settings.presets.length) issues.push('AI is enabled but no preset is configured.');
+  for (const provider of enabledProviders) {
+    const cred = credMap.get(provider.credentialRef);
+    if (!cred?.hasValue) issues.push(`Enabled provider "${provider.id}" is missing credential "${provider.credentialRef}".`);
+  }
+  for (const preset of settings.presets) {
+    const provider = providerMap.get(preset.providerId);
+    if (!provider) issues.push(`Preset "${preset.id}" references missing provider "${preset.providerId}".`);
+    else if (!provider.enabled) issues.push(`Preset "${preset.id}" references disabled provider "${preset.providerId}".`);
+    if (preset.callable && (!provider || !provider.enabled)) {
+      issues.push(`Callable preset "${preset.id}" cannot be invoked because provider "${preset.providerId}" is unavailable.`);
+    }
+  }
+  const search = settings.search;
+  if (search?.enabled) {
+    const engine = search.engine ?? 'duckduckgo';
+    if (engine === 'searxng' && !search.baseUrl) issues.push('SearXNG search is enabled without a baseUrl.');
+    if (engine !== 'duckduckgo' && engine !== 'searxng') {
+      const ref = search.credentialRef;
+      const cred = ref ? credMap.get(ref) : undefined;
+      if (!ref || !cred?.hasValue) issues.push(`Search engine "${engine}" is enabled without an active API credential.`);
+    }
+  }
+  if (!sandbox.qualified && sandbox.reasons.length) {
+    issues.push(`Local sandbox unavailable: ${sandbox.reasons.join(', ')}.`);
+  }
+  return issues.slice(0, 32);
+}
+
+function compactAdminSnapshot<T extends AiAdminSnapshot>(snapshot: T): T {
+  if (Buffer.byteLength(JSON.stringify(snapshot)) <= 14_000) return snapshot;
+  return {
+    ...snapshot,
+    settings: {
+      ...snapshot.settings,
+      presets: snapshot.settings.presets.map(preset => preset.system && preset.system.length > 240
+        ? { ...preset, system: `${preset.system.slice(0, 237)}...` }
+        : preset),
+    },
+  };
+}
+
 export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'listAiToolCatalog'>, service: AiService): void {
   const owner = { scopes: ['private', 'group'], sources: ['telegram'], permission: 'self', aiVisible: false, timeoutMs: 15_000 } as const;
   const personal = { ...owner, scopes: ['private'] } as const;
   const admin = { scopes: ['private'], sources: ['telegram', 'http'], permission: 'superadmin', aiVisible: false, timeoutMs: 30_000 } as const;
   executor.register({ ...admin, id: 'ai.admin.get', input: emptyInputSchema, output: aiAdminSnapshotSchema, effect: 'read', execute: (_input, context) => service.admin(context) });
+  executor.register({ ...admin, sources: ['telegram', 'http', 'ai'], aiVisible: true, id: 'ai.admin.inspect', input: emptyInputSchema, output: aiAdminInspectSchema, aiOutput: aiAdminInspectSchema, effect: 'read',
+    aiDescription: 'Inspect redacted AI settings, revision, provider/preset/tool/search configuration, credential presence (never raw secrets), sandbox status, and automated diagnostics (private superadmin only).',
+    modelOutput: output => compactAdminSnapshot(output),
+    execute: (_input, context) => {
+      const snapshot = service.admin(context, { allowAi: true });
+      return { ...snapshot, diagnostics: buildAiDiagnostics(snapshot) };
+    } });
+  executor.register({ ...admin, sources: ['telegram', 'http', 'ai'], aiVisible: true, id: 'ai.admin.settings.update', input: aiAdminSelfUpdateSchema, output: aiAdminSnapshotSchema, aiOutput: aiAdminSnapshotSchema, effect: 'permission',
+    aiDescription: 'Propose a targeted patch to AI settings (enabled, search, providerPatches, presetPatches, limits) using the current revision (never accepts raw API keys; private superadmin only; requires explicit confirmation).',
+    modelOutput: output => compactAdminSnapshot(output),
+    execute: (input, context) => {
+      const current = service.admin(context, { allowAi: true }).settings;
+      if (input.enabled === undefined && !input.search && !input.providerPatches?.length && !input.presetPatches?.length && !input.limits) {
+        throw new AppError('INVALID_INPUT');
+      }
+      const next = structuredClone(current);
+      if (input.enabled !== undefined) next.enabled = input.enabled;
+      if (input.search) {
+        const search = { ...(next.search ?? { enabled: false, engine: 'duckduckgo' as const, maxResults: 5 }) };
+        if (input.search.enabled !== undefined) search.enabled = input.search.enabled;
+        if (input.search.engine !== undefined) search.engine = input.search.engine;
+        if (input.search.maxResults !== undefined) search.maxResults = input.search.maxResults;
+        if (input.search.baseUrl === null) delete search.baseUrl;
+        else if (input.search.baseUrl !== undefined) search.baseUrl = input.search.baseUrl;
+        next.search = search;
+      }
+      for (const patch of input.providerPatches ?? []) {
+        const target = next.providers.find(item => item.id === patch.id);
+        if (!target) throw new AppError('NOT_FOUND');
+        if (patch.enabled !== undefined) target.enabled = patch.enabled;
+        if (patch.baseUrl !== undefined) {
+          target.baseUrl = patch.baseUrl;
+          target.allowedOrigins = [new URL(patch.baseUrl).origin];
+        }
+      }
+      for (const patch of input.presetPatches ?? []) {
+        const target = next.presets.find(item => item.id === patch.id);
+        if (!target) throw new AppError('NOT_FOUND');
+        if (patch.model !== undefined) target.model = patch.model;
+        if (patch.system === null) delete target.system;
+        else if (patch.system !== undefined) target.system = patch.system;
+        if (patch.callable !== undefined) target.callable = patch.callable;
+        if (patch.callableDescription === null) delete target.callableDescription;
+        else if (patch.callableDescription !== undefined) target.callableDescription = patch.callableDescription;
+        if (patch.tools !== undefined) target.tools = patch.tools;
+        if (patch.budgetMode !== undefined) target.budgetMode = patch.budgetMode;
+        if (patch.maxDurationMs !== undefined) target.budget.maxDurationMs = patch.maxDurationMs;
+        if (patch.maxToolCalls !== undefined) target.budget.maxToolCalls = patch.maxToolCalls;
+        if (patch.maxInputTokens !== undefined) target.budget.maxInputTokens = patch.maxInputTokens;
+        if (patch.maxOutputTokens !== undefined) target.budget.maxOutputTokens = patch.maxOutputTokens;
+      }
+      if (input.limits) {
+        if (input.limits.maxConcurrentRuns !== undefined) next.limits.maxConcurrentRuns = input.limits.maxConcurrentRuns;
+        if (input.limits.maxQueuedRuns !== undefined) next.limits.maxQueuedRuns = input.limits.maxQueuedRuns;
+        if (input.limits.dailyRuns !== undefined) next.limits.dailyRuns = input.limits.dailyRuns;
+        if (input.limits.dailyCostMicros !== undefined) next.limits.dailyCostMicros = input.limits.dailyCostMicros;
+      }
+      return service.updateSettings(context, next, input.revision, undefined, { allowAi: true });
+    } });
   executor.register({ ...admin, sources: ['http'], id: 'ai.admin.tools', input: emptyInputSchema, output: aiToolCatalogSchema,
     effect: 'read', execute: (_input, context) => executor.listAiToolCatalog(context) });
   executor.register({ ...admin, sources: ['http'], id: 'ai.admin.setup', input: aiPersonalSetupSchema, output: aiAdminSnapshotSchema,

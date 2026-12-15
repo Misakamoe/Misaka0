@@ -663,7 +663,12 @@ export function aiAnswerContent(text: string): AnswerContent {
               inner.unshift({ type: 'paragraph', text: { type: 'bold', text: leaf(label) } });
             }
           }
-          result.push({ type: 'blockquote', blocks: inner });
+          const expandableQuote = !node.alert && (
+            inner.length >= 4
+            || (inner.length >= 2 && inner.some(block => block.type === 'table' || block.type === 'pre'))
+            || Buffer.byteLength(JSON.stringify(inner)) >= 600
+          );
+          result.push({ type: expandableQuote ? 'expandable_blockquote' : 'blockquote', blocks: inner });
           break;
         }
         case RuleType.orderedList: case RuleType.unorderedList: {

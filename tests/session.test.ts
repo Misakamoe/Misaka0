@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { Bot, Context } from 'grammy';
-import type { Update, UserFromGetMe } from 'grammy/types';
+import type { BotFullInfo, Update } from 'grammy/types';
 import { SessionStore, messageTopicId, sessionKey } from '../src/telegram/session.js';
 
-const me: UserFromGetMe = {
+const me: BotFullInfo = {
   id: 12345, is_bot: true, first_name: 'Test', username: 'test_bot',
-  can_join_groups: true, can_read_all_group_messages: false, supports_inline_queries: false,
+  can_join_groups: true, can_read_all_group_messages: false, supports_guest_queries: false, supports_inline_queries: false, needs_inline_query_location: false,
   can_connect_to_business: false, has_main_web_app: false,
-  has_topics_enabled: false, allows_users_to_create_topics: false, can_manage_bots: false, supports_join_request_queries: false,
+  has_topics_enabled: false, allows_users_to_create_topics: false, has_topic_sidebar: false, can_manage_bots: false, supports_join_request_queries: false,
 };
 const bot = new Bot('12345:offline-test', { botInfo: me });
 function context(chatId = -100, userId = 7, thread?: number, botId = me.id): Context {

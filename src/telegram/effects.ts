@@ -1,5 +1,6 @@
 import { GrammyError, type Bot } from 'grammy';
-import type { Locale } from '../../shared/schemas/index.js';
+import type { BotFullInfo } from 'grammy/types';
+import type { Locale, TelegramBotSettings, TelegramBotSettingsUpdate } from '../../shared/schemas/index.js';
 import type { ConfigurationService } from '../configuration.js';
 import { AppError, throwIfAborted } from '../errors.js';
 import { translator } from '../i18n.js';
@@ -44,7 +45,34 @@ export function plainValue(value: unknown, max = 128): string {
   }).join('');
 }
 
+function mapBotFullInfo(info: BotFullInfo): TelegramBotSettings {
+  return {
+    id: info.id,
+    firstName: plainValue(info.first_name, 128),
+    ...(info.username ? { username: plainValue(info.username, 64) } : {}),
+    ...(info.active_usernames?.length ? { activeUsernames: info.active_usernames.slice(0, 32).map(name => plainValue(name, 64)) } : {}),
+    canJoinGroups: info.can_join_groups,
+    canReadAllGroupMessages: info.can_read_all_group_messages,
+    supportsGuestQueries: info.supports_guest_queries,
+    supportsInlineQueries: info.supports_inline_queries,
+    ...(info.inline_query_placeholder !== undefined ? { inlineQueryPlaceholder: plainValue(info.inline_query_placeholder, 256) } : {}),
+    needsInlineQueryLocation: info.needs_inline_query_location,
+    canConnectToBusiness: info.can_connect_to_business,
+    hasMainWebApp: info.has_main_web_app,
+    hasTopicsEnabled: info.has_topics_enabled,
+    allowsUsersToCreateTopics: info.allows_users_to_create_topics,
+    hasTopicSidebar: info.has_topic_sidebar,
+    canManageBots: info.can_manage_bots,
+    supportsJoinRequestQueries: info.supports_join_request_queries,
+  };
+}
+
 export function createTelegramEffects(bot: Bot, configuration: ConfigurationService, health: ApiHealth, adminIds: readonly number[] = []) {
+  const getBotSettings = async (signal: AbortSignal): Promise<TelegramBotSettings> => {
+    const info = await telegramCall(health, signal, () => bot.api.getMe(telegramSignal(signal)));
+    bot.botInfo = info;
+    return mapBotFullInfo(info);
+  };
   return {
     async describeGroup(chatId: number, signal: AbortSignal): Promise<{ title: string; present: boolean }> {
       if (!Number.isSafeInteger(chatId) || chatId >= 0) throw new AppError('INVALID_INPUT');
@@ -75,6 +103,29 @@ export function createTelegramEffects(bot: Bot, configuration: ConfigurationServ
           }, telegramSignal(signal)));
         }
       });
+    },
+    getBotSettings,
+    async updateBotSettings(input: TelegramBotSettingsUpdate, signal: AbortSignal): Promise<TelegramBotSettings> {
+      const args: Parameters<Bot['api']['setMySettings']>[0] = {
+        ...(input.supportsInlineQueries !== undefined ? { supports_inline_queries: input.supportsInlineQueries } : {}),
+        ...(input.inlineQueryPlaceholder !== undefined ? { inline_query_placeholder: input.inlineQueryPlaceholder } : {}),
+        ...(input.needsInlineQueryLocation !== undefined ? { needs_inline_query_location: input.needsInlineQueryLocation } : {}),
+        ...(input.inlineFeedbackShareDenominator !== undefined ? { inline_feedback_share_denominator: input.inlineFeedbackShareDenominator } : {}),
+        ...(input.canJoinGroups !== undefined ? { can_join_groups: input.canJoinGroups } : {}),
+        ...(input.canReadAllGroupMessages !== undefined ? { can_read_all_group_messages: input.canReadAllGroupMessages } : {}),
+        ...(input.canConnectToBusiness !== undefined ? { can_connect_to_business: input.canConnectToBusiness } : {}),
+        ...(input.canManageBots !== undefined ? { can_manage_bots: input.canManageBots } : {}),
+        ...(input.supportsGuestQueries !== undefined ? { supports_guest_queries: input.supportsGuestQueries } : {}),
+        ...(input.supportsJoinRequestQueries !== undefined ? { supports_join_request_queries: input.supportsJoinRequestQueries } : {}),
+        ...(input.hasTopicsEnabled !== undefined ? { has_topics_enabled: input.hasTopicsEnabled } : {}),
+        ...(input.allowsUsersToCreateTopics !== undefined ? { allows_users_to_create_topics: input.allowsUsersToCreateTopics } : {}),
+        ...(input.hasTopicSidebar !== undefined ? { has_topic_sidebar: input.hasTopicSidebar } : {}),
+        ...(input.canCommunicateWithBots !== undefined ? { can_communicate_with_bots: input.canCommunicateWithBots } : {}),
+        ...(input.callbackQueryMode !== undefined ? { callback_query_mode: input.callbackQueryMode } : {}),
+      };
+      if (!Object.keys(args).length) throw new AppError('INVALID_INPUT');
+      await telegramCall(health, signal, () => bot.api.setMySettings(args, telegramSignal(signal)));
+      return getBotSettings(signal);
     },
   };
 }

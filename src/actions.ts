@@ -5,8 +5,9 @@ import {
   confirmationSubjectSchema, coreSettingsMetadata, coreSettingsSchema, emptyInputSchema, groupMutationResultSchema,
   groupMutationSchema, groupPageInputSchema, groupPageSchema, groupStateInputSchema, groupStateSchema, infoSchema, inputJsonSchema,
   localeSchema, logExportSchema, moduleListSchema, preferenceInputSchema, preferenceSchema, settingsSnapshotSchema,
-  settingsUpdateSchema, statusSchema, userIdSchema,
+  settingsUpdateSchema, statusSchema, telegramBotSettingsSchema, telegramBotSettingsUpdateSchema, userIdSchema,
   type ActionResult, type Confirmation, type ConfirmationSubject, type Locale, type LogExport, type RuntimeStatus,
+  type TelegramBotSettings, type TelegramBotSettingsUpdate,
 } from '../shared/schemas/index.js';
 import type { AccessService } from './access.js';
 import type { ConfigurationService } from './configuration.js';
@@ -109,6 +110,8 @@ export interface TelegramEffects {
   notifyGroup(chatId: number, event: 'authorized' | 'revoked', language: Locale, signal: AbortSignal): Promise<boolean>;
   leaveGroup(chatId: number, signal: AbortSignal): Promise<boolean>;
   syncPrivateMenu(userId: number, language: Locale, signal: AbortSignal): Promise<boolean>;
+  getBotSettings?(signal: AbortSignal): Promise<TelegramBotSettings>;
+  updateBotSettings?(input: TelegramBotSettingsUpdate, signal: AbortSignal): Promise<TelegramBotSettings>;
 }
 
 export interface AuditRecord {
@@ -346,7 +349,7 @@ export class ActionExecutor {
       if (items.length >= 256) throw new AppError('CAPACITY');
       const root = action.id.includes('.') ? action.id.split('.')[0]! : '';
       let group = 'other';
-      if (root === 'core' || root === 'modules') group = 'core';
+      if (root === 'core' || root === 'modules' || root === 'groups' || root === 'telegram') group = 'core';
       else if (['alias', 'rss', 'rate', 'weather', 'sticker', 'subconv', 'relay', 'remind'].includes(root)) group = root;
       else if (action.id === 'ai.search' || action.id === 'ai.fetch') group = 'search';
       else if (action.id.startsWith('ai.memory.')) group = 'memory';
@@ -679,15 +682,38 @@ export class ActionExecutor {
   private registerCore(): void {
     const common = { scopes: ['private', 'group'], sources: ['telegram', 'http', 'ai'], timeoutMs: 15_000 } as const;
     const humanAdmin = { scopes: ['private'], sources: ['telegram', 'http'], permission: 'superadmin', aiVisible: false, timeoutMs: 30_000 } as const;
+    const aiAdmin = { scopes: ['private'], sources: ['telegram', 'http', 'ai'], permission: 'superadmin', aiVisible: true, timeoutMs: 30_000 } as const;
     this.register({ ...common, id: 'core.info', input: emptyInputSchema, output: infoSchema, permission: 'any', effect: 'read', aiVisible: true,
       execute: (_input, context) => ({ runtime: 'grammy' as const, version: '2.0.2', moduleCount: modules.length, aiAvailable: this.aiAvailable(context) }) });
     this.register({ ...common, id: 'modules.list', input: emptyInputSchema, output: moduleListSchema, permission: 'any', effect: 'read', aiVisible: true,
       execute: () => modules.map(module => module.metadata) });
-    this.register({ ...humanAdmin, id: 'core.status', input: emptyInputSchema, output: statusSchema, effect: 'read', execute: () => this.services.status() });
-    this.register({ ...humanAdmin, id: 'core.logs.export', input: emptyInputSchema, output: logExportSchema, effect: 'read',
+    this.register({ ...aiAdmin, id: 'core.status', input: emptyInputSchema, output: statusSchema, effect: 'read',
+      aiDescription: 'Inspect runtime health, uptime, polling/HTTP state, recent Telegram API error code, AI usage counters, and CPU/memory resource metrics (private superadmin only).',
+      execute: () => this.services.status() });
+    this.register({ ...aiAdmin, id: 'core.logs.export', input: emptyInputSchema, output: logExportSchema, aiOutput: logExportSchema, effect: 'read',
+      aiDescription: 'Read recent redacted in-memory diagnostic logs (timestamps, levels, action/error codes, stages, durations; secrets stripped; private superadmin only).',
+      modelOutput: output => {
+        if (Buffer.byteLength(output.content) <= 12_000) return output;
+        const lines = output.content.split('\n');
+        const kept: string[] = [];
+        let bytes = 0;
+        for (let i = lines.length - 1; i >= 0; i--) {
+          const line = lines[i]!;
+          const size = Buffer.byteLength(line) + 1;
+          if (bytes + size > 11_800 && kept.length) break;
+          kept.push(line);
+          bytes += size;
+        }
+        kept.reverse();
+        return { ...output, content: `...(older lines truncated for model context)\n${kept.join('\n')}` };
+      },
       execute: () => this.services.logs ? this.services.logs() : { generatedAt: new Date().toISOString(), botTimeZone: 'Asia/Shanghai', count: 0, capacity: 500, content: '(no logs yet)\n' } });
-    this.register({ ...humanAdmin, id: 'groups.list', input: groupPageInputSchema, output: groupPageSchema, effect: 'read', execute: input => this.services.access.list(input.page) });
-    this.register({ ...humanAdmin, id: 'groups.state', input: groupStateInputSchema, output: groupStateSchema, effect: 'read', execute: input => this.services.access.state(input.chatId) });
+    this.register({ ...aiAdmin, id: 'groups.list', input: groupPageInputSchema, output: groupPageSchema, effect: 'read',
+      aiDescription: 'List authorized Telegram groups with pagination, presence, and revisions (private superadmin only).',
+      execute: input => this.services.access.list(input.page) });
+    this.register({ ...aiAdmin, id: 'groups.state', input: groupStateInputSchema, output: groupStateSchema, effect: 'read',
+      aiDescription: 'Read authorization revision state for a specific Telegram group chatId (private superadmin only).',
+      execute: input => this.services.access.state(input.chatId) });
     this.register({ ...humanAdmin, scopes: ['private', 'group'], id: 'groups.authorize', input: groupMutationSchema, output: groupMutationResultSchema,
       effect: 'permission', target: input => ({ kind: 'chat', id: input.chatId }),
       execute: async (input, context) => {
@@ -714,13 +740,31 @@ export class ActionExecutor {
         } finally { await invalidation; }
       },
     });
-    this.register({ ...humanAdmin, id: 'core.settings.get', input: emptyInputSchema, output: settingsSnapshotSchema, effect: 'read', execute: () => this.services.configuration.settings() });
-    this.register({ ...humanAdmin, id: 'core.settings.update', input: settingsUpdateSchema, output: settingsSnapshotSchema, effect: 'permission',
+    this.register({ ...aiAdmin, id: 'core.settings.get', input: emptyInputSchema, output: settingsSnapshotSchema, effect: 'read',
+      aiDescription: 'Read current saved and effective core bot settings with revision (private superadmin only).',
+      execute: () => this.services.configuration.settings() });
+    this.register({ ...aiAdmin, id: 'core.settings.update', input: settingsUpdateSchema, output: settingsSnapshotSchema, effect: 'permission',
+      aiDescription: 'Propose an update to core bot settings using the current revision (private superadmin only; requires explicit confirmation).',
       execute: (input, context) => this.services.configuration.updateSettings(input.settings, input.revision, context.signal) });
-    this.register({ ...humanAdmin, id: 'core.settings.schema', input: emptyInputSchema,
+    this.register({ ...aiAdmin, id: 'core.settings.schema', input: emptyInputSchema,
       output: z.strictObject({ id: z.string(), schema_version: z.number().int(), nameKey: z.string(), descriptionKey: z.string(),
         schema: z.record(z.string(), z.unknown()), fields: z.record(z.string(), z.unknown()), order: z.array(z.string()) }),
-      effect: 'read', execute: () => ({ ...coreSettingsMetadata, order: [...coreSettingsMetadata.order], schema: inputJsonSchema(coreSettingsSchema) }) });
+      effect: 'read',
+      aiDescription: 'Read the JSON schema and field metadata for core bot settings (private superadmin only).',
+      execute: () => ({ ...coreSettingsMetadata, order: [...coreSettingsMetadata.order], schema: inputJsonSchema(coreSettingsSchema) }) });
+    this.register({ ...aiAdmin, id: 'telegram.bot.settings.get', input: emptyInputSchema, output: telegramBotSettingsSchema, effect: 'read',
+      aiDescription: 'Read live Telegram Bot API 10.5 BotFullInfo settings: privacy mode (canReadAllGroupMessages), group join, inline mode, private forum topics & sidebar, guest/join-request queries, business/managed-bot flags (private superadmin only).',
+      execute: async (_input, context) => {
+        if (!this.services.effects.getBotSettings) throw new AppError('UNAVAILABLE');
+        return this.services.effects.getBotSettings(context.signal);
+      } });
+    this.register({ ...aiAdmin, id: 'telegram.bot.settings.update', input: telegramBotSettingsUpdateSchema, output: telegramBotSettingsSchema, effect: 'permission',
+      aiDescription: 'Update Telegram Bot API 10.5 bot settings via setMySettings (privacy mode, canJoinGroups, canCommunicateWithBots, hasTopicsEnabled, allowsUsersToCreateTopics, hasTopicSidebar, inline/callback modes; private superadmin only; requires explicit confirmation).',
+      execute: async (input, context) => {
+        if (!this.services.effects.updateBotSettings) throw new AppError('UNAVAILABLE');
+        if (!Object.values(input).some(value => value !== undefined)) throw new AppError('INVALID_INPUT');
+        return this.services.effects.updateBotSettings(input, context.signal);
+      } });
     this.register({ ...common, sources: ['telegram', 'http'], id: 'preferences.get', input: emptyInputSchema, output: preferenceSchema,
       effect: 'read', permission: 'self', aiVisible: false,
       execute: (_input, context) => this.services.configuration.getPreference(context.actorId, context.languageHint) });

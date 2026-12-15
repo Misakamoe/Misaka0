@@ -163,13 +163,17 @@ function memberPresent(member: ChatMember): boolean {
     || member.status === 'restricted' && member.is_member;
 }
 
+function botUsernames(ctx: Context): Set<string> {
+  return new Set([ctx.me.username, ...(ctx.me.active_usernames ?? [])].filter((u): u is string => Boolean(u)).map(u => u.toLowerCase()));
+}
+
 function commandOf(ctx: Context, resolve: (name: string) => string | undefined): { name: string; argument: string } | undefined {
   const message = ctx.update.message;
   if (message?.forward_origin || message?.external_reply) return undefined;
   const text = message?.text ?? message?.caption;
   if (!text) return undefined;
   const match = /^\/([^\s/@]+)(?:@([a-z0-9_]+))?(?=\s|$)([\s\S]*)$/i.exec(text);
-  if (!match || match[2] && match[2].toLowerCase() !== ctx.me.username.toLowerCase()
+  if (!match || match[2] && !botUsernames(ctx).has(match[2].toLowerCase())
     || (message?.entities ?? message?.caption_entities)?.some(entity => ['code', 'pre'].includes(entity.type) && entity.offset === 0)) return undefined;
   const name = aliasNameSchema.safeParse(match[1]);
   if (!name.success) return undefined;
@@ -183,8 +187,9 @@ function supportedMessage(ctx: Context): Message | undefined {
 function mentionsBot(ctx: Context): boolean {
   const message = ctx.update.message;
   const text = message?.text ?? message?.caption ?? '';
+  const names = botUsernames(ctx);
   return (message?.entities ?? message?.caption_entities ?? []).some(entity =>
-    entity.type === 'mention' && text.slice(entity.offset, entity.offset + entity.length).toLowerCase() === `@${ctx.me.username.toLowerCase()}`
+    entity.type === 'mention' && names.has(text.slice(entity.offset + 1, entity.offset + entity.length).toLowerCase())
     || entity.type === 'text_mention' && entity.user.id === ctx.me.id);
 }
 

@@ -132,14 +132,20 @@ describe('shared Action execution and trusted context', () => {
   it('exposes the exact native tool catalog without exposing core administration or bypassing permissions', async () => {
     const f = await fixture({ services: { aiEnabled: true } });
     expect((await f.executor.discoverTools(invocation())).map(tool => tool.id)).toEqual([
-      'core.info', 'modules.list', 'alias.list', 'alias.add', 'alias.remove',
+      'core.info', 'modules.list', 'core.status', 'core.logs.export',
+      'groups.list', 'groups.state', 'core.settings.get', 'core.settings.update', 'core.settings.schema',
+      'telegram.bot.settings.get', 'telegram.bot.settings.update',
+      'alias.list', 'alias.add', 'alias.remove',
       'rss.list', 'rss.get', 'rss.add', 'rss.update', 'rss.remove', 'rate.convert', 'rate.currencies',
       'weather.search', 'weather.query', 'weather.default.get', 'weather.default.set',
       'sticker.sources', 'sticker.inspect', 'sticker.convert', 'sticker.cancel',
       'subconv.settings.get', 'subconv.options.set', 'subconv.sources', 'subconv.generate_owned',
     ]);
     expect(await f.executor.executeTool(invocation(), 'groups.authorize', { chatId: -100, revision: 0 })).toMatchObject({ error: { code: 'FORBIDDEN' } });
-    expect(await f.executor.executeTool(invocation(), 'core.settings.update', { revision: 0, settings: { defaultLanguage: 'en' } })).toMatchObject({ error: { code: 'FORBIDDEN' } });
+    expect(await f.executor.executeTool(invocation(), 'groups.revoke', { chatId: -100, revision: 0 })).toMatchObject({ error: { code: 'FORBIDDEN' } });
+    expect(await f.executor.executeTool(invocation(), 'core.settings.update', { revision: 0, settings: { defaultLanguage: 'en' } })).toMatchObject({ status: 'pending_confirmation' });
+    expect(await f.executor.executeTool(invocation({ actorId: 3, chat: { id: 3, type: 'private' } }), 'core.settings.update', { revision: 0, settings: { defaultLanguage: 'en' } }))
+      .toMatchObject({ error: { code: 'FORBIDDEN' } });
     for (const [id, input] of [
       ['alias.list', {}],
       ['alias.add', { command: 'help', alias: 'custom', revision: 0 }],
@@ -258,8 +264,10 @@ describe('authoritative AI tool catalog', () => {
       scopes: ['group'], permission: 'group_admin', approval: 'conditional' });
     expect(catalog.items).toContainEqual({ id: 'alias.add', group: 'alias', effect: 'permission',
       scopes: ['private'], permission: 'superadmin', approval: 'required' });
-    for (const id of ['fixture.hidden', 'fixture.implicit', 'fixture.human', 'core.status', 'core.settings.get',
-      'groups.authorize', 'preferences.get', 'subconv.settings.set']) expect(ids).not.toContain(id);
+    for (const id of ['fixture.hidden', 'fixture.implicit', 'fixture.human',
+      'groups.authorize', 'groups.revoke', 'preferences.get', 'subconv.settings.set']) expect(ids).not.toContain(id);
+    for (const id of ['core.status', 'core.logs.export', 'core.settings.get', 'core.settings.update',
+      'telegram.bot.settings.get', 'telegram.bot.settings.update']) expect(ids).toContain(id);
     expect(JSON.stringify(catalog)).not.toContain('PRIVATE_');
     expect(f.access.count()).toBe(0);
     expect(f.aliases.snapshot().revision).toBe(0);

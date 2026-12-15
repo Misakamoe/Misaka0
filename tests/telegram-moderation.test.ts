@@ -1,5 +1,5 @@
 import { Bot } from 'grammy';
-import type { ChatMember, Message, Update, UserFromGetMe } from 'grammy/types';
+import type { BotFullInfo, ChatMember, Message, Update } from 'grammy/types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ActionExecutor } from '../src/actions.js';
 import { AppError } from '../src/errors.js';
@@ -13,9 +13,9 @@ import { menuCommands } from '../src/telegram/commands.js';
 import { coreFixture, invocation } from './support/core.js';
 import { buttonRows, callbacks, recordContent, richText, telegramMessage } from './support/telegram.js';
 
-const me: UserFromGetMe = { id: 12345, is_bot: true, first_name: 'Offline', username: 'offline_bot', can_join_groups: true,
-  can_read_all_group_messages: false, supports_inline_queries: false, can_connect_to_business: false,
-  has_main_web_app: false, has_topics_enabled: false, allows_users_to_create_topics: false, can_manage_bots: false, supports_join_request_queries: false };
+const me: BotFullInfo = { id: 12345, is_bot: true, first_name: 'Offline', username: 'offline_bot', can_join_groups: true,
+  can_read_all_group_messages: false, supports_guest_queries: false, supports_inline_queries: false, needs_inline_query_location: false, can_connect_to_business: false,
+  has_main_web_app: false, has_topics_enabled: false, allows_users_to_create_topics: false, has_topic_sidebar: false, can_manage_bots: false, supports_join_request_queries: false };
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const close of cleanup.splice(0).reverse()) await close(); vi.restoreAllMocks(); });
 let sequence = 50000;

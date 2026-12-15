@@ -105,8 +105,8 @@ async function fixture(options: { settings?: AiSettings; now?: () => number; gro
   if (options.telegram) {
     const bot = new Bot(testToken, { client: { fetch: async () => { throw new Error('Unexpected Telegram network'); } } });
     bot.botInfo = { id: 12345, is_bot: true, first_name: 'Offline test', username: 'offline_bot',
-      can_join_groups: true, can_read_all_group_messages: false, supports_inline_queries: false, has_topics_enabled: false,
-      can_connect_to_business: false, has_main_web_app: false, allows_users_to_create_topics: false, can_manage_bots: false, supports_join_request_queries: false };
+      can_join_groups: true, can_read_all_group_messages: false, supports_guest_queries: false, supports_inline_queries: false, needs_inline_query_location: false, has_topics_enabled: false,
+      can_connect_to_business: false, has_main_web_app: false, allows_users_to_create_topics: false, has_topic_sidebar: false, can_manage_bots: false, supports_join_request_queries: false };
     bot.api.config.use(async (_previous, method, payload) => {
       telegramCalls.push(method);
       if (method === 'sendRichMessageDraft') return { ok: true, result: true } as never;
@@ -162,7 +162,12 @@ describe('real AI service and Action executor boundary', () => {
     const grouped: Record<string, string[]> = {};
     for (const item of catalog.items) (grouped[item.group] ??= []).push(item.id);
     expect(grouped).toEqual({
-      core: ['core.info', 'modules.list'], alias: ['alias.add', 'alias.list', 'alias.remove'],
+      core: [
+        'core.info', 'core.logs.export', 'core.settings.get', 'core.settings.schema', 'core.settings.update',
+        'core.status', 'groups.list', 'groups.state', 'modules.list',
+        'telegram.bot.settings.get', 'telegram.bot.settings.update',
+      ],
+      alias: ['alias.add', 'alias.list', 'alias.remove'],
       rss: ['rss.add', 'rss.get', 'rss.list', 'rss.remove', 'rss.update'], rate: ['rate.convert', 'rate.currencies'],
       weather: ['weather.default.get', 'weather.default.set', 'weather.query', 'weather.search'],
       sticker: ['sticker.cancel', 'sticker.convert', 'sticker.inspect', 'sticker.sources'],
@@ -172,9 +177,9 @@ describe('real AI service and Action executor boundary', () => {
       skills: ['ai.skills.list', 'ai.skills.load', 'ai.skills.remove', 'ai.skills.save'],
       local: ['ai.mcp.stdio.call', 'ai.mcp.stdio.list', 'ai.mcp.stdio.read', 'ai.mcp.stdio.resource', 'ai.sandbox.local.execute'],
       mcp: ['ai.mcp.call', 'ai.mcp.list', 'ai.mcp.read', 'ai.mcp.resource'], sandbox: ['ai.sandbox.execute'],
-      ai: ['ai.extensions.list', 'ai.files.deliver', 'ai.files.from_sticker', 'ai.preset.invoke'],
+      ai: ['ai.admin.inspect', 'ai.admin.settings.update', 'ai.extensions.list', 'ai.files.deliver', 'ai.files.from_sticker', 'ai.preset.invoke'],
     });
-    expect(catalog.items).toHaveLength(53);
+    expect(catalog.items).toHaveLength(64);
     for (const locale of Object.values(locales)) for (const item of catalog.items) {
       const copy = locale.web.ai.toolPicker;
       expect(Object.hasOwn(copy.names, item.id.replaceAll('.', '_')), item.id).toBe(true);
@@ -1601,5 +1606,56 @@ describe('search readiness, accounting and real model roundtrips', () => {
     const t2 = await start(f2, alice(), { text: 'draw a poster' });
     await settled(f2, t2.runId);
     expect(capturedTools2?.some(tool => tool.description.includes('callable model preset'))).toBe(false);
+  });
+
+  it('exposes private superadmin self-diagnosis and approval-gated self-configuration tools without leaking secrets', async () => {
+    const base = settings([
+      'ai.admin.inspect', 'ai.admin.settings.update', 'core.status', 'core.logs.export',
+      'telegram.bot.settings.get', 'telegram.bot.settings.update',
+    ]);
+    base.providers.push({
+      id: 'broken',
+      protocol: 'openai-chat-completions',
+      baseUrl: 'https://broken.example.org',
+      allowedOrigins: ['https://broken.example.org'],
+      credentialRef: 'vault:missing-key',
+      enabled: true,
+    });
+    base.grants.push({ id: 'g-admin', kind: 'private', subjectId: 1, presetId: base.presets[0]!.id, expiresAt: '2099-01-01T00:00:00.000Z' });
+    const f = await fixture({ settings: base });
+    const adminCtx = invocation();
+    // Non-admin and group contexts cannot call self-diagnosis tools
+    expect(await f.executor.executeTool(alice(), 'ai.admin.inspect', {})).toMatchObject({ status: 'rejected', error: { code: 'FORBIDDEN' } });
+    expect(await f.executor.executeTool(alice(), 'core.logs.export', {})).toMatchObject({ status: 'rejected', error: { code: 'FORBIDDEN' } });
+    expect(await f.executor.executeTool(invocation({ actorId: 1, chat: { id: -100, type: 'supergroup' } }), 'ai.admin.inspect', {}))
+      .toMatchObject({ status: 'rejected', error: { code: 'FORBIDDEN' } });
+
+    // Private superadmin AI run can inspect redacted AI settings + automated diagnostics and propose an approval-gated fix
+    let inspectedData: { revision: number; diagnostics: string[] } | undefined;
+    f.generate
+      .mockImplementationOnce(async req => calls(req, [{ action: 'ai.admin.inspect', arguments: {} }]))
+      .mockImplementationOnce(async req => {
+        const res = req.toolResults?.[0]?.result as { status: string; data?: { revision: number; diagnostics: string[] } };
+        expect(res.status).toBe('succeeded');
+        inspectedData = res.data;
+        expect(JSON.stringify(res)).not.toContain('mock-key');
+        return calls(req, [{ action: 'ai.admin.settings.update', arguments: { revision: inspectedData!.revision, providerPatches: [{ id: 'broken', enabled: false }] } }]);
+      })
+      .mockResolvedValueOnce(final('Disabled broken provider.'));
+    const ticket = await start(f, adminCtx, { text: 'diagnose and disable broken provider' });
+    await vi.waitFor(() => expect(f.delivery.approval).toHaveBeenCalledTimes(1));
+    expect(inspectedData?.diagnostics.some(line => line.includes('broken') && line.includes('vault:missing-key'))).toBe(true);
+    const token = f.delivery.approval.mock.calls[0]![1].token;
+    data(await f.executor.execute(adminCtx, 'ai.run.confirm', { runId: ticket.runId, token }));
+    await settled(f, ticket.runId, adminCtx);
+    expect(f.ai.admin(adminCtx).settings.providers.find(p => p.id === 'broken')?.enabled).toBe(false);
+
+    // Rejects raw credentials field even if proposed
+    const rejectedSecrets = await f.executor.execute(adminCtx, 'ai.admin.settings.update', {
+      revision: f.ai.admin(adminCtx).revision,
+      providerPatches: [{ id: 'broken', enabled: false }],
+      credentials: [{ operation: 'replace', ref: 'vault:missing-key', value: 'sk-should-fail' }],
+    });
+    expect(rejectedSecrets).toMatchObject({ status: 'rejected', error: { code: 'INVALID_INPUT' } });
   });
 });

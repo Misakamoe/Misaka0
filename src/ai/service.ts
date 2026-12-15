@@ -468,8 +468,9 @@ export class AiService implements AiTelegramPort {
   }
   automationGrant?: (context: InvocationContext, actionId: string) => boolean;
 
-  admin(context: InvocationContext): AiAdminSnapshot {
-    if (!this.options.access.isAdmin(context.actorId) || context.chat.type !== 'private' || context.source === 'ai') throw new AppError('FORBIDDEN');
+  admin(context: InvocationContext, options: { allowAi?: boolean } = {}): AiAdminSnapshot {
+    if (!this.options.access.isAdmin(context.actorId) || context.chat.type !== 'private'
+      || context.source === 'ai' && !options.allowAi) throw new AppError('FORBIDDEN');
     const snapshot = this.store?.getSettings() ?? { revision: 0, settings: aiDefaults() };
     const savedSearchVaultRefs = this.vault
       ? ['searxng', 'tavily', 'brave', 'serper', 'exa', 'deepseek']
@@ -493,8 +494,9 @@ export class AiService implements AiTelegramPort {
     settings: AiSettings,
     revision: number,
     credentials?: readonly ({ operation: 'replace'; ref: string; value: string } | { operation: 'delete'; ref: string })[],
+    options: { allowAi?: boolean } = {},
   ): Promise<AiAdminSnapshot> {
-    this.admin(context);
+    this.admin(context, options);
     const store = this.data(context);
     if (store.getSettings().revision !== revision || this.configuring) throw new AppError('CONFLICT');
     const parsed = aiSettingsSchema.safeParse(settings);
@@ -512,7 +514,7 @@ export class AiService implements AiTelegramPort {
       }
     }
     const settingsUnchanged = JSON.stringify(store.getSettings().settings) === JSON.stringify(parsed.data);
-    if (settingsUnchanged && !credentials?.length) return this.admin(context);
+    if (settingsUnchanged && !credentials?.length) return this.admin(context, options);
     this.configuring = true;
     try {
       throwIfAborted(context.signal);
@@ -524,7 +526,7 @@ export class AiService implements AiTelegramPort {
       }
       if (!settingsUnchanged) store.updateSettings(parsed.data, currentRevision);
       await this.cancelInvalidated();
-      return this.admin(context);
+      return this.admin(context, options);
     } finally { this.configuring = false; }
   }
 

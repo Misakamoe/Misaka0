@@ -486,4 +486,23 @@ describe('AI rich bounds and lossless fallback', () => {
     expect(aiAnswerContent('second')).toEqual(literal('second'));
     expect(parser).toHaveBeenCalledTimes(3);
   });
+
+  it('upgrades rich multi-block quotes containing tables to Bot API 10.5 expandable_blockquote with nested blocks', () => {
+    const markdown = [
+      '> Summary line',
+      '>',
+      '> | Key | Value |',
+      '> | --- | --- |',
+      '> | API | 10.5 |',
+    ].join('\n');
+    const rendered = aiAnswerContent(markdown);
+    expect(rendered.blocks).toHaveLength(1);
+    expect(rendered.blocks[0]).toMatchObject({
+      type: 'expandable_blockquote',
+      blocks: [
+        { type: 'paragraph', text: 'Summary line' },
+        { type: 'table', is_bordered: true, is_compact: true },
+      ],
+    });
+  });
 });

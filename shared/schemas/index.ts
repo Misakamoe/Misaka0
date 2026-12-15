@@ -95,6 +95,46 @@ export const logExportSchema = z.strictObject({
 });
 export type LogExport = z.infer<typeof logExportSchema>;
 
+export const telegramBotSettingsSchema = z.strictObject({
+  id: userIdSchema,
+  firstName: z.string().max(128),
+  username: z.string().max(64).optional(),
+  activeUsernames: z.array(z.string().max(64)).max(32).optional(),
+  canJoinGroups: z.boolean(),
+  canReadAllGroupMessages: z.boolean(),
+  supportsGuestQueries: z.boolean(),
+  supportsInlineQueries: z.boolean(),
+  inlineQueryPlaceholder: z.string().max(256).optional(),
+  needsInlineQueryLocation: z.boolean(),
+  canConnectToBusiness: z.boolean(),
+  hasMainWebApp: z.boolean(),
+  hasTopicsEnabled: z.boolean(),
+  allowsUsersToCreateTopics: z.boolean(),
+  hasTopicSidebar: z.boolean(),
+  canManageBots: z.boolean(),
+  supportsJoinRequestQueries: z.boolean(),
+});
+export type TelegramBotSettings = z.infer<typeof telegramBotSettingsSchema>;
+
+export const telegramBotSettingsUpdateSchema = z.strictObject({
+  supportsInlineQueries: z.boolean().optional(),
+  inlineQueryPlaceholder: z.string().max(64).optional(),
+  needsInlineQueryLocation: z.boolean().optional(),
+  inlineFeedbackShareDenominator: z.union([z.literal(0), z.literal(1), z.literal(10), z.literal(100), z.literal(1000)]).optional(),
+  canJoinGroups: z.boolean().optional(),
+  canReadAllGroupMessages: z.boolean().optional(),
+  canConnectToBusiness: z.boolean().optional(),
+  canManageBots: z.boolean().optional(),
+  supportsGuestQueries: z.boolean().optional(),
+  supportsJoinRequestQueries: z.boolean().optional(),
+  hasTopicsEnabled: z.boolean().optional(),
+  allowsUsersToCreateTopics: z.boolean().optional(),
+  hasTopicSidebar: z.boolean().optional(),
+  canCommunicateWithBots: z.boolean().optional(),
+  callbackQueryMode: z.enum(['default', 'auto', 'inline']).optional(),
+});
+export type TelegramBotSettingsUpdate = z.infer<typeof telegramBotSettingsUpdateSchema>;
+
 export const moduleMetadataSchema = z.strictObject({
   id: z.string().regex(/^[a-z][a-z0-9_.-]{0,63}$/),
   nameKey: z.string(),

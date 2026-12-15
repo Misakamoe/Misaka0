@@ -277,6 +277,15 @@
       },
       "names": {
         "core_info": "机器人信息",
+        "core_status": "运行状态与资源",
+        "core_logs_export": "导出诊断日志",
+        "core_settings_get": "读取核心设置",
+        "core_settings_schema": "核心设置结构",
+        "core_settings_update": "修改核心设置",
+        "groups_list": "已授权群组列表",
+        "groups_state": "群组授权状态",
+        "telegram_bot_settings_get": "读取 Bot 设置",
+        "telegram_bot_settings_update": "修改 Bot 设置",
         "modules_list": "模块列表",
         "alias_add": "添加别名",
         "alias_list": "别名列表",
@@ -330,7 +339,9 @@
         "ai_sandbox_execute": "远程沙箱执行",
         "ai_extensions_list": "扩展列表",
         "ai_files_from_sticker": "导入贴纸文件",
-        "ai_files_deliver": "发送缓存图片"
+        "ai_files_deliver": "发送缓存图片",
+        "ai_admin_inspect": "AI 自我诊断",
+        "ai_admin_settings_update": "修改 AI 设置"
       }
     },
     "dailyRunLimit": "每日运行上限：{{limit}} 次 (UTC)",

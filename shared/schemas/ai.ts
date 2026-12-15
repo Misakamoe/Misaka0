@@ -134,6 +134,10 @@ export const aiDefaultTools: readonly string[] = Object.freeze([
   'alias.list', 'alias.add', 'alias.remove',
   'ai.automations.list', 'ai.automations.create', 'ai.automations.update', 'ai.automations.pause', 'ai.automations.remove',
   'core.info', 'modules.list',
+  'core.status', 'core.logs.export', 'core.settings.get', 'core.settings.schema', 'core.settings.update',
+  'groups.list', 'groups.state',
+  'telegram.bot.settings.get', 'telegram.bot.settings.update',
+  'ai.admin.inspect', 'ai.admin.settings.update',
 ]);
 export function aiInteractiveBudget(): AiBudget {
   return { maxInputTokens: 128_000, maxOutputTokens: 16_384, maxToolCalls: 16, maxDurationMs: 60_000, maxCostMicros: 100_000 };

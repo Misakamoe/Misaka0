@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { unzipSync } from 'fflate';
 import { Bot } from 'grammy';
-import type { Message, Sticker, Update, UserFromGetMe } from 'grammy/types';
+import type { BotFullInfo, Message, Sticker, Update } from 'grammy/types';
 import { JsonStorage } from '../src/storage.js';
 import { AccessService } from '../src/access.js';
 import { ConfigurationService } from '../src/configuration.js';
@@ -29,11 +29,11 @@ import { offlineStickers } from './support/core.js';
 import { ResourcePolicy } from '../src/resources.js';
 import type { AiTelegramPort } from '../src/ai/telegram-port.js';
 
-const me: UserFromGetMe = {
+const me: BotFullInfo = {
   id: 12345, is_bot: true, first_name: 'Offline', username: 'offline_bot',
-  can_join_groups: true, can_read_all_group_messages: false, supports_inline_queries: false,
+  can_join_groups: true, can_read_all_group_messages: false, supports_guest_queries: false, supports_inline_queries: false, needs_inline_query_location: false,
   can_connect_to_business: false, has_main_web_app: false, has_topics_enabled: false,
-  allows_users_to_create_topics: false, can_manage_bots: false, supports_join_request_queries: false,
+  allows_users_to_create_topics: false, has_topic_sidebar: false, can_manage_bots: false, supports_join_request_queries: false,
 };
 type Call = { method: string; payload: Record<string, unknown>; signal?: AbortSignal };
 const cleanup: (() => Promise<void>)[] = [];
