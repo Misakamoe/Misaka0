@@ -340,6 +340,7 @@
         "ai_extensions_list": "擴充列表",
         "ai_files_from_sticker": "匯入貼圖檔案",
         "ai_files_deliver": "傳送快取圖片",
+        "ai_ui_choices": "傳送互動選擇框",
         "ai_admin_inspect": "AI 自我診斷",
         "ai_admin_settings_update": "修改 AI 設定"
       }

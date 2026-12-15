@@ -1284,4 +1284,53 @@ describe('AI management panel lifecycle', () => {
       replyTo: ownedWithPhoto.message_id,
     });
   });
+
+  it('sends rich-text choice buttons with styles/alignment, disables them on click, and resumes AI with the selected value', async () => {
+    const f = fixture();
+    const delivery = f.delivery();
+    const t = target(3);
+    await delivery.started(t, f.controller.signal);
+    const messageId = await delivery.choices!(t, {
+      prompt: '**Pick a format**',
+      align: 'center',
+      options: [
+        { label: 'PNG', value: 'Export as PNG', style: 'primary' },
+        { label: 'SVG', value: 'Export as SVG', style: 'danger' },
+      ],
+    }, f.controller.signal);
+    expect(messageId).toBeTypeOf('number');
+    const sent = f.calls.filter(c => c.method === 'sendRichMessage').at(-1)!;
+    const richMsg = sent.payload.rich_message as { blocks: Array<{ type: string; align?: string; buttons?: Array<Record<string, unknown>> }> };
+    const buttonBlock = richMsg.blocks.find(b => b.type === 'buttons');
+    expect(buttonBlock).toBeDefined();
+    expect(buttonBlock!.align).toBe('center');
+    expect(buttonBlock!.buttons).toHaveLength(2);
+    expect(buttonBlock!.buttons![0]).toMatchObject({ text: 'PNG', style: 'primary' });
+    expect(buttonBlock!.buttons![1]).toMatchObject({ text: 'SVG', style: 'danger' });
+
+    const cbData = buttonBlock!.buttons![0]!.callback_data as string;
+    const msgObj = { message_id: messageId!, date: 100, from: me, chat: { id: 3, type: 'private', first_name: 'U' }, text: 'Pick a format' } as Message;
+    // Different user clicking is rejected
+    await f.bot.handleUpdate({
+      update_id: ++sequence,
+      callback_query: { id: 'cb-other', from: { id: 9, is_bot: false, first_name: 'Other' }, chat_instance: 'ci', data: cbData, message: msgObj },
+    });
+    expect(f.execute.mock.calls.filter(c => c[1] === 'ai.run.start')).toHaveLength(0);
+
+    // Owner clicks option 0 -> buttons disabled with ✓ on chosen option, ai.run.start triggered
+    await f.bot.handleUpdate({
+      update_id: ++sequence,
+      callback_query: { id: 'cb-owner', from: { id: 3, is_bot: false, first_name: 'U' }, chat_instance: 'ci', data: cbData, message: msgObj },
+    });
+    const edited = f.calls.filter(c => c.method === 'editMessageText').at(-1)!;
+    const editedRich = edited.payload.rich_message as { blocks: Array<{ type: string; buttons?: Array<Record<string, unknown>> }> };
+    const disabledBlock = editedRich.blocks.find(b => b.type === 'buttons')!;
+    expect(disabledBlock.buttons![0]).toMatchObject({ text: '✓ PNG', disabled: {}, style: 'primary' });
+    expect(disabledBlock.buttons![1]).toMatchObject({ text: 'SVG', disabled: {} });
+    expect(f.execute.mock.calls.filter(c => c[1] === 'ai.run.start')).toHaveLength(1);
+    expect(f.execute.mock.calls.filter(c => c[1] === 'ai.run.start')[0]![2]).toEqual({
+      text: 'Export as PNG',
+      replyTo: messageId,
+    });
+  });
 });

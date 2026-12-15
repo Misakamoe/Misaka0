@@ -161,6 +161,7 @@ interface ActiveRun {
   promise: Promise<void>;
   billingBeforeRequest?: boolean;
   generatedArtifacts?: string[];
+  deliveredChoices?: { prompt: string; messageId?: number };
 }
 
 export interface AiServiceOptions {
@@ -1214,6 +1215,36 @@ export class AiService implements AiTelegramPort {
     };
   }
 
+  async deliverChoices(
+    context: InvocationContext,
+    input: { prompt: string; options: readonly { label: string; value?: string; style?: 'primary' | 'success' | 'danger' }[]; align?: 'left' | 'center' | 'right' },
+  ): Promise<{ delivered: true; optionCount: number }> {
+    this.authorize(context, 'ai.ui.choices', 'read');
+    const active = context.aiRunId ? this.activeRuns.get(context.aiRunId) : undefined;
+    if (!active || context.source !== 'ai' || !this.delivery) throw new AppError('FORBIDDEN');
+    if (!this.delivery.choices) throw new AppError('UNAVAILABLE');
+    if (active.deliveredChoices) throw new AppError('CAPACITY');
+    const normalized = input.options.map(option => ({
+      label: option.label.trim(),
+      value: (option.value ?? option.label).trim(),
+      ...(option.style ? { style: option.style } : {}),
+    }));
+    if (normalized.some(option => !option.label || !option.value)) throw new AppError('INVALID_INPUT');
+    throwIfAborted(context.signal);
+    const messageId = await this.delivery.choices(this.target(active), {
+      prompt: input.prompt,
+      options: normalized,
+      ...(input.align ? { align: input.align } : {}),
+    }, context.signal);
+    active.deliveredChoices = { prompt: input.prompt, messageId };
+    if (messageId && Number.isSafeInteger(messageId) && messageId >= 1) {
+      this.store!.recordCreate(active.scope, 'receipt', `message:${messageId}`, {
+        payload: { conversationId: active.run.conversationId, runId: active.run.id }, state: 'delivered',
+      });
+    }
+    return { delivered: true, optionCount: normalized.length };
+  }
+
   private async saveLocalArtifact(context: InvocationContext, file: {
     name: string; mimeType: string; bytes: Uint8Array; kind: 'image' | 'audio' | 'document' | 'sticker';
   }): Promise<{ reference: string; expiresAt: string } | undefined> {
@@ -1707,7 +1738,7 @@ export class AiService implements AiTelegramPort {
           this.save(active, 'running'); continue;
         }
         const deliveredCandidate = sanitizeAssistantOutput(generated.text, { group: !active.scope.ownerId });
-        if (!deliveredCandidate.trim() && !(generated.artifacts?.length) && !(active.generatedArtifacts?.length)) {
+        if (!deliveredCandidate.trim() && !(generated.artifacts?.length) && !(active.generatedArtifacts?.length) && !active.deliveredChoices) {
           throw new AppError('AI_RESPONSE_INCOMPLETE');
         }
         await this.finishDelivery(active, generated, runReasoning.trim() || undefined);
@@ -1895,6 +1926,15 @@ export class AiService implements AiTelegramPort {
       const kind = file.type === 'file' ? 'document' : file.type;
       const saved = await this.saveLocalArtifact(context, { name, mimeType: file.mimeType, bytes: file.bytes, kind });
       if (saved) savedRefs.push(saved.reference);
+    }
+    if (!deliveredText.trim() && !(generated.artifacts?.length) && active.deliveredChoices) {
+      store.turnAppend(active.scope, active.run.conversationId, [{
+        actorId: active.run.actorId, role: 'assistant', content: active.deliveredChoices.prompt,
+        ...(savedRefs.length ? { artifacts: savedRefs.slice(0, 16) } : {}),
+        ...(reasoning ? { reasoning: reasoning.slice(0, 4096) } : {}),
+      }]);
+      await this.delivery!.retire(target);
+      return;
     }
     store.turnAppend(active.scope, active.run.conversationId, [{
       actorId: active.run.actorId, role: 'assistant', content: deliveredText,

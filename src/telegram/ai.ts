@@ -11,7 +11,7 @@ import type { AutomationView } from '../../shared/schemas/ai-automation.js';
 import { confirmationSchema, errorCodeSchema, type ActionResult, type Confirmation } from '../../shared/schemas/index.js';
 import { createInvocation, type ActionExecutor, type InvocationContext } from '../actions.js';
 import type { AccessService } from '../access.js';
-import type { AiCapturedFile, AiDelivery, AiDeliveryTarget, AiTelegramPort } from '../ai/telegram-port.js';
+import type { AiCapturedFile, AiChoiceOption, AiDelivery, AiDeliveryTarget, AiTelegramPort } from '../ai/telegram-port.js';
 import type { ConfigurationService } from '../configuration.js';
 import { AppError, safeError, throwIfAborted } from '../errors.js';
 import { translator } from '../i18n.js';
@@ -26,9 +26,15 @@ const maxOutputFileBytes = 10 * 1024 * 1024;
 const maxText = 32_768;
 const maxProposalBytes = 32 * 1024;
 type StructuredMessage = { blocks: NonNullable<InputRichMessageWithoutUpload['blocks']>; skip_entity_detection?: boolean };
+type ChoiceState = {
+  promptBlocks: StructuredMessage['blocks'];
+  options: readonly AiChoiceOption[];
+  align?: 'left' | 'center' | 'right';
+  selectedIndex?: number;
+};
 type Control = { label: string; action: string; input: Record<string, unknown>; confirmation?: string };
 type Controls = { items: Control[]; signal?: AbortSignal; generation?: number; busy?: boolean; executing?: boolean;
-  reopen?: Control; receipt?: string; runId?: string; proposal?: StructuredMessage };
+  reopen?: Control; receipt?: string; runId?: string; proposal?: StructuredMessage; choice?: ChoiceState };
 type Proposal = { key: string; runId?: string; expiresAt: number; digest: string; controller: AbortController;
   work?: Promise<void>; failed?: ReturnType<typeof safeError>['code'] };
 type Run = {
@@ -54,6 +60,46 @@ function rich(text: string, buttons: RichMessageButton[][] = []): StructuredMess
   if (typeof text !== 'string' || text.length > maxText) throw new AppError('INVALID_OUTPUT');
   return { blocks: [{ type: 'paragraph', text }, ...buttons.map(row => ({ type: 'buttons' as const, buttons: row }))], skip_entity_detection: true };
 }
+function choiceContent(panelId: string, generation: number, choice: ChoiceState, selectedIndex?: number): StructuredMessage {
+  const rows: RichMessageButton[][] = [];
+  let current: RichMessageButton[] = [];
+  const flush = () => { if (current.length) { rows.push(current); current = []; } };
+  choice.options.forEach((option, index) => {
+    const selected = selectedIndex !== undefined && selectedIndex === index;
+    const text = selected ? `✓ ${option.label}`.slice(0, 64) : option.label;
+    const button: RichMessageButton = selectedIndex === undefined
+      ? {
+          text,
+          callback_data: `mk:ai:${panelId}:${generation}:${index}`,
+          ...(option.style ? { style: option.style } : {}),
+        }
+      : {
+          text,
+          disabled: {},
+          ...(selected ? { style: option.style ?? 'success' } : {}),
+        };
+    if (Array.from(text).length > 18) {
+      flush();
+      rows.push([button]);
+    } else {
+      current.push(button);
+      if (current.length >= 2) flush();
+    }
+  });
+  flush();
+  return {
+    blocks: [
+      ...choice.promptBlocks,
+      ...rows.map(buttons => ({
+        type: 'buttons' as const,
+        buttons,
+        ...(choice.align ? { align: choice.align } : {}),
+      })),
+    ],
+    skip_entity_detection: true,
+  };
+}
+
 let answerRenderer: Promise<typeof import('./ai-rich.js')> | undefined;
 async function answer(text: string): Promise<StructuredMessage> {
   return (await (answerRenderer ??= import('./ai-rich.js'))).aiAnswerContent(text);
@@ -187,6 +233,13 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
   const panels = new PanelStore<Controls>({ capacity: 128, onClose: async (panel, reason) => {
     panel.value.items = [];
     if (signal.aborted || panel.messageId === undefined) return;
+    if (panel.value.choice) {
+      if (panel.value.choice.selectedIndex !== undefined) return;
+      const disabled = choiceContent(panel.id, panel.value.generation ?? 0, panel.value.choice, -1);
+      await api(s => bot.api.editMessageText(panel.binding.chatId, panel.messageId!, disabled, { reply_markup: { inline_keyboard: [] } }, s))
+        .catch(() => undefined);
+      return;
+    }
     const t = translator(panel.binding.language);
     const text = panel.value.receipt ?? t(panel.value.executing ? 'bot:ai.pendingOutcome'
       : reason === 'cancelled' ? 'bot:ai.cancelled' : reason === 'used' ? 'bot:ai.used' : 'bot:ai.expired');
@@ -538,6 +591,28 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       await proposal(ctx, details.confirmation, details.input, [{
         label: t('bot:ai.confirm'), action: 'ai.run.confirm', input: { runId: target.runId, token: confirmation.token },
       }, { label: t('bot:ai.stop'), action: 'ai.run.stop', input: { runId: target.runId } }], run);
+    },
+    async choices(target, choice, turnSignal) {
+      const run = live(target, turnSignal);
+      if (!run || run.finalizing) return undefined;
+      const rendered = await answer(choice.prompt);
+      const state: ChoiceState = {
+        promptBlocks: rendered.blocks,
+        options: choice.options.map(item => ({ ...item })),
+        ...(choice.align ? { align: choice.align } : {}),
+      };
+      const items: Control[] = choice.options.map(option => ({
+        label: option.label,
+        action: 'ai.run.start',
+        input: { text: option.value },
+      }));
+      const panel = panels.create(binding(target), { items, choice: state });
+      const content = choiceContent(panel.id, 0, state);
+      const message = await track(api(s => bot.api.sendRichMessage(target.chat.id, content, {
+        message_thread_id: target.chat.threadId,
+      }, s), AbortSignal.any([run.signal, turnSignal]), true));
+      await panels.attach(panel, message.message_id);
+      return message.message_id;
     },
     completed: finishReply,
     async failed(target, code, turnSignal, partialText = '') {
@@ -1002,6 +1077,25 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       try {
         panels.get(panel.id, { ...binding(invocation), messageId: ctx.callbackQuery.message!.message_id });
         if (panel.value.signal?.aborted || !panel.value.items.includes(control)) return true;
+        if (panel.value.choice) {
+          const optionIndex = panel.value.items.indexOf(control);
+          const chosen = panel.value.choice.options[optionIndex];
+          if (!chosen) return true;
+          panel.value.items = [];
+          panel.value.generation = (panel.value.generation ?? 0) + 1;
+          panel.value.choice.selectedIndex = optionIndex;
+          const locked = choiceContent(panel.id, panel.value.generation, panel.value.choice, optionIndex);
+          const active = await panels.render(panel, () => api(s => bot.api.editMessageText(invocation!.chat.id, panel!.messageId!,
+            locked, { reply_markup: { inline_keyboard: [] } }, s)).then(() => undefined));
+          if (!active) return true;
+          await panels.close(panel, 'used');
+          const started = await deps.executor.execute(invocation, 'ai.run.start', { text: chosen.value, replyTo: panel.messageId });
+          if (started.status !== 'succeeded') {
+            const t = translator(invocation.language);
+            await send(invocation, t(started.status === 'pending_confirmation' ? 'bot:ai.failed' : `common:errors.${started.error.code}`));
+          }
+          return true;
+        }
         if (!readAction(control.action) || control.confirmation) {
           // Claim before acknowledgement and consume before execution. Old generations never become usable again.
           panel.value.items = [];

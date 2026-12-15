@@ -355,4 +355,30 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
     aiDescription: 'Invoke an admin-approved callable model preset (such as a dedicated image generation/editing or specialist model). Pass any unexpired image reference from earlier user uploads or earlier AI-generated images in attachments when editing or transforming images. Generated images/files are cached locally for 24h and delivered directly to the chat.',
     execute: async (input, context) => presetInvokeOutput.parse(await service.invokePreset(context, input)),
   });
+  const choiceOptionSchema = z.strictObject({
+    label: z.string().min(1).max(64),
+    value: z.string().min(1).max(256).optional(),
+    style: z.enum(['primary', 'success', 'danger']).optional(),
+  });
+  const choiceOutputSchema = z.strictObject({
+    delivered: z.literal(true),
+    optionCount: z.number().int().min(2).max(8),
+  });
+  executor.register({
+    id: 'ai.ui.choices',
+    input: z.strictObject({
+      prompt: z.string().min(1).max(2048),
+      options: z.array(choiceOptionSchema).min(2).max(8),
+      align: z.enum(['left', 'center', 'right']).optional(),
+    }),
+    output: choiceOutputSchema,
+    permission: 'self',
+    scopes: ['private', 'group'],
+    sources: ['ai'],
+    effect: 'read',
+    timeoutMs: 30_000,
+    aiVisible: true,
+    aiDescription: 'Send an interactive Telegram rich-text choice card with native styled buttons (primary/success/danger) and optional alignment to ask the user to pick an option. When clicked, the buttons turn disabled with the selected option marked and the choice is sent back as the next user message. After calling this tool, keep any final text brief or omit redundant repetition.',
+    execute: async (input, context) => choiceOutputSchema.parse(await service.deliverChoices(context, input)),
+  });
 }

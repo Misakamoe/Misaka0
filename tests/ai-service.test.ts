@@ -177,9 +177,9 @@ describe('real AI service and Action executor boundary', () => {
       skills: ['ai.skills.list', 'ai.skills.load', 'ai.skills.remove', 'ai.skills.save'],
       local: ['ai.mcp.stdio.call', 'ai.mcp.stdio.list', 'ai.mcp.stdio.read', 'ai.mcp.stdio.resource', 'ai.sandbox.local.execute'],
       mcp: ['ai.mcp.call', 'ai.mcp.list', 'ai.mcp.read', 'ai.mcp.resource'], sandbox: ['ai.sandbox.execute'],
-      ai: ['ai.admin.inspect', 'ai.admin.settings.update', 'ai.extensions.list', 'ai.files.deliver', 'ai.files.from_sticker', 'ai.preset.invoke'],
+      ai: ['ai.admin.inspect', 'ai.admin.settings.update', 'ai.extensions.list', 'ai.files.deliver', 'ai.files.from_sticker', 'ai.preset.invoke', 'ai.ui.choices'],
     });
-    expect(catalog.items).toHaveLength(64);
+    expect(catalog.items).toHaveLength(65);
     for (const locale of Object.values(locales)) for (const item of catalog.items) {
       const copy = locale.web.ai.toolPicker;
       expect(Object.hasOwn(copy.names, item.id.replaceAll('.', '_')), item.id).toBe(true);
@@ -1657,5 +1657,44 @@ describe('search readiness, accounting and real model roundtrips', () => {
       credentials: [{ operation: 'replace', ref: 'vault:missing-key', value: 'sk-should-fail' }],
     });
     expect(rejectedSecrets).toMatchObject({ status: 'rejected', error: { code: 'INVALID_INPUT' } });
+  });
+
+  it('delivers rich-text choice buttons via ai.ui.choices and completes cleanly without redundant empty reply', async () => {
+    const base = settings(['ai.ui.choices']);
+    const f = await fixture({ settings: base });
+    const choicesDelivery = vi.fn(async () => 777);
+    (f.delivery as AiDelivery).choices = choicesDelivery;
+    f.generate
+      .mockImplementationOnce(async req => calls(req, [{
+        action: 'ai.ui.choices',
+        arguments: {
+          prompt: '**Which style do you prefer?**',
+          align: 'center',
+          options: [
+            { label: 'Watercolor', value: 'Use watercolor style', style: 'primary' },
+            { label: 'Minimalist', value: 'Use minimalist style' },
+          ],
+        },
+      }]))
+      .mockResolvedValueOnce(final(''));
+    const ticket = await start(f, alice(), { text: 'help me design a poster' });
+    await settled(f, ticket.runId);
+    expect(choicesDelivery).toHaveBeenCalledTimes(1);
+    expect(choicesDelivery).toHaveBeenCalledWith(
+      expect.objectContaining({ runId: ticket.runId }),
+      {
+        prompt: '**Which style do you prefer?**',
+        align: 'center',
+        options: [
+          { label: 'Watercolor', value: 'Use watercolor style', style: 'primary' },
+          { label: 'Minimalist', value: 'Use minimalist style' },
+        ],
+      },
+      expect.any(AbortSignal),
+    );
+    expect(f.delivery.failed).not.toHaveBeenCalled();
+    expect(f.delivery.completed).not.toHaveBeenCalled();
+    expect(f.delivery.retire).toHaveBeenCalled();
+    expect(f.ai.isReply(alice(), 777)).toBe(true);
   });
 });

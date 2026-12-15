@@ -27,11 +27,24 @@ export type AiOutputFile = {
   protectContent?: boolean;
 } & ({ bytes: Uint8Array; path?: never } | { path: string; bytes?: never });
 
+export interface AiChoiceOption {
+  label: string;
+  value: string;
+  style?: 'primary' | 'success' | 'danger';
+}
+
+export interface AiChoicePrompt {
+  prompt: string;
+  options: readonly AiChoiceOption[];
+  align?: 'left' | 'center' | 'right';
+}
+
 export interface AiDelivery {
   started(target: AiDeliveryTarget, signal: AbortSignal): Promise<void>;
   reasoning?(target: AiDeliveryTarget, text: string, signal: AbortSignal): Promise<void>;
   progress(target: AiDeliveryTarget, text: string, signal: AbortSignal): Promise<void>;
   approval(target: AiDeliveryTarget, confirmation: Confirmation, tool: string, signal: AbortSignal, input?: AiJsonValue): Promise<void>;
+  choices?(target: AiDeliveryTarget, prompt: AiChoicePrompt, signal: AbortSignal): Promise<number | undefined>;
   completed(target: AiDeliveryTarget, text: string, signal: AbortSignal): Promise<number | undefined>;
   failed(target: AiDeliveryTarget, code: string, signal: AbortSignal, partialText?: string): Promise<void>;
   retire(target: AiDeliveryTarget): Promise<void>;
