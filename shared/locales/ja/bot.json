@@ -721,11 +721,11 @@
     "pickAtLeastOne": "シーズンを 1 つ以上選択してください、とミサカは注意します。",
     "noMissingSeasons": "不足しているシーズンは検出されませんでした、とミサカは報告します。",
     "status": {
-      "available": "リクエスト可",
       "in_library": "収録済み",
       "requested": "リクエスト済み",
       "partial": "一部収録済み",
-      "unknown": "状態不明"
+      "unknown": "状態不明",
+      "not_in_library": "未収録（リクエスト可）"
     }
   },
   "sauce": {

@@ -60,7 +60,7 @@ export function registerEmbyActions(
     timeoutMs: 25_000,
     input: embySearchInputSchema,
     output: embySearchResultSchema,
-    aiDescription: 'Search movies and TV shows on the configured Emby request portal. Returns title, year, type, rating, posterUrl, and library status (in_library, requested, partial, available). When called by AI with sendPoster=true (default), automatically delivers the top match poster image to the chat.',
+    aiDescription: 'Search movies and TV shows on the configured Emby request portal. Returns title, year, type, rating, posterUrl, and status: "not_in_library" means NOT in Emby yet and CAN be requested via emby.subscribe; "in_library" means already in Emby; "requested" means already queued; "partial" means some TV seasons are missing (check emby.seasons). When called by AI with sendPoster=true (default), automatically delivers the top match poster image to the chat.',
     execute: async (input, context) => {
       const result = await service.search(context, input.keyword, input.limit);
       let posterDelivered: boolean | undefined;
@@ -87,7 +87,7 @@ export function registerEmbyActions(
     timeoutMs: 25_000,
     input: embyRecommendInputSchema,
     output: embyRecommendResultSchema,
-    aiDescription: 'Fetch currently popular/recommended movies and TV series from the Emby request portal, including posterUrl and library status. When called by AI with sendPoster=true (default), automatically delivers the lead poster image to the chat.',
+    aiDescription: 'Fetch currently popular/recommended movies and TV series from the Emby request portal, including posterUrl and status ("not_in_library" = not yet in Emby, can request; "in_library" = already in Emby; "requested" = already queued; "partial" = missing some seasons). When called by AI with sendPoster=true (default), automatically delivers the lead poster image to the chat.',
     execute: async (input, context) => {
       const result = await service.recommend(context, input.limit);
       let posterDelivered: boolean | undefined;

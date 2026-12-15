@@ -346,7 +346,12 @@
         "ai_files_deliver": "傳送快取圖片",
         "ai_ui_choices": "傳送互動選擇框",
         "ai_admin_inspect": "AI 自我診斷",
-        "ai_admin_settings_update": "修改 AI 設定"
+        "ai_admin_settings_update": "修改 AI 設定",
+        "emby_search": "Emby 檢索影視",
+        "emby_recommend": "Emby 熱門榜單",
+        "emby_seasons": "Emby 查詢缺失季",
+        "emby_subscribe": "Emby 提交求片",
+        "sauce_search": "光學溯源識圖"
       }
     },
     "dailyRunLimit": "每日執行上限：{{limit}} 次 (UTC)",

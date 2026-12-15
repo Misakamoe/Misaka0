@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { groupIdSchema, revisionSchema } from './index.js';
 
-export const embyMediaStatusSchema = z.enum(['available', 'in_library', 'requested', 'partial', 'unknown']);
+export const embyMediaStatusSchema = z.enum(['not_in_library', 'in_library', 'requested', 'partial', 'unknown']);
 export type EmbyMediaStatus = z.infer<typeof embyMediaStatusSchema>;
 
 export const embyMediaItemSchema = z.strictObject({

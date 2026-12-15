@@ -346,7 +346,12 @@
         "ai_files_deliver": "Send cached image",
         "ai_ui_choices": "Send choice buttons",
         "ai_admin_inspect": "Inspect AI diagnostics",
-        "ai_admin_settings_update": "Update AI settings"
+        "ai_admin_settings_update": "Update AI settings",
+        "emby_search": "Emby Search Media",
+        "emby_recommend": "Emby Hot Picks",
+        "emby_seasons": "Emby Missing Seasons",
+        "emby_subscribe": "Emby Submit Request",
+        "sauce_search": "Optical Reverse Image Search"
       }
     },
     "dailyRunLimit": "Daily limit: {{limit}} runs (UTC)",

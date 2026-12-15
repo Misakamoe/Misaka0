@@ -721,11 +721,11 @@
     "pickAtLeastOne": "請至少勾選一個季度，御坂提醒道。",
     "noMissingSeasons": "目前未檢出缺失季度，御坂如此回報。",
     "status": {
-      "available": "可提交求片",
       "in_library": "已歸檔入庫",
       "requested": "已列入片單",
       "partial": "部分已入庫",
-      "unknown": "狀態未知"
+      "unknown": "狀態未知",
+      "not_in_library": "未入庫（可求片）"
     }
   },
   "sauce": {

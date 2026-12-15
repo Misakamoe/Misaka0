@@ -404,7 +404,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
         t('bot:ai.rssSubject', { title: plainValue(subject.title, 128).trim() || t('bot:rss.untitled') }), ' ', { type: 'code' as const, text: subject.id },
       ] }] : []),
       { type: 'paragraph', text: t(document ? 'bot:ai.largeProposal' : 'bot:ai.proposal') },
-      ...(!document ? [foldParams ? { type: 'expandable_blockquote' as const, blocks: [paramBlock] } : paramBlock] : []),
+      ...(!document ? [foldParams ? { type: 'expandable_blockquote' as const, blocks: [{ type: 'paragraph' as const, text: prettyJson }] } : paramBlock] : []),
       { type: 'blockquote', blocks: metaBlocks },
     ] };
     panel.value.proposal = content;

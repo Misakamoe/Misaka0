@@ -346,7 +346,12 @@
         "ai_files_deliver": "キャッシュ画像送信",
         "ai_ui_choices": "選択肢カード送信",
         "ai_admin_inspect": "AI 自己診断",
-        "ai_admin_settings_update": "AI 設定更新"
+        "ai_admin_settings_update": "AI 設定更新",
+        "emby_search": "Emby 作品検索",
+        "emby_recommend": "Emby 人気一覧",
+        "emby_seasons": "Emby 不足シーズン確認",
+        "emby_subscribe": "Emby リクエスト送信",
+        "sauce_search": "光学逆探知（画像検索）"
       }
     },
     "dailyRunLimit": "1日の上限: {{limit}} 回 (UTC)",

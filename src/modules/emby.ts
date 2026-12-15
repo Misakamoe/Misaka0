@@ -179,8 +179,9 @@ function parseSetCookies(header: string | string[] | undefined): Map<string, str
 
 function normalizeStatus(value: unknown): EmbyMediaStatus {
   const s = string(value).trim().toLowerCase();
-  if (s === 'in_library' || s === 'requested' || s === 'partial' || s === 'available') return s;
-  return 'available';
+  if (s === 'in_library' || s === 'requested' || s === 'partial') return s;
+  if (s === 'not_in_library' || s === 'available' || !s) return 'not_in_library';
+  return 'not_in_library';
 }
 
 export function resolveEmbyPosterUrl(baseUrl: string, posterPath?: string): string | undefined {

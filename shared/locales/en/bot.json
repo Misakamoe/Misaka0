@@ -721,11 +721,11 @@
     "pickAtLeastOne": "Select at least one season first, Misaka reminds.",
     "noMissingSeasons": "No missing seasons detected, Misaka reports.",
     "status": {
-      "available": "Available",
       "in_library": "Archived",
       "requested": "Queued",
       "partial": "Partial",
-      "unknown": "Unknown"
+      "unknown": "Unknown",
+      "not_in_library": "Not in library (requestable)"
     }
   },
   "sauce": {

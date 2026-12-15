@@ -346,7 +346,12 @@
         "ai_files_deliver": "发送缓存图片",
         "ai_ui_choices": "发送交互选择框",
         "ai_admin_inspect": "AI 自我诊断",
-        "ai_admin_settings_update": "修改 AI 设置"
+        "ai_admin_settings_update": "修改 AI 设置",
+        "emby_search": "Emby 检索影视",
+        "emby_recommend": "Emby 热门榜单",
+        "emby_seasons": "Emby 查询缺失季",
+        "emby_subscribe": "Emby 提交求片",
+        "sauce_search": "光学溯源识图"
       }
     },
     "dailyRunLimit": "每日运行上限：{{limit}} 次 (UTC)",
