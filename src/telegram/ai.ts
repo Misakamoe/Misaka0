@@ -443,7 +443,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       ] }] : []),
       { type: 'paragraph', text: t(document ? 'bot:ai.largeProposal' : 'bot:ai.proposal') },
       ...(!document ? [foldParams ? { type: 'expandable_blockquote' as const, blocks: [{ type: 'paragraph' as const, text: prettyJson }] } : paramBlock] : []),
-      { type: 'blockquote', blocks: metaBlocks },
+      ...metaBlocks,
     ] };
     panel.value.proposal = content;
     const work = (async () => {

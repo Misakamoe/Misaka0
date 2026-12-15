@@ -192,7 +192,8 @@ export function resolveEmbyPosterUrl(baseUrl: string, posterPath?: string): stri
     if (trimmed.includes('doubanio.com')) {
       return `${baseUrl}/api/image?url=${encodeURIComponent(trimmed)}`;
     }
-    return trimmed.startsWith('https://') ? trimmed : `https://${trimmed.slice('http://'.length)}`;
+    const httpsUrl = trimmed.startsWith('https://') ? trimmed : `https://${trimmed.slice('http://'.length)}`;
+    return httpsUrl.replace(/^(https:\/\/image\.tmdb\.org\/t\/p\/)original(\/)/i, '$1w500$2');
   }
   if (trimmed.startsWith('/api/')) {
     return `${baseUrl}${trimmed}`;

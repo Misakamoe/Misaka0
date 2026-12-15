@@ -662,9 +662,7 @@ describe('informed AI approvals', () => {
     expect(card.payload).toMatchObject({ chat_id: -100, message_thread_id: 9, protect_content: true, rich_message: {
       skip_entity_detection: true, blocks: expect.arrayContaining([
         { type: 'pre', language: 'json', text: JSON.stringify(input, null, 2) },
-        { type: 'blockquote', blocks: expect.arrayContaining([
-          { type: 'paragraph', text: expect.arrayContaining([expect.objectContaining({ type: 'date_time', unix_time: Math.floor(Date.parse(approval.expiresAt) / 1000) })]) },
-        ]) },
+        { type: 'paragraph', text: expect.arrayContaining([expect.objectContaining({ type: 'date_time', unix_time: Math.floor(Date.parse(approval.expiresAt) / 1000) })]) },
       ]),
     } });
     const text = richText(f.messages.at(-1)!);

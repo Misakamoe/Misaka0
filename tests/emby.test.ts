@@ -29,8 +29,10 @@ describe('EmbyService', () => {
     });
   }
 
-  it('resolves TMDB relative paths and doubanio proxy poster URLs', () => {
+  it('resolves TMDB relative paths, downscales TMDB original posters, and proxies doubanio URLs', () => {
     expect(resolveEmbyPosterUrl('https://invite.example.com', '/abc.jpg')).toBe('https://image.tmdb.org/t/p/w500/abc.jpg');
+    expect(resolveEmbyPosterUrl('https://invite.example.com', 'https://image.tmdb.org/t/p/original/l4aHizcnMzqQrP39caBatIX7IY3.jpg'))
+      .toBe('https://image.tmdb.org/t/p/w500/l4aHizcnMzqQrP39caBatIX7IY3.jpg');
     expect(resolveEmbyPosterUrl('https://invite.example.com', 'https://img9.doubanio.com/view/photo/p1.jpg'))
       .toBe('https://invite.example.com/api/image?url=https%3A%2F%2Fimg9.doubanio.com%2Fview%2Fphoto%2Fp1.jpg');
   });

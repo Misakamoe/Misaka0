@@ -189,7 +189,12 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
   bot.api.config.use(async (previous, method, payload, signal) => {
     try {
       const response = await previous(method, payload, signal);
-      if (!response.ok) metrics.recordApiError(`TELEGRAM_${response.error_code}`, { method });
+      if (!response.ok) {
+        const detail = typeof response.description === 'string'
+          ? response.description.replace(/https?:\/\/\S+/gi, '[url]').replace(/\d{6,}/g, '[id]').slice(0, 140)
+          : undefined;
+        metrics.recordApiError(`TELEGRAM_${response.error_code}`, { method, ...(detail ? { detail } : {}) });
+      }
       return response;
     } catch (error) {
       if (!signal?.aborted) metrics.recordApiError(apiCode(error), { method });
