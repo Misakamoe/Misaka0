@@ -951,8 +951,8 @@ export function createWebRetrieval(settings: {
       if (settings.engine === 'tavily') {
         const { origin, basePath } = endpointParts(settings.baseUrl ?? '', 'https://api.tavily.com', '');
         const raw = await transport.post({
-          origin, path: `${basePath}/search`, headers: {},
-          body: { api_key: apiKey, query, max_results: count, include_raw_content: needContent },
+          origin, path: `${basePath}/search`, headers: { authorization: `Bearer ${apiKey}` },
+          body: { query, max_results: count, search_depth: 'basic', include_raw_content: needContent ? 'markdown' : false },
         }, { signal, limits: { requestBytes: 16_384, responseBytes: 1024 * 1024, timeoutMs: 25_000 } });
         const list = Array.isArray((raw as { results?: unknown })?.results) ? (raw as { results: unknown[] }).results : [];
         const items: RawItem[] = list.slice(0, count).map(entry => {
@@ -966,14 +966,18 @@ export function createWebRetrieval(settings: {
         const { origin, basePath } = endpointParts(settings.baseUrl ?? '', 'https://api.search.brave.com', '/res/v1');
         if (!transport.request) throw new AiProtocolError('UNSUPPORTED', undefined, false);
         const res = await transport.request({
-          method: 'GET', origin, path: `${basePath}/web/search?q=${encodeURIComponent(query)}&count=${count}`,
+          method: 'GET', origin, path: `${basePath}/web/search?q=${encodeURIComponent(query)}&count=${count}&text_decorations=false&extra_snippets=true`,
           headers: { 'x-subscription-token': apiKey },
         }, { signal, limits: { requestBytes: 16_384, responseBytes: 1024 * 1024, timeoutMs: 25_000 } });
         const web = (res.value as { web?: { results?: unknown } })?.web;
         const list = Array.isArray(web?.results) ? web.results : [];
         const items: RawItem[] = list.slice(0, count).map(entry => {
           const obj = entry && typeof entry === 'object' ? entry as Record<string, unknown> : {};
-          return { title: asString(obj.title), url: asString(obj.url), snippet: asString(obj.description), summary: '', content: '' };
+          const extras = Array.isArray(obj.extra_snippets) ? obj.extra_snippets.filter((v): v is string => typeof v === 'string' && v.trim().length > 0) : [];
+          const desc = stripTags(asString(obj.description));
+          const extraText = extras.map(stripTags).filter(Boolean).join(' ... ');
+          const snippet = [desc, extraText].filter(Boolean).join(' ... ');
+          return { title: stripTags(asString(obj.title)), url: asString(obj.url), snippet, summary: '', content: '' };
         });
         return project('brave', 'search', items, items.length > 0);
       }
@@ -992,16 +996,27 @@ export function createWebRetrieval(settings: {
         return project('serper', 'search', items, items.length > 0);
       }
 
-      // exa
+      // exa: always request contents.highlights (free, recommended by Exa docs) so results include relevant excerpts.
       const { origin, basePath } = endpointParts(settings.baseUrl ?? '', 'https://api.exa.ai', '');
       const raw = await transport.post({
         origin, path: `${basePath}/search`, headers: { 'x-api-key': apiKey },
-        body: { query, numResults: count, ...(needContent ? { contents: { text: true } } : {}) },
+        body: {
+          query,
+          type: 'auto',
+          numResults: count,
+          contents: needContent ? { highlights: true, text: { maxCharacters: 4000 } } : { highlights: true },
+        },
       }, { signal, limits: { requestBytes: 16_384, responseBytes: 1024 * 1024, timeoutMs: 25_000 } });
       const list = Array.isArray((raw as { results?: unknown })?.results) ? (raw as { results: unknown[] }).results : [];
       const items: RawItem[] = list.slice(0, count).map(entry => {
         const obj = entry && typeof entry === 'object' ? entry as Record<string, unknown> : {};
-        return { title: asString(obj.title), url: asString(obj.url), snippet: asString(obj.text).slice(0, 500), summary: '', content: asString(obj.text) };
+        const highlights = Array.isArray(obj.highlights)
+          ? obj.highlights.filter((v): v is string => typeof v === 'string' && v.trim().length > 0).map(v => v.trim()).join(' ... ')
+          : '';
+        const text = asString(obj.text);
+        const summary = asString(obj.summary);
+        const snippet = highlights || summary || text.slice(0, 500);
+        return { title: asString(obj.title), url: asString(obj.url), snippet, summary, content: text };
       });
       return project('exa', 'search', items, items.length > 0);
     },

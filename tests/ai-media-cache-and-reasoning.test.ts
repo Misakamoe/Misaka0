@@ -425,4 +425,81 @@ describe('web fetch image extraction and direct image download', () => {
     const rejected = await executor.execute(user, 'ai.search', { query: 'hello', limit: 3 });
     expect(rejected).toMatchObject({ status: 'rejected', error: { code: 'INVALID_INPUT', fields: ['limit'] } });
   });
+
+  it('sends documented Exa highlights, Tavily Bearer/markdown, and Brave extra_snippets/text_decorations parameters', async () => {
+    const exaBodies: unknown[] = [];
+    const exa = createWebRetrieval({
+      engine: 'exa',
+      apiKey: 'exa-test-key',
+      transport: {
+        post: async req => {
+          exaBodies.push(req.body);
+          return {
+            results: [{
+              title: 'Exa Result',
+              url: 'https://example.com/exa',
+              highlights: ['First relevant excerpt.', 'Second excerpt.'],
+              text: 'Full article text here.',
+            }],
+          };
+        },
+      },
+    });
+    const r1 = await exa.search({ query: 'exa highlights', count: 3 }, { signal: new AbortController().signal });
+    expect(exaBodies[0]).toEqual({ query: 'exa highlights', type: 'auto', numResults: 3, contents: { highlights: true } });
+    expect(r1.results[0]?.snippet).toBe('First relevant excerpt. ... Second excerpt.');
+
+    await exa.search({ query: 'exa full', count: 2, needContent: true }, { signal: new AbortController().signal });
+    expect(exaBodies[1]).toEqual({ query: 'exa full', type: 'auto', numResults: 2, contents: { highlights: true, text: { maxCharacters: 4000 } } });
+
+    let tavilyAuth = '';
+    let tavilyBody: unknown;
+    const tavily = createWebRetrieval({
+      engine: 'tavily',
+      apiKey: 'tvly-test-key',
+      transport: {
+        post: async req => {
+          tavilyAuth = req.headers.authorization ?? '';
+          tavilyBody = req.body;
+          return { results: [{ title: 'Tavily Result', url: 'https://example.com/t', content: 'Snippet', raw_content: '# Raw MD' }] };
+        },
+      },
+    });
+    const r2 = await tavily.search({ query: 'tavily md', count: 2, needContent: true }, { signal: new AbortController().signal });
+    expect(tavilyAuth).toBe('Bearer tvly-test-key');
+    expect(tavilyBody).toMatchObject({ query: 'tavily md', max_results: 2, search_depth: 'basic', include_raw_content: 'markdown' });
+    expect(tavilyBody).not.toHaveProperty('api_key');
+    expect(r2.results[0]?.content).toBe('# Raw MD');
+
+    let bravePath = '';
+    const brave = createWebRetrieval({
+      engine: 'brave',
+      apiKey: 'brave-test-key',
+      transport: {
+        post: async () => ({}),
+        request: async req => {
+          bravePath = req.path;
+          return {
+            status: 200,
+            headers: {},
+            value: {
+              web: {
+                results: [{
+                  title: '<b>Brave</b> Result',
+                  url: 'https://example.com/b',
+                  description: 'Main <strong>snippet</strong>',
+                  extra_snippets: ['Extra excerpt 1', 'Extra excerpt 2'],
+                }],
+              },
+            },
+          };
+        },
+      },
+    });
+    const r3 = await brave.search({ query: 'brave extras', count: 2 }, { signal: new AbortController().signal });
+    expect(bravePath).toContain('text_decorations=false');
+    expect(bravePath).toContain('extra_snippets=true');
+    expect(r3.results[0]?.title).toBe('Brave Result');
+    expect(r3.results[0]?.snippet).toBe('Main snippet ... Extra excerpt 1 ... Extra excerpt 2');
+  });
 });

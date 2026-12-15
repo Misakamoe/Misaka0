@@ -642,7 +642,24 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       if (albumKey && albums.has(albumKey)) albums.get(albumKey)!.invalid = true;
       await send(invocation, t('bot:ai.unsupported')); return true;
     }
-    if (!body.trim() && !file) return false;
+    // Include same-chat replied/quoted message text & supported media (e.g. photo/document/audio/sticker) in AI context.
+    // Skip re-copying plain text of an owned bot reply because it is already stored in conversation history (and tracked via replyTo).
+    const sameScopeReply = reply && reply.chat.id === message.chat.id && messageTopicId(reply) === messageTopicId(message)
+      ? reply : undefined;
+    let replyFile: AiCapturedFile | undefined;
+    if (sameScopeReply) {
+      try { replyFile = captureFile(sameScopeReply); } catch { /* Ignore unsupported media on a replied message when text is present. */ }
+    }
+    const explicitQuote = message.quote?.text?.trim() ?? '';
+    const replyRawText = explicitQuote || (!ownedReply && sameScopeReply ? (sameScopeReply.text || sameScopeReply.caption || '').trim() : '');
+    let effectiveBody = body;
+    if (replyRawText) {
+      const clippedQuote = replyRawText.slice(0, 4000);
+      const prefix = `[Quoted message]\n${clippedQuote}`;
+      const combined = body.trim() ? `${prefix}\n\n${body}` : prefix;
+      effectiveBody = combined.length > maxText ? combined.slice(0, maxText) : combined;
+    }
+    if (!effectiveBody.trim() && !file && !replyFile) return false;
     if (albumKey && file) {
       pruneCaches();
       if (closedAlbums.has(albumKey)) return true;
@@ -656,15 +673,26 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
             .catch(error => signal.aborted ? undefined : send(entry.context, t(`common:errors.${safeError(error).code}`)).catch(() => undefined)));
         }, 600);
         timer.unref();
-        album = { context: invocation, files: [], text: '', replyTo: ownedReply ? reply!.message_id : undefined, invalid: false, timer };
+        album = {
+          context: invocation,
+          files: replyFile ? [replyFile] : [],
+          text: '',
+          replyTo: ownedReply ? reply!.message_id : undefined,
+          invalid: false,
+          timer,
+        };
         albums.set(albumKey, album);
       }
       if (album.files.length >= 5 || album.files.reduce((bytes, item) => bytes + item.size, file.size) > maxBytes) album.invalid = true;
       else album.files.push(file);
-      if (body) album.text = (album.text ? `${album.text}\n${body}` : body).slice(0, maxText + 1);
+      const albumText = album.text ? body : effectiveBody;
+      if (albumText) album.text = (album.text ? `${album.text}\n${albumText}` : albumText).slice(0, maxText + 1);
       return true;
     }
-    await start(invocation, body, file ? [file] : [], ownedReply ? reply!.message_id : undefined);
+    const files: AiCapturedFile[] = [];
+    if (replyFile) files.push(replyFile);
+    if (file) files.push(file);
+    await start(invocation, effectiveBody, files, ownedReply ? reply!.message_id : undefined);
     return true;
   }
 

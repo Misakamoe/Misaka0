@@ -1232,4 +1232,56 @@ describe('AI management panel lifecycle', () => {
     expect(richText(message)).toBe(translator('en')('bot:ai.emptyReply'));
     expect(richText(message)).not.toBe(translator('en')('bot:ai.saved'));
   });
+
+  it('forwards replied message text and supported media (photo) into AI context in private and group chats', async () => {
+    const f = fixture();
+    const repliedPhoto = update('', {
+      actor: 5,
+      chat: -100,
+      extra: {
+        caption: 'Look at this chart',
+        photo: [{ file_id: 'reply-photo-1', file_unique_id: 'reply-u1', width: 640, height: 480, file_size: 1234 }],
+      },
+    }).message!;
+    await f.bot.handleUpdate(update('@offline_bot what is in this image?', {
+      actor: 3,
+      chat: -100,
+      reply: repliedPhoto,
+      extra: { entities: [{ type: 'mention', offset: 0, length: 12 }] },
+    }));
+    expect(f.capture).toHaveBeenCalledWith(
+      expect.objectContaining({ actorId: 3 }),
+      expect.objectContaining({ kind: 'image', fileId: 'reply-photo-1', size: 1234 }),
+    );
+    expect(f.execute).toHaveBeenCalledWith(
+      expect.objectContaining({ actorId: 3, chat: { id: -100, type: 'supergroup' } }),
+      'ai.run.start',
+      expect.objectContaining({
+        text: '[Quoted message]\nLook at this chart\n\n@offline_bot what is in this image?',
+        attachments: [expect.stringMatching(/^owned-/)],
+      }),
+    );
+
+    const ownedWithPhoto = update('', {
+      actor: me.id,
+      chat: 3,
+      extra: {
+        caption: 'Generated image',
+        photo: [{ file_id: 'bot-photo-2', file_unique_id: 'bot-u2', width: 512, height: 512, file_size: 2048 }],
+      },
+    }).message!;
+    ownedWithPhoto.from = me;
+    f.ownedReplies.add(ownedWithPhoto.message_id);
+    await f.bot.handleUpdate(update('make it brighter', { actor: 3, chat: 3, reply: ownedWithPhoto }));
+    expect(f.capture).toHaveBeenCalledWith(
+      expect.objectContaining({ actorId: 3 }),
+      expect.objectContaining({ kind: 'image', fileId: 'bot-photo-2', size: 2048 }),
+    );
+    const lastStart = f.execute.mock.calls.filter(c => c[1] === 'ai.run.start').at(-1)!;
+    expect(lastStart[2]).toEqual({
+      text: 'make it brighter',
+      attachments: [expect.stringMatching(/^owned-/)],
+      replyTo: ownedWithPhoto.message_id,
+    });
+  });
 });
