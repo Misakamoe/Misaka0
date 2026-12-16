@@ -1,9 +1,14 @@
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import pino, { type DestinationStream, type Logger } from 'pino';
 import type { LogExportInput } from '../shared/schemas/index.js';
 import { formatDateTime, resolveBotTimeZone } from '../shared/time.js';
 
 export const LOG_BUFFER_CAPACITY = 500;
 const MAX_LINE_BYTES = 1024;
+const MAX_PERSIST_BYTES = 256 * 1024;
+const CURRENT_LOG_FILE = 'runtime.ndjson';
+const PREVIOUS_LOG_FILE = 'runtime.prev.ndjson';
 const ALLOWED_FIELDS = new Set([
   'event', 'code', 'action', 'actionId', 'outcome', 'source', 'status', 'durationMs',
   'fields', 'component', 'module', 'engine', 'stage', 'host', 'httpStatus', 'detail', 'msg',
@@ -48,10 +53,90 @@ function sanitizeScalar(value: unknown): string | number | boolean | undefined {
   return undefined;
 }
 
+function parseStoredEntry(line: string): LogEntry | undefined {
+  const trimmed = line.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = JSON.parse(trimmed) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined;
+    const record = parsed as Record<string, unknown>;
+    const time = typeof record.time === 'number' && Number.isFinite(record.time) ? record.time : undefined;
+    const level = typeof record.level === 'string' && record.level.length > 0 ? record.level.toUpperCase().slice(0, 16) : undefined;
+    const rawFields = record.fields && typeof record.fields === 'object' && !Array.isArray(record.fields)
+      ? (record.fields as Record<string, unknown>)
+      : undefined;
+    if (time === undefined || !level || !rawFields) return undefined;
+    const fields: Record<string, string | number | boolean> = {};
+    for (const [key, value] of Object.entries(rawFields)) {
+      if (!ALLOWED_FIELDS.has(key) || SECRET_KEY.test(key)) continue;
+      const sanitized = sanitizeScalar(value);
+      if (sanitized !== undefined && sanitized !== '') fields[key] = sanitized;
+    }
+    return { time, level, fields };
+  } catch {
+    return undefined;
+  }
+}
+
 export class LogBuffer {
   private readonly entries: LogEntry[] = [];
+  private previousEntries: LogEntry[] = [];
+  private persistPath?: string;
+  private persistBytes = 0;
 
   constructor(readonly capacity = LOG_BUFFER_CAPACITY) {}
+
+  attachPersistence(directory: string): void {
+    try {
+      mkdirSync(directory, { recursive: true, mode: 0o700 });
+      const currentPath = join(directory, CURRENT_LOG_FILE);
+      const prevPath = join(directory, PREVIOUS_LOG_FILE);
+      if (existsSync(currentPath)) {
+        const size = statSync(currentPath).size;
+        if (size > 0) {
+          renameSync(currentPath, prevPath);
+        }
+      }
+      if (existsSync(prevPath)) {
+        const stat = statSync(prevPath);
+        if (stat.size > 0 && stat.size <= MAX_PERSIST_BYTES * 4) {
+          const raw = readFileSync(prevPath, 'utf8');
+          const loaded: LogEntry[] = [];
+          for (const line of raw.split('\n')) {
+            const entry = parseStoredEntry(line);
+            if (entry) loaded.push(entry);
+          }
+          this.previousEntries = loaded.length > this.capacity ? loaded.slice(-this.capacity) : loaded;
+        }
+      }
+      this.persistPath = currentPath;
+      const seed = this.entries.map(entry => `${JSON.stringify(entry)}\n`).join('');
+      writeFileSync(currentPath, seed, { mode: 0o600 });
+      this.persistBytes = Buffer.byteLength(seed, 'utf8');
+    } catch {
+      this.persistPath = undefined;
+    }
+  }
+
+  private persistEntry(entry: LogEntry): void {
+    if (!this.persistPath) return;
+    try {
+      const line = `${JSON.stringify(entry)}\n`;
+      const bytes = Buffer.byteLength(line, 'utf8');
+      if (this.persistBytes + bytes > MAX_PERSIST_BYTES) {
+        const compacted = this.entries.map(item => `${JSON.stringify(item)}\n`).join('');
+        const tmpPath = `${this.persistPath}.tmp`;
+        writeFileSync(tmpPath, compacted, { mode: 0o600 });
+        renameSync(tmpPath, this.persistPath);
+        this.persistBytes = Buffer.byteLength(compacted, 'utf8');
+      } else {
+        appendFileSync(this.persistPath, line, { mode: 0o600 });
+        this.persistBytes += bytes;
+      }
+    } catch {
+      // Never let log persistence errors disrupt runtime execution.
+    }
+  }
 
   record(raw: Record<string, unknown>): void {
     const time = typeof raw.time === 'number' && Number.isFinite(raw.time) ? raw.time : Date.now();
@@ -63,10 +148,12 @@ export class LogBuffer {
       const sanitized = sanitizeScalar(value);
       if (sanitized !== undefined && sanitized !== '') fields[key] = sanitized;
     }
-    this.entries.push({ time, level, fields });
+    const entry: LogEntry = { time, level, fields };
+    this.entries.push(entry);
     if (this.entries.length > this.capacity) {
       this.entries.splice(0, this.entries.length - this.capacity);
     }
+    this.persistEntry(entry);
   }
 
   ingestLine(line: string): void {
@@ -86,6 +173,10 @@ export class LogBuffer {
     return this.entries.length;
   }
 
+  previousSize(): number {
+    return this.previousEntries.length;
+  }
+
   exportText(timeZone = resolveBotTimeZone(process.env.TZ), filter?: LogExportInput): {
     generatedAt: string;
     botTimeZone: string;
@@ -98,7 +189,13 @@ export class LogBuffer {
     const minLevel = filter?.level === 'error' ? 50 : filter?.level === 'warn' ? 40 : filter?.level === 'info' ? 30 : 0;
     const componentPrefix = filter?.component?.toLowerCase();
     const eventPrefix = filter?.event?.toLowerCase();
-    let matched = this.entries.filter(entry => {
+    const source = filter?.source ?? 'current';
+    const pool = source === 'previous'
+      ? this.previousEntries
+      : source === 'all'
+        ? [...this.previousEntries, ...this.entries]
+        : this.entries;
+    let matched = pool.filter(entry => {
       if (minLevel > 0 && (levelOrder[entry.level] ?? 30) < minLevel) return false;
       if (componentPrefix) {
         const comp = String(entry.fields.component ?? entry.fields.module ?? '').toLowerCase();
@@ -121,7 +218,7 @@ export class LogBuffer {
       const line = `[${stamp} ${zone}] [${entry.level}]${body ? ` ${body}` : ''}`;
       return Buffer.byteLength(line) > MAX_LINE_BYTES ? `${line.slice(0, 512)}...` : line;
     });
-    const hasFilter = Boolean(filter && (filter.level && filter.level !== 'all' || filter.component || filter.event));
+    const hasFilter = Boolean(filter && (filter.level && filter.level !== 'all' || filter.component || filter.event || filter.source === 'previous'));
     return {
       generatedAt: new Date().toISOString(),
       botTimeZone: zone,

@@ -246,6 +246,8 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
     effect: 'read', timeoutMs: 20_000, execute: (input, context) => service.listProviderModels(context, input) });
   executor.register({ ...admin, id: 'ai.admin.disable', input: z.strictObject({ revision: z.number().int().nonnegative() }), output: aiAdminSnapshotSchema,
     effect: 'permission', execute: (input, context) => service.updateSettings(context, { ...service.admin(context).settings, enabled: false }, input.revision) });
+  executor.register({ ...admin, sources: ['http'], id: 'ai.admin.runs.stop', input: emptyInputSchema, output: aiAdminSnapshotSchema,
+    effect: 'permission', timeoutMs: 60_000, execute: (_input, context) => service.adminStopAllRuns(context) });
   executor.register({ ...admin, sources: ['http'], id: 'ai.admin.secret.update', input: aiAdminSecretUpdateSchema, output: aiAdminSnapshotSchema,
     effect: 'permission', execute: (input, context) => service.replaceSecret(context, input.revision, input.change) });
   executor.register({ ...admin, sources: ['http'], id: 'ai.admin.conversations.list', input: aiAdminConversationListInputSchema, output: aiAdminConversationListSchema,

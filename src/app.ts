@@ -341,6 +341,7 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
         startedAt = Date.now();
         health.polling = 'starting';
         await storage.initialize();
+        logBuffer.attachPersistence(join(config.dataDir, 'logs'));
         await Promise.all([
           access.initialize(),
           configuration.initialize(),

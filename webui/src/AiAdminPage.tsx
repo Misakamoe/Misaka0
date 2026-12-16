@@ -97,6 +97,7 @@ export function AiAdminPage({
   const [toolsError, setToolsError] = useState<ReturnType<typeof errorCode>>();
   const [toolsVersion, setToolsVersion] = useState(0);
   const [confirmDisable, setConfirmDisable] = useState(false);
+  const [confirmStopRuns, setConfirmStopRuns] = useState(false);
   const [pending, setPending] = useState<{ confirmation: Confirmation; resolve(): void; reject(error: ApiError): void }>();
 
   useEffect(() => { onDirty(childDirty); }, [childDirty, onDirty]);
@@ -221,6 +222,9 @@ export function AiAdminPage({
         </div>
       </div>
       <div className="ai-overview-actions">
+        {data.status.pendingRuns > 0 && (
+          <button type="button" className="danger-text" disabled={locked} onClick={() => setConfirmStopRuns(true)}>{t('ai.stopPendingRuns')}</button>
+        )}
         {data.settings.enabled
           ? <button type="button" className="danger-text" disabled={locked} onClick={() => setConfirmDisable(true)}>{t('ai.disable')}</button>
           : <button type="button" className="primary" disabled={locked || !data.settings.providers.length} onClick={() => void saveSettings({ ...data.settings, enabled: true }).catch(() => {})}>{t('ai.enable')}</button>}
@@ -288,6 +292,11 @@ export function AiAdminPage({
       setConfirmDisable(false);
       void mutate('/api/ai/disable', 'POST', { revision: data.revision }).catch(() => {});
     }}><p>{t('ai.disableHelp')}</p></ConfirmDialog>}
+
+    {confirmStopRuns && <ConfirmDialog title={t('ai.stopPendingRunsTitle')} danger confirm={t('ai.stopPendingRuns')} onCancel={() => setConfirmStopRuns(false)} onConfirm={() => {
+      setConfirmStopRuns(false);
+      void mutate('/api/ai/runs/stop', 'POST', {}).catch(() => {});
+    }}><p>{t('ai.stopPendingRunsHelp')}</p></ConfirmDialog>}
 
     {pending && <ConfirmDialog title={t('ai.confirmTitle')} danger busy={busy} onCancel={() => { pending.reject(new ApiError('CANCELLED')); setPending(undefined); }} onConfirm={() => {
       if (busy) return;

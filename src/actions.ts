@@ -205,7 +205,7 @@ interface Execution {
 }
 
 const MAX_ACTION_BYTES = 262_144;
-const CONTROL_ACTIONS = new Set(['ai.run.stop', 'ai.run.status', 'ai.admin.disable', 'sticker.cancel', 'relay.cancel', 'relay.contact.status', 'core.status', 'core.logs.export', 'moderation.settings.update', 'moderation.resume', 'shuo.cancel', 'shuo.status']);
+const CONTROL_ACTIONS = new Set(['ai.run.stop', 'ai.run.status', 'ai.admin.disable', 'ai.admin.runs.stop', 'sticker.cancel', 'relay.cancel', 'relay.contact.status', 'core.status', 'core.logs.export', 'moderation.settings.update', 'moderation.resume', 'shuo.cancel', 'shuo.status']);
 function canonical(value: unknown, depth = 0, budget = { nodes: 0, bytes: 0 }): string {
   if (++budget.nodes > 16_384 || depth > 24) throw new AppError('INVALID_OUTPUT');
   if (typeof value === 'string') budget.bytes += Buffer.byteLength(value);
@@ -720,7 +720,7 @@ export class ActionExecutor {
       aiDescription: 'Inspect runtime health, uptime, polling/HTTP state, recent Telegram API error code, AI usage counters, and CPU/memory resource metrics (private superadmin only).',
       execute: () => this.services.status() });
     this.register({ ...aiAdmin, id: 'core.logs.export', input: logExportInputSchema, output: logExportSchema, aiOutput: logExportSchema, effect: 'read',
-      aiDescription: 'Read recent redacted in-memory diagnostic logs (timestamps, levels, action/error codes, stages, durations; secrets stripped; optional level/component/event/limit filters; private superadmin only).',
+      aiDescription: 'Read recent redacted diagnostic logs (timestamps, levels, action/error codes, stages, durations; secrets stripped; optional level/component/event/limit filters and source="current"|"previous"|"all" where "previous" reads the persisted backup from before the last restart; private superadmin only).',
       modelOutput: output => {
         if (Buffer.byteLength(output.content) <= 12_000) return output;
         const lines = output.content.split('\n');

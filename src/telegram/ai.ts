@@ -770,7 +770,16 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     if (files.length > 5 || files.reduce((bytes, file) => bytes + file.size, 0) > maxBytes || text.length > maxText) throw new AppError('INVALID_INPUT');
     const attachments: string[] = [];
     for (const file of files) attachments.push(await deps.ai.capture(ctx, file));
-    await execute(ctx, 'ai.run.start', { text, ...(attachments.length ? { attachments } : {}), ...(replyTo === undefined ? {} : { replyTo }) });
+    try {
+      await execute(ctx, 'ai.run.start', { text, ...(attachments.length ? { attachments } : {}), ...(replyTo === undefined ? {} : { replyTo }) });
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'CONFLICT' && deps.ai.hasBlockingRun?.(ctx)) {
+        const t = translator(ctx.language);
+        await send(ctx, t('bot:ai.blockedPending'), [{ label: t('bot:ai.stop'), action: 'ai.run.stop', input: {} }]);
+        return;
+      }
+      throw error;
+    }
   }
 
   async function input(ctx: Context, explicitText?: string): Promise<boolean> {
@@ -1193,7 +1202,12 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
           // Claim before acknowledgement and consume before execution. Old generations never become usable again.
           panel.value.items = [];
           panel.value.generation = (panel.value.generation ?? 0) + 1;
-          if (control.action === 'ai.run.stop') { await cancel(invocation, control.input.runId as string); return true; }
+          if (control.action === 'ai.run.stop') {
+            const targetRunId = typeof control.input.runId === 'string' ? control.input.runId : undefined;
+            await cancel(invocation, targetRunId);
+            if (!targetRunId) await send(invocation, translator(invocation.language)('bot:ai.stopped'));
+            return true;
+          }
            const active = await panels.render(panel, () => api(s => bot.api.editMessageText(invocation!.chat.id, panel!.messageId!,
              controlContent(panel!, translator(invocation!.language)('bot:ai.busy')), { reply_markup: { inline_keyboard: [] } }, s)).then(() => undefined));
           if (!active) return true;

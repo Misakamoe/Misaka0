@@ -91,6 +91,7 @@ export const logExportInputSchema = z.strictObject({
   component: z.string().regex(/^[a-z0-9_.-]{1,48}$/i).optional(),
   event: z.string().regex(/^[a-z0-9_.-]{1,64}$/i).optional(),
   limit: z.number().int().min(1).max(500).optional(),
+  source: z.enum(['current', 'previous', 'all']).optional(),
 });
 export type LogExportInput = z.infer<typeof logExportInputSchema>;
 

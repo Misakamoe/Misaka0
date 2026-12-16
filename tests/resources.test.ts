@@ -1,3 +1,6 @@
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { defaultResourcePolicy, MemoryReclaimer, resolveHardwareProfile, ResourcePolicy } from '../src/resources.js';
 import { LogBuffer } from '../src/log-buffer.js';
@@ -124,5 +127,49 @@ describe('shared resource admission', () => {
     const empty = buffer.exportText('UTC', { component: 'weather' });
     expect(empty.count).toBe(0);
     expect(empty.content).toBe('(no matching logs)\n');
+  });
+
+  it('persists sanitized logs across restarts and rotates previous run backup', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'misaka-logs-'));
+    try {
+      const first = new LogBuffer(20);
+      first.record({ time: Date.parse('2026-12-16T13:20:00.000Z'), level: 30, event: 'boot_early', component: 'core' });
+      first.attachPersistence(dir);
+      first.record({ time: Date.parse('2026-12-16T13:25:57.000Z'), level: 50, event: 'crash_before_restart', component: 'ai', code: 'OUTCOME_UNKNOWN', detail: 'Bearer topsecret123456' });
+
+      const stored = readFileSync(join(dir, 'runtime.ndjson'), 'utf8');
+      expect(stored).toContain('boot_early');
+      expect(stored).toContain('crash_before_restart');
+      expect(stored).not.toContain('topsecret123456');
+
+      // Simulate process restart
+      const second = new LogBuffer(20);
+      second.attachPersistence(dir);
+      second.record({ time: Date.parse('2026-12-16T13:37:57.000Z'), level: 30, event: 'application_ready', component: 'core' });
+
+      expect(second.previousSize()).toBe(2);
+      expect(second.size()).toBe(1);
+
+      const currentOnly = second.exportText('UTC');
+      expect(currentOnly.count).toBe(1);
+      expect(currentOnly.content).toContain('application_ready');
+      expect(currentOnly.content).not.toContain('crash_before_restart');
+
+      const previousOnly = second.exportText('UTC', { source: 'previous' });
+      expect(previousOnly.count).toBe(2);
+      expect(previousOnly.content).toContain('crash_before_restart');
+      expect(previousOnly.content).toContain('[REDACTED]');
+
+      const previousErrors = second.exportText('UTC', { source: 'previous', level: 'error' });
+      expect(previousErrors.count).toBe(1);
+      expect(previousErrors.content).toContain('OUTCOME_UNKNOWN');
+
+      const combined = second.exportText('UTC', { source: 'all' });
+      expect(combined.count).toBe(3);
+      expect(combined.content).toContain('crash_before_restart');
+      expect(combined.content).toContain('application_ready');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -172,7 +172,7 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     ['PUT', '/api/groups', 'groups.authorize'], ['POST', '/api/groups/revoke', 'groups.revoke'],
     ['POST', '/api/groups/state', 'groups.state'],
     ['PUT', '/api/preferences', 'preferences.set'], ['PUT', '/api/settings/core', 'core.settings.update'],
-    ['PUT', '/api/ai/admin', 'ai.admin.update'], ['POST', '/api/ai/disable', 'ai.admin.disable'],
+    ['PUT', '/api/ai/admin', 'ai.admin.update'], ['POST', '/api/ai/disable', 'ai.admin.disable'], ['POST', '/api/ai/runs/stop', 'ai.admin.runs.stop'],
     ['POST', '/api/ai/setup', 'ai.admin.setup'],
     ['POST', '/api/ai/credentials', 'ai.admin.secret.update'],
     ['POST', '/api/ai/admin/conversations/history', 'ai.admin.conversations.history'],

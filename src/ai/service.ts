@@ -1384,6 +1384,30 @@ export class AiService implements AiTelegramPort {
     return { stopped };
   }
 
+  hasBlockingRun(context: InvocationContext): boolean {
+    if (!this.store || !this.initialized) return false;
+    const scope = aiScope(context);
+    const conversation = this.current(context);
+    return this.store.hasBlockingRun(scope, conversation.id);
+  }
+
+  async adminStopAllRuns(context: InvocationContext): Promise<AiAdminSnapshot> {
+    this.admin(context);
+    if (context.source !== 'http') throw new AppError('FORBIDDEN');
+    const store = this.data(context);
+    let after = 0;
+    for (;;) {
+      const page = store.runScanPending({ after, limit: 20 });
+      for (const { scope, run } of page.items) {
+        if (!['queued', 'running', 'waiting-approval', 'unknown'].includes(run.state)) continue;
+        await this.cancelStoredRun(scope, run);
+      }
+      if (page.nextCursor === null) break;
+      after = page.nextCursor;
+    }
+    return this.admin(context);
+  }
+
   private async cancelStoredRun(scope: AiScope, run: AiRun): Promise<void> {
     this.confirmations.delete(run.id);
     this.approvalDeadlines.delete(run.id); this.scheduleApprovalExpiry();

@@ -241,6 +241,7 @@
     "started": "Syncing with Misaka Network...",
     "stop": "Abort",
     "stopped": "Computation aborted, says Misaka as Misaka confirms.",
+    "blockedPending": "This conversation is blocked by a pending or interrupted computation left from a prior restart. Tap Stop below (or send /ai stop) to clear it and resume, says Misaka.",
     "status": "Run {{id}}: {{state}}",
     "approval": "Permit tool {{tool}}? (Target: {{target}})",
     "expired": "Panel expired; re-issue the command, says Misaka as Misaka notifies you.",
