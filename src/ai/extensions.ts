@@ -1,22 +1,21 @@
-import { createHash } from 'node:crypto';
 import { basename } from 'node:path';
 import { z } from 'zod';
 import type { AiSettingsSnapshot } from '../../shared/schemas/ai.js';
 import {
   aiExtensionScopeSchema, aiExtensionStatusSchema, aiMcpCallInputSchema, aiMcpProfileInputSchema, aiMcpResourceInputSchema,
-  aiMcpReviewInputSchema, aiSandboxExecuteInputSchema, aiSandboxReviewInputSchema, aiSkillInstallSchema,
+  aiMcpReviewInputSchema, aiSkillInstallSchema,
   aiSkillRemoveResultSchema, aiSkillRemoveSchema, aiSkillReviewResultSchema, aiSkillReviewSchema,
-  aiSkillSelfWriteResultSchema, aiSkillSelfWriteSchema, type AiExtensionScope, type AiMcpSetting, type AiSandboxProfile, type AiSkillSetting,
+  aiSkillSelfWriteResultSchema, aiSkillSelfWriteSchema, type AiExtensionScope, type AiMcpSetting, type AiSkillSetting,
   aiLocalSandboxExecuteInputSchema, aiLocalSandboxReviewInputSchema, aiLocalSandboxReviewResultSchema,
   aiLocalSandboxProbeResultSchema, aiStdioMcpReviewInputSchema, aiMcpDiscoveryResultSchema, aiMcpToolSchema,
-  aiSandboxReviewResultSchema, type AiStdioMcpProfile, type AiLocalSandboxProfile,
+  type AiStdioMcpProfile, type AiLocalSandboxProfile,
 } from '../../shared/schemas/ai-extensions.js';
 import type { ActionDefinition, ActionExecutor, InvocationContext } from '../actions.js';
 import { AppError, throwIfAborted } from '../errors.js';
-import { createPinnedTransport, McpService, validateExtensionEndpoint, type ExtensionHttpRequest, type ExtensionHttpTransport, type ReviewedMcpProfile, type ReviewedStdioMcpProfile } from './mcp.js';
-import { localExecutorReviewDigest, localSandboxPolicyHash, localSandboxRequestDigest, remoteExecutorReviewDigest, remoteSandboxTransferLimits, SandboxService, sandboxRequestDigest, type RemoteExecutionGrant, type RemoteExecutorProfile, type SandboxRequest, type SandboxResult } from './sandbox.js';
+import { createPinnedTransport, McpService, type ExtensionHttpRequest, type ReviewedMcpProfile, type ReviewedStdioMcpProfile } from './mcp.js';
+import { localExecutorReviewDigest, localSandboxPolicyHash, localSandboxRequestDigest, SandboxService, type SandboxRequest, type SandboxResult } from './sandbox.js';
 import { assertExtensionScope, BUILTIN_SKILL_AUTHORING, ExtensionError, extensionDigest, extensionJson, extensionScopeKey, SkillBundleStore, type ExtensionScope } from './skills.js';
-import type { AiTransport, AiTransportDependencies } from './transport.js';
+import type { AiTransportDependencies } from './transport.js';
 import type { ResourcePolicy } from '../resources.js';
 import type { LocalStdioPort } from './local-sandbox.js';
 
@@ -50,14 +49,6 @@ function mcpProfile(setting: AiMcpSetting): ReviewedMcpProfile {
     ...(setting.credentialRef ? { credentialRef: setting.credentialRef } : {}), scope: extensionScopeKey(setting.scope),
     approvedTools: setting.tools, ...(setting.schemaDigest ? { reviewedDigest: setting.schemaDigest } : {}),
     policyBinding: extensionDigest({ credentialAuthority: setting.credentialAuthority, readTools: [...setting.readTools].sort() }) };
-}
-
-function sandboxProfile(setting: AiSandboxProfile): RemoteExecutorProfile {
-  if (!setting.scope) throw new AppError('FORBIDDEN');
-  return { id: setting.id, enabled: true, url: setting.endpoint, approvedOrigin: setting.allowedOrigins[0]!,
-    ...(setting.credentialRef ? { credentialRef: setting.credentialRef } : {}), scope: extensionScopeKey(setting.scope),
-    runtimes: setting.languages.map(language => language === 'javascript' ? 'node24' : 'python3'), limits: setting.limits,
-    reviewedDigest: setting.reviewedDigest ?? '', policyBinding: extensionDigest({ credentialAuthority: setting.credentialAuthority }) };
 }
 
 function stdioProfile(setting: AiStdioMcpProfile, policyHash: string): ReviewedStdioMcpProfile {
@@ -98,7 +89,6 @@ export function createAgentExtensions(options: AgentExtensionDependencies) {
   let active: { context: InvocationContext; actionId: string; revision: number; admin: boolean; controller: AbortController;
     binding?: { url: string; approvedOrigin: string; credentialRef?: string; scope: ExtensionScope }; secrets: string[];
     localTarget?: ExtensionScope; localProfile?: AiLocalSandboxProfile; stdioSetting?: AiStdioMcpProfile } | undefined;
-  let transferGrant: RemoteExecutionGrant | undefined;
   const now = options.now ?? Date.now;
 
   const guard = () => {
@@ -122,9 +112,7 @@ export function createAgentExtensions(options: AgentExtensionDependencies) {
       options.authorize(active.context, active.actionId);
     }
   };
-  const cleanupRequest = (request: ExtensionHttpRequest) => request.method === 'DELETE'
-    || request.body !== undefined && Buffer.byteLength(request.body) <= remoteSandboxTransferLimits.controlBytes
-      && (JSON.parse(request.body) as { operation?: string }).operation === 'cancelAndWait';
+  const cleanupRequest = (request: ExtensionHttpRequest) => request.method === 'DELETE';
   const authorizeTransport = (request: ExtensionHttpRequest) => {
     if (!active?.binding || request.url !== active.binding.url || request.approvedOrigin !== active.binding.approvedOrigin
       || request.credentialRef !== active.binding.credentialRef || extensionJson(request.scope) !== extensionJson(active.binding.scope)) throw new AppError('FORBIDDEN');
@@ -138,45 +126,13 @@ export function createAgentExtensions(options: AgentExtensionDependencies) {
     return value;
   };
   const transport = createPinnedTransport({ network: options.network, authorize: authorizeTransport, credential });
-  let remoteClient: Promise<AiTransport> | undefined;
-  const remoteTransport: ExtensionHttpTransport = async input => {
-    validateExtensionEndpoint(input);
-    authorizeTransport(input);
-    input.signal.throwIfAborted();
-    if (input.method !== 'POST' || input.body === undefined || !Number.isSafeInteger(input.maxRequestBytes)
-      || input.maxRequestBytes < 1 || input.maxRequestBytes > remoteSandboxTransferLimits.requestBytes
-      || input.maxResponseBytes !== remoteSandboxTransferLimits.responseBytes
-      || Buffer.byteLength(input.body) > input.maxRequestBytes) throw new AppError('CAPACITY');
-    if (Object.keys(input.headers).sort().join(',') !== 'accept,content-type'
-      || input.headers.accept !== 'application/json' || input.headers['content-type'] !== 'application/json') throw new AppError('INVALID_INPUT');
-    remoteClient ??= import('./transport.js').then(module => module.createAiTransport(options.network));
-    const client = await remoteClient;
-    input.signal.throwIfAborted(); authorizeTransport(input);
-    if (!client.request) throw new AppError('UNAVAILABLE');
-    // Validated file JSON is already encoded. The shared pinned raw path avoids
-    // another base64 tree parse/stringify and aliases this byte buffer without copying.
-    const response = await client.request({ origin: input.approvedOrigin, path: new URL(input.url).pathname, method: 'POST',
-      raw: Buffer.from(input.body), contentType: 'application/json',
-      headers: input.credentialRef ? { authorization: `Bearer ${credential(input.credentialRef)}` } : {},
-    }, { signal: input.signal, limits: { requestBytes: input.maxRequestBytes, responseBytes: input.maxResponseBytes,
-      eventBytes: input.maxResponseBytes, events: 64, timeoutMs: 25_000 } });
-    return { status: response.status, headers: {}, body: response.value };
-  };
   const mcp = new McpService({ profiles: () => {
     const snapshot = options.settings();
     return snapshot.settings.enabled ? (snapshot.settings.mcp ?? []).filter(profile => profile.enabled && profile.scope).map(mcpProfile) : [];
   }, transport, now });
-  const sandbox = new SandboxService({ profiles: () => {
-    const snapshot = options.settings();
-    return snapshot.settings.enabled && snapshot.settings.sandbox?.enabled
-      ? snapshot.settings.sandbox.profiles.filter(profile => profile.enabled && profile.scope).map(sandboxProfile) : [];
-  }, transport: remoteTransport, now, resources: options.resources, authorizeLocal(scope) {
+  const sandbox = new SandboxService({ resources: options.resources, authorizeLocal(scope) {
     guard();
     if (scope) assertExtensionScope(scope, [active?.localTarget ?? currentScope()]);
-  }, consumeGrant(grant) {
-    guard();
-    if (!transferGrant || extensionJson(grant) !== extensionJson(transferGrant)) throw new AppError('FORBIDDEN');
-    transferGrant = undefined;
   } });
 
   const redacted = (text: string): string => {
@@ -198,7 +154,7 @@ export function createAgentExtensions(options: AgentExtensionDependencies) {
     if (stopped) throw new AppError('UNAVAILABLE');
     if (active) throw new AppError('CAPACITY');
     if (admin && (context.source === 'ai' || context.chat.type !== 'private' || context.chat.id !== context.actorId)) throw new AppError('FORBIDDEN');
-    if (['ai.mcp.call', 'ai.sandbox.execute', 'ai.sandbox.local.execute', 'ai.mcp.stdio.call'].includes(actionId) && (context.source !== 'ai'
+    if (['ai.mcp.call', 'ai.sandbox.local.execute', 'ai.mcp.stdio.call'].includes(actionId) && (context.source !== 'ai'
       || !context.aiRunId || !context.aiGrantId || context.aiSettingsRevision === undefined)) throw new AppError('FORBIDDEN');
     if (!admin) options.authorize(context, actionId);
     const revision = options.settings().revision;
@@ -210,7 +166,7 @@ export function createAgentExtensions(options: AgentExtensionDependencies) {
     const operation = (async () => {
       try { guard(); return await work(); }
       catch (error) { throw errorForAction(error); }
-      finally { context.signal.removeEventListener('abort', abort); transferGrant = undefined; active = undefined; }
+      finally { context.signal.removeEventListener('abort', abort); active = undefined; }
     })();
     running.add(operation);
     try { return await operation; } finally { running.delete(operation); }
@@ -312,7 +268,6 @@ export function createAgentExtensions(options: AgentExtensionDependencies) {
     safeStatus(): z.infer<typeof aiExtensionStatusSchema> {
       const settings = options.settings().settings;
       return { skills: (settings.skills ?? []).filter(item => item.enabled).length, mcp: (settings.mcp ?? []).filter(item => item.enabled).length,
-        remoteExecutors: settings.sandbox?.enabled ? settings.sandbox.profiles.filter(item => item.enabled).length : 0,
         localExecutors: settings.sandbox?.enabled ? (settings.sandbox.localProfiles ?? []).filter(item => item.enabled).length : 0,
         stdioMcp: settings.sandbox?.enabled ? (settings.sandbox.stdioProfiles ?? []).filter(item => item.enabled).length : 0,
         ...sandbox.localStatus() };
@@ -329,7 +284,6 @@ export function createAgentExtensions(options: AgentExtensionDependencies) {
         aiDescription: 'List reviewed extension identifiers available to this exact actor and audience. This metadata does not grant permission to call tools or transfer files.',
         output: z.strictObject({ skills: z.array(z.strictObject({ id: z.string(), digest: z.string() })).max(32),
           mcp: z.array(z.strictObject({ id: z.string(), digest: z.string() })).max(16),
-          sandbox: z.array(z.strictObject({ id: z.string(), languages: z.array(z.enum(['javascript', 'python'])) })).max(8),
           localSandbox: z.array(z.strictObject({ id: z.string(), runtime: z.literal('node') })).max(8),
           stdioMcp: z.array(z.strictObject({ id: z.string(), digest: z.string() })).max(8) }),
         execute: () => {
@@ -338,7 +292,6 @@ export function createAgentExtensions(options: AgentExtensionDependencies) {
           return {
             skills: (settings.skills ?? []).filter(item => item.enabled && item.scopes.some(matches)).map(item => ({ id: item.id, digest: item.digest })),
             mcp: (settings.mcp ?? []).filter(item => item.enabled && item.schemaDigest && matches(item.scope)).map(item => ({ id: item.id, digest: item.schemaDigest! })),
-            sandbox: settings.sandbox?.enabled ? settings.sandbox.profiles.filter(item => item.enabled && item.reviewedDigest && matches(item.scope)).map(item => ({ id: item.id, languages: item.languages })) : [],
             localSandbox: settings.sandbox?.enabled ? (settings.sandbox.localProfiles ?? []).filter(item => item.enabled && item.reviewedDigest && matches(item.scope)).map(item => ({ id: item.id, runtime: item.runtime })) : [],
             stdioMcp: settings.sandbox?.enabled ? (settings.sandbox.stdioProfiles ?? []).filter(item => item.enabled && item.schemaDigest && matches(item.scope)).map(item => ({ id: item.id, digest: item.schemaDigest! })) : [],
           };
@@ -425,41 +378,6 @@ export function createAgentExtensions(options: AgentExtensionDependencies) {
         modelOutput: output => ({ ...output, content: output.content.slice(0, 16).map(item => item.type === 'text' ? { ...item, text: item.text.slice(0, 500) } : item) }),
         effect: 'read', aiDescription: 'Read an opaque resource reference from the same reviewed MCP profile and exact owner/audience. Never fetch resource URLs directly.',
         execute: async input => { selectedMcp(input.profileId); const result = await mcp.readResource(input.reference, currentScope(), signal()); guard(); return redactJson({ trust: 'untrusted' as const, ...result }); } });
-      register({ ...admin, id: 'ai.sandbox.review', input: aiSandboxReviewInputSchema,
-        output: aiSandboxReviewResultSchema, effect: 'read',
-        execute: input => ({ profileId: input.profile.id, digest: remoteExecutorReviewDigest(sandboxProfile(input.profile)), localQualified: false as const, protocol: 'misaka-remote-executor-v1' as const }) }, true);
-      register({ ...ordinary, sources: ['ai'], id: 'ai.sandbox.execute', input: aiSandboxExecuteInputSchema, output: sandboxReceipt, effect: 'write',
-        aiDescription: 'Run bounded JavaScript or Python on an explicitly approved remote executor after human approval. Only owned file references are accepted; they become inputs/0.bin, inputs/1.bin, etc. No host shell, environment, network, or mount parameters.',
-        execute: async (input, context) => {
-          const setting = options.settings().settings.sandbox?.profiles.find(profile => profile.id === input.profileId && profile.enabled);
-          if (!options.settings().settings.sandbox?.enabled || !setting?.scope || !setting.languages.includes(input.language)
-            || extensionJson(extensionScopeKey(setting.scope)) !== extensionJson(currentScope())) throw new AppError('FORBIDDEN');
-          const profile = sandboxProfile(setting); bind(profile);
-          const entrypoint = input.language === 'javascript' ? 'main.js' : 'main.py';
-          const request: SandboxRequest = { runtime: input.language === 'javascript' ? 'node24' : 'python3', entrypoint, args: [], network: 'deny', limits: setting.limits,
-            files: [{ path: entrypoint, contentBase64: Buffer.from(input.code).toString('base64') }] };
-          const files = [...request.files];
-          let ownedBytes = 0;
-          const codeBytes = Buffer.byteLength(input.code);
-          if (codeBytes > remoteSandboxTransferLimits.codeBytes) throw new AppError('CAPACITY');
-          for (const [index, reference] of input.files.entries()) {
-            guard();
-            const file = await options.readFile(context, reference, signal());
-            guard();
-            if (!(file.bytes instanceof Uint8Array) || extensionJson(extensionScopeKey(file.scope)) !== extensionJson(currentScope())) throw new AppError('FORBIDDEN');
-            ownedBytes += file.bytes.byteLength;
-            if (ownedBytes > remoteSandboxTransferLimits.ownedInputBytes || ownedBytes + codeBytes > request.limits.tempBytes) throw new AppError('CAPACITY');
-            files.push({ path: `inputs/${index}.bin`, contentBase64: Buffer.from(file.bytes.buffer, file.bytes.byteOffset, file.bytes.byteLength).toString('base64') });
-          }
-          request.files = files;
-          const digest = sandboxRequestDigest(request);
-          guard();
-          transferGrant = { id: createHash('sha256').update(extensionJson({ invocation: context.invocationId, scope: currentScope(), profile: profile.reviewedDigest, digest })).digest('hex'),
-            profileId: profile.id, profileDigest: profile.reviewedDigest, scope: currentScope(), requestDigest: digest, expiresAt: Math.min(context.deadline, now() + 30_000) };
-          const receipt = transferGrant.id;
-          const result = await sandbox.executeRemote(profile.id, request, currentScope(), transferGrant, signal());
-          return deliverResult(context, result, receipt);
-        } });
       register({ ...admin, id: 'ai.sandbox.local.probe', input: z.strictObject({}), output: aiLocalSandboxProbeResultSchema, effect: 'read',
         execute: async () => { await sandbox.probe(signal()); guard(); return sandbox.localStatus(); } }, true);
       register({ ...admin, id: 'ai.sandbox.local.review', input: aiLocalSandboxReviewInputSchema, output: aiLocalSandboxReviewResultSchema, effect: 'read',

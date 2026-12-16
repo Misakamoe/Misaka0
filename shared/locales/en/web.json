@@ -422,7 +422,6 @@
         "install": "Install skill bundle",
         "skill": "Review skill",
         "mcp": "Discover MCP tools",
-        "sandbox": "Review remote sandbox",
         "local": "Review local sandbox",
         "probe": "Probe local sandbox",
         "stdio": "Discover local stdio MCP"
@@ -462,12 +461,10 @@
       "declaredTools": "Declared tools",
       "toolSchemas": "Tool schemas",
       "discovery": "Discovery details",
-      "notQualification": "Remote sandbox is independent of local sandbox.",
       "localUnavailable": "Local sandbox is unavailable.",
       "counts": {
         "skills": "Custom skills",
         "mcp": "MCP",
-        "remoteExecutors": "Remote sandboxes",
         "localExecutors": "Local sandboxes",
         "stdioMcp": "Local stdio MCP"
       },

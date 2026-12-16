@@ -115,7 +115,7 @@ export const aiSettingsSchema = z.strictObject({
       || preset.retention === 'fable-30-days-approved' && protocol !== 'anthropic-messages') context.addIssue({ code: 'custom', message: 'INVALID_INPUT' });
   }
   const ownerCredentials = new Map<string, string>();
-  for (const profile of [...(settings.mcp ?? []), ...(settings.sandbox?.profiles ?? [])]) {
+  for (const profile of settings.mcp ?? []) {
     if (profile.credentialAuthority !== 'owner' || !profile.credentialRef || !profile.scope) continue;
     const owner = `${profile.scope.botId}:${profile.scope.ownerId}`;
     const existing = ownerCredentials.get(profile.credentialRef);

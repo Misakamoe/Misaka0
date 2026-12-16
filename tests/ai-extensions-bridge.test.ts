@@ -3,7 +3,7 @@ import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { aiDefaults, aiSettingsSchema, type AiSettingsSnapshot } from '../shared/schemas/ai.js';
-import { aiExtensionScopeSchema, aiMcpSettingSchema, aiSandboxProfileSchema, type AiExtensionScope, type AiMcpSetting, type AiSandboxProfile } from '../shared/schemas/ai-extensions.js';
+import { aiExtensionScopeSchema, aiMcpSettingSchema, type AiExtensionScope, type AiMcpSetting } from '../shared/schemas/ai-extensions.js';
 import type { ActionResult } from '../shared/schemas/index.js';
 import { createAgentExtensions, type OwnedSandboxInput } from '../src/ai/extensions.js';
 import { AppError } from '../src/errors.js';
@@ -14,10 +14,6 @@ import { coreFixture, invocation } from './support/core.js';
 const scope: AiExtensionScope = { botId: 12345, ownerId: 1, audience: { kind: 'private', userId: 1 } };
 const mcpSetting = (): AiMcpSetting => ({ id: 'reviewed', enabled: false, endpoint: 'https://mcp.example.com/rpc', allowedOrigins: ['https://mcp.example.com'],
   scope, credentialAuthority: 'owner', credentialRef: 'vault:owner', tools: ['lookup'], readTools: [] });
-const sandboxSetting = (): AiSandboxProfile => ({ id: 'remote', enabled: false, endpoint: 'https://executor.example.com/run', allowedOrigins: ['https://executor.example.com'],
-  scope, credentialAuthority: 'owner', credentialRef: 'vault:owner', languages: ['javascript'], limits: {
-    memoryBytes: 32 * 1024 * 1024, cpuMs: 1000, pids: 4, outputBytes: 4096, tempBytes: 65536, wallMs: 1000,
-  } });
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const close of cleanups.splice(0).reverse()) await close(); });
 function data<T>(result: ActionResult<unknown>): T {
@@ -72,7 +68,7 @@ async function fixture() {
   cleanups.push(async () => { await bridge.stop(); await core.close(); });
   const agent = () => invocation({ source: 'ai', aiRunId: 'run1', aiGrantId: 'grant1', aiSettingsRevision: snapshot.revision });
   async function human(id: string, input: unknown, context = invocation()) {
-    const caller = ['ai.mcp.call', 'ai.sandbox.execute'].includes(id) && context.source !== 'ai'
+    const caller = id === 'ai.mcp.call' && context.source !== 'ai'
       ? invocation({ source: 'ai', actorId: context.actorId, botId: context.botId, chat: context.chat,
         aiRunId: 'run1', aiGrantId: 'grant1', aiSettingsRevision: snapshot.revision,
         confirmationSource: context.source === 'http' ? 'http' : 'telegram' }) : context;
@@ -85,11 +81,7 @@ async function fixture() {
     snapshot.settings.mcp = [{ ...setting, enabled: true, schemaDigest: reviewed.digest }]; snapshot.revision++;
     request.mockClear(); credential.mockClear(); return reviewed;
   }
-  async function approveSandbox(setting = sandboxSetting()) {
-    const reviewed = data<{ digest: string }>(await human('ai.sandbox.review', { profile: setting }));
-    snapshot.settings.sandbox = { enabled: true, profiles: [{ ...setting, enabled: true, reviewedDigest: reviewed.digest }] }; snapshot.revision++;
-  }
-  return { ...core, snapshot, bridge, request, lookup, credential, authorize, readOwned, deliver, human, agent, approveMcp, approveSandbox, secret,
+  return { ...core, snapshot, bridge, request, lookup, credential, authorize, readOwned, deliver, human, agent, approveMcp, secret,
     revoke: () => { permitted = false; }, changeTool: () => { toolDescription = 'changed'; }, setResult: (value: unknown) => { result = value; } };
 }
 
@@ -97,8 +89,6 @@ describe('strict reviewed extension settings', () => {
   it('requires explicit owner/audience and credential authority before profile activation', () => {
     expect(aiMcpSettingSchema.safeParse({ ...mcpSetting(), enabled: true }).success).toBe(false);
     expect(aiMcpSettingSchema.safeParse({ ...mcpSetting(), enabled: true, schemaDigest: 'a'.repeat(64), scope: undefined }).success).toBe(false);
-    expect(aiSandboxProfileSchema.safeParse({ ...sandboxSetting(), enabled: true }).success).toBe(false);
-    expect(aiSandboxProfileSchema.safeParse({ ...sandboxSetting(), enabled: true, reviewedDigest: 'a'.repeat(64), scope: undefined }).success).toBe(false);
     expect(aiMcpSettingSchema.safeParse({ ...mcpSetting(), credentialAuthority: undefined }).success).toBe(false);
     expect(aiExtensionScopeSchema.safeParse({ ...scope, audience: { kind: 'private', userId: 2 } }).success).toBe(false);
   });
@@ -207,10 +197,10 @@ describe('extension Action bridge', () => {
   });
 
   it('binds mutating approvals to the original agent settings revision and rejects plain human runtime calls', async () => {
-    const f = await fixture(); await f.approveSandbox();
-    const input = { profileId: 'remote', language: 'javascript', code: '1', files: [] };
-    expect(await f.executor.execute(invocation(), 'ai.sandbox.execute', input)).toMatchObject({ status: 'rejected', error: { code: 'FORBIDDEN' } });
-    const proposal = await f.executor.execute(f.agent(), 'ai.sandbox.execute', input);
+    const f = await fixture(); await f.approveMcp();
+    const input = { profileId: 'reviewed', tool: 'lookup', arguments: { query: 'x' } };
+    expect(await f.executor.execute(invocation(), 'ai.mcp.call', input)).toMatchObject({ status: 'rejected', error: { code: 'FORBIDDEN' } });
+    const proposal = await f.executor.execute(f.agent(), 'ai.mcp.call', input);
     if (proposal.status !== 'pending_confirmation') throw new Error('No approval');
     f.snapshot.revision++;
     expect(await f.executor.confirm(invocation(), proposal.confirmation.token)).toMatchObject({ status: 'failed', error: { code: 'CONFLICT' } });
@@ -218,47 +208,12 @@ describe('extension Action bridge', () => {
   });
 
   it('lists only scoped extension IDs, never endpoint credentials or another owner profile', async () => {
-    const f = await fixture(); await f.approveMcp(); await f.approveSandbox();
-    const listed = data<{ mcp: { id: string }[]; sandbox: { id: string }[] }>(await f.executor.execute(f.agent(), 'ai.extensions.list', {}));
-    expect(listed.mcp.map(item => item.id)).toEqual(['reviewed']); expect(listed.sandbox.map(item => item.id)).toEqual(['remote']);
+    const f = await fixture(); await f.approveMcp();
+    const listed = data<{ mcp: { id: string }[] }>(await f.executor.execute(f.agent(), 'ai.extensions.list', {}));
+    expect(listed.mcp.map(item => item.id)).toEqual(['reviewed']);
     expect(JSON.stringify(listed)).not.toContain('vault:'); expect(JSON.stringify(listed)).not.toContain('https:');
-    const foreign = data<{ mcp: unknown[]; sandbox: unknown[] }>(await f.executor.execute(invocation({ actorId: 2, chat: { id: 2, type: 'private' } }), 'ai.extensions.list', {}));
-    expect(foreign.mcp).toEqual([]); expect(foreign.sandbox).toEqual([]);
-  });
-
-  it('mints transfer grants only after approval, uses owned file refs and delivers outputs privately', async () => {
-    const f = await fixture(); await f.approveSandbox();
-    const input = { profileId: 'remote', language: 'javascript', code: 'console.log(1)', files: ['owned-file'] };
-    const proposal = await f.executor.execute(f.agent(), 'ai.sandbox.execute', input);
-    expect(proposal.status).toBe('pending_confirmation'); expect(f.readOwned).not.toHaveBeenCalled(); expect(f.request).not.toHaveBeenCalled();
-    if (proposal.status !== 'pending_confirmation') throw new Error('No approval');
-    const receipt = data<{ stdout: string; delivered: number }>(await f.executor.confirm(invocation(), proposal.confirmation.token));
-    expect(receipt.stdout).toBe('done [redacted]'); expect(receipt.delivered).toBe(1);
-    expect(f.deliver).toHaveBeenCalledTimes(1);
-    const sent = JSON.parse(f.request.mock.calls[0]![1].body.toString());
-    expect(sent.request.files.map((file: { path: string }) => file.path)).toEqual(['main.js', 'inputs/0.bin']);
-    expect(sent.request).not.toHaveProperty('scope'); expect(sent.request).not.toHaveProperty('credential');
-    expect(JSON.stringify(receipt)).not.toContain('contentBase64');
-    expect(await f.human('ai.sandbox.execute', { ...input, approved: true })).toMatchObject({ status: 'rejected', error: { code: 'INVALID_INPUT' } });
-  });
-
-  it('rejects foreign artifacts and revocation during download before transmitting code', async () => {
-    const f = await fixture(); await f.approveSandbox();
-    f.readOwned.mockResolvedValueOnce({ scope: { ...scope, ownerId: 2, audience: { kind: 'private', userId: 2 } }, bytes: Buffer.from('private'), name: 'x' });
-    expect(await f.human('ai.sandbox.execute', { profileId: 'remote', language: 'javascript', code: '1', files: ['foreign'] })).toMatchObject({ status: 'failed', error: { code: 'FORBIDDEN' } });
-    expect(f.request).not.toHaveBeenCalled();
-    f.readOwned.mockImplementationOnce(async () => { f.revoke(); return { scope, bytes: Buffer.from('owned'), name: 'x' }; });
-    expect(await f.human('ai.sandbox.execute', { profileId: 'remote', language: 'javascript', code: '1', files: ['owned'] })).toMatchObject({ status: 'failed', error: { code: 'FORBIDDEN' } });
-    expect(f.request).not.toHaveBeenCalled();
-  });
-
-  it('preserves unknown remote outcomes and actually issues cancelAndWait, never retrying execute', async () => {
-    const f = await fixture(); await f.approveSandbox();
-    const original = f.request.getMockImplementation()!;
-    f.request.mockImplementation(async (url, input) => JSON.parse(input.body.toString()).operation === 'execute' ? response({ state: 'running' }) : original(url, input));
-    expect(await f.human('ai.sandbox.execute', { profileId: 'remote', language: 'javascript', code: '1', files: [] })).toMatchObject({ status: 'failed', error: { code: 'OUTCOME_UNKNOWN' } });
-    expect(f.request.mock.calls.map(([, request]) => JSON.parse(request.body.toString()).operation)).toEqual(['execute', 'cancelAndWait']);
-    expect(f.deliver).not.toHaveBeenCalled();
+    const foreign = data<{ mcp: unknown[] }>(await f.executor.execute(invocation({ actorId: 2, chat: { id: 2, type: 'private' } }), 'ai.extensions.list', {}));
+    expect(foreign.mcp).toEqual([]);
   });
 
   it('rejects private DNS targets and credential-bearing redirects through real transport policy', async () => {
@@ -298,123 +253,6 @@ describe('extension Action bridge', () => {
     expect(await f.human('ai.skills.install', { ...input, files: [{ path: 'SKILL.md', text: '---\nname: one\ndescription: one\n---\none' }] })).toMatchObject({ status: 'failed' });
     expect(await readFile(join(f.directory, 'outside', 'sentinel'), 'utf8')).toBe('unchanged');
     await expect(readFile(join(f.directory, 'outside', 'catalog.json'))).rejects.toMatchObject({ code: 'ENOENT' });
-  });
-
-  it('rejects oversized owner files before sending code and credential echoes in exported artifacts', async () => {
-    const f = await fixture(); await f.approveSandbox();
-    f.readOwned.mockResolvedValueOnce({ scope, bytes: Buffer.alloc(1024 * 1024 + 1), name: 'large' });
-    expect(await f.human('ai.sandbox.execute', { profileId: 'remote', language: 'javascript', code: '1', files: ['large'] })).toMatchObject({ status: 'failed', error: { code: 'CAPACITY' } });
-    expect(f.request).not.toHaveBeenCalled();
-    f.request.mockImplementation(async (_url, input) => response({ version: 1, requestId: JSON.parse(input.body.toString()).requestId, state: 'reaped',
-      result: { exitCode: 0, stdout: '', stderr: '', files: [{ path: 'secret.txt', contentBase64: Buffer.from(f.secret).toString('base64') }] } }));
-    expect(await f.human('ai.sandbox.execute', { profileId: 'remote', language: 'javascript', code: '1', files: [] })).toMatchObject({ status: 'failed', error: { code: 'OUTCOME_UNKNOWN' } });
-    expect(f.deliver).not.toHaveBeenCalled();
-  });
-
-  it('stop aborts real response I/O and awaits both transport destruction and remote cancel-and-wait', async () => {
-    const f = await fixture(); await f.approveSandbox();
-    let started!: () => void; let destroyed!: () => void; let cancelStarted!: () => void;
-    let finishDestroy!: () => void; let releaseCancel!: () => void;
-    const entered = new Promise<void>(resolve => { started = resolve; });
-    const destroying = new Promise<void>(resolve => { destroyed = resolve; });
-    const cancelling = new Promise<void>(resolve => { cancelStarted = resolve; });
-    const cancelGate = new Promise<void>(resolve => { releaseCancel = resolve; });
-    const stream = new Readable({ read() { started(); }, destroy(error, callback) { destroyed(); finishDestroy = () => callback(error); } });
-    f.request.mockImplementation(async (_url, input) => {
-      const body = JSON.parse(input.body.toString());
-      if (body.operation === 'execute') return { status: 200, headers: { 'content-type': 'application/json' }, body: stream };
-      cancelStarted(); await cancelGate; return response({ version: 1, requestId: body.requestId, state: 'reaped' });
-    });
-    const run = f.human('ai.sandbox.execute', { profileId: 'remote', language: 'javascript', code: '1', files: [] });
-    await entered;
-    let stopped = false;
-    const stop = f.bridge.stop().then(() => { stopped = true; });
-    await destroying; expect(stopped).toBe(false);
-    finishDestroy(); await cancelling; expect(stopped).toBe(false);
-    releaseCancel(); await stop;
-    expect(await run).toMatchObject({ status: 'failed', error: { code: 'OUTCOME_UNKNOWN' } });
-    expect(f.request.mock.calls.map(([, request]) => JSON.parse(request.body.toString()).operation)).toEqual(['execute', 'cancelAndWait']);
-    expect(f.deliver).not.toHaveBeenCalled();
-  });
-
-  it('transfers exactly 1 MiB of owned data through the actual pinned raw JSON path', async () => {
-    const f = await fixture();
-    const setting = sandboxSetting(); setting.limits = { ...setting.limits, memoryBytes: 512 * 1024 * 1024, tempBytes: 4 * 1024 * 1024 };
-    await f.approveSandbox(setting);
-    f.readOwned.mockResolvedValueOnce({ scope, bytes: Buffer.alloc(1024 * 1024, 7), name: 'photo.png' });
-    const result = data<{ stdout: string }>(await f.human('ai.sandbox.execute', { profileId: 'remote', language: 'javascript', code: '1', files: ['photo'] }));
-    expect(result.stdout).toBe('done [redacted]');
-    expect(f.request).toHaveBeenCalledTimes(1);
-    const upload = f.request.mock.calls[0]![1];
-    expect(upload.body.byteLength).toBeGreaterThan(1024 * 1024);
-    expect(upload.body.byteLength).toBeLessThanOrEqual(1536 * 1024);
-    expect(upload.headers['content-length']).toBe(String(upload.body.byteLength));
-    expect(upload.headers['content-type']).toBe('application/json');
-    expect(upload.addresses).toEqual([{ address: '8.8.8.8', family: 4 }]);
-    const packet = JSON.parse(upload.body.toString());
-    expect(packet.request.limits.memoryBytes).toBe(512 * 1024 * 1024);
-    expect(Buffer.from(packet.request.files[1].contentBase64, 'base64')).toEqual(Buffer.alloc(1024 * 1024, 7));
-    expect(packet.request.files[1].path).toBe('inputs/0.bin');
-    f.request.mockClear(); f.credential.mockClear();
-    f.readOwned.mockResolvedValueOnce({ scope, bytes: Buffer.alloc(1024 * 1024 + 1), name: 'over' });
-    expect(await f.human('ai.sandbox.execute', { profileId: 'remote', language: 'javascript', code: '1', files: ['over'] })).toMatchObject({ status: 'failed', error: { code: 'CAPACITY' } });
-    expect(f.request).not.toHaveBeenCalled(); expect(f.credential).not.toHaveBeenCalled();
-  });
-
-  it('reads files sequentially and rejects aggregate or mixed-scope inputs before any transfer', async () => {
-    const f = await fixture(); const setting = sandboxSetting(); setting.limits.tempBytes = 4 * 1024 * 1024; await f.approveSandbox(setting);
-    let entered!: () => void; let release!: () => void;
-    const started = new Promise<void>(resolve => { entered = resolve; });
-    const gate = new Promise<void>(resolve => { release = resolve; });
-    f.readOwned.mockImplementationOnce(async () => { entered(); await gate; return { scope, bytes: Buffer.alloc(512 * 1024), name: 'first' }; });
-    f.readOwned.mockResolvedValueOnce({ scope, bytes: Buffer.alloc(512 * 1024 + 1), name: 'second' });
-    const run = f.human('ai.sandbox.execute', { profileId: 'remote', language: 'javascript', code: '1', files: ['first', 'second'] });
-    await started; expect(f.readOwned).toHaveBeenCalledTimes(1); expect(f.request).not.toHaveBeenCalled();
-    release(); expect(await run).toMatchObject({ status: 'failed', error: { code: 'CAPACITY' } });
-    expect(f.readOwned).toHaveBeenCalledTimes(2); expect(f.request).not.toHaveBeenCalled();
-    f.readOwned.mockResolvedValueOnce({ scope, bytes: Buffer.alloc(512 * 1024), name: 'owned' });
-    f.readOwned.mockResolvedValueOnce({ scope: { ...scope, audience: { kind: 'group', chatId: -1 } }, bytes: Buffer.alloc(512 * 1024), name: 'foreign' });
-    expect(await f.human('ai.sandbox.execute', { profileId: 'remote', language: 'javascript', code: '1', files: ['owned', 'foreign'] })).toMatchObject({ status: 'failed', error: { code: 'FORBIDDEN' } });
-    expect(f.request).not.toHaveBeenCalled(); expect(f.credential).not.toHaveBeenCalled();
-  });
-
-  it('aborts a large in-flight upload and sends only small cancelAndWait control data', async () => {
-    const f = await fixture(); const setting = sandboxSetting(); setting.limits.tempBytes = 4 * 1024 * 1024; await f.approveSandbox(setting);
-    f.readOwned.mockResolvedValueOnce({ scope, bytes: Buffer.alloc(1024 * 1024), name: 'photo' });
-    let entered!: () => void; let cancelling!: () => void; let release!: () => void;
-    const started = new Promise<void>(resolve => { entered = resolve; });
-    const cancelStarted = new Promise<void>(resolve => { cancelling = resolve; });
-    const gate = new Promise<void>(resolve => { release = resolve; });
-    f.request.mockImplementation(async (_url, input) => {
-      const packet = JSON.parse(input.body.toString());
-      if (packet.operation === 'execute') {
-        expect(input.body.byteLength).toBeGreaterThan(1024 * 1024); entered();
-        await new Promise<void>((_resolve, reject) => input.signal.addEventListener('abort', () => reject(new Error('cancelled')), { once: true }));
-      }
-      expect(packet.operation).toBe('cancelAndWait');
-      expect(Object.keys(packet).sort()).toEqual(['operation', 'requestId', 'version']);
-      expect(input.body.byteLength).toBeLessThan(32768); expect(input.signal.aborted).toBe(false);
-      cancelling(); await gate; return response({ version: 1, requestId: packet.requestId, state: 'reaped' });
-    });
-    const run = f.human('ai.sandbox.execute', { profileId: 'remote', language: 'javascript', code: '1', files: ['photo'] });
-    await started; let stopped = false; const stop = f.bridge.stop().then(() => { stopped = true; });
-    await cancelStarted; expect(stopped).toBe(false); release(); await stop;
-    expect(await run).toMatchObject({ status: 'failed', error: { code: 'OUTCOME_UNKNOWN' } });
-    expect(f.request).toHaveBeenCalledTimes(2); expect(f.deliver).not.toHaveBeenCalled();
-  });
-
-  it.each(['artifact', 'json'])('preserves unknown outcome for oversized remote %s output without exposing it', async kind => {
-    const f = await fixture(); const setting = sandboxSetting(); setting.limits.outputBytes = 65536; await f.approveSandbox(setting);
-    const original = f.request.getMockImplementation()!;
-    f.request.mockImplementation(async (url, input) => {
-      const packet = JSON.parse(input.body.toString());
-      if (packet.operation === 'cancelAndWait') return original(url, input);
-      return response({ version: 1, requestId: packet.requestId, state: 'reaped', result: { exitCode: 0,
-        stdout: kind === 'json' ? 'x'.repeat(128 * 1024 + 1) : '', stderr: '',
-        files: kind === 'artifact' ? [{ path: 'too-large.png', contentBase64: Buffer.alloc(65537).toString('base64') }] : [] } });
-    });
-    expect(await f.human('ai.sandbox.execute', { profileId: 'remote', language: 'javascript', code: '1', files: [] })).toMatchObject({ status: 'failed', error: { code: 'OUTCOME_UNKNOWN' } });
-    expect(f.request).toHaveBeenCalledTimes(2); expect(f.deliver).not.toHaveBeenCalled();
   });
 
   it('provides built-in skill-authoring guide and allows AI self-authored skills with confirmation', async () => {

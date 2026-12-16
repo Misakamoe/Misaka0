@@ -4,7 +4,6 @@ import { constants } from 'node:fs';
 import { access, lstat, mkdir, readFile, realpath, rmdir, statfs, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { assertExtensionScope, ExtensionError, extensionDigest, extensionJson, type ExtensionScope } from './skills.js';
-import { validateExtensionEndpoint, type ExtensionHttpTransport } from './mcp.js';
 import { defaultResourcePolicy, type ResourcePolicy } from '../resources.js';
 import type { LocalSandbox, LocalSandboxQualification, LocalStdioPort } from './local-sandbox.js';
 import type { AiLocalSandboxProfile } from '../../shared/schemas/ai-extensions.js';
@@ -33,27 +32,6 @@ export interface SandboxRequest {
   network: 'deny';
   limits: SandboxLimits;
 }
-export interface RemoteExecutorProfile {
-  id: string;
-  enabled: boolean;
-  url: string;
-  approvedOrigin: string;
-  credentialRef?: string;
-  scope: ExtensionScope;
-  runtimes: readonly string[];
-  reviewedDigest: string;
-  policyBinding?: string;
-  limits?: SandboxLimits;
-}
-/** Issued and consumed by the root's human-authorized, one-time grant store. */
-export interface RemoteExecutionGrant {
-  id: string;
-  profileId: string;
-  profileDigest: string;
-  scope: ExtensionScope;
-  requestDigest: string;
-  expiresAt: number;
-}
 export interface SandboxResult {
   exitCode: number;
   stdout: string;
@@ -63,11 +41,6 @@ export interface SandboxResult {
 
 const ceilings: Readonly<SandboxLimits> = Object.freeze({ memoryBytes: 64 * 1024 * 1024, cpuMs: 5000,
   pids: 16, outputBytes: 64 * 1024, tempBytes: 4 * 1024 * 1024, wallMs: 15_000 });
-const remoteCeilings: Readonly<SandboxLimits> = Object.freeze({ ...ceilings, memoryBytes: 512 * 1024 * 1024 });
-export const remoteSandboxTransferLimits = Object.freeze({
-  controlBytes: 32 * 1024, ownedInputBytes: 1024 * 1024, codeBytes: 64 * 1024,
-  requestBytes: 1536 * 1024, responseBytes: 128 * 1024,
-});
 
 function errno(error: unknown): string {
   const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
@@ -168,33 +141,24 @@ function validateLimits(limits: SandboxLimits, maximum: Readonly<SandboxLimits>)
   }
 }
 
-function requestDigest(request: SandboxRequest, maxBytes: number, remote = false): string {
+function requestDigest(request: SandboxRequest, maxBytes: number): string {
   const serialized = extensionJson(request, maxBytes);
   if (Object.keys(request).sort().join(',') !== 'args,entrypoint,files,limits,network,runtime' || request.network !== 'deny'
     || typeof request.runtime !== 'string' || !/^[a-zA-Z0-9_.-]{1,64}$/.test(request.runtime)
     || !Array.isArray(request.args) || request.args.length > 32 || request.args.some((arg) => typeof arg !== 'string' || arg.length > 1024 || arg.includes('\0'))
     || !Array.isArray(request.files) || request.files.length > 16) throw new ExtensionError('INVALID_EXTENSION');
-  validateLimits(request.limits, remote ? remoteCeilings : ceilings);
-  if (remote) extensionJson({ ...request, files: request.files.map(file => ({ path: file.path })) }, remoteSandboxTransferLimits.controlBytes);
+  validateLimits(request.limits, ceilings);
   const paths = new Set<string>();
   let bytes = 0;
-  let ownedBytes = 0;
   for (const file of request.files) {
     if (Object.keys(file).sort().join(',') !== 'contentBase64,path' || paths.has(file.path)) throw new ExtensionError('INVALID_EXTENSION');
-    const count = validateFile(file, remote
-      ? file.path === request.entrypoint ? remoteSandboxTransferLimits.codeBytes : remoteSandboxTransferLimits.ownedInputBytes
-      : 64 * 1024);
-    bytes += count;
-    if (file.path !== request.entrypoint) ownedBytes += count;
+    bytes += validateFile(file, 64 * 1024);
     paths.add(file.path);
   }
-  if (bytes > request.limits.tempBytes || !paths.has(request.entrypoint)
-    || remote && ownedBytes > remoteSandboxTransferLimits.ownedInputBytes) throw new ExtensionError('EXTENSION_LIMIT');
+  if (bytes > request.limits.tempBytes || !paths.has(request.entrypoint)) throw new ExtensionError('EXTENSION_LIMIT');
   // Payload hashes use the explicitly bounded packet, not the small scope/metadata helper.
   return createHash('sha256').update(serialized).digest('hex');
 }
-
-export function sandboxRequestDigest(request: SandboxRequest): string { return requestDigest(request, remoteSandboxTransferLimits.requestBytes, true); }
 
 export function localSandboxRequestDigest(request: SandboxRequest): string {
   const digest = requestDigest(request, 128 * 1024);
@@ -216,27 +180,10 @@ export async function localExecutorReviewDigest(profile: AiLocalSandboxProfile):
     network: 'deny', policyHash: await localSandboxPolicyHash() });
 }
 
-export function remoteExecutorReviewDigest(profile: Omit<RemoteExecutorProfile, 'reviewedDigest'>): string {
-  validateExtensionEndpoint(profile);
-  assertExtensionScope(profile.scope, [profile.scope]);
-  if (!/^[a-zA-Z0-9_.-]{1,64}$/.test(profile.id) || typeof profile.enabled !== 'boolean'
-    || !profile.runtimes.length || profile.runtimes.length > 8 || profile.runtimes.some((runtime) => !/^[a-zA-Z0-9_.-]{1,64}$/.test(runtime))) throw new ExtensionError('INVALID_EXTENSION');
-  validateLimits(profile.limits ?? ceilings, remoteCeilings);
-  return extensionDigest({ version: 2, id: profile.id, enabled: profile.enabled, url: profile.url, approvedOrigin: profile.approvedOrigin,
-    credentialRef: profile.credentialRef ?? null, scope: profile.scope, runtimes: [...profile.runtimes].sort(), limits: profile.limits ?? ceilings,
-    policyBinding: profile.policyBinding ?? null, network: 'deny', applicationLimits: remoteCeilings, transferLimits: remoteSandboxTransferLimits });
-}
-
 export class SandboxService {
-  private active = false;
   private local?: Promise<LocalSandbox>;
   private localReport?: LocalSandboxQualification;
   constructor(private readonly options?: {
-    profiles: () => readonly RemoteExecutorProfile[];
-    transport: ExtensionHttpTransport;
-    /** Must atomically recheck and consume the persisted human-approved transfer grant. */
-    consumeGrant: (grant: RemoteExecutionGrant) => void;
-    now?: () => number;
     resources?: ResourcePolicy;
     /** Trusted adapter rechecks the active invocation and reviewed target scope. */
     authorizeLocal?: (scope?: ExtensionScope) => void;
@@ -313,86 +260,5 @@ export class SandboxService {
     localSandboxRequestDigest(request);
     const snapshot = structuredClone(request);
     return this.withLocal(scope, signal, runner => runner.withStdio(snapshot, [], signal, exchange));
-  }
-
-  async executeRemote(id: string, request: SandboxRequest, scope: ExtensionScope, grant: RemoteExecutionGrant, signal: AbortSignal): Promise<SandboxResult> {
-    if (!this.options) throw new ExtensionError('EXTENSION_UNAVAILABLE');
-    if (this.active) throw new ExtensionError('EXTENSION_LIMIT');
-    signal.throwIfAborted();
-    const digest = sandboxRequestDigest(request);
-    // Strings are immutable: snapshot containers without duplicating large base64 data.
-    request = { ...request, args: [...request.args], limits: { ...request.limits }, files: request.files.map(file => ({ ...file })) };
-    scope = { ...scope };
-    grant = structuredClone(grant);
-    const profiles = this.options.profiles();
-    if (profiles.length > 32) throw new ExtensionError('EXTENSION_LIMIT');
-    const matches = profiles.filter((profile) => profile.id === id);
-    if (matches.length !== 1 || !matches[0]!.enabled) throw new ExtensionError('EXTENSION_FORBIDDEN');
-    const profile = structuredClone(matches[0]!);
-    const profileLimits = profile.limits ?? ceilings;
-    validateLimits(profileLimits, remoteCeilings);
-    if ((Object.keys(ceilings) as (keyof SandboxLimits)[]).some(key => request.limits[key] > profileLimits[key])) throw new ExtensionError('EXTENSION_LIMIT');
-    assertExtensionScope(scope, [profile.scope]);
-    assertExtensionScope(scope, [grant.scope]);
-    if (!profile.runtimes.includes(request.runtime) || profile.reviewedDigest !== remoteExecutorReviewDigest(profile)
-      || grant.profileId !== id || grant.profileDigest !== profile.reviewedDigest || grant.requestDigest !== digest
-      || !/^[a-zA-Z0-9_-]{16,128}$/.test(grant.id) || !Number.isSafeInteger(grant.expiresAt)
-      || grant.expiresAt <= (this.options.now?.() ?? Date.now())) throw new ExtensionError('EXTENSION_FORBIDDEN');
-    const packet = JSON.stringify({ version: 1, operation: 'execute', requestId: grant.id, request });
-    if (Buffer.byteLength(packet) > remoteSandboxTransferLimits.requestBytes) throw new ExtensionError('EXTENSION_LIMIT');
-    this.options.consumeGrant(structuredClone(grant));
-    signal.throwIfAborted();
-    const currentProfile = this.options.profiles().find((item) => item.id === id);
-    if (!currentProfile || extensionDigest(currentProfile) !== extensionDigest(profile)) throw new ExtensionError('EXTENSION_FORBIDDEN');
-    this.active = true;
-    const controller = new AbortController();
-    const abort = () => controller.abort();
-    signal.addEventListener('abort', abort, { once: true });
-    const timer = setTimeout(abort, request.limits.wallMs);
-    timer.unref();
-    const send = (operation: string, operationSignal: AbortSignal) => this.options!.transport({
-      url: profile.url, approvedOrigin: profile.approvedOrigin, credentialRef: profile.credentialRef, scope: { ...scope }, method: 'POST',
-      headers: { 'content-type': 'application/json', accept: 'application/json' },
-      body: operation === 'execute' ? packet : extensionJson({ version: 1, operation, requestId: grant.id }, remoteSandboxTransferLimits.controlBytes),
-      maxRequestBytes: operation === 'execute' ? remoteSandboxTransferLimits.requestBytes : remoteSandboxTransferLimits.controlBytes,
-      maxResponseBytes: remoteSandboxTransferLimits.responseBytes, signal: operationSignal,
-    });
-    try {
-      const response = await send('execute', controller.signal);
-      controller.signal.throwIfAborted();
-      const current = this.options.profiles().find((item) => item.id === id);
-      if (!current || extensionDigest(current) !== extensionDigest(profile)) throw new ExtensionError('OUTCOME_UNKNOWN');
-      extensionJson(response.body, remoteSandboxTransferLimits.responseBytes);
-      const body = response.body as { version?: unknown; requestId?: unknown; state?: unknown; result?: SandboxResult } | null;
-      if (response.status !== 200 || body?.version !== 1 || body.requestId !== grant.id || body.state !== 'reaped' || !body.result) throw new ExtensionError('OUTCOME_UNKNOWN');
-      const result = body.result;
-      if (!Number.isInteger(result.exitCode) || result.exitCode < 0 || result.exitCode > 255 || typeof result.stdout !== 'string'
-        || typeof result.stderr !== 'string' || !Array.isArray(result.files) || result.files.length > 16) throw new ExtensionError('OUTCOME_UNKNOWN');
-      let bytes = Buffer.byteLength(result.stdout) + Buffer.byteLength(result.stderr);
-      const paths = new Set<string>();
-      const files: SandboxFile[] = [];
-      for (const file of result.files) {
-        if (Object.keys(file).sort().join(',') !== 'contentBase64,path' || paths.has(file.path)) throw new ExtensionError('OUTCOME_UNKNOWN');
-        bytes += validateFile(file);
-        paths.add(file.path);
-        files.push({ path: file.path, contentBase64: file.contentBase64 });
-      }
-      if (bytes > request.limits.outputBytes) throw new ExtensionError('OUTCOME_UNKNOWN');
-      return { exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr, files };
-    } catch {
-      // An HTTP abort is not proof the remote job stopped. Request whole-tree kill
-      // and reap, await the real transport, and retain uncertainty even on success.
-      const cleanup = new AbortController();
-      const cleanupTimer = setTimeout(() => cleanup.abort(), 5000);
-      cleanupTimer.unref();
-      try { await send('cancelAndWait', cleanup.signal); } catch { /* Never retry an uncertain execution. */ }
-      finally { clearTimeout(cleanupTimer); }
-      throw new ExtensionError('OUTCOME_UNKNOWN');
-    } finally {
-      clearTimeout(timer);
-      signal.removeEventListener('abort', abort);
-      controller.abort();
-      this.active = false;
-    }
   }
 }

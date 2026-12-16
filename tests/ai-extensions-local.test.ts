@@ -32,7 +32,7 @@ function free(resources: ResourcePolicy): void {
 async function fixture() {
   const core = await coreFixture({ services: { aiEnabled: true } });
   const resources = new ResourcePolicy({ heavyBytes: 64 * 1024 * 1024 });
-  const snapshot: AiSettingsSnapshot = { revision: 1, settings: { ...aiDefaults(), enabled: true, sandbox: { enabled: true, profiles: [] } } };
+  const snapshot: AiSettingsSnapshot = { revision: 1, settings: { ...aiDefaults(), enabled: true, sandbox: { enabled: true } } };
   let permitted = true;
   core.services.aiPolicy = { available: () => permitted, authorize: () => { if (!permitted) throw new AppError('FORBIDDEN'); } };
   const authorize = vi.fn(() => { if (!permitted) throw new AppError('FORBIDDEN'); });
@@ -119,8 +119,6 @@ describe('qualified local execution bridge', () => {
 
   it('does not read files, execute code or fall back remotely when unqualified', async () => {
     const f = await fixture(); await f.enableLocal();
-    f.snapshot.settings.sandbox!.profiles = [{ id: 'local', enabled: true, endpoint: 'https://remote.example.com/run', allowedOrigins: ['https://remote.example.com'],
-      scope, credentialAuthority: 'service', languages: ['javascript'], reviewedDigest: 'a'.repeat(64), limits }];
     expect(await f.approved('ai.sandbox.local.execute', { profileId: 'local', language: 'javascript', code: '1', files: ['owned'] })).toMatchObject({ status: 'failed', error: { code: 'UNAVAILABLE' } });
     expect(f.probe).toHaveBeenCalledTimes(1); expect(f.execute).not.toHaveBeenCalled(); expect(f.readOwned).not.toHaveBeenCalled();
     expect(f.networkRequest).not.toHaveBeenCalled(); expect(f.lookup).not.toHaveBeenCalled(); expect(f.credential).not.toHaveBeenCalled(); free(f.resources);

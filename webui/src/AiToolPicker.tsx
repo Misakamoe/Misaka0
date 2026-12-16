@@ -14,7 +14,7 @@ export interface AiToolPickerState {
   reload(): void;
 }
 
-const groupOrder = ['search', 'emby', 'sauce', 'remind', 'rate', 'weather', 'rss', 'sticker', 'subconv', 'relay', 'memory', 'skills', 'mcp', 'sandbox', 'local', 'automation', 'alias', 'core', 'ai', 'other'];
+const groupOrder = ['search', 'emby', 'sauce', 'remind', 'rate', 'weather', 'rss', 'sticker', 'subconv', 'relay', 'memory', 'skills', 'mcp', 'local', 'automation', 'alias', 'core', 'ai', 'other'];
 
 export interface AiToolSelectorProps {
   id: string;
@@ -134,7 +134,7 @@ export function AiToolSelector({ id, value, onChange, disabled, limit = 128, lab
           {isOpen && <div className="ai-tool-group-body">
             {group === 'search' && !state?.searchConfigured && <p className="help">{t('ai.toolPicker.searchSetup')}</p>}
             {group === 'local' && !state?.localQualified && <p className="help">{t('ai.toolPicker.localSetup')}</p>}
-            {['skills', 'mcp', 'sandbox', 'local'].includes(group) && <p className="help">{t('ai.toolPicker.extensionSetup')}</p>}
+            {['skills', 'mcp', 'local'].includes(group) && <p className="help">{t('ai.toolPicker.extensionSetup')}</p>}
             {groupItems.map(item => {
               const checked = selected.includes(item.id);
               return <label key={item.id} className="ai-tool-option" data-effect={item.effect}>

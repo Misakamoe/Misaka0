@@ -27,7 +27,7 @@ export function aiPolicyParts(settings: AiSettings): Map<string, unknown> {
   for (const id of settings.deniedUserIds) parts.set(`denied:${id}`, true);
   for (const grant of settings.grants) parts.set(`grant:${grant.kind}:${grant.subjectId}`, grant);
   for (const [kind, values] of [['provider', settings.providers], ['preset', settings.presets], ['skill', settings.skills ?? []],
-    ['mcp', settings.mcp ?? []], ['remote', settings.sandbox?.profiles ?? []], ['local', settings.sandbox?.localProfiles ?? []],
+    ['mcp', settings.mcp ?? []], ['local', settings.sandbox?.localProfiles ?? []],
     ['stdio', settings.sandbox?.stdioProfiles ?? []]] as const) {
     for (const value of values) parts.set(`${kind}:${value.id}`, value);
   }
@@ -63,7 +63,7 @@ export function aiPolicyDependencies(context: Pick<InvocationContext, 'actorId' 
   if (tools.some(tool => tool.startsWith('ai.skills.'))) {
     for (const skill of settings.skills ?? []) if (skill.scopes.some(matches)) keys.push(`skill:${skill.id}`);
   }
-  for (const [prefix, name, profiles] of [['ai.mcp.', 'mcp', settings.mcp ?? []], ['ai.sandbox.', 'remote', settings.sandbox?.profiles ?? []],
+  for (const [prefix, name, profiles] of [['ai.mcp.', 'mcp', settings.mcp ?? []],
     ['ai.sandbox.', 'local', settings.sandbox?.localProfiles ?? []], ['ai.mcp.', 'stdio', settings.sandbox?.stdioProfiles ?? []]] as const) {
     if (!tools.some(tool => tool.startsWith(prefix))) continue;
     if (name !== 'mcp') keys.push('sandbox');

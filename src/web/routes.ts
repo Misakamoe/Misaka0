@@ -183,7 +183,6 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     ['POST', '/api/ai/providers/models', 'ai.admin.provider.models'],
     ['POST', '/api/ai/admin/extensions/skills/review', 'ai.skills.review'],
     ['POST', '/api/ai/admin/extensions/mcp/discover', 'ai.mcp.discover'],
-    ['POST', '/api/ai/admin/extensions/sandbox/review', 'ai.sandbox.review'],
     ['POST', '/api/ai/admin/extensions/sandbox/local/review', 'ai.sandbox.local.review'],
     ['POST', '/api/ai/admin/extensions/sandbox/local/probe', 'ai.sandbox.local.probe'],
     ['POST', '/api/ai/admin/extensions/mcp/stdio/discover', 'ai.mcp.stdio.discover'],

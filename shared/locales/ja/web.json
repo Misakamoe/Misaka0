@@ -422,7 +422,6 @@
         "install": "スキル導入",
         "skill": "スキル確認",
         "mcp": "MCP ツール検出",
-        "sandbox": "リモート確認",
         "local": "ローカル確認",
         "probe": "ローカル環境確認",
         "stdio": "ローカル stdio MCP 検出"
@@ -462,12 +461,10 @@
       "declaredTools": "宣言ツール",
       "toolSchemas": "ツール構造",
       "discovery": "検出詳細",
-      "notQualification": "リモートとローカルは独立しています。",
       "localUnavailable": "ローカルサンドボックスは利用できません。",
       "counts": {
         "skills": "カスタムスキル",
         "mcp": "MCP",
-        "remoteExecutors": "リモート",
         "localExecutors": "ローカル",
         "stdioMcp": "stdio MCP"
       },

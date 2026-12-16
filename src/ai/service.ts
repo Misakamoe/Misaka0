@@ -516,7 +516,6 @@ export class AiService implements AiTelegramPort {
       ...(snapshot.settings.search?.credentialRef ? [snapshot.settings.search.credentialRef] : []),
       ...savedSearchVaultRefs,
       ...(snapshot.settings.mcp ?? []).flatMap(item => item.credentialRef ? [item.credentialRef] : []),
-      ...(snapshot.settings.sandbox?.profiles ?? []).flatMap(item => item.credentialRef ? [item.credentialRef] : []),
       ...(snapshot.settings.envVars ?? []).map(item => item.credentialRef)])];
     return { ...snapshot, credentials: this.vault ? refs.map(ref => this.vault!.state('instance', ref)) : [],
       status: this.store?.safeStatus() ?? { available: false, schemaVersion: 2, conversations: 0, turns: 0, memories: 0,

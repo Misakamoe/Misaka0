@@ -422,7 +422,6 @@
         "install": "安装技能包",
         "skill": "审核技能",
         "mcp": "发现 MCP 工具",
-        "sandbox": "审核远程沙箱",
         "local": "审核本地沙箱",
         "probe": "检测本地沙箱",
         "stdio": "发现本地 stdio MCP"
@@ -462,12 +461,10 @@
       "declaredTools": "声明的工具",
       "toolSchemas": "工具结构",
       "discovery": "发现详情",
-      "notQualification": "远程沙箱配置与本地沙箱相互独立",
       "localUnavailable": "本地沙箱暂不可用",
       "counts": {
         "skills": "技能",
         "mcp": "MCP",
-        "remoteExecutors": "远程沙箱",
         "localExecutors": "本地沙箱",
         "stdioMcp": "本地 stdio MCP"
       },
