@@ -1,7 +1,7 @@
 import { Readable } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
 import { createAiProvider, type GenerationRequest, type ProviderProfile, type ProviderProtocol } from '../src/ai/providers.js';
-import { createAiTransport, DEFAULT_PROTOCOL_LIMITS, parseSse, type AiHttpTransport, type ProtocolLimits } from '../src/ai/transport.js';
+import { AiProtocolError, createAiTransport, DEFAULT_PROTOCOL_LIMITS, parseSse, type AiHttpTransport, type AiTransport, type ProtocolLimits } from '../src/ai/transport.js';
 import { createDeepSeekRetrieval } from '../src/ai/retrieval.js';
 
 const publicDns = async () => [{ address: '8.8.8.8', family: 4 }];
@@ -475,5 +475,43 @@ describe('independent DeepSeek retrieval', () => {
       code: 'UNSUPPORTED',
       detail: 'chat.delta:weird_field',
     });
+  });
+
+  it('uses an idle timer in createAiProvider so continuous streaming past timeoutMs succeeds while true silence aborts with TIMEOUT', async () => {
+    const slowStreamingTransport: AiTransport = {
+      async post(_input, options) {
+        const chunks = [
+          { choices: [{ index: 0, delta: { role: 'assistant', content: 'A' }, finish_reason: null }] },
+          { choices: [{ index: 0, delta: { content: 'B' }, finish_reason: null }] },
+          { choices: [{ index: 0, delta: { content: 'C' }, finish_reason: null }] },
+          { choices: [{ index: 0, delta: { content: 'D' }, finish_reason: 'stop' }], usage: { prompt_tokens: 5, completion_tokens: 4, total_tokens: 9 } },
+        ];
+        for (const chunk of chunks) {
+          await new Promise(resolve => setTimeout(resolve, 60));
+          options.signal.throwIfAborted();
+          await options.onEvent?.({ event: 'message', data: JSON.stringify(chunk) });
+        }
+        await options.onEvent?.({ event: 'message', data: '[DONE]' });
+        return undefined;
+      },
+    };
+    const result = await createAiProvider(
+      { ...profile('openai-chat-completions'), limits: { timeoutMs: 140 } },
+      { transport: slowStreamingTransport },
+    ).generate({ ...initial, tools: [] }, { signal: signal() });
+    expect(result.text).toBe('ABCD');
+
+    const silentTransport: AiTransport = {
+      async post(_input, options) {
+        await new Promise((_resolve, reject) => {
+          options.signal.addEventListener('abort', () => reject(new AiProtocolError('TIMEOUT')), { once: true });
+        });
+        return undefined;
+      },
+    };
+    await expect(createAiProvider(
+      { ...profile('openai-chat-completions'), limits: { timeoutMs: 80 } },
+      { transport: silentTransport },
+    ).generate({ ...initial, tools: [] }, { signal: signal() })).rejects.toMatchObject({ code: 'TIMEOUT' });
   });
 });

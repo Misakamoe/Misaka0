@@ -204,30 +204,71 @@ export function createAiProvider(input: ProviderProfile, dependencies: AiProvide
     const adapter = profile.protocol === 'anthropic-messages' ? await import('./protocol-anthropic.js')
       : profile.protocol === 'google-generate-content' ? await import('./protocol-google.js') : await import('./protocol-openai.js');
     const deadline = new AbortController();
-    const timer = setTimeout(() => deadline.abort(), limits.timeoutMs); timer.unref();
-    const effective = { ...options, signal: AbortSignal.any([options.signal, deadline.signal]) };
-    const retained = context.files.length;
+    let idleTimer = setTimeout(() => deadline.abort(), limits.timeoutMs); idleTimer.unref();
+    const hardTimer = setTimeout(() => deadline.abort(), Math.max(limits.timeoutMs * 6, 600_000)); hardTimer.unref();
+    const touch = () => {
+      if (deadline.signal.aborted) return;
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => deadline.abort(), limits.timeoutMs);
+      idleTimer.unref();
+    };
+    const wrapOptions = <T extends { onEvent?: (event: { event: string; data: string }) => void | Promise<void> }>(reqOptions: T): T => (
+      reqOptions.onEvent
+        ? {
+          ...reqOptions,
+          onEvent: (event: { event: string; data: string }) => {
+            touch();
+            return reqOptions.onEvent!(event);
+          },
+        }
+        : reqOptions
+    );
+    const trackedTransport: AiTransport = {
+      post(reqInput, reqOptions) {
+        touch();
+        return context.transport.post(reqInput, wrapOptions(reqOptions));
+      },
+      ...(context.transport.request
+        ? {
+          request(reqInput, reqOptions) {
+            touch();
+            return context.transport.request!(reqInput, wrapOptions(reqOptions));
+          },
+        }
+        : {}),
+    };
+    const trackedContext: ProtocolContext = { ...context, transport: trackedTransport };
+    const effective: GenerationOptions = {
+      ...options,
+      signal: AbortSignal.any([options.signal, deadline.signal]),
+      ...(options.onText ? { onText: (delta, sig) => { if (delta) touch(); return options.onText!(delta, sig); } } : {}),
+      ...(options.onReasoning ? { onReasoning: (delta, sig) => { if (delta) touch(); return options.onReasoning!(delta, sig); } } : {}),
+      ...(options.onFiles ? { onFiles: uploaded => { touch(); return options.onFiles!(uploaded); } } : {}),
+    };
+    const retained = trackedContext.files.length;
     try {
       if (files) {
-        await files.rehydrateFiles(context, request, effective, bytes, rehydrateMedia);
-        await files.prepareFiles(context, request, effective);
+        await files.rehydrateFiles(trackedContext, request, effective, bytes, rehydrateMedia);
+        await files.prepareFiles(trackedContext, request, effective);
+        touch();
       }
-      return await adapter.generate(context, request, effective);
+      return await adapter.generate(trackedContext, request, effective);
     } catch (error) {
       const code = options.signal.aborted ? 'CANCELLED' : deadline.signal.aborted ? 'TIMEOUT' : error instanceof AiProtocolError ? error.code : 'NETWORK';
+      if (!deadline.signal.aborted) deadline.abort();
       // false means no inference was dispatched, not a claim about file-storage or count-API prices.
-      const billable = context.inferenceStarted ? 'unknown' : false;
-      if (files && context.files.length > retained) {
-        try { await files.releaseFiles(context, context.files.slice(retained), AbortSignal.timeout(5000)); }
+      const billable = trackedContext.inferenceStarted ? 'unknown' : false;
+      if (files && trackedContext.files.length > retained) {
+        try { await files.releaseFiles(trackedContext, trackedContext.files.slice(retained), AbortSignal.timeout(5000)); }
         catch (cleanup) {
-          if (cleanup instanceof AiFileCleanupError) throw new AiFileCleanupError(code, [...context.files.slice(0, retained), ...cleanup.cleanup], billable);
+          if (cleanup instanceof AiFileCleanupError) throw new AiFileCleanupError(code, [...trackedContext.files.slice(0, retained), ...cleanup.cleanup], billable);
           throw cleanup;
         }
       }
-      if (!context.inferenceStarted && retained) throw new AiFileCleanupError(code, structuredClone(context.files.slice(0, retained)), false);
+      if (!trackedContext.inferenceStarted && retained) throw new AiFileCleanupError(code, structuredClone(trackedContext.files.slice(0, retained)), false);
       if (error instanceof AppError) throw error;
       throw new AiProtocolError(code, error instanceof AiProtocolError ? error.status : undefined, billable, error instanceof AiProtocolError ? error.detail : undefined);
-    } finally { clearTimeout(timer); context.countMedia.clear(); context.media.clear(); }
+    } finally { clearTimeout(idleTimer); clearTimeout(hardTimer); trackedContext.countMedia.clear(); trackedContext.media.clear(); }
   }, async release(references, signal) {
     const values = Array.isArray(references) ? references : (references as NativeContinuation).files ?? [];
     if (!values.length) return;
