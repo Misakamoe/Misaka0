@@ -770,16 +770,15 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     if (files.length > 5 || files.reduce((bytes, file) => bytes + file.size, 0) > maxBytes || text.length > maxText) throw new AppError('INVALID_INPUT');
     const attachments: string[] = [];
     for (const file of files) attachments.push(await deps.ai.capture(ctx, file));
-    try {
-      await execute(ctx, 'ai.run.start', { text, ...(attachments.length ? { attachments } : {}), ...(replyTo === undefined ? {} : { replyTo }) });
-    } catch (error) {
-      if (error instanceof AppError && error.code === 'CONFLICT' && deps.ai.hasBlockingRun?.(ctx)) {
-        const t = translator(ctx.language);
-        await send(ctx, t('bot:ai.blockedPending'), [{ label: t('bot:ai.stop'), action: 'ai.run.stop', input: {} }]);
-        return;
-      }
-      throw error;
+    const started = await deps.executor.execute(ctx, 'ai.run.start', {
+      text, ...(attachments.length ? { attachments } : {}), ...(replyTo === undefined ? {} : { replyTo }),
+    });
+    if (started.status === 'rejected' && started.error.code === 'CONFLICT' && deps.ai.hasBlockingRun?.(ctx)) {
+      const t = translator(ctx.language);
+      await send(ctx, t('bot:ai.blockedPending'), [{ label: t('bot:ai.stop'), action: 'ai.run.stop', input: {} }]);
+      return;
     }
+    await result(ctx, started);
   }
 
   async function input(ctx: Context, explicitText?: string): Promise<boolean> {
@@ -999,7 +998,9 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     const revision = parts[2] && /^(0|[1-9]\d*)$/.test(parts[2]) ? Number(parts[2]) : undefined;
     const usage = () => send(invocation, t(`bot:ai.${name === 'ai' ? 'usage' : name === 'aiconfig' ? 'adminUsage' : `${name}Usage`}`));
     if (name === 'ai') {
-      if (operation === 'stop' && parts.length <= 2) { await cancel(invocation, id); await send(invocation, t('bot:ai.stopped')); }
+      if (operation === 'stop' && parts.length <= 2) {
+        if (await cancel(invocation, id)) await send(invocation, t('bot:ai.stopped'));
+      }
       else if (operation === 'status' && parts.length === 2) await view(invocation, 'ai.run.status', { runId: id });
       else if (!argument && !ctx.message?.photo && !ctx.message?.document && !ctx.message?.audio && !ctx.message?.voice) await usage();
       else await input(ctx, argument);
@@ -1079,7 +1080,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     return true;
   }
 
-  async function cancel(invocation: InvocationContext, runId?: string) {
+  async function cancel(invocation: InvocationContext, runId?: string): Promise<boolean> {
     const draining: Promise<unknown>[] = [];
     for (const entry of proposals.values()) if (entry.key === scopeKey(invocation) && (!runId || entry.runId === runId)) {
       entry.controller.abort(); if (entry.work) draining.push(entry.work);
@@ -1093,8 +1094,9 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     }
     draining.push(panels.closeOwned(scopeKey(invocation), 'cancelled', panel => !runId || panel.value.runId === runId));
     // Abort real run work before waiting for preview transports to finish their cleanup.
-    if (deps.ai) await execute(invocation, 'ai.run.stop', runId ? { runId } : {});
+    const stopped = deps.ai ? Boolean(await execute(invocation, 'ai.run.stop', runId ? { runId } : {})) : true;
     await Promise.allSettled(draining);
+    return stopped;
   }
 
   function suspendInput(invocation: InvocationContext): void {
@@ -1204,8 +1206,8 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
           panel.value.generation = (panel.value.generation ?? 0) + 1;
           if (control.action === 'ai.run.stop') {
             const targetRunId = typeof control.input.runId === 'string' ? control.input.runId : undefined;
-            await cancel(invocation, targetRunId);
-            if (!targetRunId) await send(invocation, translator(invocation.language)('bot:ai.stopped'));
+            const ok = await cancel(invocation, targetRunId);
+            if (!targetRunId && ok) await send(invocation, translator(invocation.language)('bot:ai.stopped'));
             return true;
           }
            const active = await panels.render(panel, () => api(s => bot.api.editMessageText(invocation!.chat.id, panel!.messageId!,
