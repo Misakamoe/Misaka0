@@ -5,6 +5,9 @@ export const DEFAULT_SPRITES_API_BASE_URL = 'https://api.sprites.dev';
 export const DEFAULT_SPRITES_TIMEOUT_MS = 30_000;
 export const MAX_SPRITES_TIMEOUT_MS = 110_000;
 export const MAX_SPRITES_OUTPUT_CHARS = 16_384;
+export const MAX_SPRITES_COMBINED_OUTPUT_BYTES = 14_000;
+export const MAX_SPRITES_ENV_VARS = 32;
+export const MAX_SPRITES_ARGV_ITEMS = 64;
 
 const spriteNameSchema = z.string().trim().max(64).refine(
   value => value === '' || (/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/.test(value) && !value.includes('--')),
@@ -75,11 +78,16 @@ export const spritesStatusResultSchema = z.strictObject({
 });
 export type SpritesStatusResult = z.infer<typeof spritesStatusResultSchema>;
 
+const envKeySchema = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/, { message: 'INVALID_INPUT' });
+const envValueSchema = z.string().max(4096).refine(value => !value.includes('\0'), { message: 'INVALID_INPUT' });
+
 export const spritesExecInputSchema = z.strictObject({
-  command: z.string().min(1).max(16_384).refine(value => !value.includes('\0'), { message: 'INVALID_INPUT' }),
+  command: z.string().min(1).max(16_384).refine(value => !value.includes('\0'), { message: 'INVALID_INPUT' }).optional(),
+  argv: z.array(z.string().max(4096).refine(value => !value.includes('\0'), { message: 'INVALID_INPUT' })).min(1).max(MAX_SPRITES_ARGV_ITEMS).optional(),
   dir: z.string().trim().min(1).max(512).refine(value => !value.includes('\0') && !/[\r\n]/.test(value), { message: 'INVALID_INPUT' }).optional(),
+  env: z.record(envKeySchema, envValueSchema).refine(value => Object.keys(value).length <= MAX_SPRITES_ENV_VARS, { message: 'INVALID_INPUT' }).optional(),
   timeoutMs: z.number().int().min(1000).max(MAX_SPRITES_TIMEOUT_MS).optional(),
-});
+}).refine(value => Boolean(value.command) !== Boolean(value.argv), { message: 'INVALID_INPUT' });
 export type SpritesExecInput = z.infer<typeof spritesExecInputSchema>;
 
 export const spritesExecResultSchema = z.strictObject({

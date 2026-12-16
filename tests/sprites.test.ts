@@ -183,6 +183,30 @@ describe('SpritesService', () => {
       timedOut: true,
     });
     expect(timedOut.stderr).toContain('Command timed out');
+
+    // argv + env forwarding and UTF-8 / JSON-byte-budget clipping (stays below 16 KiB tool envelope)
+    execResponseBody = JSON.stringify({
+      type: 'exec',
+      exit_status: 0,
+      stdout: `${'中'.repeat(6000)}🚀`,
+      stderr: 'warn: partial stderr\n',
+      truncated: false,
+    });
+    const clipped = await service.exec(invocation(), {
+      argv: ['python3', '-c', 'print("ok")'],
+      env: { FOO_BAR: 'baz', LANG: 'C.UTF-8' },
+    });
+    const argvPayload = JSON.parse(Buffer.from(requests[3]!.body!).toString('utf8'));
+    expect(argvPayload).toEqual({
+      argv: ['python3', '-c', 'print("ok")'],
+      env: { FOO_BAR: 'baz', LANG: 'C.UTF-8' },
+      timeout_ms: 30_000,
+      max_output_bytes: 65_536,
+      stream: false,
+    });
+    expect(clipped.truncated).toBe(true);
+    expect(clipped.stderr).toBe('warn: partial stderr\n');
+    expect(Buffer.byteLength(JSON.stringify({ status: 'succeeded', data: clipped }), 'utf8')).toBeLessThanOrEqual(16_384);
   });
 
   it('enforces private superadmin scope, optional confirmation toggle, and registers into AI tool catalog', async () => {
@@ -219,6 +243,19 @@ describe('SpritesService', () => {
     // Private superadmin runs without approval when requireConfirmation is false
     const direct = await core.executor.execute(invocation({ source: 'ai' }), 'sprites.exec', { command: 'uname -a' });
     expect(direct.status).toBe('succeeded');
+
+    // Accepts argv + env; rejects both command & argv, neither, or invalid env key
+    const directArgv = await core.executor.execute(invocation({ source: 'ai' }), 'sprites.exec', {
+      argv: ['uname', '-a'],
+      env: { MY_VAR: '1' },
+    });
+    expect(directArgv.status).toBe('succeeded');
+    expect(await core.executor.execute(invocation({ source: 'ai' }), 'sprites.exec', { command: 'id', argv: ['id'] }))
+      .toMatchObject({ status: 'rejected', error: { code: 'INVALID_INPUT' } });
+    expect(await core.executor.execute(invocation({ source: 'ai' }), 'sprites.exec', {}))
+      .toMatchObject({ status: 'rejected', error: { code: 'INVALID_INPUT' } });
+    expect(await core.executor.execute(invocation({ source: 'ai' }), 'sprites.exec', { command: 'id', env: { 'BAD-KEY': '1' } }))
+      .toMatchObject({ status: 'rejected', error: { code: 'INVALID_INPUT' } });
 
     // Non-admin and group calls are rejected
     expect(await core.executor.execute(invocation({ source: 'ai', actorId: 99, chat: { id: 99, type: 'private' } }), 'sprites.exec', { command: 'id' }))

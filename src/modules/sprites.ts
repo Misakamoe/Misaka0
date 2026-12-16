@@ -3,6 +3,7 @@ import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import {
   DEFAULT_SPRITES_API_BASE_URL,
   DEFAULT_SPRITES_TIMEOUT_MS,
+  MAX_SPRITES_COMBINED_OUTPUT_BYTES,
   MAX_SPRITES_OUTPUT_CHARS,
   MAX_SPRITES_TIMEOUT_MS,
   spritesDocumentSchema,
@@ -70,9 +71,52 @@ function redactSecret(text: string, secret: string): string {
   return text.replaceAll(secret, '[redacted]');
 }
 
-function clipText(text: string, maxChars: number): { text: string; clipped: boolean } {
-  if (text.length <= maxChars) return { text, clipped: false };
-  return { text: text.slice(0, maxChars), clipped: true };
+function jsonEncodedBytes(text: string): number {
+  return Buffer.byteLength(JSON.stringify(text), 'utf8');
+}
+
+function clipByJsonBytes(text: string, maxBytes: number): { text: string; clipped: boolean } {
+  const charBounded = text.length > MAX_SPRITES_OUTPUT_CHARS ? text.slice(0, MAX_SPRITES_OUTPUT_CHARS) : text;
+  let clipped = charBounded.length < text.length;
+  if (jsonEncodedBytes(charBounded) <= maxBytes) return { text: charBounded, clipped };
+  if (maxBytes <= 2) return { text: '', clipped: charBounded.length > 0 || clipped };
+  let low = 0;
+  let high = charBounded.length;
+  while (low < high) {
+    const mid = (low + high + 1) >> 1;
+    if (jsonEncodedBytes(charBounded.slice(0, mid)) <= maxBytes) low = mid;
+    else high = mid - 1;
+  }
+  let end = low;
+  if (end > 0) {
+    const code = charBounded.charCodeAt(end - 1);
+    if (code >= 0xd800 && code <= 0xdbff) end -= 1;
+  }
+  clipped = true;
+  return { text: charBounded.slice(0, end), clipped };
+}
+
+function clipExecOutput(stdout: string, stderr: string, budgetBytes = MAX_SPRITES_COMBINED_OUTPUT_BYTES): {
+  stdout: string;
+  stderr: string;
+  clipped: boolean;
+} {
+  const stdoutBytes = jsonEncodedBytes(stdout);
+  const stderrBytes = jsonEncodedBytes(stderr);
+  if (stdoutBytes + stderrBytes <= budgetBytes && stdout.length <= MAX_SPRITES_OUTPUT_CHARS && stderr.length <= MAX_SPRITES_OUTPUT_CHARS) {
+    return { stdout, stderr, clipped: false };
+  }
+  const stderrShare = Math.min(stderrBytes, 4_096);
+  const stdoutBudget = Math.max(0, budgetBytes - stderrShare);
+  const out = clipByJsonBytes(stdout, stdoutBudget);
+  const usedStdoutBytes = jsonEncodedBytes(out.text);
+  const stderrBudget = Math.max(0, budgetBytes - usedStdoutBytes);
+  const err = clipByJsonBytes(stderr, stderrBudget);
+  return {
+    stdout: out.text,
+    stderr: err.text,
+    clipped: out.clipped || err.clipped,
+  };
 }
 
 async function defaultSpritesTransport(input: SpritesHttpRequest): Promise<SpritesHttpResponse> {
@@ -310,9 +354,11 @@ export class SpritesService {
     const base = normalizeBaseUrl(doc.apiBaseUrl);
     const timeoutMs = Math.min(input.timeoutMs ?? doc.timeoutMs, MAX_SPRITES_TIMEOUT_MS);
     const url = new URL(`${base}/v1/sprites/${encodeURIComponent(doc.spriteName)}/exec`);
+    const hasEnv = Boolean(input.env && Object.keys(input.env).length > 0);
     const body = Buffer.from(JSON.stringify({
-      command: input.command,
+      ...(input.command ? { command: input.command } : { argv: input.argv }),
       ...(input.dir ? { dir: input.dir } : {}),
+      ...(hasEnv ? { env: input.env } : {}),
       timeout_ms: timeoutMs,
       max_output_bytes: MAX_EXEC_OUTPUT_BYTES,
       stream: false,
@@ -365,14 +411,16 @@ export class SpritesService {
       const code = asString(errObj?.code) ?? '';
       const message = redactSecret(asString(errObj?.message) ?? 'Sprites execution error', token);
       if (code === 'exec_timeout') {
-        const out = clipText(redactSecret(stdoutAcc, token), MAX_SPRITES_OUTPUT_CHARS);
-        const err = clipText(redactSecret(stderrAcc ? `${stderrAcc}\n${message}` : message, token), MAX_SPRITES_OUTPUT_CHARS);
+        const clipped = clipExecOutput(
+          redactSecret(stdoutAcc, token),
+          redactSecret(stderrAcc ? `${stderrAcc}\n${message}` : message, token),
+        );
         return {
           spriteName: doc.spriteName,
           exitCode: 124,
-          stdout: out.text,
-          stderr: err.text,
-          truncated: out.clipped || err.clipped,
+          stdout: clipped.stdout,
+          stderr: clipped.stderr,
+          truncated: clipped.clipped,
           timedOut: true,
           durationMs,
         };
@@ -385,15 +433,17 @@ export class SpritesService {
     const rawStderr = asString(finalExec.stderr) ?? stderrAcc;
     const exitCode = asNumber(finalExec.exit_status) ?? asNumber(finalExec.exitCode) ?? 0;
     const apiTruncated = finalExec.truncated === true;
-    const out = clipText(redactSecret(rawStdout, token), MAX_SPRITES_OUTPUT_CHARS);
-    const err = clipText(redactSecret(rawStderr, token), MAX_SPRITES_OUTPUT_CHARS);
+    const clipped = clipExecOutput(
+      redactSecret(rawStdout, token),
+      redactSecret(rawStderr, token),
+    );
 
     return {
       spriteName: doc.spriteName,
       exitCode: Math.trunc(exitCode),
-      stdout: out.text,
-      stderr: err.text,
-      truncated: apiTruncated || out.clipped || err.clipped,
+      stdout: clipped.stdout,
+      stderr: clipped.stderr,
+      truncated: apiTruncated || clipped.clipped,
       timedOut: false,
       durationMs,
     };
