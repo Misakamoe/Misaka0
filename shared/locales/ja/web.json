@@ -234,7 +234,7 @@
       "noMatches": "一致するツールがありません。",
       "searchSetup": "「制限・検索」で Web 検索を有効にしてください。",
       "localSetup": "このホストではローカルサンドボックスを利用できません。",
-      "extensionSetup": "「拡張機能」タブで設定してください。",
+      "extensionSetup": "先に「スキル / MCP」タブで設定を完了してください",
       "groups": {
         "search": "Web 検索",
         "remind": "リマインダー",
@@ -368,7 +368,7 @@
       "open": "設定へ"
     },
     "advanced": "詳細設定",
-    "advancedHelp": "演算ノード・樹形図プリセット・許可・拡張を管理。",
+    "advancedHelp": "演算ノード・プリセット・アクセス許可・スキル・MCP を管理",
     "localExecution": "ローカルサンドボックス",
     "ready": "ミサカネットワークは稼働中です。",
     "unpriced": "一部プリセットに単価が未設定です。",
@@ -406,7 +406,7 @@
       }
     },
     "extensions": {
-      "finishDraft": "拡張機能の下書きを完了するか更新してください。",
+      "finishDraft": "現在の下書きを完了するかページを再読み込みしてください",
       "nodeRuntime": "Node.js",
       "localAvailable": "このホストでローカルサンドボックスが利用できます。",
       "reasons": {
@@ -415,8 +415,8 @@
         "LOCAL_BUILD_UNAVAILABLE": "ローカルランナー未ビルド。",
         "CGROUP_DELEGATION_FAILED": "cgroup 分離が利用できません。"
       },
-      "title": "拡張機能 (Skills / MCP / Sandbox)",
-      "open": "拡張機能を開く",
+      "title": "スキル・MCP 管理",
+      "open": "スキル / MCP 管理を開く",
       "workflow": "操作",
       "workflows": {
         "install": "スキル導入",
@@ -474,7 +474,7 @@
       "builtinSkills": "組み込みスキル: skill-authoring（AI から常に利用可能、上のカスタム数には含まれません）。"
     },
     "title": "ミサカネットワーク制御盤",
-    "description": "演算ノード・樹形図プリセット・接続許可・書庫検索・拡張を管理します。",
+    "description": "演算ノード・プリセット・アクセス許可・検索・スキル / MCP を管理",
     "status": "ネットワーク状態",
     "configured": "ミサカネットワーク",
     "storageAvailable": "ストレージ",

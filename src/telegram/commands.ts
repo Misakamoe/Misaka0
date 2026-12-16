@@ -8,7 +8,7 @@ export const commands = [
   { name: 'id', admin: false, private: false },
   { name: 'modules', admin: false, private: false },
   { name: 'commands', admin: false, private: false },
-  { name: 'cancel', admin: false, private: false, menuPrivateOnly: true },
+  { name: 'cancel', admin: false, private: false },
   { name: 'settings', admin: false, private: true, menu: true },
   { name: 'stats', admin: true, private: true, menu: true },
   { name: 'logs', admin: true, private: true },
@@ -46,6 +46,13 @@ export const commands = [
   { name: 'tasks', admin: false, private: false },
   { name: 'aiconfig', admin: true, private: true },
 ] as const;
+
+// Display priority for Telegram command menus (most frequently used first, settings/help last).
+const menuPriority: readonly string[] = [
+  'ai', 'emby', 'sauce', 'remind', 'weather', 'rate', 'rss',
+  'shuo', 'subconv', 'report', 'mod', 'relay', 'webui', 'stats',
+  'settings', 'help',
+];
 
 export function visibleCommands(admin: boolean, privateChat: boolean) {
   return commands.filter(command => (!command.admin || admin) && (!command.private || privateChat)
@@ -85,8 +92,13 @@ export function suggestCommands(name: string, admin: boolean, privateChat: boole
 
 export function menuCommands(language: Locale, admin: boolean, privateChat: boolean): BotCommand[] {
   const t = translator(language);
+  const rank = (name: string) => {
+    const idx = menuPriority.indexOf(name);
+    return idx === -1 ? menuPriority.length : idx;
+  };
   return visibleCommands(admin, privateChat)
-    .filter(command => ('menu' in command && command.menu) || (privateChat && 'menuPrivateOnly' in command && command.menuPrivateOnly))
+    .filter(command => 'menu' in command && command.menu)
+    .sort((a, b) => rank(a.name) - rank(b.name))
     .map(command => ({ command: command.name, description: t(`bot:commands.${command.name}`) }));
 }
 

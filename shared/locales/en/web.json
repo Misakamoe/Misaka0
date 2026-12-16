@@ -234,7 +234,7 @@
       "noMatches": "No matching tools.",
       "searchSetup": "Enable web search in Limits & Search.",
       "localSetup": "Local sandbox is not available on this host.",
-      "extensionSetup": "Configure this extension in the Extensions tab first.",
+      "extensionSetup": "Configure this first in the Skills / MCP tabs",
       "groups": {
         "search": "Web Search",
         "remind": "Reminders",
@@ -368,7 +368,7 @@
       "open": "Configure"
     },
     "advanced": "Advanced",
-    "advancedHelp": "Manage compute nodes, Tree Diagram presets, clearance, and extensions.",
+    "advancedHelp": "Manage model providers, presets, access grants, skills, and MCP",
     "localExecution": "Local Sandbox",
     "ready": "Misaka Network is online.",
     "unpriced": "Some presets have no pricing set.",
@@ -406,7 +406,7 @@
       }
     },
     "extensions": {
-      "finishDraft": "Finish or refresh to discard the current extension draft.",
+      "finishDraft": "Finish the current draft or refresh the page first",
       "nodeRuntime": "Node.js",
       "localAvailable": "Local sandbox is available on this host.",
       "reasons": {
@@ -415,8 +415,8 @@
         "LOCAL_BUILD_UNAVAILABLE": "Local runner binary not built.",
         "CGROUP_DELEGATION_FAILED": "cgroup isolation unavailable."
       },
-      "title": "Extensions (Skills / MCP / Sandbox)",
-      "open": "Open extensions",
+      "title": "Skills & MCP Management",
+      "open": "Open Skills & MCP",
       "workflow": "Action",
       "workflows": {
         "install": "Install skill bundle",
@@ -474,7 +474,7 @@
       "builtinSkills": "Built-in skill: skill-authoring (always available to AI; not counted in custom skills above)."
     },
     "title": "Misaka Network Control",
-    "description": "Manage compute nodes, Tree Diagram presets, clearance grants, Bank search, and extensions.",
+    "description": "Manage model providers, presets, access grants, web search, skills, and MCP",
     "status": "Network Status",
     "configured": "Misaka Network",
     "storageAvailable": "Storage",

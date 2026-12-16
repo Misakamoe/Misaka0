@@ -234,7 +234,7 @@
       "noMatches": "没有匹配的工具",
       "searchSetup": "需在「限额与搜索」中启用联网搜索",
       "localSetup": "当前主机未启用本地沙箱",
-      "extensionSetup": "需先在「扩展」页完成对应配置",
+      "extensionSetup": "需先在「技能 / MCP」页完成对应配置",
       "groups": {
         "search": "联网搜索",
         "remind": "闹钟提醒",
@@ -368,7 +368,7 @@
       "open": "前往配置"
     },
     "advanced": "高级配置",
-    "advancedHelp": "管理演算节点、树形图预设、接入许可与扩展",
+    "advancedHelp": "管理演算节点、树形图预设、接入许可、技能与 MCP",
     "localExecution": "本地沙箱状态",
     "ready": "御坂网络已就绪",
     "unpriced": "部分预设未填写单价，仅统计用量",
@@ -406,7 +406,7 @@
       }
     },
     "extensions": {
-      "finishDraft": "请先完成当前扩展草稿或刷新页面",
+      "finishDraft": "请先完成当前草稿或刷新页面",
       "nodeRuntime": "Node.js",
       "localAvailable": "当前主机支持本地沙箱执行",
       "reasons": {
@@ -415,8 +415,8 @@
         "LOCAL_BUILD_UNAVAILABLE": "未找到本地运行器构建",
         "CGROUP_DELEGATION_FAILED": "缺少可用的 cgroup 隔离"
       },
-      "title": "扩展管理（Skills / MCP / Sandbox）",
-      "open": "展开扩展管理",
+      "title": "技能与 MCP 管理",
+      "open": "展开技能 / MCP 管理",
       "workflow": "操作类型",
       "workflows": {
         "install": "安装技能包",
@@ -474,7 +474,7 @@
       "builtinSkills": "内置默认技能：skill-authoring"
     },
     "title": "御坂网络控制台",
-    "description": "管理演算节点、树形图预设、接入许可、书库检索与扩展",
+    "description": "管理演算节点、树形图预设、接入许可、书库检索与技能 / MCP",
     "status": "御坂网络状态",
     "configured": "御坂网络开关",
     "storageAvailable": "存储可用",

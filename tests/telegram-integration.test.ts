@@ -1576,8 +1576,9 @@ describe('Telegram with real Actions and persistent services', () => {
     expect(richText(f.last(10))).toContain(translator('en')('web:subconv.name'));
     expect(richText(f.last(10))).toContain(translator('en')('web:modules.remindName'));
     expect(richText(f.last(10))).not.toMatch(/hug|echo/i);
-    expect(menuCommands('en', true, true).map(command => command.command)).toEqual(
-      commands.filter(command => !('group' in command && command.group) && (('menu' in command && command.menu) || ('menuPrivateOnly' in command && command.menuPrivateOnly))).map(command => command.name));
+    expect(new Set(menuCommands('en', true, true).map(command => command.command))).toEqual(
+      new Set(commands.filter(command => !('group' in command && command.group) && ('menu' in command && command.menu)).map(command => command.name)));
+    expect(menuCommands('en', false, false)[0]!.command).toBe('ai');
     await f.bot.handleUpdate(text('/help', 10));
     expect(richText(f.last(10))).toContain('御坂ゼロ');
     expect(richText(f.last(10))).toContain('/subconv');
