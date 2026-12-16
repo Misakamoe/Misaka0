@@ -15,10 +15,11 @@ import { GrantPanel } from './ai/GrantPanel';
 import { LimitsSearchPanel } from './ai/LimitsSearchPanel';
 import { ConversationPanel } from './ai/ConversationPanel';
 import { EnvVarPanel } from './ai/EnvVarPanel';
+import { SpritesPanel } from './ai/SpritesPanel';
 
 const AiExtensionPanel = lazy(() => import('./AiExtensionPanel').then(module => ({ default: module.AiExtensionPanel })));
 
-type AiTab = 'providers' | 'presets' | 'grants' | 'limits' | 'conversations' | 'env' | 'skills' | 'mcp' | 'tools';
+type AiTab = 'providers' | 'presets' | 'grants' | 'limits' | 'conversations' | 'env' | 'sprites' | 'skills' | 'mcp' | 'tools';
 
 function unifiedPresetTools(settings: AiSettings): string[] {
   if (!settings.presets.length) return [...aiDefaultTools];
@@ -195,6 +196,7 @@ export function AiAdminPage({
     { id: 'limits', label: t('ai.tabs.limits') },
     { id: 'conversations', label: t('ai.tabs.conversations') },
     { id: 'env', label: t('ai.tabs.envVars') },
+    { id: 'sprites', label: t('ai.tabs.sprites') },
   ];
 
   return <div className="ai-panel">
@@ -272,6 +274,8 @@ export function AiAdminPage({
 
       {tab === 'env' && <EnvVarPanel key={`env-${data.revision}-${version}`} settings={data.settings} credentials={data.credentials}
         disabled={locked} clearSensitive={clearSensitive} onDirty={setChildDirty} onSave={saveSettings} />}
+
+      {tab === 'sprites' && <SpritesPanel key={`sprites-${version}`} disabled={locked} clearSensitive={clearSensitive} onDirty={setChildDirty} />}
 
       {(tab === 'skills' || tab === 'mcp') && <Suspense fallback={<p role="status">{t('state.loading')}</p>}>
         <AiExtensionPanel key={`${tab}-${data.revision}-${version}`} section={tab} settings={data.settings} available={data.status.available}

@@ -38,6 +38,8 @@ import type { EmbyService } from './modules/emby.js';
 import { registerEmbyActions } from './modules/emby-actions.js';
 import type { SauceService } from './modules/sauce.js';
 import { registerSauceActions } from './modules/sauce-actions.js';
+import type { SpritesService } from './modules/sprites.js';
+import { registerSpritesActions } from './modules/sprites-actions.js';
 
 export type InvocationSource = 'telegram' | 'http' | 'ai' | 'policy';
 export interface InvocationInput {
@@ -156,6 +158,7 @@ export interface ActionServices {
   remind?: RemindService;
   emby?: EmbyService;
   sauce?: SauceService;
+  sprites?: SpritesService;
   effects: TelegramEffects;
   status: () => RuntimeStatus;
   logs?: (filter?: LogExportInput) => LogExport;
@@ -256,6 +259,7 @@ export class ActionExecutor {
       readOwnedImage: services.aiReadOwnedImage,
       deliverNative: services.aiNativeDelivery,
     });
+    if (services.sprites) registerSpritesActions(this, services.sprites);
     if (services.ai) registerAiActions(this, services.ai);
   }
 
@@ -382,7 +386,7 @@ export class ActionExecutor {
       else if (action.id.startsWith('ai.skills.')) group = 'skills';
       else if (action.id.startsWith('ai.mcp.stdio.') || action.id.startsWith('ai.sandbox.local.')) group = 'local';
       else if (action.id.startsWith('ai.mcp.')) group = 'mcp';
-      else if (action.id.startsWith('ai.sandbox.')) group = 'sandbox';
+      else if (action.id.startsWith('ai.sandbox.') || root === 'sprites') group = 'sandbox';
       else if (root === 'ai') group = 'ai';
       items.push({ id: action.id, group, effect: action.effect, scopes: [...action.scopes], permission: action.permission,
         approval: ['write', 'destructive', 'permission'].includes(action.effect) ? 'required'

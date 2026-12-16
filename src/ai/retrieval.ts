@@ -679,7 +679,8 @@ async function fetchPublicPage(
     return projected;
   }
   const host = new URL(finalUrl).hostname;
-  const textType = contentType.startsWith('text/') || ['application/json', 'application/xml', 'application/xhtml+xml'].includes(contentType);
+  const textType = contentType.startsWith('text/') || contentType.endsWith('+xml') || contentType.endsWith('+json')
+    || ['application/json', 'application/xml', 'application/xhtml+xml'].includes(contentType);
   if (!textType) {
     const detail = `content_type:${contentType ? contentType.slice(0, 48) : 'missing'}`;
     options.onDiagnostic?.({ engine: provider, stage: 'fetch', host, code: 'INVALID_INPUT', detail });

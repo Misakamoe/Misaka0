@@ -1359,4 +1359,35 @@ describe('AI management panel lifecycle', () => {
       text: '[Quoted message]\nOriginal note from user\n\nExplain this note',
     });
   });
+
+  it('accepts XML and common text document attachments and normalizes them to text/plain', async () => {
+    const f = fixture();
+    const xmlUpdate = {
+      update_id: ++sequence,
+      message: {
+        message_id: ++sequence,
+        date: 100,
+        from: { id: 3, is_bot: false, first_name: 'Owner' },
+        chat: { id: 3, type: 'private' as const, first_name: 'Owner' },
+        caption: 'Parse this XML',
+        document: {
+          file_id: 'doc-xml-1',
+          file_unique_id: 'uniq-xml-1',
+          file_name: 'feed.xml',
+          mime_type: 'application/xml',
+          file_size: 42,
+        },
+      },
+    };
+    await f.bot.handleUpdate(xmlUpdate);
+    expect(f.capture).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      fileId: 'doc-xml-1',
+      kind: 'document',
+      mimeType: 'text/plain',
+      name: 'feed.xml',
+    }));
+    const starts = f.execute.mock.calls.filter(c => c[1] === 'ai.run.start');
+    expect(starts).toHaveLength(1);
+    expect(starts[0]![2]).toMatchObject({ text: 'Parse this XML', attachments: [expect.stringMatching(/^owned-\d+$/)] });
+  });
 });

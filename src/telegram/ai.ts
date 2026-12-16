@@ -110,6 +110,21 @@ async function answer(text: string, logger?: { warn(obj: Record<string, unknown>
   });
 }
 
+const TEXT_DOCUMENT_MIMES = new Set([
+  'application/xml', 'application/xhtml+xml', 'application/rss+xml', 'application/atom+xml',
+  'application/json', 'application/x-ndjson', 'application/jsonl',
+  'application/javascript', 'application/typescript',
+  'application/yaml', 'application/x-yaml', 'application/toml', 'application/x-sh',
+]);
+const TEXT_DOCUMENT_EXT = /\.(?:txt|md|markdown|xml|xhtml|rss|atom|svg|plist|opml|json|jsonl|ndjson|yaml|yml|toml|ini|cfg|conf|csv|tsv|html|htm|css|js|mjs|cjs|ts|tsx|jsx|py|sh|bash|zsh|sql|log|diff|patch)$/i;
+
+function isTextDocument(mimeType: string, fileName?: string): boolean {
+  const mime = mimeType.toLowerCase();
+  if (mime.startsWith('text/') || TEXT_DOCUMENT_MIMES.has(mime) || mime.endsWith('+xml') || mime.endsWith('+json')) return true;
+  if ((!mime || mime === 'application/octet-stream') && fileName && TEXT_DOCUMENT_EXT.test(fileName)) return true;
+  return false;
+}
+
 function captureFile(message: Message): AiCapturedFile | undefined {
   if (message.video || message.video_note || message.animation) throw new AppError('INVALID_INPUT');
   const photo = message.photo?.findLast(item => item.file_size !== undefined && item.file_size <= maxBytes);
@@ -117,14 +132,16 @@ function captureFile(message: Message): AiCapturedFile | undefined {
   const file = photo ?? message.voice ?? message.audio ?? message.document ?? message.sticker;
   if (!file) return undefined;
   const sticker = message.sticker;
-  const mimeType = photo ? 'image/jpeg' : message.voice ? 'audio/ogg' : sticker
+  const rawMimeType = photo ? 'image/jpeg' : message.voice ? 'audio/ogg' : sticker
     ? sticker.is_animated ? 'application/x-tgsticker' : sticker.is_video ? 'video/webm' : 'image/webp'
     : message.audio?.mime_type ?? message.document?.mime_type ?? '';
-  const imageDocument = Boolean(message.document && ['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(mimeType));
+  const imageDocument = Boolean(message.document && ['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(rawMimeType));
+  const textDocument = Boolean(message.document && !imageDocument && isTextDocument(rawMimeType, message.document.file_name));
+  const mimeType = textDocument ? 'text/plain' : rawMimeType;
   if (!Number.isSafeInteger(file.file_size) || file.file_size! < 1 || file.file_size! > maxBytes
     || !file.file_id || file.file_id.length > 512 || !file.file_unique_id || file.file_unique_id.length > 256
     || message.audio && !['audio/ogg', 'audio/mpeg', 'audio/mp4', 'audio/wav', 'audio/x-wav', 'audio/flac'].includes(mimeType)
-    || message.document && !imageDocument && !['application/pdf', 'text/plain'].includes(mimeType)) throw new AppError('INVALID_INPUT');
+    || message.document && !imageDocument && !textDocument && mimeType !== 'application/pdf') throw new AppError('INVALID_INPUT');
   return { fileId: file.file_id, uniqueId: file.file_unique_id, size: file.file_size!, mimeType,
     kind: photo || imageDocument ? 'image' : sticker ? 'sticker' : message.document ? 'document' : 'audio',
     name: photo ? 'photo.jpg' : sticker ? 'sticker' : message.voice ? 'voice.ogg'

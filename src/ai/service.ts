@@ -1232,7 +1232,10 @@ export class AiService implements AiTelegramPort {
     const capture = fileSchema.safeParse(file);
     if (!capture.success || context.source !== 'telegram') throw new AppError('INVALID_INPUT');
     if (capture.data.kind === 'document' && (capture.data.mimeType.startsWith('text/')
-      || ['application/json', 'application/x-ndjson', 'application/jsonl', 'application/javascript'].includes(capture.data.mimeType))) {
+      || capture.data.mimeType.endsWith('+xml') || capture.data.mimeType.endsWith('+json')
+      || ['application/xml', 'application/xhtml+xml', 'application/rss+xml', 'application/atom+xml',
+        'application/json', 'application/x-ndjson', 'application/jsonl', 'application/javascript',
+        'application/typescript', 'application/yaml', 'application/x-yaml', 'application/toml', 'application/x-sh'].includes(capture.data.mimeType))) {
       capture.data.mimeType = 'text/plain';
     }
     const record = this.data(context).recordPut(aiScope(context), 'artifact', { payload: json({ transport: 'telegram', file: capture.data, actorId: context.actorId, expires: this.now() + AI_MEDIA_CACHE_TTL_MS }), state: 'captured' });
@@ -1735,7 +1738,7 @@ export class AiService implements AiTelegramPort {
     }
   }
 
-  private async initialMessages(active: ActiveRun, maxContextBytes = MAX_CONTEXT_BYTES): Promise<GenerationRequest['messages']> {
+  private async initialMessages(active: ActiveRun, maxContextBytes = MAX_CONTEXT_BYTES, inlineTextFiles = false): Promise<GenerationRequest['messages']> {
     const context = this.context(active); const rawTurns = this.store!.conversationRecent(active.scope, active.run.conversationId, 50);
     // Reorder queued-run turns so earlier assistant replies precede this run's input turn and later queued user turns are excluded.
     const inputIndex = rawTurns.findIndex(turn => turn.id === active.checkpoint.inputTurnId);
@@ -1782,8 +1785,17 @@ export class AiService implements AiTelegramPort {
           throwIfAborted(context.signal);
           if (loaded.kind === 'sticker' && !loaded.mimeType.startsWith('image/')) continue;
           (active.checkpoint.inputDigests ??= []).push({ reference: ref, sha256: createHash('sha256').update(loaded.bytes).digest('hex') });
-          content.push({ type: loaded.kind === 'document' ? 'file' : loaded.kind === 'sticker' ? 'image' : loaded.kind,
-            mimeType: loaded.mimeType, bytes: loaded.bytes, filename: loaded.name.replace(/[^A-Za-z0-9._ -]/g, '_').slice(0, 128) });
+          const safeName = loaded.name.replace(/[^A-Za-z0-9._ -]/g, '_').slice(0, 128);
+          if (inlineTextFiles && loaded.kind === 'document' && loaded.mimeType === 'text/plain') {
+            const maxInlineBytes = 64 * 1024;
+            const truncated = loaded.bytes.byteLength > maxInlineBytes;
+            const slice = truncated ? loaded.bytes.subarray(0, maxInlineBytes) : loaded.bytes;
+            const decoded = new TextDecoder('utf-8', { fatal: false }).decode(slice);
+            content.push({ type: 'text', text: `[Attached text file: ${safeName}${truncated ? ' (truncated to 64 KiB)' : ''}]\n${decoded}` });
+          } else {
+            content.push({ type: loaded.kind === 'document' ? 'file' : loaded.kind === 'sticker' ? 'image' : loaded.kind,
+              mimeType: loaded.mimeType, bytes: loaded.bytes, filename: safeName });
+          }
         }
       }
       selected.unshift({ role: turn.role === 'tool' ? 'assistant' : turn.role, content });
@@ -1940,7 +1952,8 @@ export class AiService implements AiTelegramPort {
         const contextBudget = usageMode
           ? Math.max(1024, Math.min(128 * 1024, remainingInput - overheadBytes - 1024))
           : Math.max(1024, Math.min(MAX_CONTEXT_BYTES, remainingInput - overheadBytes - 512));
-        const messages = checkpoint.native ? [] : await this.initialMessages(active, contextBudget);
+        const inlineTextFiles = selection.provider.protocol === 'openai-chat-completions' || !selection.preset.inputCapabilities.includes('document');
+        const messages = checkpoint.native ? [] : await this.initialMessages(active, contextBudget, inlineTextFiles);
         const toolBudgetExhausted = tools.length > 0 && checkpoint.calls >= selection.preset.budget.maxToolCalls;
         const providerToolResults = checkpoint.native
           ? checkpoint.results.map((result, index) => {

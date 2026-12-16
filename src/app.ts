@@ -26,6 +26,7 @@ import { createShuoGithubClient, type ShuoGithubClient } from './modules/shuo-gi
 import { RemindService } from './modules/remind.js';
 import { EmbyService, type EmbyHttpTransport } from './modules/emby.js';
 import { SauceService, type SauceHttpTransport } from './modules/sauce.js';
+import { SpritesService, type SpritesHttpTransport } from './modules/sprites.js';
 import { createRemindTransport } from './telegram/remind.js';
 import { createModerationEffects } from './telegram/moderation-effects.js';
 import type { StickerConverter } from './modules/sticker-media.js';
@@ -75,6 +76,7 @@ export interface ApplicationOptions {
   shuoGithub?: ShuoGithubClient;
   embyTransport?: EmbyHttpTransport;
   sauceTransport?: SauceHttpTransport;
+  spritesTransport?: SpritesHttpTransport;
 }
 
 function apiCode(error: unknown): string {
@@ -215,8 +217,9 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
   const secretCipher = ai.secretCipher();
   const emby = new EmbyService(storage, { cipher: secretCipher, transport: options.embyTransport, isAdmin: id => access.isAdmin(id) });
   const sauce = new SauceService(storage, { cipher: secretCipher, transport: options.sauceTransport, isAdmin: id => access.isAdmin(id) });
+  const sprites = new SpritesService({ storage, cipher: secretCipher, transport: options.spritesTransport });
   const executor: ActionExecutor = new ActionExecutor({
-    access, configuration, aliases, rss, rate, weather, stickers, subconv, relay, moderation, shuo, remind, emby, sauce, ai, effects: createTelegramEffects(bot, configuration, metrics, config.adminIds), status,
+    access, configuration, aliases, rss, rate, weather, stickers, subconv, relay, moderation, shuo, remind, emby, sauce, sprites, ai, effects: createTelegramEffects(bot, configuration, metrics, config.adminIds), status,
     logs: filter => logBuffer.exportText(undefined, filter),
     aiPolicy: { available: context => ai.available(context), authorize: (context, id, effect) => ai.authorize(context, id, effect),
       approvalExempt: (context, id) => ai.approvalExempt(context, id) },
@@ -351,6 +354,7 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
           remind.initialize(),
           emby.initialize(),
           sauce.initialize(),
+          sprites.initialize(),
           ai.initialize(),
         ]);
         await moderation.initialize();
@@ -409,6 +413,6 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
     return stopTask;
   }
 
-  return { start, stop, done: completion.promise, status, bot, executor, access, configuration, rss, rate, weather, relay, shuo, remind, emby, sauce, ai,
+  return { start, stop, done: completion.promise, status, bot, executor, access, configuration, rss, rate, weather, relay, shuo, remind, emby, sauce, sprites, ai,
     get web() { return web; }, get runner() { return runner; } };
 }
