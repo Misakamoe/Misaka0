@@ -178,7 +178,7 @@ describe.each(['openai-chat-completions', 'openai-responses'] as const)('%s boun
     const large = { ...image(), bytes: Buffer.alloc(1_000_000, 7) };
     await expect(f.provider.generate(initial(large, false), { signal: signal() })).resolves.toMatchObject({ text: 'Image understood' });
     expect(f.request).toHaveBeenCalledOnce(); expect(f.request.mock.calls[0]![1].body.byteLength).toBeLessThan(2_097_152);
-    await expect(f.provider.generate(initial({ ...large, bytes: Buffer.alloc(1_048_577) }, false), { signal: signal() })).rejects.toMatchObject({ code: 'TOO_LARGE', billable: false });
+    await expect(f.provider.generate(initial({ ...large, bytes: Buffer.alloc(10 * 1024 * 1024 + 1) }, false), { signal: signal() })).rejects.toMatchObject({ code: 'TOO_LARGE', billable: false });
     expect(f.request).toHaveBeenCalledOnce();
   });
 });

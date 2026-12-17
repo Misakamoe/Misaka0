@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { MAX_AI_INPUT_TOKENS, MAX_AI_OUTPUT_TOKENS, MAX_AI_UPLOAD_BYTES } from '../../shared/schemas/ai.js';
 import { AppError } from '../errors.js';
 import { AiProtocolError, approvedHttpsOrigin, boundedJson, createAiTransport, protocolLimits, type AiErrorCode, type AiTransport, type AiTransportDependencies, type ProtocolLimits } from './transport.js';
 
@@ -61,6 +62,8 @@ export interface GenerationRequest {
   toolChoice?: 'none';
   /** Remaining input-token allowance for this full inference, not a delta or price. Media defaults to 32768 when omitted. */
   maxInputTokens?: number;
+  /** Stable opaque prompt-cache routing key (conversation/preset hash) for providers supporting prefix caching. */
+  cacheKey?: string;
 }
 export interface GenerationUsage { inputTokens?: number; outputTokens?: number; totalTokens?: number; cachedInputTokens?: number; billable: boolean | 'unknown' }
 export interface GeneratedArtifact { type: 'image' | 'audio' | 'file'; mimeType: string; bytes: Uint8Array }
@@ -117,7 +120,7 @@ export function createAiProvider(input: ProviderProfile, dependencies: AiProvide
     || profile.protocol === 'openai-responses' && profile.capabilities.output.some(type => type !== 'text' && !(type === 'image' && profile.imageGeneration))
     || profile.capabilities.output.includes('file')) throw new AiProtocolError('OUTPUT_UNSUPPORTED', undefined, false);
   const limits = protocolLimits(profile.limits);
-  limits.requestBytes = Math.min(limits.requestBytes, inlineImageTransport(profile) ? 2_097_152 : 1_048_576);
+  limits.requestBytes = Math.min(limits.requestBytes, inlineImageTransport(profile) ? 16 * 1024 * 1024 : 8 * 1024 * 1024);
   const transport = dependencies.transport ?? createAiTransport(dependencies.onDiagnostic ? { onDiagnostic: dependencies.onDiagnostic } : undefined);
   const fileScope = dependencies.fileScope;
   const rehydrateMedia = dependencies.rehydrateMedia;
@@ -125,10 +128,11 @@ export function createAiProvider(input: ProviderProfile, dependencies: AiProvide
   if (rehydrateMedia !== undefined && typeof rehydrateMedia !== 'function') throw new AiProtocolError('INVALID_INPUT', undefined, false);
   const contextFor = (binding: string): ProtocolContext => ({ profile, limits, binding, transport, fileScope, files: [], media: new Map(), countMedia: new Map(), inferenceStarted: false });
   return { async generate(request, options) {
-    keys(request, ['system', 'messages', 'tools', 'toolResults', 'continuation', 'maxOutputTokens', 'maxInputTokens', 'toolChoice']);
+    keys(request, ['system', 'messages', 'tools', 'toolResults', 'continuation', 'maxOutputTokens', 'maxInputTokens', 'toolChoice', 'cacheKey']);
     if (options.signal.aborted) throw new AiProtocolError('CANCELLED', undefined, false);
-    if (request.maxInputTokens !== undefined && (!Number.isSafeInteger(request.maxInputTokens) || request.maxInputTokens < 0 || request.maxInputTokens > 131_072)
-      || request.toolChoice !== undefined && request.toolChoice !== 'none') throw new AiProtocolError('INVALID_INPUT', undefined, false);
+    if (request.maxInputTokens !== undefined && (!Number.isSafeInteger(request.maxInputTokens) || request.maxInputTokens < 0 || request.maxInputTokens > MAX_AI_INPUT_TOKENS)
+      || request.toolChoice !== undefined && request.toolChoice !== 'none'
+      || request.cacheKey !== undefined && (typeof request.cacheKey !== 'string' || !/^[A-Za-z0-9_.:-]{1,128}$/.test(request.cacheKey))) throw new AiProtocolError('INVALID_INPUT', undefined, false);
     if (request.maxInputTokens === 0) throw new AiProtocolError('INPUT_LIMIT', undefined, false);
     if (!Array.isArray(request.messages) || request.messages.length > 128 || (request.tools?.length ?? 0) > 128
       || (request.toolResults?.length ?? 0) > limits.toolCalls) throw new AiProtocolError('TOO_LARGE', undefined, false);
@@ -146,7 +150,7 @@ export function createAiProvider(input: ProviderProfile, dependencies: AiProvide
         } else {
           if (!(part.bytes instanceof Uint8Array) || part.bytes.buffer instanceof SharedArrayBuffer || !part.bytes.byteLength || !validInputMime(part.type, part.mimeType)
             || part.filename !== undefined && !/^[A-Za-z0-9._ -]{1,128}$/.test(part.filename)) throw new AiProtocolError('INVALID_INPUT', undefined, false);
-          if (part.bytes.byteLength > 1_048_576) throw new AiProtocolError('TOO_LARGE', undefined, false);
+          if (part.bytes.byteLength > MAX_AI_UPLOAD_BYTES) throw new AiProtocolError('TOO_LARGE', undefined, false);
           if (++mediaCount > 8) throw new AiProtocolError('TOO_LARGE', undefined, false);
           if (message.role !== 'user') throw new AiProtocolError('UNSUPPORTED', undefined, false);
           if (profile.protocol === 'openai-responses' && part.type === 'audio'
@@ -171,7 +175,7 @@ export function createAiProvider(input: ProviderProfile, dependencies: AiProvide
       boundedJson(tool, limits.toolArgumentsBytes); names.add(tool.name);
     }
     if (request.system !== undefined && (typeof request.system !== 'string' || Buffer.byteLength(request.system) > limits.requestBytes)) throw new AiProtocolError('TOO_LARGE', undefined, false);
-    if (request.maxOutputTokens !== undefined && (!Number.isSafeInteger(request.maxOutputTokens) || request.maxOutputTokens < 1 || request.maxOutputTokens > 32_768)) throw new AiProtocolError('INVALID_INPUT', undefined, false);
+    if (request.maxOutputTokens !== undefined && (!Number.isSafeInteger(request.maxOutputTokens) || request.maxOutputTokens < 1 || request.maxOutputTokens > MAX_AI_OUTPUT_TOKENS)) throw new AiProtocolError('INVALID_INPUT', undefined, false);
     if (profile.protocol === 'anthropic-messages' && request.messages.at(-1)?.role === 'assistant') throw new AiProtocolError('UNSUPPORTED', undefined, false);
     if (profile.capabilities.output.some(type => type !== 'text') && request.tools?.length) throw new AiProtocolError('OUTPUT_UNSUPPORTED', undefined, false);
     const binding = createHash('sha256').update(boundedJson({ system: request.system ?? '', tools: request.tools ?? [], capabilities: profile.capabilities,

@@ -514,4 +514,46 @@ describe('independent DeepSeek retrieval', () => {
       { transport: silentTransport },
     ).generate({ ...initial, tools: [] }, { signal: signal() })).rejects.toMatchObject({ code: 'TIMEOUT' });
   });
+
+  it('emits prompt caching hints for Anthropic (cache_control) and OpenAI Responses (prompt_cache_key) when cacheKey is provided', async () => {
+    const anthropicWire = anthropic('message_start', { message: { usage: { input_tokens: 10, cache_read_input_tokens: 500 } } })
+      + anthropic('content_block_start', { index: 0, content_block: { type: 'text', text: 'Cached ok' } })
+      + anthropic('content_block_stop', { index: 0 })
+      + anthropic('message_delta', { delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 3 } })
+      + anthropic('message_stop');
+    const anthMock = mockTransport(anthropicWire);
+    const anthResult = await createAiProvider(profile('anthropic-messages'), { transport: anthMock.transport }).generate({
+      system: 'Long system prompt',
+      tools: [tool],
+      cacheKey: 'misaka_conv_abc123',
+      messages: [
+        { role: 'user', content: [{ type: 'text', text: 'First turn' }] },
+        { role: 'assistant', content: [{ type: 'text', text: 'First answer' }] },
+        { role: 'user', content: [{ type: 'text', text: 'Second turn' }] },
+      ],
+    }, { signal: signal() });
+    expect(anthResult.usage.cachedInputTokens).toBe(500);
+    const anthBody = requestBody(anthMock.request);
+    expect(anthBody.system).toEqual([{ type: 'text', text: 'Long system prompt', cache_control: { type: 'ephemeral' } }]);
+    expect((anthBody.tools as Record<string, unknown>[])[0]).toMatchObject({ name: tool.name, cache_control: { type: 'ephemeral' } });
+    const anthMessages = anthBody.messages as { role: string; content: Record<string, unknown>[] }[];
+    expect(anthMessages[1]?.content[0]).toMatchObject({ type: 'text', text: 'First answer', cache_control: { type: 'ephemeral' } });
+
+    const openaiMock = mockTransport(openaiText('Cached responses ok'));
+    await createAiProvider(profile('openai-responses'), { transport: openaiMock.transport }).generate({
+      ...initial,
+      cacheKey: 'misaka_conv_abc123',
+    }, { signal: signal() });
+    expect(requestBody(openaiMock.request).prompt_cache_key).toBe('misaka_conv_abc123');
+
+    const chatWire = event({ choices: [{ index: 0, delta: { role: 'assistant', content: 'hi' }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 1200, completion_tokens: 5, total_tokens: 1205, prompt_tokens_details: { cached_tokens: 1024 } } }) + 'data: [DONE]\n\n';
+    const chatMock = mockTransport(chatWire);
+    const chatResult = await createAiProvider(profile('openai-chat-completions'), { transport: chatMock.transport }).generate({
+      ...initial,
+      tools: [],
+      cacheKey: 'misaka_conv_abc123',
+    }, { signal: signal() });
+    expect(chatResult.usage.cachedInputTokens).toBe(1024);
+  });
 });

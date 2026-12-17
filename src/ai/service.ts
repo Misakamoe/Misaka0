@@ -3,7 +3,7 @@ import { lstat, mkdir, mkdtemp, open, rm } from 'node:fs/promises';
 import { isIP } from 'node:net';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { aiArtifactMetadataSchema, aiDefaults, aiJsonValueSchema, aiOutputTextLimits, aiSettingsSchema, resolveSearchEngine, type AiConversation, type AiJsonValue, type AiRun, type AiScope, type AiSearchEngine, type AiSettings } from '../../shared/schemas/ai.js';
+import { aiArtifactMetadataSchema, aiDefaults, aiJsonValueSchema, aiSettingsSchema, aiTotalOutputTextLimits, MAX_AI_UPLOAD_BYTES, resolveSearchEngine, type AiConversation, type AiJsonValue, type AiRun, type AiScope, type AiSearchEngine, type AiSettings } from '../../shared/schemas/ai.js';
 import { aiPersonalSetupSchema, type AiAdminSnapshot, type AiPersonalSetup } from '../../shared/schemas/ai-admin.js';
 import { aiRunStartSchema, type AiRunStart, type AiRunView } from '../../shared/schemas/ai-control.js';
 import { localeSchema, type ActionResult } from '../../shared/schemas/index.js';
@@ -12,7 +12,7 @@ import { createInvocation, type ActionExecutor, type Effect, type InvocationCont
 import type { StartupConfig } from '../config.js';
 import { AppError, safeError, throwIfAborted } from '../errors.js';
 import { abortable, networkGet, normalizePublicUrl, publicAddress, readBody, resolveFeedAddresses } from '../network.js';
-import { defaultResourcePolicy, maybeReclaimMemory, type ResourcePolicy } from '../resources.js';
+import { defaultResourcePolicy, detectHardwareProfile, maybeReclaimMemory, type ResourcePolicy } from '../resources.js';
 import { aiScope, aiScopeId, selectAi, selectAiAudience, type AiSelection } from './policy.js';
 import { AI_MEDIA_CACHE_TTL_MS, AiMediaCache } from './media-cache.js';
 import type { AiStore } from './store.js';
@@ -52,10 +52,9 @@ const historyReceiptSchema = z.strictObject({ kind: z.literal('action-receipt'),
   action: z.string().max(64), invocationId: z.string().max(128), status: z.enum(['succeeded', 'failed', 'rejected']), code: z.string().max(64).optional() });
 const fileSchema = z.strictObject({ fileId: z.string().min(1).max(512), uniqueId: z.string().min(1).max(256),
   kind: z.enum(['image', 'audio', 'document', 'sticker']), mimeType: z.string().min(1).max(128), name: z.string().min(1).max(128),
-  size: z.number().int().min(1).max(1_048_576) });
-const capturedSchema = z.strictObject({ transport: z.literal('telegram'), file: fileSchema, actorId: z.number().int().positive(), expires: z.number().int() });
+  size: z.number().int().min(1).max(MAX_AI_UPLOAD_BYTES) });
+const capturedSchema = z.strictObject({ transport: z.literal('telegram'), actorId: z.number().int().positive(), expires: z.number().int().positive(), file: fileSchema });
 const MAX_CONTEXT_BYTES = 24_576;
-const MAX_FILE_BYTES = 1_048_576;
 const MAX_GENERATED_FILE_BYTES = 10 * 1024 * 1024;
 const SPEAKER_PREFIX = /^(?:\[Speaker\s+user:\d+\][ \t]*\r?\n?)+/i;
 const PREVIOUS_REASONING_BLOCK = /<previous_reasoning>[\s\S]*?<\/previous_reasoning>[ \t]*(?:\r?\n)*/gi;
@@ -146,7 +145,7 @@ async function downloadGeneratedImage(rawUrl: string, signal: AbortSignal, netwo
 
 function providerToolName(id: string): string { return `action_${createHash('sha256').update(id).digest('hex').slice(0, 56)}`; }
 
-function json(value: unknown, maxBytes = 240_000): AiJsonValue {
+function json(value: unknown, maxBytes = 900_000): AiJsonValue {
   const encoded = JSON.stringify(value);
   if (Buffer.byteLength(encoded) > maxBytes) throw new AppError('CAPACITY');
   return aiJsonValueSchema.parse(JSON.parse(encoded));
@@ -1276,10 +1275,11 @@ export class AiService implements AiTelegramPort {
     }
     if (this.conversationEdits.has(`${aiScopeId(scope)}:${conversation.id}`) || store.hasBlockingRun(scope, conversation.id)) throw new AppError('CONFLICT');
     let bytes = 0;
+    const maxFileBytes = detectHardwareProfile().aiMaxFileBytes;
     for (const id of input.attachments) {
       const capture = this.ownedCapture(context, id);
       bytes += capture.size;
-      if (bytes > MAX_FILE_BYTES) throw new AppError('CAPACITY');
+      if (bytes > maxFileBytes) throw new AppError('CAPACITY');
       const kind = capture.kind === 'sticker' ? 'image' : capture.kind;
       if (!(capture.kind === 'sticker' && !capture.mimeType.startsWith('image/')) && !selected.preset.inputCapabilities.includes(kind)) throw new AppError('AI_INPUT_DISABLED');
     }
@@ -1763,7 +1763,10 @@ export class AiService implements AiTelegramPort {
   }
 
   private async initialMessages(active: ActiveRun, maxContextBytes = MAX_CONTEXT_BYTES, inlineTextFiles = false): Promise<GenerationRequest['messages']> {
-    const context = this.context(active); const rawTurns = this.store!.conversationRecent(active.scope, active.run.conversationId, 50);
+    const context = this.context(active);
+    const hardware = detectHardwareProfile();
+    const recentLimit = hardware.constrained ? 60 : 120;
+    const rawTurns = this.store!.conversationRecent(active.scope, active.run.conversationId, recentLimit);
     // Reorder queued-run turns so earlier assistant replies precede this run's input turn and later queued user turns are excluded.
     const inputIndex = rawTurns.findIndex(turn => turn.id === active.checkpoint.inputTurnId);
     const turns = inputIndex >= 0 && inputIndex < rawTurns.length - 1
@@ -1811,11 +1814,11 @@ export class AiService implements AiTelegramPort {
           (active.checkpoint.inputDigests ??= []).push({ reference: ref, sha256: createHash('sha256').update(loaded.bytes).digest('hex') });
           const safeName = loaded.name.replace(/[^A-Za-z0-9._ -]/g, '_').slice(0, 128);
           if (inlineTextFiles && loaded.kind === 'document' && loaded.mimeType === 'text/plain') {
-            const maxInlineBytes = 64 * 1024;
+            const maxInlineBytes = hardware.aiMaxInlineTextBytes;
             const truncated = loaded.bytes.byteLength > maxInlineBytes;
             const slice = truncated ? loaded.bytes.subarray(0, maxInlineBytes) : loaded.bytes;
             const decoded = new TextDecoder('utf-8', { fatal: false }).decode(slice);
-            content.push({ type: 'text', text: `[Attached text file: ${safeName}${truncated ? ' (truncated to 64 KiB)' : ''}]\n${decoded}` });
+            content.push({ type: 'text', text: `[Attached text file: ${safeName}${truncated ? ` (truncated to ${Math.round(maxInlineBytes / 1024)} KiB)` : ''}]\n${decoded}` });
           } else {
             content.push({ type: loaded.kind === 'document' ? 'file' : loaded.kind === 'sticker' ? 'image' : loaded.kind,
               mimeType: loaded.mimeType, bytes: loaded.bytes, filename: safeName });
@@ -1973,8 +1976,9 @@ export class AiService implements AiTelegramPort {
         partialText = '';
         let partialReasoning = '';
         const overheadBytes = Buffer.byteLength(JSON.stringify({ system: prefix.system, tools }));
+        const hardwareContextBytes = detectHardwareProfile().aiMaxContextBytes;
         const contextBudget = usageMode
-          ? Math.max(1024, Math.min(128 * 1024, remainingInput - overheadBytes - 1024))
+          ? Math.max(1024, Math.min(hardwareContextBytes, remainingInput - overheadBytes - 1024))
           : Math.max(1024, Math.min(MAX_CONTEXT_BYTES, remainingInput - overheadBytes - 512));
         const inlineTextFiles = selection.provider.protocol === 'openai-chat-completions' || !selection.preset.inputCapabilities.includes('document');
         const messages = checkpoint.native ? [] : await this.initialMessages(active, contextBudget, inlineTextFiles);
@@ -1988,8 +1992,10 @@ export class AiService implements AiTelegramPort {
             return { ...result, name: providerToolName(result.name), result: payload };
           }) as ProviderToolResult[]
           : undefined;
+        const cacheKey = `misaka_${createHash('sha256').update(`${aiScopeId(active.scope)}:${active.run.conversationId}:${selection.preset.id}`).digest('hex').slice(0, 32)}`;
         const request: GenerationRequest & { maxInputTokens: number; maxOutputTokens: number } = { system: prefix.system, messages, tools,
-          maxInputTokens: remainingInput, maxOutputTokens: remainingOutput, ...(checkpoint.native ? { continuation: checkpoint.native as unknown as NativeContinuation,
+          maxInputTokens: remainingInput, maxOutputTokens: remainingOutput, cacheKey,
+          ...(checkpoint.native ? { continuation: checkpoint.native as unknown as NativeContinuation,
             toolResults: providerToolResults } : {}),
           ...(toolBudgetExhausted ? { toolChoice: 'none' as const } : {}) };
         const pricing = selection.preset.pricing;
@@ -2018,7 +2024,7 @@ export class AiService implements AiTelegramPort {
             throwIfAborted(workSignal); throwIfAborted(effectiveSignal);
             if (delta) touch();
             const text = partialText + delta;
-            if (text.length > aiOutputTextLimits.characters || Buffer.byteLength(JSON.stringify(text)) > aiOutputTextLimits.bytes) throw new AppError('AI_OUTPUT_LIMIT');
+            if (text.length > aiTotalOutputTextLimits.characters || Buffer.byteLength(JSON.stringify(text)) > aiTotalOutputTextLimits.bytes) throw new AppError('AI_OUTPUT_LIMIT');
             partialText = text;
             // A provider deadline must not retire the delivery channel before its failure notice.
             const visible = sanitizeAssistantOutput(text, { group: !active.scope.ownerId, streaming: true });
@@ -2029,7 +2035,7 @@ export class AiService implements AiTelegramPort {
         this.selection(this.context(active));
         active.billingBeforeRequest = undefined;
         if (generated.cleanup) checkpoint.files = json(generated.cleanup, 8192) as AiJsonValue[];
-        if (generated.text.length > aiOutputTextLimits.characters || Buffer.byteLength(JSON.stringify(generated.text)) > aiOutputTextLimits.bytes) throw new AppError('AI_OUTPUT_LIMIT');
+        if (generated.text.length > aiTotalOutputTextLimits.characters || Buffer.byteLength(JSON.stringify(generated.text)) > aiTotalOutputTextLimits.bytes) throw new AppError('AI_OUTPUT_LIMIT');
         partialText = generated.text;
         if (generated.usage.inputTokens !== undefined && generated.usage.inputTokens > request.maxInputTokens) throw new AppError('AI_CONTEXT_LIMIT');
         if (generated.usage.outputTokens !== undefined && generated.usage.outputTokens > request.maxOutputTokens) throw new AppError('AI_OUTPUT_LIMIT');
@@ -2049,7 +2055,7 @@ export class AiService implements AiTelegramPort {
           if (!generated.continuation) throw new AppError('INVALID_OUTPUT');
           const allowedCount = Math.min(remainingCalls, generated.toolCalls.length);
           checkpoint.calls += allowedCount;
-          checkpoint.native = json(generated.continuation, 196_000);
+          checkpoint.native = json(generated.continuation, detectHardwareProfile().aiMaxContinuationBytes);
           checkpoint.pending = generated.toolCalls.map((call, index) => {
             const name = toolNames.get(call.name);
             if (!name) throw new AppError('FORBIDDEN');
@@ -2197,6 +2203,7 @@ export class AiService implements AiTelegramPort {
       if (error instanceof AppError && error.code === 'UNAVAILABLE') throw new AppError('AI_PROVIDER_AUTH');
       throw error;
     }
+    const hardware = detectHardwareProfile();
     return { protocol: selection.provider.protocol, origin: new URL(selection.provider.baseUrl).origin,
       basePath: new URL(selection.provider.baseUrl).pathname, model: selection.preset.model, apiKey,
       ...(selection.provider.anthropicVersion ? { anthropicVersion: selection.provider.anthropicVersion } : {}),
@@ -2207,8 +2214,8 @@ export class AiService implements AiTelegramPort {
       ...(selection.preset.chatTokenLimit ? { chatTokenLimit: selection.preset.chatTokenLimit } : {}),
       ...(selection.preset.reasoningEffort ? { reasoningEffort: selection.preset.reasoningEffort } : {}),
       capabilities: { input: selection.preset.inputCapabilities.map(value => value === 'document' ? 'file' : value), output: selection.preset.outputCapabilities },
-      limits: { requestBytes: 2_097_152, responseBytes: 2 * 1024 * 1024, textBytes: aiOutputTextLimits.bytes, continuationBytes: 192_000,
-        toolArgumentsBytes: 32_768, toolCalls: 16, artifactBytes: 1_048_576, timeoutMs: Math.min(selection.preset.budget.maxDurationMs, 120_000) } };
+      limits: { requestBytes: hardware.aiMaxRequestBytes, responseBytes: 4 * 1024 * 1024, textBytes: aiTotalOutputTextLimits.bytes, continuationBytes: hardware.aiMaxContinuationBytes,
+        toolArgumentsBytes: 65_536, toolCalls: 32, artifactBytes: MAX_GENERATED_FILE_BYTES, timeoutMs: Math.min(selection.preset.budget.maxDurationMs, 120_000) } };
   }
 
   private async releaseStoppedRun(scope: AiScope, run: AiRun): Promise<void> {
@@ -2239,7 +2246,8 @@ export class AiService implements AiTelegramPort {
   private acceptToolResult(active: ActiveRun, call: ProviderToolCall, result: ActionResult): void {
     if (result.status === 'pending_confirmation') throw new AppError('CONFIRMATION_REQUIRED');
     const safe = JSON.stringify(result);
-    const projected = Buffer.byteLength(safe) <= 16_384 ? json(result, 16_384) : { status: result.status, omitted: true, reason: 'output_limit' };
+    const maxToolResultBytes = detectHardwareProfile().aiMaxToolResultBytes;
+    const projected = Buffer.byteLength(safe) <= maxToolResultBytes ? json(result, maxToolResultBytes) : { status: result.status, omitted: true, reason: 'output_limit' };
     this.store!.recordPut(active.scope, 'receipt', { payload: json({ runId: active.run.id, toolCallId: call.id, actionId: call.name, result: projected }), conversationId: active.run.conversationId });
     this.store!.turnAppend(active.scope, active.run.conversationId, [{ actorId: active.run.actorId, role: 'tool',
       content: JSON.stringify(historyReceiptSchema.parse({ kind: 'action-receipt', runId: active.run.id, action: call.name,
@@ -2255,7 +2263,7 @@ export class AiService implements AiTelegramPort {
     throwIfAborted(signal);
     const context = this.context(active);
     this.selection(context);
-    if (generated.text.length > aiOutputTextLimits.characters || Buffer.byteLength(JSON.stringify(generated.text)) > aiOutputTextLimits.bytes) throw new AppError('AI_OUTPUT_LIMIT');
+    if (generated.text.length > aiTotalOutputTextLimits.characters || Buffer.byteLength(JSON.stringify(generated.text)) > aiTotalOutputTextLimits.bytes) throw new AppError('AI_OUTPUT_LIMIT');
     if ((generated.artifacts?.length ?? 0) > 3 || (generated.artifacts ?? []).some(file => !file.bytes.byteLength || file.bytes.byteLength > MAX_GENERATED_FILE_BYTES)) throw new AppError('CAPACITY');
     const deliveredText = sanitizeAssistantOutput(generated.text, { group: !active.scope.ownerId });
     const savedRefs: string[] = [...(active.generatedArtifacts ?? [])];

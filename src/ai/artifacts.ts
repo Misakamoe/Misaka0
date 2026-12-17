@@ -1,8 +1,9 @@
+import { MAX_AI_UPLOAD_BYTES } from '../../shared/schemas/ai.js';
 import { AppError } from '../errors.js';
 import type { AiCapturedFile } from './telegram-port.js';
 
-export function validateAiFile(file: AiCapturedFile, input: Uint8Array): void {
-  if (!input.byteLength || input.byteLength !== file.size || input.byteLength > 1_048_576) throw new AppError('CAPACITY');
+export function validateAiFile(file: AiCapturedFile, input: Uint8Array, maxBytes = MAX_AI_UPLOAD_BYTES): void {
+  if (!input.byteLength || input.byteLength !== file.size || input.byteLength > maxBytes) throw new AppError('CAPACITY');
   const bytes = Buffer.from(input.buffer, input.byteOffset, input.byteLength);
   const starts = (signature: string, offset = 0) => bytes.subarray(offset, offset + signature.length).toString('latin1') === signature;
   let valid = false;
@@ -38,7 +39,7 @@ export function validateAiFile(file: AiCapturedFile, input: Uint8Array): void {
     } else if (file.mimeType === 'image/gif' && bytes.length >= 13 && (starts('GIF87a') || starts('GIF89a'))) {
       width = bytes.readUInt16LE(6); height = bytes.readUInt16LE(8); valid = true;
     }
-    if (width < 1 || height < 1 || width > 4096 || height > 4096 || width * height > 4_000_000) throw new AppError('CAPACITY');
+    if (width < 1 || height < 1 || width > 8192 || height > 8192 || width * height > 25_000_000) throw new AppError('CAPACITY');
   } else if (file.kind === 'audio') {
     valid = file.mimeType === 'audio/ogg' && starts('OggS') || file.mimeType === 'audio/flac' && starts('fLaC')
       || ['audio/wav', 'audio/x-wav'].includes(file.mimeType) && starts('RIFF') && starts('WAVE', 8)

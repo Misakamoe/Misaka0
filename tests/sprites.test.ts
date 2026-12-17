@@ -184,11 +184,11 @@ describe('SpritesService', () => {
     });
     expect(timedOut.stderr).toContain('Command timed out');
 
-    // argv + env forwarding and UTF-8 / JSON-byte-budget clipping (stays below 16 KiB tool envelope)
+    // argv + env forwarding and UTF-8 / JSON-byte-budget clipping (stays below adaptive 24 KiB minimum tool envelope)
     execResponseBody = JSON.stringify({
       type: 'exec',
       exit_status: 0,
-      stdout: `${'中'.repeat(6000)}🚀`,
+      stdout: `${'中'.repeat(8000)}🚀`,
       stderr: 'warn: partial stderr\n',
       truncated: false,
     });
@@ -206,7 +206,7 @@ describe('SpritesService', () => {
     });
     expect(clipped.truncated).toBe(true);
     expect(clipped.stderr).toBe('warn: partial stderr\n');
-    expect(Buffer.byteLength(JSON.stringify({ status: 'succeeded', data: clipped }), 'utf8')).toBeLessThanOrEqual(16_384);
+    expect(Buffer.byteLength(JSON.stringify({ status: 'succeeded', data: clipped }), 'utf8')).toBeLessThanOrEqual(24_576);
   });
 
   it('enforces private superadmin scope, optional confirmation toggle, and registers into AI tool catalog', async () => {

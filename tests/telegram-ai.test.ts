@@ -16,6 +16,7 @@ import { createAiTelegramAdapter } from '../src/telegram/ai.js';
 import { commands } from '../src/telegram/commands.js';
 import { translator } from '../src/i18n.js';
 import { AppError } from '../src/errors.js';
+import { detectHardwareProfile } from '../src/resources.js';
 import { buttonRows, callbacks, recordContent, richText, telegramMessage } from './support/telegram.js';
 import { offlineStickers } from './support/core.js';
 
@@ -183,7 +184,7 @@ describe('AI Telegram routing and owned input', () => {
     expect(f.capture).toHaveBeenCalledWith(expect.objectContaining({ actorId: 3 }), expect.objectContaining({ kind: 'document', fileId: 'file', size: 4 }));
     expect(f.execute.mock.calls[0]![2]).toMatchObject({ text: '', attachments: [expect.stringMatching(/^owned-/)] });
     await f.bot.handleUpdate(update('/ai explain', { extra: { video: { file_id: 'video', file_unique_id: 'unique', duration: 1, width: 8, height: 8 } } }));
-    await f.bot.handleUpdate(update('/ai explain', { extra: { document: { file_id: 'huge', file_unique_id: 'unique', mime_type: 'text/plain', file_size: 1_048_577 } } }));
+    await f.bot.handleUpdate(update('/ai explain', { extra: { document: { file_id: 'huge', file_unique_id: 'unique', mime_type: 'text/plain', file_size: detectHardwareProfile().aiMaxFileBytes + 1 } } }));
     expect(f.capture).toHaveBeenCalledTimes(1);
   });
 
@@ -233,14 +234,16 @@ describe('AI Telegram routing and owned input', () => {
     expect(f.execute.mock.calls.filter(call => call[1] === 'ai.run.start')).toHaveLength(1);
   });
 
-  it('selects a photo variant within 1 MiB and enforces that same aggregate album limit', async () => {
+  it('selects a photo variant within the adaptive upload cap and enforces that same aggregate album limit', async () => {
     vi.useFakeTimers(); const f = fixture();
+    const cap = detectHardwareProfile().aiMaxFileBytes;
+    const half = Math.floor(cap / 2);
     await f.bot.handleUpdate(update('', { extra: { photo: [
-      { file_id: 'owned-small', file_unique_id: 'small', width: 512, height: 512, file_size: 1_048_576 },
-      { file_id: 'too-large', file_unique_id: 'large', width: 1024, height: 1024, file_size: 1_048_577 },
+      { file_id: 'owned-small', file_unique_id: 'small', width: 512, height: 512, file_size: cap },
+      { file_id: 'too-large', file_unique_id: 'large', width: 1024, height: 1024, file_size: cap + 1 },
     ] } }));
-    expect(f.capture).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ fileId: 'owned-small', size: 1_048_576 }));
-    for (const [album, size] of [['at-limit', 524_288], ['over-limit', 524_289]] as const) {
+    expect(f.capture).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ fileId: 'owned-small', size: cap }));
+    for (const [album, size] of [['at-limit', half], ['over-limit', half + 1]] as const) {
       for (let index = 0; index < 2; index++) await f.bot.handleUpdate(update('', { extra: { media_group_id: album,
         photo: [{ file_id: `${album}-${index}`, file_unique_id: `${album}-${index}`, width: 512, height: 512, file_size: size }] } }));
       await vi.advanceTimersByTimeAsync(700);
@@ -1389,5 +1392,29 @@ describe('AI management panel lifecycle', () => {
     const starts = f.execute.mock.calls.filter(c => c[1] === 'ai.run.start');
     expect(starts).toHaveLength(1);
     expect(starts[0]![2]).toMatchObject({ text: 'Parse this XML', attachments: [expect.stringMatching(/^owned-\d+$/)] });
+  });
+
+  it('splits long AI rich-text answers (>30k chars) into multiple sequential rich messages instead of failing', async () => {
+    const f = fixture(true);
+    const controller = new AbortController();
+    const target: AiDeliveryTarget = {
+      runId: 'long-run-1',
+      conversationId: 'conv-long-1',
+      botId: 12345,
+      actorId: 3,
+      chat: { id: 3, type: 'private' },
+      language: 'en',
+    };
+    const longAnswer = Array.from({ length: 40 }, (_, i) => `Section ${i + 1}\n\n${'A'.repeat(1000)}`).join('\n\n');
+    expect(longAnswer.length).toBeGreaterThan(35_000);
+    await f.delivery().started(target, controller.signal);
+    await f.delivery().progress(target, longAnswer, controller.signal);
+    const msgId = await f.delivery().completed(target, longAnswer, controller.signal);
+    expect(msgId).toBeGreaterThan(0);
+    const sentRich = f.calls.filter(item => item.method === 'sendRichMessage');
+    expect(sentRich.length).toBeGreaterThanOrEqual(2);
+    const combined = sentRich.map(item => richText(item.payload.rich_message)).join('\n');
+    expect(combined).toContain('Section 1');
+    expect(combined).toContain('Section 40');
   });
 });

@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { abortable } from '../network.js';
+import { MAX_AI_UPLOAD_BYTES } from '../../shared/schemas/ai.js';
 import { AiFileCleanupError, inlineImageTransport, providerBasePath, type AiProviderDependencies, type GenerationOptions, type GenerationRequest, type NativeContinuation, type PreparedContent, type ProtocolContext, type ProviderFileReference, type ProviderProfile } from './providers.js';
 import { AiProtocolError, boundedJson, type AiRequest } from './transport.js';
 import { object, string } from './protocol-common.js';
@@ -39,7 +40,7 @@ function check(context: FileContext, refs: readonly ProviderFileReference[], act
       || ref.storage !== undefined && ref.storage !== 'inline'
       || (ref.storage === 'inline') !== inlineImageTransport(context.profile)
       || ref.storage === 'inline' && (ref.kind !== 'image' || !imageMimes.includes(ref.mimeType) || ref.providerExpiresAt !== null || ref.expiresAt > Date.now() + leaseMs)
-      || !Number.isSafeInteger(ref.bytes) || ref.bytes < 1 || ref.bytes > 1_048_576 || !Number.isSafeInteger(ref.expiresAt)
+      || !Number.isSafeInteger(ref.bytes) || ref.bytes < 1 || ref.bytes > MAX_AI_UPLOAD_BYTES || !Number.isSafeInteger(ref.expiresAt)
       || ref.providerExpiresAt !== null && (!Number.isSafeInteger(ref.providerExpiresAt) || ref.expiresAt > ref.providerExpiresAt)
       || (ref.kind === undefined) !== (ref.sha256 === undefined)
       || ref.kind !== undefined && (!['image', 'audio', 'file'].includes(ref.kind) || typeof ref.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(ref.sha256))
@@ -225,7 +226,7 @@ export async function prepareFiles(context: ProtocolContext, request: Generation
   if (inlineImageTransport(context.profile)) for (const message of request.messages) for (const part of message.content) {
     if (part.type === 'text') continue;
     if (message.role !== 'user' || part.type !== 'image' || !context.profile.capabilities.input.includes('image') || !imageMimes.includes(part.mimeType)) throw new AiProtocolError('UNSUPPORTED', undefined, false);
-    if (!(part.bytes instanceof Uint8Array) || part.bytes.buffer instanceof SharedArrayBuffer || !part.bytes.byteLength || part.bytes.byteLength > 1_048_576) throw new AiProtocolError('TOO_LARGE', undefined, false);
+    if (!(part.bytes instanceof Uint8Array) || part.bytes.buffer instanceof SharedArrayBuffer || !part.bytes.byteLength || part.bytes.byteLength > MAX_AI_UPLOAD_BYTES) throw new AiProtocolError('TOO_LARGE', undefined, false);
   }
   for (const message of request.messages) for (const part of message.content) {
     if (part.type === 'text') continue;

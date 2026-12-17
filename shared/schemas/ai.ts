@@ -39,8 +39,12 @@ export const aiProviderSchema = z.strictObject({
   credentialRef: aiCredentialRefSchema, enabled: z.boolean(), anthropicVersion: z.iso.date().optional(),
   headers: aiCustomHeadersSchema.optional(),
 }).refine(value => allowedEndpoint(value.baseUrl, value.allowedOrigins), { message: 'INVALID_INPUT' });
+export const MAX_AI_UPLOAD_BYTES = 10 * 1024 * 1024;
+export const MAX_AI_INPUT_TOKENS = 1_048_576;
+export const MAX_AI_OUTPUT_TOKENS = 128_000;
+
 export const aiBudgetSchema = z.strictObject({
-  maxInputTokens: integer.min(1).max(131_072), maxOutputTokens: integer.min(1).max(32_768),
+  maxInputTokens: integer.min(1).max(MAX_AI_INPUT_TOKENS), maxOutputTokens: integer.min(1).max(MAX_AI_OUTPUT_TOKENS),
   maxToolCalls: integer.max(64), maxDurationMs: integer.min(1000).max(600_000),
   maxCostMicros: integer.max(1_000_000_000),
 });
@@ -132,6 +136,7 @@ export type AiLimits = z.infer<typeof aiLimitsSchema>;
 export type AiEnvVar = NonNullable<z.infer<typeof aiSettingsSchema>['envVars']>[number];
 export type AiSettings = z.infer<typeof aiSettingsSchema>;
 export const aiOutputTextLimits = Object.freeze({ characters: 30_720, bytes: 60_000 });
+export const aiTotalOutputTextLimits = Object.freeze({ characters: 120_000, bytes: 240_000 });
 export const aiInteractiveDailyRuns = 0;
 export const aiDefaultTools: readonly string[] = Object.freeze([
   'ai.search', 'ai.fetch', 'ai.preset.invoke', 'ai.files.deliver', 'ai.ui.choices',
@@ -151,7 +156,7 @@ export const aiDefaultTools: readonly string[] = Object.freeze([
   'ai.admin.inspect', 'ai.admin.settings.update',
 ]);
 export function aiInteractiveBudget(): AiBudget {
-  return { maxInputTokens: 128_000, maxOutputTokens: 16_384, maxToolCalls: 24, maxDurationMs: 60_000, maxCostMicros: 100_000 };
+  return { maxInputTokens: MAX_AI_INPUT_TOKENS, maxOutputTokens: 32_768, maxToolCalls: 24, maxDurationMs: 60_000, maxCostMicros: 100_000 };
 }
 export function aiDefaults(): AiSettings {
   return { enabled: false, providers: [], presets: [], grants: [], deniedUserIds: [], limits: {
@@ -178,7 +183,7 @@ export const aiConversationPageSchema = z.strictObject({ items: z.array(aiConver
 export const aiJsonValueSchema = z.json();
 export type AiJsonValue = z.infer<typeof aiJsonValueSchema>;
 export const aiTurnInputSchema = z.strictObject({ actorId: positiveId, role: z.enum(['user', 'assistant', 'tool']),
-  content: z.string().max(32_768), artifacts: z.array(id).max(16).optional(), toolCallId: id.optional(),
+  content: z.string().max(131_072), artifacts: z.array(id).max(16).optional(), toolCallId: id.optional(),
   reasoning: z.string().max(4096).optional(),
 });
 export type AiTurnInput = z.infer<typeof aiTurnInputSchema>;
@@ -219,7 +224,7 @@ export const aiCapturedArtifactSchema = z.strictObject({
   transport: z.literal('telegram'), actorId: positiveId, expires: positiveId,
   file: z.strictObject({ fileId: capturedText(512), uniqueId: capturedText(256),
     kind: z.enum(['image', 'audio', 'document', 'sticker']), mimeType: capturedText(128), name: capturedText(128),
-    size: integer.min(1).max(1_048_576),
+    size: integer.min(1).max(MAX_AI_UPLOAD_BYTES),
   }),
 });
 export type AiCapturedArtifact = z.infer<typeof aiCapturedArtifactSchema>;

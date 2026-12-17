@@ -4,8 +4,8 @@ import { revisionSchema } from './index.js';
 export const DEFAULT_SPRITES_API_BASE_URL = 'https://api.sprites.dev';
 export const DEFAULT_SPRITES_TIMEOUT_MS = 30_000;
 export const MAX_SPRITES_TIMEOUT_MS = 110_000;
-export const MAX_SPRITES_OUTPUT_CHARS = 16_384;
-export const MAX_SPRITES_COMBINED_OUTPUT_BYTES = 14_000;
+export const MAX_SPRITES_OUTPUT_CHARS = 24_576;
+export const MAX_SPRITES_COMBINED_OUTPUT_BYTES = 20_000;
 export const MAX_SPRITES_ENV_VARS = 32;
 export const MAX_SPRITES_ARGV_ITEMS = 64;
 

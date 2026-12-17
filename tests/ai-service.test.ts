@@ -5,7 +5,8 @@ import { Readable } from 'node:stream';
 import { Bot } from 'grammy';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { aiDefaults, aiInteractiveBudget, aiOutputTextLimits, aiSettingsSchema, type AiRunState, type AiSettings } from '../shared/schemas/ai.js';
+import { aiDefaults, aiInteractiveBudget, aiSettingsSchema, aiTotalOutputTextLimits, type AiRunState, type AiSettings } from '../shared/schemas/ai.js';
+import { detectHardwareProfile } from '../src/resources.js';
 import { aiToolCatalogSchema, type AiToolCatalog } from '../shared/schemas/ai-admin.js';
 import type { AiRunStart } from '../shared/schemas/ai-control.js';
 import { emptyInputSchema, type ActionResult } from '../shared/schemas/index.js';
@@ -706,7 +707,8 @@ describe('AI files, cancellation and durable safety', () => {
   });
 
   it('rejects total captured bytes before downloading and rejects mismatched downloaded bytes before model work', async () => {
-    const f = await fixture(); const large = await f.ai.capture(alice(), { ...file, size: 600000 });
+    const f = await fixture(); const halfOver = Math.floor(detectHardwareProfile().aiMaxFileBytes / 2) + 100;
+    const large = await f.ai.capture(alice(), { ...file, size: halfOver });
     expect(await f.executor.execute(alice(), 'ai.run.start', { text: 'oversized', attachments: [large, large] })).toMatchObject({ error: { code: 'CAPACITY' } });
     expect(f.download).not.toHaveBeenCalled(); expect(f.store.safeStatus().turns).toBe(0);
     const ref = await f.ai.capture(alice(), file); f.download.mockResolvedValue(Buffer.from('wrong size'));
@@ -749,12 +751,13 @@ describe('AI files, cancellation and durable safety', () => {
 
   it.each(['stream', 'final', 'continuation', 'arguments', 'artifact'] as const)('enforces the %s byte cap without delivering oversized data', async kind => {
     const f = await fixture();
+    const maxCont = detectHardwareProfile().aiMaxContinuationBytes;
     f.generate.mockImplementation(async (request, options) => {
-      if (kind === 'stream') { await options.onText?.('\u754c'.repeat(Math.floor(aiOutputTextLimits.bytes / 3) + 1), options.signal); return final(); }
-      if (kind === 'final') return final('\u754c'.repeat(Math.floor(aiOutputTextLimits.bytes / 3) + 1));
+      if (kind === 'stream') { await options.onText?.('\u754c'.repeat(Math.floor(aiTotalOutputTextLimits.bytes / 3) + 1), options.signal); return final(); }
+      if (kind === 'final') return final('\u754c'.repeat(Math.floor(aiTotalOutputTextLimits.bytes / 3) + 1));
       if (kind === 'artifact') return { ...final(), artifacts: [{ type: 'image', mimeType: 'image/png', bytes: Buffer.alloc(10 * 1024 * 1024 + 1) }] };
       const result = calls(request, [{ action: 'core.info' }]);
-      if (kind === 'continuation') result.continuation!.records = [{ opaque: 'x'.repeat(196_001) }];
+      if (kind === 'continuation') result.continuation!.records = [{ opaque: 'x'.repeat(maxCont + 1024) }];
       else result.toolCalls[0]!.arguments = { text: 'x'.repeat(32_769) };
       return result;
     });
@@ -937,10 +940,10 @@ describe('usage budgets and scoped policy invalidation', () => {
     const f = await fixture({ settings: selected }); register(f, 'fixture.read', () => true);
     const text = 'A full answer with evidence. '.repeat(700);
     f.generate.mockImplementationOnce(async request => {
-      expect(request.maxOutputTokens).toBe(16_384);
+      expect(request.maxOutputTokens).toBe(32_768);
       return { ...calls(request, [{ action: 'fixture.read' }]), usage: { billable: 'unknown' } };
     }).mockImplementationOnce(async (request, options) => {
-      expect(request).toMatchObject({ maxInputTokens: 128_000, maxOutputTokens: 16_384, toolChoice: 'none' });
+      expect(request).toMatchObject({ maxInputTokens: 1_048_576, maxOutputTokens: 32_768, toolChoice: 'none' });
       await options.onText!(text, options.signal); return { ...final(text), usage: { billable: 'unknown' } };
     });
     const ticket = await start(f); await settled(f, ticket.runId);
@@ -1162,7 +1165,7 @@ describe('search readiness, accounting and real model roundtrips', () => {
       if (!first) {
         const records = (input.body as { input: { type?: string; output?: string }[] }).input;
         const receipt = records.find(item => item.type === 'function_call_output')!.output!;
-        expect(Buffer.byteLength(receipt)).toBeLessThan(8192);
+        expect(Buffer.byteLength(receipt)).toBeLessThanOrEqual(detectHardwareProfile().aiMaxToolResultBytes);
         expect(JSON.parse(receipt)).toMatchObject({ status: 'succeeded', data: { trust: 'untrusted', truncated: true, results: expect.any(Array) } });
       }
       await options.onEvent!({ event: 'message', data: JSON.stringify({ type: 'response.completed', response: { status: 'completed', output: first
@@ -1175,7 +1178,7 @@ describe('search readiness, accounting and real model roundtrips', () => {
     });
     const ticket = await start(f); await settled(f, ticket.runId);
     expect(request).toHaveBeenCalledOnce(); expect(post).toHaveBeenCalledTimes(2);
-    expect(requests.every(input => input.maxOutputTokens === 16_384)).toBe(true);
+    expect(requests.every(input => input.maxOutputTokens === 32_768)).toBe(true);
     expect(f.delivery.completed).toHaveBeenCalledWith(expect.anything(), reply, expect.any(AbortSignal));
     expect(f.store.runGet(aiScope(alice()), ticket.runId)!.continuation).toMatchObject({ calls: 1, costMicros: 5000, billingUnknown: true });
   });

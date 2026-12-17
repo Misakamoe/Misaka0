@@ -68,7 +68,7 @@ const aiAdminSelfUpdateSchema = z.strictObject({
     budgetMode: z.enum(['usage', 'cost']).optional(),
     maxDurationMs: z.number().int().min(5_000).max(300_000).optional(),
     maxToolCalls: z.number().int().min(0).max(64).optional(),
-    maxInputTokens: z.number().int().min(1024).max(1_000_000).optional(),
+    maxInputTokens: z.number().int().min(1024).max(1_048_576).optional(),
     maxOutputTokens: z.number().int().min(256).max(128_000).optional(),
   })).max(16).optional(),
   limits: z.strictObject({
@@ -352,19 +352,20 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
   };
   const projection = (output: z.infer<typeof retrievalOutput>) => {
     const result: z.infer<typeof retrievalOutput> = { ...output, results: [], citations: [], truncated: output.truncated };
-    const maxContentChars = output.usage.operation === 'fetch' ? 4500 : 2000;
+    const maxContentChars = output.usage.operation === 'fetch' ? 16_000 : 3_000;
+    const maxProjectedBytes = output.usage.operation === 'fetch' ? 20_000 : 12_000;
     for (const item of output.results) {
       const titleCut = trimAtBoundary(item.title, 128);
-      const snippetCut = trimAtBoundary(item.snippet, 500);
-      const summaryCut = trimAtBoundary(item.summary, 500);
+      const snippetCut = trimAtBoundary(item.snippet, 800);
+      const summaryCut = trimAtBoundary(item.summary, 1000);
       const contentCut = trimAtBoundary(item.content, maxContentChars);
       let truncated = result.truncated || titleCut.cut || snippetCut.cut || summaryCut.cut || contentCut.cut;
       const next = { ...item, title: titleCut.text, snippet: snippetCut.text, summary: summaryCut.text, content: contentCut.text };
       const citation = output.citations.find(value => value.id === item.citationId);
       const candidate = { ...result, truncated, results: [...result.results, next], citations: [...result.citations, ...(citation ? [{ ...citation, title: citation.title.slice(0, 128) }] : [])] };
-      // Leave room for the Action envelope inside the provider's 8 KiB tool-result limit.
+      // Stay safely inside the adaptive tool-result envelope (minimum 24 KiB on constrained tier).
       for (const field of ['content', 'summary', 'snippet'] as const) {
-        if (!next[field] || Buffer.byteLength(JSON.stringify(candidate)) <= 6000) continue;
+        if (!next[field] || Buffer.byteLength(JSON.stringify(candidate)) <= maxProjectedBytes) continue;
         const original = next[field];
         const chars = Array.from(original);
         let lo = 0;
@@ -372,14 +373,14 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
         while (lo < hi) {
           const mid = Math.ceil((lo + hi) / 2);
           next[field] = chars.slice(0, mid).join('');
-          if (Buffer.byteLength(JSON.stringify(candidate)) <= 6000) lo = mid;
+          if (Buffer.byteLength(JSON.stringify(candidate)) <= maxProjectedBytes) lo = mid;
           else hi = mid - 1;
         }
         next[field] = trimAtBoundary(original, lo).text;
         truncated = true;
         candidate.truncated = true;
       }
-      if (Buffer.byteLength(JSON.stringify(candidate)) > 6000) {
+      if (Buffer.byteLength(JSON.stringify(candidate)) > maxProjectedBytes) {
         result.truncated = true;
         break;
       }

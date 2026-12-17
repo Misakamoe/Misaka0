@@ -32,6 +32,7 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
   const body = { model: context.profile.model, input: wire, ...(request.system ? { instructions: request.system } : {}),
     ...(tools.length ? { tools } : {}),
     stream: true, store: false, include: ['reasoning.encrypted_content'], truncation: 'disabled', max_output_tokens: request.maxOutputTokens ?? 4096,
+    ...(request.cacheKey ? { prompt_cache_key: request.cacheKey } : {}),
     ...(context.profile.reasoningEffort ? { reasoning: { effort: context.profile.reasoningEffort } } : {}),
     ...(request.toolChoice ? { tool_choice: request.toolChoice } : {}) };
   await enforceInputBudget(context, request, body, options, { ...body, input: records });
@@ -156,7 +157,17 @@ async function generateChat(context: ProtocolContext, request: GenerationRequest
       }
       if (data.usage) {
         const usage = object(data.usage);
-        output.usage = { inputTokens: token(usage.prompt_tokens), outputTokens: token(usage.completion_tokens), totalTokens: token(usage.total_tokens), billable: true };
+        const promptDetails = usage.prompt_tokens_details && typeof usage.prompt_tokens_details === 'object' && !Array.isArray(usage.prompt_tokens_details)
+          ? usage.prompt_tokens_details as Record<string, unknown>
+          : undefined;
+        const cached = promptDetails?.cached_tokens !== undefined ? token(promptDetails.cached_tokens) : undefined;
+        output.usage = {
+          inputTokens: token(usage.prompt_tokens),
+          outputTokens: token(usage.completion_tokens),
+          totalTokens: token(usage.total_tokens),
+          ...(cached !== undefined ? { cachedInputTokens: cached } : {}),
+          billable: true,
+        };
       }
       const choices = data.choices === undefined || data.choices === null ? [] : list(data.choices);
       if (choices.length > 1) throw new AiProtocolError('UNSUPPORTED');

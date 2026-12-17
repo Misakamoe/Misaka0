@@ -115,7 +115,7 @@ describe('automatic durable AI master key', () => {
 });
 
 describe('fresh personal setup transaction', () => {
-  it.each([['openai-responses', 16_384], ['openai-chat-completions', 16_384], ['openai-responses', 2048]] as const)('enforces real persona/catalog and unknown-usage read-roundtrip budgets: %s/%i', async (protocol, outputLimit) => {
+  it.each([['openai-responses', 32_768], ['openai-chat-completions', 32_768], ['openai-responses', 2048]] as const)('enforces real persona/catalog and unknown-usage read-roundtrip budgets: %s/%i', async (protocol, outputLimit) => {
     const weatherJson = vi.fn(async () => ({ results: [{ id: 1, name: 'Tokyo', country: 'Japan', latitude: 35.68, longitude: 139.69, timezone: 'Asia/Tokyo' }] }));
     const rateJson = vi.fn(async () => { throw new Error('No rate network in same-currency conversion'); });
     const f = await fixture({ weather: { json: weatherJson }, rate: { json: rateJson } });

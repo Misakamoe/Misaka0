@@ -128,12 +128,12 @@ describe('encrypted pre-download artifacts', () => {
   it('accepts strictly bounded capture metadata without fabricating download hashes', () => {
     const input = captured();
     expect(aiCapturedArtifactSchema.parse(input)).toEqual(input);
-    const maximum = { ...input, file: { ...input.file, fileId: 'x'.repeat(512), uniqueId: 'x'.repeat(256), name: 'x'.repeat(128), size: 1_048_576 } };
+    const maximum = { ...input, file: { ...input.file, fileId: 'x'.repeat(512), uniqueId: 'x'.repeat(256), name: 'x'.repeat(128), size: 10 * 1024 * 1024 } };
     expect(aiCapturedArtifactSchema.safeParse(maximum).success).toBe(true);
     for (const field of ['fileId', 'uniqueId', 'name'] as const) {
       expect(aiCapturedArtifactSchema.safeParse({ ...maximum, file: { ...maximum.file, [field]: maximum.file[field] + 'x' } }).success).toBe(false);
     }
-    for (const size of [0, -1, 1.5, 1_048_577, '128']) expect(aiCapturedArtifactSchema.safeParse({ ...input, file: { ...input.file, size } }).success).toBe(false);
+    for (const size of [0, -1, 1.5, 10 * 1024 * 1024 + 1, '128']) expect(aiCapturedArtifactSchema.safeParse({ ...input, file: { ...input.file, size } }).success).toBe(false);
     for (const invalid of [{ ...input, transport: 'http' }, { ...input, actorId: 0 }, { ...input, expires: -1 },
       { ...input, sha256: '0'.repeat(64) }, { ...input, file: { ...input.file, url: 'https://example.invalid/token' } },
       { ...input, file: { ...input.file, name: '\u{1f600}'.repeat(65) } }, { ...input, file: { ...input.file, kind: 'video' } },

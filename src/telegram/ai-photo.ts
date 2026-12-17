@@ -2,6 +2,7 @@ import type { Bot } from 'grammy';
 import type { File } from 'grammy/types';
 import type { ModerationPhoto } from '../modules/moderation-port.js';
 import type { AiCapturedFile } from '../ai/telegram-port.js';
+import { MAX_AI_UPLOAD_BYTES } from '../../shared/schemas/ai.js';
 import { validateAiFile } from '../ai/artifacts.js';
 import { AppError, throwIfAborted } from '../errors.js';
 import { telegramSignal } from './effects.js';
@@ -9,10 +10,11 @@ import { telegramSignal } from './effects.js';
 // Shared transport only. The ordinary AI adapter retains its own modality selector and validation.
 export async function downloadTelegramAiFile(bot: Bot, token: string, file: AiCapturedFile, signal: AbortSignal,
   options: { fetch?: typeof fetch; getFile?: (id: string, signal: AbortSignal) => Promise<File>;
-    validate: (file: AiCapturedFile, bytes: Uint8Array) => void }): Promise<Uint8Array> {
+    validate: (file: AiCapturedFile, bytes: Uint8Array) => void; maxBytes?: number }): Promise<Uint8Array> {
   const request = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
   throwIfAborted(request);
-  if (!Number.isSafeInteger(file.size) || file.size < 1 || file.size > 1_048_576) throw new AppError('INVALID_INPUT');
+  const maxBytes = options.maxBytes ?? MAX_AI_UPLOAD_BYTES;
+  if (!Number.isSafeInteger(file.size) || file.size < 1 || file.size > maxBytes) throw new AppError('INVALID_INPUT');
   let response: Response | undefined;
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   const abort = () => { void (reader ? reader.cancel() : response?.body?.cancel())?.catch(() => undefined); };
@@ -57,7 +59,7 @@ export async function downloadModerationPhoto(bot: Bot, token: string, source: M
     || !/^\d+:[A-Za-z0-9_-]+$/.test(token)) throw new AppError('INVALID_INPUT');
   const mimeType = 'image/jpeg';
   const file: AiCapturedFile = { ...source, kind: 'image', name: 'photo.jpg', mimeType };
-  const bytes = await downloadTelegramAiFile(bot, token, file, signal, { validate: validateAiFile,
+  const bytes = await downloadTelegramAiFile(bot, token, file, signal, { validate: (item, data) => validateAiFile(item, data, 1_048_576), maxBytes: 1_048_576,
     getFile: async (id, request) => {
       const info = await bot.api.getFile(id, telegramSignal(request));
       if (info.file_unique_id !== source.uniqueId) throw new AppError('INVALID_INPUT');

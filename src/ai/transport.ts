@@ -43,10 +43,10 @@ export interface ProtocolLimits {
 }
 export const DEFAULT_PROTOCOL_LIMITS: Readonly<ProtocolLimits> = Object.freeze({
   requestBytes: 1024 * 1024, responseBytes: 8 * 1024 * 1024, eventBytes: 512 * 1024, events: 32_768,
-  textBytes: 128 * 1024, toolCalls: 32, toolArgumentsBytes: 128 * 1024, continuationBytes: 2 * 1024 * 1024,
+  textBytes: 256 * 1024, toolCalls: 32, toolArgumentsBytes: 128 * 1024, continuationBytes: 2 * 1024 * 1024,
   artifactBytes: 1024 * 1024, timeoutMs: 60_000,
 });
-const ceilings: ProtocolLimits = { requestBytes: 8 * 1024 * 1024, responseBytes: 16 * 1024 * 1024, eventBytes: 16 * 1024 * 1024,
+const ceilings: ProtocolLimits = { requestBytes: 16 * 1024 * 1024, responseBytes: 16 * 1024 * 1024, eventBytes: 16 * 1024 * 1024,
   events: 65_536, textBytes: 512 * 1024, toolCalls: 64, toolArgumentsBytes: 256 * 1024, continuationBytes: 4 * 1024 * 1024,
   artifactBytes: 10 * 1024 * 1024, timeoutMs: 120_000 };
 export function protocolLimits(overrides: Partial<ProtocolLimits> = {}): ProtocolLimits {

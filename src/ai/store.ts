@@ -9,7 +9,7 @@ import {
   aiDefaults, aiDefaultTools, aiInteractiveBudget, aiInteractiveDailyRuns, aiJsonValueSchema, aiMemoryPutInputSchema, aiMemorySchema,
   aiPageInputSchema, aiRecordKindSchema, aiRecordPutInputSchema, aiRecordSchema, aiRunCreateInputSchema,
   aiRunSchema, aiRunUpdateInputSchema, aiSafeStatusSchema, aiScopeSchema, aiSettingsSchema,
-  aiSettingsSnapshotSchema, aiTurnInputSchema, aiTurnSchema,
+  aiSettingsSnapshotSchema, aiTurnInputSchema, aiTurnSchema, MAX_AI_INPUT_TOKENS, MAX_AI_OUTPUT_TOKENS,
   type AiConversation, type AiCredentialChange, type AiMemory, type AiPage, type AiPageInput, type AiRecord,
   type AiRecordKind, type AiRun, type AiSafeStatus, type AiScope, type AiSettings, type AiSettingsSnapshot,
   type AiTurn, type AiTurnInput,
@@ -33,7 +33,7 @@ const rowSchema = z.strictObject({
 });
 type Row = z.infer<typeof rowSchema>;
 type RowData = Omit<Row, 'sequence' | 'ciphertext'>;
-const usageAmountSchema = z.strictObject({ inputTokens: number.max(131_072 * 65), outputTokens: number.max(32_768 * 65), costMicros: number.max(1_000_000_000) });
+const usageAmountSchema = z.strictObject({ inputTokens: number.max(MAX_AI_INPUT_TOKENS * 65), outputTokens: number.max(MAX_AI_OUTPUT_TOKENS * 65), costMicros: number.max(1_000_000_000) });
 const usageFields = { id: identifier, period: z.iso.date(),
   runId: identifier.optional(), reserved: usageAmountSchema, actual: usageAmountSchema.nullable(),
   budgetMode: z.enum(['cost', 'usage']).optional(),
@@ -279,7 +279,7 @@ export class AiStore implements AiCredentialBackend {
   private decode(row: Row): unknown {
     try {
       const value: unknown = JSON.parse(this.#cipher.open(row.ciphertext, row.scope, this.purpose(row)));
-      serialize(value, row.kind === 'run' ? 262_144 : 65_536);
+      serialize(value, row.kind === 'run' ? 1_048_576 : row.kind === 'turn' ? 262_144 : 65_536);
       const base = { id: row.id, sequence: row.sequence, revision: row.revision, createdAt: row.created_at, updatedAt: row.updated_at };
       if (row.kind === 'conversation') return parse(aiConversationSchema, { ...base, ...parse(z.strictObject({ title: z.string().max(160) }), value) }, 'STORAGE_ERROR');
       if (row.kind === 'turn') return parse(aiTurnSchema, { ...base, conversationId: row.parent, ...parse(aiTurnInputSchema, value) }, 'STORAGE_ERROR');
@@ -332,7 +332,7 @@ export class AiStore implements AiCredentialBackend {
   private insert(scope: string, kind: string, value: unknown, fields: Partial<Pick<RowData, 'id' | 'parent' | 'state' | 'due_at' | 'amount'>> = {}): Row {
     const now = this.timestamp();
     const data: RowData = { id: randomUUID(), scope, kind, parent: '', revision: 0, state: '', due_at: '', amount: 0, created_at: now, updated_at: now, ...fields };
-    const ciphertext = this.#cipher.seal(serialize(value, kind === 'run' ? 262_144 : 65_536), scope, this.purpose(data));
+    const ciphertext = this.#cipher.seal(serialize(value, kind === 'run' ? 1_048_576 : kind === 'turn' ? 262_144 : 65_536), scope, this.purpose(data));
     const result = this.statement('INSERT INTO entries(id,scope,kind,parent,revision,state,due_at,amount,created_at,updated_at,ciphertext) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
       .run(data.id, data.scope, data.kind, data.parent, data.revision, data.state, data.due_at, data.amount, data.created_at, data.updated_at, ciphertext);
     return { ...data, sequence: Number(result.lastInsertRowid), ciphertext };
@@ -340,7 +340,7 @@ export class AiStore implements AiCredentialBackend {
 
   private update(row: Row, value: unknown, fields: Partial<Pick<RowData, 'state' | 'due_at' | 'amount'>> = {}): Row {
     const data = { ...row, ...fields, revision: row.revision + 1, updated_at: this.timestamp() };
-    const ciphertext = this.#cipher.seal(serialize(value, row.kind === 'run' ? 262_144 : 65_536), row.scope, this.purpose(data));
+    const ciphertext = this.#cipher.seal(serialize(value, row.kind === 'run' ? 1_048_576 : row.kind === 'turn' ? 262_144 : 65_536), row.scope, this.purpose(data));
     const result = this.statement('UPDATE entries SET revision=?,state=?,due_at=?,amount=?,updated_at=?,ciphertext=? WHERE scope=? AND kind=? AND id=? AND revision=?')
       .run(data.revision, data.state, data.due_at, data.amount, data.updated_at, ciphertext, row.scope, row.kind, row.id, row.revision);
     if (result.changes !== 1) throw new AppError('CONFLICT');
@@ -514,7 +514,7 @@ export class AiStore implements AiCredentialBackend {
 
   conversationRecent(scope: AiScope, id: string, limit = 20): AiTurn[] {
     const key = scopeKey(scope);
-    parse(number.min(1).max(50), limit);
+    parse(number.min(1).max(200), limit);
     this.requiredRow(key, 'conversation', id);
     return this.statement("SELECT * FROM entries WHERE scope=? AND kind='turn' AND parent=? ORDER BY sequence DESC LIMIT ?")
       .all(key, id, limit).reverse().map(row => this.decode(parse(rowSchema, row, 'STORAGE_ERROR')) as AiTurn);
@@ -562,7 +562,7 @@ export class AiStore implements AiCredentialBackend {
 
   runCreate(scope: AiScope, input: z.input<typeof aiRunCreateInputSchema>): AiRun {
     const key = scopeKey(scope);
-    serialize(input, 262_144);
+    serialize(input, 1_048_576);
     const valid = parse(aiRunCreateInputSchema, input);
     if (scope.ownerId !== undefined && valid.actorId !== scope.ownerId) throw new AppError('FORBIDDEN');
     return this.transaction(() => {
@@ -599,7 +599,7 @@ export class AiStore implements AiCredentialBackend {
   }
   runUpdate(scope: AiScope, id: string, input: z.input<typeof aiRunUpdateInputSchema>): AiRun {
     const key = scopeKey(scope);
-    serialize(input, 262_144);
+    serialize(input, 1_048_576);
     const valid = parse(aiRunUpdateInputSchema, input);
     return this.transaction(() => {
       const row = this.requiredRow(key, 'run', id, valid.revision);

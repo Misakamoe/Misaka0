@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { aiDefaultTools, aiInteractiveBudget, type AiPreset, type AiReasoningEffort, type AiSettings } from '../../../shared/schemas/ai';
+import { aiDefaultTools, aiInteractiveBudget, MAX_AI_INPUT_TOKENS, MAX_AI_OUTPUT_TOKENS, type AiPreset, type AiReasoningEffort, type AiSettings } from '../../../shared/schemas/ai';
 import { aiProviderModelsResultSchema } from '../../../shared/schemas/ai-admin';
 import { errorCode, query } from '../api';
 import { NumberInput } from '../NumberInput';
@@ -36,8 +36,8 @@ export function PresetPanel({
   const [inputs, setInputs] = useState<AiPreset['inputCapabilities']>(['text']);
   const [outputs, setOutputs] = useState<AiPreset['outputCapabilities']>(['text']);
   const [budgetMode, setBudgetMode] = useState<'usage' | 'cost'>('usage');
-  const [maxInputTokens, setMaxInputTokens] = useState(65_536);
-  const [maxOutputTokens, setMaxOutputTokens] = useState(8192);
+  const [maxInputTokens, setMaxInputTokens] = useState(MAX_AI_INPUT_TOKENS);
+  const [maxOutputTokens, setMaxOutputTokens] = useState(32_768);
   const [maxToolCalls, setMaxToolCalls] = useState(24);
   const [maxDurationSec, setMaxDurationSec] = useState(60);
   const [maxCostMicros, setMaxCostMicros] = useState(100_000);
@@ -148,8 +148,8 @@ export function PresetPanel({
       outputCapabilities: outputs,
       budgetMode,
       budget: {
-        maxInputTokens: Math.max(1, Math.min(131_072, Math.round(maxInputTokens))),
-        maxOutputTokens: Math.max(1, Math.min(32_768, Math.round(maxOutputTokens))),
+        maxInputTokens: Math.max(1, Math.min(MAX_AI_INPUT_TOKENS, Math.round(maxInputTokens))),
+        maxOutputTokens: Math.max(1, Math.min(MAX_AI_OUTPUT_TOKENS, Math.round(maxOutputTokens))),
         maxToolCalls: Math.max(0, Math.min(64, Math.round(maxToolCalls))),
         maxDurationMs: Math.max(1000, Math.min(600_000, Math.round(maxDurationSec * 1000))),
         maxCostMicros: Math.max(0, Math.min(1_000_000_000, Math.round(maxCostMicros))),
@@ -241,24 +241,24 @@ export function PresetPanel({
             {outputCaps.map(cap => <label key={cap}><input type="checkbox" checked={outputs.includes(cap)} disabled={disabled} onChange={() => toggleCap(outputs, cap, setOutputs)} />{t(`ai.presets.caps.${cap}`)}</label>)}
           </div>
         </div>
-        <div>
+        {budgetMode === 'cost' && <div>
           <label htmlFor="ai-preset-budget-mode">{t('ai.presets.budgetMode')}</label>
           <select id="ai-preset-budget-mode" value={budgetMode} disabled={disabled} onChange={event => setBudgetMode(event.target.value as 'usage' | 'cost')}>
             <option value="usage">{t('ai.presets.modes.usage')}</option>
             <option value="cost">{t('ai.presets.modes.cost')}</option>
           </select>
-        </div>
+        </div>}
         <div>
           <label htmlFor="ai-preset-duration">{t('ai.presets.maxDurationSec')}</label>
           <NumberInput id="ai-preset-duration" min={1} max={600} value={maxDurationSec} disabled={disabled} onValueChange={setMaxDurationSec} />
         </div>
         <div>
           <label htmlFor="ai-preset-in-tokens">{t('ai.presets.maxInputTokens')}</label>
-          <NumberInput id="ai-preset-in-tokens" min={1} max={131_072} value={maxInputTokens} disabled={disabled} onValueChange={setMaxInputTokens} />
+          <NumberInput id="ai-preset-in-tokens" min={1} max={MAX_AI_INPUT_TOKENS} value={maxInputTokens} disabled={disabled} onValueChange={setMaxInputTokens} />
         </div>
         <div>
           <label htmlFor="ai-preset-out-tokens">{t('ai.presets.maxOutputTokens')}</label>
-          <NumberInput id="ai-preset-out-tokens" min={1} max={32_768} value={maxOutputTokens} disabled={disabled} onValueChange={setMaxOutputTokens} />
+          <NumberInput id="ai-preset-out-tokens" min={1} max={MAX_AI_OUTPUT_TOKENS} value={maxOutputTokens} disabled={disabled} onValueChange={setMaxOutputTokens} />
         </div>
         <div>
           <label htmlFor="ai-preset-reasoning">{t('ai.presets.reasoningEffort')}</label>
@@ -322,7 +322,7 @@ export function PresetPanel({
           </div>
         </div>
         <div className="ai-card-meta">
-          <span>{t(`ai.presets.modes.${preset.budgetMode ?? 'cost'}`)}</span>
+          {preset.budgetMode === 'cost' && <span>{t('ai.presets.modes.cost')}</span>}
           <span>{preset.budget.maxInputTokens} / {preset.budget.maxOutputTokens} tokens</span>
         </div>
       </article>)}

@@ -480,7 +480,7 @@ describe('media input-token admission', () => {
   it('rejects invalid/exhausted limits and compatible tiny binary classes before any network', async () => {
     const content = [{ type: 'image' as const, mimeType: 'image/png', bytes: Buffer.from('tiny') }];
     const mock = fixture('openai-responses', content);
-    for (const maxInputTokens of [-1, 0.5, 131_073, NaN, '100']) {
+    for (const maxInputTokens of [-1, 0.5, 1_048_577, NaN, '100']) {
       await expect(mock.provider.generate({ ...message(content), maxInputTokens } as GenerationRequest, { signal: signal() })).rejects.toMatchObject({ code: 'INVALID_INPUT', billable: false });
     }
     await expect(mock.provider.generate({ ...message(content), maxInputTokens: 0 }, { signal: signal() })).rejects.toMatchObject({ code: 'INPUT_LIMIT', billable: false });

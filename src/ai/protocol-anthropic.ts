@@ -30,8 +30,29 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
   const maxTokens = request.maxOutputTokens ?? 4096;
   const effortBudgets = { low: 2048, medium: 8192, high: 16_384, xhigh: 24_576 } as const;
   const thinkingBudget = context.profile.reasoningEffort ? Math.min(effortBudgets[context.profile.reasoningEffort], Math.max(1024, maxTokens - 1024)) : undefined;
-  const toolDefinitions = (request.tools ?? []).map(tool => ({ name: tool.name, description: tool.description, input_schema: cleanToolSchema(tool.inputSchema) }));
-  const body = { model: context.profile.model, messages: records, ...(request.system ? { system: request.system } : {}),
+  const cacheControl = { type: 'ephemeral' } as const;
+  const cachedSystem = request.system && request.cacheKey
+    ? [{ type: 'text', text: request.system, cache_control: cacheControl }]
+    : request.system;
+  const toolDefinitions = (request.tools ?? []).map((tool, idx, arr) => ({
+    name: tool.name,
+    description: tool.description,
+    input_schema: cleanToolSchema(tool.inputSchema),
+    ...(request.cacheKey && idx === arr.length - 1 ? { cache_control: cacheControl } : {}),
+  }));
+  const wireRecords = request.cacheKey && records.length >= 2
+    ? records.map((record, idx) => {
+      if (idx !== records.length - 2) return record;
+      const items = Array.isArray(record.content) ? record.content : undefined;
+      if (!items?.length) return record;
+      const last = items[items.length - 1];
+      if (!last || typeof last !== 'object' || Array.isArray(last)) return record;
+      const lastBlock = last as Record<string, unknown>;
+      if (lastBlock.type === 'thinking' || lastBlock.type === 'redacted_thinking') return record;
+      return { ...record, content: [...items.slice(0, -1), { ...lastBlock, cache_control: cacheControl }] };
+    })
+    : records;
+  const body = { model: context.profile.model, messages: wireRecords, ...(cachedSystem ? { system: cachedSystem } : {}),
     ...(toolDefinitions.length ? { tools: toolDefinitions } : {}),
     max_tokens: maxTokens, stream: true,
     ...(thinkingBudget && maxTokens > 1024 ? { thinking: { type: 'enabled', budget_tokens: thinkingBudget } } : {}),

@@ -147,7 +147,7 @@ describe('encrypted SQLite store', () => {
     expect(store.safeStatus().turns).toBe(7);
     expect(store.conversationRecent(alice, c.id, 2).map(item => item.content)).toEqual(['turn-5', 'turn-6']);
     expect(() => store.conversationRecent(bob, c.id, 2)).toThrow('NOT_FOUND');
-    expect(() => store.conversationRecent(alice, c.id, 51)).toThrow('INVALID_INPUT');
+    expect(() => store.conversationRecent(alice, c.id, 201)).toThrow('INVALID_INPUT');
   });
 
   it('revision checks rename/clear/delete and clears summaries without deleting explicit memory', async () => {
@@ -179,7 +179,7 @@ describe('encrypted SQLite store', () => {
     store.turnAppend(alice, c.id, [{ actorId: 1, role: 'user', content: 'preserve' }]);
     expect(() => store.turnAppend(alice, c.id, [{ actorId: 1, role: 'user', content: 'a' }, { actorId: 1, role: 'user', content: 'b' }])).toThrow('CAPACITY');
     expect(store.conversationHistory(alice, c.id).items.map(item => item.content)).toEqual(['preserve']);
-    expect(() => store.turnAppend(alice, c.id, [{ actorId: 1, role: 'user', content: 'a'.repeat(32_769) }])).toThrow('INVALID_INPUT');
+    expect(() => store.turnAppend(alice, c.id, [{ actorId: 1, role: 'user', content: 'a'.repeat(131_073) }])).toThrow('INVALID_INPUT');
   });
 
   it('rolls back the entire checkpoint if a later turn fails inside the transaction', async () => {
@@ -246,7 +246,7 @@ describe('encrypted SQLite store', () => {
     expect(() => store.runUpdate(group, run.id, { revision: 0, state: 'completed', continuation: null })).toThrow('CONFLICT');
     const uncertain = store.runUpdate(group, run.id, { revision: running.revision, state: 'unknown', continuation: { outcome: 'unknown' } });
     expect(() => store.runUpdate(group, run.id, { revision: uncertain.revision, state: 'running', continuation: null })).toThrow('CONFLICT');
-    expect(() => store.runCreate(group, { conversationId: c.id, actorId: 2, presetId: 'fixed', settingsRevision: 0, continuation: 'x'.repeat(262_145) })).toThrow('CAPACITY');
+    expect(() => store.runCreate(group, { conversationId: c.id, actorId: 2, presetId: 'fixed', settingsRevision: 0, continuation: 'x'.repeat(1_048_577) })).toThrow('CAPACITY');
     store.close();
     const { store: reopened } = await fixture({ directory });
     expect(reopened.runListPending(group).items).toEqual([uncertain]);

@@ -6,7 +6,7 @@ import { finished } from 'node:stream/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Bot, Context, GrammyError, InputFile } from 'grammy';
 import type { InputRichMessageWithoutUpload, Message, RichMessageButton } from 'grammy/types';
-import { aiOutputTextLimits, type AiConversation, type AiMemory, type AiPage, type AiSettingsSnapshot, type AiTurn } from '../../shared/schemas/ai.js';
+import { aiOutputTextLimits, aiTotalOutputTextLimits, type AiConversation, type AiMemory, type AiPage, type AiSettingsSnapshot, type AiTurn } from '../../shared/schemas/ai.js';
 import type { AutomationView } from '../../shared/schemas/ai-automation.js';
 import { confirmationSchema, errorCodeSchema, type ActionResult, type Confirmation } from '../../shared/schemas/index.js';
 import { formatDateTime, resolveBotTimeZone } from '../../shared/time.js';
@@ -16,13 +16,14 @@ import type { AiCapturedFile, AiChoiceOption, AiDelivery, AiDeliveryTarget, AiTe
 import type { ConfigurationService } from '../configuration.js';
 import { AppError, safeError, throwIfAborted } from '../errors.js';
 import { translator } from '../i18n.js';
+import { detectHardwareProfile } from '../resources.js';
 import { plainValue, telegramSignal, type ApiHealth } from './effects.js';
 import { PanelStore, type Panel } from './panels.js';
 import { messageTopicId, sessionKey } from './session.js';
 import { panelContent } from './rich.js';
 import { downloadTelegramAiFile } from './ai-photo.js';
 
-const maxBytes = 1_048_576;
+const maxUploadBytes = () => detectHardwareProfile().aiMaxFileBytes;
 const maxOutputFileBytes = 10 * 1024 * 1024;
 const maxText = 32_768;
 const maxProposalBytes = 32 * 1024;
@@ -110,6 +111,56 @@ async function answer(text: string, logger?: { warn(obj: Record<string, unknown>
   });
 }
 
+function splitOutputChunks(text: string): string[] {
+  const maxChars = aiOutputTextLimits.characters;
+  const maxChunkBytes = aiOutputTextLimits.bytes;
+  const fits = (segment: string) => segment.length <= maxChars && Buffer.byteLength(JSON.stringify(segment)) <= maxChunkBytes;
+  if (fits(text)) return [text];
+  const chunks: string[] = [];
+  let remaining = text;
+  while (remaining.length > 0) {
+    if (fits(remaining)) { chunks.push(remaining); break; }
+    let low = 1;
+    let high = Math.min(remaining.length, maxChars);
+    while (low < high) {
+      const mid = (low + high + 1) >> 1;
+      if (fits(remaining.slice(0, mid))) low = mid;
+      else high = mid - 1;
+    }
+    let cut = low;
+    if (cut > 0) {
+      const code = remaining.charCodeAt(cut - 1);
+      if (code >= 0xd800 && code <= 0xdbff) cut -= 1;
+    }
+    const minBreak = Math.floor(cut * 0.65);
+    const paraBreak = remaining.lastIndexOf('\n\n', cut);
+    if (paraBreak >= minBreak) {
+      cut = paraBreak + 2;
+    } else {
+      const lineBreak = remaining.lastIndexOf('\n', cut);
+      if (lineBreak >= minBreak) cut = lineBreak + 1;
+    }
+    const piece = remaining.slice(0, cut).trimEnd();
+    chunks.push(piece || remaining.slice(0, Math.max(1, cut)));
+    remaining = remaining.slice(cut).replace(/^\n+/, '');
+  }
+  return chunks;
+}
+
+function previewSlice(text: string): string {
+  if (text.length <= aiOutputTextLimits.characters && Buffer.byteLength(JSON.stringify(text)) <= aiOutputTextLimits.bytes) return text;
+  const budgetChars = Math.max(1024, aiOutputTextLimits.characters - 64);
+  const budgetBytes = Math.max(2048, aiOutputTextLimits.bytes - 256);
+  const tailStart = Math.max(0, text.length - budgetChars);
+  let slice = text.slice(tailStart);
+  while (slice.length > 1 && Buffer.byteLength(JSON.stringify(slice)) > budgetBytes) {
+    slice = slice.slice(Math.ceil(slice.length * 0.1));
+  }
+  const line = slice.indexOf('\n');
+  if (line > 0 && line < slice.length / 3) slice = slice.slice(line + 1);
+  return `…\n${slice}`;
+}
+
 const TEXT_DOCUMENT_MIMES = new Set([
   'application/xml', 'application/xhtml+xml', 'application/rss+xml', 'application/atom+xml',
   'application/json', 'application/x-ndjson', 'application/jsonl',
@@ -127,7 +178,8 @@ function isTextDocument(mimeType: string, fileName?: string): boolean {
 
 function captureFile(message: Message): AiCapturedFile | undefined {
   if (message.video || message.video_note || message.animation) throw new AppError('INVALID_INPUT');
-  const photo = message.photo?.findLast(item => item.file_size !== undefined && item.file_size <= maxBytes);
+  const limitBytes = maxUploadBytes();
+  const photo = message.photo?.findLast(item => item.file_size !== undefined && item.file_size <= limitBytes);
   if (message.photo?.length && !photo) throw new AppError('CAPACITY');
   const file = photo ?? message.voice ?? message.audio ?? message.document ?? message.sticker;
   if (!file) return undefined;
@@ -138,7 +190,7 @@ function captureFile(message: Message): AiCapturedFile | undefined {
   const imageDocument = Boolean(message.document && ['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(rawMimeType));
   const textDocument = Boolean(message.document && !imageDocument && isTextDocument(rawMimeType, message.document.file_name));
   const mimeType = textDocument ? 'text/plain' : rawMimeType;
-  if (!Number.isSafeInteger(file.file_size) || file.file_size! < 1 || file.file_size! > maxBytes
+  if (!Number.isSafeInteger(file.file_size) || file.file_size! < 1 || file.file_size! > limitBytes
     || !file.file_id || file.file_id.length > 512 || !file.file_unique_id || file.file_unique_id.length > 256
     || message.audio && !['audio/ogg', 'audio/mpeg', 'audio/mp4', 'audio/wav', 'audio/x-wav', 'audio/flac'].includes(mimeType)
     || message.document && !imageDocument && !textDocument && mimeType !== 'application/pdf') throw new AppError('INVALID_INPUT');
@@ -540,7 +592,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
   async function preview(run: Run) {
     if (run.finalizing || !live(run.target)) return;
     let content: StructuredMessage;
-    if (run.hasOutput) content = await answer(run.text, deps.logger);
+    if (run.hasOutput) content = await answer(previewSlice(run.text), deps.logger);
     else if (run.reasoning) {
       content = {
         blocks: [
@@ -584,10 +636,20 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     if (run.signal.aborted) { await retire(run); return undefined; }
     try {
       const t = translator(target.language);
-      const content: StructuredMessage = text.length > maxText ? rich(t('bot:ai.outputTooLong'))
-        : text ? await answer(text, deps.logger) : notice ? { blocks: [], skip_entity_detection: true } : rich(t('bot:ai.emptyReply'));
+      const chunks: StructuredMessage[] = [];
+      if (text.length > aiTotalOutputTextLimits.characters || Buffer.byteLength(JSON.stringify(text)) > aiTotalOutputTextLimits.bytes) {
+        chunks.push(rich(t('bot:ai.outputTooLong')));
+      } else if (text) {
+        for (const piece of splitOutputChunks(text)) {
+          chunks.push(await answer(piece, deps.logger));
+        }
+      } else if (notice) {
+        chunks.push({ blocks: [], skip_entity_detection: true });
+      } else {
+        chunks.push(rich(t('bot:ai.emptyReply')));
+      }
       // A truncated fence or other model markup must not absorb the trusted failure notice.
-      if (notice) content.blocks.push({ type: 'paragraph', text: notice });
+      if (notice) chunks[chunks.length - 1]!.blocks.push({ type: 'paragraph', text: notice });
       const cleanupApproved = async () => {
         if (notice || !run.approvedMessages?.length) return;
         const ids = run.approvedMessages.splice(0);
@@ -596,19 +658,32 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
         }
       };
       if (target.chat.type === 'private') {
-        const message = await track(api(s => bot.api.sendRichMessage(target.chat.id, content, {
+        let lastMessageId: number | undefined;
+        for (const chunk of chunks) {
+          const message = await track(api(s => bot.api.sendRichMessage(target.chat.id, chunk, {
+            message_thread_id: target.chat.threadId, protect_content: false,
+          }, s), run.signal, true));
+          lastMessageId = message.message_id;
+        }
+        await cleanupApproved();
+        return lastMessageId;
+      }
+      let lastMessageId = run.messageId;
+      if (run.messageId !== undefined) {
+        await track(api(s => bot.api.editMessageText(target.chat.id, run.messageId!, chunks[0]!, {
+          reply_markup: { inline_keyboard: [] },
+        }, s), run.signal, true));
+      }
+      for (const chunk of chunks.slice(1)) {
+        const message = await track(api(s => bot.api.sendRichMessage(target.chat.id, chunk, {
           message_thread_id: target.chat.threadId, protect_content: false,
         }, s), run.signal, true));
-        await cleanupApproved();
-        return message.message_id;
+        lastMessageId = message.message_id;
       }
-      if (run.messageId !== undefined) await track(api(s => bot.api.editMessageText(target.chat.id, run.messageId!, content, {
-        reply_markup: { inline_keyboard: [] },
-      }, s), run.signal, true));
       await cleanupApproved();
       // Do not let the expiry hook overwrite the completed answer.
       run.panel.messageId = undefined;
-      return run.messageId;
+      return lastMessageId;
     } catch (error) { run.uncertain = safeError(error).code === 'OUTCOME_UNKNOWN'; throw error; }
     finally { await retire(run, 'used'); }
   }
@@ -652,7 +727,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     async progress(target, text, turnSignal) {
       const run = live(target, turnSignal);
       if (!run || run.finalizing) return;
-      if (text.length > aiOutputTextLimits.characters) throw new AppError('AI_OUTPUT_LIMIT');
+      if (text.length > aiTotalOutputTextLimits.characters || Buffer.byteLength(JSON.stringify(text)) > aiTotalOutputTextLimits.bytes) throw new AppError('AI_OUTPUT_LIMIT');
       // Load on first output; parsing stays coalesced with the actual preview updates.
       await (answerRenderer ??= import('./ai-rich.js'));
       if (!live(target, turnSignal) || run.finalizing) return;
@@ -760,14 +835,14 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
 
   async function download(file: AiCapturedFile, turnSignal: AbortSignal): Promise<Uint8Array> {
     return downloadTelegramAiFile(bot, deps.token, file, AbortSignal.any([signal, turnSignal]), {
-      fetch: deps.fetch, getFile: (id, request) => api(s => bot.api.getFile(id, s), request), validate: validateFile,
+      fetch: deps.fetch, getFile: (id, request) => api(s => bot.api.getFile(id, s), request), validate: validateFile, maxBytes: maxUploadBytes(),
     });
   }
   deps.ai?.attachTelegram(delivery, (file, turnSignal) => track(download(file, turnSignal)));
 
   async function start(ctx: InvocationContext, text: string, files: AiCapturedFile[], replyTo?: number) {
     if (!deps.ai?.available(ctx)) { await send(ctx, translator(ctx.language)('bot:ai.unavailable')); return; }
-    if (files.length > 5 || files.reduce((bytes, file) => bytes + file.size, 0) > maxBytes || text.length > maxText) throw new AppError('INVALID_INPUT');
+    if (files.length > 5 || files.reduce((bytes, file) => bytes + file.size, 0) > maxUploadBytes() || text.length > maxText) throw new AppError('INVALID_INPUT');
     const attachments: string[] = [];
     for (const file of files) attachments.push(await deps.ai.capture(ctx, file));
     const started = await deps.executor.execute(ctx, 'ai.run.start', {
@@ -849,7 +924,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
         };
         albums.set(albumKey, album);
       }
-      if (album.files.length >= 5 || album.files.reduce((bytes, item) => bytes + item.size, file.size) > maxBytes) album.invalid = true;
+      if (album.files.length >= 5 || album.files.reduce((bytes, item) => bytes + item.size, file.size) > maxUploadBytes()) album.invalid = true;
       else album.files.push(file);
       const albumText = album.text ? body : effectiveBody;
       if (albumText) album.text = (album.text ? `${album.text}\n${albumText}` : albumText).slice(0, maxText + 1);

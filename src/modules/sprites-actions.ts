@@ -63,7 +63,7 @@ export function registerSpritesActions(executor: ActionExecutor, service: Sprite
     confirmation: () => service.requiresConfirmation(),
     timeoutMs: 120_000,
     aiVisible: true,
-    aiDescription: 'Run a command inside the configured Fly Sprites isolated Linux VM. Pass either command (executed via /bin/sh -lc) or argv (direct exec without shell quoting), plus optional dir, env (KEY->VALUE map), and timeoutMs (1000..110000). Combined stdout+stderr is clipped to ~14 KB UTF-8 with truncated=true to stay within tool output limits—write large data to /home/sprite or /tmp and print a concise summary. Automatically wakes sleeping Sprites. Private superadmin only.',
+    aiDescription: 'Run a command inside the configured Fly Sprites isolated Linux VM. Pass either command (executed via /bin/sh -lc) or argv (direct exec without shell quoting), plus optional dir, env (KEY->VALUE map), and timeoutMs (1000..110000). Combined stdout+stderr is clipped to ~20 KB UTF-8 with truncated=true to stay within tool output limits—write large data to /home/sprite or /tmp and print a concise summary. Automatically wakes sleeping Sprites. Private superadmin only.',
     input: spritesExecInputSchema,
     output: spritesExecResultSchema,
     execute: (input, context) => service.exec(context, input),
