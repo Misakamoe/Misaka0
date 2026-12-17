@@ -525,4 +525,35 @@ describe('authenticated write-only vault', () => {
     expect(compact.afterBytes).toBeLessThan(compact.beforeBytes);
     expect(compact.reclaimedBytes).toBe(compact.beforeBytes - compact.afterBytes);
   });
+
+  it('counts only the trailing 24 hours in usageSummary and isolates multi-file global and per-user memories', async () => {
+    let clock = Date.parse('2026-12-18T00:00:00.000Z');
+    const { store } = await fixture({ now: () => clock });
+    const conv = store.conversationNew(alice, { title: 'window' });
+
+    // Run 1 at T=0
+    const r1 = store.runCreate(alice, { conversationId: conv.id, actorId: 1, presetId: 'p', settingsRevision: 0, continuation: null });
+    store.usageReserve(alice, { id: r1.id, actorId: 1, period: '2026-12-18', runId: r1.id, amount: { inputTokens: 1000, outputTokens: 200 } });
+    store.usageSettle(alice, r1.id, { inputTokens: 400, outputTokens: 100 });
+
+    // Advance 25 hours -> Run 1 falls outside 24h window; Run 2 is inside 24h window.
+    clock += 25 * 3_600_000;
+    const r2 = store.runCreate(alice, { conversationId: conv.id, actorId: 1, presetId: 'p', settingsRevision: 0, continuation: null });
+    store.usageReserve(alice, { id: r2.id, actorId: 1, period: '2026-12-19', runId: r2.id, amount: { inputTokens: 1000, outputTokens: 200 } });
+    store.usageSettle(alice, r2.id, { inputTokens: 250, outputTokens: 50 });
+
+    expect(store.usageSummary()).toEqual({ requests: 1, inputTokens: 250, outputTokens: 50 });
+
+    // Multi-file global vs per-user memories
+    const g1 = store.globalMemoryPut({ name: 'global.md', text: 'Global rules' });
+    const g2 = store.globalMemoryPut({ name: 'style.md', text: 'Style guide' });
+    expect(g1.scope).toBe('global');
+    expect(g2.name).toBe('style.md');
+    expect(() => store.globalMemoryPut({ name: 'GLOBAL.MD', text: 'Duplicate' })).toThrow('CONFLICT');
+    const u1 = store.memoryPut(alice, { name: 'notes.md', text: 'Alice notes' });
+    expect(u1.scope).toBe('user');
+    expect(store.memoryFindByName(alice, 'NOTES.MD')?.id).toBe(u1.id);
+    expect(store.memoryList(bob).items).toEqual([]);
+    expect(store.globalMemoryList().items.map(item => item.name)).toEqual(['global.md', 'style.md']);
+  });
 });

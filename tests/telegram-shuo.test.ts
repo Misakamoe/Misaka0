@@ -356,7 +356,7 @@ describe('native shuo Telegram management', () => {
     await f.click('format:html', panel); await f.click('input:tags', panel); await f.reply('tag');
     await f.click('input:tags', panel); await f.click('clear', panel);
     await f.click('preview', panel);
-    expect(richText(panel)).toContain('Unsafe tags were sanitized automatically');
+    expect(richText(panel)).toContain('Unsafe HTML tags were removed.');
     await expect(f.adapter.callback(f.context(clicked(oldPublish, panel)))).rejects.toThrow('CONFLICT');
     await f.click('publish', panel); await f.click('confirm', panel); await f.drain();
     expect(f.remote()[0]).toMatchObject({ tags: [] });
@@ -597,7 +597,7 @@ describe('native shuo Telegram management', () => {
     await f.command('uncertain'); const panel = f.lastPanel(); await f.click('publish', panel); await f.click('confirm', panel); await f.drain();
     expect(f.service.status(f.scope()).blocked).toBe(true);
     await f.click('receipt:0', panel); await f.click('reconcile', panel); expect(f.write).toHaveBeenCalledTimes(1);
-    await f.click('review', panel); expect(richText(panel)).toContain('Confirm the actual GitHub repository state');
+    await f.click('review', panel); expect(richText(panel)).toContain('Verify GitHub state before marking reviewed.');
     expect(f.service.status(f.scope()).blocked).toBe(true);
     await f.click('confirm', panel); await f.drain();
     expect(f.service.status(f.scope()).operations[0]!.status).toBe('reviewed'); expect(f.write).toHaveBeenCalledTimes(1);

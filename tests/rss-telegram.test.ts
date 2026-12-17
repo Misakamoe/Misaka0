@@ -579,7 +579,7 @@ describe('RSS Telegram publishing', () => {
     await f.send(target, 'Feed', { ...payload, entry: { ...payload.entry, images }, part: { index: 2, total: 2 } }, 'en', true, new AbortController().signal);
     expect(f.calls).toHaveLength(2);
     expect(f.calls[1]!.body.rich_message).toMatchObject({ blocks: expect.arrayContaining([
-      { type: 'paragraph', text: 'Images could not render inline; open the links below, says Misaka as Misaka prompts:' },
+      { type: 'paragraph', text: 'Images could not be sent inline:' },
       { type: 'paragraph', text: [{ type: 'url', text: 'Image 51', url: images[50] }, ' | ', { type: 'url', text: 'Image 52', url: images[51] }] },
     ]) });
     expect(JSON.stringify(f.calls[1]!.body)).not.toContain('"type":"slideshow"');
@@ -615,8 +615,8 @@ describe('RSS Telegram publishing', () => {
     expect(JSON.stringify(messageBlocks(f))).not.toContain('Images:');
   });
   it.each([
-    ['zh-CN', '[图2]', '[动图3]', '附带图像：'],
-    ['zh-TW', '[圖2]', '[動圖3]', '附帶圖像：'],
+    ['zh-CN', '[图2]', '[动图3]', '附带图片：'],
+    ['zh-TW', '[圖2]', '[動圖3]', '附帶圖片：'],
     ['en', '[Image 2]', '[Animation 3]', 'Attachments:'],
     ['ja', '[画像2]', '[動画3]', '添付画像：'],
   ] as const)('inserts %s body image markers in original order and separates metadata-only images', async (language, photoLabel, animationLabel, attachedLabel) => {

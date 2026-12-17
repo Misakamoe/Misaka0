@@ -16,6 +16,35 @@ const scopeOf = (item: AiAdminConversationItem) => ({
 });
 const keyOf = (item: AiAdminConversationItem) => `${item.scope.chatId}:${item.scope.threadId ?? 0}:${item.id}`;
 
+function renderToolTurn(content: string, emptyText: string) {
+  try {
+    const parsed = JSON.parse(content) as Record<string, unknown>;
+    if (parsed?.kind === 'action-receipt' && typeof parsed.action === 'string') {
+      const status = typeof parsed.status === 'string' ? parsed.status : '';
+      const code = typeof parsed.code === 'string' ? ` (${parsed.code})` : '';
+      const args = typeof parsed.args === 'string' ? parsed.args : '';
+      const result = typeof parsed.result === 'string' ? parsed.result : '';
+      return <div className="ai-turn-body">
+        <div><code>{parsed.action}</code> · {status}{code}</div>
+        {args && <div className="help mono" style={{ marginTop: 4 }}>{args}</div>}
+        {result && <details className="ai-turn-reasoning" style={{ marginTop: 6 }}><summary>Result</summary><pre>{result}</pre></details>}
+      </div>;
+    }
+    if (parsed?.kind === 'run-event' && typeof parsed.outcome === 'string') {
+      const code = typeof parsed.code === 'string' ? parsed.code : '';
+      const activeTool = typeof parsed.activeTool === 'string' ? ` · ${parsed.activeTool}` : '';
+      const partial = typeof parsed.partialText === 'string' ? parsed.partialText : '';
+      const reasoning = typeof parsed.reasoning === 'string' ? parsed.reasoning : '';
+      return <div className="ai-turn-body">
+        <div><code>{parsed.outcome}</code> · {code}{activeTool}</div>
+        {reasoning && <details className="ai-turn-reasoning" style={{ marginTop: 6 }}><summary>Reasoning</summary><pre>{reasoning}</pre></details>}
+        {partial && <div className="help" style={{ marginTop: 4, whiteSpace: 'pre-wrap' }}>{partial}</div>}
+      </div>;
+    }
+  } catch { /* fallback to raw content */ }
+  return <div className="ai-turn-body">{content || emptyText}</div>;
+}
+
 export function ConversationPanel({
   disabled, timeZone = DEFAULT_BOT_TIME_ZONE, onStorageChanged,
 }: {
@@ -172,7 +201,7 @@ export function ConversationPanel({
               <span className="ai-turn-meta mono">#{turn.actorId} · {formatDateTime(turn.createdAt, i18n.language, timeZone)}</span>
             </header>
             {turn.reasoning && <details className="ai-turn-reasoning"><summary>{t('ai.conversations.reasoning')}</summary><pre>{turn.reasoning}</pre></details>}
-            <div className="ai-turn-body">{turn.content || t('ai.conversations.emptyTurn')}</div>
+            {turn.role === 'tool' ? renderToolTurn(turn.content, t('ai.conversations.emptyTurn')) : <div className="ai-turn-body">{turn.content || t('ai.conversations.emptyTurn')}</div>}
             {turn.artifacts && turn.artifacts.length > 0 && <div className="ai-turn-foot mono">{t('ai.conversations.artifactsCount', { count: turn.artifacts.length })}</div>}
           </article>)}
         </div>}

@@ -117,7 +117,6 @@ describe.each(supportedLocales)('%s translations', locale => {
     expect(t('bot:commands.alias')).not.toBe('commands.alias');
     expect(t('bot:panels.reopen', { command: 'alias' })).toContain('/alias');
     expect(t('bot:alias.added', { command: 'help', alias: '説明' })).toContain('/説明');
-    expect(t('bot:modulesTitle', { count: 1 })).toContain('1');
   });
 
   it('keeps rich help at normal font size without heading syntax', () => {

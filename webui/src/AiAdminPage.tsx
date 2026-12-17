@@ -263,7 +263,7 @@ export function AiAdminPage({
         disabled={locked} clearSensitive={clearSensitive} onDirty={setChildDirty} onSave={saveSettings} />}
 
       {tab === 'presets' && <PresetPanel key={`presets-${data.revision}-${version}`} settings={data.settings}
-        disabled={locked} onDirty={setChildDirty} onSave={next => saveSettings(next)} />}
+        disabled={locked} timeZone={timeZone} onDirty={setChildDirty} onSave={next => saveSettings(next)} />}
 
       {tab === 'tools' && <AiToolsPanel key={`tools-${data.revision}-${version}`} settings={data.settings}
         tools={{ catalog: toolCatalog, loading: toolsLoading, error: toolsError, searchConfigured, localQualified: data.sandbox.qualified, reload: () => setToolsVersion(v => v + 1) }}

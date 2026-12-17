@@ -6,7 +6,6 @@ export const commands = [
   { name: 'start', admin: false, private: false },
   { name: 'help', admin: false, private: false, menu: true },
   { name: 'id', admin: false, private: false },
-  { name: 'modules', admin: false, private: false },
   { name: 'commands', admin: false, private: false },
   { name: 'cancel', admin: false, private: false },
   { name: 'settings', admin: false, private: true, menu: true },

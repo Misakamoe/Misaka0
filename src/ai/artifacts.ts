@@ -1,5 +1,6 @@
 import { MAX_AI_UPLOAD_BYTES } from '../../shared/schemas/ai.js';
 import { AppError } from '../errors.js';
+import { decodeTextBuffer, EXTRACTABLE_DOCUMENT_MIMES, hasAvifSignature, hasBmpSignature, hasRtfSignature, hasTiffSignature, hasZipSignature } from './file-formats.js';
 import type { AiCapturedFile } from './telegram-port.js';
 
 export function validateAiFile(file: AiCapturedFile, input: Uint8Array, maxBytes = MAX_AI_UPLOAD_BYTES): void {
@@ -11,7 +12,18 @@ export function validateAiFile(file: AiCapturedFile, input: Uint8Array, maxBytes
   if (file.kind === 'sticker' && file.mimeType === 'application/x-tgsticker' && starts('\x1f\x8b\x08') && bytes.length <= 65_536) return;
   if (file.kind === 'sticker' && file.mimeType === 'video/webm' && starts('\x1a\x45\xdf\xa3')) return;
   if (file.kind === 'image' || file.kind === 'sticker') {
-    if (file.mimeType === 'image/png' && bytes.length >= 33 && starts('\x89PNG\r\n\x1a\n') && starts('IHDR', 12)) {
+    if (file.mimeType === 'image/bmp') {
+      if (!hasBmpSignature(bytes)) throw new AppError('INVALID_INPUT');
+      width = Math.abs(bytes.readInt32LE(18));
+      height = Math.abs(bytes.readInt32LE(22));
+      valid = true;
+    } else if (file.mimeType === 'image/tiff') {
+      if (!hasTiffSignature(bytes)) throw new AppError('INVALID_INPUT');
+      return;
+    } else if (file.mimeType === 'image/avif') {
+      if (!hasAvifSignature(bytes)) throw new AppError('INVALID_INPUT');
+      return;
+    } else if (file.mimeType === 'image/png' && bytes.length >= 33 && starts('\x89PNG\r\n\x1a\n') && starts('IHDR', 12)) {
       width = bytes.readUInt32BE(16); height = bytes.readUInt32BE(20); valid = true;
     } else if (file.mimeType === 'image/jpeg' && bytes[0] === 0xff && bytes[1] === 0xd8) {
       for (let at = 2; at + 8 < bytes.length;) {
@@ -47,8 +59,8 @@ export function validateAiFile(file: AiCapturedFile, input: Uint8Array, maxBytes
       || ['audio/mpeg', 'audio/mp3'].includes(file.mimeType) && (starts('ID3') || bytes[0] === 0xff && (bytes[1]! & 0xe0) === 0xe0)
       || file.mimeType === 'audio/aac' && bytes[0] === 0xff && (bytes[1]! & 0xf6) === 0xf0;
   } else if (file.mimeType === 'application/pdf') valid = starts('%PDF-');
-  else if (file.mimeType === 'text/plain') {
-    try { valid = !new TextDecoder('utf-8', { fatal: true }).decode(bytes).includes('\0'); } catch { valid = false; }
-  }
+  else if (file.mimeType === 'application/rtf') valid = hasRtfSignature(bytes);
+  else if (EXTRACTABLE_DOCUMENT_MIMES.has(file.mimeType)) valid = hasZipSignature(bytes);
+  else if (file.mimeType === 'text/plain') valid = decodeTextBuffer(bytes) !== undefined;
   if (!valid) throw new AppError('INVALID_INPUT');
 }

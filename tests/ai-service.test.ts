@@ -216,20 +216,56 @@ describe('real AI service and Action executor boundary', () => {
     expect(await f.executor.executeTool(alice(), 'core.info', {})).toMatchObject({ error: { code: 'FORBIDDEN' } });
   });
 
-  it('stores a natural-language memory proposal only after this owner confirms the exact fact', async () => {
-    const f = await fixture({ settings: settings(['ai.memory.propose']) });
-    f.generate.mockImplementationOnce(async request => calls(request, [{ action: 'ai.memory.propose', arguments: { text: 'Explicit mock fact.' } }]))
-      .mockResolvedValueOnce(final('saved'));
-    const ticket = await start(f);
-    await settled(f, ticket.runId, alice(), 'waiting-approval');
-    expect(f.store.memoryList(aiScope(alice())).items).toEqual([]);
-    const confirmation = f.delivery.approval.mock.calls[0]![1];
-    expect(f.delivery.approval.mock.calls[0]![4]).toEqual({ text: 'Explicit mock fact.' });
-    expect(await f.executor.execute(bob(), 'ai.run.confirm', { runId: ticket.runId, token: confirmation.token })).toHaveProperty('error');
-    data(await f.executor.execute(alice(), 'ai.run.confirm', { runId: ticket.runId, token: confirmation.token }));
-    await settled(f, ticket.runId);
-    expect(f.store.memoryList(aiScope(alice())).items).toMatchObject([{ text: 'Explicit mock fact.' }]);
+  it('allows free per-user memory writes while guarding global memory behind superadmin confirmation unless directly enabled', async () => {
+    const base = settings(['ai.memory.read', 'ai.memory.propose', 'ai.memory.revise', 'ai.memory.forget']);
+    base.grants.push({ id: 'admin', kind: 'private', subjectId: 1, presetId: 'fixed' });
+    const f = await fixture({ settings: base });
+    // Ordinary user can create and update personal memory files directly without confirmation, isolated from other users.
+    f.generate.mockImplementationOnce(async request => calls(request, [{ action: 'ai.memory.propose', arguments: { name: 'prefs.md', text: 'Alice prefers green tea.' } }]))
+      .mockResolvedValueOnce(final('saved personal'));
+    const userTicket = await start(f, alice());
+    await settled(f, userTicket.runId, alice(), 'completed');
+    expect(f.store.memoryList(aiScope(alice())).items).toMatchObject([{ name: 'prefs.md', scope: 'user', text: 'Alice prefers green tea.' }]);
     expect(f.store.memoryList(aiScope(bob())).items).toEqual([]);
+
+    // Non-admin attempting to edit global memory is rejected with FORBIDDEN without an approval prompt.
+    f.generate.mockImplementationOnce(async request => calls(request, [{ action: 'ai.memory.propose', arguments: { scope: 'global', name: 'global.md', text: 'Unauthorized global write.' } }]))
+      .mockResolvedValueOnce(final('denied'));
+    const deniedTicket = await start(f, alice());
+    await settled(f, deniedTicket.runId, alice(), 'completed');
+    expect(f.store.globalMemoryList().items).toEqual([]);
+    expect(f.delivery.approval).not.toHaveBeenCalled();
+
+    // Superadmin editing global memory requires confirmation by default (allowDirectGlobalEdit is false).
+    const admin = () => invocation({ actorId: 1, chat: { id: 1, type: 'private' } });
+    f.generate.mockImplementationOnce(async request => calls(request, [{ action: 'ai.memory.propose', arguments: { scope: 'global', name: 'global.md', text: 'Superadmin global rule.' } }]))
+      .mockResolvedValueOnce(final('saved global'));
+    const globalTicket = await start(f, admin());
+    await settled(f, globalTicket.runId, admin(), 'waiting-approval');
+    expect(f.store.globalMemoryList().items).toEqual([]);
+    const confirmation = f.delivery.approval.mock.calls[0]![1];
+    expect(await f.executor.execute(bob(), 'ai.run.confirm', { runId: globalTicket.runId, token: confirmation.token })).toHaveProperty('error');
+    data(await f.executor.execute(admin(), 'ai.run.confirm', { runId: globalTicket.runId, token: confirmation.token }));
+    await settled(f, globalTicket.runId, admin(), 'completed');
+    expect(f.store.globalMemoryList().items).toMatchObject([{ name: 'global.md', scope: 'global', text: 'Superadmin global rule.' }]);
+
+    // Global memory is injected by default into new superadmin private sessions, never ordinary users.
+    f.generate.mockResolvedValueOnce(final('ok-admin')).mockResolvedValueOnce(final('ok-alice'));
+    const adminNew = await start(f, admin(), { text: 'hello' });
+    await settled(f, adminNew.runId, admin(), 'completed');
+    const aliceNew = await start(f, alice(), { text: 'hello' });
+    await settled(f, aliceNew.runId, alice(), 'completed');
+    expect(f.generate.mock.calls.at(-2)![0].system).toContain('Superadmin global rule.');
+    expect(f.generate.mock.calls.at(-1)![0].system).not.toContain('Superadmin global rule.');
+
+    // When allowDirectGlobalEdit is enabled, superadmin AI edits global memory without confirmation.
+    const currentAdmin = f.ai.admin(admin());
+    await f.ai.updateSettings(admin(), { ...currentAdmin.settings, memory: { allowDirectGlobalEdit: true } }, currentAdmin.revision);
+    f.generate.mockImplementationOnce(async request => calls(request, [{ action: 'ai.memory.propose', arguments: { scope: 'global', name: 'extra.md', text: 'Direct global update.' } }]))
+      .mockResolvedValueOnce(final('saved direct'));
+    const directTicket = await start(f, admin());
+    await settled(f, directTicket.runId, admin(), 'completed');
+    expect(f.store.globalMemoryList().items.map(item => item.name)).toEqual(['global.md', 'extra.md']);
   });
 
   it('creates a declarative automation through the AI Action only after human consent', async () => {
@@ -699,7 +735,7 @@ describe('AI files, cancellation and durable safety', () => {
     await settled(f, (await start(f, alice(), { attachments: [ref] })).runId);
     expect(f.download).toHaveBeenCalledTimes(1);
     const request = f.generate.mock.calls[0]![0];
-    expect(request.messages[0]?.content).toContainEqual({ type: 'file', mimeType: 'text/plain', filename: 'safe.txt', bytes: Buffer.from('mock document') });
+    expect(request.messages[0]?.content).toContainEqual({ type: 'text', text: '[Attached text file: safe.txt]\nmock document' });
     expect(JSON.stringify(request)).not.toMatch(/PRIVATE_TELEGRAM|fileId|uniqueId|mock-provider-secret/);
     expect(JSON.stringify(f.ai.admin(invocation()))).not.toMatch(/PRIVATE_TELEGRAM|mock document|mock-provider-secret/);
   });
@@ -725,7 +761,11 @@ describe('AI files, cancellation and durable safety', () => {
       const stop = f.ai.stopRun(alice(), ticket.runId); await aborted.promise;
       expect(f.delivery.file).not.toHaveBeenCalled(); release.resolve(); await stop;
       expect(f.delivery.file).not.toHaveBeenCalled(); expect(f.delivery.completed).not.toHaveBeenCalled();
-      expect(f.store.conversationHistory(aiScope(alice()), ticket.conversationId).items.map(turn => turn.role)).toEqual(['user']);
+      const history = f.store.conversationHistory(aiScope(alice()), ticket.conversationId).items;
+      expect(history.some(turn => turn.role === 'assistant')).toBe(false);
+      expect(JSON.stringify(history)).not.toContain('LATE_MODEL_TEXT');
+      expect(history.at(-1)?.role).toBe('tool');
+      expect(JSON.parse(history.at(-1)!.content)).toMatchObject({ kind: 'run-event', outcome: 'cancelled', code: 'CANCELLED' });
       expect(f.ai.runView(alice(), ticket.runId).state).toBe('cancelled');
     } finally { release.resolve(); }
   });
@@ -1733,5 +1773,70 @@ describe('search readiness, accounting and real model roundtrips', () => {
     });
     expect(blocked).toMatchObject({ status: 'failed', error: { code: 'FORBIDDEN' } });
     expect(seenHeaders).toHaveLength(1);
+  });
+
+  it('supports interject mode: saves partial state and completed tool results, interrupts active run, and passes context to follow-up', async () => {
+    const base = settings(['fixture.lookup']);
+    base.limits.busyPolicy = 'interject';
+    const f = await fixture({ settings: base });
+    f.executor.register({
+      ...nativePolicy,
+      id: 'fixture.lookup',
+      input: emptyInputSchema,
+      output: z.strictObject({ city: z.string(), tempC: z.number() }),
+      effect: 'read',
+      execute: () => ({ city: 'Tokyo', tempC: 18 }),
+    });
+
+    const secondStepEntered = Promise.withResolvers<void>();
+    const secondStepRelease = Promise.withResolvers<void>();
+    let step = 0;
+    f.generate.mockImplementation(async (request, { signal, onText, onReasoning }) => {
+      step++;
+      if (step === 1) {
+        return calls(request, [{ action: 'fixture.lookup', arguments: {} }]);
+      }
+      if (step === 2) {
+        await onReasoning?.('Checking weather result before answering.', signal);
+        await onText?.('Drafting Tokyo summary...', signal);
+        secondStepEntered.resolve();
+        await new Promise<void>(resolve => {
+          signal.addEventListener('abort', () => resolve(), { once: true });
+          void secondStepRelease.promise.then(resolve);
+        });
+        throw new Error('aborted');
+      }
+      return final('Switched to Osaka as requested.');
+    });
+
+    const first = await start(f, alice(), { text: 'Check Tokyo weather' });
+    await secondStepEntered.promise;
+
+    // Interject with a new message while run 1 is mid-generation.
+    const followUp = await start(f, alice(), { text: 'Actually check Osaka instead' });
+    await settled(f, followUp.runId, alice(), 'completed');
+    expect(f.ai.runView(alice(), first.runId).state).toBe('cancelled');
+
+    // Follow-up model request must include both the completed tool result AND the interruption run-event.
+    const followUpReq = JSON.stringify(f.generate.mock.calls[2]![0]);
+    expect(followUpReq).toContain('fixture.lookup');
+    expect(followUpReq).toContain('Tokyo');
+    expect(followUpReq).toContain('18');
+    expect(followUpReq).toContain('Recorded Run event');
+    expect(followUpReq).toContain('interrupted');
+    expect(followUpReq).toContain('Drafting Tokyo summary...');
+  });
+
+  it('records failed runs in conversation history so the next turn knows the previous turn failed', async () => {
+    const f = await fixture();
+    f.generate.mockRejectedValueOnce(new AppError('TIMEOUT')).mockResolvedValueOnce(final('Recovered after timeout.'));
+    const failed = await start(f, alice(), { text: 'Run slow query' });
+    await settled(f, failed.runId, alice(), 'failed');
+    const next = await start(f, alice(), { text: 'Did that work?' });
+    await settled(f, next.runId, alice(), 'completed');
+    const secondReq = JSON.stringify(f.generate.mock.calls[1]![0]);
+    expect(secondReq).toContain('Recorded Run event');
+    expect(secondReq).toContain('TIMEOUT');
+    expect(secondReq).toContain('failed');
   });
 });

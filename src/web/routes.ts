@@ -143,6 +143,12 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     if (typeof input.limit === 'string' && /^[1-9]\d*$/.test(input.limit)) input.limit = Number(input.limit);
     return sendResult(reply, await deps.executor.execute(context(request), 'ai.admin.conversations.list', input));
   });
+  app.get('/api/ai/admin/memories', async (request, reply) => {
+    const input = { ...(request.query as Record<string, unknown>) };
+    if (typeof input.after === 'string' && /^(0|[1-9]\d*)$/.test(input.after)) input.after = Number(input.after);
+    if (typeof input.limit === 'string' && /^[1-9]\d*$/.test(input.limit)) input.limit = Number(input.limit);
+    return sendResult(reply, await deps.executor.execute(context(request), 'ai.admin.memories.list', input));
+  });
   app.get('/api/groups', async (request, reply) => {
     // Only the documented query scalar is converted; duplicate/extra fields remain invalid.
     const query = request.query as Record<string, unknown>;
@@ -179,6 +185,8 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     ['POST', '/api/ai/admin/conversations/rename', 'ai.admin.conversations.rename'],
     ['POST', '/api/ai/admin/conversations/clear', 'ai.admin.conversations.clear'],
     ['POST', '/api/ai/admin/conversations/delete', 'ai.admin.conversations.delete'],
+    ['POST', '/api/ai/admin/memories/save', 'ai.admin.memories.save'],
+    ['POST', '/api/ai/admin/memories/delete', 'ai.admin.memories.delete'],
     ['POST', '/api/ai/admin/extensions/skills/install', 'ai.skills.install'],
     ['POST', '/api/ai/providers/test', 'ai.admin.provider.test'],
     ['POST', '/api/ai/providers/models', 'ai.admin.provider.models'],

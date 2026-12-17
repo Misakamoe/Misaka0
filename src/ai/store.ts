@@ -6,7 +6,7 @@ import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { z } from 'zod';
 import {
   aiArtifactPayloadSchema, aiConversationNewInputSchema, aiConversationSchema, aiCredentialChangeSchema, aiCredentialValueSchema,
-  aiDefaults, aiDefaultTools, aiInteractiveBudget, aiInteractiveDailyRuns, aiJsonValueSchema, aiMemoryPutInputSchema, aiMemorySchema,
+  aiDefaults, aiDefaultTools, aiInteractiveBudget, aiInteractiveDailyRuns, aiJsonValueSchema, aiMemoryNameSchema, aiMemoryPutInputSchema, aiMemorySchema,
   aiPageInputSchema, aiRecordKindSchema, aiRecordPutInputSchema, aiRecordSchema, aiRunCreateInputSchema,
   aiRunSchema, aiRunUpdateInputSchema, aiSafeStatusSchema, aiScopeSchema, aiSettingsSchema,
   aiSettingsSnapshotSchema, aiTurnInputSchema, aiTurnSchema, MAX_AI_INPUT_TOKENS, MAX_AI_OUTPUT_TOKENS,
@@ -24,6 +24,14 @@ import { aiModerationContentSchema, aiStatelessTaskSchema, aiTaskPrincipalSchema
 import type { ModerationContentRecord } from '../modules/moderation-port.js';
 
 const opened = new Set<string>();
+const GLOBAL_MEMORY_SCOPE = 'memory:global';
+const storedMemoryValueSchema = z.strictObject({
+  name: aiMemoryNameSchema.optional(),
+  text: z.string().min(1).max(16_384),
+});
+function defaultMemoryName(id: string): string {
+  return `memory-${id.slice(0, 8)}.md`;
+}
 const number = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const identifier = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/);
 const rowSchema = z.strictObject({
@@ -328,7 +336,15 @@ export class AiStore implements AiCredentialBackend {
       const base = { id: row.id, sequence: row.sequence, revision: row.revision, createdAt: row.created_at, updatedAt: row.updated_at };
       if (row.kind === 'conversation') return parse(aiConversationSchema, { ...base, ...parse(z.strictObject({ title: z.string().max(160) }), value) }, 'STORAGE_ERROR');
       if (row.kind === 'turn') return parse(aiTurnSchema, { ...base, conversationId: row.parent, ...parse(aiTurnInputSchema, value) }, 'STORAGE_ERROR');
-      if (row.kind === 'memory') return parse(aiMemorySchema, { ...base, ...parse(z.strictObject({ text: z.string().min(1).max(4096) }), value) }, 'STORAGE_ERROR');
+      if (row.kind === 'memory') {
+        const stored = parse(storedMemoryValueSchema, value, 'STORAGE_ERROR');
+        return parse(aiMemorySchema, {
+          ...base,
+          name: stored.name ?? defaultMemoryName(row.id),
+          scope: row.scope === GLOBAL_MEMORY_SCOPE ? 'global' : 'user',
+          text: stored.text,
+        }, 'STORAGE_ERROR');
+      }
       if (row.kind === 'run') {
         const run = parse(aiRunSchema, { ...base, ...parse(aiRunCreateInputSchema.extend({ continuation: aiJsonValueSchema }), value), state: row.state }, 'STORAGE_ERROR');
         if (run.conversationId !== row.parent) throw new Error();
@@ -582,26 +598,69 @@ export class AiStore implements AiCredentialBackend {
     });
   }
 
+  private memoryPutInKey(key: string, input: z.input<typeof aiMemoryPutInputSchema>): AiMemory {
+    const valid = parse(aiMemoryPutInputSchema, input);
+    return this.transaction(() => {
+      const checkUniqueName = (candidate: string, excludeId?: string) => {
+        const lower = candidate.toLowerCase();
+        for (const row of this.statement("SELECT * FROM entries WHERE scope=? AND kind='memory'").iterate(key)) {
+          const decoded = this.decode(parse(rowSchema, row, 'STORAGE_ERROR')) as AiMemory;
+          if (decoded.id !== excludeId && decoded.name.toLowerCase() === lower) throw new AppError('CONFLICT');
+        }
+      };
+      if (valid.id) {
+        if (valid.expectedRevision === undefined) throw new AppError('CONFLICT');
+        const row = this.requiredRow(key, 'memory', valid.id, valid.expectedRevision);
+        const existing = this.decode(row) as AiMemory;
+        const nextName = valid.name ?? existing.name;
+        if (valid.name && valid.name.toLowerCase() !== existing.name.toLowerCase()) checkUniqueName(nextName, valid.id);
+        return this.decode(this.update(row, { name: nextName, text: valid.text })) as AiMemory;
+      }
+      if (valid.expectedRevision !== undefined) throw new AppError('INVALID_INPUT');
+      if (this.count(key, 'memory') >= 1000) throw new AppError('CAPACITY');
+      const id = randomUUID();
+      const name = valid.name ?? defaultMemoryName(id);
+      checkUniqueName(name);
+      return this.decode(this.insert(key, 'memory', { name, text: valid.text }, { id })) as AiMemory;
+    });
+  }
+  private memoryFindByNameInKey(key: string, name: string): AiMemory | undefined {
+    const valid = parse(aiMemoryNameSchema, name).toLowerCase();
+    for (const row of this.statement("SELECT * FROM entries WHERE scope=? AND kind='memory' ORDER BY sequence").iterate(key)) {
+      const decoded = this.decode(parse(rowSchema, row, 'STORAGE_ERROR')) as AiMemory;
+      if (decoded.name.toLowerCase() === valid) return decoded;
+    }
+    return undefined;
+  }
+
   memoryList(scope: AiScope, input: AiPageInput = {}): AiPage<AiMemory> { return this.list(scopeKey(scope, true), 'memory', input); }
   memoryGet(scope: AiScope, id: string): AiMemory | undefined {
     const row = this.getRow(scopeKey(scope, true), 'memory', id);
     return row ? this.decode(row) as AiMemory : undefined;
   }
+  memoryFindByName(scope: AiScope, name: string): AiMemory | undefined {
+    return this.memoryFindByNameInKey(scopeKey(scope, true), name);
+  }
   memoryPut(scope: AiScope, input: z.input<typeof aiMemoryPutInputSchema>): AiMemory {
-    const key = scopeKey(scope, true);
-    const valid = parse(aiMemoryPutInputSchema, input);
-    return this.transaction(() => {
-      if (valid.id) {
-        if (valid.expectedRevision === undefined) throw new AppError('CONFLICT');
-        return this.decode(this.update(this.requiredRow(key, 'memory', valid.id, valid.expectedRevision), { text: valid.text })) as AiMemory;
-      }
-      if (valid.expectedRevision !== undefined) throw new AppError('INVALID_INPUT');
-      if (this.count(key, 'memory') >= 1000) throw new AppError('CAPACITY');
-      return this.decode(this.insert(key, 'memory', { text: valid.text })) as AiMemory;
-    });
+    return this.memoryPutInKey(scopeKey(scope, true), input);
   }
   memoryDelete(scope: AiScope, id: string, expectedRevision?: number): boolean {
     return this.deleteRow(scopeKey(scope, true), 'memory', id, expectedRevision);
+  }
+
+  globalMemoryList(input: AiPageInput = {}): AiPage<AiMemory> { return this.list(GLOBAL_MEMORY_SCOPE, 'memory', input); }
+  globalMemoryGet(id: string): AiMemory | undefined {
+    const row = this.getRow(GLOBAL_MEMORY_SCOPE, 'memory', id);
+    return row ? this.decode(row) as AiMemory : undefined;
+  }
+  globalMemoryFindByName(name: string): AiMemory | undefined {
+    return this.memoryFindByNameInKey(GLOBAL_MEMORY_SCOPE, name);
+  }
+  globalMemoryPut(input: z.input<typeof aiMemoryPutInputSchema>): AiMemory {
+    return this.memoryPutInKey(GLOBAL_MEMORY_SCOPE, input);
+  }
+  globalMemoryDelete(id: string, expectedRevision?: number): boolean {
+    return this.deleteRow(GLOBAL_MEMORY_SCOPE, 'memory', id, expectedRevision);
   }
 
   runCreate(scope: AiScope, input: z.input<typeof aiRunCreateInputSchema>): AiRun {
@@ -1103,12 +1162,12 @@ export class AiStore implements AiCredentialBackend {
   }
 
   usageSummary(): { requests: number; inputTokens: number; outputTokens: number } {
-    const since = new Date(this.#now() - 30 * 86_400_000).toISOString();
+    const since = new Date(this.#now() - 86_400_000).toISOString();
     let requests = 0;
     let inputTokens = 0;
     let outputTokens = 0;
     const countedIds = new Set<string>();
-    // Count settled usage rows first so deleting conversations/runs never erases 30-day token totals.
+    // Count settled usage rows first so deleting conversations/runs never erases 24-hour token totals.
     for (const row of this.statement("SELECT * FROM entries WHERE kind='usage' AND state='settled' AND created_at>=? ORDER BY sequence DESC").iterate(since)) {
       try {
         const usage = this.decode(row as Row) as AiUsageReservation;

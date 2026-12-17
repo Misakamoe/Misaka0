@@ -14,7 +14,7 @@ import type { StickerCapture, StickerService } from '../modules/sticker.js';
 import type { CurrencyDefinition } from '../modules/currency.js';
 import { isWeatherIntent, parseWeatherIntent } from '../modules/weather.js';
 import type {
-  ActionResult, Confirmation, GroupPage, Locale, LogExport, ModuleMetadata, Preference, RuntimeStatus, SettingsSnapshot,
+  ActionResult, Confirmation, GroupPage, Locale, LogExport, Preference, RuntimeStatus, SettingsSnapshot,
 } from '../../shared/schemas/index.js';
 import { createInvocation, type ActionExecutor } from '../actions.js';
 import type { AccessService } from '../access.js';
@@ -1038,7 +1038,6 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       if (result.stale) text += '\n\n' + t('bot:rate.stale');
       const zone = resolveBotTimeZone(process.env.TZ);
       for (const source of result.sources) text += '\n\n' + t('bot:rate.source', { source: source.name, at: formatDateTime(source.updatedAt, language, zone, { dateStyle: 'short', timeStyle: 'short' }) });
-      text += '\n\n' + t('bot:rate.disclaimer');
       keyboard.text(t('bot:rate.swap'), callbackData(panel, 'fswap')).row();
     } else if (result?.kind === 'ambiguous') {
       const choosingFrom = result.from.length > 1;
@@ -1160,8 +1159,6 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       }).format(new Date(result.observedAt ?? result.fetchedAt)) + ` (${result.location.timezone ?? 'UTC'})` });
       if (result.model) text += '\n' + t('bot:weather.model');
       if (result.fallback) text += '\n' + t('bot:weather.fallback');
-      text += '\n' + t('bot:weather.resolution');
-      for (const url of result.attributions) text += '\n' + url;
       keyboard.text(t(mode === 'current' ? 'bot:weather.forecast' : 'bot:weather.now'), callbackData(panel, mode === 'current' ? 'wforecast' : 'wcurrent')).row();
       if (supportedMessage(ctx)!.chat.type === 'private') {
         const saved = await lookupData(ctx, await executor.execute<{ revision: number; location: WeatherLocation | null }>(invocation(ctx, 'weather-default'), 'weather.default.get', {}));
@@ -1654,22 +1651,6 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         id('chatId', message.chat.id);
         id('threadId', messageTopicId(message), t('bot:noThread'));
         await call(() => bot.api.sendRichMessage(message.chat.id, { blocks: [{ type: 'paragraph', text: content }], skip_entity_detection: true }, {
-          message_thread_id: messageTopicId(message), reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true },
-        }, signal));
-        return;
-      }
-      case 'modules': {
-        const modules = await resultData(ctx, await executor.execute<ModuleMetadata[]>(invocation(ctx), 'modules.list', {}));
-        if (!modules) return;
-        if (!modules.length) { await send(ctx, t('bot:modulesEmpty')); return; }
-        const blocks: InputRichMessage['blocks'] = [
-          { type: 'paragraph', text: [{ type: 'bold', text: t('bot:modulesTitle', { count: modules.length }) }] },
-          ...modules.map(module => ({
-            type: 'paragraph' as const,
-            text: [{ type: 'bold' as const, text: t(module.nameKey) }, `\n${t(module.descriptionKey)}`],
-          })),
-        ];
-        await call(() => bot.api.sendRichMessage(message.chat.id, { blocks, skip_entity_detection: true }, {
           message_thread_id: messageTopicId(message), reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true },
         }, signal));
         return;

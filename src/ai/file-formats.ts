@@ -1,0 +1,201 @@
+export const EXTRACTABLE_DOCUMENT_MIMES = new Set([
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'application/vnd.oasis.opendocument.text',
+  'application/vnd.oasis.opendocument.spreadsheet',
+  'application/vnd.oasis.opendocument.presentation',
+  'application/epub+zip',
+  'application/rtf',
+]);
+
+export const TRANSCODABLE_IMAGE_MIMES = new Set([
+  'image/bmp',
+  'image/tiff',
+  'image/avif',
+]);
+
+export const NATIVE_IMAGE_MIMES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+]);
+
+export const SUPPORTED_AUDIO_MIMES = new Set([
+  'audio/ogg',
+  'audio/mpeg',
+  'audio/mp4',
+  'audio/wav',
+  'audio/x-wav',
+  'audio/flac',
+  'audio/aac',
+]);
+
+const TEXT_DOCUMENT_MIMES = new Set([
+  'application/xml', 'application/xhtml+xml', 'application/rss+xml', 'application/atom+xml',
+  'application/json', 'application/x-ndjson', 'application/jsonl',
+  'application/javascript', 'application/x-javascript', 'application/ecmascript',
+  'application/typescript', 'application/x-typescript',
+  'application/yaml', 'application/x-yaml', 'application/toml',
+  'application/x-sh', 'application/x-shellscript',
+  'application/x-python', 'application/x-python-code',
+  'application/x-httpd-php', 'application/x-ruby', 'application/x-perl',
+  'application/sql', 'application/x-sql', 'application/graphql',
+  'application/x-tex', 'application/x-latex', 'application/x-subrip',
+  'application/csv', 'application/x-csv',
+]);
+
+const TEXT_DOCUMENT_EXT = /\.(?:txt|md|markdown|mdx|rst|adoc|org|tex|latex|bib|html|htm|xhtml|xml|xsl|xslt|svg|rss|atom|opml|plist|json|jsonl|ndjson|jsonc|json5|yaml|yml|toml|ini|cfg|conf|config|properties|env|csv|tsv|kdl|cue|hcl|tf|tfvars|nix|reg|inf|service|timer|socket|nginx|htaccess|lock|srt|vtt|ass|ssa|lrc|sub|ics|ical|vcf|vcard|js|mjs|cjs|jsx|ts|mts|cts|tsx|py|pyi|pyw|rb|php|phtml|java|kt|kts|groovy|gradle|scala|sc|c|h|cpp|cc|cxx|hpp|hh|hxx|cs|fs|fsx|go|rs|swift|m|mm|dart|zig|nim|lua|r|rmd|pl|pm|ex|exs|erl|hrl|hs|lhs|clj|cljs|cljc|edn|ml|mli|lisp|el|scm|vue|svelte|astro|css|scss|sass|less|styl|sql|graphql|gql|proto|thrift|avsc|sh|bash|zsh|fish|ksh|ps1|psm1|bat|cmd|awk|sed|cmake|mk|dockerfile|log|diff|patch|sol|move|v|sv|vhd|vhdl|asm|s)$/i;
+
+const TEXT_BASENAMES = new Set([
+  'dockerfile', 'makefile', 'procfile', 'justfile', 'vagrantfile', 'gemfile', 'rakefile', 'brewfile',
+  'license', 'readme', 'changelog', 'contributing', 'authors', 'notice',
+  '.gitignore', '.gitattributes', '.dockerignore', '.editorconfig', '.npmrc', '.nvmrc',
+]);
+
+const EXT_TO_DOCUMENT_MIME: Record<string, string> = {
+  '.pdf': 'application/pdf',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  '.odt': 'application/vnd.oasis.opendocument.text',
+  '.ods': 'application/vnd.oasis.opendocument.spreadsheet',
+  '.odp': 'application/vnd.oasis.opendocument.presentation',
+  '.epub': 'application/epub+zip',
+  '.rtf': 'application/rtf',
+};
+
+const EXT_TO_IMAGE_MIME: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.bmp': 'image/bmp',
+  '.tif': 'image/tiff',
+  '.tiff': 'image/tiff',
+  '.avif': 'image/avif',
+};
+
+const EXT_TO_AUDIO_MIME: Record<string, string> = {
+  '.ogg': 'audio/ogg',
+  '.oga': 'audio/ogg',
+  '.opus': 'audio/ogg',
+  '.mp3': 'audio/mpeg',
+  '.m4a': 'audio/mp4',
+  '.mp4': 'audio/mp4',
+  '.wav': 'audio/wav',
+  '.flac': 'audio/flac',
+  '.aac': 'audio/aac',
+};
+
+function fileExt(fileName?: string): string {
+  if (!fileName) return '';
+  const base = fileName.split(/[\\/]/).pop()?.toLowerCase() ?? '';
+  const dot = base.lastIndexOf('.');
+  return dot > 0 ? base.slice(dot) : '';
+}
+
+function fileBase(fileName?: string): string {
+  return fileName ? (fileName.split(/[\\/]/).pop()?.toLowerCase() ?? '') : '';
+}
+
+export function normalizeInputMime(rawMime: string, fileName?: string): string {
+  const mime = rawMime.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+  if (mime === 'image/jpg') return 'image/jpeg';
+  if (mime === 'image/x-ms-bmp' || mime === 'image/x-bmp') return 'image/bmp';
+  if (mime === 'text/rtf') return 'application/rtf';
+  if (mime === 'audio/mp3' || mime === 'audio/x-mpeg') return 'audio/mpeg';
+  if (mime === 'audio/m4a' || mime === 'audio/x-m4a' || mime === 'audio/mp4a-latm') return 'audio/mp4';
+  if (mime === 'audio/x-flac') return 'audio/flac';
+  if (mime === 'audio/opus') return 'audio/ogg';
+  if (mime === 'audio/x-aac' || mime === 'audio/aacp') return 'audio/aac';
+  if (mime && mime !== 'application/octet-stream') return mime;
+  const ext = fileExt(fileName);
+  if (ext && EXT_TO_DOCUMENT_MIME[ext]) return EXT_TO_DOCUMENT_MIME[ext]!;
+  if (ext && EXT_TO_IMAGE_MIME[ext]) return EXT_TO_IMAGE_MIME[ext]!;
+  if (ext && EXT_TO_AUDIO_MIME[ext]) return EXT_TO_AUDIO_MIME[ext]!;
+  return mime;
+}
+
+export function isTextDocumentFormat(rawMime: string, fileName?: string): boolean {
+  const mime = normalizeInputMime(rawMime, fileName);
+  if (mime === 'application/rtf') return false;
+  if (mime.startsWith('text/') || TEXT_DOCUMENT_MIMES.has(mime) || mime.endsWith('+xml') || mime.endsWith('+json')) return true;
+  if (EXTRACTABLE_DOCUMENT_MIMES.has(mime) || mime === 'application/pdf') return false;
+  if (NATIVE_IMAGE_MIMES.has(mime) || TRANSCODABLE_IMAGE_MIMES.has(mime) || SUPPORTED_AUDIO_MIMES.has(mime)) return false;
+  if (!fileName) return false;
+  if (!mime || mime === 'application/octet-stream' || mime.startsWith('application/x-')) {
+    return TEXT_DOCUMENT_EXT.test(fileName) || TEXT_BASENAMES.has(fileBase(fileName));
+  }
+  return false;
+}
+
+export function isSupportedDocumentMime(mime: string): boolean {
+  return mime === 'application/pdf' || mime === 'text/plain' || EXTRACTABLE_DOCUMENT_MIMES.has(mime);
+}
+
+export function isSupportedImageMime(mime: string): boolean {
+  return NATIVE_IMAGE_MIMES.has(mime) || TRANSCODABLE_IMAGE_MIMES.has(mime);
+}
+
+export function isSupportedAudioMime(mime: string): boolean {
+  return SUPPORTED_AUDIO_MIMES.has(mime);
+}
+
+export function decodeTextBuffer(bytes: Uint8Array): string | undefined {
+  if (!bytes.byteLength) return '';
+  if (bytes.byteLength >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+    try {
+      const text = new TextDecoder('utf-16le', { fatal: true }).decode(bytes.subarray(2));
+      return text.includes('\0') ? undefined : text;
+    } catch { return undefined; }
+  }
+  if (bytes.byteLength >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+    try {
+      const text = new TextDecoder('utf-16be', { fatal: true }).decode(bytes.subarray(2));
+      return text.includes('\0') ? undefined : text;
+    } catch { return undefined; }
+  }
+  if (bytes.includes(0)) return undefined;
+  const start = bytes.byteLength >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0;
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(start));
+  } catch {
+    try {
+      const decoded = new TextDecoder('gb18030', { fatal: true }).decode(bytes);
+      return decoded.includes('\0') ? undefined : decoded;
+    } catch {
+      return undefined;
+    }
+  }
+}
+
+export function hasZipSignature(bytes: Uint8Array): boolean {
+  return bytes.byteLength >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b
+    && ((bytes[2] === 0x03 && bytes[3] === 0x04) || (bytes[2] === 0x05 && bytes[3] === 0x06));
+}
+
+export function hasRtfSignature(bytes: Uint8Array): boolean {
+  return bytes.byteLength >= 5 && Buffer.from(bytes.buffer, bytes.byteOffset, 5).toString('ascii') === '{\\rtf';
+}
+
+export function hasBmpSignature(bytes: Uint8Array): boolean {
+  return bytes.byteLength >= 26 && bytes[0] === 0x42 && bytes[1] === 0x4d;
+}
+
+export function hasTiffSignature(bytes: Uint8Array): boolean {
+  return bytes.byteLength >= 8 && (
+    (bytes[0] === 0x49 && bytes[1] === 0x49 && bytes[2] === 0x2a && bytes[3] === 0x00)
+    || (bytes[0] === 0x4d && bytes[1] === 0x4d && bytes[2] === 0x00 && bytes[3] === 0x2a)
+  );
+}
+
+export function hasAvifSignature(bytes: Uint8Array): boolean {
+  if (bytes.byteLength < 12) return false;
+  const buf = Buffer.from(bytes.buffer, bytes.byteOffset, Math.min(bytes.byteLength, 32));
+  if (buf.toString('ascii', 4, 8) !== 'ftyp') return false;
+  const header = buf.toString('ascii', 8);
+  return header.includes('avif') || header.includes('avis');
+}

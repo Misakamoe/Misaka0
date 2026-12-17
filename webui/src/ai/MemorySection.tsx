@@ -1,0 +1,207 @@
+import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { aiMemoryNameSchema, aiMemoryPageSchema, aiMemorySchema, type AiMemory, type AiMemoryScope, type AiSettings } from '../../../shared/schemas/ai';
+import { DEFAULT_BOT_TIME_ZONE, formatDateTime } from '../../../shared/time';
+import { ApiError, errorCode, query } from '../api';
+import { ConfirmDialog } from '../ConfirmDialog';
+
+export function MemorySection({
+  settings, disabled, timeZone = DEFAULT_BOT_TIME_ZONE, onDirty, onSaveSettings,
+}: {
+  settings: AiSettings;
+  disabled: boolean;
+  timeZone?: string;
+  onDirty(dirty: boolean): void;
+  onSaveSettings(next: AiSettings): Promise<void>;
+}) {
+  const { t, i18n } = useTranslation();
+  const [scope, setScope] = useState<AiMemoryScope>('global');
+  const [items, setItems] = useState<AiMemory[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [mutating, setMutating] = useState(false);
+  const [error, setError] = useState<string>();
+  const [notice, setNotice] = useState<string>();
+  const [editing, setEditing] = useState<'new' | AiMemory | null>(null);
+  const [name, setName] = useState('');
+  const [text, setText] = useState('');
+  const [deleting, setDeleting] = useState<AiMemory>();
+
+  useEffect(() => { onDirty(editing !== null); }, [editing, onDirty]);
+
+  const load = useCallback(async (targetScope: AiMemoryScope) => {
+    setLoading(true);
+    setError(undefined);
+    try {
+      const raw = await query<unknown>(`/api/ai/admin/memories?scope=${targetScope}&limit=50`);
+      const parsed = aiMemoryPageSchema.safeParse(raw);
+      if (!parsed.success) throw new ApiError('INVALID_OUTPUT');
+      setItems(parsed.data.items);
+    } catch (failure) {
+      setError(errorCode(failure));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { void load(scope); }, [scope, load]);
+
+  function startNew() {
+    setEditing('new');
+    setName(scope === 'global' && !items.some(item => item.name.toLowerCase() === 'global.md') ? 'global.md' : '');
+    setText('');
+    setError(undefined);
+    setNotice(undefined);
+  }
+
+  function startEdit(item: AiMemory) {
+    setEditing(item);
+    setName(item.name);
+    setText(item.text);
+    setError(undefined);
+    setNotice(undefined);
+  }
+
+  async function submitEditor(event: React.FormEvent) {
+    event.preventDefault();
+    if (disabled || mutating || !editing) return;
+    setError(undefined);
+    setNotice(undefined);
+    const trimmedName = name.trim();
+    if (!aiMemoryNameSchema.safeParse(trimmedName).success) {
+      setError('INVALID_NAME');
+      return;
+    }
+    const trimmedText = text.trim();
+    if (!trimmedText || trimmedText.length > 16_384) {
+      setError('INVALID_TEXT');
+      return;
+    }
+    setMutating(true);
+    try {
+      const payload = editing === 'new'
+        ? { scope, name: trimmedName, text: trimmedText }
+        : { scope, id: editing.id, name: trimmedName, text: trimmedText, expectedRevision: editing.revision };
+      const raw = await query<unknown>('/api/ai/admin/memories/save', 'POST', payload);
+      const parsed = aiMemorySchema.safeParse(raw);
+      if (!parsed.success) throw new ApiError('INVALID_OUTPUT');
+      setItems(current => editing === 'new'
+        ? [...current, parsed.data]
+        : current.map(item => item.id === parsed.data.id ? parsed.data : item));
+      setEditing(null);
+      setNotice(t('ai.memory.saved'));
+    } catch (failure) {
+      setError(errorCode(failure));
+    } finally {
+      setMutating(false);
+    }
+  }
+
+  async function confirmDelete() {
+    if (!deleting || mutating) return;
+    setMutating(true);
+    setError(undefined);
+    setNotice(undefined);
+    try {
+      await query<{ deleted: boolean }>('/api/ai/admin/memories/delete', 'POST', {
+        scope, id: deleting.id, revision: deleting.revision,
+      });
+      setItems(current => current.filter(item => item.id !== deleting.id));
+      if (editing && editing !== 'new' && editing.id === deleting.id) setEditing(null);
+      setDeleting(undefined);
+      setNotice(t('ai.memory.deleted'));
+    } catch (failure) {
+      setError(errorCode(failure));
+      setDeleting(undefined);
+    } finally {
+      setMutating(false);
+    }
+  }
+
+  const allowDirectGlobalEdit = Boolean(settings.memory?.allowDirectGlobalEdit);
+  const locked = disabled || mutating;
+
+  return <section className="log-line" style={{ marginTop: 24 }} aria-labelledby="ai-memory-heading">
+    <div className="section-tools">
+      <h2 id="ai-memory-heading">{t('ai.memory.title')}</h2>
+      {editing === null && <button type="button" className="primary" disabled={locked} onClick={startNew}>
+        {t('ai.memory.add')}
+      </button>}
+    </div>
+
+    <div className="ai-conv-filters" role="group" aria-label={t('ai.memory.scopeLabel')} style={{ marginBottom: 10 }}>
+      {(['global', 'user'] as const).map(item => (
+        <button key={item} type="button" className={scope === item ? 'primary' : undefined} aria-pressed={scope === item}
+          disabled={locked} onClick={() => { setScope(item); setEditing(null); setNotice(undefined); }}>
+          {t(`ai.memory.scopes.${item}`)}
+        </button>
+      ))}
+    </div>
+    <p className="help" style={{ marginBottom: 10 }}>{t(`ai.memory.scopeHelp.${scope}`)}</p>
+
+    {scope === 'global' && <div className="ai-check-row" style={{ marginBottom: 14 }}>
+      <label>
+        <input type="checkbox" checked={allowDirectGlobalEdit} disabled={locked}
+          onChange={event => void onSaveSettings({ ...settings, memory: { allowDirectGlobalEdit: event.target.checked } }).catch(() => {})} />
+        {t('ai.memory.allowDirectGlobalEdit')}
+      </label>
+    </div>}
+
+    {error && <p role="alert" className="notice error">
+      {error === 'INVALID_NAME' ? t('ai.memory.invalidName')
+        : error === 'INVALID_TEXT' ? t('ai.memory.invalidText')
+        : t(`common:errors.${error}`)}
+    </p>}
+    {notice && <p role="status" className="notice">{notice}</p>}
+
+    {editing !== null && <form className="ai-form-card" noValidate onSubmit={event => void submitEditor(event)}>
+      <h3>{t(editing === 'new' ? 'ai.memory.createTitle' : 'ai.memory.editTitle')}</h3>
+      <div className="ai-form-grid">
+        <div className="full">
+          <label htmlFor="ai-memory-name">{t('ai.memory.name')}</label>
+          <input id="ai-memory-name" value={name} maxLength={64} disabled={locked}
+            placeholder={scope === 'global' ? 'global.md' : 'notes.md'}
+            onChange={event => setName(event.target.value)} />
+        </div>
+        <div className="full">
+          <label htmlFor="ai-memory-text">{t('ai.memory.content')}</label>
+          <textarea id="ai-memory-text" rows={8} maxLength={16_384} value={text} disabled={locked}
+            onChange={event => setText(event.target.value)} />
+          <p className="help">{t('ai.memory.charCount', { count: text.length, max: 16_384 })}</p>
+        </div>
+      </div>
+      <div className="button-row sticky-save">
+        <button type="button" disabled={locked} onClick={() => { setEditing(null); setError(undefined); }}>{t('common:actions.cancel')}</button>
+        <button type="submit" className="primary" disabled={locked}>{t('common:actions.save')}</button>
+      </div>
+    </form>}
+
+    {loading ? <p role="status" className="help">{t('state.loading')}</p>
+      : !items.length ? <div className="empty-state"><p>{t('ai.memory.empty')}</p></div>
+      : <div className="ai-card-list">
+        {items.map(item => <article key={item.id} className="ai-card">
+          <div className="ai-card-head">
+            <div className="ai-card-title">
+              <h3><code>{item.name}</code></h3>
+              <span className="ai-pill">{t(`ai.memory.scopes.${item.scope}`)}</span>
+              <span className="ai-pill mono">{item.text.length}</span>
+            </div>
+            <div className="ai-overview-actions">
+              <button type="button" disabled={locked} onClick={() => startEdit(item)}>{t('ai.providers.edit')}</button>
+              <button type="button" className="danger-text" disabled={locked} onClick={() => setDeleting(item)}>{t('common:actions.delete')}</button>
+            </div>
+          </div>
+          <p className="help" style={{ margin: '6px 0 0', whiteSpace: 'pre-wrap' }}>
+            {item.text.length > 220 ? `${item.text.slice(0, 220)}…` : item.text}
+          </p>
+          <div className="ai-card-meta">
+            <span className="mono">{formatDateTime(item.updatedAt, i18n.language, timeZone)}</span>
+          </div>
+        </article>)}
+      </div>}
+
+    {deleting && <ConfirmDialog title={t('ai.memory.deleteTitle')} danger busy={mutating}
+      confirm={t('common:actions.delete')} onCancel={() => setDeleting(undefined)} onConfirm={() => void confirmDelete()}>
+      <p>{t('ai.memory.deleteHelp', { name: deleting.name })}</p>
+    </ConfirmDialog>}
+  </section>;
+}

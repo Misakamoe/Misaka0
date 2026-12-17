@@ -325,10 +325,10 @@ describe('offline Telegram admission and commands', () => {
 
   it('routes core commands to shared Actions and returns copyable private IDs/status', async () => {
     const f = fixture();
-    for (const command of ['/start', '/modules', '/stats', '/id', '/commands', '/cancel']) await f.bot.handleUpdate(message(command, { thread: 42 }));
-    expect(f.execute.mock.calls.map(call => call[1])).toEqual(['core.info', 'modules.list', 'core.status', 'sticker.cancel']);
+    for (const command of ['/start', '/stats', '/id', '/commands', '/cancel']) await f.bot.handleUpdate(message(command, { thread: 42 }));
+    expect(f.execute.mock.calls.map(call => call[1])).toEqual(['core.info', 'core.status', 'sticker.cancel']);
     expect(f.sent().every(call => call.payload.message_thread_id === 42)).toBe(true);
-    expect(f.messages.some(message => richText(message).includes('Unit ID:  1'))).toBe(true);
+    expect(f.messages.some(message => richText(message).includes('User ID:  1'))).toBe(true);
     expect(f.sent().some(call => String(call.payload.text).includes('Natural-language AI'))).toBe(false);
     expect(f.execute.mock.calls[0]![0]).toMatchObject({ actorId: 1, source: 'telegram', botId: me.id, chat: { id: 1, type: 'private', threadId: 42 }, language: 'en' });
   });
@@ -362,7 +362,7 @@ describe('offline Telegram admission and commands', () => {
     await f.bot.handleUpdate(update);
     const response = f.last(); const serialized = JSON.stringify(response.rich_message);
     expect(richText(response)).toContain('<literal> Sender');
-    expect(richText(response)).toContain('Anonymous sector/channel message');
+    expect(richText(response)).toContain('Anonymous group/channel message');
     expect(serialized).toContain('"type":"code","text":"-100123"');
     expect(serialized).not.toContain('copy_text');
     expect(serialized).not.toContain('1087968824');
@@ -375,7 +375,7 @@ describe('offline Telegram admission and commands', () => {
       reply_to_message: undefined, from: { id: 42, is_bot: false, first_name: 'Visible sender' },
       forward_origin: { type: 'user', date: 10, sender_user: { id: 99, is_bot: false, first_name: 'Original author' } } };
     await f.bot.handleUpdate(update);
-    expect(richText(f.last())).toContain('Unit ID:  42');
+    expect(richText(f.last())).toContain('User ID:  42');
     expect(JSON.stringify(f.last().rich_message)).not.toContain('"type":"code","text":"99"');
     expect(richText(f.last())).not.toContain('Original author');
   });
@@ -386,8 +386,8 @@ describe('offline Telegram admission and commands', () => {
     update.message!.reply_to_message = { ...message('unknown').message!, from: undefined, reply_to_message: undefined,
       forward_origin: { type: 'hidden_user', date: 10, sender_user_name: 'Hidden original' } };
     await f.bot.handleUpdate(update);
-    expect(richText(f.last())).toContain('Sender telemetry unavailable');
-    expect(richText(f.last())).toContain('Thread ID:  None');
+    expect(richText(f.last())).toContain('Sender unavailable');
+    expect(richText(f.last())).toContain('Topic ID:  None');
     expect(JSON.stringify(f.last().rich_message)).not.toContain('"type":"code","text":"55"');
     expect(richText(f.last())).not.toContain('Hidden original');
     expect(f.calls.at(-1)?.payload.message_thread_id).toBeUndefined();
@@ -397,7 +397,7 @@ describe('offline Telegram admission and commands', () => {
     const f = fixture(); const key = `${me.id}:1:1:0`;
     f.adapter.sessions.setInput(key, 'rssInput', { panelId: 'rss', messageId: 12, promptMessageId: 13 });
     await f.bot.handleUpdate(message('/id'));
-    expect(richText(f.last())).toContain('Unit ID:  1');
+    expect(richText(f.last())).toContain('User ID:  1');
     expect(JSON.stringify(f.last().rich_message)).toContain('"type":"code","text":"1"');
     expect(JSON.stringify(f.last().rich_message)).not.toContain('"type":"button"');
     expect(f.adapter.sessions.get(key)?.rssInput).toEqual({ panelId: 'rss', messageId: 12, promptMessageId: 13 });
@@ -411,8 +411,8 @@ describe('offline Telegram admission and commands', () => {
     expect(f.sent()).toHaveLength(1);
     expect(f.sent()[0]!.method).toBe('sendRichMessage');
     expect(f.sent()[0]!.payload).toMatchObject({ message_thread_id: 42, rich_message: { skip_entity_detection: true } });
-    expect(richText(f.last(1, 42))).toContain('Telemetry');
-    expect(richText(f.last(1, 42))).toContain('Telemetry Load\nOffline');
+    expect(richText(f.last(1, 42))).toContain('Status');
+    expect(richText(f.last(1, 42))).toContain('System Resources\nUnavailable');
     expect(richText(f.last(1, 42))).not.toContain('/private/cgroup/path');
     expect(f.sent()[0]!.payload).not.toHaveProperty('parse_mode');
     f.execute.mockResolvedValueOnce({ status: 'rejected', invocationId: 'test', error: { code: 'FORBIDDEN' } });
@@ -469,7 +469,7 @@ describe('offline Telegram admission and commands', () => {
     for (const text of ['/stats', '/listgroups', '/webui', '/settings']) await f.bot.handleUpdate(message(text, { chat: -100 }));
     expect(f.execute).not.toHaveBeenCalled();
     expect(f.sent()).toHaveLength(8);
-    expect(f.sent().slice(4).every(call => String(call.payload.text).includes('private channels'))).toBe(true);
+    expect(f.sent().slice(4).every(call => String(call.payload.text).includes('Private chat only'))).toBe(true);
   });
 
   it('ignores bots, anonymous senders, edited, business, channel and other-bot commands', async () => {
@@ -519,15 +519,15 @@ describe('offline Telegram admission and commands', () => {
     await f.bot.handleUpdate(message('hello', { chat: -100 }));
     expect(f.execute).not.toHaveBeenCalled();
     expect(f.sent()).toHaveLength(2);
-    expect(f.sent()[0]!.payload.text).toContain('Unrecognized command');
+    expect(f.sent()[0]!.payload.text).toContain('Unknown command');
     expect(f.sent()[1]!.payload.text).toBe(translator('en')('bot:fallback'));
   });
 
   it.each([
-    ['en', 'Unrecognized command; did you mean /help? asks Misaka to confirm.'],
-    ['zh-CN', '未能识别该指令，您是否想输入 /help？御坂试着确认道。'],
-    ['zh-Hant', '未能識別該指令，您是否想輸入 /help？御坂試著確認道。'],
-    ['ja', '未登録の指令です。/help のことでしょうか？とミサカは確認を試みます。'],
+    ['en', 'Unknown command. Did you mean /help?'],
+    ['zh-CN', '未识别的指令，你是否想输入 /help？'],
+    ['zh-Hant', '未識別的指令，你是否想輸入 /help？'],
+    ['ja', '不明なコマンドです。/help ではありませんか？'],
   ])('suggests a clickable command in %s without executing it or echoing arguments', async (language, expected) => {
     const f = fixture();
     const update = message('/hlep@offline_bot private-argument', { user: 10, language, thread: 9 });
@@ -550,11 +550,11 @@ describe('offline Telegram admission and commands', () => {
     await f.bot.handleUpdate(message('/statss', { user: 10 }));
     expect(f.last(10).text).not.toContain('/stats');
     await f.bot.handleUpdate(message('/statss'));
-    expect(f.last().text).toBe('Unrecognized command; did you mean /stats? asks Misaka to confirm.');
+    expect(f.last().text).toBe('Unknown command. Did you mean /stats?');
     await f.bot.handleUpdate(message('/setings', { chat: -100 }));
     expect(f.last(-100).text).not.toContain('/settings');
     await f.bot.handleUpdate(message('/addgrop -200 sensitive-argument', { chat: -100 }));
-    expect(f.last(-100).text).toBe('Unrecognized command; did you mean /addgroup? asks Misaka to confirm.');
+    expect(f.last(-100).text).toBe('Unknown command. Did you mean /addgroup?');
     expect(f.allowed.has(-200)).toBe(false);
     expect(f.execute).not.toHaveBeenCalled();
     expect(f.prepare).not.toHaveBeenCalled();
@@ -563,9 +563,9 @@ describe('offline Telegram admission and commands', () => {
   it('suggests the canonical command for a mistyped Unicode alias and keeps distant names generic', async () => {
     const f = fixture();
     await f.bot.handleUpdate(message('/助帮', { user: 10 }));
-    expect(f.last(10).text).toBe('Unrecognized command; did you mean /help? asks Misaka to confirm.');
+    expect(f.last(10).text).toBe('Unknown command. Did you mean /help?');
     await f.bot.handleUpdate(message('/unrelatedword', { user: 10 }));
-    expect(f.last(10).text).toBe('Unrecognized command; send /help to view the manual, says Misaka as Misaka prompts.');
+    expect(f.last(10).text).toBe('Unknown command. Send /help for commands.');
     expect(f.execute).not.toHaveBeenCalled();
   });
 
@@ -627,10 +627,10 @@ describe('safe callbacks and bounded interaction', () => {
     const pane = f.last(1, 9);
     const id = pane.message_id;
     await f.bot.handleUpdate(f.click('lang:en', pane, { thread: 9 }));
-    expect(richText(pane)).toContain('Language preference committed');
+    expect(richText(pane)).toContain('Language saved.');
     expect(f.choices.get(1)).toBe('en');
     await f.bot.handleUpdate(f.click('corelang:en', pane, { thread: 9 }));
-    expect(richText(pane)).toContain('Core settings committed');
+    expect(richText(pane)).toContain('Core settings saved.');
     expect(richText(pane)).not.toMatch(/revision|Panel expires at|\{\{/i);
     expect(f.settings.revision).toBe(1);
     expect(f.execute.mock.calls.filter(call => call[1] === 'core.settings.update').map(call => call[2]))
@@ -680,7 +680,7 @@ describe('safe callbacks and bounded interaction', () => {
     const privateCommands = commands.filter(command => !('group' in command && command.group));
     const pages = Math.ceil(privateCommands.length / 6);
     expectNativeCommands(catalogue!.payload.rich_message,
-      ['/start', '/help', '/帮助', '/幫助', '/ヘルプ', '/id', '/modules', '/commands', '/cancel', '/help']);
+      ['/start', '/help', '/帮助', '/幫助', '/ヘルプ', '/id', '/commands', '/cancel', '/settings', '/help']);
     expect(richText(pane).split('\n').filter(line => /^\/\w+(?: \([^\n]+\))? - /.test(line))).toHaveLength(6);
     expect(pane.reply_markup?.inline_keyboard ?? []).toEqual([]);
     expect(buttonRows(pane)).toHaveLength(1);
@@ -691,7 +691,7 @@ describe('safe callbacks and bounded interaction', () => {
     expect(firstRow[1]).toHaveProperty('callback_data', buttonData(pane, 'pick'));
     await f.bot.handleUpdate(f.click('page:1', pane));
     expectNativeCommands(f.calls.filter(call => call.method === 'editMessageText').at(-1)!.payload.rich_message,
-      ['/settings', '/stats', '/logs', '/addgroup', '/listgroups', '/webui', '/help']);
+      ['/stats', '/logs', '/addgroup', '/listgroups', '/webui', '/alias', '/别名', '/別名', '/エイリアス', '/help']);
     expect(richText(pane)).toContain('/stats -');
     expect(richText(pane).split('\n').filter(line => /^\/\w+(?: \([^\n]+\))? - /.test(line))).toHaveLength(6);
     expect(buttonRows(pane)[0]![2]).toHaveProperty('callback_data');
@@ -732,7 +732,7 @@ describe('safe callbacks and bounded interaction', () => {
     expect(f.calls.filter(call => call.method === 'editMessageText')).toHaveLength(edits + 1);
     expectClosed(groupPane, 'c');
     expect(f.calls.filter(call => call.method === 'answerCallbackQuery')).toHaveLength(2);
-    expect(f.calls.filter(call => call.method === 'answerCallbackQuery').at(-1)!.payload.text).toContain('Clearance level insufficient');
+    expect(f.calls.filter(call => call.method === 'answerCallbackQuery').at(-1)!.payload.text).toContain('Permission denied.');
     expect(f.adapter.panels.size).toBe(1);
     expect(vi.getTimerCount()).toBe(0);
     expect(f.execute).not.toHaveBeenCalled();
@@ -1056,7 +1056,7 @@ describe('safe callbacks and bounded interaction', () => {
     const panel = f.last(10);
     const sentCount = f.sent().length;
     await f.bot.handleUpdate(f.click('lang:zh-CN', panel, { user: 10 }));
-    expect(richText(panel)).toContain('语言偏好已写入');
+    expect(richText(panel)).toContain('语言设置已保存');
     expect(f.sent()).toHaveLength(sentCount);
   });
 
@@ -1428,7 +1428,7 @@ describe('Unicode aliases and safe panel reopen', () => {
     for (const command of ['/hug', '/抱抱', '/legacy_echo']) await f.bot.handleUpdate(message(command));
     expect(f.execute).not.toHaveBeenCalled();
     expect(f.sent()).toHaveLength(3);
-    expect(f.sent().every(call => String(call.payload.text).includes('Unrecognized command'))).toBe(true);
+    expect(f.sent().every(call => String(call.payload.text).includes('Unknown command'))).toBe(true);
   });
 
   it('fetches aliases on each catalogue render only for currently visible canonical commands', async () => {
@@ -1438,7 +1438,7 @@ describe('Unicode aliases and safe panel reopen', () => {
     const pane = f.last(10);
     expect(richText(pane)).toContain('/幫助');
     expectNativeCommands(f.sent()[0]!.payload.rich_message,
-      ['/start', '/help', '/帮助', '/幫助', '/ヘルプ', '/id', '/modules', '/commands', '/cancel', '/help']);
+      ['/start', '/help', '/帮助', '/幫助', '/ヘルプ', '/id', '/commands', '/cancel', '/settings', '/help']);
     expect(richText(pane)).not.toContain('private_status');
     expect(f.aliasesFor.mock.calls.flat()).not.toContain('stats');
     expect(f.aliasesFor.mock.calls.flat()).not.toContain('alias');
@@ -1448,7 +1448,7 @@ describe('Unicode aliases and safe panel reopen', () => {
     expect(richText(pane)).toContain('/动态帮助');
     expect(richText(pane)).not.toContain('/幫助');
     expectNativeCommands(f.calls.filter(call => call.method === 'editMessageText').at(-1)!.payload.rich_message,
-      ['/start', '/help', '/动态帮助', '/id', '/modules', '/commands', '/cancel', '/help']);
+      ['/start', '/help', '/动态帮助', '/id', '/commands', '/cancel', '/settings', '/help']);
     expect(f.sent()).toHaveLength(1);
   });
 
@@ -1667,8 +1667,8 @@ describe('system membership and Telegram effects', () => {
     expect(f.access.membership).toHaveBeenCalledWith(expect.objectContaining({ actorId: 10, isMember: true, wasMember: false, chatId: -200 }), expect.any(AbortSignal));
     expect(f.prepare).toHaveBeenCalledTimes(2);
     expect(f.prepare.mock.calls[0]).toEqual([expect.objectContaining({ actorId: 1, chat: { id: 1, type: 'private' }, language: 'zh-CN' }), 'groups.authorize', { chatId: -200, revision: 3, groupRevision: 1 }]);
-    expect(f.sent().find(call => call.payload.chat_id === -200)!.payload.text).toContain('尚未获准接入');
-    expect(richText(f.sent().find(call => call.payload.chat_id === 2)!.payload.rich_message)).toContain('Sector Clearance Request');
+    expect(f.sent().find(call => call.payload.chat_id === -200)!.payload.text).toContain('该群未授权');
+    expect(richText(f.sent().find(call => call.payload.chat_id === 2)!.payload.rich_message)).toContain('Group authorization request');
     f.access.membership.mockResolvedValueOnce({ kind: 'duplicate', changed: false, chatId: -200, revision: 3, groupRevision: 1 });
     await f.bot.handleUpdate(update);
     expect(f.sent()).toHaveLength(3);

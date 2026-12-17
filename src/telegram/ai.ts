@@ -13,6 +13,7 @@ import { formatDateTime, resolveBotTimeZone } from '../../shared/time.js';
 import { createInvocation, type ActionExecutor, type InvocationContext } from '../actions.js';
 import type { AccessService } from '../access.js';
 import type { AiCapturedFile, AiChoiceOption, AiDelivery, AiDeliveryTarget, AiRunStatus, AiTelegramPort } from '../ai/telegram-port.js';
+import { decodeTextBuffer, EXTRACTABLE_DOCUMENT_MIMES, hasAvifSignature, hasBmpSignature, hasRtfSignature, hasTiffSignature, hasZipSignature, isSupportedAudioMime, isSupportedDocumentMime, isSupportedImageMime, isTextDocumentFormat, normalizeInputMime } from '../ai/file-formats.js';
 import type { ConfigurationService } from '../configuration.js';
 import { AppError, safeError, throwIfAborted } from '../errors.js';
 import { translator } from '../i18n.js';
@@ -284,21 +285,6 @@ function previewSlice(text: string): string {
   return `…\n${slice}`;
 }
 
-const TEXT_DOCUMENT_MIMES = new Set([
-  'application/xml', 'application/xhtml+xml', 'application/rss+xml', 'application/atom+xml',
-  'application/json', 'application/x-ndjson', 'application/jsonl',
-  'application/javascript', 'application/typescript',
-  'application/yaml', 'application/x-yaml', 'application/toml', 'application/x-sh',
-]);
-const TEXT_DOCUMENT_EXT = /\.(?:txt|md|markdown|xml|xhtml|rss|atom|svg|plist|opml|json|jsonl|ndjson|yaml|yml|toml|ini|cfg|conf|csv|tsv|html|htm|css|js|mjs|cjs|ts|tsx|jsx|py|sh|bash|zsh|sql|log|diff|patch)$/i;
-
-function isTextDocument(mimeType: string, fileName?: string): boolean {
-  const mime = mimeType.toLowerCase();
-  if (mime.startsWith('text/') || TEXT_DOCUMENT_MIMES.has(mime) || mime.endsWith('+xml') || mime.endsWith('+json')) return true;
-  if ((!mime || mime === 'application/octet-stream') && fileName && TEXT_DOCUMENT_EXT.test(fileName)) return true;
-  return false;
-}
-
 function captureFile(message: Message): AiCapturedFile | undefined {
   if (message.video || message.video_note || message.animation) throw new AppError('INVALID_INPUT');
   const limitBytes = maxUploadBytes();
@@ -307,46 +293,50 @@ function captureFile(message: Message): AiCapturedFile | undefined {
   const file = photo ?? message.voice ?? message.audio ?? message.document ?? message.sticker;
   if (!file) return undefined;
   const sticker = message.sticker;
-  const rawMimeType = photo ? 'image/jpeg' : message.voice ? 'audio/ogg' : sticker
+  const fileName = message.audio?.file_name ?? message.document?.file_name;
+  const rawMime = photo ? 'image/jpeg' : message.voice ? 'audio/ogg' : sticker
     ? sticker.is_animated ? 'application/x-tgsticker' : sticker.is_video ? 'video/webm' : 'image/webp'
     : message.audio?.mime_type ?? message.document?.mime_type ?? '';
-  const imageDocument = Boolean(message.document && ['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(rawMimeType));
-  const textDocument = Boolean(message.document && !imageDocument && isTextDocument(rawMimeType, message.document.file_name));
-  const mimeType = textDocument ? 'text/plain' : rawMimeType;
+  const normalizedMime = photo || message.voice || sticker ? rawMime : normalizeInputMime(rawMime, fileName);
+  const imageDocument = Boolean(message.document && isSupportedImageMime(normalizedMime));
+  const audioDocument = Boolean(message.document && !imageDocument && isSupportedAudioMime(normalizedMime));
+  const textDocument = Boolean(message.document && !imageDocument && !audioDocument && isTextDocumentFormat(rawMime, fileName));
+  const mimeType = textDocument ? 'text/plain' : normalizedMime;
   if (!Number.isSafeInteger(file.file_size) || file.file_size! < 1 || file.file_size! > limitBytes
     || !file.file_id || file.file_id.length > 512 || !file.file_unique_id || file.file_unique_id.length > 256
-    || message.audio && !['audio/ogg', 'audio/mpeg', 'audio/mp4', 'audio/wav', 'audio/x-wav', 'audio/flac'].includes(mimeType)
-    || message.document && !imageDocument && !textDocument && mimeType !== 'application/pdf') throw new AppError('INVALID_INPUT');
+    || message.audio && !isSupportedAudioMime(mimeType)
+    || message.document && !imageDocument && !audioDocument && !textDocument && !isSupportedDocumentMime(mimeType)) throw new AppError('INVALID_INPUT');
   return { fileId: file.file_id, uniqueId: file.file_unique_id, size: file.file_size!, mimeType,
-    kind: photo || imageDocument ? 'image' : sticker ? 'sticker' : message.document ? 'document' : 'audio',
+    kind: photo || imageDocument ? 'image' : sticker ? 'sticker' : audioDocument || message.audio || message.voice ? 'audio' : 'document',
     name: photo ? 'photo.jpg' : sticker ? 'sticker' : message.voice ? 'voice.ogg'
-      : Array.from(message.audio?.file_name ?? message.document?.file_name ?? 'attachment').map(c => c.charCodeAt(0) < 32 || '/\\'.includes(c) ? '_' : c).join('').slice(0, 128) };
+      : Array.from(fileName ?? 'attachment').map(c => c.charCodeAt(0) < 32 || '/\\'.includes(c) ? '_' : c).join('').slice(0, 128) };
 }
 
 function validateFile(file: AiCapturedFile, bytes: Uint8Array): void {
-  const header = Buffer.from(bytes.buffer, bytes.byteOffset, Math.min(bytes.byteLength, 16));
+  const header = Buffer.from(bytes.buffer, bytes.byteOffset, Math.min(bytes.byteLength, 32));
   const starts = (text: string, offset = 0) => header.toString('ascii', offset, offset + text.length) === text;
   if (file.mimeType === 'text/plain') {
-    if (bytes.includes(0)) throw new AppError('INVALID_INPUT');
-    const decoder = new TextDecoder('utf-8', { fatal: true });
-    try {
-      for (let offset = 0; offset < bytes.byteLength; offset += 65_536) decoder.decode(bytes.subarray(offset, offset + 65_536), { stream: true });
-      decoder.decode();
-    } catch { throw new AppError('INVALID_INPUT'); }
+    if (decodeTextBuffer(bytes) === undefined) throw new AppError('INVALID_INPUT');
     return;
   }
   const valid = file.mimeType === 'application/pdf' ? starts('%PDF-')
+    : file.mimeType === 'application/rtf' ? hasRtfSignature(bytes)
+    : EXTRACTABLE_DOCUMENT_MIMES.has(file.mimeType) ? hasZipSignature(bytes)
     : file.mimeType === 'image/jpeg' ? header[0] === 255 && header[1] === 216 && header[2] === 255
       : file.mimeType === 'image/png' ? header.subarray(0, 8).toString('hex') === '89504e470d0a1a0a'
         : file.mimeType === 'image/gif' ? starts('GIF87a') || starts('GIF89a')
       : file.mimeType === 'image/webp' ? starts('RIFF') && starts('WEBP', 8)
+      : file.mimeType === 'image/bmp' ? hasBmpSignature(bytes)
+      : file.mimeType === 'image/tiff' ? hasTiffSignature(bytes)
+      : file.mimeType === 'image/avif' ? hasAvifSignature(bytes)
         : file.mimeType === 'application/x-tgsticker' ? header[0] === 31 && header[1] === 139 && header[2] === 8
           : file.mimeType === 'video/webm' && file.kind === 'sticker' ? header.subarray(0, 4).toString('hex') === '1a45dfa3'
             : file.mimeType === 'audio/ogg' ? starts('OggS')
               : file.mimeType === 'audio/mp4' ? starts('ftyp', 4)
                 : file.mimeType === 'audio/mpeg' ? starts('ID3') || header[0] === 255 && (header[1]! & 224) === 224
                   : file.mimeType === 'audio/flac' ? starts('fLaC')
-                    : ['audio/wav', 'audio/x-wav'].includes(file.mimeType) && starts('RIFF') && starts('WAVE', 8);
+                    : file.mimeType === 'audio/aac' ? header[0] === 0xff && (header[1]! & 0xf6) === 0xf0
+                      : ['audio/wav', 'audio/x-wav'].includes(file.mimeType) && starts('RIFF') && starts('WAVE', 8);
   if (!valid) throw new AppError('INVALID_INPUT');
 }
 
@@ -1169,8 +1159,8 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     if (action === 'ai.memory.list') {
       const page = data as AiPage<AiMemory>;
       const pages = paging(page);
-      const text = t('bot:ai.memoryTitle') + '\n\n' + (page.items.map(item => t('bot:ai.memoryRow', item)).join('\n\n') || t('bot:ai.empty'));
-      const controls: Control[] = page.items.map(item => ({ label: `${t('bot:ai.delete')}: ${item.id}`,
+      const text = t('bot:ai.memoryTitle') + '\n\n' + (page.items.map(item => t('bot:ai.memoryRow', { ...item, name: item.name ?? item.id })).join('\n\n') || t('bot:ai.empty'));
+      const controls: Control[] = page.items.map(item => ({ label: `${t('bot:ai.delete')}: ${item.name ?? item.id}`,
         action: 'ai.memory.delete', input: { id: item.id, revision: item.revision } }));
       controls.push(...pages);
       if (text.length + t('bot:ai.memoryUsage').length + 2 > maxText) {

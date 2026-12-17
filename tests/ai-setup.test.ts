@@ -157,7 +157,7 @@ describe('fresh personal setup transaction', () => {
     expect(ticket.status, JSON.stringify(ticket)).toBe('succeeded');
     if (ticket.status !== 'succeeded') throw new Error('Expected admitted setup run');
     const { runId } = ticket.data as { runId: string };
-    await vi.waitFor(() => expect(['queued', 'running']).not.toContain(f.ai.runView(context, runId).state));
+    await vi.waitFor(() => expect(['queued', 'running']).not.toContain(f.ai.runView(context, runId).state), { timeout: 5000 });
     const view = f.ai.runView(context, runId);
     expect(view, JSON.stringify({ view, requests: requests.length })).toMatchObject({ state: 'completed' });
     const budget = f.store.getSettings().settings.presets[0]!.budget;

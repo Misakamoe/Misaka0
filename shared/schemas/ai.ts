@@ -66,11 +66,14 @@ export const aiGrantSchema = z.strictObject({
   id: name, kind: z.enum(['private', 'group']), subjectId: z.number().int().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER),
   presetId: name, expiresAt: timestamp.optional(),
 }).refine(value => value.kind === 'private' ? value.subjectId > 0 : value.subjectId < 0, { message: 'INVALID_INPUT' });
+export const aiBusyPolicySchema = z.enum(['queue', 'interject']);
+export type AiBusyPolicy = z.infer<typeof aiBusyPolicySchema>;
 export const aiLimitsSchema = z.strictObject({
   maxConcurrentRuns: integer.min(1).max(4), maxQueuedRuns: integer.max(16),
   maxConversationsPerScope: integer.min(1).max(10_000), maxTurnsPerConversation: integer.min(1).max(100_000),
   maxStorageBytes: integer.min(1_048_576).max(1_073_741_824),
   dailyRuns: integer.min(0).max(1_000_000).optional(),
+  busyPolicy: aiBusyPolicySchema.optional(),
 });
 export const aiSearchEngineSchema = z.enum(['duckduckgo', 'searxng', 'tavily', 'brave', 'serper', 'exa', 'deepseek']);
 export type AiSearchEngine = z.infer<typeof aiSearchEngineSchema>;
@@ -91,6 +94,9 @@ export const aiSettingsSchema = z.strictObject({
   skills: z.array(aiSkillSettingSchema).max(32).optional(),
   mcp: z.array(aiMcpSettingSchema).max(16).optional(),
   sandbox: aiSandboxSettingSchema.optional(),
+  memory: z.strictObject({
+    allowDirectGlobalEdit: z.boolean().default(false),
+  }).optional(),
   envVars: z.array(z.strictObject({
     name: z.string().regex(/^[A-Z][A-Z0-9_]{0,63}$/),
     description: z.string().max(200).optional(),
@@ -187,9 +193,14 @@ export type AiTurnInput = z.infer<typeof aiTurnInputSchema>;
 export const aiTurnSchema = z.strictObject({ ...row, conversationId: id, ...aiTurnInputSchema.shape });
 export type AiTurn = z.infer<typeof aiTurnSchema>;
 export const aiTurnPageSchema = z.strictObject({ items: z.array(aiTurnSchema).max(50), nextCursor: integer.nullable() });
-export const aiMemorySchema = z.strictObject({ ...row, text: z.string().min(1).max(4096) });
+export const aiMemoryScopeSchema = z.enum(['global', 'user']);
+export type AiMemoryScope = z.infer<typeof aiMemoryScopeSchema>;
+export const aiMemoryNameSchema = z.string().min(1).max(64).refine(value =>
+  value.trim() === value && !/[/\\:\0\p{Cc}]/u.test(value) && value !== '.' && value !== '..' && !value.includes('..'),
+{ message: 'INVALID_INPUT' });
+export const aiMemorySchema = z.strictObject({ ...row, name: aiMemoryNameSchema, scope: aiMemoryScopeSchema, text: z.string().min(1).max(16_384) });
 export type AiMemory = z.infer<typeof aiMemorySchema>;
-export const aiMemoryPutInputSchema = z.strictObject({ id: id.optional(), text: z.string().min(1).max(4096), expectedRevision: integer.optional() });
+export const aiMemoryPutInputSchema = z.strictObject({ id: id.optional(), name: aiMemoryNameSchema.optional(), text: z.string().min(1).max(16_384), expectedRevision: integer.optional() });
 export const aiMemoryPageSchema = z.strictObject({ items: z.array(aiMemorySchema).max(50), nextCursor: integer.nullable() });
 export const aiRunStateSchema = z.enum(['queued', 'running', 'waiting-approval', 'completed', 'failed', 'cancelled', 'unknown']);
 export type AiRunState = z.infer<typeof aiRunStateSchema>;

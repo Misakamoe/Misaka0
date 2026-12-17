@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { errorCodeSchema } from './index.js';
-import { aiConversationSchema, aiCredentialChangeSchema, aiCredentialRefSchema, aiCredentialStateSchema, aiCredentialValueSchema, aiCustomHeadersSchema, aiEndpointSchema, aiPresetSchema, aiProtocolSchema, aiSafeStatusSchema, aiSettingsSchema, aiTurnPageSchema } from './ai.js';
+import { aiConversationSchema, aiCredentialChangeSchema, aiCredentialRefSchema, aiCredentialStateSchema, aiCredentialValueSchema, aiCustomHeadersSchema, aiEndpointSchema, aiMemoryNameSchema, aiMemoryPageSchema, aiMemorySchema, aiMemoryScopeSchema, aiPresetSchema, aiProtocolSchema, aiSafeStatusSchema, aiSettingsSchema, aiTurnPageSchema } from './ai.js';
 
 export const aiPersonalSetupSchema = z.strictObject({
   revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), protocol: aiProtocolSchema,
@@ -114,3 +114,23 @@ export const aiAdminConversationMutationSchema = z.strictObject({
 export const aiAdminConversationRenameSchema = aiAdminConversationMutationSchema.extend({
   title: z.string().min(1).max(160),
 });
+
+export const aiAdminMemoryListInputSchema = z.strictObject({
+  scope: aiMemoryScopeSchema.default('global'),
+  after: nonNegInt.optional(),
+  limit: z.number().int().min(1).max(50).optional(),
+});
+export const aiAdminMemorySaveInputSchema = z.strictObject({
+  scope: aiMemoryScopeSchema,
+  id: conversationId.optional(),
+  name: aiMemoryNameSchema,
+  text: z.string().min(1).max(16_384),
+  expectedRevision: nonNegInt.optional(),
+});
+export const aiAdminMemoryDeleteInputSchema = z.strictObject({
+  scope: aiMemoryScopeSchema,
+  id: conversationId,
+  revision: nonNegInt,
+});
+export const aiAdminMemoryPageSchema = aiMemoryPageSchema;
+export const aiAdminMemorySchema = aiMemorySchema;

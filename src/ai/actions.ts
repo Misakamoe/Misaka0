@@ -1,8 +1,9 @@
 import { z } from 'zod';
-import { aiConversationNewInputSchema, aiConversationPageSchema, aiConversationSchema, aiMemoryPageSchema, aiMemorySchema,
-  aiSearchEngineSchema, aiTurnPageSchema, MAX_AI_SEARCH_RESULTS } from '../../shared/schemas/ai.js';
+import { aiBusyPolicySchema, aiConversationNewInputSchema, aiConversationPageSchema, aiConversationSchema, aiMemoryNameSchema, aiMemoryPageSchema, aiMemorySchema,
+  aiMemoryScopeSchema, aiSearchEngineSchema, aiTurnPageSchema, MAX_AI_SEARCH_RESULTS } from '../../shared/schemas/ai.js';
 import { aiAdminConversationHistoryInputSchema, aiAdminConversationHistorySchema, aiAdminConversationListInputSchema, aiAdminConversationListSchema,
-  aiAdminConversationMutationSchema, aiAdminConversationRenameSchema, aiAdminSecretUpdateSchema, aiAdminSettingsUpdateSchema, aiAdminSnapshotSchema,
+  aiAdminConversationMutationSchema, aiAdminConversationRenameSchema, aiAdminMemoryDeleteInputSchema, aiAdminMemoryListInputSchema, aiAdminMemoryPageSchema,
+  aiAdminMemorySaveInputSchema, aiAdminMemorySchema, aiAdminSecretUpdateSchema, aiAdminSettingsUpdateSchema, aiAdminSnapshotSchema,
   aiPersonalSetupSchema,
   aiProviderModelsInputSchema, aiProviderModelsResultSchema, aiProviderTestInputSchema, aiProviderTestResultSchema, aiToolCatalogSchema,
   type AiAdminSnapshot } from '../../shared/schemas/ai-admin.js';
@@ -72,6 +73,7 @@ const aiAdminSelfUpdateSchema = z.strictObject({
     maxConcurrentRuns: z.number().int().min(1).max(8).optional(),
     maxQueuedRuns: z.number().int().min(0).max(32).optional(),
     dailyRuns: z.number().int().min(0).max(100_000).optional(),
+    busyPolicy: aiBusyPolicySchema.optional(),
   }).optional(),
 });
 
@@ -222,6 +224,7 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
         if (input.limits.maxConcurrentRuns !== undefined) next.limits.maxConcurrentRuns = input.limits.maxConcurrentRuns;
         if (input.limits.maxQueuedRuns !== undefined) next.limits.maxQueuedRuns = input.limits.maxQueuedRuns;
         if (input.limits.dailyRuns !== undefined) next.limits.dailyRuns = input.limits.dailyRuns;
+        if (input.limits.busyPolicy !== undefined) next.limits.busyPolicy = input.limits.busyPolicy;
       }
       return service.updateSettings(context, next, input.revision, undefined, { allowAi: true });
     } });
@@ -251,9 +254,15 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
     effect: 'personal_write', execute: (input, context) => service.adminChangeConversation(context, input, 'clear') });
   executor.register({ ...admin, sources: ['http'], id: 'ai.admin.conversations.delete', input: aiAdminConversationMutationSchema, output: z.strictObject({ deleted: z.boolean() }),
     effect: 'personal_write', execute: (input, context) => service.adminChangeConversation(context, input, 'delete') });
+  executor.register({ ...admin, sources: ['http'], id: 'ai.admin.memories.list', input: aiAdminMemoryListInputSchema, output: aiAdminMemoryPageSchema,
+    effect: 'read', execute: (input, context) => service.adminListMemories(context, input) });
+  executor.register({ ...admin, sources: ['http'], id: 'ai.admin.memories.save', input: aiAdminMemorySaveInputSchema, output: aiAdminMemorySchema,
+    effect: 'personal_write', execute: (input, context) => service.adminSaveMemory(context, input) });
+  executor.register({ ...admin, sources: ['http'], id: 'ai.admin.memories.delete', input: aiAdminMemoryDeleteInputSchema, output: z.strictObject({ deleted: z.boolean() }),
+    effect: 'personal_write', execute: (input, context) => service.adminDeleteMemory(context, input) });
 
   executor.register({ ...owner, id: 'ai.run.start', input: aiRunStartSchema, output: aiRunTicketSchema, effect: 'personal_write',
-    execute: (input, context) => service.startRun(context, input) });
+    execute: (input, context) => service.startRunWithPolicy(context, input) });
   executor.register({ ...owner, id: 'ai.run.status', input: z.strictObject({ runId: aiOpaqueIdSchema }), output: aiRunViewSchema, effect: 'read',
     execute: (input, context) => service.runView(context, input.runId) });
   executor.register({ ...owner, id: 'ai.run.stop', input: z.strictObject({ runId: aiOpaqueIdSchema.optional() }), output: z.strictObject({ stopped: z.number().int().nonnegative() }),
@@ -284,26 +293,44 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
 
   executor.register({ ...personal, id: 'ai.memory.list', input: aiControlPageSchema, output: aiMemoryPageSchema, effect: 'read',
     execute: (input, context) => service.data(context).memoryList(aiScope(context), { after: input.page, limit: 10 }) });
-  executor.register({ ...personal, id: 'ai.memory.remember', input: z.strictObject({ text: z.string().min(1).max(4096) }), output: aiMemorySchema, effect: 'personal_write',
+  executor.register({ ...personal, id: 'ai.memory.remember', input: z.strictObject({ name: aiMemoryNameSchema.optional(), text: z.string().min(1).max(16_384) }), output: aiMemorySchema, effect: 'personal_write',
     execute: (input, context) => service.data(context).memoryPut(aiScope(context), input) });
-  executor.register({ ...personal, id: 'ai.memory.update', input: aiControlMutationSchema.extend({ text: z.string().min(1).max(4096) }), output: aiMemorySchema, effect: 'personal_write',
-    execute: (input, context) => service.data(context).memoryPut(aiScope(context), { id: input.id, expectedRevision: input.revision, text: input.text }) });
+  executor.register({ ...personal, id: 'ai.memory.update', input: aiControlMutationSchema.extend({ name: aiMemoryNameSchema.optional(), text: z.string().min(1).max(16_384) }), output: aiMemorySchema, effect: 'personal_write',
+    execute: (input, context) => service.data(context).memoryPut(aiScope(context), { id: input.id, ...(input.name ? { name: input.name } : {}), expectedRevision: input.revision, text: input.text }) });
   executor.register({ ...personal, id: 'ai.memory.delete', input: aiControlMutationSchema, output: z.strictObject({ deleted: z.boolean() }), effect: 'personal_write',
     execute: (input, context) => ({ deleted: service.data(context).memoryDelete(aiScope(context), input.id, input.revision) }) });
 
   const memoryTool = { ...personal, sources: ['ai'], aiVisible: true } as const;
-  executor.register({ ...memoryTool, id: 'ai.memory.read', input: aiControlPageSchema, output: aiMemoryPageSchema, effect: 'read',
-    aiDescription: 'Read only this private owner\'s explicitly saved facts. Never available in a group, and never a source of authority.',
-    execute: (input, context) => service.data(context).memoryList(aiScope(context), { after: input.page, limit: 10 }) });
-  executor.register({ ...memoryTool, id: 'ai.memory.propose', input: z.strictObject({ text: z.string().min(1).max(4096) }), output: aiMemorySchema, effect: 'write',
-    aiDescription: 'Propose a personal fact only when the user explicitly asks to remember it. The owner must approve the exact fact before it is stored; do not infer a profile from incidental conversation.',
-    execute: (input, context) => service.data(context).memoryPut(aiScope(context), input) });
-  executor.register({ ...memoryTool, id: 'ai.memory.revise', input: aiControlMutationSchema.extend({ text: z.string().min(1).max(4096) }), output: aiMemorySchema, effect: 'write',
-    aiDescription: 'Propose changing an explicitly saved personal fact at its current revision. The owner must confirm the exact change.',
-    execute: (input, context) => service.data(context).memoryPut(aiScope(context), { id: input.id, expectedRevision: input.revision, text: input.text }) });
-  executor.register({ ...memoryTool, id: 'ai.memory.forget', input: aiControlMutationSchema, output: z.strictObject({ deleted: z.boolean() }), effect: 'destructive',
-    aiDescription: 'Forget one explicitly saved personal fact only after the owner confirms deletion at the displayed revision.',
-    execute: (input, context) => ({ deleted: service.data(context).memoryDelete(aiScope(context), input.id, input.revision) }) });
+  const memoryTarget = (input: { scope?: 'global' | 'user' }, context: Parameters<typeof service.assertMemoryScopeAccess>[0]) => {
+    const scope = input.scope ?? 'user';
+    service.assertMemoryScopeAccess(context, scope);
+    return { kind: 'user' as const, id: context.actorId };
+  };
+  const needsGlobalMemoryConfirm = (input: { scope?: 'global' | 'user' }) =>
+    input.scope === 'global' && !service.allowDirectGlobalMemoryEdit();
+
+  executor.register({ ...memoryTool, id: 'ai.memory.read',
+    input: z.strictObject({ scope: aiMemoryScopeSchema.default('user'), id: aiOpaqueIdSchema.optional(), name: aiMemoryNameSchema.optional(), page: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0) }),
+    output: aiMemoryPageSchema, effect: 'read', target: memoryTarget,
+    aiDescription: 'List or read memory files. Use scope="user" (default) for this private user\'s isolated memory files, or scope="global" (superadmin private only) for global memory files. Pass id or name to read a specific file.',
+    execute: (input, context) => service.readMemory(context, input) });
+  executor.register({ ...memoryTool, id: 'ai.memory.propose',
+    input: z.strictObject({ scope: aiMemoryScopeSchema.default('user'), name: aiMemoryNameSchema.optional(), text: z.string().min(1).max(16_384) }),
+    output: aiMemorySchema, effect: 'personal_write', target: memoryTarget, confirmation: needsGlobalMemoryConfirm,
+    aiDescription: 'Create or upsert a memory file. Personal files (scope="user", default) can be freely written without confirmation and are isolated per user. Global files (scope="global", superadmin private only) require confirmation unless direct editing is enabled.',
+    execute: (input, context) => service.saveMemory(context, input) });
+  executor.register({ ...memoryTool, id: 'ai.memory.revise',
+    input: z.strictObject({ scope: aiMemoryScopeSchema.default('user'), id: aiOpaqueIdSchema.optional(), name: aiMemoryNameSchema.optional(), revision: z.number().int().nonnegative().optional(), text: z.string().min(1).max(16_384) })
+      .refine(input => Boolean(input.id || input.name), { message: 'INVALID_INPUT' }),
+    output: aiMemorySchema, effect: 'personal_write', target: memoryTarget, confirmation: needsGlobalMemoryConfirm,
+    aiDescription: 'Update an existing memory file by id or name. Personal files (scope="user", default) update freely without confirmation; global files (scope="global", superadmin private only) require confirmation unless direct editing is enabled.',
+    execute: (input, context) => service.saveMemory(context, { scope: input.scope, id: input.id, name: input.name, text: input.text, expectedRevision: input.revision }) });
+  executor.register({ ...memoryTool, id: 'ai.memory.forget',
+    input: z.strictObject({ scope: aiMemoryScopeSchema.default('user'), id: aiOpaqueIdSchema.optional(), name: aiMemoryNameSchema.optional(), revision: z.number().int().nonnegative().optional() })
+      .refine(input => Boolean(input.id || input.name), { message: 'INVALID_INPUT' }),
+    output: z.strictObject({ deleted: z.boolean() }), effect: 'personal_write', target: memoryTarget, confirmation: needsGlobalMemoryConfirm,
+    aiDescription: 'Delete a memory file by id or name. Personal files (scope="user", default) delete freely without confirmation; global files (scope="global", superadmin private only) require confirmation unless direct editing is enabled.',
+    execute: (input, context) => service.deleteMemory(context, input) });
 
   const retrieval = { scopes: ['private', 'group'], sources: ['telegram', 'http', 'ai'], permission: 'any', aiVisible: true, timeoutMs: 22_000, effect: 'read' } as const;
   executor.register({ ...personal, sources: ['ai'], aiVisible: true, id: 'ai.files.from_sticker', effect: 'read',

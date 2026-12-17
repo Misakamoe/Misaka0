@@ -12,7 +12,7 @@ describe('command spelling suggestions', () => {
 
   it.each([
     ['hlep', 'help'], ['hepl', 'help'], ['hep', 'help'], ['helpp', 'help'], ['heop', 'help'],
-    ['ＨＬＥＰ', 'help'], ['moduels', 'modules'], ['commnads', 'commands'], ['commad', 'commands'],
+    ['ＨＬＥＰ', 'help'], ['weahter', 'weather'], ['commnads', 'commands'], ['commad', 'commands'],
     ['setings', 'settings'], ['alais', 'alias'], ['addgrop', 'addgroup'], ['listgruops', 'listgroups'],
     ['chatss', 'chats'], ['memroy', 'memory'], ['taks', 'tasks'], ['aiconfg', 'aiconfig'],
   ])('suggests %s -> %s for nearby spelling errors', (input, expected) => {
