@@ -36,11 +36,41 @@
     "cgroupNote": "Reported from the current or parent cgroup.",
     "qualificationNote": "Live telemetry snapshot for reference.",
     "v1Unavailable": "cgroup v1 is not supported.",
-    "states": { "available": "Synced", "partial": "Partial", "unavailable": "Offline" },
-    "scopes": { "current": "current", "ancestor": "parent", "unavailable": "offline" }
+    "states": {
+      "available": "Synced",
+      "partial": "Partial",
+      "unavailable": "Offline"
+    },
+    "scopes": {
+      "current": "current",
+      "ancestor": "parent",
+      "unavailable": "offline"
+    }
   },
-  "languages": { "auto": "Auto", "zh-CN": "简体中文", "zh-TW": "繁體中文", "en": "English", "ja": "日本語" },
-  "actions": { "save": "Commit", "saving": "Syncing...", "cancel": "Abort", "confirm": "Confirm", "close": "Close", "retry": "Retry", "previous": "Prev", "next": "Next", "add": "Add", "remove": "Remove", "delete": "Purge", "moveUp": "Up", "moveDown": "Down", "logout": "Disconnect", "refresh": "Resync" },
+  "languages": {
+    "auto": "Auto",
+    "zh-CN": "简体中文",
+    "zh-TW": "繁體中文",
+    "en": "English",
+    "ja": "日本語"
+  },
+  "actions": {
+    "save": "Commit",
+    "saving": "Syncing...",
+    "cancel": "Abort",
+    "confirm": "Confirm",
+    "close": "Close",
+    "retry": "Retry",
+    "previous": "Prev",
+    "next": "Next",
+    "add": "Add",
+    "remove": "Remove",
+    "delete": "Purge",
+    "moveUp": "Up",
+    "moveDown": "Down",
+    "logout": "Disconnect",
+    "refresh": "Resync"
+  },
   "errors": {
     "AI_SEARCH_UNAVAILABLE": "Bank search is offline or incomplete, says Misaka as Misaka reports.",
     "AI_PROVIDER_AUTH": "API key was rejected; check your compute node settings, says Misaka as Misaka reminds you.",
@@ -48,14 +78,11 @@
     "AI_PROVIDER_UNSUPPORTED": "This protocol does not support the requested input or output, says Misaka as Misaka explains.",
     "AI_INPUT_DISABLED": "This input modality is disabled on the active Tree Diagram preset, says Misaka as Misaka confirms.",
     "AI_OUTPUT_UNSUPPORTED": "This output modality is unsupported; select text output for regular comms, says Misaka as Misaka advises.",
-    "AI_MEDIA_COUNT_UNAVAILABLE": "This endpoint cannot pre-count media tokens; switch to usage mode, says Misaka as Misaka explains.",
     "AI_CONTEXT_LIMIT": "Context capacity reached; start a new session or raise the input cap, says Misaka as Misaka reminds you.",
     "AI_OUTPUT_LIMIT": "Output length cap reached; ask to continue or raise the output cap, says Misaka as Misaka notes.",
     "AI_TOOL_LIMIT": "Tool invocation limit reached for this cycle, says Misaka as Misaka reports.",
     "AI_DAILY_LIMIT": "Daily Misaka Network run limit reached; adjust it in settings, says Misaka as Misaka reports.",
-    "AI_BUDGET_LIMIT": "Cost budget threshold reached; check your budget settings, says Misaka as Misaka warns.",
     "AI_RESPONSE_INCOMPLETE": "Compute node link dropped; the reply may be incomplete, says Misaka with slight regret.",
-    "AI_PRICING_REQUIRED": "Cost mode requires unit pricing, or switch the preset to usage mode, says Misaka as Misaka explains.",
     "INVALID_INPUT": "Input format failed validation; check the highlighted fields, says Misaka as Misaka reminds you.",
     "FORBIDDEN": "Clearance level insufficient for this command, says Misaka as Misaka declines.",
     "UNAUTHORIZED": "Authentication link not established; sign in first, says Misaka as Misaka prompts.",
@@ -78,7 +105,14 @@
     "INVALID_OUTPUT": "Node returned malformed telemetry, says Misaka as Misaka reports.",
     "CAPACITY": "Concurrent compute queue is saturated; retry shortly, says Misaka as Misaka reports."
   },
-  "states": { "disabled": "Dormant", "starting": "Booting", "running": "Online", "stopping": "Halting", "stopped": "Halted", "failed": "Fault" },
+  "states": {
+    "disabled": "Dormant",
+    "starting": "Booting",
+    "running": "Online",
+    "stopping": "Halting",
+    "stopped": "Halted",
+    "failed": "Fault"
+  },
   "yes": "Yes",
   "no": "No"
 }

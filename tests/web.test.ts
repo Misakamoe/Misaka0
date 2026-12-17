@@ -191,7 +191,7 @@ describe('same-origin HTTP server boundary', () => {
     } });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({ status: 'succeeded', data: { status: { available: true }, settings: {
-      enabled: true, presets: [{ model: 'offline-model', budgetMode: 'usage' }],
+      enabled: true, presets: [{ model: 'offline-model' }],
       grants: [{ kind: 'private', subjectId: 42 }],
     }, credentials: [{ source: 'vault', hasValue: true }] } });
     expect(response.body).not.toContain('ISOLATED_HTTP_SETUP_SECRET');

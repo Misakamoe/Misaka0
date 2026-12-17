@@ -442,5 +442,4 @@ export function createModerationAdapter(bot: Bot, options: {
   };
 }
 
-export type ModerationTelegramAdapter = ReturnType<typeof createModerationAdapter>;
 export type { ModerationActor };

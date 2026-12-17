@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  aiDefaults, aiInteractiveDailyRuns, resolveSearchEngine,
+  aiDefaults, aiInteractiveDailyRuns, MAX_AI_SEARCH_RESULTS, resolveSearchEngine,
   type AiCredentialChange, type AiCredentialState, type AiSearchEngine, type AiSettings,
 } from '../../../shared/schemas/ai';
 import { errorCode } from '../api';
@@ -41,7 +41,6 @@ export function LimitsSearchPanel({
   const [maxConversationsPerScope, setMaxConversationsPerScope] = useState(settings.limits.maxConversationsPerScope);
   const [maxTurnsPerConversation, setMaxTurnsPerConversation] = useState(settings.limits.maxTurnsPerConversation);
   const [maxStorageMb, setMaxStorageMb] = useState(Math.round(settings.limits.maxStorageBytes / (1024 * 1024)));
-  const [dailyCostMicros, setDailyCostMicros] = useState(settings.limits.dailyCostMicros);
 
   const initialEngine = resolveSearchEngine(settings.search);
   const [searchEnabled, setSearchEnabled] = useState(Boolean(settings.search?.enabled));
@@ -77,8 +76,7 @@ export function LimitsSearchPanel({
     && dailyRuns === defaultDailyRuns
     && maxConversationsPerScope === defaultLimits.maxConversationsPerScope
     && maxTurnsPerConversation === defaultLimits.maxTurnsPerConversation
-    && maxStorageMb === defaultStorageMb
-    && dailyCostMicros === defaultLimits.dailyCostMicros;
+    && maxStorageMb === defaultStorageMb;
 
   function resetDefaultLimits() {
     setMaxConcurrentRuns(defaultLimits.maxConcurrentRuns);
@@ -87,7 +85,6 @@ export function LimitsSearchPanel({
     setMaxConversationsPerScope(defaultLimits.maxConversationsPerScope);
     setMaxTurnsPerConversation(defaultLimits.maxTurnsPerConversation);
     setMaxStorageMb(defaultStorageMb);
-    setDailyCostMicros(defaultLimits.dailyCostMicros);
     setFormError(undefined);
   }
 
@@ -97,7 +94,6 @@ export function LimitsSearchPanel({
     || maxConversationsPerScope !== settings.limits.maxConversationsPerScope
     || maxTurnsPerConversation !== settings.limits.maxTurnsPerConversation
     || maxStorageMb !== Math.round(settings.limits.maxStorageBytes / (1024 * 1024))
-    || dailyCostMicros !== settings.limits.dailyCostMicros
     || searchEnabled !== Boolean(settings.search?.enabled)
     || hasTypedKey
     || (searchEnabled && (
@@ -157,16 +153,14 @@ export function LimitsSearchPanel({
       maxConversationsPerScope: Math.max(1, Math.min(10_000, Math.round(maxConversationsPerScope))),
       maxTurnsPerConversation: Math.max(1, Math.min(100_000, Math.round(maxTurnsPerConversation))),
       maxStorageBytes: Math.max(1, Math.min(1024, Math.round(maxStorageMb))) * 1024 * 1024,
-      dailyCostMicros: Math.max(0, Math.min(1_000_000_000, Math.round(dailyCostMicros))),
       dailyRuns: Math.max(0, Math.min(1_000_000, Math.round(dailyRuns))),
     };
-    const clampedMaxResults = Math.max(1, Math.min(50, Math.round(searchMaxResults)));
+    const clampedMaxResults = Math.max(1, Math.min(MAX_AI_SEARCH_RESULTS, Math.round(searchMaxResults)));
     setMaxConcurrentRuns(clampedLimits.maxConcurrentRuns);
     setMaxQueuedRuns(clampedLimits.maxQueuedRuns);
     setMaxConversationsPerScope(clampedLimits.maxConversationsPerScope);
     setMaxTurnsPerConversation(clampedLimits.maxTurnsPerConversation);
     setMaxStorageMb(Math.round(clampedLimits.maxStorageBytes / (1024 * 1024)));
-    setDailyCostMicros(clampedLimits.dailyCostMicros);
     setDailyRuns(clampedLimits.dailyRuns);
     setSearchMaxResults(clampedMaxResults);
     setSearchBaseUrl(trimmedUrl);
@@ -180,8 +174,6 @@ export function LimitsSearchPanel({
           maxResults: clampedMaxResults,
           ...(trimmedUrl ? { baseUrl: trimmedUrl } : {}),
           ...(useCred ? { credentialRef: finalCredRef } : {}),
-          ...(settings.search?.currency ? { currency: settings.search.currency } : {}),
-          ...(settings.search?.costMicrosPerResultRequest !== undefined ? { costMicrosPerResultRequest: settings.search.costMicrosPerResultRequest } : {}),
         },
       } : settings.search ? {
         search: {
@@ -233,10 +225,6 @@ export function LimitsSearchPanel({
         <label htmlFor="ai-limit-turns">{t('ai.limits.maxTurns')}</label>
         <NumberInput id="ai-limit-turns" min={1} max={100_000} value={maxTurnsPerConversation} disabled={disabled} onValueChange={setMaxTurnsPerConversation} />
       </div>
-      <div>
-        <label htmlFor="ai-limit-cost">{t('ai.limits.dailyCostMicros')}</label>
-        <NumberInput id="ai-limit-cost" min={0} max={1_000_000_000} value={dailyCostMicros} disabled={disabled} onValueChange={setDailyCostMicros} />
-      </div>
     </div>
 
     <div className="log-line" style={{ marginTop: 20 }}>
@@ -254,7 +242,7 @@ export function LimitsSearchPanel({
         </div>
         <div>
           <label htmlFor="ai-search-max">{t('ai.limits.searchMaxResults')}</label>
-          <NumberInput id="ai-search-max" min={1} max={50} value={searchMaxResults} disabled={disabled} onValueChange={setSearchMaxResults} />
+          <NumberInput id="ai-search-max" min={1} max={MAX_AI_SEARCH_RESULTS} value={searchMaxResults} disabled={disabled} onValueChange={setSearchMaxResults} />
         </div>
         {(meta.needsUrl || meta.optionalUrl) && <div className="full">
           <label htmlFor="ai-search-url">{t('ai.limits.searchBaseUrl')}</label>
@@ -294,7 +282,6 @@ export function LimitsSearchPanel({
           setMaxConversationsPerScope(settings.limits.maxConversationsPerScope);
           setMaxTurnsPerConversation(settings.limits.maxTurnsPerConversation);
           setMaxStorageMb(Math.round(settings.limits.maxStorageBytes / (1024 * 1024)));
-          setDailyCostMicros(settings.limits.dailyCostMicros);
           setSearchEnabled(Boolean(settings.search?.enabled));
           setSearchEngine(initialEngine);
           setSearchBaseUrl(settings.search?.baseUrl ?? '');

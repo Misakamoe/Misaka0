@@ -94,7 +94,7 @@ export function AiSetupForm({ revision, disabled, clearSensitive, onDirty, onSav
           </>}
           <p className="help">{t('ai.setup.selectedGroups', { total: groupIds.length })}</p>
         </details>
-        <p className="notice">{t('ai.setup.budgetHelp')}</p><p className="help">{t('ai.setup.consent')}</p>
+        <p className="help">{t('ai.setup.consent')}</p>
         {invalid.length > 0 && <p role="alert" className="notice error">{t('state.validation')} {invalid.map(field => t(`ai.setup.validation.${field}`, { defaultValue: t('state.fieldError') })).join(', ')}</p>}
         <div className="button-row"><button type="button" disabled={!dirty} onClick={() => { choose('openai'); setModel(''); setGroupIds([]); }}>{t('ai.setup.reset')}</button><button type="submit" className="primary" disabled={!model || !secretDirty || !baseUrl}>{t('ai.setup.save')}</button></div>
       </fieldset>

@@ -152,7 +152,6 @@ describe('native scoped upload references', () => {
     for (const protocol of ['openai-responses', 'anthropic-messages'] as const) {
       await expect(createAiProvider(profile(protocol), { transport: mock.transport, fileScope: scope }).generate(message([image, audio]), { signal: signal() })).rejects.toMatchObject({ code: 'UNSUPPORTED' });
     }
-    await expect(createAiProvider({ ...profile('openai-responses'), origin: 'https://api.deepseek.com' }, { transport: mock.transport, fileScope: scope }).generate(message([image]), { signal: signal() })).rejects.toMatchObject({ code: 'MEDIA_COUNT_UNAVAILABLE' });
     await expect(createAiProvider({ ...profile('anthropic-messages'), anthropicVersion: '2023-06-01' }, { transport: mock.transport, fileScope: scope }).generate(message([image]), { signal: signal() })).rejects.toMatchObject({ code: 'UNSUPPORTED' });
     expect(mock.request).not.toHaveBeenCalled();
   });
@@ -172,12 +171,12 @@ describe('native scoped upload references', () => {
     await expect(provider.generate({ ...message([{ type: 'text', text: 'Draw' }]), tools: [{ name: 'read', description: '', inputSchema: { type: 'object' } }] }, { signal: signal() })).rejects.toMatchObject({ code: 'OUTPUT_UNSUPPORTED' });
     expect(mock.request).not.toHaveBeenCalled();
   });
-  it('bounds raw media and prompt bytes, and rejects uncountable compatible media before network', async () => {
+  it('bounds raw media and prompt bytes, and rejects unscoped compatible media before network', async () => {
     const content = [{ type: 'image' as const, mimeType: 'image/png', bytes: Buffer.alloc(600_000) }, { type: 'file' as const, mimeType: 'application/pdf', bytes: Buffer.alloc(500_000) }];
     const mock = fixture('openai-responses', content);
     await expect(mock.provider.generate(message(content), { signal: signal() })).rejects.toMatchObject({ code: 'TOO_LARGE' });
     const compatible = createAiProvider(profile('openai-chat-completions'), { transport: mock.transport });
-    await expect(compatible.generate(message([content[0]!]), { signal: signal() })).rejects.toMatchObject({ code: 'MEDIA_COUNT_UNAVAILABLE', billable: false });
+    await expect(compatible.generate(message([content[0]!]), { signal: signal() })).rejects.toMatchObject({ code: 'UNSUPPORTED', billable: false });
     await expect(mock.provider.generate({ ...message([content[0]!]), system: 'x'.repeat(500_000) }, { signal: signal() })).rejects.toMatchObject({ code: 'TOO_LARGE' });
     expect(mock.request).not.toHaveBeenCalled();
   });
@@ -325,17 +324,10 @@ describe('media input-token admission', () => {
     expect(mock.request.mock.calls.filter(([, input]) => input.method === 'DELETE')).toHaveLength(1);
   });
 
-  it.each([400, 404, 405, 501])('does not fall back to generation when the count API returns %i', async countStatus => {
-    const content = [{ type: 'image' as const, mimeType: 'image/png', bytes: Buffer.alloc(100) }];
-    const mock = fixture('openai-responses', content, { countStatus });
-    await expect(mock.provider.generate({ ...message(content), maxInputTokens: 100 }, { signal: signal() })).rejects.toMatchObject({ code: 'MEDIA_COUNT_UNAVAILABLE', status: countStatus, billable: false });
-    expect(mock.request.mock.calls.some(([url]) => isGeneration(url))).toBe(false);
-  });
-
   it.each(['openai-responses', 'anthropic-messages', 'google-generate-content'] as const)('allows bounded %s usage when only the count endpoint is unavailable', async protocol => {
     const content = [{ type: 'image' as const, mimeType: 'image/png', bytes: Buffer.alloc(100, 7) }];
     const mock = fixture(protocol, content, { countStatus: 404 });
-    const provider = createAiProvider({ ...profile(protocol), mediaTokenPolicy: 'bounded' }, { transport: mock.transport, fileScope: scope });
+    const provider = createAiProvider(profile(protocol), { transport: mock.transport, fileScope: scope });
     const generated = await provider.generate({ ...message(content), maxInputTokens: 4096 }, { signal: signal() });
     expect(generated.text).toBe('Read');
     expect(mock.request.mock.calls.filter(([url]) => isGeneration(url))).toHaveLength(1);
@@ -346,15 +338,15 @@ describe('media input-token admission', () => {
   it.each([[401, 'AUTH'], [429, 'QUOTA'], [503, 'NETWORK']] as const)('never treats count HTTP %i as permission to generate without a counter', async (countStatus, code) => {
     const content = [{ type: 'image' as const, mimeType: 'image/png', bytes: Buffer.alloc(100, 7) }];
     const mock = fixture('openai-responses', content, { countStatus });
-    const provider = createAiProvider({ ...profile('openai-responses'), mediaTokenPolicy: 'bounded' }, { transport: mock.transport, fileScope: scope });
+    const provider = createAiProvider(profile('openai-responses'), { transport: mock.transport, fileScope: scope });
     await expect(provider.generate({ ...message(content), maxInputTokens: 4096 }, { signal: signal() })).rejects.toMatchObject({ code, billable: false });
     expect(mock.request.mock.calls.some(([url]) => isGeneration(url))).toBe(false);
   });
 
-  it('does not ignore a valid over-budget media count in bounded usage mode', async () => {
+  it('does not ignore a valid over-budget media count', async () => {
     const content = [{ type: 'image' as const, mimeType: 'image/png', bytes: Buffer.alloc(100, 7) }];
     const mock = fixture('openai-responses', content, { count: 4097 });
-    const provider = createAiProvider({ ...profile('openai-responses'), mediaTokenPolicy: 'bounded' }, { transport: mock.transport, fileScope: scope });
+    const provider = createAiProvider(profile('openai-responses'), { transport: mock.transport, fileScope: scope });
     await expect(provider.generate({ ...message(content), maxInputTokens: 4096 }, { signal: signal() })).rejects.toMatchObject({ code: 'INPUT_LIMIT', billable: false });
     expect(mock.request.mock.calls.some(([url]) => isGeneration(url))).toBe(false);
   });
@@ -485,7 +477,7 @@ describe('media input-token admission', () => {
     }
     await expect(mock.provider.generate({ ...message(content), maxInputTokens: 0 }, { signal: signal() })).rejects.toMatchObject({ code: 'INPUT_LIMIT', billable: false });
     const compatible = createAiProvider(profile('openai-chat-completions'), { transport: mock.transport });
-    await expect(compatible.generate({ ...message(content), maxInputTokens: 32_768 }, { signal: signal() })).rejects.toMatchObject({ code: 'MEDIA_COUNT_UNAVAILABLE', billable: false });
+    await expect(compatible.generate({ ...message(content), maxInputTokens: 32_768 }, { signal: signal() })).rejects.toMatchObject({ code: 'UNSUPPORTED', billable: false });
     expect(mock.request).not.toHaveBeenCalled();
     const textOnly = fixture('openai-chat-completions', []);
     await expect(textOnly.provider.generate({ ...message([{ type: 'text', text: 'tiny text' }]), maxInputTokens: 1 }, { signal: signal() })).rejects.toMatchObject({ code: 'INPUT_LIMIT', billable: false });

@@ -6,9 +6,27 @@ import { AppError } from '../errors.js';
 type Blocks = NonNullable<InputRichMessageWithoutUpload['blocks']>;
 type AnswerContent = { blocks: Blocks; skip_entity_detection: true };
 type MathEntry = { kind: 'inline' | 'block'; expression: string };
+type BlockTagEntry =
+  | { kind: 'details'; summary: string; body: string; isOpen: boolean }
+  | { kind: 'pullquote'; body: string; credit?: string }
+  | { kind: 'footer'; body: string }
+  | { kind: 'expandable_blockquote'; body: string; credit?: string };
+type InlineTagEntry = {
+  type: 'underline' | 'marked' | 'subscript' | 'superscript' | 'spoiler';
+  body: string;
+};
 
-function uniqueSentinel(text: string): string {
-  let token = 'MISAKAMATH';
+const PARSER_OPTIONS = {
+  disableParsingRawHTML: true,
+  disableAutoLink: true,
+  disableFrontmatter: true,
+  evalUnserializableExpressions: false,
+  optimizeForStreaming: false,
+  forceBlock: true,
+} as const;
+
+function uniqueSentinel(text: string, base: string): string {
+  let token = base;
   while (text.includes(token)) token += 'X';
   return token;
 }
@@ -19,11 +37,47 @@ function isEscaped(text: string, index: number): boolean {
   return (slashes & 1) === 1;
 }
 
+function skipFencedCodeBlock(text: string, i: number): number | undefined {
+  let probe = i;
+  while (probe < text.length && (text[probe] === ' ' || text[probe] === '>')) probe++;
+  const ch = text[probe];
+  if (ch !== '`' && ch !== '~') return undefined;
+  let len = 0;
+  while (probe + len < text.length && text[probe + len] === ch) len++;
+  if (len < 3) return undefined;
+  const lineEnd = text.indexOf('\n', probe + len);
+  if (lineEnd < 0) return text.length;
+  let cur = lineEnd + 1;
+  while (cur < text.length) {
+    const nextNl = text.indexOf('\n', cur);
+    const end = nextNl < 0 ? text.length : nextNl;
+    let p = cur;
+    while (p < end && (text[p] === ' ' || text[p] === '>')) p++;
+    let closeLen = 0;
+    while (p + closeLen < end && text[p + closeLen] === ch) closeLen++;
+    cur = nextNl < 0 ? text.length : nextNl + 1;
+    if (closeLen >= len && text.slice(p + closeLen, end).trim() === '') return cur;
+  }
+  return text.length;
+}
+
+function skipInlineCodeSpan(text: string, i: number): number | undefined {
+  if (text[i] !== '`' || isEscaped(text, i)) return undefined;
+  let ticks = 0;
+  while (i + ticks < text.length && text[i + ticks] === '`') ticks++;
+  const closer = '`'.repeat(ticks);
+  let closeIdx = text.indexOf(closer, i + ticks);
+  while (closeIdx >= 0 && (text[closeIdx + ticks] === '`' || text[closeIdx - 1] === '`')) {
+    closeIdx = text.indexOf(closer, closeIdx + 1);
+  }
+  return closeIdx >= 0 ? closeIdx + ticks : undefined;
+}
+
 function extractMath(text: string): { source: string; sentinel: string; entries: MathEntry[] } {
   if (!text.includes('$') && !text.includes('\\(') && !text.includes('\\[')) {
     return { source: text, sentinel: '', entries: [] };
   }
-  const sentinel = uniqueSentinel(text);
+  const sentinel = uniqueSentinel(text, 'MISAKAMATH');
   const entries: MathEntry[] = [];
   let out = '';
   let i = 0;
@@ -36,63 +90,26 @@ function extractMath(text: string): { source: string; sentinel: string; entries:
   };
 
   while (i < text.length) {
-    // Skip fenced code blocks (``` or ~~~) at line start (up to 3 leading spaces or blockquote '>' prefix)
     if (lineStart) {
-      let probe = i;
-      while (probe < text.length && (text[probe] === ' ' || text[probe] === '>')) probe++;
-      const ch = text[probe];
-      if (ch === '`' || ch === '~') {
-        let len = 0;
-        while (probe + len < text.length && text[probe + len] === ch) len++;
-        if (len >= 3) {
-          const lineEnd = text.indexOf('\n', probe + len);
-          if (lineEnd < 0) {
-            out += text.slice(i);
-            break;
-          }
-          let cur = lineEnd + 1;
-          let closed = false;
-          while (cur < text.length) {
-            const nextNl = text.indexOf('\n', cur);
-            const end = nextNl < 0 ? text.length : nextNl;
-            let p = cur;
-            while (p < end && (text[p] === ' ' || text[p] === '>')) p++;
-            let closeLen = 0;
-            while (p + closeLen < end && text[p + closeLen] === ch) closeLen++;
-            if (closeLen >= len && text.slice(p + closeLen, end).trim() === '') {
-              cur = nextNl < 0 ? text.length : nextNl + 1;
-              closed = true;
-              break;
-            }
-            cur = nextNl < 0 ? text.length : nextNl + 1;
-          }
-          out += text.slice(i, closed ? cur : text.length);
-          i = closed ? cur : text.length;
-          lineStart = true;
-          continue;
-        }
-      }
-    }
-
-    const c = text[i]!;
-
-    // Skip inline code spans (`...`)
-    if (c === '`' && !isEscaped(text, i)) {
-      let ticks = 0;
-      while (i + ticks < text.length && text[i + ticks] === '`') ticks++;
-      const closer = '`'.repeat(ticks);
-      let closeIdx = text.indexOf(closer, i + ticks);
-      while (closeIdx >= 0 && (text[closeIdx + ticks] === '`' || text[closeIdx - 1] === '`')) {
-        closeIdx = text.indexOf(closer, closeIdx + 1);
-      }
-      if (closeIdx >= 0) {
-        const segment = text.slice(i, closeIdx + ticks);
-        out += segment;
-        i = closeIdx + ticks;
-        lineStart = segment.endsWith('\n');
+      const fenceEnd = skipFencedCodeBlock(text, i);
+      if (fenceEnd !== undefined) {
+        out += text.slice(i, fenceEnd);
+        i = fenceEnd;
+        lineStart = true;
         continue;
       }
     }
+
+    const codeEnd = skipInlineCodeSpan(text, i);
+    if (codeEnd !== undefined) {
+      const segment = text.slice(i, codeEnd);
+      out += segment;
+      i = codeEnd;
+      lineStart = segment.endsWith('\n');
+      continue;
+    }
+
+    const c = text[i]!;
 
     // Block math: $$ ... $$
     if (c === '$' && text[i + 1] === '$' && !isEscaped(text, i)) {
@@ -114,7 +131,7 @@ function extractMath(text: string): { source: string; sentinel: string; entries:
       }
     }
 
-    // Math: \[ ... \] (standalone line(s) => block math; inline => inline math only when content looks like LaTeX/math so \[link\] stays literal)
+    // Math: \[ ... \] (standalone line(s) => block math; inline => inline math when content looks like LaTeX/math)
     if (c === '\\' && text[i + 1] === '[' && !isEscaped(text, i)) {
       const prevNl = text.lastIndexOf('\n', i - 1);
       const beforeOnLine = text.slice(prevNl + 1, i);
@@ -214,15 +231,31 @@ function stripUnmatchedTrailingBold(line: string): string {
   return (count & 1) === 1 ? line.slice(0, -2) : line;
 }
 
-function extractExpandableQuotes(text: string): { source: string; sentinel: string; entries: { summary: string; body: string }[] } {
-  if (!text.includes('**>')) return { source: text, sentinel: '', entries: [] };
-  let sentinel = 'MISAKAEQ';
-  while (text.includes(sentinel)) sentinel += 'X';
+function splitTrailingCite(raw: string): { body: string; credit?: string } {
+  const citeMatch = /<cite>([\s\S]*?)<\/cite>\s*$/i.exec(raw);
+  if (!citeMatch) return { body: raw.trim() };
+  const credit = citeMatch[1]!.trim();
+  const body = raw.slice(0, citeMatch.index).trim();
+  return credit ? { body, credit } : { body: raw.trim() };
+}
+
+function extractRichBlockTags(text: string): { source: string; sentinel: string; entries: BlockTagEntry[] } {
+  if (!text.includes('**>') && !/<(?:details|aside|footer|blockquote)\b/i.test(text)) {
+    return { source: text, sentinel: '', entries: [] };
+  }
+  const sentinel = uniqueSentinel(text, 'MISAKABLK');
+  const entries: BlockTagEntry[] = [];
   const lines = text.split('\n');
-  const entries: { summary: string; body: string }[] = [];
   const out: string[] = [];
   let inFence: { ch: string; len: number } | undefined;
   let i = 0;
+
+  const pushEntry = (entry: BlockTagEntry) => {
+    const id = entries.length;
+    entries.push(entry);
+    out.push('', `${sentinel}${id}E`, '');
+  };
+
   while (i < lines.length) {
     const line = lines[i]!;
     const trimmed = line.trimStart();
@@ -234,6 +267,108 @@ function extractExpandableQuotes(text: string): { source: string; sentinel: stri
         i++;
         continue;
       }
+
+      // <details [open]><summary>...</summary>...</details>
+      const detailsOpen = /^<details(\s+open)?\s*>/i.exec(trimmed);
+      if (detailsOpen) {
+        const isOpen = Boolean(detailsOpen[1]);
+        let collected = trimmed.slice(detailsOpen[0].length);
+        let closeIdx = collected.search(/<\/details>/i);
+        let endLine = i;
+        while (closeIdx < 0 && endLine + 1 < lines.length) {
+          endLine++;
+          collected += '\n' + lines[endLine]!;
+          closeIdx = collected.search(/<\/details>/i);
+        }
+        if (closeIdx >= 0) {
+          const inner = collected.slice(0, closeIdx);
+          const after = collected.slice(closeIdx + '</details>'.length).trim();
+          const summaryMatch = /^\s*<summary>([\s\S]*?)<\/summary>/i.exec(inner);
+          if (summaryMatch && !after) {
+            const summary = summaryMatch[1]!.trim();
+            const body = inner.slice(summaryMatch[0].length).trim();
+            if (summary) {
+              pushEntry({ kind: 'details', summary, body: body || summary, isOpen });
+              i = endLine + 1;
+              continue;
+            }
+          }
+        }
+      }
+
+      // <aside>...</aside> -> pullquote
+      const asideOpen = /^<aside\s*>/i.exec(trimmed);
+      if (asideOpen) {
+        let collected = trimmed.slice(asideOpen[0].length);
+        let closeIdx = collected.search(/<\/aside>/i);
+        let endLine = i;
+        while (closeIdx < 0 && endLine + 1 < lines.length) {
+          endLine++;
+          collected += '\n' + lines[endLine]!;
+          closeIdx = collected.search(/<\/aside>/i);
+        }
+        if (closeIdx >= 0) {
+          const inner = collected.slice(0, closeIdx);
+          const after = collected.slice(closeIdx + '</aside>'.length).trim();
+          if (!after) {
+            const { body, credit } = splitTrailingCite(inner);
+            if (body) {
+              pushEntry({ kind: 'pullquote', body, ...(credit ? { credit } : {}) });
+              i = endLine + 1;
+              continue;
+            }
+          }
+        }
+      }
+
+      // <footer>...</footer> -> footer
+      const footerOpen = /^<footer\s*>/i.exec(trimmed);
+      if (footerOpen) {
+        let collected = trimmed.slice(footerOpen[0].length);
+        let closeIdx = collected.search(/<\/footer>/i);
+        let endLine = i;
+        while (closeIdx < 0 && endLine + 1 < lines.length) {
+          endLine++;
+          collected += '\n' + lines[endLine]!;
+          closeIdx = collected.search(/<\/footer>/i);
+        }
+        if (closeIdx >= 0) {
+          const inner = collected.slice(0, closeIdx).trim();
+          const after = collected.slice(closeIdx + '</footer>'.length).trim();
+          if (inner && !after) {
+            pushEntry({ kind: 'footer', body: inner });
+            i = endLine + 1;
+            continue;
+          }
+        }
+      }
+
+      // <blockquote expandable>...</blockquote>
+      const expQuoteOpen = /^<blockquote\s+expandable\s*>/i.exec(trimmed);
+      if (expQuoteOpen) {
+        let collected = trimmed.slice(expQuoteOpen[0].length);
+        let closeIdx = collected.search(/<\/blockquote>/i);
+        let endLine = i;
+        while (closeIdx < 0 && endLine + 1 < lines.length) {
+          endLine++;
+          collected += '\n' + lines[endLine]!;
+          closeIdx = collected.search(/<\/blockquote>/i);
+        }
+        if (closeIdx >= 0) {
+          const inner = collected.slice(0, closeIdx);
+          const after = collected.slice(closeIdx + '</blockquote>'.length).trim();
+          if (!after) {
+            const { body, credit } = splitTrailingCite(inner);
+            if (body) {
+              pushEntry({ kind: 'expandable_blockquote', body, ...(credit ? { credit } : {}) });
+              i = endLine + 1;
+              continue;
+            }
+          }
+        }
+      }
+
+      // Telegram Markdown **> Collapsible summary
       if (/^[ \t]{0,3}\*\*>/.test(line)) {
         const summary = stripUnmatchedTrailingBold(line.replace(/^[ \t]{0,3}\*\*>[ \t]?/, '')).trim();
         i++;
@@ -267,7 +402,6 @@ function extractExpandableQuotes(text: string): { source: string; sentinel: stri
               continue;
             }
             if (!cur.trim()) {
-              // Keep blank line inside the collapsible body only when followed by a list or fenced code block.
               let peek = i + 1;
               while (peek < lines.length && !lines[peek]!.trim()) peek++;
               const nextLine = lines[peek]?.trimStart() ?? '';
@@ -285,9 +419,7 @@ function extractExpandableQuotes(text: string): { source: string; sentinel: stri
         }
         const body = bodyLines.join('\n').trim();
         if (summary) {
-          const id = entries.length;
-          entries.push({ summary, body: body || summary });
-          out.push('', `${sentinel}${id}E`, '');
+          pushEntry({ kind: 'details', summary, body: body || summary, isOpen: false });
           continue;
         }
         continue;
@@ -302,68 +434,166 @@ function extractExpandableQuotes(text: string): { source: string; sentinel: stri
   return entries.length ? { source: out.join('\n'), sentinel, entries } : { source: text, sentinel: '', entries: [] };
 }
 
-function extractUnderline(text: string): { source: string; sentinel: string; entries: string[] } {
-  if (!text.includes('__')) return { source: text, sentinel: '', entries: [] };
-  let sentinel = 'MISAKAUL';
-  while (text.includes(sentinel)) sentinel += 'X';
-  const entries: string[] = [];
+function extractFootnotes(text: string): {
+  source: string;
+  sentinel: string;
+  refs: string[];
+  definitions: Map<string, string>;
+} {
+  if (!text.includes('[^')) {
+    return { source: text, sentinel: '', refs: [], definitions: new Map() };
+  }
+  const lines = text.split('\n');
+  const definitions = new Map<string, string>();
+  const keptLines: string[] = [];
+  let inFence: { ch: string; len: number } | undefined;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    const trimmed = line.trimStart();
+    if (!inFence) {
+      const fenceMatch = /^(`{3,}|~{3,})/.exec(trimmed);
+      if (fenceMatch) {
+        inFence = { ch: fenceMatch[1]![0]!, len: fenceMatch[1]!.length };
+        keptLines.push(line);
+        continue;
+      }
+      const defMatch = /^\[\^([A-Za-z0-9_-]{1,64})\]:[ \t]+(.+)$/.exec(line);
+      if (defMatch) {
+        const name = defMatch[1]!;
+        if (!definitions.has(name)) {
+          definitions.set(name, defMatch[2]!.trim());
+          continue;
+        }
+      }
+    } else {
+      const closeRe = new RegExp(`^${inFence.ch}{${inFence.len},}\\s*$`);
+      if (closeRe.test(trimmed)) inFence = undefined;
+    }
+    keptLines.push(line);
+  }
+
+  if (!definitions.size) {
+    return { source: text, sentinel: '', refs: [], definitions };
+  }
+
+  const body = keptLines.join('\n');
+  const sentinel = uniqueSentinel(text, 'MISAKAFN');
+  const refs: string[] = [];
+  let out = '';
+  let i = 0;
+  let lineStart = true;
+
+  while (i < body.length) {
+    if (lineStart) {
+      const fenceEnd = skipFencedCodeBlock(body, i);
+      if (fenceEnd !== undefined) {
+        out += body.slice(i, fenceEnd);
+        i = fenceEnd;
+        lineStart = true;
+        continue;
+      }
+    }
+    const codeEnd = skipInlineCodeSpan(body, i);
+    if (codeEnd !== undefined) {
+      const segment = body.slice(i, codeEnd);
+      out += segment;
+      i = codeEnd;
+      lineStart = segment.endsWith('\n');
+      continue;
+    }
+    if (body[i] === '[' && body[i + 1] === '^' && !isEscaped(body, i)) {
+      const close = body.indexOf(']', i + 2);
+      if (close > i + 2 && close - i <= 66) {
+        const name = body.slice(i + 2, close);
+        if (/^[A-Za-z0-9_-]{1,64}$/.test(name) && definitions.has(name)) {
+          const idx = refs.length;
+          refs.push(name);
+          out += `${sentinel}${idx}E`;
+          i = close + 1;
+          lineStart = false;
+          continue;
+        }
+      }
+    }
+    const c = body[i]!;
+    out += c;
+    lineStart = c === '\n';
+    i++;
+  }
+
+  if (!refs.length) {
+    // Only unused definitions were present; keep original text untouched so nothing disappears.
+    return { source: text, sentinel: '', refs: [], definitions: new Map() };
+  }
+  return { source: out, sentinel, refs, definitions };
+}
+
+const INLINE_TAG_MAP: Record<string, InlineTagEntry['type']> = {
+  u: 'underline',
+  ins: 'underline',
+  mark: 'marked',
+  sub: 'subscript',
+  sup: 'superscript',
+  'tg-spoiler': 'spoiler',
+};
+
+function extractInlineSyntax(text: string): { source: string; sentinel: string; entries: InlineTagEntry[] } {
+  if (!text.includes('__') && !/<(?:u|ins|mark|sub|sup|tg-spoiler)>/i.test(text)) {
+    return { source: text, sentinel: '', entries: [] };
+  }
+  const sentinel = uniqueSentinel(text, 'MISAKAINL');
+  const entries: InlineTagEntry[] = [];
   let out = '';
   let i = 0;
   let lineStart = true;
 
   while (i < text.length) {
     if (lineStart) {
-      let probe = i;
-      while (probe < text.length && (text[probe] === ' ' || text[probe] === '>')) probe++;
-      const ch = text[probe];
-      if (ch === '`' || ch === '~') {
-        let len = 0;
-        while (probe + len < text.length && text[probe + len] === ch) len++;
-        if (len >= 3) {
-          const lineEnd = text.indexOf('\n', probe + len);
-          if (lineEnd < 0) { out += text.slice(i); break; }
-          let cur = lineEnd + 1;
-          let closed = false;
-          while (cur < text.length) {
-            const nextNl = text.indexOf('\n', cur);
-            const end = nextNl < 0 ? text.length : nextNl;
-            let p = cur;
-            while (p < end && (text[p] === ' ' || text[p] === '>')) p++;
-            let closeLen = 0;
-            while (p + closeLen < end && text[p + closeLen] === ch) closeLen++;
-            if (closeLen >= len && text.slice(p + closeLen, end).trim() === '') {
-              cur = nextNl < 0 ? text.length : nextNl + 1;
-              closed = true;
-              break;
-            }
-            cur = nextNl < 0 ? text.length : nextNl + 1;
-          }
-          out += text.slice(i, closed ? cur : text.length);
-          i = closed ? cur : text.length;
-          lineStart = true;
-          continue;
-        }
-      }
-    }
-
-    const c = text[i]!;
-    if (c === '`' && !isEscaped(text, i)) {
-      let ticks = 0;
-      while (i + ticks < text.length && text[i + ticks] === '`') ticks++;
-      const closer = '`'.repeat(ticks);
-      let closeIdx = text.indexOf(closer, i + ticks);
-      while (closeIdx >= 0 && (text[closeIdx + ticks] === '`' || text[closeIdx - 1] === '`')) {
-        closeIdx = text.indexOf(closer, closeIdx + 1);
-      }
-      if (closeIdx >= 0) {
-        const segment = text.slice(i, closeIdx + ticks);
-        out += segment;
-        i = closeIdx + ticks;
-        lineStart = segment.endsWith('\n');
+      const fenceEnd = skipFencedCodeBlock(text, i);
+      if (fenceEnd !== undefined) {
+        out += text.slice(i, fenceEnd);
+        i = fenceEnd;
+        lineStart = true;
         continue;
       }
     }
 
+    const codeEnd = skipInlineCodeSpan(text, i);
+    if (codeEnd !== undefined) {
+      const segment = text.slice(i, codeEnd);
+      out += segment;
+      i = codeEnd;
+      lineStart = segment.endsWith('\n');
+      continue;
+    }
+
+    const c = text[i]!;
+
+    // Explicit safe inline rich HTML tags: <u>, <ins>, <mark>, <sub>, <sup>, <tg-spoiler>
+    if (c === '<' && !isEscaped(text, i)) {
+      const openMatch = /^<(u|ins|mark|sub|sup|tg-spoiler)>/i.exec(text.slice(i, i + 16));
+      if (openMatch) {
+        const tag = openMatch[1]!.toLowerCase();
+        const closeTag = `</${tag}>`;
+        const bodyStart = i + openMatch[0].length;
+        const lowerRest = text.slice(bodyStart).toLowerCase();
+        const closeRel = lowerRest.indexOf(closeTag);
+        if (closeRel > 0) {
+          const inner = text.slice(bodyStart, bodyStart + closeRel);
+          if (!inner.includes('\n') && inner.trim()) {
+            const id = entries.length;
+            entries.push({ type: INLINE_TAG_MAP[tag]!, body: inner });
+            out += `${sentinel}${id}E`;
+            i = bodyStart + closeRel + closeTag.length;
+            lineStart = false;
+            continue;
+          }
+        }
+      }
+    }
+
+    // __underline__ (not inside identifiers like foo__bar__baz)
     if (c === '_' && text[i + 1] === '_' && text[i + 2] !== '_' && !isEscaped(text, i)) {
       const before = i > 0 ? text[i - 1]! : '';
       if (!/[A-Za-z0-9_]/.test(before)) {
@@ -385,7 +615,7 @@ function extractUnderline(text: string): { source: string; sentinel: string; ent
             const inner = text.slice(i + 2, closeIdx);
             if (inner.trim()) {
               const id = entries.length;
-              entries.push(inner);
+              entries.push({ type: 'underline', body: inner });
               out += `${sentinel}${id}E`;
               i = closeIdx + 2;
               lineStart = false;
@@ -414,6 +644,31 @@ function linkUrl(target: string | null): string | undefined {
   } catch { /* Invalid targets are displayed without a link. */ }
 }
 
+function mailtoTarget(target: string | null): string | undefined {
+  if (!target || target.length > 320 || !/^mailto:/i.test(target)) return;
+  const email = target.slice(7);
+  if (/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(email)) return email;
+}
+
+function telTarget(target: string | null): string | undefined {
+  if (!target || target.length > 40 || !/^tel:/i.test(target)) return;
+  const phone = target.slice(4);
+  if (/^\+?[0-9][0-9(). -]{2,24}$/.test(phone)) return phone;
+}
+
+type DateTimeFormat = 'r' | `${'w' | ''}${'d' | 'D' | ''}${'t' | 'T' | ''}`;
+function parseTelegramTimeTarget(target: string | null): { unix_time: number; date_time_format: DateTimeFormat } | undefined {
+  if (!target || target.length > 128 || !/^tg:\/\/time\?/i.test(target)) return;
+  try {
+    const parsed = new URL(target);
+    const unix = Number(parsed.searchParams.get('unix'));
+    const format = parsed.searchParams.get('format') ?? '';
+    if (!Number.isSafeInteger(unix) || unix < 0) return;
+    if (!/^(?:r|w?[dD]?[tT]?)$/.test(format)) return;
+    return { unix_time: unix, date_time_format: format as DateTimeFormat };
+  } catch { return; }
+}
+
 // Only AI-model output belongs here; panels and RSS have separate rendering policies.
 export function aiAnswerContent(text: string, onFallback?: (reason: string) => void): AnswerContent {
   if (typeof text !== 'string') throw new AppError('INVALID_OUTPUT');
@@ -422,18 +677,23 @@ export function aiAnswerContent(text: string, onFallback?: (reason: string) => v
   }
   const literal: AnswerContent = { blocks: [{ type: 'paragraph', text }], skip_entity_detection: true };
   const math = extractMath(text);
-  const underline = extractUnderline(math.source);
-  const expandable = extractExpandableQuotes(underline.source);
+  const footnotes = extractFootnotes(math.source);
+  const inlineSyntax = extractInlineSyntax(footnotes.source);
+  const blockTags = extractRichBlockTags(inlineSyntax.source);
+
   const mathTokenRe = math.sentinel ? new RegExp(`${math.sentinel}(I|B)(\\d+)E`, 'g') : undefined;
-  const blockTokenRe = math.sentinel ? new RegExp(`${math.sentinel}B(\\d+)E`, 'g') : undefined;
-  const expandableTokenRe = expandable.sentinel ? new RegExp(`^${expandable.sentinel}(\\d+)E$`) : undefined;
-  const underlineTokenRe = underline.sentinel ? new RegExp(`${underline.sentinel}(\\d+)E`, 'g') : undefined;
+  const blockMathRe = math.sentinel ? new RegExp(`${math.sentinel}B(\\d+)E`, 'g') : undefined;
+  const blockTagRe = blockTags.sentinel ? new RegExp(`^${blockTags.sentinel}(\\d+)E$`) : undefined;
+  const inlineTagRe = inlineSyntax.sentinel ? new RegExp(`${inlineSyntax.sentinel}(\\d+)E`, 'g') : undefined;
+  const footnoteRe = footnotes.sentinel ? new RegExp(`${footnotes.sentinel}(\\d+)E`, 'g') : undefined;
 
   let nodes = 0;
   let blocks = 0;
   let characters = 0;
+  const referencedFootnotes: string[] = [];
+  const footnoteNumbers = new Map<string, number>();
+
   const leaf = (value: string) => {
-    // Reused image references can expand their visible URL labels beyond the source length.
     characters += value.length;
     if (characters > aiOutputTextLimits.characters) throw new Error('Expanded text fallback');
     return value;
@@ -454,6 +714,7 @@ export function aiAnswerContent(text: string, onFallback?: (reason: string) => v
     parts.forEach(append);
     return result.length === 1 ? result[0]! : result.length ? result : '';
   };
+
   const expandInlineMarks = (value: string, depth: number): RichText => {
     if (!value.includes('||') && !value.includes('++')) return leaf(value);
     const parts: RichText[] = [];
@@ -482,40 +743,81 @@ export function aiAnswerContent(text: string, onFallback?: (reason: string) => v
     if (cursor < value.length) parts.push(leaf(value.slice(cursor)));
     return joined(parts);
   };
-  const expandUnderlineTokens = (value: string, depth: number): RichText => {
-    if (!underlineTokenRe || !value.includes(underline.sentinel)) return expandInlineMarks(value, depth);
+
+  const expandFootnotes = (value: string, depth: number): RichText => {
+    if (!footnoteRe || !value.includes(footnotes.sentinel)) return expandInlineMarks(value, depth);
     const parts: RichText[] = [];
     let cursor = 0;
-    underlineTokenRe.lastIndex = 0;
-    for (const match of value.matchAll(underlineTokenRe)) {
+    footnoteRe.lastIndex = 0;
+    for (const match of value.matchAll(footnoteRe)) {
       const start = match.index;
       if (start > cursor) parts.push(expandInlineMarks(value.slice(cursor, start), depth));
-      const inner = underline.entries[Number(match[1])];
-      if (inner === undefined) throw new Error('Invalid underline token');
+      const name = footnotes.refs[Number(match[1])];
+      if (!name) throw new Error('Invalid footnote token');
+      let num = footnoteNumbers.get(name);
+      if (num === undefined) {
+        num = referencedFootnotes.length + 1;
+        footnoteNumbers.set(name, num);
+        referencedFootnotes.push(name);
+      }
       take(depth + 1);
-      parts.push({ type: 'underline', text: expandInlineMath(inner, depth + 1) });
+      parts.push({ type: 'reference_link', text: leaf(`[${num}]`), reference_name: name });
       cursor = start + match[0].length;
     }
     if (cursor < value.length) parts.push(expandInlineMarks(value.slice(cursor), depth));
     return joined(parts);
   };
+
+  const expandInlineTagTokens = (value: string, depth: number): RichText => {
+    if (!inlineTagRe || !value.includes(inlineSyntax.sentinel)) return expandFootnotes(value, depth);
+    const parts: RichText[] = [];
+    let cursor = 0;
+    inlineTagRe.lastIndex = 0;
+    for (const match of value.matchAll(inlineTagRe)) {
+      const start = match.index;
+      if (start > cursor) parts.push(expandFootnotes(value.slice(cursor, start), depth));
+      const entry = inlineSyntax.entries[Number(match[1])];
+      if (!entry) throw new Error('Invalid inline tag token');
+      take(depth + 1);
+      const innerAst = parser(entry.body, PARSER_OPTIONS);
+      const first = innerAst[0];
+      const innerText: RichText = innerAst.length === 1 && first?.type === RuleType.paragraph
+        ? inline(first.children, depth + 1)
+        : expandInlineMath(entry.body, depth + 1);
+      parts.push({ type: entry.type, text: innerText });
+      cursor = start + match[0].length;
+    }
+    if (cursor < value.length) parts.push(expandFootnotes(value.slice(cursor), depth));
+    return joined(parts);
+  };
+
   const expandInlineMath = (value: string, depth: number): RichText => {
-    if (!mathTokenRe || !value.includes(math.sentinel)) return expandUnderlineTokens(value, depth);
+    if (!mathTokenRe || !value.includes(math.sentinel)) return expandInlineTagTokens(value, depth);
     const parts: RichText[] = [];
     let cursor = 0;
     mathTokenRe.lastIndex = 0;
     for (const match of value.matchAll(mathTokenRe)) {
       const start = match.index;
-      if (start > cursor) parts.push(expandUnderlineTokens(value.slice(cursor, start), depth));
+      if (start > cursor) parts.push(expandInlineTagTokens(value.slice(cursor, start), depth));
       const entry = math.entries[Number(match[2])];
       if (!entry) throw new Error('Invalid math token');
       take(depth + 1);
       parts.push({ type: 'mathematical_expression', expression: leaf(entry.expression) });
       cursor = start + match[0].length;
     }
-    if (cursor < value.length) parts.push(expandUnderlineTokens(value.slice(cursor), depth));
+    if (cursor < value.length) parts.push(expandInlineTagTokens(value.slice(cursor), depth));
     return joined(parts);
   };
+
+  const parseInlineFragment = (fragment: string, depth: number): RichText => {
+    const ast = parser(fragment, PARSER_OPTIONS);
+    const first = ast[0];
+    if (ast.length === 1 && (first?.type === RuleType.paragraph || first?.type === RuleType.heading)) {
+      return inline(first.children, depth);
+    }
+    return expandInlineMath(fragment, depth);
+  };
+
   const inline = (ast: MarkdownToJSX.ASTNode[], depth: number): RichText => joined(ast.map(node => {
     take(depth);
     switch (node.type) {
@@ -534,9 +836,19 @@ export function aiAnswerContent(text: string, onFallback?: (reason: string) => v
       case RuleType.link: {
         const value = inline(node.children, depth + 1);
         const url = linkUrl(node.target);
-        return url ? { type: 'url', text: value, url } : value;
+        if (url) return { type: 'url', text: value, url };
+        const email = mailtoTarget(node.target);
+        if (email) return { type: 'email_address', text: value, email_address: email };
+        const phone = telTarget(node.target);
+        if (phone) return { type: 'phone_number', text: value, phone_number: phone };
+        return value;
       }
       case RuleType.image: {
+        const dt = parseTelegramTimeTarget(node.target);
+        if (dt && node.alt) {
+          take(depth + 1);
+          return { type: 'date_time', text: leaf(node.alt), unix_time: dt.unix_time, date_time_format: dt.date_time_format };
+        }
         const value = leaf(node.alt || node.target || '');
         if (!value) throw new Error('Missing image text');
         const url = linkUrl(node.target);
@@ -546,35 +858,58 @@ export function aiAnswerContent(text: string, onFallback?: (reason: string) => v
       default: throw new Error('Unsupported inline syntax');
     }
   }));
+
   const pushParagraphOrMathBlocks = (result: Blocks, astNodes: MarkdownToJSX.ASTNode[], depth: number) => {
-    if (expandableTokenRe && astNodes.length === 1 && astNodes[0]?.type === RuleType.text) {
-      const eqMatch = expandableTokenRe.exec(astNodes[0].text.trim());
-      if (eqMatch) {
-        const entry = expandable.entries[Number(eqMatch[1])];
-        if (!entry) throw new Error('Invalid expandable quote token');
-        const summaryAst = parser(entry.summary, {
-          disableParsingRawHTML: true, disableAutoLink: true, disableFrontmatter: true,
-          evalUnserializableExpressions: false, optimizeForStreaming: false, forceBlock: true,
-        });
-        const firstSummary = summaryAst[0];
-        const summaryText: RichText = firstSummary?.type === RuleType.paragraph || firstSummary?.type === RuleType.heading
-          ? inline(firstSummary.children, depth + 2)
-          : leaf(entry.summary);
-        const bodyAst = parser(entry.body, {
-          disableParsingRawHTML: true, disableAutoLink: true, disableFrontmatter: true,
-          evalUnserializableExpressions: false, optimizeForStreaming: false, forceBlock: true,
-        });
-        take(depth, 1);
-        take(depth + 1);
-        result.push({
-          type: 'details',
-          summary: { type: 'bold', text: summaryText },
-          blocks: render(bodyAst, depth + 1),
-        });
-        return;
+    if (blockTagRe && astNodes.length === 1 && astNodes[0]?.type === RuleType.text) {
+      const blkMatch = blockTagRe.exec(astNodes[0].text.trim());
+      if (blkMatch) {
+        const entry = blockTags.entries[Number(blkMatch[1])];
+        if (!entry) throw new Error('Invalid block tag token');
+        if (entry.kind === 'details') {
+          const summaryText = parseInlineFragment(entry.summary, depth + 2);
+          const bodyAst = parser(entry.body, PARSER_OPTIONS);
+          take(depth, 1);
+          take(depth + 1);
+          result.push({
+            type: 'details',
+            summary: { type: 'bold', text: summaryText },
+            blocks: render(bodyAst, depth + 1),
+            ...(entry.isOpen ? { is_open: true as const } : {}),
+          });
+          return;
+        }
+        if (entry.kind === 'pullquote') {
+          take(depth, 1);
+          take(depth + 1);
+          result.push({
+            type: 'pullquote',
+            text: parseInlineFragment(entry.body, depth + 1),
+            ...(entry.credit ? { credit: parseInlineFragment(entry.credit, depth + 1) } : {}),
+          });
+          return;
+        }
+        if (entry.kind === 'footer') {
+          take(depth, 1);
+          take(depth + 1);
+          result.push({
+            type: 'footer',
+            text: parseInlineFragment(entry.body, depth + 1),
+          });
+          return;
+        }
+        if (entry.kind === 'expandable_blockquote') {
+          const bodyAst = parser(entry.body, PARSER_OPTIONS);
+          take(depth, 1);
+          result.push({
+            type: 'expandable_blockquote',
+            blocks: render(bodyAst, depth + 1),
+            ...(entry.credit ? { credit: parseInlineFragment(entry.credit, depth + 1) } : {}),
+          });
+          return;
+        }
       }
     }
-    if (!blockTokenRe || !astNodes.some(n => n.type === RuleType.text && n.text.includes(`${math.sentinel}B`))) {
+    if (!blockMathRe || !astNodes.some(n => n.type === RuleType.text && n.text.includes(`${math.sentinel}B`))) {
       take(depth, 1);
       result.push({ type: 'paragraph', text: inline(astNodes, depth + 1) });
       return;
@@ -593,8 +928,8 @@ export function aiAnswerContent(text: string, onFallback?: (reason: string) => v
     for (const node of astNodes) {
       if (node.type === RuleType.text && node.text.includes(`${math.sentinel}B`)) {
         let cursor = 0;
-        blockTokenRe.lastIndex = 0;
-        for (const match of node.text.matchAll(blockTokenRe)) {
+        blockMathRe.lastIndex = 0;
+        for (const match of node.text.matchAll(blockMathRe)) {
           const start = match.index;
           const before = node.text.slice(cursor, start);
           if (before.trim()) chunk.push({ type: RuleType.text, text: before.replace(/[ \t\n]+$/, '') });
@@ -614,6 +949,7 @@ export function aiAnswerContent(text: string, onFallback?: (reason: string) => v
     }
     flushChunk();
   };
+
   const render = (ast: MarkdownToJSX.ASTNode[], depth: number): Blocks => {
     const result: Blocks = [];
     let pending: MarkdownToJSX.ASTNode[] = [];
@@ -628,12 +964,13 @@ export function aiAnswerContent(text: string, onFallback?: (reason: string) => v
           flush();
           pushParagraphOrMathBlocks(result, node.children, depth);
           break;
-        case RuleType.heading:
+        case RuleType.heading: {
           flush();
           take(depth, 1);
-          take(depth + 1);
-          result.push({ type: 'paragraph', text: { type: 'bold', text: inline(node.children, depth + 2) } });
+          const size = Math.min(6, Math.max(1, node.level || 1)) as 1 | 2 | 3 | 4 | 5 | 6;
+          result.push({ type: 'heading', size, text: inline(node.children, depth + 1) });
           break;
+        }
         case RuleType.codeBlock:
           flush();
           if (!node.text) throw new Error('Empty code block');
@@ -722,7 +1059,7 @@ export function aiAnswerContent(text: string, onFallback?: (reason: string) => v
           take(depth, 1);
           const columns = node.header.length;
           if (!columns || columns > 20) throw new Error('Unsupported table width');
-          result.push({ type: 'table', is_bordered: true, is_compact: true,
+          result.push({ type: 'table', is_bordered: true, is_striped: true, is_compact: true,
             cells: [node.header, ...node.cells].map((row, rowIndex) => {
               take(depth + 1, 1);
               return Array.from({ length: columns }, (_, column) => {
@@ -748,11 +1085,27 @@ export function aiAnswerContent(text: string, onFallback?: (reason: string) => v
   };
 
   try {
-    const ast = parser(expandable.source, {
-      disableParsingRawHTML: true, disableAutoLink: true, disableFrontmatter: true,
-      evalUnserializableExpressions: false, optimizeForStreaming: false, forceBlock: true,
-    });
-    const content: AnswerContent = { blocks: render(ast, 1), skip_entity_detection: true };
+    const ast = parser(blockTags.source, PARSER_OPTIONS);
+    const rendered = render(ast, 1);
+    if (referencedFootnotes.length) {
+      take(1, 1);
+      rendered.push({ type: 'divider' });
+      for (const name of referencedFootnotes) {
+        const body = footnotes.definitions.get(name);
+        if (!body) continue;
+        const num = footnoteNumbers.get(name)!;
+        take(1, 1);
+        take(2);
+        rendered.push({
+          type: 'footer',
+          text: [
+            leaf(`[${num}] `),
+            { type: 'reference', name, text: parseInlineFragment(body, 3) },
+          ],
+        });
+      }
+    }
+    const content: AnswerContent = { blocks: rendered, skip_entity_detection: true };
     if (!content.blocks.length) { onFallback?.('empty_blocks'); return literal; }
     if (Buffer.byteLength(JSON.stringify(content)) > 128 * 1024) { onFallback?.('size_limit'); return literal; }
     return content;

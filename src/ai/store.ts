@@ -33,10 +33,9 @@ const rowSchema = z.strictObject({
 });
 type Row = z.infer<typeof rowSchema>;
 type RowData = Omit<Row, 'sequence' | 'ciphertext'>;
-const usageAmountSchema = z.strictObject({ inputTokens: number.max(MAX_AI_INPUT_TOKENS * 65), outputTokens: number.max(MAX_AI_OUTPUT_TOKENS * 65), costMicros: number.max(1_000_000_000) });
+const usageAmountSchema = z.strictObject({ inputTokens: number.max(MAX_AI_INPUT_TOKENS * 65), outputTokens: number.max(MAX_AI_OUTPUT_TOKENS * 65) });
 const usageFields = { id: identifier, period: z.iso.date(),
   runId: identifier.optional(), reserved: usageAmountSchema, actual: usageAmountSchema.nullable(),
-  budgetMode: z.enum(['cost', 'usage']).optional(),
   state: z.enum(['reserved', 'settled', 'unknown']),
 };
 export const aiUsageReservationSchema = z.union([
@@ -60,6 +59,52 @@ function parse<T>(schema: z.ZodType<T>, value: unknown, code: 'INVALID_INPUT' | 
   const result = schema.safeParse(value);
   if (!result.success) throw new AppError(code);
   return result.data;
+}
+
+function stripLegacySettings(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+  const copy: Record<string, unknown> = { ...(raw as Record<string, unknown>) };
+  if (copy.limits && typeof copy.limits === 'object' && !Array.isArray(copy.limits)) {
+    const limits = { ...(copy.limits as Record<string, unknown>) };
+    delete limits.dailyCostMicros;
+    copy.limits = limits;
+  }
+  if (Array.isArray(copy.presets)) {
+    copy.presets = copy.presets.map(item => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
+      const preset = { ...(item as Record<string, unknown>) };
+      delete preset.budgetMode;
+      delete preset.pricing;
+      if (preset.budget && typeof preset.budget === 'object' && !Array.isArray(preset.budget)) {
+        const budget = { ...(preset.budget as Record<string, unknown>) };
+        delete budget.maxCostMicros;
+        preset.budget = budget;
+      }
+      return preset;
+    });
+  }
+  if (copy.search && typeof copy.search === 'object' && !Array.isArray(copy.search)) {
+    const search = { ...(copy.search as Record<string, unknown>) };
+    delete search.currency;
+    delete search.costMicrosPerResultRequest;
+    copy.search = search;
+  }
+  return copy;
+}
+
+function stripLegacyUsage(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+  const copy: Record<string, unknown> = { ...(raw as Record<string, unknown>) };
+  delete copy.budgetMode;
+  for (const field of ['reserved', 'actual'] as const) {
+    const amount = copy[field];
+    if (amount && typeof amount === 'object' && !Array.isArray(amount) && 'costMicros' in amount) {
+      const cleaned = { ...(amount as Record<string, unknown>) };
+      delete cleaned.costMicros;
+      copy[field] = cleaned;
+    }
+  }
+  return copy;
 }
 
 // Reject non-JSON values, cycles and excessive depth before stringify or recursive Zod parsing.
@@ -290,9 +335,8 @@ export class AiStore implements AiCredentialBackend {
         return run;
       }
       if (row.kind === 'usage') {
-        const usage = parse(aiUsageReservationSchema, value, 'STORAGE_ERROR');
-        if (usage.id !== row.id || usage.state !== row.state || usage.period !== row.parent
-          || row.amount !== (usage.actual ?? usage.reserved).costMicros) throw new Error();
+        const usage = parse(aiUsageReservationSchema, stripLegacyUsage(value), 'STORAGE_ERROR');
+        if (usage.id !== row.id || usage.state !== row.state || usage.period !== row.parent) throw new Error();
         return usage;
       }
       if (row.kind === 'task') {
@@ -367,7 +411,7 @@ export class AiStore implements AiCredentialBackend {
     if (!row || typeof row.ciphertext !== 'string') throw new AppError('STORAGE_ERROR');
     try {
       const revision = parse(number, row.revision, 'STORAGE_ERROR');
-      return parse(aiSettingsSnapshotSchema, { revision, settings: JSON.parse(this.#cipher.open(row.ciphertext, this.#databaseId, `settings:${revision}`)) }, 'STORAGE_ERROR');
+      return parse(aiSettingsSnapshotSchema, { revision, settings: stripLegacySettings(JSON.parse(this.#cipher.open(row.ciphertext, this.#databaseId, `settings:${revision}`))) }, 'STORAGE_ERROR');
     } catch { throw new AppError('STORAGE_ERROR'); }
   }
 
@@ -436,7 +480,7 @@ export class AiStore implements AiCredentialBackend {
         providers: [{ id: providerId, enabled: true, protocol: valid.protocol, baseUrl: valid.baseUrl,
           allowedOrigins: [new URL(valid.baseUrl).origin], credentialRef: ref }],
         presets: [{ id: presetId, providerId, model: valid.model, tools: [...aiDefaultTools],
-          inputCapabilities: ['text'], outputCapabilities: ['text'], budgetMode: 'usage',
+          inputCapabilities: ['text'], outputCapabilities: ['text'],
           budget: aiInteractiveBudget() }],
         grants: [{ id: `owner-${suffix}`, kind: 'private', subjectId: ownerId, presetId },
           ...valid.groupIds.map((subjectId, index) => ({ id: `group-${index}-${suffix}`, kind: 'group', subjectId, presetId }))],
@@ -811,7 +855,7 @@ export class AiStore implements AiCredentialBackend {
     return row ? this.decode(row) as AiStatelessTask : undefined;
   }
 
-  taskAdmit(scope: AiScope, input: AiStatelessTask, amount: AiUsageAmount, budgetMode?: 'cost' | 'usage'): void {
+  taskAdmit(scope: AiScope, input: AiStatelessTask, amount: AiUsageAmount): void {
     const key = scopeKey(scope); const task = parse(aiStatelessTaskSchema, input);
     const reserved = parse(usageAmountSchema, amount);
     if (scope.ownerId !== undefined || task.state !== 'admitted' || task.period !== this.timestamp().slice(0, 10)
@@ -820,14 +864,11 @@ export class AiStore implements AiCredentialBackend {
       const previous = this.taskGet(scope, task.id);
       if (previous) throw new AppError(['unknown', 'dispatched'].includes(previous.state) ? 'OUTCOME_UNKNOWN' : 'CONFLICT');
       if (this.count(key, 'task') >= 10_000 || this.getRow(key, 'usage', task.id)) throw new AppError('CAPACITY');
-      const global = Number(this.statement("SELECT coalesce(sum(amount),0) AS amount FROM entries WHERE kind='usage' AND parent=?").get(task.period)!.amount);
-      if (budgetMode !== 'usage' && global + reserved.costMicros > this.getSettings().settings.limits.dailyCostMicros) throw new AppError('AI_BUDGET_LIMIT');
       this.countRunAdmission();
       this.insert(key, 'task', task, { id: task.id, state: task.state, parent: task.period });
       const usage = parse(aiUsageReservationSchema, { id: task.id, period: task.period, reserved, actual: null, state: 'reserved',
-        ...(task.principal.kind === 'user' ? { actorId: task.principal.userId } : { principal: task.principal, taskId: task.id }),
-        ...(budgetMode ? { budgetMode } : {}) });
-      this.insert(key, 'usage', usage, { id: task.id, parent: task.period, state: 'reserved', amount: reserved.costMicros });
+        ...(task.principal.kind === 'user' ? { actorId: task.principal.userId } : { principal: task.principal, taskId: task.id }) });
+      this.insert(key, 'usage', usage, { id: task.id, parent: task.period, state: 'reserved', amount: 0 });
     });
   }
 
@@ -849,7 +890,7 @@ export class AiStore implements AiCredentialBackend {
       const usage = this.decode(usageRow) as AiUsageReservation;
       const valid = parse(usageAmountSchema.nullable(), actual);
       const next = { ...usage, state: valid === null ? 'unknown' : 'settled', actual: valid };
-      this.update(usageRow, next, { state: next.state, amount: (valid ?? usage.reserved).costMicros });
+      this.update(usageRow, next, { state: next.state, amount: 0 });
       this.update(row, { ...task, state }, { state });
     });
   }
@@ -864,32 +905,27 @@ export class AiStore implements AiCredentialBackend {
       for (const raw of rows) {
         const row = parse(rowSchema, raw, 'STORAGE_ERROR'); this.decode(row); after = row.sequence;
         this.taskFinish(storedScope(row.scope), row.id, row.state === 'dispatched' ? 'unknown' : 'failed',
-          row.state === 'dispatched' ? null : { inputTokens: 0, outputTokens: 0, costMicros: 0 });
+          row.state === 'dispatched' ? null : { inputTokens: 0, outputTokens: 0 });
       }
     }
   }
 
-  usageReserve(scope: AiScope, input: { id: string; actorId: number; period: string; runId?: string; amount: AiUsageAmount; limitCostMicros: number; budgetMode?: 'cost' | 'usage' }): AiUsageReservation {
+  usageReserve(scope: AiScope, input: { id: string; actorId: number; period: string; runId?: string; amount: AiUsageAmount }): AiUsageReservation {
     const key = scopeKey(scope);
-    const valid = parse(z.strictObject({ id: identifier, actorId: number.min(1), period: z.iso.date(), runId: identifier.optional(), amount: usageAmountSchema, limitCostMicros: number.max(1_000_000_000), budgetMode: z.enum(['cost', 'usage']).optional() }), input);
+    const valid = parse(z.strictObject({ id: identifier, actorId: number.min(1), period: z.iso.date(), runId: identifier.optional(), amount: usageAmountSchema }), input);
     if (scope.ownerId !== undefined && valid.actorId !== scope.ownerId) throw new AppError('FORBIDDEN');
     return this.transaction(() => {
       const previous = this.getRow(key, 'usage', valid.id);
       if (previous) {
         const existing = this.decode(previous) as AiUsageReservation;
         if (!('actorId' in existing) || existing.actorId !== valid.actorId || existing.period !== valid.period || existing.runId !== valid.runId
-          || existing.budgetMode !== valid.budgetMode
           || JSON.stringify(existing.reserved) !== JSON.stringify(valid.amount)) throw new AppError('CONFLICT');
         return existing;
       }
       if (valid.runId) this.requiredRow(key, 'run', valid.runId);
-      const amount = Number(this.statement("SELECT coalesce(sum(amount),0) AS amount FROM entries WHERE scope=? AND kind='usage' AND parent=?").get(key, valid.period)!.amount);
-      const globalAmount = Number(this.statement("SELECT coalesce(sum(amount),0) AS amount FROM entries WHERE kind='usage' AND parent=?").get(valid.period)!.amount);
-      if (valid.budgetMode !== 'usage' && (amount + valid.amount.costMicros > valid.limitCostMicros
-        || globalAmount + valid.amount.costMicros > this.getSettings().settings.limits.dailyCostMicros)) throw new AppError('AI_BUDGET_LIMIT');
       const value: AiUsageReservation = { id: valid.id, actorId: valid.actorId, period: valid.period,
-        ...(valid.runId ? { runId: valid.runId } : {}), ...(valid.budgetMode ? { budgetMode: valid.budgetMode } : {}), reserved: valid.amount, actual: null, state: 'reserved' };
-      return this.decode(this.insert(key, 'usage', value, { id: valid.id, parent: valid.period, state: 'reserved', amount: valid.amount.costMicros })) as AiUsageReservation;
+        ...(valid.runId ? { runId: valid.runId } : {}), reserved: valid.amount, actual: null, state: 'reserved' };
+      return this.decode(this.insert(key, 'usage', value, { id: valid.id, parent: valid.period, state: 'reserved', amount: 0 })) as AiUsageReservation;
     });
   }
   usageSettle(scope: AiScope, id: string, actual: AiUsageAmount | null): AiUsageReservation {
@@ -903,7 +939,7 @@ export class AiStore implements AiCredentialBackend {
         return value;
       }
       const next: AiUsageReservation = { ...value, state: valid === null ? 'unknown' : 'settled', actual: valid };
-      return this.decode(this.update(row, next, { state: next.state, amount: (valid ?? value.reserved).costMicros })) as AiUsageReservation;
+      return this.decode(this.update(row, next, { state: next.state, amount: 0 })) as AiUsageReservation;
     });
   }
 
@@ -1115,22 +1151,10 @@ export class AiStore implements AiCredentialBackend {
       count(CASE WHEN kind='turn' THEN 1 END) AS turns,
       count(CASE WHEN kind='memory' THEN 1 END) AS memories,
       count(CASE WHEN kind='run' AND state IN ('queued','running','waiting-approval','unknown') THEN 1 END) AS pendingRuns,
-      count(CASE WHEN kind IN ('artifact','automation','outbox','summary','receipt') THEN 1 END) AS records,
-      coalesce(sum(CASE WHEN kind='usage' AND state<>'settled' THEN amount ELSE 0 END),0) AS reservedCostMicros,
-      coalesce(sum(CASE WHEN kind='usage' AND state='settled' THEN amount ELSE 0 END),0) AS settledCostMicros FROM entries`).get()!;
+      count(CASE WHEN kind IN ('artifact','automation','outbox','summary','receipt') THEN 1 END) AS records FROM entries`).get()!;
     const pages = Number(this.statement('PRAGMA page_count').get()!.page_count);
     const bytes = Number(this.statement('PRAGMA page_size').get()!.page_size);
     return parse(aiSafeStatusSchema, { available: true, schemaVersion: 2, ...counts, storageBytes: pages * bytes }, 'STORAGE_ERROR');
-  }
-
-  usageCostBreakdown(): { activeReservedCostMicros: number; unpricedUnknownCostMicros: number } {
-    const row = this.statement(`SELECT
-      coalesce(sum(CASE WHEN kind='usage' AND state='reserved' THEN amount ELSE 0 END),0) AS activeReservedCostMicros,
-      coalesce(sum(CASE WHEN kind='usage' AND state='unknown' THEN amount ELSE 0 END),0) AS unpricedUnknownCostMicros FROM entries`).get()!;
-    return {
-      activeReservedCostMicros: Number(row.activeReservedCostMicros ?? 0),
-      unpricedUnknownCostMicros: Number(row.unpricedUnknownCostMicros ?? 0),
-    };
   }
 
   sealModuleSecret(plaintext: string, owner: string, purpose: string): string {

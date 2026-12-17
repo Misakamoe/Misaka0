@@ -22,7 +22,7 @@ const group = (actorId = 3, threadId = 7) => invocation({ actorId, chat: { id: -
 function definition(overrides: Partial<AutomationDefinition> = {}): AutomationDefinition {
   return automationDefinitionSchema.parse({ title: 'Private automation title', instruction: 'PRIVATE_AUTOMATION_INSTRUCTION',
     trigger: { kind: 'interval', startAt: '2026-11-11T00:05:00Z', minutes: 5, timeZone: 'UTC' }, tools: ['fixture.write'],
-    expiresAt: '2026-11-12T00:00:00Z', maxRuns: 3, maxInputTokens: 1000, maxOutputTokens: 200, maxCostMicros: 100,
+    expiresAt: '2026-11-12T00:00:00Z', maxRuns: 3, maxInputTokens: 1000, maxOutputTokens: 200,
     ...overrides });
 }
 function data<T>(result: ActionResult<T>): T {
@@ -53,7 +53,7 @@ async function fixture() {
   store.updateSettings(aiSettingsSchema.parse({ ...aiDefaults(), enabled: true,
     providers: [{ id: 'mock', protocol: 'openai-responses', baseUrl: 'https://example.invalid/v1', allowedOrigins: ['https://example.invalid'], credentialRef: 'env:MOCK', enabled: true }],
     presets: [{ id: 'fixed', providerId: 'mock', model: 'mock', tools: ['fixture.write', 'fixture.other'], inputCapabilities: ['text'], outputCapabilities: ['text'],
-      budget: { maxInputTokens: 2000, maxOutputTokens: 400, maxToolCalls: 4, maxDurationMs: 600_000, maxCostMicros: 200 } }],
+      budget: { maxInputTokens: 2000, maxOutputTokens: 400, maxToolCalls: 4, maxDurationMs: 600_000 } }],
     grants: [{ id: 'private3', kind: 'private', subjectId: 3, presetId: 'fixed' }, { id: 'group100', kind: 'group', subjectId: -100, presetId: 'fixed' }],
   }), 0);
   const f = { core, store, executor: undefined as unknown as ActionExecutor, automations: undefined as unknown as AiAutomations,
@@ -134,7 +134,7 @@ describe('persistent automation Actions and standing authority', () => {
     if (pending.status !== 'pending_confirmation') throw new Error();
     expect(await f.executor.confirm(group(4), pending.confirmation.token)).toMatchObject({ status: 'rejected' });
     const created = data(await f.executor.confirm<AutomationView>(context, pending.confirmation.token));
-    expect(created).toMatchObject({ title: 'normalized', state: 'active', target: 'group:-100/topic:7', maxCostMicros: 100 });
+    expect(created).toMatchObject({ title: 'normalized', state: 'active', target: 'group:-100/topic:7' });
     expect(await f.executor.confirm(context, pending.confirmation.token)).toMatchObject({ status: 'rejected' });
     expect((await list(f, group(4))).items).toEqual([]);
     expect((await list(f, group(3, 8))).items).toEqual([]);
@@ -172,7 +172,7 @@ describe('persistent automation Actions and standing authority', () => {
     expect(await f.executor.execute(alice(), 'ai.automations.create', { definition: definition(), approved: true })).toMatchObject({ status: 'rejected', error: { code: 'INVALID_INPUT' } });
     const ai = createInvocation({ ...alice(), source: 'ai', aiRunId: 'run' });
     expect(await f.executor.execute(ai, 'ai.automations.create', { definition: definition() })).toMatchObject({ status: 'rejected' });
-    for (const value of [definition({ tools: ['ungranted.tool'] }), definition({ maxCostMicros: 201 }), definition({ maxInputTokens: 2001 }), definition({ maxOutputTokens: 401 })]) {
+    for (const value of [definition({ tools: ['ungranted.tool'] }), definition({ maxInputTokens: 2001 }), definition({ maxOutputTokens: 401 })]) {
       const pending = await f.executor.execute(alice(), 'ai.automations.create', { definition: value });
       if (pending.status !== 'pending_confirmation') throw new Error();
       expect(await f.executor.confirm(alice(), pending.confirmation.token)).toMatchObject({ status: 'failed', error: { code: 'FORBIDDEN' } });
@@ -186,7 +186,7 @@ describe('persistent automation Actions and standing authority', () => {
     f.run.mockImplementation(async (context, input, automation) => {
       expect(context).toMatchObject({ actorId: 3, botId: 12345, source: 'ai', automationId: job.id, aiGrantId: 'private3', aiSettingsRevision: 1 });
       expect(input).toEqual({ text: definition().instruction, attachments: [] });
-      expect(automation).toMatchObject({ id: job.id, allowedTools: ['fixture.write'], maxInputTokens: 1000, maxOutputTokens: 200, maxCostMicros: 100 });
+      expect(automation).toMatchObject({ id: job.id, allowedTools: ['fixture.write'], maxInputTokens: 1000, maxOutputTokens: 200 });
       expect(f.store.recordGet(aiScope(context), 'outbox', automation.occurrenceId)?.state).toBe('automation-claimed');
       expect(f.store.recordGet(aiScope(context), 'automation', job.id)?.state).toBe('working');
       return 'completed';
@@ -218,7 +218,7 @@ describe('persistent automation Actions and standing authority', () => {
     if (change === 'allowlist') await f.core.access.revoke(-100, 1, f.core.access.snapshot().revision);
     else {
       const snapshot = f.store.getSettings();
-      f.store.updateSettings({ ...snapshot.settings, ...(change === 'deny' ? { deniedUserIds: [3] } : { limits: { ...snapshot.settings.limits, dailyCostMicros: 2 } }) }, snapshot.revision);
+      f.store.updateSettings({ ...snapshot.settings, ...(change === 'deny' ? { deniedUserIds: [3] } : { limits: { ...snapshot.settings.limits, dailyRuns: 2 } }) }, snapshot.revision);
     }
     f.automations.start(); await vi.advanceTimersByTimeAsync(300_000);
     expect(f.run).not.toHaveBeenCalled();

@@ -579,15 +579,22 @@ describe('offline Telegram admission and commands', () => {
     expect(f.execute).not.toHaveBeenCalled();
   });
 
-  it('uses fixed trusted URLs only for private superadmin WebUI', async () => {
+  it('uses native rich buttons with fixed trusted URLs only for private superadmin WebUI', async () => {
     const f = fixture();
     await f.bot.handleUpdate(message('/webui https://evil.test'));
-    const markup = JSON.stringify(f.sent()[0]!.payload.reply_markup);
-    expect(markup).toContain('https://example.test');
-    expect(markup).not.toContain('evil.test');
-    expect(markup).toContain('web_app');
-    expect(f.sent()[0]!.method).toBe('sendRichMessage');
-    expect(f.sent()[0]!.payload.rich_message).toMatchObject({ blocks: expect.any(Array), skip_entity_detection: true });
+    const sent = f.sent()[0]!;
+    expect(sent.method).toBe('sendRichMessage');
+    expect(sent.payload.reply_markup).toEqual({ inline_keyboard: [] });
+    const serialized = JSON.stringify(sent.payload.rich_message);
+    expect(serialized).toContain('https://example.test');
+    expect(serialized).not.toContain('evil.test');
+    expect(serialized).toContain('web_app');
+    const blocks = (sent.payload.rich_message as { blocks: Array<{ type: string; buttons?: Array<Record<string, unknown>>; align?: string }> }).blocks;
+    const btnBlocks = blocks.filter(b => b.type === 'buttons');
+    expect(btnBlocks).toHaveLength(2);
+    expect(btnBlocks[0]!.align).toBeUndefined();
+    expect(btnBlocks[0]!.buttons?.[0]).toMatchObject({ web_app: { url: 'https://example.test' }, style: 'primary' });
+    expect(btnBlocks[1]!.buttons?.[0]).toMatchObject({ url: 'https://example.test' });
   });
 });
 

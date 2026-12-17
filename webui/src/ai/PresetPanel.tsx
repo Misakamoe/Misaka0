@@ -35,12 +35,10 @@ export function PresetPanel({
   const [system, setSystem] = useState('');
   const [inputs, setInputs] = useState<AiPreset['inputCapabilities']>(['text']);
   const [outputs, setOutputs] = useState<AiPreset['outputCapabilities']>(['text']);
-  const [budgetMode, setBudgetMode] = useState<'usage' | 'cost'>('usage');
   const [maxInputTokens, setMaxInputTokens] = useState(MAX_AI_INPUT_TOKENS);
   const [maxOutputTokens, setMaxOutputTokens] = useState(32_768);
   const [maxToolCalls, setMaxToolCalls] = useState(24);
   const [maxDurationSec, setMaxDurationSec] = useState(60);
-  const [maxCostMicros, setMaxCostMicros] = useState(100_000);
   const [chatTokenLimit, setChatTokenLimit] = useState<'' | 'max_tokens' | 'max_completion_tokens'>('');
   const [reasoningEffort, setReasoningEffort] = useState<'' | AiReasoningEffort>('');
   const [callable, setCallable] = useState(false);
@@ -62,12 +60,10 @@ export function PresetPanel({
     setSystem('');
     setInputs(['text']);
     setOutputs(['text']);
-    setBudgetMode('usage');
     setMaxInputTokens(budget.maxInputTokens);
     setMaxOutputTokens(budget.maxOutputTokens);
     setMaxToolCalls(budget.maxToolCalls);
     setMaxDurationSec(Math.round(budget.maxDurationMs / 1000));
-    setMaxCostMicros(budget.maxCostMicros);
     setChatTokenLimit('');
     setReasoningEffort('');
     setCallable(false);
@@ -85,12 +81,10 @@ export function PresetPanel({
     setSystem(preset.system ?? '');
     setInputs([...preset.inputCapabilities]);
     setOutputs([...preset.outputCapabilities]);
-    setBudgetMode(preset.budgetMode ?? 'usage');
     setMaxInputTokens(preset.budget.maxInputTokens);
     setMaxOutputTokens(preset.budget.maxOutputTokens);
     setMaxToolCalls(preset.budget.maxToolCalls);
     setMaxDurationSec(Math.round(preset.budget.maxDurationMs / 1000));
-    setMaxCostMicros(preset.budget.maxCostMicros);
     setChatTokenLimit(preset.chatTokenLimit ?? '');
     setReasoningEffort(preset.reasoningEffort ?? '');
     setCallable(Boolean(preset.callable));
@@ -135,7 +129,6 @@ export function PresetPanel({
     const selectedProvider = settings.providers.find(item => item.id === providerId);
     const existing = editing !== 'new' ? settings.presets.find(item => item.id === editing) : undefined;
     const preset: AiPreset = {
-      ...(existing?.pricing ? { pricing: existing.pricing } : {}),
       ...(existing?.retention && selectedProvider?.protocol === 'anthropic-messages' ? { retention: existing.retention } : {}),
       ...(existing?.imageGeneration && selectedProvider?.protocol === 'openai-responses' && outputs.includes('image') ? { imageGeneration: existing.imageGeneration } : {}),
       ...(existing?.audioVoice && selectedProvider?.protocol === 'google-generate-content' && outputs.includes('audio') ? { audioVoice: existing.audioVoice } : {}),
@@ -146,13 +139,11 @@ export function PresetPanel({
       tools: existing ? [...existing.tools] : [...(settings.presets[0]?.tools ?? aiDefaultTools)],
       inputCapabilities: inputs,
       outputCapabilities: outputs,
-      budgetMode,
       budget: {
         maxInputTokens: Math.max(1, Math.min(MAX_AI_INPUT_TOKENS, Math.round(maxInputTokens))),
         maxOutputTokens: Math.max(1, Math.min(MAX_AI_OUTPUT_TOKENS, Math.round(maxOutputTokens))),
         maxToolCalls: Math.max(0, Math.min(64, Math.round(maxToolCalls))),
         maxDurationMs: Math.max(1000, Math.min(600_000, Math.round(maxDurationSec * 1000))),
-        maxCostMicros: Math.max(0, Math.min(1_000_000_000, Math.round(maxCostMicros))),
       },
       ...(selectedProvider?.protocol === 'openai-chat-completions' && chatTokenLimit ? { chatTokenLimit } : {}),
       ...(reasoningEffort ? { reasoningEffort } : {}),
@@ -241,13 +232,6 @@ export function PresetPanel({
             {outputCaps.map(cap => <label key={cap}><input type="checkbox" checked={outputs.includes(cap)} disabled={disabled} onChange={() => toggleCap(outputs, cap, setOutputs)} />{t(`ai.presets.caps.${cap}`)}</label>)}
           </div>
         </div>
-        {budgetMode === 'cost' && <div>
-          <label htmlFor="ai-preset-budget-mode">{t('ai.presets.budgetMode')}</label>
-          <select id="ai-preset-budget-mode" value={budgetMode} disabled={disabled} onChange={event => setBudgetMode(event.target.value as 'usage' | 'cost')}>
-            <option value="usage">{t('ai.presets.modes.usage')}</option>
-            <option value="cost">{t('ai.presets.modes.cost')}</option>
-          </select>
-        </div>}
         <div>
           <label htmlFor="ai-preset-duration">{t('ai.presets.maxDurationSec')}</label>
           <NumberInput id="ai-preset-duration" min={1} max={600} value={maxDurationSec} disabled={disabled} onValueChange={setMaxDurationSec} />
@@ -274,10 +258,6 @@ export function PresetPanel({
           <label htmlFor="ai-preset-tool-calls">{t('ai.presets.maxToolCalls')}</label>
           <NumberInput id="ai-preset-tool-calls" min={0} max={64} value={maxToolCalls} disabled={disabled} onValueChange={setMaxToolCalls} />
         </div>
-        {budgetMode === 'cost' && <div>
-          <label htmlFor="ai-preset-cost">{t('ai.presets.maxCostMicros')}</label>
-          <NumberInput id="ai-preset-cost" min={0} max={1_000_000_000} value={maxCostMicros} disabled={disabled} onValueChange={setMaxCostMicros} />
-        </div>}
         {chosenProvider?.protocol === 'openai-chat-completions' && <div>
           <label htmlFor="ai-preset-token-field">{t('ai.presets.chatTokenLimit')}</label>
           <select id="ai-preset-token-field" value={chatTokenLimit} disabled={disabled} onChange={event => setChatTokenLimit(event.target.value as '' | 'max_tokens' | 'max_completion_tokens')}>
@@ -322,7 +302,6 @@ export function PresetPanel({
           </div>
         </div>
         <div className="ai-card-meta">
-          {preset.budgetMode === 'cost' && <span>{t('ai.presets.modes.cost')}</span>}
           <span>{preset.budget.maxInputTokens} / {preset.budget.maxOutputTokens} tokens</span>
         </div>
       </article>)}

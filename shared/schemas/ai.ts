@@ -42,19 +42,18 @@ export const aiProviderSchema = z.strictObject({
 export const MAX_AI_UPLOAD_BYTES = 10 * 1024 * 1024;
 export const MAX_AI_INPUT_TOKENS = 1_048_576;
 export const MAX_AI_OUTPUT_TOKENS = 128_000;
+export const MAX_AI_SEARCH_RESULTS = 50;
 
 export const aiBudgetSchema = z.strictObject({
   maxInputTokens: integer.min(1).max(MAX_AI_INPUT_TOKENS), maxOutputTokens: integer.min(1).max(MAX_AI_OUTPUT_TOKENS),
   maxToolCalls: integer.max(64), maxDurationMs: integer.min(1000).max(600_000),
-  maxCostMicros: integer.max(1_000_000_000),
 });
 export const aiPresetSchema = z.strictObject({
   id: name, providerId: name, model: z.string().min(1).max(256).regex(/^[^\s\p{Cc}]+$/u),
   system: z.string().max(16_384).optional(), tools: z.array(name).max(128).refine(unique),
   inputCapabilities: z.array(z.enum(['text', 'image', 'audio', 'document'])).min(1).max(4).refine(unique),
   outputCapabilities: z.array(z.enum(['text', 'image', 'audio', 'file'])).min(1).max(4).refine(unique),
-  budget: aiBudgetSchema, budgetMode: z.enum(['cost', 'usage']).optional(),
-  pricing: z.strictObject({ currency: z.literal('CNY'), inputMicrosPerMillion: integer.max(1_000_000_000), outputMicrosPerMillion: integer.max(1_000_000_000) }).optional(),
+  budget: aiBudgetSchema,
   retention: z.enum(['standard', 'fable-30-days-approved']).optional(),
   imageGeneration: z.strictObject({ model: z.string().min(1).max(100).regex(/^[A-Za-z0-9._-]+$/), outputFormat: z.enum(['png', 'jpeg', 'webp']) }).optional(),
   audioVoice: z.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/).optional(),
@@ -70,7 +69,7 @@ export const aiGrantSchema = z.strictObject({
 export const aiLimitsSchema = z.strictObject({
   maxConcurrentRuns: integer.min(1).max(4), maxQueuedRuns: integer.max(16),
   maxConversationsPerScope: integer.min(1).max(10_000), maxTurnsPerConversation: integer.min(1).max(100_000),
-  maxStorageBytes: integer.min(1_048_576).max(1_073_741_824), dailyCostMicros: integer.max(1_000_000_000),
+  maxStorageBytes: integer.min(1_048_576).max(1_073_741_824),
   dailyRuns: integer.min(0).max(1_000_000).optional(),
 });
 export const aiSearchEngineSchema = z.enum(['duckduckgo', 'searxng', 'tavily', 'brave', 'serper', 'exa', 'deepseek']);
@@ -87,9 +86,7 @@ export const aiSettingsSchema = z.strictObject({
     providerId: name.optional(),
     baseUrl: aiEndpointSchema.optional(),
     credentialRef: aiCredentialRefSchema.optional(),
-    maxResults: integer.min(1).max(50),
-    currency: z.literal('CNY').optional(),
-    costMicrosPerResultRequest: integer.max(1_000_000_000).optional(),
+    maxResults: integer.min(1).max(MAX_AI_SEARCH_RESULTS),
   }).optional(),
   skills: z.array(aiSkillSettingSchema).max(32).optional(),
   mcp: z.array(aiMcpSettingSchema).max(16).optional(),
@@ -156,12 +153,12 @@ export const aiDefaultTools: readonly string[] = Object.freeze([
   'ai.admin.inspect', 'ai.admin.settings.update',
 ]);
 export function aiInteractiveBudget(): AiBudget {
-  return { maxInputTokens: MAX_AI_INPUT_TOKENS, maxOutputTokens: 32_768, maxToolCalls: 24, maxDurationMs: 60_000, maxCostMicros: 100_000 };
+  return { maxInputTokens: MAX_AI_INPUT_TOKENS, maxOutputTokens: 32_768, maxToolCalls: 24, maxDurationMs: 60_000 };
 }
 export function aiDefaults(): AiSettings {
   return { enabled: false, providers: [], presets: [], grants: [], deniedUserIds: [], limits: {
     maxConcurrentRuns: 1, maxQueuedRuns: 8, maxConversationsPerScope: 100, maxTurnsPerConversation: 10_000,
-    maxStorageBytes: 67_108_864, dailyCostMicros: 1_000_000, dailyRuns: 0,
+    maxStorageBytes: 67_108_864, dailyRuns: 0,
   } };
 }
 
@@ -241,6 +238,6 @@ export const aiCredentialChangeSchema = z.discriminatedUnion('operation', [
 export type AiCredentialChange = z.infer<typeof aiCredentialChangeSchema>;
 export const aiSafeStatusSchema = z.strictObject({ available: z.boolean(), schemaVersion: z.literal(2),
   conversations: integer, turns: integer, memories: integer, pendingRuns: integer, records: integer,
-  reservedCostMicros: integer, settledCostMicros: integer, storageBytes: integer,
+  storageBytes: integer,
 });
 export type AiSafeStatus = z.infer<typeof aiSafeStatusSchema>;

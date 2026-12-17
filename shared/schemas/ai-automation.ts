@@ -20,7 +20,6 @@ export const automationDefinitionSchema = z.strictObject({
   maxRuns: z.number().int().min(1).max(1000),
   maxInputTokens: z.number().int().min(256).max(32_768),
   maxOutputTokens: z.number().int().min(64).max(8192),
-  maxCostMicros: z.number().int().min(0).max(1_000_000_000),
 });
 export type AutomationTrigger = z.infer<typeof automationTriggerSchema>;
 export type AutomationDefinition = z.infer<typeof automationDefinitionSchema>;
@@ -31,7 +30,6 @@ export const automationViewSchema = z.strictObject({
   title: z.string().max(80), instruction: z.string().max(4000), trigger: automationTriggerSchema,
   tools: z.array(z.string()).max(24), expiresAt: timestamp,
   maxRuns: z.number().int(), maxInputTokens: z.number().int(), maxOutputTokens: z.number().int(),
-  maxCostMicros: z.number().int().min(0).max(1_000_000_000),
   completedRuns: z.number().int().nonnegative(),
   state: z.enum(['active', 'paused', 'completed', 'unknown']),
   nextAt: timestamp.nullable(), target: z.string().max(100),

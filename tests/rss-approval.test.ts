@@ -194,8 +194,7 @@ describe('RSS approval service forwarding', () => {
       providers: [{ id: 'mock', enabled: true, protocol: 'openai-responses', baseUrl: 'https://provider.invalid/v1',
         allowedOrigins: ['https://provider.invalid'], credentialRef: 'env:MOCK_PROVIDER' }],
       presets: [{ id: 'fixed', providerId: 'mock', model: 'mock-model', tools: ['rss.update'], inputCapabilities: ['text'], outputCapabilities: ['text'],
-        budget: { maxInputTokens: 32768, maxOutputTokens: 1024, maxToolCalls: 4, maxDurationMs: 10000, maxCostMicros: 100 },
-        pricing: { currency: 'CNY', inputMicrosPerMillion: 0, outputMicrosPerMillion: 0 } }],
+        budget: { maxInputTokens: 32768, maxOutputTokens: 1024, maxToolCalls: 4, maxDurationMs: 10000 } }],
       grants: [{ id: 'group100', kind: 'group', subjectId: -100, presetId: 'fixed' }],
     }), 0);
     expect((await executor.discoverTools(actor)).map(tool => tool.id)).toEqual(['rss.update']);

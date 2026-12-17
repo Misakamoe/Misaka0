@@ -5,14 +5,14 @@ import { isAbsolute } from 'node:path';
 import { finished } from 'node:stream/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Bot, Context, GrammyError, InputFile } from 'grammy';
-import type { InputRichMessageWithoutUpload, Message, RichMessageButton } from 'grammy/types';
+import type { InputRichMessageWithoutUpload, Message, RichBlock, RichMessageButton, RichText } from 'grammy/types';
 import { aiOutputTextLimits, aiTotalOutputTextLimits, type AiConversation, type AiMemory, type AiPage, type AiSettingsSnapshot, type AiTurn } from '../../shared/schemas/ai.js';
 import type { AutomationView } from '../../shared/schemas/ai-automation.js';
-import { confirmationSchema, errorCodeSchema, type ActionResult, type Confirmation } from '../../shared/schemas/index.js';
+import { confirmationSchema, errorCodeSchema, type ActionResult, type Confirmation, type Locale } from '../../shared/schemas/index.js';
 import { formatDateTime, resolveBotTimeZone } from '../../shared/time.js';
 import { createInvocation, type ActionExecutor, type InvocationContext } from '../actions.js';
 import type { AccessService } from '../access.js';
-import type { AiCapturedFile, AiChoiceOption, AiDelivery, AiDeliveryTarget, AiTelegramPort } from '../ai/telegram-port.js';
+import type { AiCapturedFile, AiChoiceOption, AiDelivery, AiDeliveryTarget, AiRunStatus, AiTelegramPort } from '../ai/telegram-port.js';
 import type { ConfigurationService } from '../configuration.js';
 import { AppError, safeError, throwIfAborted } from '../errors.js';
 import { translator } from '../i18n.js';
@@ -31,7 +31,6 @@ type StructuredMessage = { blocks: NonNullable<InputRichMessageWithoutUpload['bl
 type ChoiceState = {
   promptBlocks: StructuredMessage['blocks'];
   options: readonly AiChoiceOption[];
-  align?: 'left' | 'center' | 'right';
   selectedIndex?: number;
 };
 type Control = { label: string; action: string; input: Record<string, unknown>; confirmation?: string };
@@ -41,7 +40,8 @@ type Proposal = { key: string; runId?: string; expiresAt: number; digest: string
   work?: Promise<void>; failed?: ReturnType<typeof safeError>['code'] };
 type Run = {
   target: AiDeliveryTarget; controller: AbortController; signal: AbortSignal; turnSignal: AbortSignal; detach: () => void;
-  draftId: number; messageId?: number; panel: Panel<Controls>; text: string; reasoning?: string; hasOutput: boolean;
+  draftId: number; messageId?: number; panel: Panel<Controls>; text: string; reasoning?: string; statusText?: string;
+  toolStatusActive: boolean; hasOutput: boolean;
   nextAt: number; timer?: ReturnType<typeof setTimeout>; work?: Promise<void>; retirement?: Promise<void>; finalizing: boolean; uncertain: boolean;
   approvedMessages?: number[];
 };
@@ -94,14 +94,137 @@ function choiceContent(panelId: string, generation: number, choice: ChoiceState,
   return {
     blocks: [
       ...choice.promptBlocks,
-      ...rows.map(buttons => ({
-        type: 'buttons' as const,
-        buttons,
-        ...(choice.align ? { align: choice.align } : {}),
-      })),
+      // Omit align so buttons stretch equally across the full message width like all other panels.
+      ...rows.map(buttons => ({ type: 'buttons' as const, buttons })),
     ],
     skip_entity_detection: true,
   };
+}
+
+const REASONING_PREVIEW_MAX_LINES = 5;
+const REASONING_PREVIEW_MAX_CHARS = 360;
+
+function clipReasoningPreview(text: string): string {
+  const normalized = text.replace(/\r\n?/g, '\n').trim();
+  if (!normalized) return '';
+  const allLines = normalized.split('\n');
+  let truncated = false;
+  let lines = allLines;
+  if (lines.length > REASONING_PREVIEW_MAX_LINES) {
+    lines = lines.slice(-REASONING_PREVIEW_MAX_LINES);
+    truncated = true;
+  }
+  let joined = lines.join('\n').trim();
+  const chars = Array.from(joined);
+  if (chars.length > REASONING_PREVIEW_MAX_CHARS) {
+    joined = chars.slice(-REASONING_PREVIEW_MAX_CHARS).join('').trimStart();
+    const nl = joined.indexOf('\n');
+    if (nl > 0 && nl < joined.length / 3) joined = joined.slice(nl + 1).trimStart();
+    truncated = true;
+  }
+  return truncated ? `…\n${joined}` : joined;
+}
+
+function formatRunStatus(language: Locale, status: AiRunStatus): string {
+  const t = translator(language);
+  if (status.phase === 'thinking') return t('bot:ai.statusThinking');
+  if (status.phase === 'generating') return t('bot:ai.statusGenerating');
+  const { tool, detail } = status;
+  if (tool === 'ai.search') return detail ? t('bot:ai.statusSearchDetail', { detail }) : t('bot:ai.statusSearch');
+  if (tool === 'ai.fetch') return detail ? t('bot:ai.statusFetchDetail', { detail }) : t('bot:ai.statusFetch');
+  if (tool === 'ai.preset.invoke') return detail ? t('bot:ai.statusPresetDetail', { detail }) : t('bot:ai.statusPreset');
+  if (tool === 'sprites.exec' || tool === 'sprites.status' || tool.startsWith('ai.sandbox.')) return t('bot:ai.statusSandbox');
+  if (tool.startsWith('ai.memory.')) return t('bot:ai.statusMemory');
+  if (tool.startsWith('weather.')) return detail ? t('bot:ai.statusWeatherDetail', { detail }) : t('bot:ai.statusWeather');
+  if (tool.startsWith('rate.')) return detail ? t('bot:ai.statusRateDetail', { detail }) : t('bot:ai.statusRate');
+  if (tool.startsWith('rss.')) return t('bot:ai.statusRss');
+  if (tool.startsWith('emby.')) return detail ? t('bot:ai.statusEmbyDetail', { detail }) : t('bot:ai.statusEmby');
+  if (tool.startsWith('sauce.')) return t('bot:ai.statusSauce');
+  if (tool.startsWith('remind.') || tool.startsWith('ai.automations.')) return t('bot:ai.statusRemind');
+  if (tool.startsWith('ai.mcp.')) return t('bot:ai.statusMcp');
+  if (tool.startsWith('ai.skills.')) return t('bot:ai.statusSkills');
+  if (tool === 'ai.ui.choices') return t('bot:ai.statusChoices');
+  return t('bot:ai.statusTool', { tool });
+}
+
+function extractRichText(node: RichText | undefined): string {
+  if (!node) return '';
+  if (typeof node === 'string') return node;
+  if (Array.isArray(node)) return node.map(extractRichText).join('');
+  if (node.type === 'mathematical_expression') return node.expression;
+  if (node.type === 'custom_emoji') return node.alternative_text;
+  if ('text' in node) return extractRichText(node.text);
+  return '';
+}
+
+function extractRichBlocks(blocks: readonly RichBlock[] | undefined, depth = 0): string {
+  if (!blocks?.length || depth > 16) return '';
+  const parts: string[] = [];
+  for (const block of blocks) {
+    switch (block.type) {
+      case 'paragraph':
+      case 'heading':
+      case 'pre':
+      case 'footer':
+      case 'pullquote': {
+        const value = extractRichText(block.text).trim();
+        if (value) parts.push(value);
+        break;
+      }
+      case 'mathematical_expression':
+        if (block.expression.trim()) parts.push(block.expression.trim());
+        break;
+      case 'blockquote':
+      case 'expandable_blockquote': {
+        const inner = extractRichBlocks(block.blocks, depth + 1);
+        if (inner) parts.push(inner);
+        break;
+      }
+      case 'details': {
+        const summary = extractRichText(block.summary).trim();
+        const inner = extractRichBlocks(block.blocks, depth + 1);
+        const combined = [summary, inner].filter(Boolean).join('\n');
+        if (combined) parts.push(combined);
+        break;
+      }
+      case 'list': {
+        const items = block.items.map(item => extractRichBlocks(item.blocks, depth + 1)).filter(Boolean);
+        if (items.length) parts.push(items.join('\n'));
+        break;
+      }
+      case 'table': {
+        const rows = block.cells
+          .map(row => row.map(cell => extractRichText(cell.text).trim()).join(' | '))
+          .filter(line => line.replace(/\|/g, '').trim().length > 0);
+        if (rows.length) parts.push(rows.join('\n'));
+        break;
+      }
+      case 'collage':
+      case 'slideshow': {
+        const inner = [extractRichBlocks(block.blocks, depth + 1), extractRichText(block.caption?.text).trim()].filter(Boolean).join('\n');
+        if (inner) parts.push(inner);
+        break;
+      }
+      case 'photo':
+      case 'video':
+      case 'audio':
+      case 'document':
+      case 'animation':
+      case 'voice_note':
+      case 'map': {
+        const caption = extractRichText(block.caption?.text).trim();
+        if (caption) parts.push(caption);
+        break;
+      }
+      default:
+        break;
+    }
+  }
+  return parts.join('\n\n').trim();
+}
+
+function extractReplyText(message: Message): string {
+  return (message.text || message.caption || extractRichBlocks(message.rich_message?.blocks)).trim();
 }
 
 let answerRenderer: Promise<typeof import('./ai-rich.js')> | undefined;
@@ -559,7 +682,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     if (run.timer) clearTimeout(run.timer);
     run.timer = undefined;
     run.detach();
-    run.controller.abort(); run.text = ''; run.reasoning = undefined; run.panel.value.items = [];
+    run.controller.abort(); run.text = ''; run.reasoning = undefined; run.statusText = undefined; run.toolStatusActive = false; run.panel.value.items = [];
     const draining: Promise<unknown>[] = run.work ? [run.work] : [];
     for (const entry of proposals.values()) if (entry.runId === run.target.runId && entry.key === scopeKey(run.target)) {
       entry.controller.abort(); if (entry.work) draining.push(entry.work);
@@ -591,17 +714,38 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
   }
   async function preview(run: Run) {
     if (run.finalizing || !live(run.target)) return;
+    const t = translator(run.target.language);
+    const thinkingLabel = run.statusText ?? t(run.hasOutput ? 'bot:ai.statusGenerating' : run.reasoning ? 'bot:ai.statusThinking' : 'bot:ai.started');
     let content: StructuredMessage;
-    if (run.hasOutput) content = await answer(previewSlice(run.text), deps.logger);
-    else if (run.reasoning) {
+    if (run.target.chat.type === 'private') {
+      // Native RichBlockThinking renders Telegram's shimmering status header above streaming content (draft-only).
+      const blocks: StructuredMessage['blocks'] = [{ type: 'thinking', text: thinkingLabel }];
+      if (run.hasOutput) {
+        const rendered = await answer(previewSlice(run.text), deps.logger);
+        blocks.push(...rendered.blocks);
+      } else if (run.reasoning) {
+        const clipped = clipReasoningPreview(run.reasoning);
+        if (clipped) blocks.push({ type: 'blockquote', blocks: [{ type: 'paragraph', text: clipped }] });
+      }
+      content = { blocks, skip_entity_detection: true };
+    } else if (run.hasOutput) {
+      content = await answer(previewSlice(run.text), deps.logger);
+      if (run.toolStatusActive) content.blocks.push({ type: 'footer', text: { type: 'italic', text: `✨ ${thinkingLabel}` } });
+    } else if (run.reasoning) {
+      const clipped = clipReasoningPreview(run.reasoning);
       content = {
         blocks: [
-          { type: 'paragraph', text: { type: 'italic', text: translator(run.target.language)('bot:ai.started') } },
-          { type: 'blockquote', blocks: [{ type: 'paragraph', text: run.reasoning }] },
+          { type: 'paragraph', text: { type: 'italic', text: `✨ ${thinkingLabel}` } },
+          ...(clipped ? [{ type: 'blockquote' as const, blocks: [{ type: 'paragraph' as const, text: clipped }] }] : []),
         ],
         skip_entity_detection: true,
       };
-    } else content = rich(run.text);
+    } else {
+      content = {
+        blocks: [{ type: 'paragraph', text: { type: 'italic', text: `✨ ${thinkingLabel}` } }],
+        skip_entity_detection: true,
+      };
+    }
     if (!content.blocks.length) return;
     if (run.target.chat.type !== 'private') content.blocks.push(...buttons(run.panel).map(row => ({ type: 'buttons' as const, buttons: row })));
     if (run.target.chat.type === 'private') {
@@ -619,15 +763,16 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       run.timer = undefined;
       const previousText = run.text;
       const previousReasoning = run.reasoning;
+      const previousStatus = run.statusText;
       run.work = track(preview(run).catch(() => undefined).finally(() => {
         run.work = undefined;
-        if (run.text !== previousText || run.reasoning !== previousReasoning) schedule(run);
+        if (run.text !== previousText || run.reasoning !== previousReasoning || run.statusText !== previousStatus) schedule(run);
       }));
     }, Math.max(0, run.nextAt - Date.now(), backoffUntil - Date.now()));
     run.timer.unref();
   }
 
-  async function finishReply(target: AiDeliveryTarget, text: string, turnSignal: AbortSignal, notice?: string): Promise<number | undefined> {
+  async function finishReply(target: AiDeliveryTarget, text: string, turnSignal: AbortSignal, notice?: string): Promise<number | number[] | undefined> {
     const run = live(target, turnSignal);
     if (!run || run.finalizing || turnSignal.aborted) return undefined;
     run.finalizing = true;
@@ -658,32 +803,33 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
         }
       };
       if (target.chat.type === 'private') {
-        let lastMessageId: number | undefined;
+        const sentIds: number[] = [];
         for (const chunk of chunks) {
           const message = await track(api(s => bot.api.sendRichMessage(target.chat.id, chunk, {
             message_thread_id: target.chat.threadId, protect_content: false,
           }, s), run.signal, true));
-          lastMessageId = message.message_id;
+          sentIds.push(message.message_id);
         }
         await cleanupApproved();
-        return lastMessageId;
+        return sentIds.length > 1 ? sentIds : sentIds[0];
       }
-      let lastMessageId = run.messageId;
+      const sentIds: number[] = [];
       if (run.messageId !== undefined) {
         await track(api(s => bot.api.editMessageText(target.chat.id, run.messageId!, chunks[0]!, {
           reply_markup: { inline_keyboard: [] },
         }, s), run.signal, true));
+        sentIds.push(run.messageId);
       }
       for (const chunk of chunks.slice(1)) {
         const message = await track(api(s => bot.api.sendRichMessage(target.chat.id, chunk, {
           message_thread_id: target.chat.threadId, protect_content: false,
         }, s), run.signal, true));
-        lastMessageId = message.message_id;
+        sentIds.push(message.message_id);
       }
       await cleanupApproved();
       // Do not let the expiry hook overwrite the completed answer.
       run.panel.messageId = undefined;
-      return lastMessageId;
+      return sentIds.length > 1 ? sentIds : sentIds[0];
     } catch (error) { run.uncertain = safeError(error).code === 'OUTCOME_UNKNOWN'; throw error; }
     finally { await retire(run, 'used'); }
   }
@@ -699,15 +845,22 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
         action: 'ai.run.stop', input: { runId: target.runId } }] });
       let draftId: number;
       do { draftId = randomInt(1, 2_147_483_647); } while ([...runs.values()].some(run => run.draftId === draftId));
+      const startedText = translator(target.language)('bot:ai.started');
       const run: Run = { target: { ...target, chat: { ...target.chat } }, controller, signal: combined, turnSignal,
         detach: () => undefined, panel, draftId,
-        text: translator(target.language)('bot:ai.started'), hasOutput: false, nextAt: 0, finalizing: false, uncertain: false };
+        text: startedText, statusText: startedText, toolStatusActive: false, hasOutput: false, nextAt: 0, finalizing: false, uncertain: false };
       runs.set(target.runId, run);
       bindSignal(run, turnSignal);
       try {
         if (target.chat.type === 'private') await track(preview(run));
         else {
-          const message = await track(api(s => bot.api.sendRichMessage(target.chat.id, rich(run.text, buttons(panel)), {
+          const message = await track(api(s => bot.api.sendRichMessage(target.chat.id, {
+            blocks: [
+              { type: 'paragraph', text: { type: 'italic', text: `✨ ${startedText}` } },
+              ...buttons(panel).map(row => ({ type: 'buttons' as const, buttons: row })),
+            ],
+            skip_entity_detection: true,
+          }, {
             message_thread_id: target.chat.threadId,
           }, s), combined, true));
           run.messageId = message.message_id;
@@ -718,10 +871,19 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
         throw error;
       }
     },
+    async status(target, nextStatus, turnSignal) {
+      const run = live(target, turnSignal);
+      if (!run || run.finalizing) return;
+      run.statusText = formatRunStatus(target.language, nextStatus);
+      run.toolStatusActive = nextStatus.phase === 'tool';
+      schedule(run);
+    },
     async reasoning(target, text, turnSignal) {
       const run = live(target, turnSignal);
       if (!run || run.finalizing || run.hasOutput) return;
       run.reasoning = text.slice(-3000);
+      run.toolStatusActive = false;
+      run.statusText = translator(target.language)('bot:ai.statusThinking');
       schedule(run);
     },
     async progress(target, text, turnSignal) {
@@ -731,12 +893,15 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       // Load on first output; parsing stays coalesced with the actual preview updates.
       await (answerRenderer ??= import('./ai-rich.js'));
       if (!live(target, turnSignal) || run.finalizing) return;
-      run.text = text; run.hasOutput = true; schedule(run);
+      run.text = text; run.hasOutput = true; run.toolStatusActive = false;
+      run.statusText = translator(target.language)('bot:ai.statusGenerating');
+      schedule(run);
     },
     async approval(target, confirmation: Confirmation, tool, turnSignal, input) {
       const run = live(target, turnSignal);
       if (!run || run.finalizing) return;
       if (tool !== confirmation.actionId) throw new AppError('INVALID_OUTPUT');
+      if (run.timer) { clearTimeout(run.timer); run.timer = undefined; }
       const ctx = createInvocation({ ...target, source: 'telegram', signal: AbortSignal.any([run.signal, turnSignal]) });
       const t = translator(target.language);
       const details = input === undefined ? deps.executor.pendingDetails(ctx, confirmation.token) : { confirmation, input };
@@ -751,7 +916,6 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       const state: ChoiceState = {
         promptBlocks: rendered.blocks,
         options: choice.options.map(item => ({ ...item })),
-        ...(choice.align ? { align: choice.align } : {}),
       };
       const items: Control[] = choice.options.map(option => ({
         label: option.label,
@@ -883,8 +1047,8 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       if (albumKey && albums.has(albumKey)) albums.get(albumKey)!.invalid = true;
       await send(invocation, t('bot:ai.unsupported')); return true;
     }
-    // Include same-chat replied/quoted message text & supported media (e.g. photo/document/audio/sticker) in AI context.
-    // Skip re-copying plain text of an owned bot reply because it is already stored in conversation history (and tracked via replyTo).
+    // Include same-chat replied/quoted message text (including rich_message blocks and the bot's own messages)
+    // and supported media (e.g. photo/document/audio/sticker) in AI context.
     const sameScopeReply = reply && reply.chat.id === message.chat.id && messageTopicId(reply) === messageTopicId(message)
       ? reply : undefined;
     let replyFile: AiCapturedFile | undefined;
@@ -892,7 +1056,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       try { replyFile = captureFile(sameScopeReply); } catch { /* Ignore unsupported media on a replied message when text is present. */ }
     }
     const explicitQuote = message.quote?.text?.trim() ?? '';
-    const replyRawText = explicitQuote || (!ownedReply && sameScopeReply ? (sameScopeReply.text || sameScopeReply.caption || '').trim() : '');
+    const replyRawText = explicitQuote || (sameScopeReply ? extractReplyText(sameScopeReply) : '');
     let effectiveBody = body;
     if (replyRawText) {
       const clippedQuote = replyRawText.slice(0, 4000);
@@ -1048,7 +1212,6 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
         content.blocks.push({ type: 'paragraph', text: t('bot:ai.taskDetails', { trigger: JSON.stringify(item.trigger),
           tools: item.tools.join(', '), completedRuns: item.completedRuns, maxRuns: item.maxRuns,
           inputTokens: item.maxInputTokens, outputTokens: item.maxOutputTokens, expiresAt: item.expiresAt }) });
-        content.blocks.push({ type: 'paragraph', text: t('bot:ai.taskCost', { maxCostMicros: item.maxCostMicros }) });
         if (item.nextAt) content.blocks.push({ type: 'paragraph', text: [t('bot:ai.nextRun'), ' ', { type: 'date_time',
           text: new Intl.DateTimeFormat(ctx.language, { dateStyle: 'medium', timeStyle: 'short', timeZone: item.trigger.timeZone }).format(new Date(item.nextAt)),
           unix_time: Math.floor(Date.parse(item.nextAt) / 1000), date_time_format: 'Dt' }] });

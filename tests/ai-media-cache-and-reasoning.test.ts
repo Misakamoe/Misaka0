@@ -150,8 +150,8 @@ describe('AI cross-turn tmp media reuse and reasoning continuity', () => {
         { id: 'g', enabled: true, protocol: 'google-generate-content', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', allowedOrigins: ['https://generativelanguage.googleapis.com'], credentialRef: 'env:TEST_KEY' },
       ],
       presets: [
-        { id: 'chat', providerId: 'p', model: 'chat-model', tools: ['ai.preset.invoke'], inputCapabilities: ['text', 'image'], outputCapabilities: ['text'], budgetMode: 'usage', budget: aiInteractiveBudget() },
-        { id: 'img', providerId: 'g', model: 'img-model', callable: true, tools: [], inputCapabilities: ['text', 'image'], outputCapabilities: ['text', 'image'], budgetMode: 'usage', budget: aiInteractiveBudget() },
+        { id: 'chat', providerId: 'p', model: 'chat-model', tools: ['ai.preset.invoke'], inputCapabilities: ['text', 'image'], outputCapabilities: ['text'], budget: aiInteractiveBudget() },
+        { id: 'img', providerId: 'g', model: 'img-model', callable: true, tools: [], inputCapabilities: ['text', 'image'], outputCapabilities: ['text', 'image'], budget: aiInteractiveBudget() },
       ],
       grants: [{ id: 'g1', kind: 'private', subjectId: 1, presetId: 'chat' }],
     }), 0);
@@ -375,7 +375,7 @@ describe('web fetch image extraction and direct image download', () => {
       ...aiDefaults(),
       enabled: true,
       providers: [{ id: 'p1', enabled: true, protocol: 'openai-responses', baseUrl: 'https://api.openai.com/v1', allowedOrigins: ['https://api.openai.com'], credentialRef: 'env:TEST_KEY' }],
-      presets: [{ id: 'chat', providerId: 'p1', model: 'chat-model', inputCapabilities: ['text', 'image'], outputCapabilities: ['text'], tools: ['ai.files.deliver'], budgetMode: 'usage', budget: { maxInputTokens: 65536, maxOutputTokens: 2048, maxToolCalls: 4, maxDurationMs: 10000, maxCostMicros: 100 } }],
+      presets: [{ id: 'chat', providerId: 'p1', model: 'chat-model', inputCapabilities: ['text', 'image'], outputCapabilities: ['text'], tools: ['ai.files.deliver'], budget: { maxInputTokens: 65536, maxOutputTokens: 2048, maxToolCalls: 4, maxDurationMs: 10000 } }],
       grants: [{ id: 'g1', kind: 'private', subjectId: 1, presetId: 'chat' }],
     }), 0);
     const ref = await ai.capture(user, { fileId: 'f1', uniqueId: 'u1', kind: 'image', mimeType: 'image/png', name: 'cached.png', size: TINY_PNG.byteLength });

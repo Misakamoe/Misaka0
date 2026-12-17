@@ -167,7 +167,7 @@ describe('AI Telegram routing and owned input', () => {
     const starts = f.execute.mock.calls.filter(call => call[1] === 'ai.run.start');
     expect(starts).toHaveLength(2);
     expect(starts[1]![0]).toMatchObject({ actorId: 4, source: 'telegram', chat: { id: -100, threadId: 7 } });
-    expect(starts[1]![2]).toEqual({ text: 'continue', replyTo: reply.message_id });
+    expect(starts[1]![2]).toEqual({ text: '[Quoted message]\nDO NOT COPY PRIVATE HISTORY\n\ncontinue', replyTo: reply.message_id });
     await f.bot.handleUpdate(update('wrong topic', { chat: -100, thread: 8, reply }));
     expect(f.execute.mock.calls.filter(call => call[1] === 'ai.run.start')).toHaveLength(2);
   });
@@ -364,7 +364,10 @@ describe('AI delivery control lane', () => {
     expect(drafts).toHaveLength(2);
     expect(drafts[0]!.payload).toMatchObject({ can_stop: true, keep_on_stop: true, draft_id: expect.any(Number) });
     expect(drafts[1]!.payload).toMatchObject({ rich_message: { skip_entity_detection: true,
-      blocks: [{ type: 'paragraph', text: ['partial ', { type: 'bold', text: '19' }] }] } });
+      blocks: [
+        { type: 'thinking', text: translator('en')('bot:ai.statusGenerating') },
+        { type: 'paragraph', text: ['partial ', { type: 'bold', text: '19' }] },
+      ] } });
     const text = '<script>literal</script> **formatted** /help @admin';
     await f.delivery().completed(target(), text, controller.signal);
     await f.delivery().completed(target(), 'duplicate', controller.signal);
@@ -393,7 +396,7 @@ describe('AI delivery control lane', () => {
     await vi.advanceTimersByTimeAsync(1_800_001);
     expect(f.calls.filter(call => call.method === 'sendRichMessage')).toHaveLength(1);
     expect(f.calls.at(-1)).toMatchObject({ method: 'editMessageText', payload: { rich_message: { blocks: [
-      { type: 'paragraph', text: { type: 'bold', text: 'Finished' } },
+      { type: 'heading', size: 1, text: 'Finished' },
       { type: 'paragraph', text: ['Rendered ', { type: 'italic', text: 'answer' }, '.'] },
     ] } } });
     expect(f.calls.some(call => call.method === 'editMessageRichMessage')).toBe(false);
@@ -719,7 +722,7 @@ describe('informed AI approvals', () => {
 
   it('uses pendingDetails for human automation approvals, not raw command JSON, and rejects foreign controls', async () => {
     const f = fixture(); const approval = confirmation('automation-token', 'ai.automations.update');
-    const input = { id: 'task-1', revision: 8, definition: { title: 'Normalized title', maxCostMicros: 234567,
+    const input = { id: 'task-1', revision: 8, definition: { title: 'Normalized title',
       tools: ['weather.query'], trigger: { kind: 'once', at: '2027-01-01T00:00:00Z', timeZone: 'Asia/Tokyo' } } };
     f.execute.mockResolvedValueOnce({ status: 'pending_confirmation', invocationId: 'operation', confirmation: approval });
     f.pendingDetails.mockReturnValue({ confirmation: approval, input });
@@ -875,12 +878,12 @@ describe('informed AI approvals', () => {
 });
 
 describe('AI private management and download boundary', () => {
-  it('shows an ordinary owner the explicit automation timezone, token limits and required cost ceiling', async () => {
+  it('shows an ordinary owner the explicit automation timezone and token limits', async () => {
     const f = fixture(); f.available(false);
     const task: AutomationView = { id: 'owned-task', revision: 3, title: 'Weather report', instruction: 'Read local weather',
       trigger: { kind: 'once', at: '2027-01-01T00:00:00Z', timeZone: 'Asia/Tokyo' }, tools: ['weather.query'],
       expiresAt: '2027-01-02T00:00:00Z', maxRuns: 1, maxInputTokens: 1024, maxOutputTokens: 256,
-      maxCostMicros: 234567, completedRuns: 0, state: 'active', nextAt: '2027-01-01T00:00:00Z', target: 'user:3' };
+      completedRuns: 0, state: 'active', nextAt: '2027-01-01T00:00:00Z', target: 'user:3' };
     f.execute.mockResolvedValueOnce(success({ items: [task], nextCursor: null }));
     await f.bot.handleUpdate(update('/tasks'));
     expect(f.execute).toHaveBeenCalledWith(expect.objectContaining({ actorId: 3, source: 'telegram', chat: { id: 3, type: 'private' } }), 'ai.automations.list', {});
@@ -888,7 +891,6 @@ describe('AI private management and download boundary', () => {
     expect(text).toContain('Asia/Tokyo');
     expect(text).toContain('1024');
     expect(text).toContain('256');
-    expect(text).toContain(translator('en')('bot:ai.taskCost', { maxCostMicros: task.maxCostMicros }));
   });
 
   it('keeps explicit memories separate from ordinary model messages and never accepts an actor parameter', async () => {
@@ -1297,20 +1299,36 @@ describe('AI management panel lifecycle', () => {
     );
     const lastStart = f.execute.mock.calls.filter(c => c[1] === 'ai.run.start').at(-1)!;
     expect(lastStart[2]).toEqual({
-      text: 'make it brighter',
+      text: '[Quoted message]\nGenerated image\n\nmake it brighter',
       attachments: [expect.stringMatching(/^owned-/)],
       replyTo: ownedWithPhoto.message_id,
     });
+
+    // Replying to a bot's own RichMessage (no plain .text field) extracts blocks from rich_message into [Quoted message].
+    const ownedRich = update('', { actor: me.id, chat: 3, extra: { text: undefined } }).message!;
+    ownedRich.from = me;
+    ownedRich.rich_message = {
+      blocks: [
+        { type: 'heading', size: 2, text: 'Summary' },
+        { type: 'paragraph', text: ['Key result: ', { type: 'bold', text: '42' }] },
+      ],
+    };
+    f.ownedReplies.add(ownedRich.message_id);
+    await f.bot.handleUpdate(update('explain that number', { actor: 3, chat: 3, reply: ownedRich }));
+    const richReplyStart = f.execute.mock.calls.filter(c => c[1] === 'ai.run.start').at(-1)!;
+    expect(richReplyStart[2]).toEqual({
+      text: '[Quoted message]\nSummary\n\nKey result: 42\n\nexplain that number',
+      replyTo: ownedRich.message_id,
+    });
   });
 
-  it('sends rich-text choice buttons with styles/alignment, disables them on click, and resumes AI with the selected value', async () => {
+  it('sends full-width rich-text choice buttons without align, disables them on click, and resumes AI with the selected value', async () => {
     const f = fixture();
     const delivery = f.delivery();
     const t = target(3);
     await delivery.started(t, f.controller.signal);
     const messageId = await delivery.choices!(t, {
       prompt: '**Pick a format**',
-      align: 'center',
       options: [
         { label: 'PNG', value: 'Export as PNG', style: 'primary' },
         { label: 'SVG', value: 'Export as SVG', style: 'danger' },
@@ -1321,7 +1339,7 @@ describe('AI management panel lifecycle', () => {
     const richMsg = sent.payload.rich_message as { blocks: Array<{ type: string; align?: string; buttons?: Array<Record<string, unknown>> }> };
     const buttonBlock = richMsg.blocks.find(b => b.type === 'buttons');
     expect(buttonBlock).toBeDefined();
-    expect(buttonBlock!.align).toBe('center');
+    expect(buttonBlock!.align).toBeUndefined();
     expect(buttonBlock!.buttons).toHaveLength(2);
     expect(buttonBlock!.buttons![0]).toMatchObject({ text: 'PNG', style: 'primary' });
     expect(buttonBlock!.buttons![1]).toMatchObject({ text: 'SVG', style: 'danger' });
@@ -1409,12 +1427,52 @@ describe('AI management panel lifecycle', () => {
     expect(longAnswer.length).toBeGreaterThan(35_000);
     await f.delivery().started(target, controller.signal);
     await f.delivery().progress(target, longAnswer, controller.signal);
-    const msgId = await f.delivery().completed(target, longAnswer, controller.signal);
-    expect(msgId).toBeGreaterThan(0);
+    const msgIds = await f.delivery().completed(target, longAnswer, controller.signal);
+    expect(Array.isArray(msgIds)).toBe(true);
+    expect((msgIds as number[]).length).toBeGreaterThanOrEqual(2);
     const sentRich = f.calls.filter(item => item.method === 'sendRichMessage');
     expect(sentRich.length).toBeGreaterThanOrEqual(2);
     const combined = sentRich.map(item => richText(item.payload.rich_message)).join('\n');
     expect(combined).toContain('Section 1');
     expect(combined).toContain('Section 40');
+  });
+
+  it('streams native thinking status, height-bounded reasoning, and transient tool hints only in drafts', async () => {
+    vi.useFakeTimers();
+    const f = fixture(true);
+    const controller = new AbortController();
+    const t = target(3);
+    const delivery = f.delivery();
+
+    await delivery.started(t, controller.signal);
+    const firstDraft = f.calls.filter(c => c.method === 'sendRichMessageDraft').at(-1)!.payload.rich_message as { blocks: Array<{ type: string; text?: unknown; blocks?: unknown[] }> };
+    expect(firstDraft.blocks[0]).toEqual({ type: 'thinking', text: translator('en')('bot:ai.started') });
+
+    const longReasoning = Array.from({ length: 12 }, (_, i) => `Thought line ${i + 1}`).join('\n');
+    await delivery.reasoning!(t, longReasoning, controller.signal);
+    await vi.advanceTimersByTimeAsync(800);
+    const reasoningDraft = f.calls.filter(c => c.method === 'sendRichMessageDraft').at(-1)!.payload.rich_message as { blocks: Array<{ type: string; text?: unknown; blocks?: Array<{ text: string }> }> };
+    expect(reasoningDraft.blocks[0]).toEqual({ type: 'thinking', text: translator('en')('bot:ai.statusThinking') });
+    expect(reasoningDraft.blocks[1]?.type).toBe('blockquote');
+    const previewReasoning = reasoningDraft.blocks[1]!.blocks![0]!.text;
+    expect(previewReasoning.split('\n').length).toBeLessThanOrEqual(6);
+    expect(previewReasoning).toContain('Thought line 12');
+    expect(previewReasoning).not.toContain('Thought line 1\n');
+
+    await delivery.status!(t, { phase: 'tool', tool: 'ai.search', detail: 'telegram rich api' }, controller.signal);
+    await vi.advanceTimersByTimeAsync(800);
+    const toolDraft = f.calls.filter(c => c.method === 'sendRichMessageDraft').at(-1)!.payload.rich_message as { blocks: Array<{ type: string; text?: string }> };
+    expect(toolDraft.blocks[0]).toEqual({ type: 'thinking', text: 'Searching: telegram rich api' });
+
+    await delivery.progress(t, '# Streaming Demo\n\nAnswer body', controller.signal);
+    await vi.advanceTimersByTimeAsync(800);
+    const streamDraft = f.calls.filter(c => c.method === 'sendRichMessageDraft').at(-1)!.payload.rich_message as { blocks: Array<{ type: string; text?: string; size?: number }> };
+    expect(streamDraft.blocks[0]).toEqual({ type: 'thinking', text: translator('en')('bot:ai.statusGenerating') });
+    expect(streamDraft.blocks[1]).toEqual({ type: 'heading', size: 1, text: 'Streaming Demo' });
+
+    await delivery.completed(t, '# Streaming Demo\n\nAnswer body', controller.signal);
+    const finalMsg = f.calls.filter(c => c.method === 'sendRichMessage').at(-1)!.payload.rich_message as { blocks: Array<{ type: string }> };
+    expect(finalMsg.blocks.some(b => b.type === 'thinking')).toBe(false);
+    expect(finalMsg.blocks[0]).toEqual({ type: 'heading', size: 1, text: 'Streaming Demo' });
   });
 });

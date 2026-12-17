@@ -9,7 +9,7 @@ import { AiStore } from '../src/ai/store.js';
 const key = Buffer.alloc(32, 0x48);
 const group: AiScope = { botId: 100, chatId: -20 };
 const human: AiScope = { botId: 100, chatId: 3, ownerId: 3 };
-const amount = { inputTokens: 1000, outputTokens: 100, costMicros: 50 };
+const amount = { inputTokens: 1000, outputTokens: 100 };
 const stores: AiStore[] = []; const paths: string[] = [];
 let now = Date.parse('2026-11-14T12:00:00Z');
 async function open(directory?: string) {
@@ -45,7 +45,7 @@ describe('moderation encrypted namespace and additive upgrade', () => {
     f.store.turnAppend(human, c.id, [{ actorId: 3, role: 'user', content: 'preserved history' }]);
     f.store.memoryPut(human, { text: 'preserved memory' });
     f.store.credentialPut('instance', 'vault:old', 'mock-secret');
-    f.store.usageReserve(human, { id: 'old-human', actorId: 3, period: task().period, amount, limitCostMicros: 1000 });
+    f.store.usageReserve(human, { id: 'old-human', actorId: 3, period: task().period, amount });
     f.store.close();
     const db = new DatabaseSync(join(f.directory, 'ai.sqlite'));
     db.exec('PRAGMA user_version=1');
@@ -133,7 +133,6 @@ describe('atomic stateless accounting', () => {
     const reopened = await open(f.directory);
     expect(() => reopened.store.taskAdmit(group, task(), amount)).toThrow('STORAGE_ERROR');
     expect(reopened.store.taskGet(group, task().id)).toBeUndefined();
-    expect(reopened.store.safeStatus().reservedCostMicros).toBe(0);
     const c = reopened.store.conversationNew(human);
     expect(reopened.store.runCreate(human, { actorId: 3, conversationId: c.id, presetId: 'fixed', settingsRevision: 1 }).state).toBe('queued');
   });
@@ -149,19 +148,17 @@ describe('atomic stateless accounting', () => {
     expect(store.taskGet(group, 'two')).toBeUndefined();
   });
 
-  it('reserves global cost atomically, distinguishes policy from human usage, and retains unknown reservations across recovery', async () => {
+  it('distinguishes policy from human usage and retains unknown reservations across recovery', async () => {
     const f = await open();
-    const settings = aiDefaults(); settings.limits.dailyCostMicros = 50; settings.limits.dailyRuns = 2; f.store.updateSettings(settings, 0);
+    const settings = aiDefaults(); settings.limits.dailyRuns = 2; f.store.updateSettings(settings, 0);
     f.store.taskAdmit(group, task(), amount);
     const reservation = f.store.usageSettle(group, task().id, null);
     expect(reservation).toMatchObject({ principal: task().principal, state: 'unknown' });
     expect(reservation).not.toHaveProperty('actorId');
-    expect(() => f.store.taskAdmit(group, task('two'), amount)).toThrow('AI_BUDGET_LIMIT');
     f.store.taskDispatch(group, task().id); f.store.close();
     const recovered = await open(f.directory); recovered.store.taskRecover(group.botId);
     expect(recovered.store.taskGet(group, task().id)?.state).toBe('unknown');
     expect(() => recovered.store.taskAdmit(group, task(), amount)).toThrow('OUTCOME_UNKNOWN');
-    expect(recovered.store.safeStatus().reservedCostMicros).toBe(50);
     expect(recovered.store.safeStatus()).toMatchObject({ conversations: 0, turns: 0, memories: 0 });
   });
 
@@ -171,7 +168,7 @@ describe('atomic stateless accounting', () => {
     store.taskAdmit(group, { ...task(), principal: { kind: 'user', userId: 3 }, kind: 'report' }, amount);
     store.taskRecover(group.botId);
     expect(store.taskGet(group, task().id)?.state).toBe('failed');
-    expect(store.usageSettle(group, task().id, { inputTokens: 0, outputTokens: 0, costMicros: 0 })).toHaveProperty('actorId', 3);
+    expect(store.usageSettle(group, task().id, { inputTokens: 0, outputTokens: 0 })).toHaveProperty('actorId', 3);
     expect(() => store.taskAdmit(group, task('two'), amount)).toThrow('AI_DAILY_LIMIT');
   });
 });

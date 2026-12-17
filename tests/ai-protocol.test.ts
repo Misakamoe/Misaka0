@@ -341,11 +341,11 @@ describe('native provider protocols', () => {
     })).rejects.toMatchObject({ code: 'TIMEOUT' });
     expect(effective?.aborted).toBe(true);
   });
-  it('requires counted media for strict compatible budgets without claiming the model lacks vision', async () => {
+  it('requires fileScope for compatible inline images and rejects unsupported PDF attachments', async () => {
     const mock = mockTransport(event({ choices: [{ index: 0, delta: { content: 'Hello' }, finish_reason: 'stop' }] }) + 'data: [DONE]\n\n');
     const provider = createAiProvider(profile('openai-chat-completions'), { transport: mock.transport });
     const message: GenerationRequest = { messages: [{ role: 'user', content: [{ type: 'image', mimeType: 'image/png', bytes: Buffer.from('png') }] }] };
-    await expect(provider.generate(message, { signal: signal() })).rejects.toMatchObject({ code: 'MEDIA_COUNT_UNAVAILABLE', billable: false });
+    await expect(provider.generate(message, { signal: signal() })).rejects.toMatchObject({ code: 'UNSUPPORTED', billable: false });
     await expect(provider.generate({ messages: [{ role: 'user', content: [{ type: 'file', mimeType: 'application/pdf', bytes: Buffer.from('pdf') }] }] }, { signal: signal() })).rejects.toMatchObject({ code: 'UNSUPPORTED' });
     expect(mock.request).not.toHaveBeenCalled();
   });

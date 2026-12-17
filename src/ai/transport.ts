@@ -7,7 +7,7 @@ import { createParser } from 'eventsource-parser';
 import { abortable, normalizePublicUrl, publicAddress, resolveFeedAddresses, type NetworkResponse } from '../network.js';
 import type { ErrorCode } from '../../shared/schemas/index.js';
 
-export type AiErrorCode = 'INVALID_INPUT' | 'UNSAFE_URL' | 'NOT_FOUND' | 'FORBIDDEN' | 'AUTH' | 'QUOTA' | 'CAPACITY' | 'NETWORK' | 'TIMEOUT' | 'CANCELLED' | 'TOO_LARGE' | 'INPUT_LIMIT' | 'OUTPUT_LIMIT' | 'INVALID_RESPONSE' | 'INCOMPLETE' | 'UNSUPPORTED' | 'CONTINUATION_MISMATCH' | 'INPUT_DISABLED' | 'OUTPUT_UNSUPPORTED' | 'MEDIA_COUNT_UNAVAILABLE';
+export type AiErrorCode = 'INVALID_INPUT' | 'UNSAFE_URL' | 'NOT_FOUND' | 'FORBIDDEN' | 'AUTH' | 'QUOTA' | 'CAPACITY' | 'NETWORK' | 'TIMEOUT' | 'CANCELLED' | 'TOO_LARGE' | 'INPUT_LIMIT' | 'OUTPUT_LIMIT' | 'INVALID_RESPONSE' | 'INCOMPLETE' | 'UNSUPPORTED' | 'CONTINUATION_MISMATCH' | 'INPUT_DISABLED' | 'OUTPUT_UNSUPPORTED';
 export class AiProtocolError extends Error {
   constructor(
     readonly code: AiErrorCode,
@@ -27,7 +27,6 @@ export function protocolErrorCode(error: AiProtocolError): ErrorCode {
     case 'UNSUPPORTED': return 'AI_PROVIDER_UNSUPPORTED';
     case 'INPUT_DISABLED': return 'AI_INPUT_DISABLED';
     case 'OUTPUT_UNSUPPORTED': return 'AI_OUTPUT_UNSUPPORTED';
-    case 'MEDIA_COUNT_UNAVAILABLE': return 'AI_MEDIA_COUNT_UNAVAILABLE';
     case 'INVALID_RESPONSE': case 'CONTINUATION_MISMATCH': return 'INVALID_OUTPUT';
     case 'UNSAFE_URL': case 'INVALID_INPUT': return 'INVALID_INPUT';
     case 'NOT_FOUND': return 'NOT_FOUND';

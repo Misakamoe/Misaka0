@@ -20,7 +20,6 @@ export async function enforceInputBudget(context: ProtocolContext, request: Gene
   const { protocol, origin, basePath, model, apiKey } = context.profile;
   const limit = request.maxInputTokens ?? 32_768;
   const boundedMedia = () => {
-    if (context.profile.mediaTokenPolicy !== 'bounded') throw new AiProtocolError('MEDIA_COUNT_UNAVAILABLE', undefined, false);
     // Bound textual context separately; compressed image bytes are not a token count.
     boundedJson(body, context.limits.requestBytes);
     if (Math.ceil(Buffer.byteLength(boundedJson(compactBody, context.limits.requestBytes)) / 2.5) > limit) {
@@ -72,8 +71,7 @@ export async function enforceInputBudget(context: ProtocolContext, request: Gene
     }));
   } catch (error) {
     if (error instanceof AiProtocolError && [400, 404, 405, 501].includes(error.status ?? 0)) {
-      if (context.profile.mediaTokenPolicy === 'bounded') { boundedMedia(); return; }
-      throw new AiProtocolError('MEDIA_COUNT_UNAVAILABLE', error.status, false);
+      boundedMedia(); return;
     }
     throw error;
   }

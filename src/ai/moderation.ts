@@ -175,26 +175,21 @@ export class AiModeration {
       await authorize();
     }
     const budget = selection.preset.budget;
-    const usageMode = selection.preset.budgetMode === 'usage';
     const profile = this.deps.profile(selection);
     profile.capabilities = { input: input.photo ? ['text', 'image'] : ['text'], output: ['text'] };
     delete profile.imageGeneration; delete profile.audioVoice;
-    profile.mediaTokenPolicy = usageMode ? 'bounded' : 'strict';
     const provider = this.deps.provider ? this.deps.provider(profile) : createAiProvider(profile, { fileScope: `${JSON.stringify(scope)}:${id}` });
     const request: GenerationRequest = { system: instructions(input.kind, input.language), messages: [{ role: 'user', content: [
       { type: 'text', text: input.text }, ...(input.photo ? [{ type: 'image' as const, bytes: input.photo.bytes, mimeType: input.photo.mimeType, filename: 'photo.jpg' }] : []),
     ] }], maxInputTokens: budget.maxInputTokens, maxOutputTokens: budget.maxOutputTokens };
     const encoded = JSON.stringify({ system: request.system, text: input.text, model: profile.model });
     if (Buffer.byteLength(encoded) + 2048 > budget.maxInputTokens) throw new AppError('AI_CONTEXT_LIMIT');
-    const pricing = selection.preset.pricing;
-    if (!usageMode && pricing && Math.ceil(budget.maxInputTokens * pricing.inputMicrosPerMillion / 1_000_000
-      + budget.maxOutputTokens * pricing.outputMicrosPerMillion / 1_000_000) > budget.maxCostMicros) throw new AppError('AI_BUDGET_LIMIT');
     await authorize();
     store.taskAdmit(scope, { version: 1, id, principal, kind: input.kind, policyKey: selection.policyKey,
       fingerprint: hash(JSON.stringify([principal, input.threadId ?? null, input.kind, input.language, input.text, input.photo ? hash(input.photo.bytes) : null])),
       period: new Date(this.deps.now()).toISOString().slice(0, 10), state: 'admitted' },
-    { inputTokens: budget.maxInputTokens, outputTokens: budget.maxOutputTokens, costMicros: budget.maxCostMicros }, usageMode ? 'usage' : undefined);
-    let dispatched = false; let finished = false; let actual: AiUsageAmount | null = { inputTokens: 0, outputTokens: 0, costMicros: 0 };
+    { inputTokens: budget.maxInputTokens, outputTokens: budget.maxOutputTokens });
+    let dispatched = false; let finished = false; let actual: AiUsageAmount | null = { inputTokens: 0, outputTokens: 0 };
     let files: ProviderFileReference[] = [];
     let uploadAdmitted = false;
     const contentScope = { botId: scope.botId, chatId: scope.chatId };
@@ -219,12 +214,7 @@ export class AiModeration {
       await authorize();
       if (result.usage.inputTokens !== undefined && (!Number.isSafeInteger(result.usage.inputTokens) || result.usage.inputTokens < 0 || result.usage.inputTokens > budget.maxInputTokens)) throw new AppError('AI_CONTEXT_LIMIT');
       if (result.usage.outputTokens !== undefined && (!Number.isSafeInteger(result.usage.outputTokens) || result.usage.outputTokens < 0 || result.usage.outputTokens > budget.maxOutputTokens)) throw new AppError('AI_OUTPUT_LIMIT');
-      if (result.usage.billable === false && !files.length && !uploadAdmitted) actual = { inputTokens: result.usage.inputTokens ?? 0, outputTokens: result.usage.outputTokens ?? 0, costMicros: 0 };
-      else if (pricing && result.usage.billable === true && result.usage.inputTokens !== undefined && result.usage.outputTokens !== undefined && !files.length && !uploadAdmitted) {
-        actual = { inputTokens: result.usage.inputTokens, outputTokens: result.usage.outputTokens,
-          costMicros: Math.ceil(result.usage.inputTokens * pricing.inputMicrosPerMillion / 1_000_000 + result.usage.outputTokens * pricing.outputMicrosPerMillion / 1_000_000) };
-      }
-      if (!usageMode && actual && actual.costMicros > budget.maxCostMicros) throw new AppError('AI_BUDGET_LIMIT');
+      actual = { inputTokens: result.usage.inputTokens ?? 0, outputTokens: result.usage.outputTokens ?? 0 };
       if (result.toolCalls.length || result.artifacts?.length || result.continuation?.pending.length
         || typeof result.text !== 'string' || Buffer.byteLength(result.text) > 16_384) throw new AppError('INVALID_OUTPUT');
       let parsed: unknown;
@@ -236,7 +226,7 @@ export class AiModeration {
       return output.data;
     } catch (error) {
       if (error instanceof AiFileCleanupError) saveFiles(error.cleanup);
-      if (error instanceof AiProtocolError && error.billable === false && !files.length && !uploadAdmitted) actual = { inputTokens: 0, outputTokens: 0, costMicros: 0 };
+      if (error instanceof AiProtocolError && error.billable === false && !files.length && !uploadAdmitted) actual = { inputTokens: 0, outputTokens: 0 };
       if (!finished) {
         try { store.taskFinish(scope, id, dispatched && actual === null ? 'unknown' : 'failed', actual); }
         catch (failure) {

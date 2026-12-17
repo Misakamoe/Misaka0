@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { decodeHTML } from 'entities';
 import { DomUtils, parseDocument } from 'htmlparser2';
 import { z } from 'zod';
-import type { AiSearchEngine } from '../../shared/schemas/ai.js';
+import { MAX_AI_SEARCH_RESULTS, type AiSearchEngine } from '../../shared/schemas/ai.js';
 import { abortable, networkGet, NetworkError, normalizePublicUrl, publicAddress, readBody, resolveFeedAddresses, type NetworkTransport } from '../network.js';
 import { AiProtocolError, createAiTransport, type AiTransport } from './transport.js';
 
@@ -16,7 +16,7 @@ import { AiProtocolError, createAiTransport, type AiTransport } from './transpor
 // Intentionally excludes ori_question and localization (IP). No raw prompt forwarding.
 export const deepSeekSearchInputSchema = z.strictObject({
   query: z.string().min(1).max(256).refine(value => [...value].length <= 128 && value.trim().length > 0 && !/[\p{Cc}\p{Cf}]/u.test(value)),
-  count: z.number().int().min(1).max(50).default(5), needContent: z.boolean().default(false),
+  count: z.number().int().min(1).max(MAX_AI_SEARCH_RESULTS).default(5), needContent: z.boolean().default(false),
 });
 const forbiddenFetchHeaders = new Set(['host', 'content-length', 'transfer-encoding', 'connection', 'proxy-authorization', 'te', 'trailer', 'upgrade']);
 export const fetchHeadersSchema = z.record(
@@ -705,7 +705,7 @@ async function fetchPublicPage(
 
 const searchResponseSchema = z.object({ results: z.array(z.object({
   title: z.string(), url: z.string(), snippet: z.string(), summary: z.string(), content: z.string(),
-})).max(50) });
+})).max(MAX_AI_SEARCH_RESULTS) });
 const fetchResponseSchema = z.object({ title: z.string(), content: z.string() });
 
 export function createDeepSeekRetrieval(settings: {

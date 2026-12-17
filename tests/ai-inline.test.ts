@@ -10,7 +10,7 @@ const tool = { name: 'lookup', description: 'Read a fixture', inputSchema: { typ
 const image = (): Exclude<PreparedContent, { type: 'text' }> => ({ type: 'image', mimeType: 'image/png', bytes: Buffer.alloc(90_000, 7), filename: 'fixture.png' });
 const profile = (protocol: ProviderProtocol): ProviderProfile => ({ protocol, origin: 'https://vision.example.com', basePath: '/gateway/v1',
   model: 'fixture-vision', apiKey: 'TEST_ONLY_VISION_KEY', capabilities: { input: ['text', 'image'], output: ['text'] },
-  mediaTokenPolicy: 'bounded', limits: { requestBytes: 2_097_152, continuationBytes: 48_000 } });
+  limits: { requestBytes: 2_097_152, continuationBytes: 48_000 } });
 const initial = (part = image(), tools = true): GenerationRequest => ({ system: 'Trusted instructions',
   messages: [{ role: 'user', content: [{ type: 'text', text: 'Describe this image' }, part] }],
   ...(tools ? { tools: [tool] } : {}), maxInputTokens: 2048, maxOutputTokens: 512 });
@@ -89,12 +89,8 @@ describe.each(['openai-chat-completions', 'openai-responses'] as const)('%s boun
     expect(f.request).toHaveBeenCalledTimes(2);
   });
 
-  it('does not reinterpret source bytes as tokens or weaken an explicit strict media budget', async () => {
+  it('enforces input image capability before sending inline image requests', async () => {
     const f = fixture(protocol, false);
-    const strict = createAiProvider({ ...profile(protocol), mediaTokenPolicy: 'strict' }, { transport: f.transport, fileScope: scope });
-    const onFiles = vi.fn();
-    await expect(strict.generate(initial(image(), false), { signal: signal(), onFiles })).rejects.toMatchObject({ code: 'MEDIA_COUNT_UNAVAILABLE', billable: false });
-    expect(f.request).not.toHaveBeenCalled(); expect(onFiles).not.toHaveBeenCalled();
     await expect(f.provider.generate(initial(image(), false), { signal: signal() })).resolves.toMatchObject({ text: 'Image understood' });
     expect(f.request).toHaveBeenCalledOnce();
     const missingInput = createAiProvider({ ...profile(protocol), capabilities: { input: ['text'], output: ['text'] } }, { transport: f.transport, fileScope: scope });

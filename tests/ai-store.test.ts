@@ -57,7 +57,7 @@ describe('strict AI contracts', () => {
     expect(aiProviderSchema.safeParse({ ...provider, allowedOrigins: ['https://other.example'] }).success).toBe(false);
     expect(aiProviderSchema.safeParse({ ...provider, allowedOrigins: ['bad-origin'] }).success).toBe(false);
     const preset = { id: 'chat', providerId: 'p', model: 'fixed-model', tools: ['weather.query'], inputCapabilities: ['text' as const], outputCapabilities: ['text' as const],
-      budget: { maxInputTokens: 1000, maxOutputTokens: 100, maxToolCalls: 2, maxDurationMs: 30_000, maxCostMicros: 1000 } };
+      budget: { maxInputTokens: 1000, maxOutputTokens: 100, maxToolCalls: 2, maxDurationMs: 30_000 } };
     const grant = { id: 'alice', kind: 'private' as const, subjectId: 1, presetId: 'chat' };
     const settings = { ...aiDefaults(), providers: [provider], presets: [preset], grants: [grant], deniedUserIds: [2] };
     expect(aiSettingsSchema.safeParse(settings).success).toBe(true);
@@ -66,8 +66,7 @@ describe('strict AI contracts', () => {
     expect(aiSettingsSchema.safeParse({ ...settings, grants: [{ ...grant, kind: 'group' }] }).success).toBe(false);
     expect(aiSettingsSchema.safeParse({ ...settings, providers: [{ ...provider, apiKey: 'forbidden' }] }).success).toBe(false);
     expect(aiSettingsSchema.safeParse({ ...settings, presets: [{ ...preset, imageGeneration: { model: 'image-fixed', outputFormat: 'png' } }] }).success).toBe(false);
-    expect(aiSettingsSchema.safeParse({ ...settings, presets: [{ ...preset, outputCapabilities: ['text', 'image'], imageGeneration: { model: 'image-fixed', outputFormat: 'png' },
-      pricing: { currency: 'CNY', inputMicrosPerMillion: 1000, outputMicrosPerMillion: 2000 } }] }).success).toBe(true);
+    expect(aiSettingsSchema.safeParse({ ...settings, presets: [{ ...preset, outputCapabilities: ['text', 'image'], imageGeneration: { model: 'image-fixed', outputFormat: 'png' } }] }).success).toBe(true);
     expect(aiSettingsSchema.safeParse({ ...settings, presets: [{ ...preset, audioVoice: 'Puck' }] }).success).toBe(false);
   });
 
@@ -281,41 +280,65 @@ describe('encrypted SQLite store', () => {
     expect(store.recordGet(group, 'artifact', artifact.id)).toBeUndefined();
   });
 
-  it('reserves atomically and idempotently; uncertain billing remains reserved after restart', async () => {
+  it('records token usage atomically and idempotently across restart', async () => {
     const { store, directory } = await fixture();
-    const amount: AiUsageAmount = { inputTokens: 20, outputTokens: 10, costMicros: 60 };
-    const request = { id: 'reservation-1', actorId: 1, period: '2026-11-11', amount, limitCostMicros: 100 };
+    const amount: AiUsageAmount = { inputTokens: 20, outputTokens: 10 };
+    const request = { id: 'reservation-1', actorId: 1, period: '2026-11-11', amount };
     const reserved = store.usageReserve(alice, request);
     expect(store.usageReserve(alice, request)).toEqual(reserved);
-    expect(() => store.usageReserve(alice, { ...request, amount: { ...amount, costMicros: 1 } })).toThrow('CONFLICT');
-    expect(() => store.usageReserve(alice, { ...request, id: 'reservation-2' })).toThrow('AI_BUDGET_LIMIT');
+    expect(() => store.usageReserve(alice, { ...request, amount: { ...amount, inputTokens: 1 } })).toThrow('CONFLICT');
     expect(() => store.usageSettle(bob, reserved.id, null)).toThrow('NOT_FOUND');
     const unknown = store.usageSettle(alice, reserved.id, null);
     expect(unknown.state).toBe('unknown');
-    expect(store.safeStatus().reservedCostMicros).toBe(60);
     store.close();
     const { store: reopened } = await fixture({ directory });
-    expect(() => reopened.usageReserve(alice, { ...request, id: 'reservation-2' })).toThrow('AI_BUDGET_LIMIT');
-    reopened.usageSettle(alice, reserved.id, { ...amount, costMicros: 20 });
-    reopened.usageReserve(alice, { ...request, id: 'reservation-2' });
-    expect(reopened.safeStatus()).toMatchObject({ reservedCostMicros: 60, settledCostMicros: 20 });
+    reopened.usageSettle(alice, reserved.id, { inputTokens: 15, outputTokens: 8 });
     expect(() => reopened.usageSettle(alice, reserved.id, null)).toThrow('CONFLICT');
-    expect(reopened.usageSettle(alice, reserved.id, { ...amount, costMicros: 20 }).state).toBe('settled');
+    expect(reopened.usageSettle(alice, reserved.id, { inputTokens: 15, outputTokens: 8 }).state).toBe('settled');
   });
 
-  it('does not multiply the instance daily budget across users or topics', async () => {
-    const { store } = await fixture();
-    const settings = aiDefaults(); settings.limits.dailyCostMicros = 100;
-    store.updateSettings(settings, 0);
-    const amount = { inputTokens: 1, outputTokens: 1, costMicros: 60 };
-    const first = store.usageReserve(alice, { id: 'a', actorId: 1, period: '2026-11-11', amount, limitCostMicros: 100 });
-    store.usageSettle(alice, first.id, null);
-    for (const scope of [bob, group, { ...group, threadId: 6 }]) {
-      expect(() => store.usageReserve(scope, { id: 'b', actorId: 2, period: '2026-11-11', amount, limitCostMicros: 100 })).toThrow('AI_BUDGET_LIMIT');
-    }
-    store.usageSettle(alice, first.id, { ...amount, costMicros: 20 });
-    expect(store.usageReserve(bob, { id: 'b', actorId: 2, period: '2026-11-11', amount, limitCostMicros: 100 }).state).toBe('reserved');
-    expect(store.safeStatus()).toMatchObject({ reservedCostMicros: 60, settledCostMicros: 20 });
+  it('reads legacy persisted settings and usage rows containing removed cost fields without losing stats', async () => {
+    const { store, directory } = await fixture();
+    const conv = store.conversationNew(alice);
+    const run = store.runCreate(alice, { conversationId: conv.id, actorId: 1, presetId: 'p', settingsRevision: 0 });
+    store.close();
+
+    const db = new DatabaseSync(join(directory, 'ai.sqlite'));
+    const databaseId = String((db.prepare('SELECT database_id FROM meta WHERE id=1').get() as { database_id: string }).database_id);
+    const cipher = new AiCipher(masterKey);
+    const legacySettings = {
+      ...aiDefaults(),
+      enabled: true,
+      limits: { ...aiDefaults().limits, dailyCostMicros: 500_000 },
+      providers: [{ id: 'p', enabled: true, protocol: 'openai-responses', baseUrl: 'https://api.openai.com/v1', allowedOrigins: ['https://api.openai.com'], credentialRef: 'env:K' }],
+      presets: [{ id: 'p', providerId: 'p', model: 'gpt-4.1', tools: [], inputCapabilities: ['text'], outputCapabilities: ['text'],
+        budgetMode: 'cost', pricing: { currency: 'CNY', inputMicrosPerMillion: 1000, outputMicrosPerMillion: 2000 },
+        budget: { maxInputTokens: 8192, maxOutputTokens: 1024, maxToolCalls: 4, maxDurationMs: 30_000, maxCostMicros: 50_000 } }],
+      search: { enabled: true, engine: 'exa', maxResults: 20, currency: 'CNY', costMicrosPerResultRequest: 5000 },
+    };
+    db.prepare('UPDATE settings SET revision=1,ciphertext=? WHERE id=1')
+      .run(cipher.seal(JSON.stringify(legacySettings), databaseId, 'settings:1'));
+    const nowIso = new Date().toISOString();
+    const period = nowIso.slice(0, 10);
+    const scope = JSON.stringify([alice.botId, alice.chatId, 0, alice.ownerId]);
+    const legacyUsage = {
+      id: run.id, actorId: 1, period, runId: run.id, budgetMode: 'cost',
+      reserved: { inputTokens: 1000, outputTokens: 500, costMicros: 100 },
+      actual: { inputTokens: 600, outputTokens: 250, costMicros: 42 },
+      state: 'settled',
+    };
+    const purpose = JSON.stringify([databaseId, 'usage', run.id, period, 1, 'settled', '', 42, nowIso, nowIso]);
+    db.prepare('INSERT INTO entries(id,scope,kind,parent,revision,state,due_at,amount,created_at,updated_at,ciphertext) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
+      .run(run.id, scope, 'usage', period, 1, 'settled', '', 42, nowIso, nowIso, cipher.seal(JSON.stringify(legacyUsage), scope, purpose));
+    cipher.close();
+    db.close();
+
+    const { store: reopened } = await fixture({ directory });
+    const snapshot = reopened.getSettings();
+    expect(snapshot.revision).toBe(1);
+    expect(snapshot.settings.search?.maxResults).toBe(20);
+    expect(snapshot.settings.presets[0]?.budget).toEqual({ maxInputTokens: 8192, maxOutputTokens: 1024, maxToolCalls: 4, maxDurationMs: 30_000 });
+    expect(reopened.usageSummary()).toEqual({ requests: 1, inputTokens: 600, outputTokens: 250 });
   });
 
   it('recovers bounded pending runs with authoritative stored audience and intact native continuation', async () => {
@@ -471,12 +494,11 @@ describe('authenticated write-only vault', () => {
       actorId: 1,
       period,
       runId: run.id,
-      amount: { inputTokens: 2000, outputTokens: 500, costMicros: 100 },
-      limitCostMicros: 100_000,
+      amount: { inputTokens: 2000, outputTokens: 500 },
     });
     const running = store.runUpdate(alice, run.id, { revision: run.revision, state: 'running', continuation: { inputTokens: 1200, outputTokens: 340 } });
     store.runUpdate(alice, run.id, { revision: running.revision, state: 'completed', continuation: { inputTokens: 1200, outputTokens: 340 } });
-    store.usageSettle(alice, run.id, { inputTokens: 1200, outputTokens: 340, costMicros: 42 });
+    store.usageSettle(alice, run.id, { inputTokens: 1200, outputTokens: 340 });
 
     // Admin list for Alice (actorId=1) shows Alice's private and group conversations, never Bob's private conversation.
     const adminList = store.adminConversationList(100, 1);

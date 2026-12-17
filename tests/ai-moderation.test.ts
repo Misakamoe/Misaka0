@@ -24,8 +24,7 @@ function settings(): AiSettings {
       allowedOrigins: ['https://provider.invalid'], credentialRef: 'env:MOCK' }],
     presets: [{ id: 'group', providerId: 'mock', model: 'mock-model', tools: ['ai.memory.read'], system: 'DO_NOT_INCLUDE_PERSONA',
       inputCapabilities: ['text', 'image'], outputCapabilities: ['text'],
-      budget: { maxInputTokens: 16_384, maxOutputTokens: 1000, maxToolCalls: 8, maxDurationMs: 30_000, maxCostMicros: 1000 },
-      pricing: { currency: 'CNY', inputMicrosPerMillion: 1000, outputMicrosPerMillion: 2000 } }],
+      budget: { maxInputTokens: 16_384, maxOutputTokens: 1000, maxToolCalls: 8, maxDurationMs: 30_000 } }],
     grants: [{ id: 'group-20', kind: 'group', subjectId: -20, presetId: 'group' }, { id: 'admin', kind: 'private', subjectId: 1, presetId: 'group' }],
   });
 }
@@ -160,7 +159,7 @@ describe('shared stateless moderation inference', () => {
     expect(request.system).not.toMatch(/DO_NOT_INCLUDE|Misaka/);
     expect(request).not.toHaveProperty('tools'); expect(request).not.toHaveProperty('continuation');
     expect(options).not.toHaveProperty('onText');
-    expect(f.provider.mock.calls[0]![0]).toMatchObject({ model: 'mock-model', capabilities: { input: ['text'], output: ['text'] }, mediaTokenPolicy: 'strict' });
+    expect(f.provider.mock.calls[0]![0]).toMatchObject({ model: 'mock-model', capabilities: { input: ['text'], output: ['text'] } });
     expect(f.store.safeStatus()).toMatchObject({ conversations: before.conversations, turns: before.turns, memories: before.memories });
     expect(f.store.recordList({ botId: 100, chatId: -20 }, 'artifact').items).toEqual([]);
     await expect(f.port.run(f.input())).rejects.toThrow('CONFLICT');
@@ -209,7 +208,7 @@ describe('shared stateless moderation inference', () => {
     await expect(f.port.run(f.input({ id: 'artifact' }))).rejects.toThrow('INVALID_OUTPUT');
   });
 
-  it('rejects incomplete photo evidence and strict media-token unavailability without caption fallback', async () => {
+  it('rejects incomplete photo evidence without caption fallback', async () => {
     const f = await fixture();
     const photo = { bytes: jpeg(), mimeType: 'image/jpeg' };
     const disabled = settings(); disabled.presets[0]!.inputCapabilities = ['text']; f.store.updateSettings(disabled, 1);
@@ -217,22 +216,14 @@ describe('shared stateless moderation inference', () => {
     f.store.updateSettings(settings(), 2);
     await expect(f.port.run(f.input({ photo: { bytes: Uint8Array.of(1), mimeType: 'image/jpeg' } }))).rejects.toThrow();
     expect(f.generate).not.toHaveBeenCalled();
-    const strict = settings(); strict.providers[0]!.protocol = 'openai-chat-completions';
-    strict.providers[0]!.baseUrl = 'https://api.openai.com/v1'; strict.providers[0]!.allowedOrigins = ['https://api.openai.com'];
-    f.store.updateSettings(strict, 3);
-    f.provider.mockImplementation(profile => createAiProvider(profile, { fileScope: 'test' }));
-    await expect(f.port.run(f.input({ photo }))).rejects.toThrow('AI_MEDIA_COUNT_UNAVAILABLE');
-    expect(f.generate).not.toHaveBeenCalled();
     expect(photo.bytes).toEqual(jpeg());
   });
 
-  it('narrows photo/text capability and rejects a full prompt over budget without sampling', async () => {
-    const configured = settings(); configured.presets[0]!.budgetMode = 'usage';
-    const f = await fixture(configured);
+  it('narrows photo/text capability and rejects a full prompt over limit without sampling', async () => {
+    const f = await fixture();
     await f.port.run(f.input({ photo: { bytes: jpeg(), mimeType: 'image/jpeg' } }));
     const [request] = f.generate.mock.calls[0]!;
     expect(request.messages[0]!.content).toHaveLength(2);
-    expect(f.provider.mock.calls[0]![0].mediaTokenPolicy).toBe('bounded');
     expect(f.port.inputBudget(-20)).toBeGreaterThan(0);
     await expect(f.port.run(f.input({ id: 'oversize', text: 'a'.repeat(16_384) }))).rejects.toThrow('AI_CONTEXT_LIMIT');
     expect(f.generate).toHaveBeenCalledTimes(1);
@@ -247,7 +238,8 @@ describe('shared stateless moderation inference', () => {
       expect(f.port.list(-20, 'cleanup')[0]?.payload).toMatchObject({ pendingUpload: true, files: [] });
       throw new AiProtocolError('NETWORK');
     });
-    f.provider.mockImplementation(profile => createAiProvider(profile, { fileScope: 'local-preflight-test', transport: { post, request } }));
+    f.provider.mockImplementation(profile => createAiProvider({ ...profile, limits: { ...profile.limits, requestBytes: 1_048_576 } },
+      { fileScope: 'local-preflight-test', transport: { post, request } }));
     const bytes = new Uint8Array(900 * 1024); bytes.set(jpeg()); bytes.set([255, 217], bytes.length - 2);
     validateAiFile({ kind: 'image', mimeType: 'image/jpeg', fileId: 'test', uniqueId: 'test', name: 'photo.jpg', size: bytes.length }, bytes);
     for (let index = 0; index < 33; index++) {
@@ -255,15 +247,13 @@ describe('shared stateless moderation inference', () => {
       expect(f.port.list(-20, 'cleanup')).toEqual([]);
     }
     expect(post).not.toHaveBeenCalled(); expect(request).not.toHaveBeenCalled();
-    expect(f.store.safeStatus().reservedCostMicros).toBe(0);
     await expect(f.port.run(f.input({ id: 'actual-upload', photo: { bytes: jpeg(), mimeType: 'image/jpeg' } }))).rejects.toThrow('UNAVAILABLE');
     expect(request).toHaveBeenCalledTimes(1);
     expect(f.port.list(-20, 'cleanup')[0]?.payload).toMatchObject({ pendingUpload: true, files: [] });
-    expect(f.store.safeStatus().reservedCostMicros).toBe(1000);
   });
 
   it('never creates an upload intent for an actual inline photo request', async () => {
-    const configured = settings(); configured.presets[0]!.budgetMode = 'usage';
+    const configured = settings();
     configured.providers[0]!.protocol = 'openai-chat-completions'; configured.providers[0]!.baseUrl = 'https://api.openai.com/v1';
     configured.providers[0]!.allowedOrigins = ['https://api.openai.com'];
     const f = await fixture(configured);
@@ -294,51 +284,19 @@ describe('shared stateless moderation inference', () => {
     expect(bytes).toEqual(Buffer.alloc(jpeg().length, 7));
   });
 
-  it.each(['instance', 'task'] as const)('allows usage-mode moderation tasks regardless of %s cost cap', async limit => {
-    const configured = settings(); configured.presets[0]!.budgetMode = 'usage';
-    if (limit === 'instance') configured.limits.dailyCostMicros = 999;
-    else configured.presets[0]!.budget.maxCostMicros = 0;
-    const f = await fixture(configured);
-    await expect(f.port.run(f.input())).resolves.toHaveProperty('verdict', 'not_advertisement');
-    expect(f.generate).toHaveBeenCalledTimes(1);
-  });
-
-  it('accepts both unpriced zero-cap presets and explicitly configured zero prices', async () => {
-    const configured = settings(); delete configured.presets[0]!.pricing;
-    configured.presets[0]!.budget.maxCostMicros = 0; configured.limits.dailyCostMicros = 0;
-    const f = await fixture(configured);
-    await expect(f.port.run(f.input({ id: 'unpriced-zero' }))).resolves.toHaveProperty('verdict', 'not_advertisement');
-    expect(f.store.safeStatus().reservedCostMicros).toBe(0);
-    configured.presets[0]!.pricing = { currency: 'CNY', inputMicrosPerMillion: 0, outputMicrosPerMillion: 0 };
-    f.store.updateSettings(configured, 1);
-    await expect(f.port.run(f.input())).resolves.toHaveProperty('verdict', 'not_advertisement');
-    expect(f.store.safeStatus().reservedCostMicros).toBe(0);
-  });
-
-  it('keeps a positive reservation for a billable unpriced result', async () => {
-    const configured = settings(); delete configured.presets[0]!.pricing;
-    const f = await fixture(configured);
-    await f.port.run(f.input());
-    expect(f.store.safeStatus().reservedCostMicros).toBe(1000);
-  });
-
-  it.each(['input', 'output', 'cost'] as const)('enforces the shared %s budget', async kind => {
-    const configured = settings();
-    if (kind === 'cost') configured.limits.dailyCostMicros = 999;
-    const f = await fixture(configured);
-    if (kind !== 'cost') f.generate.mockResolvedValue({ ...answer(), usage: { billable: true,
+  it.each(['input', 'output'] as const)('enforces the shared %s token limit', async kind => {
+    const f = await fixture();
+    f.generate.mockResolvedValue({ ...answer(), usage: { billable: true,
       inputTokens: kind === 'input' ? 16_385 : 100, outputTokens: kind === 'output' ? 1001 : 30 } });
-    await expect(f.port.run(f.input())).rejects.toThrow(kind === 'input' ? 'AI_CONTEXT_LIMIT' : kind === 'output' ? 'AI_OUTPUT_LIMIT' : 'AI_BUDGET_LIMIT');
-    if (kind === 'cost') expect(f.generate).not.toHaveBeenCalled();
+    await expect(f.port.run(f.input())).rejects.toThrow(kind === 'input' ? 'AI_CONTEXT_LIMIT' : 'AI_OUTPUT_LIMIT');
   });
 
-  it('deduplicates concurrent tasks and freezes unknown paid outcomes across restart', async () => {
+  it('deduplicates concurrent tasks and freezes unknown outcomes across restart', async () => {
     const f = await fixture(); const gate = Promise.withResolvers<GenerationResult>(); f.generate.mockReturnValue(gate.promise);
     const running = f.port.run(f.input()); const failed = running.catch(error => error);
     await vi.waitFor(() => expect(f.generate).toHaveBeenCalledTimes(1));
     await expect(f.port.run(f.input())).rejects.toThrow('OUTCOME_UNKNOWN');
     gate.reject(new Error('ambiguous network failure')); await failed;
-    expect(f.store.safeStatus().reservedCostMicros).toBe(1000);
     await f.ai.stop();
     const recovered = new AiService({ config: f.config, access: f.access, provider: f.provider, isMember: f.member });
     try {
@@ -380,7 +338,7 @@ describe('shared stateless moderation inference', () => {
     const f = await fixture(configured); let checks = 0;
     await expect(f.port.run(f.input({ principal: { kind: 'group_policy', policyId: 'report-policy' },
       assertAuthorized: () => { if (++checks === 3) throw new AppError('FORBIDDEN'); } }))).rejects.toThrow('FORBIDDEN');
-    expect(f.generate).not.toHaveBeenCalled(); expect(f.store.safeStatus().reservedCostMicros).toBe(0);
+    expect(f.generate).not.toHaveBeenCalled();
     await expect(f.port.run(f.input({ threadId: 99 }))).rejects.toThrow('CONFLICT');
     await expect(f.port.run(f.input({ id: 'new-task' }))).rejects.toThrow('AI_DAILY_LIMIT');
   });
@@ -427,7 +385,6 @@ describe('shared stateless moderation inference', () => {
     gate.resolve(answer()); await rejected; await stopping;
     expect(f.release).not.toHaveBeenCalled();
     expect(f.store.moderationList({ botId: 100, chatId: -20 }, 'cleanup')).toHaveLength(1);
-    expect(f.store.safeStatus().reservedCostMicros).toBe(1000);
     const lease = f.resources.tryAcquire('agent'); expect(lease).toBeDefined(); lease?.release();
   });
 });

@@ -1744,7 +1744,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       case 'webui': {
         if (!config.web.enabled || !config.web.publicBaseUrl) { await send(ctx, t('bot:webui.disabled')); return; }
         await send(ctx, t('bot:webui.intro'), new InlineKeyboard()
-          .webApp(t('bot:webui.miniapp'), config.web.publicBaseUrl).row()
+          .webApp(t('bot:webui.miniapp'), config.web.publicBaseUrl).primary().row()
           .url(t('bot:webui.browser'), config.web.publicBaseUrl));
         return;
       }

@@ -171,14 +171,10 @@ describe('fresh personal setup transaction', () => {
     expect(requests[1]!.system).toBe(requests[0]!.system); expect(requests[1]!.tools).toEqual(requests[0]!.tools);
     expect(requests[1]!.toolResults).toMatchObject([{ id: 'read-rate', result: { status: 'succeeded', data: { kind: 'converted', amount: '2', result: '2' } } },
       { id: 'read-weather', result: { status: 'succeeded', data: { locations: [{ name: 'Tokyo' }] } } }]);
-    const inputTokens = requests.reduce((total, request) => total + request.maxInputTokens!, 0);
-    const outputTokens = requests.reduce((total, request) => total + request.maxOutputTokens!, 0);
-    expect(inputTokens).toBeLessThanOrEqual(budget.maxInputTokens * (budget.maxToolCalls + 1));
-    expect(outputTokens).toBeLessThanOrEqual(budget.maxOutputTokens * (budget.maxToolCalls + 1));
     expect(requests.every(request => request.maxOutputTokens === outputLimit)).toBe(true);
     expect(requests.every(request => request.maxInputTokens === budget.maxInputTokens)).toBe(true);
-    expect(f.store.runGet(aiScope(context), runId)!.continuation).toMatchObject({ inputTokens, outputTokens, calls: 2, steps: 2, billingUnknown: true });
-    expect(f.store.safeStatus()).toMatchObject({ reservedCostMicros: 100000, settledCostMicros: 0 });
+    expect(f.store.runGet(aiScope(context), runId)!.continuation).toMatchObject({ inputTokens: 0, outputTokens: 0, calls: 2, steps: 2 });
+    expect(f.store.usageSummary()).toEqual({ requests: 1, inputTokens: 0, outputTokens: 0 });
     expect(conversion).toHaveBeenCalledOnce(); expect(weather).toHaveBeenCalledOnce(); expect(weatherJson).toHaveBeenCalledOnce(); expect(rateJson).not.toHaveBeenCalled();
     expect(delivery.failed).not.toHaveBeenCalled(); expect(delivery.approval).not.toHaveBeenCalled();
     expect(delivery.completed).toHaveBeenCalledWith(expect.anything(), reply, expect.any(AbortSignal));
@@ -190,9 +186,8 @@ describe('fresh personal setup transaction', () => {
     expect(result).toMatchObject({ status: 'succeeded', data: { revision: 1, settings: { enabled: true, limits: { dailyRuns: aiInteractiveDailyRuns } } } });
     const snapshot = f.ai.admin(admin());
     expect(snapshot.settings.providers[0]).toMatchObject({ protocol, baseUrl: input.baseUrl, allowedOrigins: ['https://provider.invalid'] });
-    expect(snapshot.settings.presets[0]).toMatchObject({ budgetMode: 'usage', inputCapabilities: ['text'], outputCapabilities: ['text'],
+    expect(snapshot.settings.presets[0]).toMatchObject({ inputCapabilities: ['text'], outputCapabilities: ['text'],
       tools: [...aiDefaultTools] });
-    expect(snapshot.settings.presets[0]?.pricing).toBeUndefined();
     expect(snapshot.settings.grants).toMatchObject([{ kind: 'private', subjectId: 1 }, { kind: 'group', subjectId: -100 }]);
     expect(snapshot.credentials).toMatchObject([{ source: 'vault', hasValue: true }]);
     expect(JSON.stringify(result)).not.toContain(input.apiKey); expect(JSON.stringify(f.audit.mock.calls)).not.toContain(input.apiKey);

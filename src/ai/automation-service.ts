@@ -34,7 +34,6 @@ export interface AiAutomationRun {
   allowedTools: string[];
   maxInputTokens: number;
   maxOutputTokens: number;
-  maxCostMicros: number;
 }
 export interface AiAutomationsOptions {
   store: AiStore;
@@ -72,7 +71,7 @@ export class AiAutomations {
 
   register(executor: Pick<ActionExecutor, 'register'>): void {
     const common = { scopes: ['private', 'group'], sources: ['telegram', 'ai'], permission: 'self', aiVisible: true, timeoutMs: 60_000,
-      aiDescription: 'Manage only this actor\'s bounded declarative automations in this audience. Creating, updating or deleting requires owner confirmation. Specify trigger/timezone, tools, expiry and run/token/cost limits. Automatic jobs cannot create or modify jobs.' } as const;
+      aiDescription: 'Manage only this actor\'s bounded declarative automations in this audience. Creating, updating or deleting requires owner confirmation. Specify trigger/timezone, tools, expiry and run/token limits. Automatic jobs cannot create or modify jobs.' } as const;
     executor.register({ ...common, id: 'ai.automations.list', input: pageSchema,
       output: z.strictObject({ items: z.array(automationViewSchema).max(10), nextCursor: integer.nullable() }), effect: 'read',
       execute: (input, context) => {
@@ -128,7 +127,16 @@ export class AiAutomations {
   }
 
   private job(scope: AiScope, record: AiRecord): Job {
-    const job = parse(jobSchema, record.payload, 'STORAGE_ERROR');
+    let payload: unknown = record.payload;
+    if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
+      const def = (payload as Record<string, unknown>).definition;
+      if (def && typeof def === 'object' && !Array.isArray(def) && 'maxCostMicros' in def) {
+        const cleaned = { ...(def as Record<string, unknown>) };
+        delete cleaned.maxCostMicros;
+        payload = { ...(payload as Record<string, unknown>), definition: cleaned };
+      }
+    }
+    const job = parse(jobSchema, payload, 'STORAGE_ERROR');
     if (!record.id.startsWith(ownerPrefix(job.actor.actorId)) || aiScopeId(aiScope(job.actor)) !== aiScopeId(scope)
       || !['active', 'working', 'paused', 'completed', 'unknown'].includes(record.state ?? '')) throw new AppError('STORAGE_ERROR');
     return job;
@@ -168,8 +176,7 @@ export class AiAutomations {
       || selection.grant.id !== job.grantId || selection.preset.id !== job.presetId)) throw new AppError('FORBIDDEN');
     if (definition.tools.some(tool => !selection.preset.tools.includes(tool) || tool.startsWith('ai.automations.')
       || ['ai.memory.propose', 'ai.memory.revise', 'ai.memory.forget'].includes(tool))
-      || definition.maxInputTokens > selection.preset.budget.maxInputTokens || definition.maxOutputTokens > selection.preset.budget.maxOutputTokens
-      || definition.maxCostMicros > selection.preset.budget.maxCostMicros) throw new AppError('FORBIDDEN');
+      || definition.maxInputTokens > selection.preset.budget.maxInputTokens || definition.maxOutputTokens > selection.preset.budget.maxOutputTokens) throw new AppError('FORBIDDEN');
     return { ...selection, policyKey };
   }
 
@@ -424,7 +431,7 @@ export class AiAutomations {
         outcome = 'unknown';
         const result = await this.#options.run(createInvocation({ ...context, deadline }), { text: job.definition.instruction, attachments: [] }, {
           id: record.id, occurrenceId: active.occurrenceId, allowedTools: [...job.definition.tools], maxInputTokens: job.definition.maxInputTokens,
-          maxOutputTokens: job.definition.maxOutputTokens, maxCostMicros: job.definition.maxCostMicros,
+          maxOutputTokens: job.definition.maxOutputTokens,
         }, active.controller.signal);
         outcome = result === 'completed' && !active.controller.signal.aborted ? 'completed' : 'unknown';
       }

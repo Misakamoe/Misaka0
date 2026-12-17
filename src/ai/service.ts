@@ -31,8 +31,8 @@ const actorSchema = z.strictObject({ actorId: z.number().int().positive(), botId
 const checkpointSchema = z.strictObject({
   version: z.literal(1), actor: actorSchema, grantId: z.string(), inputTurnId: z.string(),
   remainingMs: z.number().nonnegative(), calls: z.number().int().nonnegative(), steps: z.number().int().nonnegative(),
-  costMicros: z.number().int().nonnegative(), inputTokens: z.number().int().nonnegative(), outputTokens: z.number().int().nonnegative(),
-  billingUnknown: z.boolean(), started: z.boolean(), system: z.string().optional(), native: aiJsonValueSchema.optional(),
+  inputTokens: z.number().int().nonnegative(), outputTokens: z.number().int().nonnegative(),
+  started: z.boolean(), system: z.string().optional(), native: aiJsonValueSchema.optional(),
   pending: z.array(z.strictObject({ id: z.string(), name: z.string(), arguments: z.record(z.string(), aiJsonValueSchema), skippedByLimit: z.boolean().optional() })).max(64),
   results: z.array(z.strictObject({ id: z.string(), name: z.string(), result: aiJsonValueSchema })).max(64),
   toolIndex: z.number().int().nonnegative(), error: z.string().optional(), automationId: z.string().optional(),
@@ -41,10 +41,24 @@ const checkpointSchema = z.strictObject({
   prefixId: z.string().max(128).optional(),
   policyKey: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   settingsRevision: z.number().int().nonnegative().optional(),
-  budget: z.strictObject({ maxInputTokens: z.number().int().positive(), maxOutputTokens: z.number().int().positive(), maxCostMicros: z.number().int().nonnegative() }).optional(),
+  budget: z.strictObject({ maxInputTokens: z.number().int().positive(), maxOutputTokens: z.number().int().positive() }).optional(),
   inputDigests: z.array(z.strictObject({ reference: z.string().max(128), sha256: z.string().regex(/^[a-f0-9]{64}$/) })).max(5).optional(),
 });
 type Checkpoint = z.infer<typeof checkpointSchema>;
+function parseCheckpoint(raw: unknown): Checkpoint {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const copy: Record<string, unknown> = { ...(raw as Record<string, unknown>) };
+    delete copy.costMicros;
+    delete copy.billingUnknown;
+    if (copy.budget && typeof copy.budget === 'object' && !Array.isArray(copy.budget) && 'maxCostMicros' in copy.budget) {
+      const budget = { ...(copy.budget as Record<string, unknown>) };
+      delete budget.maxCostMicros;
+      copy.budget = budget;
+    }
+    return checkpointSchema.parse(copy);
+  }
+  return checkpointSchema.parse(raw);
+}
 const prefixSchema = z.strictObject({ system: z.string().max(24_576), tools: z.array(z.strictObject({
   id: z.string().max(64), description: z.string().max(2048), inputSchema: z.record(z.string(), aiJsonValueSchema),
 })).max(128) });
@@ -145,6 +159,27 @@ async function downloadGeneratedImage(rawUrl: string, signal: AbortSignal, netwo
 
 function providerToolName(id: string): string { return `action_${createHash('sha256').update(id).digest('hex').slice(0, 56)}`; }
 
+function safeToolStatusDetail(tool: string, args: Record<string, AiJsonValue>): string | undefined {
+  const clean = (value: unknown, limit = 40): string | undefined => {
+    if (typeof value !== 'string') return undefined;
+    const text = value.replace(/[\p{Cc}\p{Cf}]+/gu, ' ').replace(/\s+/g, ' ').trim();
+    if (!text) return undefined;
+    const chars = Array.from(text);
+    return chars.length > limit ? `${chars.slice(0, limit - 1).join('')}…` : text;
+  };
+  if (tool === 'ai.search' || tool === 'weather.search' || tool === 'emby.search') return clean(args.query);
+  if (tool === 'ai.fetch' && typeof args.url === 'string') {
+    try { return clean(new URL(args.url).hostname, 48); } catch { return undefined; }
+  }
+  if (tool === 'ai.preset.invoke') return clean(args.presetId, 40);
+  if (tool === 'rate.convert') {
+    const from = clean(args.from, 10);
+    const to = clean(args.to, 10);
+    if (from && to) return `${from} → ${to}`;
+  }
+  return undefined;
+}
+
 function json(value: unknown, maxBytes = 900_000): AiJsonValue {
   const encoded = JSON.stringify(value);
   if (Buffer.byteLength(encoded) > maxBytes) throw new AppError('CAPACITY');
@@ -158,7 +193,6 @@ interface ActiveRun {
   controller: AbortController;
   workSignal?: AbortSignal;
   promise: Promise<void>;
-  billingBeforeRequest?: boolean;
   generatedArtifacts?: string[];
   deliveredChoices?: { prompt: string; messageId?: number };
 }
@@ -251,7 +285,7 @@ export class AiService implements AiTelegramPort {
       for (const { scope, run } of page.items) {
         if (run.state === 'unknown') continue;
         if (run.state === 'waiting-approval') {
-          const checkpoint = checkpointSchema.parse(run.continuation);
+          const checkpoint = parseCheckpoint(run.continuation);
           this.store.runUpdate(scope, run.id, { revision: run.revision, state: 'failed', continuation: json({ ...checkpoint,
             native: undefined, system: undefined, pending: [], results: [], toolIndex: 0, error: 'CONFIRMATION_EXPIRED' }) });
           if (this.approvalDeadlines.size < 16) this.approvalDeadlines.set(run.id, { scope, expires: this.now() });
@@ -449,7 +483,7 @@ export class AiService implements AiTelegramPort {
     if (this.approvalFailure) throw new AppError('STORAGE_ERROR');
     const store = this.data(context); const snapshot = store.getSettings();
     const run = context.aiRunId ? store.runGet(aiScope(context), context.aiRunId) : undefined;
-    const checkpoint = run ? checkpointSchema.parse(run.continuation) : undefined;
+    const checkpoint = run ? parseCheckpoint(run.continuation) : undefined;
     const policyKey = this.policyKey(context);
     const selected = selectAi(checkpoint?.policyKey ? { ...context, aiSettingsRevision: undefined } : context, snapshot, this.options.access, this.now());
     if (run && (run.actorId !== context.actorId || run.presetId !== selected.preset.id
@@ -466,7 +500,7 @@ export class AiService implements AiTelegramPort {
     const run = this.data(context).runGet(aiScope(context), context.aiRunId);
     if (!run || run.actorId !== context.actorId || !['running', 'waiting-approval'].includes(run.state)
       || run.presetId !== selected.preset.id) throw new AppError('FORBIDDEN');
-    const checkpoint = checkpointSchema.parse(run.continuation);
+    const checkpoint = parseCheckpoint(run.continuation);
     if (checkpoint.allowedTools && !checkpoint.allowedTools.includes(actionId)) throw new AppError('FORBIDDEN');
     if (checkpoint.automationId !== context.automationId) throw new AppError('FORBIDDEN');
     if (checkpoint.automationId && !this.automationGrant?.(context, actionId)) throw new AppError('FORBIDDEN');
@@ -485,20 +519,16 @@ export class AiService implements AiTelegramPort {
     automationFailed: boolean;
     activeRuns: number;
     queuedRuns: number;
-    activeReservedCostMicros: number;
-    unpricedUnknownCostMicros: number;
   } {
     const initCode = this.initializationError
       ? (this.initializationError instanceof AppError ? this.initializationError.code : 'STORAGE_ERROR')
       : undefined;
-    const costBreakdown = this.store?.usageCostBreakdown() ?? { activeReservedCostMicros: 0, unpricedUnknownCostMicros: 0 };
     return {
       ...(initCode ? { initializationError: initCode } : {}),
       approvalFailure: this.approvalFailure,
       automationFailed: this.automationFailed,
       activeRuns: this.activeRuns.size,
       queuedRuns: this.queue.length,
-      ...costBreakdown,
     };
   }
 
@@ -518,7 +548,7 @@ export class AiService implements AiTelegramPort {
       ...(snapshot.settings.envVars ?? []).map(item => item.credentialRef)])];
     return { ...snapshot, credentials: this.vault ? refs.map(ref => this.vault!.state('instance', ref)) : [],
       status: this.store?.safeStatus() ?? { available: false, schemaVersion: 2, conversations: 0, turns: 0, memories: 0,
-        pendingRuns: 0, records: 0, reservedCostMicros: 0, settledCostMicros: 0, storageBytes: 0 },
+        pendingRuns: 0, records: 0, storageBytes: 0 },
       sandbox: { qualified: this.extensions?.safeStatus().localEnabled ?? false,
         reasons: [this.extensions?.safeStatus().localReason ?? 'LOCAL_EXECUTION_NOT_QUALIFIED'] } };
   }
@@ -659,7 +689,7 @@ export class AiService implements AiTelegramPort {
       const page = this.store!.runScanPending({ after, limit: 20 });
       for (const { scope, run } of page.items) {
         if (run.state === 'unknown') continue;
-        const checkpoint = checkpointSchema.parse(run.continuation);
+        const checkpoint = parseCheckpoint(run.continuation);
         const context = createInvocation({ ...checkpoint.actor, source: 'ai', aiRunId: run.id,
           aiSettingsRevision: run.settingsRevision, aiGrantId: checkpoint.grantId });
         try { this.selection(context); }
@@ -792,32 +822,23 @@ export class AiService implements AiTelegramPort {
         lookup: this.options.retrievalNetwork.lookup,
       } : {}),
     });
-    const freeEngine = engine === 'duckduckgo' || engine === 'searxng' || (operation === 'fetch' && engine !== 'deepseek');
-    const price = search.costMicrosPerResultRequest ?? (freeEngine ? 0 : 5000);
     const active = context.aiRunId ? this.activeRuns.get(context.aiRunId) : undefined;
-    const beforeUnknown = active?.checkpoint.billingUnknown ?? false;
-    const id = createHash('sha256').update(`${context.invocationId}:ai.${operation}`).digest('hex');
-    if (price > 0) {
-      if (active) {
-        if ((active.checkpoint.budget || selection.preset.budgetMode !== 'usage')
-          && active.checkpoint.costMicros + price > (active.checkpoint.budget?.maxCostMicros ?? selection.preset.budget.maxCostMicros)) throw new AppError('AI_BUDGET_LIMIT');
-        active.checkpoint.costMicros += price; active.checkpoint.billingUnknown = true; this.save(active, 'running');
-      } else this.data(context).usageReserve(aiScope(context), { id, actorId: context.actorId, period: new Date(this.now()).toISOString().slice(0, 10),
-        amount: { inputTokens: 0, outputTokens: 0, costMicros: price }, limitCostMicros: selection.snapshot.settings.limits.dailyCostMicros });
-    }
-    let billed: boolean | undefined;
     try {
       const fetchInput = operation === 'fetch' ? deepSeekFetchInputSchema.parse(valid.data) : undefined;
       const envResolution = fetchInput
         ? this.resolveFetchEnvHeaders(fetchInput.url, fetchInput.headers, selection.snapshot.settings)
         : { headers: undefined, secrets: [] };
-      const result = operation === 'search' ? await retrieval.search({ ...deepSeekSearchInputSchema.parse(valid.data),
-        count: Math.min(deepSeekSearchInputSchema.parse(valid.data).count, search.maxResults) }, { signal: context.signal })
+      const searchInput = operation === 'search' ? deepSeekSearchInputSchema.parse(valid.data) : undefined;
+      const explicitCount = typeof (input as { count?: unknown })?.count === 'number';
+      const result = searchInput
+        ? await retrieval.search({
+          ...searchInput,
+          count: Math.min(explicitCount ? searchInput.count : search.maxResults, search.maxResults),
+        }, { signal: context.signal })
         : await retrieval.fetch({
           ...fetchInput!,
           ...(envResolution.headers ? { headers: envResolution.headers } : {}),
         }, { signal: context.signal });
-      billed = result.usage.billable;
       if (envResolution.secrets.length) {
         for (const item of result.results) {
           item.title = this.redactInjectedSecrets(item.title, envResolution.secrets);
@@ -852,18 +873,9 @@ export class AiService implements AiTelegramPort {
       return result;
     } catch (error) {
       if (error instanceof AiProtocolError) {
-        if (error.billable === false) billed = false;
         throw new AppError(protocolErrorCode(error));
       }
       throw error;
-    } finally {
-      if (price > 0) {
-        if (active) {
-          if (billed === false) active.checkpoint.costMicros -= price;
-          active.checkpoint.billingUnknown = billed === undefined || beforeUnknown;
-          this.save(active, 'running');
-        } else this.store!.usageSettle(aiScope(context), id, billed === undefined ? null : { inputTokens: 0, outputTokens: 0, costMicros: billed ? price : 0 });
-      }
     }
   }
 
@@ -895,7 +907,6 @@ export class AiService implements AiTelegramPort {
     const { createAiProvider, providerBasePath } = await import('./providers.js');
     const { AiProtocolError, createAiTransport, protocolErrorCode } = await import('./transport.js');
     const targetProfile = this.profile({ preset: targetPreset, provider: targetProvider });
-    targetProfile.mediaTokenPolicy = 'bounded';
     let text = '';
     const artifacts: { mimeType: string; bytes: Buffer }[] = [];
     let reclaimBytes = inputImages.reduce((sum, image) => sum + image.bytes.byteLength, 0);
@@ -1262,16 +1273,22 @@ export class AiService implements AiTelegramPort {
       || context.automationId && !automation) throw new AppError('FORBIDDEN');
     if (!this.executor || !this.delivery) throw new AppError('UNAVAILABLE');
     const input = aiRunStartSchema.parse(raw); const store = this.data(context); const scope = aiScope(context);
-    if ((automation || selected.preset.budgetMode !== 'usage') && !selected.preset.pricing && selected.preset.tools.length) throw new AppError('AI_PRICING_REQUIRED');
     store.assertRunCapacity();
     if (!this.canQueue(selected.snapshot.settings.limits.maxQueuedRuns)) throw new AppError('CAPACITY');
     let conversation = automation ? store.conversationGet(scope, automation.conversationId) : this.current(context);
     if (!conversation) throw new AppError('NOT_FOUND');
+    let effectiveText = input.text;
     if (input.replyTo) {
       const reference = store.recordGet(scope, 'receipt', `message:${input.replyTo}`);
-      const payload = z.strictObject({ conversationId: z.string(), runId: z.string() }).safeParse(reference?.payload);
+      const payload = z.strictObject({ conversationId: z.string(), runId: z.string(), excerpt: z.string().max(4000).optional() }).safeParse(reference?.payload);
       if (reference?.state !== 'delivered' || !payload.success) throw new AppError('FORBIDDEN');
       conversation = store.conversationGet(scope, payload.data.conversationId) ?? conversation;
+      const excerpt = payload.data.excerpt?.trim();
+      if (excerpt && !effectiveText.startsWith('[Quoted message]') && !effectiveText.startsWith('[Choice button clicked:')) {
+        const prefix = `[Quoted message]\n${excerpt}`;
+        const combined = effectiveText.trim() ? `${prefix}\n\n${effectiveText}` : prefix;
+        effectiveText = combined.length > 32_768 ? combined.slice(0, 32_768) : combined;
+      }
     }
     if (this.conversationEdits.has(`${aiScopeId(scope)}:${conversation.id}`) || store.hasBlockingRun(scope, conversation.id)) throw new AppError('CONFLICT');
     let bytes = 0;
@@ -1283,17 +1300,16 @@ export class AiService implements AiTelegramPort {
       const kind = capture.kind === 'sticker' ? 'image' : capture.kind;
       if (!(capture.kind === 'sticker' && !capture.mimeType.startsWith('image/')) && !selected.preset.inputCapabilities.includes(kind)) throw new AppError('AI_INPUT_DISABLED');
     }
-    const [turn] = store.turnAppend(scope, conversation.id, [{ actorId: context.actorId, role: 'user', content: input.text, artifacts: input.attachments }]);
+    const [turn] = store.turnAppend(scope, conversation.id, [{ actorId: context.actorId, role: 'user', content: effectiveText, artifacts: input.attachments }]);
     const checkpoint: Checkpoint = { version: 1, actor: { actorId: context.actorId, botId: context.botId, chat: { ...context.chat }, language: context.language },
       grantId: selected.grant.id, inputTurnId: turn!.id, remainingMs: selected.preset.budget.maxDurationMs, calls: 0, steps: 0,
-      costMicros: 0, inputTokens: 0, outputTokens: 0, billingUnknown: false, started: false, pending: [], results: [], toolIndex: 0,
+      inputTokens: 0, outputTokens: 0, started: false, pending: [], results: [], toolIndex: 0,
       policyKey: selected.policyKey };
     if (automation) {
       checkpoint.automationId = automation.id;
       checkpoint.allowedTools = [...automation.allowedTools];
       checkpoint.budget = { maxInputTokens: Math.min(automation.maxInputTokens, selected.preset.budget.maxInputTokens),
-        maxOutputTokens: Math.min(automation.maxOutputTokens, selected.preset.budget.maxOutputTokens),
-        maxCostMicros: Math.min(automation.maxCostMicros, selected.preset.budget.maxCostMicros) };
+        maxOutputTokens: Math.min(automation.maxOutputTokens, selected.preset.budget.maxOutputTokens) };
       checkpoint.remainingMs = Math.min(checkpoint.remainingMs, Math.max(0, context.deadline - this.now()));
     }
     const run = store.runCreate(scope, { conversationId: conversation.id, actorId: context.actorId, presetId: selected.preset.id,
@@ -1334,7 +1350,7 @@ export class AiService implements AiTelegramPort {
     for (;;) {
       const page = this.store.runListPending(scope, { after, limit: 20 });
       for (const run of page.items) {
-        const checkpoint = checkpointSchema.parse(run.continuation);
+        const checkpoint = parseCheckpoint(run.continuation);
         if (checkpoint.automationId !== id) continue;
         await this.stopRun(createInvocation({ ...checkpoint.actor, source: 'telegram' }), run.id);
       }
@@ -1344,7 +1360,7 @@ export class AiService implements AiTelegramPort {
   }
 
   runView(context: InvocationContext, id: string): AiRunView {
-    const run = this.ownedRun(context, id); const checkpoint = checkpointSchema.parse(run.continuation);
+    const run = this.ownedRun(context, id); const checkpoint = parseCheckpoint(run.continuation);
     return { runId: id, conversationId: run.conversationId, state: run.state,
       ...(checkpoint.pending[checkpoint.toolIndex] ? { tool: checkpoint.pending[checkpoint.toolIndex]!.name } : {}),
       ...(checkpoint.error ? { error: checkpoint.error } : {}) };
@@ -1358,10 +1374,10 @@ export class AiService implements AiTelegramPort {
 
   confirmRun(context: InvocationContext, runId: string, token: string): AiRunView {
     const selected = this.selection(context); const run = this.ownedRun(context, runId);
-    const saved = checkpointSchema.parse(run.continuation);
+    const saved = parseCheckpoint(run.continuation);
     if (run.state !== 'waiting-approval' || (saved.policyKey ? saved.policyKey !== selected.policyKey : selected.snapshot.revision !== run.settingsRevision)
       || this.confirmations.has(runId) || !this.canQueue(selected.snapshot.settings.limits.maxQueuedRuns)) throw new AppError('CONFLICT');
-    const checkpoint = checkpointSchema.parse(run.continuation);
+    const checkpoint = parseCheckpoint(run.continuation);
     const call = checkpoint.pending[checkpoint.toolIndex];
     if (!call) throw new AppError('CONFLICT');
     this.executor!.pending(context, token, { runId, actionId: call.name, invocationId: `${runId}:${checkpoint.steps}:${checkpoint.toolIndex}` });
@@ -1472,24 +1488,29 @@ export class AiService implements AiTelegramPort {
     };
   }
 
-  private recordDeliveredMessage(active: ActiveRun, messageId: number | void): void {
-    if (!messageId || !Number.isSafeInteger(messageId) || messageId < 1) return;
-    try {
-      this.store?.recordCreate(active.scope, 'receipt', `message:${messageId}`, {
-        payload: { conversationId: active.run.conversationId, runId: active.run.id }, state: 'delivered',
-      });
-    } catch (error) {
-      this.options.logger?.warn({
-        event: 'ai.receipt.record_failed',
-        component: 'ai',
-        code: error instanceof AppError ? error.code : 'STORAGE_ERROR',
-      });
+  private recordDeliveredMessage(active: ActiveRun, messageId: number | number[] | void, excerpt?: string): void {
+    const ids = Array.isArray(messageId) ? messageId : messageId ? [messageId] : [];
+    const trimmed = excerpt?.trim().slice(0, 2000);
+    for (const id of ids) {
+      if (!Number.isSafeInteger(id) || id < 1) continue;
+      try {
+        this.store?.recordCreate(active.scope, 'receipt', `message:${id}`, {
+          payload: { conversationId: active.run.conversationId, runId: active.run.id, ...(trimmed ? { excerpt: trimmed } : {}) },
+          state: 'delivered',
+        });
+      } catch (error) {
+        this.options.logger?.warn({
+          event: 'ai.receipt.record_failed',
+          component: 'ai',
+          code: error instanceof AppError ? error.code : 'STORAGE_ERROR',
+        });
+      }
     }
   }
 
   async deliverChoices(
     context: InvocationContext,
-    input: { prompt: string; options: readonly { label: string; value?: string; style?: 'default' | 'primary' | 'success' | 'danger' }[]; align?: 'left' | 'center' | 'right' },
+    input: { prompt: string; options: readonly { label: string; value?: string; style?: 'default' | 'primary' | 'success' | 'danger' }[] },
   ): Promise<{ delivered: true; optionCount: number }> {
     this.authorize(context, 'ai.ui.choices', 'read');
     const active = context.aiRunId ? this.activeRuns.get(context.aiRunId) : undefined;
@@ -1506,10 +1527,9 @@ export class AiService implements AiTelegramPort {
     const messageId = await this.delivery.choices(this.target(active), {
       prompt: input.prompt,
       options: normalized,
-      ...(input.align ? { align: input.align } : {}),
     }, context.signal);
     active.deliveredChoices = { prompt: input.prompt, messageId };
-    this.recordDeliveredMessage(active, messageId);
+    this.recordDeliveredMessage(active, messageId, input.prompt);
     return { delivered: true, optionCount: normalized.length };
   }
 
@@ -1665,7 +1685,7 @@ export class AiService implements AiTelegramPort {
     this.approvalDeadlines.delete(id);
     const run = this.store.runGet(scope, id);
     if (!run || run.state !== 'waiting-approval') return;
-    const checkpoint = checkpointSchema.parse(run.continuation);
+    const checkpoint = parseCheckpoint(run.continuation);
     const expired = this.store.runUpdate(scope, run.id, { revision: run.revision, state: 'failed', continuation: json({ ...checkpoint,
       native: undefined, system: undefined, pending: [], results: [], toolIndex: 0, error: 'CONFIRMATION_EXPIRED' }) });
     await this.releaseStoppedRun(scope, expired);
@@ -1710,7 +1730,7 @@ export class AiService implements AiTelegramPort {
       }
       const run = candidateRun ?? this.store!.runGet(queued.scope, queued.runId);
       if (!run || run.state !== 'queued') { lease.release(); continue; }
-      const active: ActiveRun = { scope: queued.scope, run, checkpoint: checkpointSchema.parse(run.continuation), controller: new AbortController(), promise: Promise.resolve() };
+      const active: ActiveRun = { scope: queued.scope, run, checkpoint: parseCheckpoint(run.continuation), controller: new AbortController(), promise: Promise.resolve() };
       this.activeRuns.set(run.id, active);
       active.promise = this.executeRun(active).finally(() => {
         this.completions.get(active.run.id)?.resolve(active.run.state);
@@ -1850,15 +1870,13 @@ export class AiService implements AiTelegramPort {
     try {
       const selected = this.selection(this.context(active));
       const selection = checkpoint.budget ? { ...selected, preset: { ...selected.preset, budget: { ...selected.preset.budget, ...checkpoint.budget } } } : selected;
-      // Standing automations retain their explicitly approved monetary budget.
-      const usageMode = !checkpoint.budget && selection.preset.budgetMode === 'usage';
+      const wholeRunTokenCap = Boolean(checkpoint.budget);
       const requestLimit = selection.preset.budget.maxToolCalls + 1;
       this.save(active, 'running');
       if (!checkpoint.started) { await this.delivery!.started(target, active.controller.signal); checkpoint.started = true; }
       this.store!.usageReserve(active.scope, { id: active.run.id, actorId: active.run.actorId, period: active.run.createdAt.slice(0, 10), runId: active.run.id,
-        amount: { inputTokens: selection.preset.budget.maxInputTokens * (usageMode ? requestLimit : 1),
-          outputTokens: selection.preset.budget.maxOutputTokens * (usageMode ? requestLimit : 1), costMicros: selection.preset.budget.maxCostMicros },
-        limitCostMicros: selection.snapshot.settings.limits.dailyCostMicros, ...(usageMode ? { budgetMode: 'usage' as const } : {}) });
+        amount: { inputTokens: selection.preset.budget.maxInputTokens * (wholeRunTokenCap ? 1 : requestLimit),
+          outputTokens: selection.preset.budget.maxOutputTokens * (wholeRunTokenCap ? 1 : requestLimit) } });
       reserved = true;
       if (!checkpoint.prefixId) {
         const { buildMisakaSystemInstructions } = await import('./persona.js');
@@ -1916,7 +1934,6 @@ export class AiService implements AiTelegramPort {
       if (toolNames.size !== toolDefinitions.length) throw new AppError('INTERNAL_ERROR');
       const { createAiProvider } = await import('./providers.js');
       const profile = this.profile(selection);
-      profile.mediaTokenPolicy = usageMode ? 'bounded' : 'strict';
       provider = this.options.provider ? this.options.provider(profile) : createAiProvider(profile, { fileScope: `${aiScopeId(active.scope)}:${active.run.id}`,
         ...(this.options.logger ? { onDiagnostic: event => this.options.logger!.warn({ event: 'ai.transport', component: 'ai.transport', ...event }) } : {}),
         rehydrateMedia: (digest, signal) => this.rehydrateMedia(active, digest, signal) });
@@ -1947,6 +1964,8 @@ export class AiService implements AiTelegramPort {
           const invocationId = `${active.run.id}:${checkpoint.steps}:${checkpoint.toolIndex}`;
           const context = this.context(active, 'ai', invocationId);
           this.authorize(context, call.name, 'read');
+          const detail = safeToolStatusDetail(call.name, call.arguments);
+          await this.delivery!.status?.(target, { phase: 'tool', tool: call.name, ...(detail ? { detail } : {}) }, active.controller.signal).catch(() => undefined);
           const result = await this.executor!.executeTool(context, call.name, call.arguments);
           if (result.status === 'pending_confirmation') {
             if (this.approvalDeadlines.size >= 16) throw new AppError('CAPACITY');
@@ -1968,18 +1987,21 @@ export class AiService implements AiTelegramPort {
           touch();
         }
         if (++checkpoint.steps > requestLimit) throw new AppError('AI_TOOL_LIMIT');
-        // Interactive usage caps each request; monetary and standing-task budgets remain whole-run.
-        const remainingInput = selection.preset.budget.maxInputTokens - (usageMode ? 0 : checkpoint.inputTokens);
-        const remainingOutput = selection.preset.budget.maxOutputTokens - (usageMode ? 0 : checkpoint.outputTokens);
+        if (checkpoint.steps > 1) {
+          await this.delivery!.status?.(target, { phase: 'generating' }, active.controller.signal).catch(() => undefined);
+        }
+        // Interactive runs cap each request; standing automations retain their whole-run token cap.
+        const remainingInput = selection.preset.budget.maxInputTokens - (wholeRunTokenCap ? checkpoint.inputTokens : 0);
+        const remainingOutput = selection.preset.budget.maxOutputTokens - (wholeRunTokenCap ? checkpoint.outputTokens : 0);
         if (remainingInput < 1) throw new AppError('AI_CONTEXT_LIMIT');
         if (remainingOutput < 1) throw new AppError('AI_OUTPUT_LIMIT');
         partialText = '';
         let partialReasoning = '';
         const overheadBytes = Buffer.byteLength(JSON.stringify({ system: prefix.system, tools }));
         const hardwareContextBytes = detectHardwareProfile().aiMaxContextBytes;
-        const contextBudget = usageMode
-          ? Math.max(1024, Math.min(hardwareContextBytes, remainingInput - overheadBytes - 1024))
-          : Math.max(1024, Math.min(MAX_CONTEXT_BYTES, remainingInput - overheadBytes - 512));
+        const contextBudget = wholeRunTokenCap
+          ? Math.max(1024, Math.min(MAX_CONTEXT_BYTES, remainingInput - overheadBytes - 512))
+          : Math.max(1024, Math.min(hardwareContextBytes, remainingInput - overheadBytes - 1024));
         const inlineTextFiles = selection.provider.protocol === 'openai-chat-completions' || !selection.preset.inputCapabilities.includes('document');
         const messages = checkpoint.native ? [] : await this.initialMessages(active, contextBudget, inlineTextFiles);
         const toolBudgetExhausted = tools.length > 0 && checkpoint.calls >= selection.preset.budget.maxToolCalls;
@@ -1998,17 +2020,13 @@ export class AiService implements AiTelegramPort {
           ...(checkpoint.native ? { continuation: checkpoint.native as unknown as NativeContinuation,
             toolResults: providerToolResults } : {}),
           ...(toolBudgetExhausted ? { toolChoice: 'none' as const } : {}) };
-        const pricing = selection.preset.pricing;
-        if (!usageMode && !pricing && checkpoint.steps > 1) throw new AppError('AI_PRICING_REQUIRED');
-        if (!usageMode && pricing && checkpoint.costMicros + Math.ceil(remainingInput * pricing.inputMicrosPerMillion / 1_000_000
-          + remainingOutput * pricing.outputMicrosPerMillion / 1_000_000) > selection.preset.budget.maxCostMicros) throw new AppError('AI_BUDGET_LIMIT');
-        const textBytes = Buffer.byteLength(JSON.stringify({ system: prefix.system, tools,
-          messages: messages.map(message => ({ role: message.role, text: message.content.filter(part => part.type === 'text') })),
-          native: checkpoint.native ?? null, results: checkpoint.results }));
-        if (!usageMode && textBytes > remainingInput) throw new AppError('AI_CONTEXT_LIMIT');
-        const oldUnknown = checkpoint.billingUnknown;
-        active.billingBeforeRequest = oldUnknown;
-        checkpoint.billingUnknown = true; this.save(active, 'running');
+        if (wholeRunTokenCap) {
+          const textBytes = Buffer.byteLength(JSON.stringify({ system: prefix.system, tools,
+            messages: messages.map(message => ({ role: message.role, text: message.content.filter(part => part.type === 'text') })),
+            native: checkpoint.native ?? null, results: checkpoint.results }));
+          if (textBytes > remainingInput) throw new AppError('AI_CONTEXT_LIMIT');
+        }
+        this.save(active, 'running');
         const generated = await provider.generate(request, { signal: workSignal,
           onFiles: files => { checkpoint.files = json(files, 8192) as AiJsonValue[]; this.save(active, 'running'); },
           onReasoning: async (delta, effectiveSignal) => {
@@ -2033,23 +2051,16 @@ export class AiService implements AiTelegramPort {
         throwIfAborted(workSignal);
         touch();
         this.selection(this.context(active));
-        active.billingBeforeRequest = undefined;
         if (generated.cleanup) checkpoint.files = json(generated.cleanup, 8192) as AiJsonValue[];
         if (generated.text.length > aiTotalOutputTextLimits.characters || Buffer.byteLength(JSON.stringify(generated.text)) > aiTotalOutputTextLimits.bytes) throw new AppError('AI_OUTPUT_LIMIT');
         partialText = generated.text;
         if (generated.usage.inputTokens !== undefined && generated.usage.inputTokens > request.maxInputTokens) throw new AppError('AI_CONTEXT_LIMIT');
         if (generated.usage.outputTokens !== undefined && generated.usage.outputTokens > request.maxOutputTokens) throw new AppError('AI_OUTPUT_LIMIT');
-        checkpoint.inputTokens += generated.usage.inputTokens ?? (usageMode ? request.maxInputTokens : 0);
-        checkpoint.outputTokens += generated.usage.outputTokens ?? (usageMode ? request.maxOutputTokens : 0);
-        if (pricing && generated.usage.inputTokens !== undefined && generated.usage.outputTokens !== undefined && generated.usage.billable !== 'unknown') {
-          checkpoint.costMicros += Math.ceil(generated.usage.inputTokens * pricing.inputMicrosPerMillion / 1_000_000 + generated.usage.outputTokens * pricing.outputMicrosPerMillion / 1_000_000);
-          checkpoint.billingUnknown = oldUnknown || Boolean(checkpoint.files?.length) || Boolean(generated.artifacts?.length);
-        }
-        if (!usageMode && checkpoint.costMicros > selection.preset.budget.maxCostMicros) throw new AppError('AI_BUDGET_LIMIT');
-        if (!usageMode && checkpoint.inputTokens > selection.preset.budget.maxInputTokens) throw new AppError('AI_CONTEXT_LIMIT');
-        if (!usageMode && checkpoint.outputTokens > selection.preset.budget.maxOutputTokens) throw new AppError('AI_OUTPUT_LIMIT');
+        checkpoint.inputTokens += generated.usage.inputTokens ?? 0;
+        checkpoint.outputTokens += generated.usage.outputTokens ?? 0;
+        if (wholeRunTokenCap && checkpoint.inputTokens > selection.preset.budget.maxInputTokens) throw new AppError('AI_CONTEXT_LIMIT');
+        if (wholeRunTokenCap && checkpoint.outputTokens > selection.preset.budget.maxOutputTokens) throw new AppError('AI_OUTPUT_LIMIT');
         if (generated.toolCalls.length) {
-          if (!usageMode && (generated.usage.inputTokens === undefined || generated.usage.outputTokens === undefined || generated.usage.billable === 'unknown' || !pricing)) throw new AppError('AI_BUDGET_LIMIT');
           const remainingCalls = selection.preset.budget.maxToolCalls - checkpoint.calls;
           if (remainingCalls <= 0) throw new AppError('AI_TOOL_LIMIT');
           if (!generated.continuation) throw new AppError('INVALID_OUTPUT');
@@ -2087,7 +2098,6 @@ export class AiService implements AiTelegramPort {
       if (!(error instanceof AppError)) {
         const { AiProtocolError, protocolErrorCode } = await import('./transport.js');
         if (error instanceof AiProtocolError) {
-          if (error.billable === false && active.billingBeforeRequest !== undefined) checkpoint.billingUnknown = active.billingBeforeRequest || Boolean(checkpoint.files?.length);
           code = protocolErrorCode(error);
           protocolLogged = true;
           this.options.logger?.warn({
@@ -2139,8 +2149,8 @@ export class AiService implements AiTelegramPort {
           checkpoint.files = [];
         } catch { /* Opaque references stay encrypted for scoped cleanup; never retry generation. */ }
       }
-      if (reserved && terminal) this.store!.usageSettle(active.scope, active.run.id, checkpoint.billingUnknown ? null : {
-        inputTokens: checkpoint.inputTokens, outputTokens: checkpoint.outputTokens, costMicros: checkpoint.costMicros });
+      if (reserved && terminal) this.store!.usageSettle(active.scope, active.run.id, {
+        inputTokens: checkpoint.inputTokens, outputTokens: checkpoint.outputTokens });
     }
   }
 
@@ -2219,7 +2229,7 @@ export class AiService implements AiTelegramPort {
   }
 
   private async releaseStoppedRun(scope: AiScope, run: AiRun): Promise<void> {
-    const checkpoint = checkpointSchema.parse(run.continuation);
+    const checkpoint = parseCheckpoint(run.continuation);
     if (checkpoint.started) await this.delivery?.retire({ ...checkpoint.actor, runId: run.id, conversationId: run.conversationId });
     if (checkpoint.files?.length) {
       const snapshot = this.store!.getSettings();
@@ -2238,8 +2248,8 @@ export class AiService implements AiTelegramPort {
         } catch { /* Expiry is provider-defined; failed cleanup never licenses a generation retry. */ }
       }
     }
-    try { this.store!.usageSettle(scope, run.id, checkpoint.billingUnknown ? null : {
-      inputTokens: checkpoint.inputTokens, outputTokens: checkpoint.outputTokens, costMicros: checkpoint.costMicros }); }
+    try { this.store!.usageSettle(scope, run.id, {
+      inputTokens: checkpoint.inputTokens, outputTokens: checkpoint.outputTokens }); }
     catch (error) { if (!(error instanceof AppError) || error.code !== 'NOT_FOUND') throw error; }
   }
 
@@ -2300,11 +2310,18 @@ export class AiService implements AiTelegramPort {
       }
       throwIfAborted(signal);
       this.selection(this.context(active));
-      const messageId = await this.delivery!.completed(target, deliveredText, signal);
+      const deliveredIds = await this.delivery!.completed(target, deliveredText, signal);
       throwIfAborted(signal);
-      if (!Number.isSafeInteger(messageId) || messageId! < 1) throw new AppError('OUTCOME_UNKNOWN');
+      const ids = Array.isArray(deliveredIds) ? deliveredIds : deliveredIds !== undefined ? [deliveredIds] : [];
+      if (!ids.length || ids.some(id => !Number.isSafeInteger(id) || id < 1)) throw new AppError('OUTCOME_UNKNOWN');
       store.recordPut(active.scope, 'outbox', { id: outbox.id, expectedRevision: outbox.revision, payload: { runId: active.run.id }, state: 'sent', conversationId: active.run.conversationId });
-      if (messageId) store.recordCreate(active.scope, 'receipt', `message:${messageId}`, { payload: { conversationId: active.run.conversationId, runId: active.run.id }, state: 'delivered' });
+      const excerpt = deliveredText.trim().slice(0, 2000);
+      for (const id of ids) {
+        store.recordCreate(active.scope, 'receipt', `message:${id}`, {
+          payload: { conversationId: active.run.conversationId, runId: active.run.id, ...(excerpt ? { excerpt } : {}) },
+          state: 'delivered',
+        });
+      }
     } catch (error) {
       this.options.logger?.warn({
         event: 'ai.delivery.failed',

@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import type { WidgetProps } from '@rjsf/utils';
 import { useTranslation } from 'react-i18next';
 import type { ErrorCode } from '../../shared/schemas';
 import { aiDefaultTools } from '../../shared/schemas/ai';
@@ -154,11 +153,4 @@ export function AiToolSelector({ id, value, onChange, disabled, limit = 128, lab
       {!state?.loading && !state?.error && !filtered.length && !unknown.length && <p className="help">{t(needle || selectedOnly ? 'ai.toolPicker.noMatches' : 'ai.toolPicker.empty')}</p>}
     </div>
   </fieldset>;
-}
-
-export function AiToolPicker({ id, value, onChange, disabled, readonly, schema, label, registry, rawErrors }: WidgetProps) {
-  const state = (registry.formContext as { aiTools?: AiToolPickerState }).aiTools;
-  const selected: string[] = Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
-  const limit = typeof schema.maxItems === 'number' ? schema.maxItems : 128;
-  return <AiToolSelector id={id} value={selected} onChange={onChange} disabled={Boolean(disabled || readonly)} limit={limit} label={label} state={state} invalid={Boolean(rawErrors?.length)} />;
 }

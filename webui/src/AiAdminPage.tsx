@@ -283,7 +283,7 @@ export function AiAdminPage({
 
       {(tab === 'skills' || tab === 'mcp') && <Suspense fallback={<p role="status">{t('state.loading')}</p>}>
         <AiExtensionPanel key={`${tab}-${data.revision}-${version}`} section={tab} settings={data.settings} available={data.status.available}
-          disabled={locked} onDirty={setChildDirty} onBusy={setExtensionBusy} onRequest={() => {}} onReload={reload}
+          disabled={locked} onDirty={setChildDirty} onBusy={setExtensionBusy} onReload={reload}
           onActivate={next => saveSettings(next)} />
       </Suspense>}
     </>}

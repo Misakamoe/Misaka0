@@ -17,7 +17,7 @@ export function richButtonRows(keyboard: InlineKeyboardMarkup): RichMessageButto
     const buttons: RichMessageButton[] = [];
     for (const button of row) {
       if (button.icon_custom_emoji_id !== undefined) return undefined;
-      if (!('callback_data' in button || 'url' in button || 'disabled' in button || 'copy_text' in button)) return undefined;
+      if (!('callback_data' in button || 'url' in button || 'web_app' in button || 'disabled' in button || 'copy_text' in button)) return undefined;
       buttons.push({ ...button });
     }
     if (buttons.length) rows.push(buttons);

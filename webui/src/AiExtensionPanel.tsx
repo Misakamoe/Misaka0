@@ -6,8 +6,7 @@ import { aiSettingsSchema, type AiSettings } from '../../shared/schemas/ai';
 import {
   aiExtensionStatusSchema, aiSkillInstallSchema, aiSkillReviewSchema, aiSkillReviewResultSchema,
   aiMcpReviewInputSchema, aiMcpDiscoveryResultSchema, type AiExtensionScope,
-  aiLocalSandboxReviewInputSchema, aiLocalSandboxReviewResultSchema, aiLocalSandboxProbeResultSchema, aiStdioMcpReviewInputSchema,
-  aiSkillSettingSchema, aiMcpSettingSchema, aiLocalSandboxProfileSchema, aiStdioMcpProfileSchema,
+  aiStdioMcpReviewInputSchema, aiSkillSettingSchema, aiMcpSettingSchema, aiStdioMcpProfileSchema,
 } from '../../shared/schemas/ai-extensions';
 import { action, ApiError, errorCode, query } from './api';
 import { AiSchemaForm } from './AiSettingsForm';
@@ -17,13 +16,11 @@ const workflows = {
   install: { path: 'skills/install', actionId: 'ai.skills.install', schema: aiSkillInstallSchema, write: true },
   skill: { path: 'skills/review', actionId: 'ai.skills.review', schema: aiSkillReviewSchema, write: false },
   mcp: { path: 'mcp/discover', actionId: 'ai.mcp.discover', schema: aiMcpReviewInputSchema, write: true },
-  local: { path: 'sandbox/local/review', actionId: 'ai.sandbox.local.review', schema: aiLocalSandboxReviewInputSchema, write: false },
-  probe: { path: 'sandbox/local/probe', actionId: 'ai.sandbox.local.probe', schema: z.strictObject({}), write: false },
   stdio: { path: 'mcp/stdio/discover', actionId: 'ai.mcp.stdio.discover', schema: aiStdioMcpReviewInputSchema, write: true },
 };
 type Kind = keyof typeof workflows;
 type Proposal = { kind: Kind; body: Record<string, unknown> };
-type Review = { proposal: Proposal; result: z.infer<typeof aiSkillReviewResultSchema> | z.infer<typeof aiMcpDiscoveryResultSchema> | z.infer<typeof aiLocalSandboxReviewResultSchema> };
+type Review = { proposal: Proposal; result: z.infer<typeof aiSkillReviewResultSchema> | z.infer<typeof aiMcpDiscoveryResultSchema> };
 
 function replaceProfile<T extends { id: string }>(items: T[] | undefined, profile: T): T[] {
   return items?.some(item => item.id === profile.id) ? items.map(item => item.id === profile.id ? profile : item) : [...items ?? [], profile];
@@ -32,9 +29,8 @@ function replaceProfile<T extends { id: string }>(items: T[] | undefined, profil
 function blank(kind: Kind): Record<string, unknown> {
   if (kind === 'install') return { id: '', files: [{ path: 'SKILL.md', text: '' }], tools: [], scopes: [] };
   if (kind === 'skill') return { id: '', digest: '' };
-  if (kind === 'probe') return {};
-  if (kind === 'local' || kind === 'stdio') return { profile: { enabled: false, runtime: 'node', ...(kind === 'stdio' ? { tools: [], readTools: [], bundle: { args: [], inputs: [] } } : {}) } };
-  return { profile: { enabled: false, credentialAuthority: 'service', ...(kind === 'mcp' ? { tools: [], readTools: [] } : {}) } };
+  if (kind === 'stdio') return { profile: { enabled: false, runtime: 'node', tools: [], readTools: [], bundle: { args: [], inputs: [] } } };
+  return { profile: { enabled: false, credentialAuthority: 'service', tools: [], readTools: [] } };
 }
 function Literal({ value }: { value: unknown }) {
   return <pre className="mono" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '20rem', overflow: 'auto', fontSize: '.8rem' }}>{typeof value === 'string' ? value : JSON.stringify(value, null, 2)}</pre>;
@@ -56,10 +52,9 @@ function Preview({ proposal }: { proposal: Proposal }) {
       {body.files.map(file => <details key={file.path} open><summary><code>{file.path}</code></summary><Literal value={file.text} /></details>)}</>;
   }
   if (proposal.kind === 'skill') return <Literal value={proposal.body} />;
-  if (proposal.kind === 'probe') return <><p>{t('ai.extensions.probeHelp')}</p><Literal value={proposal.body} /></>;
-  if (proposal.kind === 'local' || proposal.kind === 'stdio') {
-    const profile = proposal.kind === 'local' ? aiLocalSandboxReviewInputSchema.parse(proposal.body).profile : aiStdioMcpReviewInputSchema.parse(proposal.body).profile;
-    return <><p>{t(proposal.kind === 'local' ? 'ai.extensions.localReviewHelp' : 'ai.extensions.stdioApproval')}</p>{profile.scope && <Scopes scopes={[profile.scope]} />}
+  if (proposal.kind === 'stdio') {
+    const profile = aiStdioMcpReviewInputSchema.parse(proposal.body).profile;
+    return <><p>{t('ai.extensions.stdioApproval')}</p>{profile.scope && <Scopes scopes={[profile.scope]} />}
       <details open><summary>{t('ai.extensions.fullProfile')}</summary><Literal value={profile} /></details></>;
   }
   const profile = aiMcpReviewInputSchema.parse(proposal.body).profile;
@@ -68,9 +63,9 @@ function Preview({ proposal }: { proposal: Proposal }) {
     {profile.scope && <Scopes scopes={[profile.scope]} />}<details><summary>{t('ai.extensions.fullProfile')}</summary><Literal value={profile} /></details></>;
 }
 
-export function AiExtensionPanel({ section, settings, available, disabled, onDirty, onBusy, onRequest, onReload, onActivate }: {
+export function AiExtensionPanel({ section, settings, available, disabled, onDirty, onBusy, onReload, onActivate }: {
   section?: 'skills' | 'mcp'; settings: AiSettings; available: boolean; disabled: boolean; onDirty(dirty: boolean): void;
-  onBusy(busy: boolean): void; onRequest(): void; onReload(): void;
+  onBusy(busy: boolean): void; onReload(): void;
   onActivate(settings: AiSettings): Promise<void>;
 }) {
   const { t } = useTranslation();
@@ -90,7 +85,6 @@ export function AiExtensionPanel({ section, settings, available, disabled, onDir
   const [copyFailed, setCopyFailed] = useState(false);
   const [pending, setPending] = useState<{ proposal: Proposal; confirmation: Confirmation }>();
   const [review, setReview] = useState<Review>();
-  const [probe, setProbe] = useState<z.infer<typeof aiLocalSandboxProbeResultSchema>>();
   const [replacement, setReplacement] = useState<{ kind: Kind; initial: Record<string, unknown> }>();
   const [selected, setSelected] = useState('');
   const mounted = useRef(true);
@@ -111,7 +105,7 @@ export function AiExtensionPanel({ section, settings, available, disabled, onDir
 
   function reset(next: { kind: Kind; initial: Record<string, unknown> }) {
     setKind(next.kind); setInitial(next.initial); setFormKey(value => value + 1); setDirty(false);
-    setReview(undefined); setProbe(undefined); setError(undefined); setSizeError(false); setCopied(false); setCopyFailed(false); setSelected('');
+    setReview(undefined); setError(undefined); setSizeError(false); setCopied(false); setCopyFailed(false); setSelected('');
   }
   function failure(value: unknown) {
     if (!mounted.current) return;
@@ -120,15 +114,9 @@ export function AiExtensionPanel({ section, settings, available, disabled, onDir
   }
   function receive(value: unknown, submitted: Proposal) {
     if (new TextEncoder().encode(JSON.stringify(value)).byteLength > 262_144) throw new ApiError('INVALID_OUTPUT');
-    if (submitted.kind === 'probe') {
-      const result = aiLocalSandboxProbeResultSchema.safeParse(value);
-      if (!result.success) throw new ApiError('INVALID_OUTPUT');
-      if (mounted.current) { setProbe(result.data); setStatus(current => current ? { ...current, ...result.data } : current); setDirty(false); }
-      return;
-    }
-    const output = submitted.kind === 'install' || submitted.kind === 'skill' ? aiSkillReviewResultSchema.safeParse(value)
-      : submitted.kind === 'mcp' || submitted.kind === 'stdio' ? aiMcpDiscoveryResultSchema.safeParse(value)
-        : aiLocalSandboxReviewResultSchema.safeParse(value);
+    const output = submitted.kind === 'install' || submitted.kind === 'skill'
+      ? aiSkillReviewResultSchema.safeParse(value)
+      : aiMcpDiscoveryResultSchema.safeParse(value);
     if (!output.success) throw new ApiError('INVALID_OUTPUT');
     const expectedId = submitted.kind === 'install' || submitted.kind === 'skill' ? submitted.body.id : (submitted.body.profile as { id: string }).id;
     const actualId = 'id' in output.data ? output.data.id : output.data.profileId;
@@ -137,7 +125,7 @@ export function AiExtensionPanel({ section, settings, available, disabled, onDir
   }
   async function submit(submitted: Proposal) {
     if (sending.current || disabled || !available || !status || blocked) return;
-    sending.current = true; setBusy(true); setError(undefined); setReview(undefined); setProbe(undefined); onRequest();
+    sending.current = true; setBusy(true); setError(undefined); setReview(undefined);
     try {
       const result = await action<unknown>(`/api/ai/admin/extensions/${workflows[submitted.kind].path}`, 'POST', submitted.body);
       if (result.status === 'pending_confirmation') {
@@ -149,10 +137,10 @@ export function AiExtensionPanel({ section, settings, available, disabled, onDir
     finally { sending.current = false; if (mounted.current) setBusy(false); }
   }
   const locked = disabled || !available || !status || blocked || busy || Boolean(pending);
-  const localReview = review?.proposal.kind === 'local' || review?.proposal.kind === 'stdio';
+  const localReview = review?.proposal.kind === 'stdio';
   async function activateReviewed() {
     if (!review || locked || dirty || sending.current || localReview && !status?.localEnabled) return;
-    sending.current = true; setBusy(true); setError(undefined); onRequest();
+    sending.current = true; setBusy(true); setError(undefined);
     try {
       const next = structuredClone(settings);
       const { kind, body } = review.proposal;
@@ -170,11 +158,8 @@ export function AiExtensionPanel({ section, settings, available, disabled, onDir
           if (sandbox.localProfiles) sandbox.localProfiles = sandbox.localProfiles.map(profile => ({ ...profile, enabled: false }));
           if (sandbox.stdioProfiles) sandbox.stdioProfiles = sandbox.stdioProfiles.map(profile => ({ ...profile, enabled: false }));
         }
-        if (kind === 'local') sandbox.localProfiles = replaceProfile(sandbox.localProfiles, aiLocalSandboxProfileSchema.parse({
-          ...aiLocalSandboxReviewInputSchema.parse(body).profile, reviewedDigest: review.result.digest, enabled: true }));
-        else if (kind === 'stdio') sandbox.stdioProfiles = replaceProfile(sandbox.stdioProfiles, aiStdioMcpProfileSchema.parse({
+        sandbox.stdioProfiles = replaceProfile(sandbox.stdioProfiles, aiStdioMcpProfileSchema.parse({
           ...aiStdioMcpReviewInputSchema.parse(body).profile, schemaDigest: review.result.digest, enabled: true }));
-        else throw new ApiError('INVALID_INPUT');
         sandbox.enabled = true; next.sandbox = sandbox;
       }
       await onActivate(aiSettingsSchema.parse(next));
@@ -183,7 +168,7 @@ export function AiExtensionPanel({ section, settings, available, disabled, onDir
     finally { sending.current = false; if (mounted.current) setBusy(false); }
   }
   const profiles = kind === 'mcp' ? settings.mcp ?? [] : kind === 'skill' ? settings.skills ?? []
-    : kind === 'local' ? settings.sandbox?.localProfiles ?? [] : kind === 'stdio' ? settings.sandbox?.stdioProfiles ?? [] : [];
+    : kind === 'stdio' ? settings.sandbox?.stdioProfiles ?? [] : [];
   const sectionTitle = section === 'skills' ? t('ai.extensions.counts.skills') : section === 'mcp' ? t('ai.extensions.counts.mcp') : t('ai.extensions.title');
   const sectionCount = status
     ? (section === 'skills' ? String(status.skills) : section === 'mcp' ? `${status.mcp} / stdio ${status.stdioMcp}` : `${status.skills} / ${status.mcp}`)
@@ -195,12 +180,6 @@ export function AiExtensionPanel({ section, settings, available, disabled, onDir
     {available && !status && !error && <p role="status" className="help">{t('state.loading')}</p>}
     {error && <div role="alert" className="notice error"><p>{t(`common:errors.${error}`)}</p>{blocked ? <><p>{t('ai.refreshRequired')}</p><button type="button" onClick={onReload}>{t('state.reload')}</button></> : !status && available ? <button type="button" onClick={() => setVersion(value => value + 1)}>{t('common:actions.retry')}</button> : null}</div>}
     {sizeError && <p role="alert" className="error-text">{t('ai.extensions.bodyLimit')}</p>}
-
-    {probe && <div className="extension-body" style={{ marginBottom: 14 }} aria-labelledby="ai-local-probe-result">
-      <h3 id="ai-local-probe-result">{t('ai.extensions.probeResult')}</h3>
-      <p role="status" className="notice">{t(probe.localEnabled ? 'ai.extensions.probeQualified' : 'ai.extensions.probeUnqualified')}</p>
-      <Literal value={probe} />
-    </div>}
 
     <div className="extension-body">
       <div className="ai-form-grid" style={{ marginBottom: 12 }}>
@@ -226,11 +205,11 @@ export function AiExtensionPanel({ section, settings, available, disabled, onDir
           </div>
         </div>}
       </div>
-      <AiSchemaForm key={formKey} contract={workflows[kind].schema as z.ZodType<Record<string, unknown>>} initialValue={initial} idPrefix="extension" submitKey="ai.extensions.preview" requireDirty={false} clearDirtyOnSubmit={false} onDirty={value => { if (locked) return; setDirty(value); if (value) { setReview(undefined); setProbe(undefined); setCopied(false); } }} onSave={async body => {
+      <AiSchemaForm key={formKey} contract={workflows[kind].schema as z.ZodType<Record<string, unknown>>} initialValue={initial} idPrefix="extension" submitKey="ai.extensions.preview" requireDirty={false} clearDirtyOnSubmit={false} onDirty={value => { if (locked) return; setDirty(value); if (value) { setReview(undefined); setCopied(false); } }} onSave={async body => {
         if (locked) return;
         setSizeError(false); setReview(undefined); setError(undefined);
         if (new TextEncoder().encode(JSON.stringify(body)).byteLength > 32_768) { setSizeError(true); return; }
-        if (['mcp', 'local', 'stdio'].includes(kind) && !(body.profile as { scope?: unknown }).scope) { setError('INVALID_INPUT'); return; }
+        if ((kind === 'mcp' || kind === 'stdio') && !(body.profile as { scope?: unknown }).scope) { setError('INVALID_INPUT'); return; }
         await submit({ kind, body });
       }} />
 
@@ -242,8 +221,7 @@ export function AiExtensionPanel({ section, settings, available, disabled, onDir
         {copied && <p role="status" className="help">{t('ai.extensions.copied')}</p>}{copyFailed && <p role="status" className="help">{t('ai.extensions.copyFallback')}</p>}
         <p className="help">{t('ai.extensions.activation')}</p>{review.proposal.kind === 'install' || review.proposal.kind === 'skill' ? <details><summary>{t('ai.extensions.submitted')}</summary><Preview proposal={review.proposal} /></details> : <><h4>{t('ai.extensions.submitted')}</h4><Preview proposal={review.proposal} /></>}
         {'manifest' in review.result ? <><Scopes scopes={review.result.scopes} /><h4>{review.result.name}</h4><Literal value={review.result.description} /><h4>{t('ai.extensions.manifest')}</h4>{review.result.manifest.map(file => <p className="help" style={{ overflowWrap: 'anywhere' }} key={file.path}><code>{file.path}</code><br /><code>{file.sha256}</code></p>)}<Literal value={review.result.body} /><h4>{t('ai.extensions.declaredTools')}</h4><Literal value={review.result.declaredTools} /><h4>{t('ai.fields.tools')}</h4><Literal value={review.result.tools} /></>
-          : 'tools' in review.result ? <><h4>{t('ai.extensions.toolSchemas')}</h4>{review.result.tools.map(item => <details key={item.name} open><summary>{item.name}</summary><Literal value={item} /></details>)}<h4>{t('ai.extensions.discovery')}</h4><Literal value={review.result.review} /></>
-            : <><p className="notice">{t('ai.extensions.localReviewHelp')}</p><Literal value={review.result} /></>}
+          : <><h4>{t('ai.extensions.toolSchemas')}</h4>{review.result.tools.map(item => <details key={item.name} open><summary>{item.name}</summary><Literal value={item} /></details>)}<h4>{t('ai.extensions.discovery')}</h4><Literal value={review.result.review} /></>}
         {localReview && !status?.localEnabled && <p className="notice">{t('ai.extensions.activationNeedsQualification')}</p>}
         <button type="button" className="primary" disabled={locked || dirty || localReview && !status?.localEnabled} onClick={() => { void activateReviewed(); }}>{t('ai.extensions.activate')}</button>
       </div>}

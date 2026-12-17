@@ -44,9 +44,7 @@ function settings(tools = ['core.info']): AiSettings {
       allowedOrigins: ['https://provider.invalid'], credentialRef: 'env:MOCK_PROVIDER' }],
     presets: [{ id: 'fixed', providerId: 'mock', model: 'mock-model', tools,
       inputCapabilities: ['text', 'image', 'audio', 'document'], outputCapabilities: ['text'],
-      budget: { maxInputTokens: 32768, maxOutputTokens: 1024, maxToolCalls: 4, maxDurationMs: 10000, maxCostMicros: 100 },
-      // Explicit zero prices are valid only for this injected, non-billable test provider.
-      pricing: { currency: 'CNY', inputMicrosPerMillion: 0, outputMicrosPerMillion: 0 } }],
+      budget: { maxInputTokens: 32768, maxOutputTokens: 1024, maxToolCalls: 4, maxDurationMs: 10000 } }],
     grants: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(subjectId => ({ id: `user${subjectId}`, kind: 'private', subjectId, presetId: 'fixed' }))
       .concat([{ id: 'group100', kind: 'group', subjectId: -100, presetId: 'fixed' }]),
   });
@@ -239,7 +237,7 @@ describe('real AI service and Action executor boundary', () => {
     const definition = { title: 'Owned daily query', instruction: 'Read runtime information.',
       trigger: { kind: 'once', at: new Date(Date.now() + 60_000).toISOString(), timeZone: 'UTC' },
       tools: ['core.info'], expiresAt: new Date(Date.now() + 86_400_000).toISOString(), maxRuns: 1,
-      maxInputTokens: 10_000, maxOutputTokens: 100, maxCostMicros: 100 };
+      maxInputTokens: 10_000, maxOutputTokens: 100 };
     f.generate.mockImplementationOnce(async request => calls(request, [{ action: 'ai.automations.create', arguments: { definition } }]))
       .mockResolvedValueOnce(final('scheduled'));
     const ticket = await start(f);
@@ -270,18 +268,20 @@ describe('real AI service and Action executor boundary', () => {
     expect(await f.executor.confirm(alice(), affected.confirmation.token)).toMatchObject({ error: { code: 'CONFIRMATION_EXPIRED' } });
   });
 
-  it('uses the remaining whole-run token budget and releases known pre-inference failures', async () => {
+  it('applies per-request token limits and records settled token consumption stats', async () => {
     const selected = settings(); selected.presets[0]!.budget.maxInputTokens = 32_768; selected.presets[0]!.budget.maxOutputTokens = 1024;
     const f = await fixture({ settings: selected });
     f.generate.mockImplementationOnce(async request => ({ ...calls(request, [{ action: 'core.info' }]),
-      usage: { inputTokens: 20, outputTokens: 1000, billable: false } })).mockImplementationOnce(async request => {
-      expect(request.maxInputTokens).toBe(32_748); expect(request.maxOutputTokens).toBe(24); return final();
+      usage: { inputTokens: 20, outputTokens: 1000, billable: true } })).mockImplementationOnce(async request => {
+      expect(request.maxInputTokens).toBe(32_768); expect(request.maxOutputTokens).toBe(1024);
+      return { ...final(), usage: { inputTokens: 45, outputTokens: 15, billable: true } };
     });
     await settled(f, (await start(f)).runId);
+    expect(f.store.usageSummary()).toEqual({ requests: 1, inputTokens: 65, outputTokens: 1015 });
     const { AiProtocolError } = await import('../src/ai/transport.js');
     f.generate.mockRejectedValueOnce(new AiProtocolError('UNSUPPORTED', undefined, false));
     await settled(f, (await start(f)).runId, alice(), 'failed');
-    expect(f.store.safeStatus().reservedCostMicros).toBe(0);
+    expect(f.store.usageSummary()).toEqual({ requests: 2, inputTokens: 65, outputTokens: 1015 });
   });
 
   it('does not send private RSS source URLs or access tokens to the model', async () => {
@@ -329,7 +329,6 @@ describe('real AI service and Action executor boundary', () => {
       expect(f.ai.runView(alice(), ticket.runId)).toMatchObject({ state: 'failed', error: 'CONFIRMATION_EXPIRED' });
       expect(execute).not.toHaveBeenCalled();
       expect(f.store.hasPendingRun(aiScope(alice()), ticket.conversationId)).toBe(false);
-      expect(f.store.safeStatus().reservedCostMicros).toBe(0);
       expect(f.delivery.retire).toHaveBeenCalledWith(expect.objectContaining({ runId: ticket.runId, conversationId: ticket.conversationId, actorId: 3 }));
     } finally { vi.useRealTimers(); }
   });
@@ -386,7 +385,6 @@ describe('real AI service and Action executor boundary', () => {
     await settled(f, ticket.runId, group());
     expect(f.generate).toHaveBeenCalledTimes(2); expect(native).toHaveBeenCalledTimes(1);
     expect(f.delivery.completed).toHaveBeenCalledTimes(1);
-    expect(f.store.safeStatus()).toMatchObject({ reservedCostMicros: 0, settledCostMicros: 0 });
     expect(f.store.conversationHistory(aiScope(group()), ticket.conversationId).items.map(turn => turn.role)).toEqual(['user', 'tool', 'tool', 'assistant']);
   });
 
@@ -585,7 +583,7 @@ describe('AI approvals and uncertain outcomes', () => {
     for (const foreign of [group(4), group(3, 8), alice(), group(1)]) {
       expect(await f.executor.execute(foreign, 'ai.run.confirm', { runId: ticket.runId, token: confirmation.token })).toHaveProperty('error');
     }
-    expect(native).not.toHaveBeenCalled(); expect(f.store.safeStatus().reservedCostMicros).toBe(100);
+    expect(native).not.toHaveBeenCalled();
     data(await f.executor.execute(group(), 'ai.run.confirm', { runId: ticket.runId, token: confirmation.token }));
     await settled(f, ticket.runId, group());
     expect(native).toHaveBeenCalledTimes(1); expect(f.generate).toHaveBeenCalledTimes(2);
@@ -767,13 +765,13 @@ describe('AI files, cancellation and durable safety', () => {
     if (kind === 'stream') expect(f.delivery.progress).not.toHaveBeenCalled();
   });
 
-  it('retains a conservative reservation when a successful response has unknown usage', async () => {
-    const selected = settings(); selected.limits.dailyCostMicros = 100;
-    const f = await fixture({ settings: selected }); f.generate.mockResolvedValue({ ...final(), usage: { billable: 'unknown' } });
+  it('settles zero-token stats cleanly when a successful response omits usage counts', async () => {
+    const f = await fixture(); f.generate.mockResolvedValue({ ...final(), usage: { billable: 'unknown' } });
     await settled(f, (await start(f)).runId);
-    expect(f.store.safeStatus()).toMatchObject({ reservedCostMicros: 100, settledCostMicros: 0 });
-    const second = await start(f); await settled(f, second.runId, alice(), 'failed');
-    expect(f.ai.runView(alice(), second.runId).error).toBe('AI_BUDGET_LIMIT'); expect(f.generate).toHaveBeenCalledTimes(1);
+    expect(f.store.usageSummary()).toEqual({ requests: 1, inputTokens: 0, outputTokens: 0 });
+    await settled(f, (await start(f)).runId);
+    expect(f.generate).toHaveBeenCalledTimes(2);
+    expect(f.store.usageSummary()).toEqual({ requests: 2, inputTokens: 0, outputTokens: 0 });
   });
 
   it('fails closed for a missing or wrong master key without resetting recoverable encrypted state', async () => {
@@ -815,10 +813,10 @@ describe('AI files, cancellation and durable safety', () => {
   });
 });
 
-describe('usage budgets and scoped policy invalidation', () => {
+describe('usage limits and scoped policy invalidation', () => {
   it.each(['openai-chat-completions', 'openai-responses'] as const)('uses real %s vision payloads and scoped rehydration through a tool call', async protocol => {
     const selected = settings(['fixture.read']); const preset = selected.presets[0]!;
-    preset.budgetMode = 'usage'; preset.budget = aiInteractiveBudget();
+    preset.budget = aiInteractiveBudget();
     selected.providers[0] = { ...selected.providers[0]!, protocol, baseUrl: 'https://vision.example.com/gateway/v1', allowedOrigins: ['https://vision.example.com'] };
     const f = await fixture({ settings: selected, realProvider: true });
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/ZxkAAAAASUVORK5CYII=', 'base64');
@@ -846,7 +844,6 @@ describe('usage budgets and scoped policy invalidation', () => {
     const transport = createAiTransport({ request, lookup: async () => [{ address: '8.8.8.8', family: 4 }] });
     const native = await import('../src/ai/providers.js'); const factory = native.createAiProvider;
     vi.spyOn(native, 'createAiProvider').mockImplementation((profile, dependencies) => {
-      expect(profile.mediaTokenPolicy).toBe('bounded');
       return factory(profile, { ...dependencies, transport });
     });
     const ticket = await start(f, alice(), { attachments: [reference] }); await settled(f, ticket.runId);
@@ -864,24 +861,6 @@ describe('usage budgets and scoped policy invalidation', () => {
     expect(f.delivery.completed).toHaveBeenCalledWith(expect.anything(), 'Image understood', expect.any(AbortSignal));
   });
 
-  it('does not weaken a cost budget to obtain compatible vision', async () => {
-    const selected = settings(); selected.providers[0]!.protocol = 'openai-chat-completions';
-    selected.providers[0]!.baseUrl = 'https://vision.example.com/v1'; selected.providers[0]!.allowedOrigins = ['https://vision.example.com'];
-    const f = await fixture({ settings: selected, realProvider: true });
-    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/ZxkAAAAASUVORK5CYII=', 'base64');
-    f.download.mockResolvedValue(png);
-    const reference = await f.ai.capture(alice(), { fileId: 'photo', uniqueId: 'unique-photo', name: 'photo.png', size: png.length, kind: 'image', mimeType: 'image/png' });
-    const request = vi.fn<AiHttpTransport>(async () => { throw new Error('No inference is authorized'); });
-    const native = await import('../src/ai/providers.js'); const factory = native.createAiProvider;
-    vi.spyOn(native, 'createAiProvider').mockImplementation((profile, dependencies) => {
-      expect(profile.mediaTokenPolicy).toBe('strict');
-      return factory(profile, { ...dependencies, transport: createAiTransport({ request, lookup: async () => [{ address: '8.8.8.8', family: 4 }] }) });
-    });
-    const ticket = await start(f, alice(), { attachments: [reference] }); await settled(f, ticket.runId, alice(), 'failed');
-    expect(f.ai.runView(alice(), ticket.runId).error).toBe('AI_MEDIA_COUNT_UNAVAILABLE'); expect(request).not.toHaveBeenCalled();
-    expect(f.store.safeStatus().reservedCostMicros).toBe(0);
-  });
-
   it('reports disabled image input before downloading, but does not require vision for sticker metadata only', async () => {
     const selected = settings(); selected.presets[0]!.inputCapabilities = ['text'];
     const f = await fixture({ settings: selected });
@@ -894,12 +873,12 @@ describe('usage budgets and scoped policy invalidation', () => {
     expect(f.generate.mock.calls[0]![0].messages.flatMap(message => message.content).every(part => part.type === 'text')).toBe(true);
   });
 
-  it('reports a missing chat credential without a provider request or retained cost', async () => {
+  it('reports a missing chat credential without a provider request', async () => {
     const selected = settings(); selected.providers[0]!.credentialRef = 'env:MISSING';
     const f = await fixture({ settings: selected });
     const ticket = await start(f); await settled(f, ticket.runId, alice(), 'failed');
     expect(f.ai.runView(alice(), ticket.runId).error).toBe('AI_PROVIDER_AUTH');
-    expect(f.generate).not.toHaveBeenCalled(); expect(f.store.safeStatus().reservedCostMicros).toBe(0);
+    expect(f.generate).not.toHaveBeenCalled();
   });
 
   it.each([['OUTPUT_LIMIT', 'AI_OUTPUT_LIMIT'], ['INCOMPLETE', 'AI_RESPONSE_INCOMPLETE'], ['QUOTA', 'AI_PROVIDER_QUOTA'],
@@ -935,7 +914,7 @@ describe('usage budgets and scoped policy invalidation', () => {
   });
 
   it('gives full per-request output and a final answer after the last allowed tool', async () => {
-    const selected = settings(['fixture.read']); selected.presets[0]!.budgetMode = 'usage'; delete selected.presets[0]!.pricing;
+    const selected = settings(['fixture.read']);
     selected.presets[0]!.budget = { ...aiInteractiveBudget(), maxToolCalls: 1 };
     const f = await fixture({ settings: selected }); register(f, 'fixture.read', () => true);
     const text = 'A full answer with evidence. '.repeat(700);
@@ -951,17 +930,9 @@ describe('usage budgets and scoped policy invalidation', () => {
     expect(f.store.getSettings().settings.presets[0]!.budget).toEqual(selected.presets[0]!.budget);
   });
 
-  it.each([undefined, 'cost'] as const)('rejects unpriced tools early in %s cost mode', async budgetMode => {
-    const selected = settings(); delete selected.presets[0]!.pricing;
-    if (budgetMode) selected.presets[0]!.budgetMode = budgetMode;
-    const f = await fixture({ settings: selected });
-    expect(await f.executor.execute(alice(), 'ai.run.start', { text: 'hello' })).toMatchObject({ error: { code: 'AI_PRICING_REQUIRED' } });
-    expect(f.generate).not.toHaveBeenCalled(); expect(f.store.safeStatus().turns).toBe(0);
-  });
-
-  it.each([true, false])('continues bounded tools without prices when usage is known=%s', async known => {
-    const selected = settings(['fixture.read']); delete selected.presets[0]!.pricing; selected.presets[0]!.budgetMode = 'usage';
-    selected.limits.dailyCostMicros = 0; selected.limits.dailyRuns = 2;
+  it.each([true, false])('continues bounded tools and enforces global dailyRuns when usage is known=%s', async known => {
+    const selected = settings(['fixture.read']);
+    selected.limits.dailyRuns = 2;
     const f = await fixture({ settings: selected }); const native = vi.fn(() => true); register(f, 'fixture.read', native);
     f.generate.mockImplementation(async request => {
       const result = request.continuation ? final() : calls(request, [{ action: 'fixture.read' }]);
@@ -969,7 +940,7 @@ describe('usage budgets and scoped policy invalidation', () => {
     });
     const first = await start(f); await settled(f, first.runId);
     expect(native).toHaveBeenCalledOnce(); expect(f.generate).toHaveBeenCalledTimes(2);
-    expect(f.store.safeStatus()).toMatchObject({ reservedCostMicros: 100, settledCostMicros: 0 });
+    expect(f.store.usageSummary()).toEqual({ requests: 1, inputTokens: known ? 40 : 0, outputTokens: known ? 10 : 0 });
     const requests = f.generate.mock.calls.map(([request]) => request);
     if (!known) {
       const budget = selected.presets[0]!.budget;
@@ -985,7 +956,7 @@ describe('usage budgets and scoped policy invalidation', () => {
   });
 
   it('bounds calls and reported tokens without pretending four bytes is a token limit', async () => {
-    const selected = settings(['fixture.read']); delete selected.presets[0]!.pricing; selected.presets[0]!.budgetMode = 'usage';
+    const selected = settings(['fixture.read']);
     selected.presets[0]!.budget.maxToolCalls = 1;
     const f = await fixture({ settings: selected }); const native = vi.fn(() => true); register(f, 'fixture.read', native);
     f.generate.mockImplementation(async request => ({ ...calls(request, [{ action: 'fixture.read' }]), usage: { billable: 'unknown' } }));
@@ -1102,44 +1073,40 @@ describe('search readiness, accounting and real model roundtrips', () => {
     const f = await fixture({ settings: selected, retrievalNetwork: { request, lookup } });
     expect((await f.executor.discoverTools(alice())).map(tool => tool.id)).toEqual(['core.info']);
     expect(await f.executor.execute(alice(), 'ai.search', { query: 'public information' })).toMatchObject({ error: { code: 'AI_SEARCH_UNAVAILABLE' } });
-    expect(request).not.toHaveBeenCalled(); expect(f.store.safeStatus().reservedCostMicros).toBe(0);
+    expect(request).not.toHaveBeenCalled();
   });
 
-  it.each([[401, 'AI_PROVIDER_AUTH'], [429, 'AI_PROVIDER_QUOTA'], [503, 'UNAVAILABLE']] as const)('refunds confirmed HTTP %i failures instead of exhausting the daily budget', async (status, code) => {
-    const selected = searchSettings(); selected.limits.dailyCostMicros = 5000;
+  it.each([[401, 'AI_PROVIDER_AUTH'], [429, 'AI_PROVIDER_QUOTA'], [503, 'UNAVAILABLE']] as const)('maps confirmed HTTP %i failures without leaking upstream body', async (status, code) => {
+    const selected = searchSettings();
     const request = vi.fn<AiHttpTransport>(async () => ({ status, headers: {}, body: Readable.from(['private upstream error body']) }));
     const f = await fixture({ settings: selected, retrievalNetwork: { request, lookup } });
     for (let index = 0; index < 3; index++) {
       expect(await f.executor.execute(alice(), 'ai.search', { query: 'public information' })).toMatchObject({ error: { code } });
-      expect(f.store.safeStatus()).toMatchObject({ reservedCostMicros: 0, settledCostMicros: 0 });
     }
     expect(request).toHaveBeenCalledTimes(3); expect(JSON.stringify(f.audit.mock.calls)).not.toContain('private upstream error body');
   });
 
-  it('keeps ambiguous dispatched failures reserved, but refunds blocked fetches before dispatch', async () => {
-    const selected = searchSettings(); selected.limits.dailyCostMicros = 5000;
+  it('blocks private fetches before dispatch and maps network failures without leaking detail', async () => {
+    const selected = searchSettings();
     const request = vi.fn<AiHttpTransport>(async () => { throw new Error('untrusted network detail'); });
     const f = await fixture({ settings: selected, retrievalNetwork: { request, lookup } });
     expect(await f.executor.execute(alice(), 'ai.fetch', { url: 'http://127.0.0.1/private' })).toMatchObject({ error: { code: 'INVALID_INPUT' } });
-    expect(request).not.toHaveBeenCalled(); expect(f.store.safeStatus().reservedCostMicros).toBe(0);
+    expect(request).not.toHaveBeenCalled();
     expect(await f.executor.execute(alice(), 'ai.search', { query: 'public information' })).toMatchObject({ error: { code: 'UNAVAILABLE' } });
-    expect(f.store.safeStatus().reservedCostMicros).toBe(5000);
-    expect(await f.executor.execute(alice(), 'ai.search', { query: 'another query' })).toMatchObject({ error: { code: 'AI_BUDGET_LIMIT' } });
     expect(request).toHaveBeenCalledOnce(); expect(JSON.stringify(f.audit.mock.calls)).not.toContain('untrusted network detail');
   });
 
-  it('refunds DNS failures before the search request is dispatched', async () => {
-    const selected = searchSettings(); selected.limits.dailyCostMicros = 5000;
+  it('rejects DNS failures before the search request is dispatched', async () => {
+    const selected = searchSettings();
     const request = vi.fn<AiHttpTransport>(async () => { throw new Error('No dispatch expected'); });
     const f = await fixture({ settings: selected, retrievalNetwork: { request, lookup: async () => { throw new Error('DNS unavailable'); } } });
     for (let index = 0; index < 2; index++) {
       expect(await f.executor.execute(alice(), 'ai.search', { query: 'public information' })).toMatchObject({ error: { code: 'UNAVAILABLE' } });
-      expect(f.store.safeStatus()).toMatchObject({ reservedCostMicros: 0, settledCostMicros: 0 });
     }
     expect(request).not.toHaveBeenCalled();
   });
 
-  it('applies configured result limits and accepts 128 Unicode code points through the Action', async () => {
+  it('applies configured result limits up to 50 and accepts 128 Unicode code points through ai.search', async () => {
     const request = vi.fn<AiHttpTransport>(async () => ({ status: 200, headers: { 'content-type': 'application/json' }, body: Readable.from([Buffer.from(JSON.stringify({ results: [result] }))]) }));
     const f = await fixture({ settings: searchSettings(), retrievalNetwork: { request, lookup } });
     expect((await f.executor.discoverTools(alice())).map(tool => tool.id)).toEqual(['core.info', 'ai.search', 'ai.fetch']);
@@ -1151,11 +1118,34 @@ describe('search readiness, accounting and real model roundtrips', () => {
     expect(request).toHaveBeenCalledOnce();
   });
 
+  it('returns up to 20 results when search.maxResults is 20 for both explicit count=20 and omitted count', async () => {
+    const selected = settings(['ai.search', 'ai.fetch']);
+    selected.search = { enabled: true, engine: 'exa', maxResults: 20, credentialRef: 'env:MOCK_PROVIDER' };
+    const twenty = Array.from({ length: 20 }, (_, i) => ({
+      title: `Result ${i + 1}`,
+      url: `https://example.com/item/${i + 1}`,
+      highlights: [`Snippet ${i + 1}`],
+    }));
+    const request = vi.fn<AiHttpTransport>(async () => ({
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+      body: Readable.from([Buffer.from(JSON.stringify({ results: twenty }))]),
+    }));
+    const f = await fixture({ settings: selected, retrievalNetwork: { request, lookup } });
+    const explicit = data(await f.executor.execute(alice(), 'ai.search', { query: 'exa test', count: 20 })) as { results: unknown[]; citations: unknown[] };
+    expect(JSON.parse(request.mock.calls[0]![1].body.toString())).toMatchObject({ query: 'exa test', numResults: 20 });
+    expect(explicit.results).toHaveLength(20);
+    expect(explicit.citations).toHaveLength(20);
+    const defaulted = data(await f.executor.execute(alice(), 'ai.search', { query: 'exa default' })) as { results: unknown[]; citations: unknown[] };
+    expect(JSON.parse(request.mock.calls[1]![1].body.toString())).toMatchObject({ query: 'exa default', numResults: 20 });
+    expect(defaulted.results).toHaveLength(20);
+  });
+
   it('finishes a native model -> large search result -> native model roundtrip within real tool-result limits', async () => {
     const selected = searchSettings(); const preset = selected.presets[0]!;
     selected.providers[0]!.baseUrl = 'https://api.openai.com/v1'; selected.providers[0]!.allowedOrigins = ['https://api.openai.com'];
-    preset.budgetMode = 'usage'; delete preset.pricing; preset.outputCapabilities = ['text'];
-    preset.budget = { ...aiInteractiveBudget(), maxCostMicros: 100 };
+    preset.outputCapabilities = ['text'];
+    preset.budget = aiInteractiveBudget();
     const request = vi.fn<AiHttpTransport>(async () => ({ status: 200, headers: { 'content-type': 'application/json' },
       body: Readable.from([Buffer.from(JSON.stringify({ results: [result, { ...result, url: 'https://example.com/second', content: '\u754c'.repeat(5000), summary: '\u754c'.repeat(3000) }] }))]) }));
     const f = await fixture({ settings: selected, retrievalNetwork: { request, lookup } });
@@ -1180,7 +1170,7 @@ describe('search readiness, accounting and real model roundtrips', () => {
     expect(request).toHaveBeenCalledOnce(); expect(post).toHaveBeenCalledTimes(2);
     expect(requests.every(input => input.maxOutputTokens === 32_768)).toBe(true);
     expect(f.delivery.completed).toHaveBeenCalledWith(expect.anything(), reply, expect.any(AbortSignal));
-    expect(f.store.runGet(aiScope(alice()), ticket.runId)!.continuation).toMatchObject({ calls: 1, costMicros: 5000, billingUnknown: true });
+    expect(f.store.runGet(aiScope(alice()), ticket.runId)!.continuation).toMatchObject({ calls: 1 });
   });
 
   it('saves providers with inline vault credentials atomically and tests custom proxy connectivity', async () => {
@@ -1264,7 +1254,6 @@ describe('search readiness, accounting and real model roundtrips', () => {
     expect(fetchRes.results[0]?.title).toBe('Guide Page');
     expect(fetchRes.results[0]?.content).toContain('Pure HTTP body.');
     expect(fetchRes.results[0]?.content).not.toContain('evil()');
-    expect(f.store.safeStatus().settledCostMicros).toBe(0);
     // Private IP fetch is blocked before network dispatch.
     expect(await f.executor.execute(alice(), 'ai.fetch', { url: 'http://127.0.0.1/secret' })).toMatchObject({ error: { code: 'INVALID_INPUT' } });
   });
@@ -1319,7 +1308,7 @@ describe('search readiness, accounting and real model roundtrips', () => {
       outputCapabilities: ['text', 'image'],
       callable: true,
       tools: [],
-      budget: { maxInputTokens: 8192, maxOutputTokens: 2048, maxToolCalls: 0, maxDurationMs: 60_000, maxCostMicros: 50_000 },
+      budget: { maxInputTokens: 8192, maxOutputTokens: 2048, maxToolCalls: 0, maxDurationMs: 60_000 },
     });
     const f = await fixture({ settings: base, imageNetwork: { request, lookup } });
     f.generate
@@ -1376,7 +1365,7 @@ describe('search readiness, accounting and real model roundtrips', () => {
       outputCapabilities: ['text', 'image'],
       callable: true,
       tools: [],
-      budget: { maxInputTokens: 8192, maxOutputTokens: 2048, maxToolCalls: 0, maxDurationMs: 60_000, maxCostMicros: 50_000 },
+      budget: { maxInputTokens: 8192, maxOutputTokens: 2048, maxToolCalls: 0, maxDurationMs: 60_000 },
     });
     const f = await fixture({ settings: base, imageNetwork: { request, lookup } });
     f.generate
@@ -1461,7 +1450,7 @@ describe('search readiness, accounting and real model roundtrips', () => {
       outputCapabilities: ['text', 'image'],
       callable: true,
       tools: [],
-      budget: { maxInputTokens: 8192, maxOutputTokens: 2048, maxToolCalls: 0, maxDurationMs: 60_000, maxCostMicros: 50_000 },
+      budget: { maxInputTokens: 8192, maxOutputTokens: 2048, maxToolCalls: 0, maxDurationMs: 60_000 },
     });
     const f = await fixture({ settings: base, imageNetwork: { request, lookup } });
     f.download.mockResolvedValue(inputPng);
@@ -1576,9 +1565,9 @@ describe('search readiness, accounting and real model roundtrips', () => {
       { id: 'img-off', protocol: 'openai-chat-completions', baseUrl: 'https://off.example.org', allowedOrigins: ['https://off.example.org'], credentialRef: 'env:MOCK_PROVIDER', enabled: false },
     );
     withCallable.presets.push(
-      { id: 'I', providerId: 'img-on', model: 'img-model', inputCapabilities: ['text'], outputCapabilities: ['image'], callable: true, callableDescription: 'Poster generator', tools: [], budget: { maxInputTokens: 4096, maxOutputTokens: 1024, maxToolCalls: 0, maxDurationMs: 60_000, maxCostMicros: 50_000 } },
-      { id: 'D', providerId: 'img-off', model: 'img-model', inputCapabilities: ['text'], outputCapabilities: ['image'], callable: true, tools: [], budget: { maxInputTokens: 4096, maxOutputTokens: 1024, maxToolCalls: 0, maxDurationMs: 60_000, maxCostMicros: 50_000 } },
-      { id: 'H', providerId: 'img-on', model: 'img-model', inputCapabilities: ['text'], outputCapabilities: ['image'], callable: false, tools: [], budget: { maxInputTokens: 4096, maxOutputTokens: 1024, maxToolCalls: 0, maxDurationMs: 60_000, maxCostMicros: 50_000 } },
+      { id: 'I', providerId: 'img-on', model: 'img-model', inputCapabilities: ['text'], outputCapabilities: ['image'], callable: true, callableDescription: 'Poster generator', tools: [], budget: { maxInputTokens: 4096, maxOutputTokens: 1024, maxToolCalls: 0, maxDurationMs: 60_000 } },
+      { id: 'D', providerId: 'img-off', model: 'img-model', inputCapabilities: ['text'], outputCapabilities: ['image'], callable: true, tools: [], budget: { maxInputTokens: 4096, maxOutputTokens: 1024, maxToolCalls: 0, maxDurationMs: 60_000 } },
+      { id: 'H', providerId: 'img-on', model: 'img-model', inputCapabilities: ['text'], outputCapabilities: ['image'], callable: false, tools: [], budget: { maxInputTokens: 4096, maxOutputTokens: 1024, maxToolCalls: 0, maxDurationMs: 60_000 } },
     );
     const f1 = await fixture({ settings: withCallable });
     let capturedTools1: GenerationRequest['tools'];
@@ -1673,7 +1662,6 @@ describe('search readiness, accounting and real model roundtrips', () => {
         action: 'ai.ui.choices',
         arguments: {
           prompt: '**Which style do you prefer?**',
-          align: 'center',
           options: [
             { label: 'Watercolor', value: 'Use watercolor style', style: 'primary' },
             { label: 'Minimalist', value: 'Use minimalist style', style: 'default' },
@@ -1688,7 +1676,6 @@ describe('search readiness, accounting and real model roundtrips', () => {
       expect.objectContaining({ runId: ticket.runId }),
       {
         prompt: '**Which style do you prefer?**',
-        align: 'center',
         options: [
           { label: 'Watercolor', value: 'Use watercolor style', style: 'primary' },
           { label: 'Minimalist', value: 'Use minimalist style' },

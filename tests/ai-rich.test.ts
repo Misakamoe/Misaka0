@@ -40,10 +40,10 @@ describe('AI-only native Markdown rendering', () => {
     });
   });
 
-  it('renders nested styles, normal-sized headings, paragraphs, and hard/soft breaks exactly', () => {
+  it('renders nested styles, native headings, paragraphs, and hard/soft breaks exactly', () => {
     const content = aiAnswerContent('# Title\n\n**bold _italic ~~strike ==mark==~~_** and `code`\n\nline  \nbreak\\\nhard\nsoft');
     expect(content).toEqual({ blocks: [
-      paragraph({ type: 'bold', text: 'Title' }),
+      { type: 'heading', size: 1, text: 'Title' },
       paragraph([
         { type: 'bold', text: ['bold ', { type: 'italic', text: ['italic ',
           { type: 'strikethrough', text: ['strike ', { type: 'marked', text: 'mark' }] }] }] },
@@ -53,14 +53,14 @@ describe('AI-only native Markdown rendering', () => {
     ], skip_entity_detection: true });
   });
 
-  it('maps every heading level and setext headings to bold paragraphs, never heading IDs', () => {
+  it('maps every heading level and setext headings to native Telegram heading blocks', () => {
     for (let level = 1; level <= 6; level++) {
       expect(aiAnswerContent(`${'#'.repeat(level)} Heading`)).toEqual({
-        blocks: [paragraph({ type: 'bold', text: 'Heading' })], skip_entity_detection: true,
+        blocks: [{ type: 'heading', size: level, text: 'Heading' }], skip_entity_detection: true,
       });
     }
     expect(aiAnswerContent('Heading\n=======')).toEqual({
-      blocks: [paragraph({ type: 'bold', text: 'Heading' })], skip_entity_detection: true,
+      blocks: [{ type: 'heading', size: 1, text: 'Heading' }], skip_entity_detection: true,
     });
   });
 
@@ -106,9 +106,9 @@ describe('AI-only native Markdown rendering', () => {
     ], skip_entity_detection: true });
   });
 
-  it('renders GFM table cells, alignment, header flags, and inline formatting exactly', () => {
+  it('renders GFM table cells, alignment, header flags, striped borders, and inline formatting exactly', () => {
     expect(aiAnswerContent('| Left | Mid | Right |\n| :--- | :---: | ---: |\n| **a** | `b` | [c](http://localhost:8080/c) |\n| d | e | f |'))
-      .toEqual({ blocks: [{ type: 'table', is_bordered: true, is_compact: true, cells: [
+      .toEqual({ blocks: [{ type: 'table', is_bordered: true, is_striped: true, is_compact: true, cells: [
         [{ text: 'Left', align: 'left', valign: 'top', is_header: true }, { text: 'Mid', align: 'center', valign: 'top', is_header: true }, { text: 'Right', align: 'right', valign: 'top', is_header: true }],
         [{ text: { type: 'bold', text: 'a' }, align: 'left', valign: 'top' }, { text: { type: 'code', text: 'b' }, align: 'center', valign: 'top' },
           { text: { type: 'url', text: 'c', url: 'http://localhost:8080/c' }, align: 'right', valign: 'top' }],
@@ -153,7 +153,7 @@ describe('AI-only native Markdown rendering', () => {
 
   it('does not hide frontmatter', () => {
     expect(aiAnswerContent('---\nkey: value\n---')).toEqual({
-      blocks: [{ type: 'divider' }, paragraph({ type: 'bold', text: 'key: value' })], skip_entity_detection: true,
+      blocks: [{ type: 'divider' }, { type: 'heading', size: 2, text: 'key: value' }], skip_entity_detection: true,
     });
   });
 
@@ -382,13 +382,54 @@ describe('AI rich presentation safety', () => {
     });
   });
 
-  it('resolves ordinary reference links while preserving unsupported footnotes', () => {
+  it('resolves ordinary reference links and renders native footnotes, rich inline/block tags, mailto/tel, and tg://time', () => {
     expect(aiAnswerContent('[label][ref]\n\n[ref]: https://localhost:8080/path')).toEqual({
       blocks: [paragraph({ type: 'url', text: 'label', url: 'https://localhost:8080/path' })], skip_entity_detection: true,
     });
-    for (const source of ['text[^note]\n\n[^note]: **full** definition', '[^unused]: keep definition']) {
-      expect(aiAnswerContent(source)).toEqual(literal(source));
-    }
+    expect(aiAnswerContent('text[^note]\n\n[^note]: **full** definition')).toEqual({
+      blocks: [
+        paragraph(['text', { type: 'reference_link', text: '[1]', reference_name: 'note' }]),
+        { type: 'divider' },
+        { type: 'footer', text: ['[1] ', { type: 'reference', name: 'note', text: [{ type: 'bold', text: 'full' }, ' definition'] }] },
+      ],
+      skip_entity_detection: true,
+    });
+    expect(aiAnswerContent('[^unused]: keep definition')).toEqual(literal('[^unused]: keep definition'));
+
+    expect(aiAnswerContent('H<sub>2</sub>O and x<sup>2</sup>, <u>under **bold**</u>, <ins>ins</ins>, <mark>hi</mark>, <tg-spoiler>shh</tg-spoiler>')).toEqual({
+      blocks: [paragraph([
+        'H', { type: 'subscript', text: '2' }, 'O and x', { type: 'superscript', text: '2' },
+        ', ', { type: 'underline', text: ['under ', { type: 'bold', text: 'bold' }] },
+        ', ', { type: 'underline', text: 'ins' },
+        ', ', { type: 'marked', text: 'hi' },
+        ', ', { type: 'spoiler', text: 'shh' },
+      ])],
+      skip_entity_detection: true,
+    });
+
+    expect(aiAnswerContent('<details open><summary>More **info**</summary>\n\n- item\n</details>\n\n<aside>Pull quote<cite>Author</cite></aside>\n\n<footer>Muted note</footer>\n\n<blockquote expandable>Long quote<cite>Ref</cite></blockquote>')).toEqual({
+      blocks: [
+        {
+          type: 'details',
+          is_open: true,
+          summary: { type: 'bold', text: ['More ', { type: 'bold', text: 'info' }] },
+          blocks: [{ type: 'list', items: [{ blocks: [paragraph('item')] }] }],
+        },
+        { type: 'pullquote', text: 'Pull quote', credit: 'Author' },
+        { type: 'footer', text: 'Muted note' },
+        { type: 'expandable_blockquote', blocks: [paragraph('Long quote')], credit: 'Ref' },
+      ],
+      skip_entity_detection: true,
+    });
+
+    expect(aiAnswerContent('[mail](mailto:user@example.test) [call](tel:+123456789) ![22:45](tg://time?unix=1647531900&format=wDT)')).toEqual({
+      blocks: [paragraph([
+        { type: 'email_address', text: 'mail', email_address: 'user@example.test' }, ' ',
+        { type: 'phone_number', text: 'call', phone_number: '+123456789' }, ' ',
+        { type: 'date_time', text: '22:45', unix_time: 1647531900, date_time_format: 'wDT' },
+      ])],
+      skip_entity_detection: true,
+    });
   });
 
   it('falls back to the whole source on unknown AST, unsupported inline styles, or parser failure', () => {

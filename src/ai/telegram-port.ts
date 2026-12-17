@@ -36,16 +36,21 @@ export interface AiChoiceOption {
 export interface AiChoicePrompt {
   prompt: string;
   options: readonly AiChoiceOption[];
-  align?: 'left' | 'center' | 'right';
 }
+
+export type AiRunStatus =
+  | { phase: 'thinking' }
+  | { phase: 'generating' }
+  | { phase: 'tool'; tool: string; detail?: string };
 
 export interface AiDelivery {
   started(target: AiDeliveryTarget, signal: AbortSignal): Promise<void>;
+  status?(target: AiDeliveryTarget, status: AiRunStatus, signal: AbortSignal): Promise<void>;
   reasoning?(target: AiDeliveryTarget, text: string, signal: AbortSignal): Promise<void>;
   progress(target: AiDeliveryTarget, text: string, signal: AbortSignal): Promise<void>;
   approval(target: AiDeliveryTarget, confirmation: Confirmation, tool: string, signal: AbortSignal, input?: AiJsonValue): Promise<void>;
   choices?(target: AiDeliveryTarget, prompt: AiChoicePrompt, signal: AbortSignal): Promise<number | undefined>;
-  completed(target: AiDeliveryTarget, text: string, signal: AbortSignal): Promise<number | undefined>;
+  completed(target: AiDeliveryTarget, text: string, signal: AbortSignal): Promise<number | number[] | undefined>;
   failed(target: AiDeliveryTarget, code: string, signal: AbortSignal, partialText?: string): Promise<void>;
   retire(target: AiDeliveryTarget): Promise<void>;
   file(target: AiDeliveryTarget, file: AiOutputFile, signal: AbortSignal): Promise<number | void>;

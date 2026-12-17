@@ -5,7 +5,7 @@ import { nextAutomationTime, validateAutomation } from '../src/ai/automation.js'
 const now = Date.parse('2026-11-11T00:00:00Z');
 const definition = () => automationDefinitionSchema.parse({ title: 'Daily test', instruction: 'Summarize weather.',
   trigger: { kind: 'interval', startAt: '2026-11-11T00:05:00Z', minutes: 5, timeZone: 'Asia/Tokyo' },
-  tools: ['weather.query'], expiresAt: '2026-11-12T00:00:00Z', maxRuns: 10, maxInputTokens: 1000, maxOutputTokens: 200, maxCostMicros: 1000 });
+  tools: ['weather.query'], expiresAt: '2026-11-12T00:00:00Z', maxRuns: 10, maxInputTokens: 1000, maxOutputTokens: 200 });
 
 describe('declarative automation scheduling', () => {
   it('requires strict explicit scope, timezone, expiry, and budgets', () => {

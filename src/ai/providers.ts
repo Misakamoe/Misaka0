@@ -29,8 +29,6 @@ export interface ProviderProfile {
   reasoningEffort?: 'low' | 'medium' | 'high' | 'xhigh';
   /** Optional admin-configured custom HTTP request headers. */
   headers?: Record<string, string>;
-  /** Bounded usage permits media without a preflight token counter; strict budgets do not. */
-  mediaTokenPolicy?: 'strict' | 'bounded';
 }
 export interface ProviderTool { name: string; description: string; inputSchema: Record<string, unknown> }
 export interface ProviderToolCall { id: string; name: string; arguments: Record<string, unknown> }
@@ -95,7 +93,7 @@ export interface AiProviderDependencies {
 }
 
 export function createAiProvider(input: ProviderProfile, dependencies: AiProviderDependencies = {}): AiProvider {
-  keys(input, ['protocol', 'origin', 'basePath', 'model', 'apiKey', 'capabilities', 'limits', 'anthropicVersion', 'retention', 'imageGeneration', 'audioVoice', 'chatTokenLimit', 'reasoningEffort', 'headers', 'mediaTokenPolicy']);
+  keys(input, ['protocol', 'origin', 'basePath', 'model', 'apiKey', 'capabilities', 'limits', 'anthropicVersion', 'retention', 'imageGeneration', 'audioVoice', 'chatTokenLimit', 'reasoningEffort', 'headers']);
   keys(input.capabilities, ['input', 'output']);
   // Snapshot the reviewed settings so mutation during a stream cannot change the credential destination.
   const profile = structuredClone(input);
@@ -111,7 +109,6 @@ export function createAiProvider(input: ProviderProfile, dependencies: AiProvide
   if (profile.anthropicVersion !== undefined && (profile.protocol !== 'anthropic-messages' || !/^\d{4}-\d{2}-\d{2}$/.test(profile.anthropicVersion))) throw new AiProtocolError('INVALID_INPUT', undefined, false);
   if (profile.retention !== undefined && !['standard', 'fable-30-days-approved'].includes(profile.retention)) throw new AiProtocolError('INVALID_INPUT', undefined, false);
   if (profile.chatTokenLimit !== undefined && (profile.protocol !== 'openai-chat-completions' || !['max_tokens', 'max_completion_tokens'].includes(profile.chatTokenLimit))) throw new AiProtocolError('INVALID_INPUT', undefined, false);
-  if (profile.mediaTokenPolicy !== undefined && !['strict', 'bounded'].includes(profile.mediaTokenPolicy)) throw new AiProtocolError('INVALID_INPUT', undefined, false);
   if (profile.imageGeneration && (profile.protocol !== 'openai-responses' || !profile.capabilities.output.includes('image')
     || !/^[a-zA-Z0-9._-]{1,100}$/.test(profile.imageGeneration.model) || !['png', 'jpeg', 'webp'].includes(profile.imageGeneration.outputFormat))) throw new AiProtocolError('UNSUPPORTED', undefined, false);
   if (profile.audioVoice && (profile.protocol !== 'google-generate-content' || !profile.capabilities.output.includes('audio')
@@ -160,7 +157,6 @@ export function createAiProvider(input: ProviderProfile, dependencies: AiProvide
             || profile.protocol === 'openai-chat-completions' && (part.type === 'file' || part.type === 'audio' && !['audio/wav', 'audio/mpeg', 'audio/mp3'].includes(part.mimeType))) throw new AiProtocolError('UNSUPPORTED', undefined, false);
           const inline = inlineImageTransport(profile);
           if (inline && part.type !== 'image') throw new AiProtocolError('UNSUPPORTED', undefined, false);
-          if (inline && profile.mediaTokenPolicy !== 'bounded') throw new AiProtocolError('MEDIA_COUNT_UNAVAILABLE', undefined, false);
           if (!fileScope || !inline && !transport.request) throw new AiProtocolError('UNSUPPORTED', undefined, false);
           bytes += (inline || profile.protocol === 'anthropic-messages' ? Math.ceil(part.bytes.byteLength / 3) * 4 : part.bytes.byteLength) + 4096;
         }
@@ -203,7 +199,6 @@ export function createAiProvider(input: ProviderProfile, dependencies: AiProvide
     if (mediaCount + (continuation?.files?.length ?? 0) > 8) throw new AiProtocolError('TOO_LARGE', undefined, false);
     const files = mediaCount || continuation ? await import('./protocol-files.js') : undefined;
     if (files) files.validateContinuation(context, request.continuation);
-    if (context.files.some(ref => ref.storage === 'inline') && profile.mediaTokenPolicy !== 'bounded') throw new AiProtocolError('MEDIA_COUNT_UNAVAILABLE', undefined, false);
     // No provider SDKs or protocol execution code enters the idle application graph.
     const adapter = profile.protocol === 'anthropic-messages' ? await import('./protocol-anthropic.js')
       : profile.protocol === 'google-generate-content' ? await import('./protocol-google.js') : await import('./protocol-openai.js');

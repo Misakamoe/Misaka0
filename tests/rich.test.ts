@@ -6,9 +6,10 @@ import { helpMarkdown } from '../src/telegram/commands.js';
 import { buttonRows, callbacks, liveCallbacks, recordContent, richText, telegramMessage } from './support/telegram.js';
 
 describe('literal native panel content', () => {
-  it('converts ordinary keyboard rows without changing labels, callbacks, styles or copy text', () => {
+  it('converts ordinary keyboard rows including web_app without changing labels, callbacks, styles or copy text', () => {
     const keyboard = new InlineKeyboard().disabled('Personal settings').row()
       .text('English', 'lang:en').primary().text('Remove', 'remove').danger().row()
+      .webApp('Mini App', 'https://example.com/app').primary().row()
       .url('Website', 'https://example.com').row().copyText('Copy', 'literal copied text');
     const rows = richButtonRows(keyboard);
     expect(rows).toEqual(keyboard.inline_keyboard);
@@ -18,7 +19,6 @@ describe('literal native panel content', () => {
   });
 
   it.each([
-    { text: 'App', web_app: { url: 'https://example.com/app' } },
     { text: 'Login', login_url: { url: 'https://example.com/login', bot_username: 'another_bot' } },
     { text: 'Inline', switch_inline_query: 'query' },
     { text: 'This chat', switch_inline_query_current_chat: 'query' },

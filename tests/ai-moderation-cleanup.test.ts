@@ -165,7 +165,7 @@ describe('persisted provider cleanup recovery', () => {
       providers: f.settings.providers.map(item => ({ ...item, enabled: true })),
       presets: [{ id: 'group', providerId: 'mock', model: 'mock-model', system: '', tools: [],
         inputCapabilities: ['text', 'image'] as ['text', 'image'], outputCapabilities: ['text'] as ['text'],
-        budget: { maxInputTokens: 16_384, maxOutputTokens: 1000, maxCostMicros: 1000, maxToolCalls: 0, maxDurationMs: 30_000 } }],
+        budget: { maxInputTokens: 16_384, maxOutputTokens: 1000, maxToolCalls: 0, maxDurationMs: 30_000 } }],
       grants: [{ id: 'group', kind: 'group' as const, subjectId: -20, presetId: 'group' }],
     };
     f.store.updateSettings(settings, 1); f.store.close();

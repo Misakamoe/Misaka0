@@ -36,11 +36,41 @@
     "cgroupNote": "現在または親階層の cgroup 統計です。",
     "qualificationNote": "リアルタイム観測スナップショットです。",
     "v1Unavailable": "cgroup v1 は未対応です。",
-    "states": { "available": "同期済", "partial": "一部同期", "unavailable": "未接続" },
-    "scopes": { "current": "現在階層", "ancestor": "上位階層", "unavailable": "未接続" }
+    "states": {
+      "available": "同期済",
+      "partial": "一部同期",
+      "unavailable": "未接続"
+    },
+    "scopes": {
+      "current": "現在階層",
+      "ancestor": "上位階層",
+      "unavailable": "未接続"
+    }
   },
-  "languages": { "auto": "自動判別", "zh-CN": "简体中文", "zh-TW": "繁體中文", "en": "English", "ja": "日本語" },
-  "actions": { "save": "書き込み", "saving": "同期中...", "cancel": "中止", "confirm": "実行確認", "close": "閉じる", "retry": "再試行", "previous": "前へ", "next": "次へ", "add": "追加", "remove": "解除", "delete": "消去", "moveUp": "上へ", "moveDown": "下へ", "logout": "接続解除", "refresh": "再同期" },
+  "languages": {
+    "auto": "自動判別",
+    "zh-CN": "简体中文",
+    "zh-TW": "繁體中文",
+    "en": "English",
+    "ja": "日本語"
+  },
+  "actions": {
+    "save": "書き込み",
+    "saving": "同期中...",
+    "cancel": "中止",
+    "confirm": "実行確認",
+    "close": "閉じる",
+    "retry": "再試行",
+    "previous": "前へ",
+    "next": "次へ",
+    "add": "追加",
+    "remove": "解除",
+    "delete": "消去",
+    "moveUp": "上へ",
+    "moveDown": "下へ",
+    "logout": "接続解除",
+    "refresh": "再同期"
+  },
   "errors": {
     "AI_SEARCH_UNAVAILABLE": "書庫検索が無効か設定が不完全です、とミサカは報告します。",
     "AI_PROVIDER_AUTH": "API キーが無効または権限不足です。演算ノード設定をご確認ください、とミサカは注意喚起します。",
@@ -48,14 +78,11 @@
     "AI_PROVIDER_UNSUPPORTED": "現在の通信プロトコルはこの入出力に未対応です、とミサカは説明します。",
     "AI_INPUT_DISABLED": "現在の樹形図プリセットではこの入力形式が無効です、とミサカは確認しました。",
     "AI_OUTPUT_UNSUPPORTED": "この出力形式は未対応です。通常通信はテキストを選択してください、とミサカは助言します。",
-    "AI_MEDIA_COUNT_UNAVAILABLE": "この端末はメディアトークン事前計測に未対応です。使用量モードへ切り替えてください、とミサカは説明します。",
     "AI_CONTEXT_LIMIT": "コンテキスト容量が上限に達しました。新規セッションを開始するか上限を引き上げてください、とミサカは促します。",
     "AI_OUTPUT_LIMIT": "出力長の上限に達しました。続きを指示するか上限を引き上げてください、とミサカは補足します。",
     "AI_TOOL_LIMIT": "このサイクルの演算ツール呼び出し上限に達しました、とミサカは報告します。",
     "AI_DAILY_LIMIT": "本日のミサカネットワーク稼働回数上限に達しました。設定で調整可能です、とミサカは報告します。",
-    "AI_BUDGET_LIMIT": "費用予算の上限に到達しました。予算設定をご確認ください、とミサカは警告します。",
     "AI_RESPONSE_INCOMPLETE": "演算ノードとのリンクが途切れ、応答が不完全です、とミサカは遺憾ながら報告します。",
-    "AI_PRICING_REQUIRED": "金額モードには単価設定が必要です。または使用量モードへ変更してください、とミサカは説明します。",
     "INVALID_INPUT": "入力形式に不備があります。該当項目をご確認ください、とミサカは指摘します。",
     "FORBIDDEN": "現在の権限レベルではこの指令を実行できません、とミサカは拒否します。",
     "UNAUTHORIZED": "認証リンクが未確立です。先にログインしてください、とミサカは案内します。",
@@ -78,7 +105,14 @@
     "INVALID_OUTPUT": "ノードから異常な応答が返されました、とミサカは報告します。",
     "CAPACITY": "並列演算タスクが混み合っています。少し待って再試行してください、とミサカは報告します。"
   },
-  "states": { "disabled": "休眠中", "starting": "起動中", "running": "稼働中", "stopping": "停止中", "stopped": "停止済", "failed": "異常" },
+  "states": {
+    "disabled": "休眠中",
+    "starting": "起動中",
+    "running": "稼働中",
+    "stopping": "停止中",
+    "stopped": "停止済",
+    "failed": "異常"
+  },
   "yes": "はい",
   "no": "いいえ"
 }
