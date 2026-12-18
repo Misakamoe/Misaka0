@@ -193,7 +193,10 @@
       "busyPolicies": {
         "queue": "排队等待",
         "interject": "插话打断"
-      }
+      },
+      "privacyTitle": "本地敏感值脱敏",
+      "privacyHelp": "默认关闭。开启后，对话消息与文本附件中的 API Key、Token、密码及敏感 URL 参数会在写入历史和发给上游 AI 前于本地自动脱敏为加密占位符（{{SECRET:...}}）；私聊中 AI 调用本地工具时自动在本地还原，明文不经过上游模型。",
+      "redactSecrets": "发送给 AI 前启用本地敏感值脱敏"
     },
     "toolPicker": {
       "title": "工具",

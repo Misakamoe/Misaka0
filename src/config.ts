@@ -12,7 +12,7 @@ export interface StartupConfig {
   readonly requestTimeout: number;
   readonly dropPendingUpdates: boolean;
   readonly providers?: Readonly<{ exchangeRateKey?: string; coinGeckoKey?: string; openWeatherKey?: string; qweatherKey?: string; qweatherHost?: string; openMeteo?: boolean }>;
-  readonly ai?: Readonly<{ masterKey?: string; secrets: Readonly<Record<string, string>> }>;
+  readonly ai?: Readonly<{ masterKey?: string; redactSecrets?: boolean; secrets: Readonly<Record<string, string>> }>;
   readonly shuo?: Readonly<{ githubToken?: string }>;
   readonly web: Readonly<{
     enabled: boolean;
@@ -115,7 +115,8 @@ export async function loadConfig(options: { env?: NodeJS.ProcessEnv; cwd?: strin
       invalid.push(/^MISAKA_AI_SECRET_[A-Z0-9_]{1,48}$/.test(name) ? name : 'MISAKA_AI_SECRET');
     } else aiSecrets[id] = value;
   }
-  const ai = Object.freeze({ masterKey, secrets: Object.freeze(aiSecrets) });
+  const redactSecrets = boolean('AI_REDACT_SECRETS', false);
+  const ai = Object.freeze({ masterKey, ...(redactSecrets ? { redactSecrets: true } : {}), secrets: Object.freeze(aiSecrets) });
   const host = text('WEB_HOST', '127.0.0.1');
   if (!isIP(host) && host !== 'localhost') invalid.push('MISAKA_WEB_HOST');
   const port = integer('WEB_PORT', 8080, 1, 65535);

@@ -75,6 +75,9 @@ const aiAdminSelfUpdateSchema = z.strictObject({
     dailyRuns: z.number().int().min(0).max(100_000).optional(),
     busyPolicy: aiBusyPolicySchema.optional(),
   }).optional(),
+  privacy: z.strictObject({
+    redactSecrets: z.boolean().optional(),
+  }).optional(),
 });
 
 function buildAiDiagnostics(
@@ -175,11 +178,11 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
       return { ...snapshot, runtime, diagnostics: buildAiDiagnostics(snapshot, runtime) };
     } });
   executor.register({ ...admin, sources: ['telegram', 'http', 'ai'], aiVisible: true, id: 'ai.admin.settings.update', input: aiAdminSelfUpdateSchema, output: aiAdminSnapshotSchema, aiOutput: aiAdminSnapshotSchema, effect: 'permission',
-    aiDescription: 'Propose a targeted patch to AI settings (enabled, search, providerPatches, presetPatches, limits) using the current revision (never accepts raw API keys; private superadmin only; requires explicit confirmation).',
+    aiDescription: 'Propose a targeted patch to AI settings (enabled, search, providerPatches, presetPatches, limits, privacy) using the current revision (never accepts raw API keys; private superadmin only; requires explicit confirmation).',
     modelOutput: output => compactAdminSnapshot(output),
     execute: (input, context) => {
       const current = service.admin(context, { allowAi: true }).settings;
-      if (input.enabled === undefined && !input.search && !input.providerPatches?.length && !input.presetPatches?.length && !input.limits) {
+      if (input.enabled === undefined && !input.search && !input.providerPatches?.length && !input.presetPatches?.length && !input.limits && !input.privacy) {
         throw new AppError('INVALID_INPUT');
       }
       const next = structuredClone(current);
@@ -222,6 +225,9 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
         if (input.limits.maxQueuedRuns !== undefined) next.limits.maxQueuedRuns = input.limits.maxQueuedRuns;
         if (input.limits.dailyRuns !== undefined) next.limits.dailyRuns = input.limits.dailyRuns;
         if (input.limits.busyPolicy !== undefined) next.limits.busyPolicy = input.limits.busyPolicy;
+      }
+      if (input.privacy?.redactSecrets !== undefined) {
+        next.privacy = { ...(next.privacy ?? { redactSecrets: false }), redactSecrets: input.privacy.redactSecrets };
       }
       return service.updateSettings(context, next, input.revision, undefined, { allowAi: true });
     } });

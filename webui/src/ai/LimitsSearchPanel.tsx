@@ -42,6 +42,7 @@ export function LimitsSearchPanel({
   const [maxTurnsPerConversation, setMaxTurnsPerConversation] = useState(settings.limits.maxTurnsPerConversation);
   const [maxStorageMb, setMaxStorageMb] = useState(Math.round(settings.limits.maxStorageBytes / (1024 * 1024)));
   const [busyPolicy, setBusyPolicy] = useState<AiBusyPolicy>(settings.limits.busyPolicy ?? 'queue');
+  const [redactSecrets, setRedactSecrets] = useState(Boolean(settings.privacy?.redactSecrets));
 
   const initialEngine = resolveSearchEngine(settings.search);
   const [searchEnabled, setSearchEnabled] = useState(Boolean(settings.search?.enabled));
@@ -98,6 +99,7 @@ export function LimitsSearchPanel({
     || maxTurnsPerConversation !== settings.limits.maxTurnsPerConversation
     || maxStorageMb !== Math.round(settings.limits.maxStorageBytes / (1024 * 1024))
     || busyPolicy !== (settings.limits.busyPolicy ?? 'queue')
+    || redactSecrets !== Boolean(settings.privacy?.redactSecrets)
     || searchEnabled !== Boolean(settings.search?.enabled)
     || hasTypedKey
     || (searchEnabled && (
@@ -172,6 +174,7 @@ export function LimitsSearchPanel({
     const next: AiSettings = {
       ...settings,
       limits: clampedLimits,
+      ...(redactSecrets || settings.privacy ? { privacy: { redactSecrets } } : {}),
       ...(searchEnabled ? {
         search: {
           enabled: true,
@@ -240,6 +243,17 @@ export function LimitsSearchPanel({
     </div>
 
     <div className="log-line" style={{ marginTop: 20 }}>
+      <h2>{t('ai.limits.privacyTitle')}</h2>
+      <p className="help" style={{ marginBottom: 12 }}>{t('ai.limits.privacyHelp')}</p>
+      <div className="ai-check-row">
+        <label>
+          <input type="checkbox" checked={redactSecrets} disabled={disabled} onChange={event => setRedactSecrets(event.target.checked)} />
+          {t('ai.limits.redactSecrets')}
+        </label>
+      </div>
+    </div>
+
+    <div className="log-line" style={{ marginTop: 20 }}>
       <h2>{t('ai.searchStatus.title')}</h2>
       <p className="help" style={{ marginBottom: 12 }}>{t('ai.searchStatus.help')}</p>
       <div className="ai-check-row" style={{ marginBottom: 14 }}>
@@ -295,6 +309,7 @@ export function LimitsSearchPanel({
           setMaxTurnsPerConversation(settings.limits.maxTurnsPerConversation);
           setMaxStorageMb(Math.round(settings.limits.maxStorageBytes / (1024 * 1024)));
           setBusyPolicy(settings.limits.busyPolicy ?? 'queue');
+          setRedactSecrets(Boolean(settings.privacy?.redactSecrets));
           setSearchEnabled(Boolean(settings.search?.enabled));
           setSearchEngine(initialEngine);
           setSearchBaseUrl(settings.search?.baseUrl ?? '');

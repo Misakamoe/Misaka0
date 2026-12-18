@@ -193,7 +193,10 @@
       "busyPolicies": {
         "queue": "排隊等待",
         "interject": "插話打斷"
-      }
+      },
+      "privacyTitle": "本機敏感值去識別化",
+      "privacyHelp": "預設關閉。啟用後，對話訊息與文字附件中的 API Key、Token、密碼及敏感 URL 參數會在寫入歷史與傳送給上游 AI 前於本機自動替換為加密佔位符（{{SECRET:...}}）；私聊中 AI 呼叫本機工具時自動於本機還原，明文不經過上游模型。",
+      "redactSecrets": "傳送給 AI 前啟用本機敏感值去識別化"
     },
     "toolPicker": {
       "title": "工具",

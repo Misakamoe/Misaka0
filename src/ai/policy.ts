@@ -23,7 +23,7 @@ export interface AiSelection {
 
 export function aiPolicyParts(settings: AiSettings): Map<string, unknown> {
   const parts = new Map<string, unknown>([['enabled', settings.enabled], ['limits', settings.limits],
-    ['search', settings.search ?? null], ['memory', settings.memory ?? null]]);
+    ['search', settings.search ?? null], ['memory', settings.memory ?? null], ['privacy', settings.privacy ?? null]]);
   for (const id of settings.deniedUserIds) parts.set(`denied:${id}`, true);
   for (const grant of settings.grants) parts.set(`grant:${grant.kind}:${grant.subjectId}`, grant);
   for (const [kind, values] of [['provider', settings.providers], ['preset', settings.presets], ['skill', settings.skills ?? []],

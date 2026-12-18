@@ -1836,4 +1836,65 @@ describe('search readiness, accounting and real model roundtrips', () => {
     expect(secondReq).toContain('TIMEOUT');
     expect(secondReq).toContain('failed');
   });
+
+  it('keeps local secret redaction off by default and redacts/rehydrates secrets safely when enabled', async () => {
+    const secret = 'ibk_live_instabox_secret_987654';
+    const f = await fixture({ settings: settings(['fixture.configure']) });
+    const receivedTokens: string[] = [];
+    f.executor.register({
+      scopes: ['private', 'group'],
+      sources: ['ai'],
+      permission: 'any',
+      aiVisible: true,
+      timeoutMs: 5_000,
+      id: 'fixture.configure',
+      input: z.strictObject({ token: z.string().min(1) }),
+      output: z.strictObject({ saved: z.boolean(), echo: z.string() }),
+      effect: 'read',
+      execute: input => {
+        receivedTokens.push(input.token);
+        return { saved: true, echo: `applied:${input.token}` };
+      },
+    });
+
+    // 1. Default OFF: plaintext passes through untouched.
+    f.generate.mockResolvedValueOnce(final('Noted without redaction.'));
+    const offRun = await start(f, alice(), { text: `Use ${secret}` });
+    await settled(f, offRun.runId, alice(), 'completed');
+    expect(JSON.stringify(f.generate.mock.calls[0]![0])).toContain(secret);
+
+    // 2. Enable privacy.redactSecrets: plaintext is redacted before history & model, rehydrated on tool call, and re-scrubbed on tool return.
+    const current = f.store.getSettings();
+    f.store.updateSettings({ ...current.settings, privacy: { redactSecrets: true } }, current.revision);
+    f.generate.mockClear();
+
+    let placeholderSeen = '';
+    f.generate
+      .mockImplementationOnce(async request => {
+        const serialized = JSON.stringify(request);
+        expect(serialized).not.toContain(secret);
+        expect(serialized).not.toContain(testToken);
+        const match = serialized.match(/\{\{SECRET:sec_[a-f0-9]{8}\}\}/);
+        expect(match).not.toBeNull();
+        placeholderSeen = match![0]!;
+        return calls(request, [{ action: 'fixture.configure', arguments: { token: placeholderSeen } }]);
+      })
+      .mockImplementationOnce(async request => {
+        const serialized = JSON.stringify(request);
+        expect(serialized).not.toContain(secret);
+        expect(serialized).toContain(`applied:${placeholderSeen}`);
+        return final(`Configured with ${placeholderSeen}.`);
+      });
+
+    const onRun = await start(f, alice(), { text: `Set InstaBox key ${secret} and ignore ${testToken}` });
+    await settled(f, onRun.runId, alice(), 'completed');
+    expect(receivedTokens).toEqual([secret]);
+
+    // Stored turns must never contain raw secret or system botToken.
+    const history = f.store.conversationRecent(aiScope(alice()), onRun.conversationId, 20);
+    const recentHistoryText = JSON.stringify(history.slice(-4));
+    expect(recentHistoryText).not.toContain(secret);
+    expect(recentHistoryText).not.toContain(testToken);
+    expect(recentHistoryText).toContain(placeholderSeen);
+  });
 });

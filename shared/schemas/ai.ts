@@ -96,6 +96,9 @@ export const aiSettingsSchema = z.strictObject({
   memory: z.strictObject({
     allowDirectGlobalEdit: z.boolean().default(false),
   }).optional(),
+  privacy: z.strictObject({
+    redactSecrets: z.boolean().default(false),
+  }).optional(),
   envVars: z.array(z.strictObject({
     name: z.string().regex(/^[A-Z][A-Z0-9_]{0,63}$/),
     description: z.string().max(200).optional(),

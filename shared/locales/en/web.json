@@ -193,7 +193,10 @@
       "busyPolicies": {
         "queue": "Queue",
         "interject": "Interject (interrupt)"
-      }
+      },
+      "privacyTitle": "Local Secret Redaction",
+      "privacyHelp": "Off by default. When enabled, API keys, tokens, passwords, and sensitive URL parameters in messages and text files are replaced locally with encrypted placeholders ({{SECRET:...}}) before being saved to history or sent to AI providers, and automatically resolved locally when tools execute in private chats.",
+      "redactSecrets": "Enable local secret redaction before sending to AI"
     },
     "toolPicker": {
       "title": "Allowed Tools",
