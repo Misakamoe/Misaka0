@@ -136,7 +136,7 @@ describe('shared Action execution and trusted context', () => {
     const f = await fixture({ services: { aiEnabled: true } });
     expect((await f.executor.discoverTools(invocation())).map(tool => tool.id)).toEqual([
       'core.info', 'modules.list', 'core.status', 'core.logs.export',
-      'groups.list', 'groups.state', 'core.settings.get', 'core.settings.update', 'core.settings.schema',
+      'groups.list', 'groups.state', 'groups.send', 'core.settings.get', 'core.settings.update', 'core.settings.schema',
       'telegram.bot.settings.get', 'telegram.bot.settings.update',
       'alias.list', 'alias.add', 'alias.remove',
       'rss.list', 'rss.get', 'rss.add', 'rss.update', 'rss.remove', 'rate.convert', 'rate.currencies',

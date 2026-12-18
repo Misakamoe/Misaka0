@@ -8,7 +8,7 @@ export interface ModerationMember {
   permissions?: Record<string, boolean>; untilDate?: number;
 }
 export interface ModerationActor {
-  actorId: number; botId: number; chat: { id: number; type: 'private' | 'group' | 'supergroup'; threadId?: number };
+  actorId: number; botId: number; chat: { id: number; type: 'private' | 'group' | 'supergroup' | 'channel'; threadId?: number };
   language: Locale; signal: AbortSignal; deadline: number; invocationId: string;
 }
 export interface ModerationPhoto { fileId: string; uniqueId: string; size: number }

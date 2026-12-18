@@ -227,7 +227,7 @@ describe('application construction and startup', () => {
   it('passes only actual update types, concurrency16 and no sink timeout or runner retry sleep', async () => {
     const f = await fixture({ web: false, dropPending: true });
     await f.app.start();
-    expect(ALLOWED_UPDATES).toEqual(['message', 'callback_query', 'my_chat_member', 'stopped_message_generation', 'chat_member', 'chat_join_request', 'edited_message']);
+    expect(ALLOWED_UPDATES).toEqual(['message', 'callback_query', 'my_chat_member', 'stopped_message_generation', 'chat_member', 'chat_join_request', 'edited_message', 'channel_post', 'edited_channel_post', 'guest_message']);
     expect(RUNNER_CONCURRENCY).toBe(16);
     expect(f.runnerOptions).toEqual({ sink: { concurrency: 16 }, runner: {
       fetch: { timeout: 30, allowed_updates: ALLOWED_UPDATES }, maxRetryTime: 0, silent: true,

@@ -15,7 +15,7 @@ import type { AiStore } from './store.js';
 const integer = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const opaqueId = z.string().regex(/^[A-Za-z0-9_.:-]{1,128}$/);
 const actorSchema = z.strictObject({ botId: integer.min(1), actorId: integer.min(1), language: localeSchema,
-  chat: z.strictObject({ id: z.number().int(), type: z.enum(['private', 'group', 'supergroup']), threadId: integer.min(1).optional() }),
+  chat: z.strictObject({ id: z.number().int(), type: z.enum(['private', 'group', 'supergroup', 'channel']), threadId: integer.min(1).optional() }),
 });
 const jobSchema = z.strictObject({ version: z.literal(1), definition: automationDefinitionSchema, actor: actorSchema,
   policyRevision: integer, grantId: opaqueId, presetId: opaqueId, generation: integer,

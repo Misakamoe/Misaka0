@@ -158,16 +158,16 @@ export function createRelayTelegramAdapter(bot: Bot, deps: Dependencies) {
   }
   function render(panel: Panel<RelayPanel>): InputRichMessage {
     const value = panel.value; const t = translator(panel.binding.language); value.allowed = [];
-    const button = (op: string, label: string, arg?: number): RichMessageButton => {
+    const button = (op: string, label: string, arg?: number, style?: 'primary' | 'success' | 'danger'): RichMessageButton => {
       const suffix = `${op}${arg === undefined ? '' : `:${arg}`}`; value.allowed.push(suffix);
       const data = `rl:${panel.id}:${value.generation.toString(36)}:${suffix}`;
       if (Buffer.byteLength(data) > 64) throw new AppError('CAPACITY');
-      return { text: label, callback_data: data };
+      return { text: label, callback_data: data, ...(style ? { style } : {}) };
     };
     const blocks: InputRichMessage['blocks'] = [{ type: 'paragraph', text: { type: 'marked', text: t(value.owner ? 'bot:relay.inbox' : 'bot:relay.title') } }];
     if (value.confirm) {
       blocks.push({ type: 'paragraph', text: t(value.confirm === 'enable' ? 'bot:relay.enableConfirm' : 'bot:relay.disableConfirm') },
-        { type: 'buttons', buttons: [button('apply', t('common:actions.confirm')), button('home', t('common:actions.cancel'))] });
+        { type: 'buttons', buttons: [button('apply', t('common:actions.confirm'), undefined, value.confirm === 'enable' ? 'success' : 'danger'), button('home', t('common:actions.cancel'))] });
       return { blocks, skip_entity_detection: true };
     }
     if (value.owner && value.history) {
@@ -201,16 +201,16 @@ export function createRelayTelegramAdapter(bot: Bot, deps: Dependencies) {
       blocks.push({ type: 'paragraph', text: t(`bot:relay.states.${item.status}`) });
       if (value.owner) blocks.push({ type: 'paragraph', text: t('bot:relay.ownerHint') });
       else if (item.status === 'accepted') blocks.push({ type: 'paragraph', text: t(item.routingActive ? 'bot:relay.active' : 'bot:relay.paused') });
-      if (value.owner && item.status === 'pending') blocks.push({ type: 'buttons', buttons: [button('accept', t('bot:relay.accept')), button('decline', t('bot:relay.decline'))] });
-      if (!value.owner && item.status === 'accepted') blocks.push({ type: 'buttons', buttons: [button(item.routingActive ? 'pause' : 'resume', t(item.routingActive ? 'bot:relay.pause' : 'bot:relay.resume'))] });
+      if (value.owner && item.status === 'pending') blocks.push({ type: 'buttons', buttons: [button('accept', t('bot:relay.accept'), undefined, 'success'), button('decline', t('bot:relay.decline'), undefined, 'danger')] });
+      if (!value.owner && item.status === 'accepted') blocks.push({ type: 'buttons', buttons: [button(item.routingActive ? 'pause' : 'resume', t(item.routingActive ? 'bot:relay.pause' : 'bot:relay.resume'), undefined, item.routingActive ? undefined : 'success')] });
       if (value.owner) blocks.push({ type: 'buttons', buttons: [button('history', t('bot:relay.history'))] });
-      if (['pending', 'accepted'].includes(item.status)) blocks.push({ type: 'buttons', buttons: [button('close', t('bot:relay.end'))] });
-      if (value.owner && item.status !== 'blocked') blocks.push({ type: 'buttons', buttons: [button('block', t('bot:relay.block'))] });
+      if (['pending', 'accepted'].includes(item.status)) blocks.push({ type: 'buttons', buttons: [button('close', t('bot:relay.end'), undefined, 'danger')] });
+      if (value.owner && item.status !== 'blocked') blocks.push({ type: 'buttons', buttons: [button('block', t('bot:relay.block'), undefined, 'danger')] });
       if (!value.owner && value.available && ['declined', 'closed'].includes(item.status)) blocks.push({ type: 'paragraph', text: t('bot:relay.intro') });
       blocks.push({ type: 'buttons', buttons: [button('home', t('bot:panels.back'))] });
     } else if (value.owner) {
       blocks.push({ type: 'paragraph', text: t(value.settings?.enabled ? 'bot:relay.ownerHint' : 'bot:relay.disabled') });
-      blocks.push({ type: 'buttons', buttons: [button(value.settings?.enabled ? 'disable' : 'enable', t(value.settings?.enabled ? 'bot:relay.disable' : 'bot:relay.enable'))] });
+      blocks.push({ type: 'buttons', buttons: [button(value.settings?.enabled ? 'disable' : 'enable', t(value.settings?.enabled ? 'bot:relay.disable' : 'bot:relay.enable'), undefined, value.settings?.enabled ? 'danger' : 'success')] });
       if (!value.items.length) blocks.push({ type: 'paragraph', text: t('bot:relay.empty') });
       for (const [index, item] of value.items.entries()) blocks.push({ type: 'buttons', buttons: [button('select', `${nameText(item.visitor.name)} - ${t(`bot:relay.states.${item.status}`)}`, index)] });
       const navigation: RichMessageButton[] = [];

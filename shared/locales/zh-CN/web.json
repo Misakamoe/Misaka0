@@ -31,9 +31,9 @@
   "nav": {
     "label": "主导航",
     "status": "运行状态",
-    "groups": "授权群聊",
+    "groups": "群组与频道",
     "settings": "核心设置",
-    "modules": "模块",
+    "modules": "模块管理",
     "ai": "御坂网络",
     "preferences": "偏好设置",
     "skip": "跳到主内容"
@@ -49,7 +49,8 @@
     },
     "tabs": {
       "providers": "供应商",
-      "presets": "预设与记忆",
+      "presets": "模型预设",
+      "memory": "记忆管理",
       "grants": "访问授权",
       "limits": "限额与搜索",
       "conversations": "对话记录",
@@ -350,7 +351,8 @@
         "emby_recommend": "Emby 热门榜单",
         "emby_seasons": "Emby 查询缺失季",
         "emby_subscribe": "Emby 提交求片",
-        "sauce_search": "以图搜图"
+        "sauce_search": "以图搜图",
+        "groups_send": "向群组或频道发送消息"
       }
     },
     "searchStatus": {
@@ -744,6 +746,102 @@
       "deleteHelp": "将永久删除「{{name}}」，无法恢复。",
       "invalidName": "文件名无效（1–64 字符，不可含 / \\ : 或 ..）",
       "invalidText": "内容不能为空且不超过 16384 字符"
+    },
+    "skills": {
+      "title": "技能管理",
+      "subtitle": "导入技能包，或在对话中让御坂ゼロ使用内置技能直接编写",
+      "importButton": "导入技能",
+      "modes": {
+        "url": "URL 导入",
+        "paste": "粘贴 Markdown",
+        "file": "上传文件"
+      },
+      "urlLabel": "GitHub 链接或直链",
+      "urlHelp": "支持 GitHub SKILL.md / 文件夹链接，或 HTTPS .md / .skill / .zip 直链",
+      "pasteLabel": "粘贴 SKILL.md 内容",
+      "fileLabel": "选择文件（.md / .skill / .zip）",
+      "fileHelp": "单个压缩包上限 256 KiB，解压后最多 16 个文本文件",
+      "parse": "解析预览",
+      "fileCount": "{{count}} 个文件",
+      "extraGroupScope": "额外作用域（默认仅当前管理员私聊）",
+      "privateOnly": "仅当前管理员私聊",
+      "previewFiles": "预览文件内容",
+      "installAndEnable": "导入并启用",
+      "imported": "技能已导入并启用。",
+      "builtinBadge": "内置",
+      "builtinDesc": "在 Telegram 对话中直接让御坂ゼロ创建、更新或删除自定义技能。",
+      "sources": {
+        "url": "URL",
+        "paste": "粘贴",
+        "file": "文件",
+        "agent": "AI 编写"
+      },
+      "view": "查看",
+      "updateFromUrl": "从来源更新",
+      "copyUrl": "复制来源",
+      "urlCopied": "已复制来源链接。",
+      "deleteTitle": "删除技能？",
+      "deleteHelp": "确认从配置中移除技能「{{id}}」？"
+    },
+    "mcp": {
+      "title": "MCP 服务器",
+      "subtitle": "支持 Streamable HTTP、SSE 与 STDIO，兼容标准 mcpServers JSON 导入",
+      "addButton": "添加 MCP",
+      "importJson": "粘贴 JSON 导入",
+      "importJsonHelp": "支持 Claude Desktop / Cursor / OpenMinis 的 mcpServers JSON 格式；敏感 Header/环境变量将自动加密存入密钥库。",
+      "parseJson": "解析预览",
+      "commitImport": "导入 {{count}} 个服务器",
+      "importedCount": "已导入 {{count}} 个 MCP 服务器，请点击编辑完成工具发现后启用。",
+      "exportedJson": "已复制 mcpServers JSON（密钥已脱敏）。",
+      "edit": "编辑",
+      "editTitle": "编辑 MCP · {{id}}",
+      "empty": "暂未配置 MCP 服务器",
+      "emptyHelp": "点击上方「添加 MCP」或「粘贴 JSON 导入」接入外部工具",
+      "transports": {
+        "http": "Streamable HTTP",
+        "sse": "SSE",
+        "stdio": "STDIO"
+      },
+      "fields": {
+        "id": "服务器名称",
+        "note": "备注",
+        "notePlaceholder": "可选说明",
+        "transport": "传输方式",
+        "endpoint": "服务器 URL（HTTPS）",
+        "bearerToken": "Bearer Token（可选）",
+        "tokenSaved": "已加密保存，留空保持不变",
+        "timeout": "请求超时（秒）",
+        "startupTimeout": "启动超时（秒）",
+        "headers": "自定义 Headers",
+        "command": "启动命令",
+        "args": "命令参数",
+        "argsHelp": "每行一个参数，或单行空格分隔",
+        "cwd": "工作目录（可选）",
+        "env": "环境变量",
+        "addRow": "+ 添加一项",
+        "encrypt": "加密存储",
+        "scope": "生效作用域"
+      },
+      "discoverTools": "测试并发现工具",
+      "discoveredCount": "已发现 {{count}} 个工具，请勾选授权后保存。",
+      "discoveredTools": "发现的工具（{{count}}）",
+      "selectAllTools": "全选工具",
+      "markAllReadOnly": "全部标记只读",
+      "readOnlyTool": "免确认只读",
+      "saveAndEnable": "保存并启用",
+      "saveDraft": "仅保存草稿",
+      "discoverBeforeEnable": "启用前请先执行一次「测试并发现工具」。",
+      "toolSummary": "{{total}} 工具 · {{read}} 只读",
+      "notDiscovered": "待发现工具",
+      "exportJson": "复制 JSON",
+      "deleteTitle": "删除 MCP 服务器？",
+      "deleteHelp": "确认删除 MCP 服务器「{{id}}」？",
+      "importErrors": {
+        "INVALID_JSON": "JSON 格式无效，请检查语法。",
+        "NO_SERVERS": "未解析到任何 MCP 服务器条目。",
+        "MISSING_TARGET": "每个条目必须包含 url（HTTP/SSE）或 command（STDIO）。",
+        "HTTPS_REQUIRED": "远程 MCP 地址必须使用 HTTPS。"
+      }
     }
   },
   "auth": {
@@ -797,14 +895,14 @@
     "exportingLogs": "导出中..."
   },
   "groups": {
-    "title": "授权群聊",
-    "description": "管理已授权接入的群聊",
+    "title": "群组与频道",
+    "description": "管理已授权接入的群组与频道",
     "empty": "暂无授权群聊",
     "emptyHelp": "在下方输入群 ID 授权，或在群内发送 /addgroup",
-    "chatId": "群 ID",
-    "chatIdHelp": "负整数，如 -1001234567890",
+    "chatId": "群组 / 频道 ID",
+    "chatIdHelp": "负整数，如 -1001234567890（频道内可发 /id 获取）",
     "authorize": "授权",
-    "group": "群聊",
+    "group": "群组 / 频道",
     "authorized": "授权时间",
     "presence": "在线状态",
     "actions": "操作",
@@ -816,7 +914,16 @@
     "partial": "授权已撤销，但退群或通知未全部完成",
     "page": "第 {{page}} / {{pages}} 页",
     "total": "共 {{count}} 个群聊",
-    "invalidId": "请输入有效的群 ID（负整数）"
+    "invalidId": "请输入有效的群 ID（负整数）",
+    "typeGroup": "群组",
+    "typeChannel": "频道",
+    "send": "发消息",
+    "sendTitle": "向「{{title}}」发送消息",
+    "sendText": "消息内容",
+    "sendPlaceholder": "输入要发送的纯文本消息...",
+    "sendSilent": "静默发送（无通知音）",
+    "sendConfirmHelp": "请确认消息内容与目标无误后点击确认发送。",
+    "sent": "消息已发送。"
   },
   "settings": {
     "title": "核心设置",
@@ -839,7 +946,7 @@
     "secretMasked": "请输入实际密钥值"
   },
   "modules": {
-    "title": "功能模块",
+    "title": "模块管理",
     "description": "配置内置功能模块",
     "empty": "暂无模块",
     "emptyHelp": "暂无内置模块",

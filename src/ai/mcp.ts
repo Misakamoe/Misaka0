@@ -11,9 +11,23 @@ export interface ExtensionHttpRequest {
   scope: ExtensionScope;
   method: 'POST' | 'DELETE';
   headers: Readonly<Record<string, string>>;
+  allowCustomHeaders?: boolean;
+  mcpSsePost?: boolean;
   body?: string;
   maxRequestBytes: number;
   maxResponseBytes: number;
+  timeoutMs?: number;
+  signal: AbortSignal;
+}
+export interface ExtensionSseRequest {
+  url: string;
+  approvedOrigin: string;
+  credentialRef?: string;
+  scope: ExtensionScope;
+  headers: Readonly<Record<string, string>>;
+  allowCustomHeaders?: boolean;
+  maxResponseBytes: number;
+  timeoutMs?: number;
   signal: AbortSignal;
 }
 export interface ExtensionHttpResponse {
@@ -22,26 +36,36 @@ export interface ExtensionHttpResponse {
   body: unknown;
 }
 export type ExtensionHttpTransport = (request: ExtensionHttpRequest) => Promise<ExtensionHttpResponse>;
+export type ExtensionSseTransport = (request: ExtensionSseRequest, onEvent: (event: { event: string; data: string }) => void) => Promise<void>;
+
+const FORBIDDEN_CUSTOM_HEADERS = new Set(['host', 'content-length', 'transfer-encoding', 'connection', 'cookie', 'content-type', 'accept-encoding']);
 
 /** Production networking always uses the shared DNS/TLS-pinned, redirect-denying client. */
 export function createPinnedTransport(options: {
-  credential: (reference: string, request: ExtensionHttpRequest) => string;
-  authorize: (request: ExtensionHttpRequest) => void;
+  credential: (reference: string, request: ExtensionHttpRequest | ExtensionSseRequest) => string;
+  authorize: (request: ExtensionHttpRequest | ExtensionSseRequest) => void;
   network?: AiTransportDependencies;
 }): ExtensionHttpTransport {
   let client: Promise<AiTransport> | undefined;
   return async input => {
-    validateExtensionEndpoint(input);
+    validateExtensionEndpoint(input, Boolean(input.mcpSsePost));
     options.authorize(input);
     input.signal.throwIfAborted();
     if (input.body !== undefined && Buffer.byteLength(input.body) > input.maxRequestBytes) throw new ExtensionError('EXTENSION_LIMIT');
     const headers: Record<string, string> = {};
     for (const [key, value] of Object.entries(input.headers)) {
-      if (key === 'content-type' && value === 'application/json' || key === 'accept' && value === 'application/json') continue;
-      if (!['accept', 'mcp-protocol-version', 'mcp-session-id'].includes(key)
-        || !/^[\x20-\x7e]{1,256}$/.test(value)
-        || key === 'accept' && value !== 'application/json, text/event-stream') throw new ExtensionError('INVALID_EXTENSION');
-      headers[key] = value;
+      const lower = key.toLowerCase();
+      if (lower === 'content-type' && value === 'application/json' || lower === 'accept' && value === 'application/json') continue;
+      const isStandardMcp = ['accept', 'mcp-protocol-version', 'mcp-session-id'].includes(lower);
+      if (isStandardMcp) {
+        if (!/^[\x20-\x7e]{1,256}$/.test(value) || lower === 'accept' && value !== 'application/json, text/event-stream') throw new ExtensionError('INVALID_EXTENSION');
+        headers[lower] = value;
+      } else if (input.allowCustomHeaders && /^[a-z0-9-]{1,64}$/.test(lower) && !FORBIDDEN_CUSTOM_HEADERS.has(lower)) {
+        if (!/^[\x20-\x7e]{0,4096}$/.test(value)) throw new ExtensionError('INVALID_EXTENSION');
+        headers[lower] = value;
+      } else {
+        throw new ExtensionError('INVALID_EXTENSION');
+      }
     }
     if (input.credentialRef) {
       const secret = options.credential(input.credentialRef, input);
@@ -53,12 +77,15 @@ export function createPinnedTransport(options: {
     input.signal.throwIfAborted();
     options.authorize(input);
     if (!transport.request) throw new ExtensionError('EXTENSION_UNAVAILABLE');
-    const request = { origin: input.approvedOrigin, path: new URL(input.url).pathname, method: input.method,
-      headers, ...(input.body === undefined ? {} : { body: JSON.parse(input.body) as unknown }),
-      mcp: input.headers['mcp-protocol-version'] !== undefined };
+    const parsedUrl = new URL(input.url);
+    const request = { origin: input.approvedOrigin, path: input.mcpSsePost ? `${parsedUrl.pathname}${parsedUrl.search}` : parsedUrl.pathname, method: input.method,
+      headers, ...(input.allowCustomHeaders ? { allowCustomHeaders: true } : {}),
+      ...(input.mcpSsePost ? { mcpSsePost: true } : {}),
+      ...(input.body === undefined ? {} : { body: JSON.parse(input.body) as unknown }),
+      mcp: input.headers['mcp-protocol-version'] !== undefined || Boolean(input.mcpSsePost) };
     const response = await transport.request(request, { signal: input.signal, limits: {
       requestBytes: input.maxRequestBytes, responseBytes: input.maxResponseBytes, eventBytes: input.maxResponseBytes,
-      events: 64, timeoutMs: 25_000,
+      events: 64, timeoutMs: input.timeoutMs ?? 25_000,
     } });
     const responseHeaders: Record<string, string> = {};
     for (const key of ['mcp-session-id', 'content-type']) {
@@ -73,13 +100,68 @@ export function createPinnedTransport(options: {
   };
 }
 
+export function createPinnedSseTransport(options: {
+  credential: (reference: string, request: ExtensionHttpRequest | ExtensionSseRequest) => string;
+  authorize: (request: ExtensionHttpRequest | ExtensionSseRequest) => void;
+  network?: AiTransportDependencies;
+}): ExtensionSseTransport {
+  let client: Promise<AiTransport> | undefined;
+  return async (input, onEvent) => {
+    validateExtensionEndpoint(input);
+    options.authorize(input);
+    input.signal.throwIfAborted();
+    const headers: Record<string, string> = {};
+    for (const [key, value] of Object.entries(input.headers)) {
+      const lower = key.toLowerCase();
+      if (lower === 'accept') continue;
+      if (input.allowCustomHeaders && /^[a-z0-9-]{1,64}$/.test(lower) && !FORBIDDEN_CUSTOM_HEADERS.has(lower)) {
+        if (!/^[\x20-\x7e]{0,4096}$/.test(value)) throw new ExtensionError('INVALID_EXTENSION');
+        headers[lower] = value;
+      } else {
+        throw new ExtensionError('INVALID_EXTENSION');
+      }
+    }
+    if (input.credentialRef) {
+      const secret = options.credential(input.credentialRef, input);
+      if (!secret || secret.length > 4096 || /[^\x21-\x7e]/.test(secret)) throw new ExtensionError('EXTENSION_FORBIDDEN');
+      headers.authorization = `Bearer ${secret}`;
+    }
+    client ??= import('./transport.js').then(module => module.createAiTransport(options.network));
+    const transport = await client;
+    input.signal.throwIfAborted();
+    options.authorize(input);
+    if (!transport.request) throw new ExtensionError('EXTENSION_UNAVAILABLE');
+    const parsedUrl = new URL(input.url);
+    await transport.request({
+      origin: input.approvedOrigin,
+      path: parsedUrl.pathname,
+      method: 'GET',
+      headers,
+      ...(input.allowCustomHeaders ? { allowCustomHeaders: true } : {}),
+      mcp: true,
+    }, {
+      signal: input.signal,
+      limits: {
+        requestBytes: 1024,
+        responseBytes: input.maxResponseBytes,
+        eventBytes: input.maxResponseBytes,
+        events: 256,
+        timeoutMs: input.timeoutMs ?? 25_000,
+      },
+      onEvent,
+    });
+  };
+}
+
 export interface ReviewedMcpProfile {
   id: string;
   enabled: boolean;
-  transport: 'http';
+  transport: 'http' | 'sse';
   url: string;
   approvedOrigin: string;
   credentialRef?: string;
+  headers?: Readonly<Record<string, string>>;
+  timeoutMs?: number;
   /** One credential profile is never implicitly shared across actors or audiences. */
   scope: ExtensionScope;
   approvedTools: readonly string[];
@@ -90,10 +172,11 @@ export interface ReviewedStdioMcpProfile {
   id: string;
   enabled: boolean;
   transport: 'stdio';
+  timeoutMs?: number;
   scope: ExtensionScope;
   approvedTools: readonly string[];
   reviewedDigest?: string;
-  /** Pins the reviewed bundle, fixed argv/inputs, scope, limits and runner policy. */
+  /** Pins the reviewed bundle or command config, scope, limits and runner policy. */
   policyBinding: string;
 }
 type McpProfile = ReviewedMcpProfile | ReviewedStdioMcpProfile;
@@ -110,6 +193,7 @@ export interface McpResult {
 }
 
 const protocolVersion = '2025-06-18';
+const supportedProtocolVersions = new Set(['2025-06-18', '2025-03-26', '2024-11-05']);
 const maxResponseBytes = 256 * 1024;
 const maxRequestBytes = 32 * 1024;
 const toolName = /^[a-zA-Z0-9_.:-]{1,128}$/;
@@ -187,12 +271,12 @@ function matchesSchema(value: unknown, schema: Record<string, unknown>, budget =
   return true;
 }
 
-export function validateExtensionEndpoint(profile: { url: string; approvedOrigin: string; credentialRef?: string }): void {
+export function validateExtensionEndpoint(profile: { url: string; approvedOrigin: string; credentialRef?: string }, allowQuery = false): void {
   try {
     const url = new URL(profile.url);
     const origin = new URL(profile.approvedOrigin);
     if (profile.url.length > 2048 || /\s/.test(profile.url) || [...profile.url].some((char) => char.charCodeAt(0) < 32) || url.protocol !== 'https:'
-      || url.username || url.password || url.hash || url.search || url.origin !== profile.approvedOrigin
+      || url.username || url.password || url.hash || (!allowQuery && url.search) || url.origin !== profile.approvedOrigin
       || origin.href !== `${origin.origin}/` || (profile.credentialRef !== undefined && !/^[a-zA-Z0-9_.:-]{1,128}$/.test(profile.credentialRef))) {
       throw new Error();
     }
@@ -216,6 +300,7 @@ export class McpService {
   constructor(private readonly options: {
     profiles: () => readonly McpProfile[];
     transport: ExtensionHttpTransport;
+    sse?: ExtensionSseTransport;
     stdio?: <T>(profile: ReviewedStdioMcpProfile, signal: AbortSignal, exchange: (port: LocalStdioPort) => Promise<T>) => Promise<T>;
     now?: () => number;
   }) {}
@@ -227,8 +312,10 @@ export class McpService {
     if (matches.length !== 1 || !matches[0]!.enabled) throw new ExtensionError('EXTENSION_FORBIDDEN');
     const profile = structuredClone(matches[0]!);
     assertExtensionScope(scope, [profile.scope]);
-    if (profile.transport === 'http') validateExtensionEndpoint(profile);
-    else if (profile.transport !== 'stdio' || !this.options.stdio) throw new ExtensionError('EXTENSION_UNAVAILABLE');
+    if (profile.transport === 'http' || profile.transport === 'sse') {
+      validateExtensionEndpoint(profile);
+      if (profile.transport === 'sse' && !this.options.sse) throw new ExtensionError('EXTENSION_UNAVAILABLE');
+    } else if (profile.transport !== 'stdio' || !this.options.stdio) throw new ExtensionError('EXTENSION_UNAVAILABLE');
     else if (!/^[a-f0-9]{64}$/.test(profile.policyBinding) || ['url', 'approvedOrigin', 'credentialRef', 'command', 'env'].some(key => Object.hasOwn(profile, key))) throw new ExtensionError('INVALID_EXTENSION');
     if (!toolName.test(profile.id) || profile.approvedTools.length > 64 || profile.approvedTools.some((name) => !toolName.test(name))) {
       throw new ExtensionError('INVALID_EXTENSION');
@@ -298,11 +385,15 @@ export class McpService {
     const controller = new AbortController();
     const abort = () => controller.abort();
     signal.addEventListener('abort', abort, { once: true });
-    const timer = setTimeout(abort, 20_000);
+    const timeoutMs = Math.max(5_000, Math.min(120_000, profile.timeoutMs ?? 20_000));
+    const timer = setTimeout(abort, timeoutMs);
     timer.unref();
     let sessionId: string | undefined;
     let stdio: LocalStdioPort | undefined;
+    let ssePostUrl: string | undefined;
+    const ssePending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
     let sequence = 0;
+    const customHeaders = profile.transport !== 'stdio' && profile.headers ? profile.headers : undefined;
     const send = async (method: string, params?: unknown, notification = false): Promise<unknown> => {
       controller.signal.throwIfAborted();
       this.unchanged(profile, scope);
@@ -316,13 +407,49 @@ export class McpService {
           const message: unknown = JSON.parse(body);
           const reply = notification ? await stdio.notify(message) : await stdio.request(message);
           response = { status: notification ? 202 : 200, headers: {}, body: reply };
+        } else if (profile.transport === 'sse') {
+          if (!ssePostUrl) throw new ExtensionError('EXTENSION_UNAVAILABLE');
+          const waiter = notification ? undefined : new Promise<unknown>((resolve, reject) => {
+            const onAbort = () => { ssePending.delete(requestId); reject(new ExtensionError('EXTENSION_CANCELLED')); };
+            controller.signal.addEventListener('abort', onAbort, { once: true });
+            ssePending.set(requestId, {
+              resolve: value => { controller.signal.removeEventListener('abort', onAbort); resolve(value); },
+              reject: err => { controller.signal.removeEventListener('abort', onAbort); reject(err); },
+            });
+          });
+          const postRes = await this.options.transport({
+            url: ssePostUrl, approvedOrigin: profile.approvedOrigin, credentialRef: profile.credentialRef, scope: { ...scope },
+            method: 'POST',
+            headers: { ...(customHeaders ?? {}), accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
+            ...(customHeaders ? { allowCustomHeaders: true } : {}),
+            mcpSsePost: true,
+            body, maxRequestBytes, maxResponseBytes, timeoutMs, signal: controller.signal,
+          });
+          if (postRes.status < 200 || postRes.status >= 300) {
+            ssePending.delete(requestId);
+            throw new ExtensionError('EXTENSION_UNAVAILABLE');
+          }
+          if (notification) return undefined;
+          // Some SSE servers return JSON-RPC directly on 200; others deliver on the SSE stream after 202.
+          if (postRes.status === 200 && postRes.body && typeof postRes.body === 'object' && Object.hasOwn(postRes.body, 'jsonrpc')) {
+            ssePending.delete(requestId);
+            response = postRes;
+          } else {
+            const sseBody = await waiter;
+            response = { status: 200, headers: {}, body: sseBody };
+          }
         } else response = await this.options.transport({
           url: profile.url, approvedOrigin: profile.approvedOrigin, credentialRef: profile.credentialRef, scope: { ...scope },
-          method: 'POST', headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json',
+          method: 'POST', headers: { ...(customHeaders ?? {}), accept: 'application/json, text/event-stream', 'content-type': 'application/json',
             'mcp-protocol-version': protocolVersion, ...(sessionId ? { 'mcp-session-id': sessionId } : {}) },
-          body, maxRequestBytes, maxResponseBytes, signal: controller.signal,
+          ...(customHeaders ? { allowCustomHeaders: true } : {}),
+          body, maxRequestBytes, maxResponseBytes, timeoutMs, signal: controller.signal,
         });
-      } catch { throw new ExtensionError('EXTENSION_UNAVAILABLE'); }
+      } catch (err) {
+        ssePending.delete(requestId);
+        if (err instanceof ExtensionError && err.code === 'EXTENSION_CANCELLED') throw err;
+        throw new ExtensionError('EXTENSION_UNAVAILABLE');
+      }
       controller.signal.throwIfAborted();
       this.unchanged(profile, scope);
       if (response.status < 200 || response.status >= 300) throw new ExtensionError('EXTENSION_UNAVAILABLE');
@@ -340,7 +467,7 @@ export class McpService {
     };
     const exchange = async () => {
       const initialized = object(await send('initialize', { protocolVersion, capabilities: {}, clientInfo: { name: 'Misaka', version: '1' } }));
-      if (initialized.protocolVersion !== protocolVersion || !object(initialized.capabilities).tools) throw new ExtensionError('INVALID_EXTENSION');
+      if (typeof initialized.protocolVersion !== 'string' || !supportedProtocolVersions.has(initialized.protocolVersion) || !object(initialized.capabilities).tools) throw new ExtensionError('INVALID_EXTENSION');
       await send('notifications/initialized', undefined, true);
       const rawTools: Record<string, unknown>[] = [];
       const listingMetadata: Record<string, unknown>[] = [];
@@ -368,7 +495,9 @@ export class McpService {
       // Full upstream metadata, including annotations, is reviewed, never authority.
       const digest = extensionDigest({ profile: profile.transport === 'http'
         ? { url: profile.url, approvedOrigin: profile.approvedOrigin, credentialRef: profile.credentialRef ?? null, scope: profile.scope, approvedTools: [...profile.approvedTools].sort(), policyBinding: profile.policyBinding ?? null }
-        : { transport: 'stdio', scope: profile.scope, approvedTools: [...profile.approvedTools].sort(), policyBinding: profile.policyBinding },
+        : profile.transport === 'sse'
+          ? { transport: 'sse', url: profile.url, approvedOrigin: profile.approvedOrigin, credentialRef: profile.credentialRef ?? null, scope: profile.scope, approvedTools: [...profile.approvedTools].sort(), policyBinding: profile.policyBinding ?? null }
+          : { transport: 'stdio', scope: profile.scope, approvedTools: [...profile.approvedTools].sort(), policyBinding: profile.policyBinding },
         initialized, listingMetadata, tools: rawTools.sort((a, b) => String(a.name).localeCompare(String(b.name), 'en')) });
       if (requireReview && profile.reviewedDigest !== digest) throw new ExtensionError('REVIEW_REQUIRED');
       const discovery: McpDiscovery = { digest, review: { initialized, tools: rawTools, listingMetadata }, tools: rawTools.map((tool) => ({ name: tool.name as string,
@@ -377,10 +506,74 @@ export class McpService {
       extensionJson(discovery, 128 * 1024);
       return await operation(send, discovery, profile);
     };
+    const runSse = async (): Promise<T> => {
+      if (profile.transport !== 'sse' || !this.options.sse) throw new ExtensionError('EXTENSION_UNAVAILABLE');
+      const ready = Promise.withResolvers<string>();
+      const sseTask = this.options.sse({
+        url: profile.url,
+        approvedOrigin: profile.approvedOrigin,
+        credentialRef: profile.credentialRef,
+        scope: { ...scope },
+        headers: { ...(customHeaders ?? {}) },
+        ...(customHeaders ? { allowCustomHeaders: true } : {}),
+        maxResponseBytes,
+        timeoutMs,
+        signal: controller.signal,
+      }, event => {
+        if (event.event === 'endpoint' && !ssePostUrl) {
+          try {
+            const resolved = new URL(event.data.trim(), profile.url);
+            if (resolved.origin !== profile.approvedOrigin || resolved.protocol !== 'https:' || resolved.username || resolved.password || resolved.hash) {
+              ready.reject(new ExtensionError('INVALID_EXTENSION'));
+              return;
+            }
+            ssePostUrl = resolved.href;
+            ready.resolve(ssePostUrl);
+          } catch {
+            ready.reject(new ExtensionError('INVALID_EXTENSION'));
+          }
+          return;
+        }
+        if (event.event === 'message') {
+          try {
+            const parsed: unknown = JSON.parse(event.data);
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              const id = (parsed as Record<string, unknown>).id;
+              if (typeof id === 'number') {
+                const waiter = ssePending.get(id);
+                if (waiter) {
+                  ssePending.delete(id);
+                  waiter.resolve(parsed);
+                }
+              }
+            }
+          } catch { /* ignore malformed SSE keepalive/event */ }
+        }
+      }).then(() => {
+        ready.reject(new ExtensionError('EXTENSION_UNAVAILABLE'));
+        for (const waiter of ssePending.values()) waiter.reject(new ExtensionError('EXTENSION_UNAVAILABLE'));
+        ssePending.clear();
+      }, err => {
+        const failure = err instanceof ExtensionError ? err : new ExtensionError('EXTENSION_UNAVAILABLE');
+        ready.reject(failure);
+        for (const waiter of ssePending.values()) waiter.reject(failure);
+        ssePending.clear();
+      });
+      void sseTask.catch(() => undefined);
+      try {
+        await ready.promise;
+        return await exchange();
+      } finally {
+        controller.abort();
+        await sseTask.catch(() => undefined);
+      }
+    };
     try {
       return profile.transport === 'stdio'
         ? await this.options.stdio!(profile, controller.signal, async port => { stdio = port; return exchange(); })
-        : await exchange();
+        : profile.transport === 'sse'
+          ? await runSse()
+          : await exchange();
     } finally {
       clearTimeout(timer);
       signal.removeEventListener('abort', abort);
@@ -392,7 +585,8 @@ export class McpService {
         cleanupTimer.unref();
         try {
           await this.options.transport({ url: profile.url, approvedOrigin: profile.approvedOrigin, credentialRef: profile.credentialRef,
-            scope: { ...scope }, method: 'DELETE', headers: { 'mcp-session-id': sessionId, 'mcp-protocol-version': protocolVersion },
+            scope: { ...scope }, method: 'DELETE', headers: { ...(customHeaders ?? {}), 'mcp-session-id': sessionId, 'mcp-protocol-version': protocolVersion },
+            ...(customHeaders ? { allowCustomHeaders: true } : {}),
             maxRequestBytes, maxResponseBytes: 1024, signal: cleanup.signal });
         } catch { /* No automatic replay, reconnect, or cleanup credential fallback. */ }
         finally { clearTimeout(cleanupTimer); }

@@ -148,7 +148,7 @@ export interface AiTransportDependencies {
 export type MultipartPart = { name: string; value: string } | { name: string; filename: string; mimeType: string; bytes: Uint8Array };
 export interface AiPostRequest { origin: string; path: string; headers: Record<string, string>; body?: unknown; multipart?: readonly MultipartPart[]; allowCustomHeaders?: boolean }
 export interface AiPostOptions { signal: AbortSignal; limits?: Partial<ProtocolLimits>; onEvent?: (event: SseEvent) => void | Promise<void> }
-export interface AiRequest extends AiPostRequest { method: 'POST' | 'GET' | 'DELETE'; raw?: Uint8Array; contentType?: string; headersOnly?: boolean; mcp?: boolean }
+export interface AiRequest extends AiPostRequest { method: 'POST' | 'GET' | 'DELETE'; raw?: Uint8Array; contentType?: string; headersOnly?: boolean; mcp?: boolean; mcpSsePost?: boolean; responseType?: 'json' | 'bytes' }
 export interface AiResponse { status: number; headers: NetworkResponse['headers']; value: unknown }
 export interface AiTransport {
   post(request: AiPostRequest, options: AiPostOptions): Promise<unknown>;
@@ -196,7 +196,7 @@ export function createAiTransport(dependencies: AiTransportDependencies = {}): A
     const url = new URL(input.path, origin);
     if (!input.path.startsWith('/') || input.path.startsWith('//') || url.origin !== origin || url.username || url.password || url.hash) throw new AiProtocolError('UNSAFE_URL', undefined, false);
     if (!['POST', 'GET', 'DELETE'].includes(input.method)) throw new AiProtocolError('INVALID_INPUT', undefined, false);
-    if (input.mcp && (input.multipart !== undefined || input.raw !== undefined || options.onEvent || input.headersOnly)) throw new AiProtocolError('INVALID_INPUT', undefined, false);
+    if (input.mcp && (input.multipart !== undefined || input.raw !== undefined || input.headersOnly || (options.onEvent && input.method !== 'GET'))) throw new AiProtocolError('INVALID_INPUT', undefined, false);
     let body: Buffer; let contentType = 'application/json';
     if (input.method !== 'POST') {
       if (input.body !== undefined || input.multipart !== undefined || input.raw !== undefined) throw new AiProtocolError('INVALID_INPUT', undefined, false);
@@ -224,7 +224,7 @@ export function createAiTransport(dependencies: AiTransportDependencies = {}): A
       }
       append(Buffer.from(`--${boundary}--\r\n`)); body = Buffer.concat(chunks, size); contentType = `multipart/form-data; boundary=${boundary}`;
     } else body = Buffer.from(boundedJson(input.body, limits.requestBytes));
-    const headers: Record<string, string> = { accept: input.mcp ? 'application/json, text/event-stream' : options.onEvent ? 'text/event-stream' : 'application/json', 'accept-encoding': 'identity',
+    const headers: Record<string, string> = { accept: input.responseType === 'bytes' ? '*/*' : options.onEvent ? 'text/event-stream' : input.mcp ? 'application/json, text/event-stream' : 'application/json', 'accept-encoding': 'identity',
       'content-type': contentType, 'content-length': String(body.length), 'user-agent': 'Misaka/0.1' };
     for (const [key, value] of Object.entries(input.headers)) {
       const uploadHeader = origin === 'https://generativelanguage.googleapis.com' && url.pathname === '/upload/v1beta/files'
@@ -297,16 +297,26 @@ export function createAiTransport(dependencies: AiTransportDependencies = {}): A
       if (Number(response.headers['content-length']) > limits.responseBytes) throw new AiProtocolError('TOO_LARGE');
       if (input.mcp && response.status === 202) {
         if (input.method !== 'POST' || !input.body || typeof input.body !== 'object' || Array.isArray(input.body)
-          || Object.hasOwn(input.body, 'id')) throw new AiProtocolError('INVALID_RESPONSE');
+          || (!input.mcpSsePost && Object.hasOwn(input.body, 'id'))) throw new AiProtocolError('INVALID_RESPONSE');
         for await (const chunk of response.body as AsyncIterable<Buffer>) {
           signal.throwIfAborted();
-          if (chunk.length) throw new AiProtocolError('INVALID_RESPONSE');
+          if (!input.mcpSsePost && chunk.length) throw new AiProtocolError('INVALID_RESPONSE');
         }
         return { status: response.status, headers: response.headers, value: null };
       }
       if (input.headersOnly || response.status === 204) return { status: response.status, headers: response.headers, value: null };
+      if (input.responseType === 'bytes') {
+        const chunks: Buffer[] = []; let size = 0;
+        for await (const chunk of response.body as AsyncIterable<Buffer>) {
+          signal.throwIfAborted(); size += chunk.length;
+          if (size > limits.responseBytes) throw new AiProtocolError('TOO_LARGE');
+          chunks.push(chunk);
+        }
+        signal.throwIfAborted();
+        return { status: response.status, headers: response.headers, value: Buffer.concat(chunks, size) };
+      }
       const mime = response.headers['content-type']?.split(';', 1)[0]?.trim().toLowerCase();
-      if (input.mcp && mime === 'text/event-stream') {
+      if (input.mcp && !options.onEvent && mime === 'text/event-stream') {
         const id = input.body && typeof input.body === 'object' && !Array.isArray(input.body)
           ? (input.body as Record<string, unknown>).id : undefined;
         if (id === undefined) throw new AiProtocolError('INVALID_RESPONSE');

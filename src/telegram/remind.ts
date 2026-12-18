@@ -205,7 +205,7 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
         const nextText = item.nextAt ? formatDateTime(item.nextAt, panel.binding.language, tz) : t(`bot:remind.state.${item.state}`);
         blocks.push({ type: 'paragraph', text: `${icon} ${item.text}\n${itemScheduleLabel(t, item.schedule)} · ${nextText}` });
       }
-      const rows: RichMessageButton[][] = [[btn(t('bot:remind.newButton'), 'new')]];
+      const rows: RichMessageButton[][] = [[{ ...btn(t('bot:remind.newButton'), 'new'), style: 'success' }]];
       for (const item of list?.items ?? []) {
         const short = Array.from(item.text).slice(0, 14).join('');
         rows.push([

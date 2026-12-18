@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { aiToolCatalogSchema, type AiToolCatalog } from '../shared/schemas/ai-admin.js';
 import {
-  confirmationSubjectSchema, coreSettingsMetadata, coreSettingsSchema, emptyInputSchema, groupMutationResultSchema,
+  chatSendInputSchema, chatSendResultSchema, confirmationSubjectSchema, coreSettingsMetadata, coreSettingsSchema, emptyInputSchema, groupMutationResultSchema,
   groupMutationSchema, groupPageInputSchema, groupPageSchema, groupStateInputSchema, groupStateSchema, infoSchema, inputJsonSchema,
   localeSchema, logExportInputSchema, logExportSchema, moduleListSchema, preferenceInputSchema, preferenceSchema, settingsSnapshotSchema,
   settingsUpdateSchema, statusSchema, telegramBotSettingsSchema, telegramBotSettingsUpdateSchema, userIdSchema,
@@ -46,7 +46,7 @@ export interface InvocationInput {
   actorId: number;
   source: InvocationSource;
   botId: number;
-  chat: { id: number; type: 'private' | 'group' | 'supergroup'; threadId?: number };
+  chat: { id: number; type: 'private' | 'group' | 'supergroup' | 'channel'; threadId?: number };
   language: Locale;
   languageHint?: string;
   confirmationSource?: 'telegram' | 'http';
@@ -84,7 +84,7 @@ export function createInvocation(input: InvocationInput): InvocationContext {
   if (!userIdSchema.safeParse(input.actorId).success || !userIdSchema.safeParse(input.botId).success
     || !localeSchema.safeParse(input.language).success || !['telegram', 'http', 'ai'].includes(input.source)
     || !Number.isSafeInteger(input.chat.id) || input.chat.id === 0
-    || !['private', 'group', 'supergroup'].includes(input.chat.type)
+    || !['private', 'group', 'supergroup', 'channel'].includes(input.chat.type)
     || (input.chat.type === 'private' ? input.chat.id !== input.actorId : input.chat.id >= 0)
     || input.chat.threadId !== undefined && (!Number.isSafeInteger(input.chat.threadId) || input.chat.threadId < 1)
     || input.invocationId !== undefined && !/^[A-Za-z0-9_.:-]{1,128}$/.test(input.invocationId)
@@ -124,9 +124,10 @@ export interface ActionDefinition<I, O> {
 }
 
 export interface TelegramEffects {
-  describeGroup(chatId: number, signal: AbortSignal): Promise<{ title: string; present: boolean }>;
+  describeGroup(chatId: number, signal: AbortSignal): Promise<{ title: string; present: boolean; chatType?: 'group' | 'supergroup' | 'channel' }>;
   notifyGroup(chatId: number, event: 'authorized' | 'revoked', language: Locale, signal: AbortSignal): Promise<boolean>;
   leaveGroup(chatId: number, signal: AbortSignal): Promise<boolean>;
+  sendMessage?(chatId: number, text: string, silent: boolean, signal: AbortSignal): Promise<{ messageId: number }>;
   syncPrivateMenu(userId: number, language: Locale, signal: AbortSignal): Promise<boolean>;
   getBotSettings?(signal: AbortSignal): Promise<TelegramBotSettings>;
   updateBotSettings?(input: TelegramBotSettingsUpdate, signal: AbortSignal): Promise<TelegramBotSettings>;
@@ -245,7 +246,7 @@ export class ActionExecutor {
     this.byteCapacity = services.byteCapacity ?? (constrained ? 1024 * 1024 : 8 * 1024 * 1024);
     this.registerCore();
     registerAliasActions(this, services.aliases);
-    registerRssActions(this, services.rss);
+    registerRssActions(this, services.rss, services.access);
     registerRateActions(this, services.rate);
     registerWeatherActions(this, services.weather);
     registerStickerActions(this, services.stickers);
@@ -533,7 +534,9 @@ export class ActionExecutor {
     const target = action.target?.(input, context);
     if (context.chat.type !== 'private' && action.id === 'groups.authorize' && target?.id !== context.chat.id) throw new AppError('FORBIDDEN');
     if (target?.kind === 'user' && target.id !== context.actorId && action.permission !== 'superadmin') throw new AppError('FORBIDDEN');
-    if (target?.kind === 'chat' && action.permission !== 'superadmin'
+    const adminCrossChat = action.permission === 'chat_manager' && context.chat.type === 'private'
+      && this.services.access.isAdmin(context.actorId) && target?.kind === 'chat' && this.services.access.isAllowed(target.id);
+    if (target?.kind === 'chat' && action.permission !== 'superadmin' && !adminCrossChat
       && (target.id !== context.chat.id || !this.services.access.isAllowed(target.id))) throw new AppError('FORBIDDEN');
   }
 
@@ -549,12 +552,21 @@ export class ActionExecutor {
     }
     if (context.source === 'ai' && this.services.ai && !context.aiRunId) throw new AppError('FORBIDDEN');
     if (action.permission === 'group_admin' || action.permission === 'chat_manager' && context.chat.type !== 'private' && !this.services.access.isAdmin(context.actorId)) {
-      if (context.chat.type === 'private' || !this.services.groupAdmin) throw new AppError('FORBIDDEN');
-      let allowed = false;
-      try { allowed = await this.services.groupAdmin(context.chat.id, context.actorId, context.signal); }
-      catch { throwIfAborted(context.signal); }
-      if (!allowed) throw new AppError('FORBIDDEN');
-      this.targetPolicy(action, context, input);
+      if (context.chat.type === 'private') throw new AppError('FORBIDDEN');
+      // Verified Telegram channel_post updates come exclusively from channel admins with post rights;
+      // the adapter binds actorId=botId (never a superadmin) when Telegram omits `from`.
+      const verifiedChannelAdminPost = action.permission === 'chat_manager'
+        && context.chat.type === 'channel'
+        && context.source === 'telegram'
+        && context.actorId === context.botId;
+      if (!verifiedChannelAdminPost) {
+        if (!this.services.groupAdmin) throw new AppError('FORBIDDEN');
+        let allowed = false;
+        try { allowed = await this.services.groupAdmin(context.chat.id, context.actorId, context.signal); }
+        catch { throwIfAborted(context.signal); }
+        if (!allowed) throw new AppError('FORBIDDEN');
+        this.targetPolicy(action, context, input);
+      }
     }
   }
 
@@ -748,9 +760,19 @@ export class ActionExecutor {
       execute: async (input, context) => {
         const group = await this.services.effects.describeGroup(input.chatId, context.signal);
         if (!group.present) throw new AppError('FORBIDDEN');
-        const change = await this.services.access.authorize(input.chatId, group.title, context.actorId, input.revision, context.signal, input.groupRevision);
+        const change = await this.services.access.authorize(input.chatId, group.title, context.actorId, input.revision, context.signal, input.groupRevision, group.chatType);
         const notificationSent = change.changed && await this.services.effects.notifyGroup(input.chatId, 'authorized', this.services.configuration.settings().effective.defaultLanguage, context.signal);
         return { chatId: input.chatId, ...change, notificationSent, left: false };
+      },
+    });
+    this.register({ ...aiAdmin, id: 'groups.send', input: chatSendInputSchema, output: chatSendResultSchema,
+      effect: 'write', target: input => ({ kind: 'chat', id: input.chatId }),
+      aiDescription: 'Send a plain text message to an authorized Telegram group or channel (private superadmin only; requires explicit confirmation).',
+      execute: async (input, context) => {
+        if (!this.services.access.isAllowed(input.chatId)) throw new AppError('FORBIDDEN');
+        if (!this.services.effects.sendMessage) throw new AppError('UNAVAILABLE');
+        const sent = await this.services.effects.sendMessage(input.chatId, input.text, input.silent, context.signal);
+        return { chatId: input.chatId, messageId: sent.messageId };
       },
     });
     this.register({ ...humanAdmin, id: 'groups.revoke', input: groupMutationSchema, output: groupMutationResultSchema,

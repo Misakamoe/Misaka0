@@ -120,7 +120,7 @@ export function MemorySection({
   const allowDirectGlobalEdit = Boolean(settings.memory?.allowDirectGlobalEdit);
   const locked = disabled || mutating;
 
-  return <section className="log-line" style={{ marginTop: 24 }} aria-labelledby="ai-memory-heading">
+  return <section aria-labelledby="ai-memory-heading">
     <div className="section-tools">
       <h2 id="ai-memory-heading">{t('ai.memory.title')}</h2>
       {editing === null && <button type="button" className="primary" disabled={locked} onClick={startNew}>

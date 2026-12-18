@@ -244,7 +244,7 @@
     "saved": "已保存。",
     "empty": "暂无记录。",
     "chatsTitle": "对话列表",
-    "chatsUsage": "用法：/chats、/chats new [标题]、/chats topic <标题>、/chats select <ID>、/chats rename <ID> <标题>、/chats history <ID>、/chats export <ID>、/chats clear <ID>、/chats delete <ID>",
+    "chatsUsage": "用法：/chats、/chats new [标题]、/chats topic <标题>、/chats select <ID>、/chats rename <ID> <标题>、/chats history <ID>、/chats export <ID>、/chats delete <ID>",
     "taskDetails": "触发：{{trigger}}\n工具：{{tools}}\n次数：{{completedRuns}}/{{maxRuns}} · Token：{{inputTokens}} / {{outputTokens}}\n到期：{{expiresAt}}",
     "conversation": "{{title}}\nID：{{id}} · v{{revision}}",
     "newChat": "新建对话",
@@ -747,5 +747,11 @@
     "noMatch": "未找到可靠匹配。",
     "failed": "识图失败，请稍后重试。",
     "saucenaoKeyHint": "未配置 SauceNAO Key，补充后可提升插画命中率。"
+  },
+  "guest": {
+    "help": "御坂ゼロ访客模式可用功能：\n• 回复图片并 @我（或加「搜图」）：以图搜图\n• 汇率：@我 100 USD CNY\n• 天气：@我 天气 东京 / 预报 上海\n• 联网搜索与问答（需已授权）：@我 搜索 关键词 / 直接提问",
+    "aiRestricted": "联网搜索与 AI 问答仅对已授权用户开放；当前访客模式仍可直接查天气、查汇率或回复图片搜图。",
+    "searchTitle": "搜索结果：{{query}}",
+    "searchEmpty": "未找到相关搜索结果。"
   }
 }

@@ -1712,7 +1712,7 @@ describe('system membership and Telegram effects', () => {
   it('validates group identity and bot membership with fixed Telegram methods', async () => {
     const f = fixture();
     const effects = createTelegramEffects(f.bot, f.configuration, f.health, config.adminIds);
-    expect(await effects.describeGroup(-100, f.controller.signal)).toEqual({ title: '<b>Group</b>', present: true });
+    expect(await effects.describeGroup(-100, f.controller.signal)).toEqual({ title: '<b>Group</b>', present: true, chatType: 'supergroup' });
     expect(f.calls.map(call => call.method)).toEqual(['getChat', 'getChatMember']);
     expect(f.calls.every(call => call.signal === f.controller.signal)).toBe(true);
     await expect(effects.describeGroup(1, f.controller.signal)).rejects.toThrow('INVALID_INPUT');

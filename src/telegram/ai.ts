@@ -13,7 +13,7 @@ import { formatDateTime, resolveBotTimeZone } from '../../shared/time.js';
 import { createInvocation, type ActionExecutor, type InvocationContext } from '../actions.js';
 import type { AccessService } from '../access.js';
 import type { AiCapturedFile, AiChoiceOption, AiDelivery, AiDeliveryTarget, AiRunStatus, AiTelegramPort } from '../ai/telegram-port.js';
-import { decodeTextBuffer, EXTRACTABLE_DOCUMENT_MIMES, hasAvifSignature, hasBmpSignature, hasRtfSignature, hasTiffSignature, hasZipSignature, isSupportedAudioMime, isSupportedDocumentMime, isSupportedImageMime, isTextDocumentFormat, normalizeInputMime } from '../ai/file-formats.js';
+import { decodeTextBuffer, EXTRACTABLE_DOCUMENT_MIMES, hasAvifSignature, hasBmpSignature, hasPdfSignature, hasRtfSignature, hasTiffSignature, hasZipSignature, isSupportedAudioMime, isSupportedDocumentMime, isSupportedImageMime, isTextDocumentFormat, normalizeInputMime } from '../ai/file-formats.js';
 import type { ConfigurationService } from '../configuration.js';
 import { AppError, safeError, throwIfAborted } from '../errors.js';
 import { translator } from '../i18n.js';
@@ -34,7 +34,7 @@ type ChoiceState = {
   options: readonly AiChoiceOption[];
   selectedIndex?: number;
 };
-type Control = { label: string; action: string; input: Record<string, unknown>; confirmation?: string };
+type Control = { label: string; action: string; input: Record<string, unknown>; confirmation?: string; style?: 'primary' | 'success' | 'danger'; sameRow?: boolean };
 type Controls = { items: Control[]; signal?: AbortSignal; generation?: number; busy?: boolean; executing?: boolean;
   reopen?: Control; receipt?: string; runId?: string; proposal?: StructuredMessage; choice?: ChoiceState };
 type Proposal = { key: string; runId?: string; expiresAt: number; digest: string; controller: AbortController;
@@ -319,7 +319,7 @@ function validateFile(file: AiCapturedFile, bytes: Uint8Array): void {
     if (decodeTextBuffer(bytes) === undefined) throw new AppError('INVALID_INPUT');
     return;
   }
-  const valid = file.mimeType === 'application/pdf' ? starts('%PDF-')
+  const valid = file.mimeType === 'application/pdf' ? hasPdfSignature(bytes)
     : file.mimeType === 'application/rtf' ? hasRtfSignature(bytes)
     : EXTRACTABLE_DOCUMENT_MIMES.has(file.mimeType) ? hasZipSignature(bytes)
     : file.mimeType === 'image/jpeg' ? header[0] === 255 && header[1] === 216 && header[2] === 255
@@ -447,11 +447,21 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     if (fresh) await panels.render(fresh, render);
     else await render();
   } });
-  const buttons = (panel: Panel<Controls>, items = panel.value.items): RichMessageButton[][] => items.map((item, index) => [{
-    text: item.label, callback_data: `mk:ai:${panel.id}:${panel.value.generation ?? 0}:${index}`,
-  }]);
+  const buttons = (panel: Panel<Controls>, items = panel.value.items): RichMessageButton[][] => {
+    const rows: RichMessageButton[][] = [];
+    items.forEach((item, index) => {
+      const btn: RichMessageButton = {
+        text: item.label,
+        callback_data: `mk:ai:${panel.id}:${panel.value.generation ?? 0}:${index}`,
+        ...(item.style ? { style: item.style } : {}),
+      };
+      if (item.sameRow && rows.length > 0 && rows.at(-1)!.length < 4) rows.at(-1)!.push(btn);
+      else rows.push([btn]);
+    });
+    return rows;
+  };
 
-  const readAction = (action: string) => ['ai.conversations.list', 'ai.conversations.history', 'ai.memory.list',
+  const readAction = (action: string) => ['ai.conversations.list', 'ai.conversations.detail', 'ai.conversations.history', 'ai.memory.list',
     'ai.automations.list', 'ai.admin.get', 'ai.run.status'].includes(action);
   function navigation(ctx: InvocationContext, action: string): Control | undefined {
     const t = translator(ctx.language);
@@ -657,8 +667,10 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     if (value.status === 'succeeded') return value.data;
     if (value.status === 'pending_confirmation') {
       const { confirmation: approval, input } = deps.executor.pendingDetails(ctx, value.confirmation.token);
+      const destructive = /\.(?:delete|remove|clear|disable|revoke)$/.test(approval.actionId);
       await proposal(ctx, approval, input, [{
         label: t('bot:ai.confirm'), action: approval.actionId, input: {}, confirmation: approval.token,
+        style: destructive ? 'danger' : 'success',
       }]);
     } else await send(ctx, t(`common:errors.${value.error.code}`));
     return undefined;
@@ -720,19 +732,19 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       content = { blocks, skip_entity_detection: true };
     } else if (run.hasOutput) {
       content = await answer(previewSlice(run.text), deps.logger);
-      if (run.toolStatusActive) content.blocks.push({ type: 'footer', text: { type: 'italic', text: `✨ ${thinkingLabel}` } });
+      if (run.toolStatusActive) content.blocks.push({ type: 'footer', text: { type: 'italic', text: `💭 ${thinkingLabel}` } });
     } else if (run.reasoning) {
       const clipped = clipReasoningPreview(run.reasoning);
       content = {
         blocks: [
-          { type: 'paragraph', text: { type: 'italic', text: `✨ ${thinkingLabel}` } },
+          { type: 'paragraph', text: { type: 'italic', text: `💭 ${thinkingLabel}` } },
           ...(clipped ? [{ type: 'blockquote' as const, blocks: [{ type: 'paragraph' as const, text: clipped }] }] : []),
         ],
         skip_entity_detection: true,
       };
     } else {
       content = {
-        blocks: [{ type: 'paragraph', text: { type: 'italic', text: `✨ ${thinkingLabel}` } }],
+        blocks: [{ type: 'paragraph', text: { type: 'italic', text: `💭 ${thinkingLabel}` } }],
         skip_entity_detection: true,
       };
     }
@@ -832,7 +844,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       const controller = new AbortController();
       const combined = AbortSignal.any([signal, turnSignal, controller.signal]);
       const panel = panels.create(binding(target), { runId: target.runId, items: [{ label: translator(target.language)('bot:ai.stop'),
-        action: 'ai.run.stop', input: { runId: target.runId } }] });
+        action: 'ai.run.stop', input: { runId: target.runId }, style: 'danger' }] });
       let draftId: number;
       do { draftId = randomInt(1, 2_147_483_647); } while ([...runs.values()].some(run => run.draftId === draftId));
       const startedText = translator(target.language)('bot:ai.started');
@@ -846,7 +858,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
         else {
           const message = await track(api(s => bot.api.sendRichMessage(target.chat.id, {
             blocks: [
-              { type: 'paragraph', text: { type: 'italic', text: `✨ ${startedText}` } },
+              { type: 'paragraph', text: { type: 'italic', text: `💭 ${startedText}` } },
               ...buttons(panel).map(row => ({ type: 'buttons' as const, buttons: row })),
             ],
             skip_entity_detection: true,
@@ -895,9 +907,11 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       const ctx = createInvocation({ ...target, source: 'telegram', signal: AbortSignal.any([run.signal, turnSignal]) });
       const t = translator(target.language);
       const details = input === undefined ? deps.executor.pendingDetails(ctx, confirmation.token) : { confirmation, input };
+      const destructive = /\.(?:delete|remove|clear|disable|revoke)$/.test(details.confirmation.actionId);
       await proposal(ctx, details.confirmation, details.input, [{
         label: t('bot:ai.confirm'), action: 'ai.run.confirm', input: { runId: target.runId, token: confirmation.token },
-      }, { label: t('bot:ai.stop'), action: 'ai.run.stop', input: { runId: target.runId } }], run);
+        style: destructive ? 'danger' : 'success',
+      }, { label: t('bot:ai.stop'), action: 'ai.run.stop', input: { runId: target.runId }, style: 'danger', sameRow: true }], run);
     },
     async choices(target, choice, turnSignal) {
       const run = live(target, turnSignal);
@@ -1004,7 +1018,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     });
     if (started.status === 'rejected' && started.error.code === 'CONFLICT' && deps.ai.hasBlockingRun?.(ctx)) {
       const t = translator(ctx.language);
-      await send(ctx, t('bot:ai.blockedPending'), [{ label: t('bot:ai.stop'), action: 'ai.run.stop', input: {} }]);
+      await send(ctx, t('bot:ai.blockedPending'), [{ label: t('bot:ai.stop'), action: 'ai.run.stop', input: {}, style: 'danger' }]);
       return;
     }
     await result(ctx, started);
@@ -1093,7 +1107,11 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
 
   async function view(ctx: InvocationContext, action: string, input: Record<string, unknown>, panel?: Panel<Controls>, confirmed?: ActionResult): Promise<void> {
     const t = translator(ctx.language);
-    const value = confirmed ?? await deps.executor.execute(ctx, action, input);
+    const execAction = action === 'ai.conversations.detail' ? 'ai.conversations.list' : action;
+    const execInput = action === 'ai.conversations.detail'
+      ? (typeof input.page === 'number' ? { page: input.page } : {})
+      : input;
+    const value = confirmed ?? await deps.executor.execute(ctx, execAction, execInput);
     if (panel && (readAction(action) || value.status === 'pending_confirmation')) {
       try { panels.get(panel.id, { ...binding(ctx), messageId: panel.messageId! }); }
       catch { return; }
@@ -1132,26 +1150,47 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
         || page.nextCursor !== null && (!Number.isSafeInteger(page.nextCursor) || page.nextCursor <= (current as number))) throw new AppError('INVALID_OUTPUT');
       return [
         { label: t('bot:ai.refresh'), action, input: { ...input } },
-        ...(current === 0 ? [] : [{ label: t('bot:ai.firstPage'), action, input: { ...input, page: 0 } }]),
-        ...(page.nextCursor === null ? [] : [{ label: t('bot:panels.next'), action, input: { ...input, page: page.nextCursor } }]),
+        ...(current === 0 ? [] : [{ label: t('bot:ai.firstPage'), action, input: { ...input, page: 0 }, sameRow: true }]),
+        ...(page.nextCursor === null ? [] : [{ label: t('bot:panels.next'), action, input: { ...input, page: page.nextCursor }, sameRow: true }]),
       ];
     };
     if (action === 'ai.run.status') {
       const run = data as { runId?: string; id?: string; state: string };
       await display(t('bot:ai.status', { id: run.runId ?? run.id, state: run.state }), [{ label: t('bot:ai.refresh'), action, input }]); return;
     }
+    if (action === 'ai.conversations.detail') {
+      const page = data as AiPage<AiConversation>;
+      const pageIndex = typeof input.page === 'number' ? input.page : 0;
+      const item = page.items.find(entry => entry.id === input.id);
+      if (!item) {
+        await receipt(ctx, t('bot:ai.operationFailed', { error: t('common:errors.NOT_FOUND') }), 'ai.conversations.list', panel);
+        return;
+      }
+      const text = t('bot:ai.conversation', { title: item.title, id: item.id, revision: item.revision });
+      const controls: Control[] = [
+        { label: t('bot:ai.select'), action: 'ai.conversations.select', input: { id: item.id }, style: 'primary' },
+        { label: t('bot:ai.history'), action: 'ai.conversations.history', input: { id: item.id }, sameRow: true },
+        ...(ctx.chat.type === 'private'
+          ? [
+              { label: t('bot:ai.export'), action: 'ai.conversations.export', input: { id: item.id } },
+              { label: t('bot:ai.delete'), action: 'ai.conversations.delete', input: { id: item.id, revision: item.revision }, style: 'danger' as const, sameRow: true },
+            ]
+          : [
+              { label: t('bot:ai.delete'), action: 'ai.conversations.delete', input: { id: item.id, revision: item.revision }, style: 'danger' as const },
+            ]),
+        { label: t('bot:panels.back'), action: 'ai.conversations.list', input: { page: pageIndex } },
+      ];
+      await display(text, controls); return;
+    }
     if (action === 'ai.conversations.list') {
       const page = data as AiPage<AiConversation>;
       const pages = paging(page);
-      const controls: Control[] = [{ label: t('bot:ai.newChat'), action: 'ai.conversations.new', input: {} }];
+      const pageIndex = typeof input.page === 'number' ? input.page : 0;
+      const controls: Control[] = [{ label: t('bot:ai.newChat'), action: 'ai.conversations.new', input: {}, style: 'success' }];
       let text = t('bot:ai.chatsTitle');
       for (const item of page.items) {
         text += '\n\n' + t('bot:ai.conversation', { title: item.title, id: item.id, revision: item.revision });
-        controls.push({ label: `${t('bot:ai.select')}: ${item.title.slice(0, 40) || item.id}`, action: 'ai.conversations.select', input: { id: item.id } },
-          { label: `${t('bot:ai.history')}: ${item.title.slice(0, 40) || item.id}`, action: 'ai.conversations.history', input: { id: item.id } },
-          ...(ctx.chat.type === 'private' ? [{ label: `${t('bot:ai.export')}: ${item.title.slice(0, 40) || item.id}`, action: 'ai.conversations.export', input: { id: item.id } }] : []),
-          { label: `${t('bot:ai.clear')}: ${item.title.slice(0, 40) || item.id}`, action: 'ai.conversations.clear', input: { id: item.id, revision: item.revision } },
-          { label: `${t('bot:ai.delete')}: ${item.title.slice(0, 40) || item.id}`, action: 'ai.conversations.delete', input: { id: item.id, revision: item.revision } });
+        controls.push({ label: item.title.slice(0, 48) || item.id, action: 'ai.conversations.detail', input: { id: item.id, page: pageIndex } });
       }
       if (!page.items.length) text += '\n' + t('bot:ai.empty');
       await display(text + '\n\n' + t('bot:ai.chatsUsage'), [...controls, ...pages]); return;
@@ -1161,7 +1200,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       const pages = paging(page);
       const text = t('bot:ai.memoryTitle') + '\n\n' + (page.items.map(item => t('bot:ai.memoryRow', { ...item, name: item.name ?? item.id })).join('\n\n') || t('bot:ai.empty'));
       const controls: Control[] = page.items.map(item => ({ label: `${t('bot:ai.delete')}: ${item.name ?? item.id}`,
-        action: 'ai.memory.delete', input: { id: item.id, revision: item.revision } }));
+        action: 'ai.memory.delete', input: { id: item.id, revision: item.revision }, style: 'danger' }));
       controls.push(...pages);
       if (text.length + t('bot:ai.memoryUsage').length + 2 > maxText) {
         if (ctx.chat.type !== 'private' || ctx.actorId !== ctx.chat.id) throw new AppError('FORBIDDEN');
@@ -1189,8 +1228,8 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       const snapshot = data as AiSettingsSnapshot;
       await display(t('bot:ai.adminTitle') + '\n' + t('bot:ai.adminStatus', { enabled: snapshot.settings.enabled,
         providers: snapshot.settings.providers.length, presets: snapshot.settings.presets.length }) + '\n\n' + t('bot:ai.adminUsage'),
-      [{ label: t('bot:ai.disable'), action: 'ai.admin.disable', input: { revision: snapshot.revision } },
-        { label: t('bot:ai.refresh'), action, input: {} }]); return;
+      [{ label: t('bot:ai.disable'), action: 'ai.admin.disable', input: { revision: snapshot.revision }, style: 'danger' },
+        { label: t('bot:ai.refresh'), action, input: {}, sameRow: true }]); return;
     }
     if (action === 'ai.automations.list') {
       const page = data as AiPage<AutomationView>;
@@ -1209,8 +1248,8 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       if (!page.items.length) content.blocks.push({ type: 'paragraph', text: t('bot:ai.empty') });
       content.blocks.push({ type: 'paragraph', text: t('bot:ai.tasksUsage') });
       await display(content, [...page.items.flatMap(item => [
-        { label: `${t('bot:ai.pause')}: ${item.title.slice(0, 40)}`, action: 'ai.automations.pause', input: { id: item.id, revision: item.revision } },
-        { label: `${t('bot:ai.delete')}: ${item.title.slice(0, 40)}`, action: 'ai.automations.remove', input: { id: item.id, revision: item.revision } },
+        { label: `${t('bot:ai.pause')}: ${item.title.slice(0, 32)}`, action: 'ai.automations.pause', input: { id: item.id, revision: item.revision } },
+        { label: `${t('bot:ai.delete')}: ${item.title.slice(0, 32)}`, action: 'ai.automations.remove', input: { id: item.id, revision: item.revision }, style: 'danger' as const, sameRow: true },
       ]), ...pages]); return;
     }
   }

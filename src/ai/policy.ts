@@ -71,6 +71,16 @@ export function aiPolicyDependencies(context: Pick<InvocationContext, 'actorId' 
     for (const profile of profiles) if (matches(profile.scope)) {
       keys.push(`${name}:${profile.id}`);
       if ('credentialRef' in profile && profile.credentialRef) keys.push(`credential:${profile.credentialRef}`);
+      if ('headers' in profile && profile.headers) {
+        for (const value of Object.values(profile.headers)) {
+          if (/^(?:env|vault):[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(value)) keys.push(`credential:${value}`);
+        }
+      }
+      if ('env' in profile && profile.env) {
+        for (const value of Object.values(profile.env)) {
+          if (/^(?:env|vault):[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(value)) keys.push(`credential:${value}`);
+        }
+      }
     }
   }
   return [...new Set(keys)].sort();

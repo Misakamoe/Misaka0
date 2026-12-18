@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { revisionSchema } from './index.js';
+import { groupIdSchema, revisionSchema } from './index.js';
 
 export const rssIdSchema = z.string().regex(/^[a-f0-9]{12}$/);
 export const rssErrorSchema = z.enum(['UNSAFE_URL', 'BLOCKED', 'HTTP_ERROR', 'INVALID_FEED', 'TOO_LARGE', 'TIMEOUT', 'NETWORK']);
@@ -11,12 +11,14 @@ export const rssKeywordFiltersSchema = z.strictObject({
   include: z.array(rssKeywordSchema).max(RSS_MAX_KEYWORDS), exclude: z.array(rssKeywordSchema).max(RSS_MAX_KEYWORDS),
 });
 export type RssKeywordFilters = z.infer<typeof rssKeywordFiltersSchema>;
-export const rssListInputSchema = z.strictObject({ page: z.number().int().min(0).max(100_000).default(0) });
+export const rssListInputSchema = z.strictObject({ page: z.number().int().min(0).max(100_000).default(0), chatId: groupIdSchema.optional() });
+export const rssGetInputSchema = z.strictObject({ id: rssIdSchema, chatId: groupIdSchema.optional() });
 export const rssAddInputSchema = z.strictObject({
   url: z.string().min(1).max(2048), title: z.string().trim().min(1).max(128).optional(), silent: z.boolean().default(true),
   filters: rssKeywordFiltersSchema.optional(),
+  chatId: groupIdSchema.optional(),
 });
-export const rssRemoveInputSchema = z.strictObject({ id: rssIdSchema, revision: revisionSchema });
+export const rssRemoveInputSchema = z.strictObject({ id: rssIdSchema, revision: revisionSchema, chatId: groupIdSchema.optional() });
 export const rssUpdateInputSchema = rssRemoveInputSchema.extend({
   silent: z.boolean().optional(), paused: z.boolean().optional(), title: z.string().trim().min(1).max(128).nullable().optional(),
   filters: rssKeywordFiltersSchema.nullable().optional(),

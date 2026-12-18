@@ -31,9 +31,9 @@
   "nav": {
     "label": "ナビゲーション",
     "status": "稼働状況",
-    "groups": "許可グループ",
+    "groups": "グループ・チャンネル",
     "settings": "基本設定",
-    "modules": "モジュール",
+    "modules": "モジュール管理",
     "ai": "ミサカネットワーク",
     "preferences": "個人設定",
     "skip": "本文へ移動"
@@ -49,7 +49,8 @@
     },
     "tabs": {
       "providers": "プロバイダー",
-      "presets": "プリセット・メモリ",
+      "presets": "プリセット",
+      "memory": "メモリ管理",
       "grants": "アクセス権限",
       "limits": "制限・検索",
       "conversations": "会話履歴",
@@ -350,7 +351,8 @@
         "emby_recommend": "Emby 人気一覧",
         "emby_seasons": "Emby 不足シーズン確認",
         "emby_subscribe": "Emby リクエスト送信",
-        "sauce_search": "画像検索"
+        "sauce_search": "画像検索",
+        "groups_send": "グループ・チャンネルへメッセージ送信"
       }
     },
     "searchStatus": {
@@ -744,6 +746,102 @@
       "deleteHelp": "「{{name}}」を完全に削除します。元に戻せません。",
       "invalidName": "ファイル名が無効です（1〜64文字、/ \\ : .. は不可）。",
       "invalidText": "内容を入力してください（最大 16,384 文字）。"
+    },
+    "skills": {
+      "title": "スキル管理",
+      "subtitle": "スキルをインポートするか、チャットで御坂ゼロに内蔵ガイドで作成を依頼できます",
+      "importButton": "スキルをインポート",
+      "modes": {
+        "url": "URL",
+        "paste": "Markdown 貼付",
+        "file": "ファイル"
+      },
+      "urlLabel": "GitHub または HTTPS 直リンク",
+      "urlHelp": "GitHub の SKILL.md / フォルダ URL、または HTTPS の .md / .skill / .zip に対応",
+      "pasteLabel": "SKILL.md の内容を貼り付け",
+      "fileLabel": "ファイルを選択（.md / .skill / .zip）",
+      "fileHelp": "アーカイブ上限 256 KiB、展開後最大 16 テキストファイル",
+      "parse": "解析プレビュー",
+      "fileCount": "{{count}} ファイル",
+      "extraGroupScope": "追加グループスコープ（既定は管理者個人チャットのみ）",
+      "privateOnly": "管理者個人チャットのみ",
+      "previewFiles": "ファイル内容をプレビュー",
+      "installAndEnable": "インポートして有効化",
+      "imported": "スキルをインポートして有効化しました。",
+      "builtinBadge": "内蔵",
+      "builtinDesc": "Telegram チャットから御坂ゼロにスキルの作成・更新・削除を直接依頼できます。",
+      "sources": {
+        "url": "URL",
+        "paste": "貼付",
+        "file": "ファイル",
+        "agent": "AI 作成"
+      },
+      "view": "表示",
+      "updateFromUrl": "URL から更新",
+      "copyUrl": "URL をコピー",
+      "urlCopied": "ソース URL をコピーしました。",
+      "deleteTitle": "スキルを削除しますか？",
+      "deleteHelp": "スキル「{{id}}」を設定から削除しますか？"
+    },
+    "mcp": {
+      "title": "MCP サーバー",
+      "subtitle": "Streamable HTTP・SSE・STDIO に対応し、標準 mcpServers JSON 貼り付けインポートが可能",
+      "addButton": "MCP を追加",
+      "importJson": "JSON 貼付インポート",
+      "importJsonHelp": "Claude Desktop / Cursor / OpenMinis の mcpServers JSON に対応。機密 Header/環境変数は暗号化保存されます。",
+      "parseJson": "解析プレビュー",
+      "commitImport": "{{count}} 件をインポート",
+      "importedCount": "{{count}} 件の MCP サーバーをインポートしました。編集からツール検出後に有効化してください。",
+      "exportedJson": "mcpServers JSON をコピーしました（機密値はマスク済み）。",
+      "edit": "編集",
+      "editTitle": "MCP を編集 · {{id}}",
+      "empty": "MCP サーバーは未設定です",
+      "emptyHelp": "上の「MCP を追加」または「JSON 貼付インポート」から外部ツールを連携できます",
+      "transports": {
+        "http": "Streamable HTTP",
+        "sse": "SSE",
+        "stdio": "STDIO"
+      },
+      "fields": {
+        "id": "サーバー名",
+        "note": "メモ",
+        "notePlaceholder": "任意の説明",
+        "transport": "トランスポート",
+        "endpoint": "サーバー URL（HTTPS）",
+        "bearerToken": "Bearer Token（任意）",
+        "tokenSaved": "暗号化保存済み（空欄で維持）",
+        "timeout": "リクエストタイムアウト（秒）",
+        "startupTimeout": "起動タイムアウト（秒）",
+        "headers": "カスタム Headers",
+        "command": "起動コマンド",
+        "args": "引数",
+        "argsHelp": "1 行 1 引数、または単一行スペース区切り",
+        "cwd": "作業ディレクトリ（任意）",
+        "env": "環境変数",
+        "addRow": "+ 行を追加",
+        "encrypt": "暗号化保存",
+        "scope": "スコープ"
+      },
+      "discoverTools": "接続テストとツール検出",
+      "discoveredCount": "{{count}} 個のツールを検出しました。許可するツールを選択して保存してください。",
+      "discoveredTools": "検出されたツール（{{count}}）",
+      "selectAllTools": "すべて選択",
+      "markAllReadOnly": "すべて読取専用",
+      "readOnlyTool": "確認不要の読取専用",
+      "saveAndEnable": "保存して有効化",
+      "saveDraft": "下書き保存",
+      "discoverBeforeEnable": "有効化する前にツール検出を実行してください。",
+      "toolSummary": "{{total}} ツール · {{read}} 読取専用",
+      "notDiscovered": "未検出",
+      "exportJson": "JSON コピー",
+      "deleteTitle": "MCP サーバーを削除しますか？",
+      "deleteHelp": "MCP サーバー「{{id}}」を削除しますか？",
+      "importErrors": {
+        "INVALID_JSON": "JSON 構文が無効です。",
+        "NO_SERVERS": "MCP サーバー項目が見つかりません。",
+        "MISSING_TARGET": "各項目に url（HTTP/SSE）または command（STDIO）が必要です。",
+        "HTTPS_REQUIRED": "リモート MCP エンドポイントは HTTPS が必須です。"
+      }
     }
   },
   "auth": {
@@ -797,14 +895,14 @@
     "exportingLogs": "出力中..."
   },
   "groups": {
-    "title": "許可グループ",
-    "description": "Bot の利用を許可したグループを管理します。",
+    "title": "グループ・チャンネル",
+    "description": "認可済みのグループとチャンネルを管理",
     "empty": "許可済みグループはありません。",
     "emptyHelp": "下にグループ ID を入力するか、グループ内で /addgroup を送信してください。",
-    "chatId": "グループ ID",
-    "chatIdHelp": "負の整数（例: -1001234567890）。",
+    "chatId": "グループ / チャンネル ID",
+    "chatIdHelp": "負の整数（例: -1001234567890。チャンネル内で /id を送信して確認可能）",
     "authorize": "許可",
-    "group": "グループ",
+    "group": "グループ / チャンネル",
     "authorized": "許可日時",
     "presence": "参加中",
     "actions": "操作",
@@ -816,7 +914,16 @@
     "partial": "許可は取り消されましたが、退出または通知が完了していません。",
     "page": "{{page}} / {{pages}} ページ",
     "total": "全 {{count}} グループ",
-    "invalidId": "有効な負のグループ ID を入力してください。"
+    "invalidId": "有効な負のグループ ID を入力してください。",
+    "typeGroup": "グループ",
+    "typeChannel": "チャンネル",
+    "send": "送信",
+    "sendTitle": "「{{title}}」へメッセージを送信",
+    "sendText": "メッセージ内容",
+    "sendPlaceholder": "送信するプレーンテキストを入力...",
+    "sendSilent": "サイレント送信（通知音なし）",
+    "sendConfirmHelp": "送信先と内容を確認してから確定してください。",
+    "sent": "メッセージを送信しました。"
   },
   "settings": {
     "title": "基本設定",
@@ -839,7 +946,7 @@
     "secretMasked": "実際のキー値を入力してください。"
   },
   "modules": {
-    "title": "モジュール",
+    "title": "モジュール管理",
     "description": "内蔵モジュールを設定します。",
     "empty": "モジュールなし",
     "emptyHelp": "モジュールはありません。",

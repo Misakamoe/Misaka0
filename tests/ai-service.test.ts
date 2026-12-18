@@ -163,7 +163,7 @@ describe('real AI service and Action executor boundary', () => {
     expect(grouped).toEqual({
       core: [
         'core.info', 'core.logs.export', 'core.settings.get', 'core.settings.schema', 'core.settings.update',
-        'core.status', 'groups.list', 'groups.state', 'modules.list',
+        'core.status', 'groups.list', 'groups.send', 'groups.state', 'modules.list',
         'telegram.bot.settings.get', 'telegram.bot.settings.update',
       ],
       alias: ['alias.add', 'alias.list', 'alias.remove'],
@@ -178,7 +178,7 @@ describe('real AI service and Action executor boundary', () => {
       mcp: ['ai.mcp.call', 'ai.mcp.list', 'ai.mcp.read', 'ai.mcp.resource'],
       ai: ['ai.admin.inspect', 'ai.admin.settings.update', 'ai.extensions.list', 'ai.files.deliver', 'ai.files.from_sticker', 'ai.preset.invoke', 'ai.ui.choices'],
     });
-    expect(catalog.items).toHaveLength(64);
+    expect(catalog.items).toHaveLength(65);
     for (const locale of Object.values(locales)) for (const item of catalog.items) {
       const copy = locale.web.ai.toolPicker;
       expect(Object.hasOwn(copy.names, item.id.replaceAll('.', '_')), item.id).toBe(true);

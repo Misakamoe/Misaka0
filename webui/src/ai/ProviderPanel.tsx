@@ -369,9 +369,6 @@ export function ProviderPanel({
             {t('ai.deleteCredential')}
           </label>}
         </div>}
-        <div className="full ai-check-row">
-          <label><input type="checkbox" checked={enabled} disabled={disabled || testing} onChange={event => setEnabled(event.target.checked)} />{t('ai.providers.enabled')}</label>
-        </div>
       </div>
 
       <details style={{ marginTop: 14 }}>
@@ -440,7 +437,6 @@ export function ProviderPanel({
           </div>
           <div className="ai-card-meta">
             <span><code>{provider.baseUrl}</code></span>
-            <span><code>{provider.credentialRef}</code> ({t(`ai.${cred?.source ?? (provider.credentialRef.startsWith('env:') ? 'environment' : 'vault')}`)})</span>
             <span>{t('ai.providers.presetCount', { count: presetCount })}</span>
           </div>
         </article>;

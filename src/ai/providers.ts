@@ -150,13 +150,20 @@ export function createAiProvider(input: ProviderProfile, dependencies: AiProvide
           if (part.bytes.byteLength > MAX_AI_UPLOAD_BYTES) throw new AiProtocolError('TOO_LARGE', undefined, false);
           if (++mediaCount > 8) throw new AiProtocolError('TOO_LARGE', undefined, false);
           if (message.role !== 'user') throw new AiProtocolError('UNSUPPORTED', undefined, false);
+          const inline = inlineImageTransport(profile);
           if (profile.protocol === 'openai-responses' && part.type === 'audio'
             || profile.protocol === 'anthropic-messages' && part.type === 'audio'
             || profile.protocol === 'google-generate-content' && part.mimeType === 'image/gif'
-            || profile.protocol === 'anthropic-messages' && profile.anthropicVersion !== undefined && profile.anthropicVersion !== '2026-10-21'
-            || profile.protocol === 'openai-chat-completions' && (part.type === 'file' || part.type === 'audio' && !['audio/wav', 'audio/mpeg', 'audio/mp3'].includes(part.mimeType))) throw new AiProtocolError('UNSUPPORTED', undefined, false);
-          const inline = inlineImageTransport(profile);
-          if (inline && part.type !== 'image') throw new AiProtocolError('UNSUPPORTED', undefined, false);
+            || !inline && profile.protocol === 'anthropic-messages' && profile.anthropicVersion !== undefined && profile.anthropicVersion !== '2026-10-21'
+            || profile.protocol === 'openai-chat-completions' && (
+              part.type === 'file' && part.mimeType !== 'application/pdf'
+              || part.type === 'audio' && !['audio/wav', 'audio/mpeg', 'audio/mp3'].includes(part.mimeType)
+            )) throw new AiProtocolError('UNSUPPORTED', undefined, false);
+          if (inline && part.type !== 'image'
+            && !(part.type === 'file' && part.mimeType === 'application/pdf')
+            && !(profile.protocol === 'google-generate-content' && part.type === 'audio')) {
+            throw new AiProtocolError('UNSUPPORTED', undefined, false);
+          }
           if (!fileScope || !inline && !transport.request) throw new AiProtocolError('UNSUPPORTED', undefined, false);
           bytes += (inline || profile.protocol === 'anthropic-messages' ? Math.ceil(part.bytes.byteLength / 3) * 4 : part.bytes.byteLength) + 4096;
         }
@@ -282,8 +289,12 @@ export function providerBasePath(protocol: ProviderProtocol, input = ''): string
   return !input || input === '/' ? fallback : input.replace(/\/$/, '');
 }
 export function inlineImageTransport(profile: Pick<ProviderProfile, 'protocol' | 'origin' | 'basePath'>): boolean {
-  return profile.protocol === 'openai-chat-completions' || profile.protocol === 'openai-responses'
-    && (profile.origin !== 'https://api.openai.com' || (profile.basePath ?? '/v1') !== '/v1');
+  const basePath = providerBasePath(profile.protocol, profile.basePath);
+  if (profile.protocol === 'openai-chat-completions') return true;
+  if (profile.protocol === 'openai-responses') return profile.origin !== 'https://api.openai.com' || basePath !== '/v1';
+  if (profile.protocol === 'anthropic-messages') return profile.origin !== 'https://api.anthropic.com' || basePath !== '/v1';
+  if (profile.protocol === 'google-generate-content') return profile.origin !== 'https://generativelanguage.googleapis.com' || basePath !== '/v1beta';
+  return false;
 }
 function keys(value: unknown, allowed: string[]): void {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !allowed.includes(key))) throw new AiProtocolError('INVALID_INPUT', undefined, false);

@@ -52,12 +52,15 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
       return { ...record, content: [...items.slice(0, -1), { ...lastBlock, cache_control: cacheControl }] };
     })
     : records;
-  const body = { model: context.profile.model, messages: wireRecords, ...(cachedSystem ? { system: cachedSystem } : {}),
+  const materializedRecords = context.files.some(ref => ref.storage === 'inline')
+    ? (await import('./protocol-files.js')).materializeInlineImages(context, wireRecords)
+    : wireRecords;
+  const body = { model: context.profile.model, messages: materializedRecords, ...(cachedSystem ? { system: cachedSystem } : {}),
     ...(toolDefinitions.length ? { tools: toolDefinitions } : {}),
     max_tokens: maxTokens, stream: true,
     ...(thinkingBudget && maxTokens > 1024 ? { thinking: { type: 'enabled', budget_tokens: thinkingBudget } } : {}),
     ...(request.toolChoice ? { tool_choice: { type: 'none' } } : {}) };
-  await enforceInputBudget(context, request, body, options);
+  await enforceInputBudget(context, request, body, options, { ...body, messages: wireRecords });
   await options.assertAuthorized?.();
   options.signal.throwIfAborted(); context.inferenceStarted = true;
   const customHeaders = context.profile.headers;

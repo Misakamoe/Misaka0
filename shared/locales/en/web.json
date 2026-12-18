@@ -31,7 +31,7 @@
   "nav": {
     "label": "Navigation",
     "status": "Status",
-    "groups": "Groups",
+    "groups": "Groups & Channels",
     "settings": "Settings",
     "modules": "Modules",
     "ai": "Misaka Network",
@@ -49,7 +49,8 @@
     },
     "tabs": {
       "providers": "Providers",
-      "presets": "Presets & Memory",
+      "presets": "Presets",
+      "memory": "Memory",
       "grants": "Grants",
       "limits": "Limits & Search",
       "conversations": "Conversations",
@@ -350,7 +351,8 @@
         "emby_recommend": "Emby Hot Picks",
         "emby_seasons": "Emby Missing Seasons",
         "emby_subscribe": "Emby Submit Request",
-        "sauce_search": "Image search"
+        "sauce_search": "Image search",
+        "groups_send": "Send message to group or channel"
       }
     },
     "searchStatus": {
@@ -744,6 +746,102 @@
       "deleteHelp": "Permanently delete \"{{name}}\"? This cannot be undone.",
       "invalidName": "Invalid file name (1–64 chars; no /, \\, :, or ..).",
       "invalidText": "Content is required (max 16,384 chars)."
+    },
+    "skills": {
+      "title": "Skills",
+      "subtitle": "Import skill bundles or ask 御坂ゼロ in chat to author one with the built-in guide",
+      "importButton": "Import Skill",
+      "modes": {
+        "url": "URL",
+        "paste": "Paste Markdown",
+        "file": "Upload File"
+      },
+      "urlLabel": "GitHub or direct HTTPS URL",
+      "urlHelp": "Supports GitHub SKILL.md / folder URLs, or direct HTTPS .md / .skill / .zip links",
+      "pasteLabel": "Paste SKILL.md content",
+      "fileLabel": "Choose file (.md / .skill / .zip)",
+      "fileHelp": "Max 256 KiB archive, up to 16 text files unpacked",
+      "parse": "Parse & Preview",
+      "fileCount": "{{count}} file(s)",
+      "extraGroupScope": "Additional group scope (defaults to your private chat)",
+      "privateOnly": "Private chat only",
+      "previewFiles": "Preview files",
+      "installAndEnable": "Import & Enable",
+      "imported": "Skill imported and enabled.",
+      "builtinBadge": "Built-in",
+      "builtinDesc": "Ask 御坂ゼロ in Telegram to write, update, or remove custom skills directly.",
+      "sources": {
+        "url": "URL",
+        "paste": "Paste",
+        "file": "File",
+        "agent": "AI Authored"
+      },
+      "view": "View",
+      "updateFromUrl": "Update",
+      "copyUrl": "Copy URL",
+      "urlCopied": "Source URL copied.",
+      "deleteTitle": "Delete skill?",
+      "deleteHelp": "Remove skill \"{{id}}\" from active settings?"
+    },
+    "mcp": {
+      "title": "MCP Servers",
+      "subtitle": "Supports Streamable HTTP, SSE, and STDIO with standard mcpServers JSON import",
+      "addButton": "Add MCP",
+      "importJson": "Paste JSON",
+      "importJsonHelp": "Accepts Claude Desktop / Cursor / OpenMinis mcpServers JSON; secret headers and env values are encrypted in the vault.",
+      "parseJson": "Parse Preview",
+      "commitImport": "Import {{count}} server(s)",
+      "importedCount": "Imported {{count}} MCP server(s). Edit each to discover tools and enable.",
+      "exportedJson": "Copied mcpServers JSON (secrets redacted).",
+      "edit": "Edit",
+      "editTitle": "Edit MCP · {{id}}",
+      "empty": "No MCP servers configured",
+      "emptyHelp": "Use Add MCP or Paste JSON above to connect external tools",
+      "transports": {
+        "http": "Streamable HTTP",
+        "sse": "SSE",
+        "stdio": "STDIO"
+      },
+      "fields": {
+        "id": "Server Name",
+        "note": "Note",
+        "notePlaceholder": "Optional note",
+        "transport": "Transport",
+        "endpoint": "Server URL (HTTPS)",
+        "bearerToken": "Bearer Token (optional)",
+        "tokenSaved": "Encrypted in vault; leave blank to keep",
+        "timeout": "Request Timeout (s)",
+        "startupTimeout": "Startup Timeout (s)",
+        "headers": "Custom Headers",
+        "command": "Command",
+        "args": "Arguments",
+        "argsHelp": "One argument per line, or space-separated on a single line",
+        "cwd": "Working Directory (optional)",
+        "env": "Environment Variables",
+        "addRow": "+ Add row",
+        "encrypt": "Encrypt",
+        "scope": "Scope"
+      },
+      "discoverTools": "Test & Discover Tools",
+      "discoveredCount": "Discovered {{count}} tool(s). Select allowed tools and save.",
+      "discoveredTools": "Discovered Tools ({{count}})",
+      "selectAllTools": "Select all",
+      "markAllReadOnly": "Mark all read-only",
+      "readOnlyTool": "Read-only (no confirm)",
+      "saveAndEnable": "Save & Enable",
+      "saveDraft": "Save Draft",
+      "discoverBeforeEnable": "Run Test & Discover Tools before enabling.",
+      "toolSummary": "{{total}} tools · {{read}} read-only",
+      "notDiscovered": "Not discovered",
+      "exportJson": "Copy JSON",
+      "deleteTitle": "Delete MCP server?",
+      "deleteHelp": "Remove MCP server \"{{id}}\"?",
+      "importErrors": {
+        "INVALID_JSON": "Invalid JSON syntax.",
+        "NO_SERVERS": "No MCP servers found in the pasted JSON.",
+        "MISSING_TARGET": "Each entry must specify url (HTTP/SSE) or command (STDIO).",
+        "HTTPS_REQUIRED": "Remote MCP endpoints must use HTTPS."
+      }
     }
   },
   "auth": {
@@ -797,14 +895,14 @@
     "exportingLogs": "Exporting..."
   },
   "groups": {
-    "title": "Authorized Groups",
-    "description": "Manage groups authorized to use the bot.",
+    "title": "Groups & Channels",
+    "description": "Manage authorized Telegram groups and channels",
     "empty": "No authorized groups.",
     "emptyHelp": "Enter a group ID below or run /addgroup in the group.",
-    "chatId": "Group ID",
-    "chatIdHelp": "Negative integer, e.g. -1001234567890.",
+    "chatId": "Group / Channel ID",
+    "chatIdHelp": "Negative integer like -1001234567890 (send /id in a channel to get it)",
     "authorize": "Authorize",
-    "group": "Group",
+    "group": "Group / Channel",
     "authorized": "Authorized",
     "presence": "Present",
     "actions": "Actions",
@@ -818,7 +916,16 @@
     "total": "{{count}} authorized groups",
     "total_one": "{{count}} authorized group",
     "total_other": "{{count}} authorized groups",
-    "invalidId": "Enter a valid negative group ID."
+    "invalidId": "Enter a valid negative group ID.",
+    "typeGroup": "Group",
+    "typeChannel": "Channel",
+    "send": "Send",
+    "sendTitle": "Send message to {{title}}",
+    "sendText": "Message",
+    "sendPlaceholder": "Enter a plain text message...",
+    "sendSilent": "Send silently (no notification sound)",
+    "sendConfirmHelp": "Review the target and text before confirming delivery.",
+    "sent": "Message sent."
   },
   "settings": {
     "title": "Settings",

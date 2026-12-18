@@ -1,13 +1,14 @@
 import { z } from 'zod';
 import { emptyInputSchema } from '../../shared/schemas/index.js';
 import { aliasMutationResultSchema, aliasMutationSchema, aliasSnapshotSchema } from '../../shared/schemas/alias.js';
-import { rssAddInputSchema, rssListInputSchema, rssListSchema, rssMutationSchema, rssRecommendationsSchema, rssRemoveInputSchema, rssSubscriptionSchema, rssUpdateInputSchema } from '../../shared/schemas/rss.js';
+import { rssAddInputSchema, rssGetInputSchema, rssListInputSchema, rssListSchema, rssMutationSchema, rssRecommendationsSchema, rssRemoveInputSchema, rssSubscriptionSchema, rssUpdateInputSchema } from '../../shared/schemas/rss.js';
 import { rateCurrenciesSchema, rateInputSchema, ratePageInputSchema, rateProviderConfigSchema, rateProviderUpdateSchema, rateResultSchema } from '../../shared/schemas/rate.js';
 import { weatherDefaultInputSchema, weatherDefaultSchema, weatherProviderConfigSchema, weatherProviderUpdateSchema, weatherQueryInputSchema, weatherResultSchema, weatherSearchInputSchema, weatherSearchSchema } from '../../shared/schemas/weather.js';
 import { STICKER_CONVERT_TIMEOUT_MS, stickerCancelInputSchema, stickerCancelResultSchema, stickerConvertInputSchema, stickerInspectInputSchema, stickerResultSchema, stickerViewSchema } from '../../shared/schemas/sticker.js';
 import { subconvGenerateInputSchema, subconvResultSchema, subconvSnapshotSchema } from '../../shared/schemas/subconv.js';
 import { stickerSourcesSchema, subconvGenerateOwnedSchema, subconvOptionsUpdateSchema, subconvOwnedReceiptSchema,
   subconvSafeOptionsSchema, subconvSafeSettingsSchema, subconvSourcesSchema } from '../../shared/schemas/ai-native.js';
+import type { AccessService } from '../access.js';
 import type { ActionExecutor, InvocationContext } from '../actions.js';
 import { AppError } from '../errors.js';
 import type { AliasService } from './alias.js';
@@ -36,37 +37,49 @@ export function registerAliasActions(executor: Pick<ActionExecutor, 'register'>,
   });
 }
 
-export function registerRssActions(executor: Pick<ActionExecutor, 'register'>, service: RssService): void {
+export function registerRssActions(executor: Pick<ActionExecutor, 'register'>, service: RssService, access?: Pick<AccessService, 'isAdmin' | 'isAllowed' | 'chatType'>): void {
   const modelSubscription = rssSubscriptionSchema.omit({ url: true }).extend({ sourceRedacted: z.literal(true) });
   const project = (value: z.infer<typeof rssSubscriptionSchema>) => {
     // Feed URLs may contain access tokens. Management uses scoped IDs instead.
     const { url, ...metadata } = value; void url;
     return { ...metadata, sourceRedacted: true as const };
   };
+  const resolveTarget = (context: InvocationContext, chatId?: number): RssTarget => {
+    if (chatId !== undefined) {
+      if (context.chat.type !== 'private' || !access?.isAdmin(context.actorId) || !access.isAllowed(chatId)) throw new AppError('FORBIDDEN');
+      return { chatId, kind: access.chatType(chatId) === 'channel' ? 'channel' : 'group' };
+    }
+    return {
+      chatId: context.chat.id,
+      kind: context.chat.type === 'private' ? 'private' : context.chat.type === 'channel' ? 'channel' : 'group',
+      threadId: context.chat.type === 'channel' ? undefined : context.chat.threadId,
+    };
+  };
   const common = { permission: 'chat_manager', scopes: ['private', 'group'], sources: ['telegram', 'http', 'ai'], aiVisible: true, timeoutMs: 30_000,
-    target: (_input: unknown, context: InvocationContext) => context.chat.type === 'private'
-      ? { kind: 'user' as const, id: context.actorId } : { kind: 'chat' as const, id: context.chat.id },
+    target: (input: { chatId?: number } | undefined, context: InvocationContext) => {
+      if (input?.chatId !== undefined) return { kind: 'chat' as const, id: input.chatId };
+      return context.chat.type === 'private' ? { kind: 'user' as const, id: context.actorId } : { kind: 'chat' as const, id: context.chat.id };
+    },
   } as const;
-  const target = (context: InvocationContext): RssTarget => ({ chatId: context.chat.id, kind: context.chat.type === 'private' ? 'private' : 'group', threadId: context.chat.threadId });
   const confirmationSubject = (input: z.infer<typeof rssRemoveInputSchema>, context: InvocationContext) => {
-    const subscription = service.get(target(context), input.id);
+    const subscription = service.get(resolveTarget(context, input.chatId), input.id);
     if (subscription.revision !== input.revision) throw new AppError('CONFLICT');
     return { kind: 'rss' as const, id: subscription.id, title: subscription.title };
   };
   executor.register({ ...common, id: 'rss.list', input: rssListInputSchema, output: rssListSchema, effect: 'read',
     aiOutput: rssListSchema.extend({ items: z.array(modelSubscription).max(5) }), modelOutput: output => ({ ...output, items: output.items.map(project) }),
-    aiDescription: 'List scoped RSS IDs, titles, keyword filters and health. Group callers must be chat managers. Source URLs are withheld from the model.', execute: (input, context) => service.list(target(context), input.page) });
+    aiDescription: 'List scoped RSS IDs, titles, keyword filters and health. Private superadmins may pass optional chatId for an authorized group or channel. Source URLs are withheld from the model.', execute: (input, context) => service.list(resolveTarget(context, input.chatId), input.page) });
   executor.register({ ...common, sources: ['telegram', 'http'], aiVisible: false, id: 'rss.recommendations', input: emptyInputSchema, output: rssRecommendationsSchema, effect: 'read',
-    execute: (_input, context) => service.recommendations(target(context), false) });
-  executor.register({ ...common, id: 'rss.get', input: rssRemoveInputSchema.pick({ id: true }), output: rssSubscriptionSchema, effect: 'read',
+    execute: (_input, context) => service.recommendations(resolveTarget(context), false) });
+  executor.register({ ...common, id: 'rss.get', input: rssGetInputSchema, output: rssSubscriptionSchema, effect: 'read',
     aiOutput: modelSubscription, modelOutput: project,
-    aiDescription: 'Read scoped RSS metadata, keyword filters and revision. Source URLs are withheld from the model.', execute: (input, context) => service.get(target(context), input.id) });
+    aiDescription: 'Read scoped RSS metadata, keyword filters and revision. Private superadmins may pass optional chatId for an authorized group or channel. Source URLs are withheld from the model.', execute: (input, context) => service.get(resolveTarget(context, input.chatId), input.id) });
   executor.register({ ...common, id: 'rss.add', input: rssAddInputSchema, output: rssMutationSchema, effect: 'permission',
-    aiDescription: 'Subscribe the current chat and actual topic to an RSS feed without backfilling history. Optional filters require include and exclude arrays of literal keywords: NFKC-normalized, case-insensitive substring matching on title or bounded visible feed content, include-any and exclude-any veto; empty arrays disable filtering. No regex or article-page fetch. Requires chat-manager permission and human confirmation.', execute: (input, context) => service.add(target(context), input, context.language, context.signal) });
+    aiDescription: 'Subscribe the current chat/topic (or an authorized group/channel via chatId for private superadmins) to an RSS feed without backfilling history. Optional filters require include and exclude arrays of literal keywords: NFKC-normalized, case-insensitive substring matching on title or bounded visible feed content, include-any and exclude-any veto; empty arrays disable filtering. No regex or article-page fetch. Requires chat-manager permission and human confirmation.', execute: (input, context) => service.add(resolveTarget(context, input.chatId), input, context.language, context.signal) });
   executor.register({ ...common, id: 'rss.update', input: rssUpdateInputSchema, output: rssMutationSchema, effect: 'permission', confirmationSubject,
-    aiDescription: 'Update an RSS subscription at its current revision, only in this chat and topic. Filters replace both include and exclude arrays; filters:null clears them. Literal NFKC-normalized, case-insensitive keywords match title or bounded visible feed content: include-any, exclude-any veto, empty arrays disabled, no regex or article-page fetch. Rejected queued entries are dropped; clearing never backfills history or retries uncertain sends. Requires chat-manager permission and human confirmation.', execute: (input, context) => service.update(target(context), input, context.signal) });
+    aiDescription: 'Update an RSS subscription at its current revision in this chat/topic (or an authorized group/channel via chatId for private superadmins). Filters replace both include and exclude arrays; filters:null clears them. Literal NFKC-normalized, case-insensitive keywords match title or bounded visible feed content: include-any, exclude-any veto, empty arrays disabled, no regex or article-page fetch. Rejected queued entries are dropped; clearing never backfills history or retries uncertain sends. Requires chat-manager permission and human confirmation.', execute: (input, context) => service.update(resolveTarget(context, input.chatId), input, context.signal) });
   executor.register({ ...common, id: 'rss.remove', input: rssRemoveInputSchema, output: rssMutationSchema, effect: 'permission', confirmationSubject,
-    aiDescription: 'Remove an RSS subscription at its current revision, only in this chat and topic. Requires chat-manager permission and human confirmation.', execute: (input, context) => service.remove(target(context), input.id, input.revision, context.signal) });
+    aiDescription: 'Remove an RSS subscription at its current revision in this chat/topic (or an authorized group/channel via chatId for private superadmins). Requires chat-manager permission and human confirmation.', execute: (input, context) => service.remove(resolveTarget(context, input.chatId), input.id, input.revision, context.signal) });
 }
 
 export function registerRateActions(executor: Pick<ActionExecutor, 'register'>, service: RateService): void {

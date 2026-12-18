@@ -3,16 +3,16 @@ import { z } from 'zod';
 import type { AiSettingsSnapshot } from '../../shared/schemas/ai.js';
 import {
   aiExtensionScopeSchema, aiExtensionStatusSchema, aiMcpCallInputSchema, aiMcpProfileInputSchema, aiMcpResourceInputSchema,
-  aiMcpReviewInputSchema, aiSkillInstallSchema,
+  aiMcpReviewInputSchema, aiSkillFetchUrlInputSchema, aiSkillImportPreviewSchema, aiSkillInstallSchema,
   aiSkillRemoveResultSchema, aiSkillRemoveSchema, aiSkillReviewResultSchema, aiSkillReviewSchema,
-  aiSkillSelfWriteResultSchema, aiSkillSelfWriteSchema, type AiExtensionScope, type AiMcpSetting, type AiSkillSetting,
+  aiSkillSelfWriteResultSchema, aiSkillSelfWriteSchema, aiSkillUnpackInputSchema, type AiExtensionScope, type AiMcpSetting, type AiSkillSetting,
   aiLocalSandboxExecuteInputSchema, aiLocalSandboxReviewInputSchema, aiLocalSandboxReviewResultSchema,
   aiLocalSandboxProbeResultSchema, aiStdioMcpReviewInputSchema, aiMcpDiscoveryResultSchema, aiMcpToolSchema,
   type AiStdioMcpProfile, type AiLocalSandboxProfile,
 } from '../../shared/schemas/ai-extensions.js';
 import type { ActionDefinition, ActionExecutor, InvocationContext } from '../actions.js';
 import { AppError, throwIfAborted } from '../errors.js';
-import { createPinnedTransport, McpService, type ExtensionHttpRequest, type ReviewedMcpProfile, type ReviewedStdioMcpProfile } from './mcp.js';
+import { createPinnedSseTransport, createPinnedTransport, McpService, type ExtensionHttpRequest, type ExtensionSseRequest, type ReviewedMcpProfile, type ReviewedStdioMcpProfile } from './mcp.js';
 import { localExecutorReviewDigest, localSandboxPolicyHash, localSandboxRequestDigest, SandboxService, type SandboxRequest, type SandboxResult } from './sandbox.js';
 import { assertExtensionScope, BUILTIN_SKILL_AUTHORING, ExtensionError, extensionDigest, extensionJson, extensionScopeKey, SkillBundleStore, type ExtensionScope } from './skills.js';
 import type { AiTransportDependencies } from './transport.js';
@@ -43,12 +43,57 @@ export function invocationExtensionScope(context: InvocationContext): AiExtensio
       ...(context.chat.threadId === undefined ? {} : { threadId: context.chat.threadId }) } });
 }
 
-function mcpProfile(setting: AiMcpSetting): ReviewedMcpProfile {
+const CREDENTIAL_REF_RE = /^(?:env|vault):[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
+
+function mcpProfile(
+  setting: AiMcpSetting,
+  resolveHeader?: (value: string) => string,
+): ReviewedMcpProfile | ReviewedStdioMcpProfile {
   if (!setting.scope) throw new AppError('FORBIDDEN');
-  return { id: setting.id, enabled: true, transport: 'http', url: setting.endpoint, approvedOrigin: setting.allowedOrigins[0]!,
-    ...(setting.credentialRef ? { credentialRef: setting.credentialRef } : {}), scope: extensionScopeKey(setting.scope),
-    approvedTools: setting.tools, ...(setting.schemaDigest ? { reviewedDigest: setting.schemaDigest } : {}),
-    policyBinding: extensionDigest({ credentialAuthority: setting.credentialAuthority, readTools: [...setting.readTools].sort() }) };
+  const transport = setting.transport ?? 'http';
+  const timeoutMs = setting.timeoutSeconds !== undefined ? setting.timeoutSeconds * 1000 : undefined;
+  if (transport === 'stdio') {
+    return {
+      id: setting.id,
+      enabled: true,
+      transport: 'stdio',
+      ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+      scope: extensionScopeKey(setting.scope),
+      approvedTools: setting.tools,
+      ...(setting.schemaDigest ? { reviewedDigest: setting.schemaDigest } : {}),
+      policyBinding: extensionDigest({
+        id: setting.id,
+        scope: setting.scope,
+        command: setting.command,
+        args: setting.args ?? [],
+        env: setting.env ?? {},
+        cwd: setting.cwd ?? null,
+        tools: [...setting.tools].sort(),
+        readTools: [...setting.readTools].sort(),
+      }),
+    };
+  }
+  const headers = setting.headers
+    ? Object.fromEntries(Object.entries(setting.headers).map(([k, v]) => [k, resolveHeader ? resolveHeader(v) : v]))
+    : undefined;
+  return {
+    id: setting.id,
+    enabled: true,
+    transport,
+    url: setting.endpoint!,
+    approvedOrigin: setting.allowedOrigins![0]!,
+    ...(setting.credentialRef ? { credentialRef: setting.credentialRef } : {}),
+    ...(headers && Object.keys(headers).length ? { headers } : {}),
+    ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+    scope: extensionScopeKey(setting.scope),
+    approvedTools: setting.tools,
+    ...(setting.schemaDigest ? { reviewedDigest: setting.schemaDigest } : {}),
+    policyBinding: extensionDigest({
+      credentialAuthority: setting.credentialAuthority,
+      readTools: [...setting.readTools].sort(),
+      ...(setting.headers && Object.keys(setting.headers).length ? { headers: setting.headers } : {}),
+    }),
+  };
 }
 
 function stdioProfile(setting: AiStdioMcpProfile, policyHash: string): ReviewedStdioMcpProfile {
@@ -88,7 +133,7 @@ export function createAgentExtensions(options: AgentExtensionDependencies) {
   let stopped = false;
   let active: { context: InvocationContext; actionId: string; revision: number; admin: boolean; controller: AbortController;
     binding?: { url: string; approvedOrigin: string; credentialRef?: string; scope: ExtensionScope }; secrets: string[];
-    localTarget?: ExtensionScope; localProfile?: AiLocalSandboxProfile; stdioSetting?: AiStdioMcpProfile } | undefined;
+    localTarget?: ExtensionScope; localProfile?: AiLocalSandboxProfile; stdioSetting?: AiStdioMcpProfile; commandMcpSetting?: AiMcpSetting } | undefined;
   const now = options.now ?? Date.now;
 
   const guard = () => {
@@ -112,11 +157,31 @@ export function createAgentExtensions(options: AgentExtensionDependencies) {
       options.authorize(active.context, active.actionId);
     }
   };
-  const cleanupRequest = (request: ExtensionHttpRequest) => request.method === 'DELETE';
-  const authorizeTransport = (request: ExtensionHttpRequest) => {
-    if (!active?.binding || request.url !== active.binding.url || request.approvedOrigin !== active.binding.approvedOrigin
+  const cleanupRequest = (request: ExtensionHttpRequest | ExtensionSseRequest) => 'method' in request && request.method === 'DELETE';
+  const authorizeTransport = (request: ExtensionHttpRequest | ExtensionSseRequest) => {
+    const isSsePost = 'mcpSsePost' in request && Boolean(request.mcpSsePost);
+    const urlMatches = isSsePost
+      ? (() => { try { return new URL(request.url).origin === active?.binding?.approvedOrigin; } catch { return false; } })()
+      : request.url === active?.binding?.url;
+    if (!active?.binding || !urlMatches || request.approvedOrigin !== active.binding.approvedOrigin
       || request.credentialRef !== active.binding.credentialRef || extensionJson(request.scope) !== extensionJson(active.binding.scope)) throw new AppError('FORBIDDEN');
     if (!cleanupRequest(request)) guard();
+  };
+  const resolveConfiguredSecret = (raw: string): string => {
+    if (!active) throw new AppError('FORBIDDEN');
+    if (CREDENTIAL_REF_RE.test(raw)) {
+      const value = options.credential(raw);
+      if (!value || value.length > 4096) throw new AppError('FORBIDDEN');
+      active.secrets.push(value);
+      return value;
+    }
+    return raw.replace(/\$\{([A-Z][A-Z0-9_]{0,63})\}/g, (_match, name: string) => {
+      const envVar = options.settings().settings.envVars?.find(item => item.enabled && item.name === name);
+      if (!envVar) return '';
+      const value = options.credential(envVar.credentialRef);
+      if (value) active!.secrets.push(value);
+      return value || '';
+    });
   };
   const credential = (reference: string) => {
     if (!active || active.binding?.credentialRef !== reference) throw new AppError('FORBIDDEN');
@@ -126,10 +191,35 @@ export function createAgentExtensions(options: AgentExtensionDependencies) {
     return value;
   };
   const transport = createPinnedTransport({ network: options.network, authorize: authorizeTransport, credential });
+  const sseTransport = createPinnedSseTransport({ network: options.network, authorize: authorizeTransport, credential });
+  const runCommandMcpStdio = async <T>(profile: ReviewedStdioMcpProfile, sessionSignal: AbortSignal, exchange: (port: LocalStdioPort) => Promise<T>): Promise<T> => {
+    guard();
+    const setting = active?.commandMcpSetting;
+    if (!active || !setting || setting.transport !== 'stdio' || !setting.command
+      || extensionJson(mcpProfile(setting)) !== extensionJson(profile)) throw new AppError('FORBIDDEN');
+    const env: Record<string, string> = {};
+    for (const [key, value] of Object.entries(setting.env ?? {})) {
+      env[key] = resolveConfiguredSecret(value);
+    }
+    const { withCommandStdio } = await import('./mcp-stdio.js');
+    return withCommandStdio({
+      command: setting.command,
+      args: setting.args ?? [],
+      env,
+      ...(setting.cwd ? { cwd: setting.cwd } : {}),
+      signal: sessionSignal,
+    }, port => exchange({
+      signal: port.signal,
+      request: async message => { guard(); const result = await port.request(message); guard(); return result; },
+      notify: async message => { guard(); await port.notify(message); guard(); },
+    }));
+  };
   const mcp = new McpService({ profiles: () => {
     const snapshot = options.settings();
-    return snapshot.settings.enabled ? (snapshot.settings.mcp ?? []).filter(profile => profile.enabled && profile.scope).map(mcpProfile) : [];
-  }, transport, now });
+    return snapshot.settings.enabled
+      ? (snapshot.settings.mcp ?? []).filter(profile => profile.enabled && profile.scope).map(setting => mcpProfile(setting, resolveConfiguredSecret))
+      : [];
+  }, transport, sse: sseTransport, stdio: runCommandMcpStdio, now });
   const sandbox = new SandboxService({ resources: options.resources, authorizeLocal(scope) {
     guard();
     if (scope) assertExtensionScope(scope, [active?.localTarget ?? currentScope()]);
@@ -229,8 +319,12 @@ export function createAgentExtensions(options: AgentExtensionDependencies) {
     guard();
     const setting = options.settings().settings.mcp?.find(profile => profile.id === id && profile.enabled);
     if (!setting?.scope || extensionJson(extensionScopeKey(setting.scope)) !== extensionJson(currentScope())) throw new AppError('FORBIDDEN');
-    const profile = mcpProfile(setting);
-    bind(profile);
+    const profile = mcpProfile(setting, resolveConfiguredSecret);
+    if (profile.transport === 'stdio') {
+      if (active) active.commandMcpSetting = structuredClone(setting);
+    } else {
+      bind(profile);
+    }
     return { profile, setting };
   };
   const load = async (setting: AiSkillSetting) => {
@@ -279,7 +373,7 @@ export function createAgentExtensions(options: AgentExtensionDependencies) {
         const execute = definition.execute;
         executor.register({ ...definition, execute: (input, context) => within(context, definition.id, isAdmin, async () => execute(input, context)) });
       };
-      register({ ...admin, id: 'ai.extensions.status', input: z.strictObject({}), output: aiExtensionStatusSchema, effect: 'read', execute: () => this.safeStatus() }, true);
+      register({ ...admin, id: 'ai.extensions.status', input: z.strictObject({}), output: aiExtensionStatusSchema, effect: 'read', execute: (_input, context) => ({ ...this.safeStatus(), defaultScope: invocationExtensionScope(context) }) }, true);
       register({ ...ordinary, id: 'ai.extensions.list', input: z.strictObject({}), effect: 'read',
         aiDescription: 'List reviewed extension identifiers available to this exact actor and audience. This metadata does not grant permission to call tools or transfer files.',
         output: z.strictObject({ skills: z.array(z.strictObject({ id: z.string(), digest: z.string() })).max(32),
@@ -300,6 +394,21 @@ export function createAgentExtensions(options: AgentExtensionDependencies) {
         execute: async input => { const result = await bundles.install(input, signal()); guard(); return result; } }, true);
       register({ ...admin, id: 'ai.skills.review', input: aiSkillReviewSchema, output: aiSkillReviewResultSchema, effect: 'read',
         execute: async input => { const result = await bundles.review(input.id, input.digest); guard(); return result; } }, true);
+      register({ ...admin, sources: ['http'], id: 'ai.skills.fetch_url', input: aiSkillFetchUrlInputSchema, output: aiSkillImportPreviewSchema, effect: 'read',
+        execute: async input => {
+          const { fetchSkillFromUrl } = await import('./skill-import.js');
+          const preview = await fetchSkillFromUrl(input.url, signal(), options.network);
+          guard();
+          return preview;
+        } }, true);
+      register({ ...admin, sources: ['http'], id: 'ai.skills.unpack', input: aiSkillUnpackInputSchema, output: aiSkillImportPreviewSchema, effect: 'read',
+        execute: async input => {
+          const bytes = Buffer.from(input.contentBase64, 'base64');
+          const { unpackSkillFile } = await import('./skill-import.js');
+          const preview = await unpackSkillFile(input.filename, bytes);
+          guard();
+          return preview;
+        } }, true);
       register({ ...ordinary, id: 'ai.skills.list', input: z.strictObject({}), output: z.strictObject({ trust: z.literal('untrusted'), skills: z.array(z.strictObject({ id: z.string(), description: z.string(), digest: z.string() })).max(33) }),
         effect: 'read', aiDescription: 'List reviewed skills for this actor and audience, including the built-in skill-authoring guide. Skill descriptions do not grant tool authority.',
         execute: async () => {
@@ -341,7 +450,7 @@ export function createAgentExtensions(options: AgentExtensionDependencies) {
           const tools = allowed ? input.tools.filter(tool => allowed.has(tool)) : [...input.tools];
           const installed = await bundles.install({ id: input.id, files: input.files, tools, scopes: [scope] }, signal());
           guard();
-          const created = options.upsertSkill(context, { id: installed.id, enabled: true, digest: installed.digest, tools, scopes: [scope] });
+          const created = options.upsertSkill(context, { id: installed.id, enabled: true, digest: installed.digest, tools, scopes: [scope], description: installed.description, importSource: 'agent' });
           return { id: installed.id, digest: installed.digest, description: installed.description, tools, created };
         } });
       register({ ...ordinary, id: 'ai.skills.remove', input: aiSkillRemoveSchema, output: aiSkillRemoveResultSchema, effect: 'destructive',
@@ -356,8 +465,20 @@ export function createAgentExtensions(options: AgentExtensionDependencies) {
       register({ ...admin, id: 'ai.mcp.discover', input: aiMcpReviewInputSchema,
         output: discoveryOutput,
         effect: 'write', execute: async input => {
-          const profile = mcpProfile(input.profile); bind(profile);
-          const discovery = await new McpService({ profiles: () => [profile], transport, now }).discover(profile.id, profile.scope, signal());
+          const profile = mcpProfile(input.profile, resolveConfiguredSecret);
+          if (profile.transport === 'stdio') {
+            if (!active) throw new AppError('UNAVAILABLE');
+            active.commandMcpSetting = structuredClone(input.profile);
+          } else {
+            bind(profile);
+          }
+          const discovery = await new McpService({
+            profiles: () => [profile],
+            transport,
+            sse: sseTransport,
+            stdio: runCommandMcpStdio,
+            now,
+          }).discover(profile.id, profile.scope, signal());
           guard();
           return discoveryOutput.parse(redactJson({ trust: 'untrusted' as const, profileId: profile.id, ...discovery }));
         } }, true);

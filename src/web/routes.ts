@@ -159,6 +159,7 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
   app.get('/api/rss', async (request, reply) => {
     const input = { ...(request.query as Record<string, unknown>) };
     if (typeof input.page === 'string' && /^(0|[1-9]\d*)$/.test(input.page)) input.page = Number(input.page);
+    if (typeof input.chatId === 'string' && /^-[1-9]\d*$/.test(input.chatId)) input.chatId = Number(input.chatId);
     return sendResult(reply, await deps.executor.execute(context(request), 'rss.list', input));
   });
   app.get('/api/remind', async (request, reply) => {
@@ -176,7 +177,7 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
   app.get('/api/weather/provider', async (request, reply) => sendResult(reply, await deps.executor.execute(context(request), 'weather.provider.get', {})));
   for (const [method, path, action] of [
     ['PUT', '/api/groups', 'groups.authorize'], ['POST', '/api/groups/revoke', 'groups.revoke'],
-    ['POST', '/api/groups/state', 'groups.state'],
+    ['POST', '/api/groups/state', 'groups.state'], ['POST', '/api/groups/send', 'groups.send'],
     ['PUT', '/api/preferences', 'preferences.set'], ['PUT', '/api/settings/core', 'core.settings.update'],
     ['PUT', '/api/ai/admin', 'ai.admin.update'], ['POST', '/api/ai/disable', 'ai.admin.disable'], ['POST', '/api/ai/runs/stop', 'ai.admin.runs.stop'],
     ['POST', '/api/ai/setup', 'ai.admin.setup'],
@@ -188,6 +189,8 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     ['POST', '/api/ai/admin/memories/save', 'ai.admin.memories.save'],
     ['POST', '/api/ai/admin/memories/delete', 'ai.admin.memories.delete'],
     ['POST', '/api/ai/admin/extensions/skills/install', 'ai.skills.install'],
+    ['POST', '/api/ai/admin/extensions/skills/fetch-url', 'ai.skills.fetch_url'],
+    ['POST', '/api/ai/admin/extensions/skills/unpack', 'ai.skills.unpack'],
     ['POST', '/api/ai/providers/test', 'ai.admin.provider.test'],
     ['POST', '/api/ai/providers/models', 'ai.admin.provider.models'],
     ['POST', '/api/ai/admin/extensions/skills/review', 'ai.skills.review'],

@@ -34,6 +34,7 @@ export type Preference = z.infer<typeof preferenceSchema>;
 export const groupSchema = z.strictObject({
   id: groupIdSchema,
   title: z.string().max(128),
+  chatType: z.enum(['group', 'supergroup', 'channel']).optional(),
   authorizedBy: userIdSchema,
   authorizedAt: z.iso.datetime(),
   present: z.boolean(),
@@ -59,6 +60,15 @@ export const groupMutationResultSchema = z.strictObject({
   changed: z.boolean(),
   notificationSent: z.boolean(),
   left: z.boolean(),
+});
+export const chatSendInputSchema = z.strictObject({
+  chatId: groupIdSchema,
+  text: z.string().trim().min(1).max(4096),
+  silent: z.boolean().default(false),
+});
+export const chatSendResultSchema = z.strictObject({
+  chatId: groupIdSchema,
+  messageId: z.number().int().positive(),
 });
 
 export const infoSchema = z.strictObject({

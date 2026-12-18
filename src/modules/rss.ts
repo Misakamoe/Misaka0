@@ -12,13 +12,13 @@ import { clipFeedContentFormat, feedContentFormatSchema, isValidFeedContentForma
 
 export { rssMetadata } from './metadata.js';
 export { registerRssActions } from './module-actions.js';
-export interface RssTarget { chatId: number; kind: 'private' | 'group'; threadId?: number }
+export interface RssTarget { chatId: number; kind: 'private' | 'group' | 'channel'; threadId?: number }
 export const RSS_IMAGES_PER_MESSAGE = 50;
 const RSS_MAX_LINK_BYTES = 4 * 1024;
 const RSS_DOCUMENT_HEADROOM = 256 * 1024;
 const targetSchema = z.strictObject({
   chatId: z.number().int().min(Number.MIN_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER).refine(id => id !== 0),
-  kind: z.enum(['private', 'group']), threadId: z.number().int().positive().optional(),
+  kind: z.enum(['private', 'group', 'channel']), threadId: z.number().int().positive().optional(),
 }).refine(target => target.kind === 'private' ? target.chatId > 0 : target.chatId < 0);
 const entrySchema = z.strictObject({
   id: z.string().regex(/^[a-f0-9]{64}$/), title: z.string().max(256), url: z.string().max(2048).optional(),
@@ -102,7 +102,7 @@ export interface RssOptions {
   onError?: (error: unknown) => void;
 }
 function sameTarget(left: RssTarget, right: RssTarget): boolean {
-  return left.chatId === right.chatId && left.kind === right.kind && (left.threadId ?? 0) === (right.threadId ?? 0);
+  return left.chatId === right.chatId && (left.kind === 'private') === (right.kind === 'private') && (left.threadId ?? 0) === (right.threadId ?? 0);
 }
 function matchesFilters(entry: FeedEntry, filters?: RssKeywordFilters): boolean {
   if (!filters || !filters.include.length && !filters.exclude.length) return true;

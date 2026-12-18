@@ -172,6 +172,12 @@ export function decodeTextBuffer(bytes: Uint8Array): string | undefined {
   }
 }
 
+export function hasPdfSignature(bytes: Uint8Array): boolean {
+  if (bytes.byteLength < 5) return false;
+  const head = Buffer.from(bytes.buffer, bytes.byteOffset, Math.min(bytes.byteLength, 1024));
+  return head.includes('%PDF-');
+}
+
 export function hasZipSignature(bytes: Uint8Array): boolean {
   return bytes.byteLength >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b
     && ((bytes[2] === 0x03 && bytes[3] === 0x04) || (bytes[2] === 0x05 && bytes[3] === 0x06));

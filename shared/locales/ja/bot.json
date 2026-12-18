@@ -244,7 +244,7 @@
     "saved": "保存しました。",
     "empty": "データはありません。",
     "chatsTitle": "会話一覧",
-    "chatsUsage": "使い方：/chats、/chats new [タイトル]、/chats topic <タイトル>、/chats select <ID>、/chats rename <ID> <タイトル>、/chats history <ID>、/chats export <ID>、/chats clear <ID>、/chats delete <ID>",
+    "chatsUsage": "使い方：/chats、/chats new [タイトル]、/chats topic <タイトル>、/chats select <ID>、/chats rename <ID> <タイトル>、/chats history <ID>、/chats export <ID>、/chats delete <ID>",
     "taskDetails": "トリガー：{{trigger}}\nツール：{{tools}}\n回数：{{completedRuns}}/{{maxRuns}} · トークン：{{inputTokens}} / {{outputTokens}}\n期限：{{expiresAt}}",
     "conversation": "{{title}}\nID：{{id}} · v{{revision}}",
     "newChat": "新規会話",
@@ -747,5 +747,11 @@
     "noMatch": "一致する出典が見つかりませんでした。",
     "failed": "画像検索に失敗しました。",
     "saucenaoKeyHint": "コンソールで SauceNAO キーを設定するとイラスト精度が上がります。"
+  },
+  "guest": {
+    "help": "御坂ゼロ ゲストモード：\n• 画像に返信して @メンション（または「sauce」）：画像検索\n• 為替：@メンション 100 USD JPY\n• 天気：@メンション 天気 東京 / forecast 大阪\n• Web 検索・質問（認可ユーザーのみ）：@メンション search <語句> または直接質問",
+    "aiRestricted": "Web 検索と AI 応答は認可済みユーザーのみ利用できます。天気・為替・画像検索はゲストモードでそのまま利用可能です。",
+    "searchTitle": "検索結果：{{query}}",
+    "searchEmpty": "該当する検索結果が見つかりませんでした。"
   }
 }

@@ -127,7 +127,7 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
       text(t('bot:shuo.status', { enabled: active(v.status!.enabled), credential: active(v.status!.credentialReady) }));
       text(t('bot:shuo.credentials'));
       if (v.status!.blocked) text(t('bot:shuo.unknown'));
-      row(button('new', t('bot:shuo.new')), button('list', t('bot:shuo.list')), button('config', t('bot:shuo.config')));
+      row({ ...button('new', t('bot:shuo.new')), style: 'success' }, button('list', t('bot:shuo.list')), button('config', t('bot:shuo.config')));
       const operations = v.status!.operations.filter(item => item.status === 'unknown');
       for (const receipt of operations.slice(-5)) row(button(`receipt:${v.status!.operations.indexOf(receipt)}`, `${t('bot:shuo.review')} ${receipt.id.slice(0, 8)}`));
       if (operations.length > 5) text(t('bot:shuo.moreUnknown', { count: operations.length }));
@@ -139,7 +139,7 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
       if (!v.confirmation) {
         row(button('enabled', t('web:shuo.fields.enabled')));
         for (const field of fields) row(button(`input:${field}`, t(`web:shuo.fields.${field}`)));
-        row(button('save', t('bot:shuo.save')));
+        row({ ...button('save', t('bot:shuo.save')), style: 'success' });
       } else text(t('bot:shuo.confirmSettings'));
     } else if (v.screen === 'compose') {
       text(t('bot:shuo.composer', { format: t(`bot:shuo.formats.${v.composer!.format}`), count: v.composer!.source.length }));
@@ -170,12 +170,12 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
         if (v.preview) blocks.push(...v.preview);
       }
       if (v.prepared?.sanitized) text(t('bot:shuo.sanitized'));
-      if (v.screen === 'post') row(button('edit', t('bot:shuo.edit')), button('remove', t('bot:shuo.remove')));
+      if (v.screen === 'post') row(button('edit', t('bot:shuo.edit')), { ...button('remove', t('bot:shuo.remove')), style: 'danger' });
       else {
         text(t('bot:shuo.publicWarning'));
         if (v.prepared!.type === 'remove') text(t('bot:shuo.removeWarning'));
         if (!v.confirmation) {
-          row(button('publish', t('bot:shuo.publish')));
+          row({ ...button('publish', t('bot:shuo.publish')), style: v.prepared!.type === 'remove' ? 'danger' : 'success' });
           if (v.composer) row(button('input:source', t('bot:shuo.editSource')), button('input:tags', t('bot:shuo.editTags')));
         }
         time(t('bot:shuo.expires'), v.prepared!.expiresAt);
@@ -190,7 +190,7 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
     if (v.confirmation) {
       text(t('bot:shuo.confirmOnce'));
       if (!v.prepared) time(t('bot:shuo.expires'), v.confirmation.expiresAt);
-      row(button('confirm', t('common:actions.confirm')));
+      row({ ...button('confirm', t('common:actions.confirm')), style: v.prepared?.type === 'remove' ? 'danger' : 'success' });
     }
     if (v.field) {
       text(t('bot:shuo.awaitingReply'));

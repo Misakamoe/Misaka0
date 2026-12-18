@@ -344,6 +344,7 @@ export function GroupsPage({ onDirty, timeZone = DEFAULT_BOT_TIME_ZONE }: { onDi
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [confirmation, setConfirmation] = useState<Confirmation>();
+  const [sendTarget, setSendTarget] = useState<{ id: number; title: string; text: string; silent: boolean; confirm?: Confirmation }>();
   const [notice, setNotice] = useState<string>();
   const date = (value: string) => formatDateTime(value, i18n.language, timeZone, { dateStyle: 'medium', timeStyle: 'short' });
   async function mutate(operation: () => Promise<void>) {
@@ -368,11 +369,11 @@ export function GroupsPage({ onDirty, timeZone = DEFAULT_BOT_TIME_ZONE }: { onDi
     }}><div><label htmlFor="chat-id">{t('groups.chatId')}</label><input id="chat-id" inputMode="text" placeholder="-1001234567890" value={chatId} disabled={busy} aria-describedby="chat-id-help" aria-invalid={error === 'chatId'} onChange={(event) => { setChatId(event.target.value); onDirty(Boolean(event.target.value)); setError(undefined); }} /><p className="help" id="chat-id-help">{t('groups.chatIdHelp')}</p></div><button type="submit" className="primary" disabled={busy || !chatId}>{t(busy ? 'common:actions.saving' : 'groups.authorize')}</button></form>
     <div className="section-tools"><span className="help">{t('groups.total', { count: data.total })}</span></div>
     {data.items.length ? <div className="table-scroll group-table" tabIndex={0} role="region" aria-label={t('groups.title')}><table><thead><tr><th>{t('groups.group')}</th><th>{t('groups.authorized')}</th><th>{t('groups.presence')}</th><th>{t('groups.actions')}</th></tr></thead><tbody>
-      {data.items.map((group) => <tr key={group.id}><th scope="row"><div className="cell-stack"><span>{group.title || t('groups.unknownTitle')}</span><code>{group.id}</code></div></th><td><div className="cell-stack"><time dateTime={group.authorizedAt}>{date(group.authorizedAt)}</time><code>{group.authorizedBy}</code></div></td><td className="group-presence-cell"><span className={`state-badge ${group.present ? 'state-running' : ''}`}>{group.present ? t('groups.presence') : t('common:no')}</span></td><td className="group-action-cell"><button className="danger-text" disabled={busy} onClick={() => { void mutate(async () => {
+      {data.items.map((group) => <tr key={group.id}><th scope="row"><div className="cell-stack"><span className="ai-pill-row"><span>{group.title || t('groups.unknownTitle')}</span><span className="ai-badge">{t(group.chatType === 'channel' ? 'groups.typeChannel' : 'groups.typeGroup')}</span></span><code>{group.id}</code></div></th><td><div className="cell-stack"><time dateTime={group.authorizedAt}>{date(group.authorizedAt)}</time><code>{group.authorizedBy}</code></div></td><td className="group-presence-cell"><span className={`state-badge ${group.present ? 'state-running' : ''}`}>{group.present ? t('groups.presence') : t('common:no')}</span></td><td className="group-action-cell"><div className="ai-pill-row"><button type="button" disabled={busy} onClick={() => setSendTarget({ id: group.id, title: group.title || String(group.id), text: '', silent: false })}>{t('groups.send')}</button><button className="danger-text" disabled={busy} onClick={() => { void mutate(async () => {
         const result = await action('/api/groups/revoke', 'POST', { chatId: group.id, revision: data.revision, groupRevision: group.groupRevision });
         if (result.status !== 'pending_confirmation') throw new ApiError('CONFIRMATION_REQUIRED');
         setConfirmation(result.confirmation);
-      }); }}>{t('groups.revoke')}</button></td></tr>)}
+      }); }}>{t('groups.revoke')}</button></div></td></tr>)}
     </tbody></table></div> : <div className="empty-state"><span className="empty-mark" aria-hidden="true">[ ]</span><h2>{t('groups.empty')}</h2><p>{t('groups.emptyHelp')}</p></div>}
     {Math.ceil(data.total / data.pageSize) > 1 && <div className="pagination"><button disabled={page === 0 || busy} onClick={() => setPage((value) => value - 1)}>{t('common:actions.previous')}</button><span>{t('groups.page', { page: page + 1, pages: Math.max(1, Math.ceil(data.total / data.pageSize)) })}</span><button disabled={(page + 1) * data.pageSize >= data.total || busy} onClick={() => setPage((value) => value + 1)}>{t('common:actions.next')}</button></div>}
     <FabStack>
@@ -386,6 +387,46 @@ export function GroupsPage({ onDirty, timeZone = DEFAULT_BOT_TIME_ZONE }: { onDi
         setNotice(result.notificationSent && result.left ? 'state.saved' : 'groups.partial'); refresh();
       } finally { setConfirmation(undefined); }
     }); }}><p>{t('groups.revokeHelp', { target: confirmation.target })}</p><p className="help">{t('groups.expires', { time: date(confirmation.expiresAt) })}</p></ConfirmDialog>}
+    {sendTarget && <ConfirmDialog
+      title={t('groups.sendTitle', { title: sendTarget.title })}
+      busy={busy}
+      confirm={t(sendTarget.confirm ? 'common:actions.confirm' : 'groups.send')}
+      onCancel={() => setSendTarget(undefined)}
+      onConfirm={() => {
+        const text = sendTarget.text.trim();
+        if (!text) return;
+        void mutate(async () => {
+          if (!sendTarget.confirm) {
+            const res = await action('/api/groups/send', 'POST', { chatId: sendTarget.id, text, silent: sendTarget.silent });
+            if (res.status === 'pending_confirmation') {
+              setSendTarget(current => current ? { ...current, confirm: res.confirmation } : undefined);
+              return;
+            }
+            setNotice('groups.sent'); setSendTarget(undefined);
+            return;
+          }
+          await query('/api/confirm', 'POST', { token: sendTarget.confirm.token });
+          setNotice('groups.sent'); setSendTarget(undefined);
+        });
+      }}
+    >
+      <div className="ai-form-grid">
+        <div className="full">
+          <label htmlFor="group-send-text">{t('groups.sendText')}</label>
+          <textarea id="group-send-text" rows={4} value={sendTarget.text} disabled={busy || Boolean(sendTarget.confirm)}
+            placeholder={t('groups.sendPlaceholder')}
+            onChange={event => setSendTarget(current => current ? { ...current, text: event.target.value } : undefined)} />
+        </div>
+        <div className="full">
+          <label className="checkbox-label">
+            <input type="checkbox" checked={sendTarget.silent} disabled={busy || Boolean(sendTarget.confirm)}
+              onChange={event => setSendTarget(current => current ? { ...current, silent: event.target.checked } : undefined)} />
+            <span>{t('groups.sendSilent')}</span>
+          </label>
+        </div>
+      </div>
+      {sendTarget.confirm && <p className="help">{t('groups.sendConfirmHelp')}</p>}
+    </ConfirmDialog>}
   </>;
 }
 

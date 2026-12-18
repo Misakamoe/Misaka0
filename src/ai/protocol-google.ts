@@ -27,14 +27,17 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
   const thinkingBudget = context.profile.reasoningEffort && maxOutputTokens > 1024
     ? Math.min(geminiBudgets[context.profile.reasoningEffort], Math.max(512, maxOutputTokens - 1024))
     : undefined;
-  const body = { contents: records,
+  const wire = context.files.some(ref => ref.storage === 'inline')
+    ? (await import('./protocol-files.js')).materializeInlineImages(context, records)
+    : records;
+  const body = { contents: wire,
       ...(request.system ? { systemInstruction: { parts: [{ text: request.system }] } } : {}),
       ...(request.tools?.length ? { tools: [{ functionDeclarations: request.tools.map(tool => ({ name: tool.name, description: tool.description, parametersJsonSchema: cleanToolSchema(tool.inputSchema) })) }] } : {}),
       ...(request.toolChoice ? { toolConfig: { functionCallingConfig: { mode: 'NONE' } } } : {}),
       generationConfig: { maxOutputTokens, candidateCount: 1, responseModalities: modalities,
         ...(thinkingBudget !== undefined ? { thinkingConfig: { thinkingBudget } } : {}),
         ...(context.profile.audioVoice ? { speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: context.profile.audioVoice } } } } : {}) } };
-  await enforceInputBudget(context, request, body, options);
+  await enforceInputBudget(context, request, body, options, { ...body, contents: records });
   await options.assertAuthorized?.();
   options.signal.throwIfAborted(); context.inferenceStarted = true;
   const customHeaders = context.profile.headers;

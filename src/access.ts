@@ -19,6 +19,7 @@ const accessSchema = z.strictObject({
 export interface MembershipEvent {
   chatId: number;
   title: string;
+  chatType?: 'group' | 'supergroup' | 'channel';
   actorId?: number;
   actorIsBot?: boolean;
   isMember: boolean;
@@ -42,6 +43,7 @@ export class AccessService {
 
   isAdmin(id: number): boolean { return this.admins.has(id); }
   isAllowed(chatId: number): boolean { return Boolean(this.file.snapshot().groups[String(chatId)]); }
+  chatType(chatId: number): 'group' | 'supergroup' | 'channel' | undefined { return this.file.snapshot().groups[String(chatId)]?.chatType; }
   snapshot(): z.infer<typeof accessSchema> { return this.file.snapshot(); }
   count(): number { return Object.keys(this.file.snapshot().groups).length; }
   groupRevision(chatId: number): number { return this.file.snapshot().groupRevisions?.[String(chatId)] ?? 0; }
@@ -57,7 +59,7 @@ export class AccessService {
       page, pageSize: 10, total: groups.length, revision: snapshot.revision };
   }
 
-  async authorize(chatId: number, title: string, actorId: number, revision: number, signal?: AbortSignal, groupRevision?: number): Promise<{ changed: boolean; revision: number; groupRevision: number }> {
+  async authorize(chatId: number, title: string, actorId: number, revision: number, signal?: AbortSignal, groupRevision?: number, chatType?: 'group' | 'supergroup' | 'channel'): Promise<{ changed: boolean; revision: number; groupRevision: number }> {
     groupIdSchema.parse(chatId);
     userIdSchema.parse(actorId);
     if (!this.isAdmin(actorId)) throw new AppError('FORBIDDEN');
@@ -65,7 +67,7 @@ export class AccessService {
       if (groupRevision !== undefined && groupRevision !== (candidate.groupRevisions?.[String(chatId)] ?? 0)) throw new AppError('CONFLICT');
       if (candidate.migrations[String(chatId)]) throw new AppError('CONFLICT');
       if (candidate.groups[String(chatId)]) return false;
-      candidate.groups[String(chatId)] = { id: chatId, title: title.slice(0, 128), authorizedBy: actorId, authorizedAt: new Date().toISOString(), present: true };
+      candidate.groups[String(chatId)] = { id: chatId, title: title.slice(0, 128), ...(chatType ? { chatType } : {}), authorizedBy: actorId, authorizedAt: new Date().toISOString(), present: true };
       this.advance(candidate, chatId);
     }, { revision: groupRevision === undefined ? revision : undefined, signal });
     return { changed: result.changed, revision: result.snapshot.revision, groupRevision: result.snapshot.groupRevisions?.[String(chatId)] ?? 0 };
@@ -99,7 +101,7 @@ export class AccessService {
       } else if (!event.wasMember) {
         if (candidate.groups[key]) { kind = 'unchanged'; }
         else if (!event.actorIsBot && event.actorId && this.isAdmin(event.actorId)) {
-          candidate.groups[key] = { id: event.chatId, title: event.title.slice(0, 128), authorizedBy: event.actorId, authorizedAt: event.at, present: true };
+          candidate.groups[key] = { id: event.chatId, title: event.title.slice(0, 128), ...(event.chatType ? { chatType: event.chatType } : {}), authorizedBy: event.actorId, authorizedAt: event.at, present: true };
           kind = 'authorized';
         } else { kind = 'waiting'; }
       }

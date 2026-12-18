@@ -341,13 +341,76 @@ describe('native provider protocols', () => {
     })).rejects.toMatchObject({ code: 'TIMEOUT' });
     expect(effective?.aborted).toBe(true);
   });
-  it('requires fileScope for compatible inline images and rejects unsupported PDF attachments', async () => {
+  it('requires fileScope for compatible inline images and PDFs and sends inline base64 PDFs across chat completions and custom relays', async () => {
     const mock = mockTransport(event({ choices: [{ index: 0, delta: { content: 'Hello' }, finish_reason: 'stop' }] }) + 'data: [DONE]\n\n');
     const provider = createAiProvider(profile('openai-chat-completions'), { transport: mock.transport });
     const message: GenerationRequest = { messages: [{ role: 'user', content: [{ type: 'image', mimeType: 'image/png', bytes: Buffer.from('png') }] }] };
     await expect(provider.generate(message, { signal: signal() })).rejects.toMatchObject({ code: 'UNSUPPORTED', billable: false });
-    await expect(provider.generate({ messages: [{ role: 'user', content: [{ type: 'file', mimeType: 'application/pdf', bytes: Buffer.from('pdf') }] }] }, { signal: signal() })).rejects.toMatchObject({ code: 'UNSUPPORTED' });
+    await expect(provider.generate({ messages: [{ role: 'user', content: [{ type: 'file', mimeType: 'application/pdf', bytes: Buffer.from('%PDF-1.7') }] }] }, { signal: signal() })).rejects.toMatchObject({ code: 'UNSUPPORTED' });
     expect(mock.request).not.toHaveBeenCalled();
+
+    const pdfBytes = Buffer.from('%PDF-1.7 sample');
+    const pdfB64 = pdfBytes.toString('base64');
+    const pdfReq: GenerationRequest = {
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'Read PDF' }, { type: 'file', mimeType: 'application/pdf', bytes: pdfBytes, filename: 'doc.pdf' }] }],
+    };
+
+    // 1. OpenAI Chat Completions inline PDF
+    const chatMock = mockTransport(event({ choices: [{ index: 0, delta: { content: 'PDF OK' }, finish_reason: 'stop' }] }) + 'data: [DONE]\n\n');
+    const chatRes = await createAiProvider({ ...profile('openai-chat-completions'), capabilities: { input: ['text', 'file'], output: ['text'] } },
+      { transport: chatMock.transport, fileScope: 'chat-pdf-scope' }).generate(pdfReq, { signal: signal() });
+    expect(chatRes.text).toBe('PDF OK');
+    expect(requestBody(chatMock.request).messages).toEqual([{
+      role: 'user',
+      content: [
+        { type: 'text', text: 'Read PDF' },
+        { type: 'file', file: { filename: 'doc.pdf', file_data: `data:application/pdf;base64,${pdfB64}` } },
+      ],
+    }]);
+
+    // 2. OpenAI Responses custom relay inline PDF
+    const respMock = mockTransport(openaiText('Resp PDF OK'));
+    const respRes = await createAiProvider({ ...profile('openai-responses'), origin: 'https://relay.example.com', capabilities: { input: ['text', 'file'], output: ['text'] } },
+      { transport: respMock.transport, fileScope: 'resp-pdf-scope' }).generate(pdfReq, { signal: signal() });
+    expect(respRes.text).toBe('Resp PDF OK');
+    expect(requestBody(respMock.request).input).toEqual([{
+      role: 'user',
+      content: [
+        { type: 'input_text', text: 'Read PDF' },
+        { type: 'input_file', filename: 'doc.pdf', file_data: `data:application/pdf;base64,${pdfB64}` },
+      ],
+    }]);
+
+    // 3. Anthropic Messages custom relay inline PDF (even with 2023-06-01 version)
+    const anthMock = mockTransport(anthropic('message_start', { message: { usage: { input_tokens: 10 } } })
+      + anthropic('content_block_start', { index: 0, content_block: { type: 'text', text: '' } })
+      + anthropic('content_block_delta', { index: 0, delta: { type: 'text_delta', text: 'Claude PDF OK' } })
+      + anthropic('content_block_stop', { index: 0 })
+      + anthropic('message_delta', { delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 4 } })
+      + anthropic('message_stop', {}));
+    const anthRes = await createAiProvider({ ...profile('anthropic-messages'), origin: 'https://relay.example.com', anthropicVersion: '2023-06-01', capabilities: { input: ['text', 'file'], output: ['text'] } },
+      { transport: anthMock.transport, fileScope: 'anth-pdf-scope' }).generate(pdfReq, { signal: signal() });
+    expect(anthRes.text).toBe('Claude PDF OK');
+    expect(requestBody(anthMock.request).messages).toEqual([{
+      role: 'user',
+      content: [
+        { type: 'text', text: 'Read PDF' },
+        { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: pdfB64 } },
+      ],
+    }]);
+
+    // 4. Google Gemini custom relay inline PDF
+    const gemMock = mockTransport(event({ candidates: [{ content: { parts: [{ text: 'Gemini PDF OK' }] }, finishReason: 'STOP' }] }));
+    const gemRes = await createAiProvider({ ...profile('google-generate-content'), origin: 'https://relay.example.com', capabilities: { input: ['text', 'file'], output: ['text'] } },
+      { transport: gemMock.transport, fileScope: 'gem-pdf-scope' }).generate(pdfReq, { signal: signal() });
+    expect(gemRes.text).toBe('Gemini PDF OK');
+    expect(requestBody(gemMock.request).contents).toEqual([{
+      role: 'user',
+      parts: [
+        { text: 'Read PDF' },
+        { inlineData: { mimeType: 'application/pdf', data: pdfB64 } },
+      ],
+    }]);
   });
 });
 

@@ -4,7 +4,6 @@ import { aiDefaultTools, aiInteractiveBudget, MAX_AI_INPUT_TOKENS, MAX_AI_OUTPUT
 import { aiProviderModelsResultSchema } from '../../../shared/schemas/ai-admin';
 import { errorCode, query } from '../api';
 import { NumberInput } from '../NumberInput';
-import { MemorySection } from './MemorySection';
 
 const inputCaps = ['text', 'image', 'audio', 'document'] as const;
 const outputCaps = ['text', 'image', 'audio', 'file'] as const;
@@ -21,17 +20,15 @@ function uniquePresetId(base: string, existing: readonly AiPreset[]): string {
 }
 
 export function PresetPanel({
-  settings, disabled, timeZone, onDirty, onSave,
+  settings, disabled, onDirty, onSave,
 }: {
   settings: AiSettings;
   disabled: boolean;
-  timeZone?: string;
   onDirty(dirty: boolean): void;
   onSave(next: AiSettings): Promise<void>;
 }) {
   const { t } = useTranslation();
   const [editing, setEditing] = useState<'new' | string | null>(null);
-  const [memoryDirty, setMemoryDirty] = useState(false);
   const [id, setId] = useState('');
   const [providerId, setProviderId] = useState('');
   const [model, setModel] = useState('');
@@ -51,7 +48,7 @@ export function PresetPanel({
   const [modelsNotice, setModelsNotice] = useState<string>();
   const [formError, setFormError] = useState<string>();
 
-  useEffect(() => { onDirty(editing !== null || memoryDirty); }, [editing, memoryDirty, onDirty]);
+  useEffect(() => { onDirty(editing !== null); }, [editing, onDirty]);
 
   function startNew() {
     const defaultProvider = settings.providers[0];
@@ -305,11 +302,10 @@ export function PresetPanel({
           </div>
         </div>
         <div className="ai-card-meta">
-          <span>{preset.budget.maxInputTokens} / {preset.budget.maxOutputTokens} tokens</span>
+          <span>{t('ai.presets.inputCaps')}: {preset.inputCapabilities.map(cap => t(`ai.presets.caps.${cap}`)).join(' / ')}</span>
+          <span>{t('ai.presets.outputCaps')}: {preset.outputCapabilities.map(cap => t(`ai.presets.caps.${cap}`)).join(' / ')}</span>
         </div>
       </article>)}
     </div>}
-
-    <MemorySection settings={settings} disabled={disabled} timeZone={timeZone} onDirty={setMemoryDirty} onSaveSettings={onSave} />
   </section>;
 }

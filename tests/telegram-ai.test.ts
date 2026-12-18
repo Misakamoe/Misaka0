@@ -1034,8 +1034,12 @@ describe('AI management panel lifecycle', () => {
       ? success({ items: [{ role: 'user', actorId: 3, content: 'Literal history' }], nextCursor: (input as { page?: number }).page ? null : 10 })
       : success({ items: [conversation], nextCursor: null }));
     await f.bot.handleUpdate(update('/chats'));
-    const message = f.messages.at(-1)!; const oldDelete = control(message, 'Delete: Tea');
-    await f.bot.handleUpdate(click(message, control(message, 'History: Tea')));
+    const message = f.messages.at(-1)!;
+    const oldOpen = control(message, 'Tea');
+    expect(buttonRows(message).flat().some(button => richText(button.text).includes('Clear'))).toBe(false);
+    await f.bot.handleUpdate(click(message, oldOpen));
+    const oldDelete = control(message, 'Delete');
+    await f.bot.handleUpdate(click(message, control(message, 'History')));
     expect(richText(message)).toBe('user (3)\nLiteral history');
     await f.bot.handleUpdate(click(message, control(message, 'Refresh')));
     await f.bot.handleUpdate(click(message, control(message, translator('en')('bot:panels.next'))));
@@ -1044,9 +1048,9 @@ describe('AI management panel lifecycle', () => {
     await f.bot.handleUpdate(click(message, control(message, 'First')));
     expect(f.execute.mock.calls.at(-1)![2]).toEqual({ id: conversation.id, page: 0 });
     await f.bot.handleUpdate(click(message, control(message, 'Conversations')));
-    expect(control(message, 'Delete: Tea')).not.toBe(oldDelete);
+    expect(control(message, 'Tea')).not.toBe(oldOpen);
     await f.bot.handleUpdate(click(message, oldDelete));
-    expect(f.execute.mock.calls.map(call => call[1])).toEqual(['ai.conversations.list', 'ai.conversations.history',
+    expect(f.execute.mock.calls.map(call => call[1])).toEqual(['ai.conversations.list', 'ai.conversations.list', 'ai.conversations.history',
       'ai.conversations.history', 'ai.conversations.history', 'ai.conversations.history', 'ai.conversations.list']);
     expect(f.messages).toHaveLength(1);
   });
@@ -1103,7 +1107,7 @@ describe('AI management panel lifecycle', () => {
   it('recovers a failed read render with only fresh navigation, not stale mutation controls', async () => {
     const f = fixture(); f.execute.mockResolvedValue(success({ items: [conversation], nextCursor: null }));
     await f.bot.handleUpdate(update('/chats'));
-    const message = f.messages.at(-1)!; const stale = control(message, 'Delete: Tea');
+    const message = f.messages.at(-1)!; const stale = control(message, 'Tea');
     let fail = true;
     f.intercept(async method => { if (method === 'editMessageText' && fail) { fail = false; throw new Error('lost edit response'); } });
     await f.bot.handleUpdate(click(message, control(message, 'Refresh')));
@@ -1111,7 +1115,7 @@ describe('AI management panel lifecycle', () => {
     expect(callbacks(message)).toHaveLength(1);
     await f.bot.handleUpdate(click(message, stale));
     await f.bot.handleUpdate(click(message));
-    expect(control(message, 'Delete: Tea')).not.toBe(stale);
+    expect(control(message, 'Tea')).not.toBe(stale);
     expect(f.execute.mock.calls.every(call => call[1] === 'ai.conversations.list')).toBe(true);
     expect(f.messages).toHaveLength(1);
   });
@@ -1214,12 +1218,19 @@ describe('AI management panel lifecycle', () => {
     expect(f.health.recordApiError).toHaveBeenCalledWith('TELEGRAM_UNAVAILABLE');
   });
 
-  it('takes destructive conversation revisions from the displayed list without manual entry', async () => {
-    const f = fixture(); f.execute.mockResolvedValueOnce(success({ items: [conversation], nextCursor: null }));
+  it('takes destructive conversation revisions from the displayed detail view without manual entry', async () => {
+    const f = fixture();
+    f.execute.mockResolvedValueOnce(success({ items: [conversation], nextCursor: null }));
+    f.execute.mockResolvedValueOnce(success({ items: [conversation], nextCursor: null }));
     await f.bot.handleUpdate(update('/chats'));
     const message = f.messages.at(-1)!;
-    await f.bot.handleUpdate(click(message, control(message, 'Clear: Tea')));
-    expect(f.execute.mock.calls.at(-1)!.slice(1)).toEqual(['ai.conversations.clear', { id: conversation.id, revision: 7 }]);
+    const newBtn = buttonRows(message).flat().find(b => richText(b.text) === 'New chat');
+    expect(newBtn?.style).toBe('success');
+    await f.bot.handleUpdate(click(message, control(message, 'Tea')));
+    const deleteBtn = buttonRows(message).flat().find(b => richText(b.text) === 'Delete');
+    expect(deleteBtn?.style).toBe('danger');
+    await f.bot.handleUpdate(click(message, control(message, 'Delete')));
+    expect(f.execute.mock.calls.at(-1)!.slice(1)).toEqual(['ai.conversations.delete', { id: conversation.id, revision: 7 }]);
     expect(richText(message)).toBe(translator('en')('bot:ai.saved'));
   });
 

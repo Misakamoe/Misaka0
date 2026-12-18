@@ -11,15 +11,17 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { FabStack } from './FabStack';
 import { ProviderPanel } from './ai/ProviderPanel';
 import { PresetPanel } from './ai/PresetPanel';
+import { MemorySection } from './ai/MemorySection';
 import { GrantPanel } from './ai/GrantPanel';
 import { LimitsSearchPanel } from './ai/LimitsSearchPanel';
 import { ConversationPanel } from './ai/ConversationPanel';
 import { EnvVarPanel } from './ai/EnvVarPanel';
 import { SpritesPanel } from './ai/SpritesPanel';
 
-const AiExtensionPanel = lazy(() => import('./AiExtensionPanel').then(module => ({ default: module.AiExtensionPanel })));
+const SkillPanel = lazy(() => import('./ai/SkillPanel').then(module => ({ default: module.SkillPanel })));
+const McpPanel = lazy(() => import('./ai/McpPanel').then(module => ({ default: module.McpPanel })));
 
-type AiTab = 'providers' | 'presets' | 'grants' | 'limits' | 'conversations' | 'env' | 'sprites' | 'skills' | 'mcp' | 'tools';
+type AiTab = 'providers' | 'presets' | 'memory' | 'grants' | 'limits' | 'conversations' | 'env' | 'sprites' | 'skills' | 'mcp' | 'tools';
 
 function unifiedPresetTools(settings: AiSettings): string[] {
   if (!settings.presets.length) return [...aiDefaultTools];
@@ -193,6 +195,7 @@ export function AiAdminPage({
   const tabs: { id: AiTab; label: string }[] = [
     { id: 'providers', label: t('ai.tabs.providers') },
     { id: 'presets', label: t('ai.tabs.presets') },
+    { id: 'memory', label: t('ai.tabs.memory') },
     { id: 'grants', label: t('ai.tabs.grants') },
     { id: 'limits', label: t('ai.tabs.limits') },
     { id: 'conversations', label: t('ai.tabs.conversations') },
@@ -263,7 +266,10 @@ export function AiAdminPage({
         disabled={locked} clearSensitive={clearSensitive} onDirty={setChildDirty} onSave={saveSettings} />}
 
       {tab === 'presets' && <PresetPanel key={`presets-${data.revision}-${version}`} settings={data.settings}
-        disabled={locked} timeZone={timeZone} onDirty={setChildDirty} onSave={next => saveSettings(next)} />}
+        disabled={locked} onDirty={setChildDirty} onSave={next => saveSettings(next)} />}
+
+      {tab === 'memory' && <MemorySection key={`memory-${data.revision}-${version}`} settings={data.settings}
+        disabled={locked} timeZone={timeZone} onDirty={setChildDirty} onSaveSettings={next => saveSettings(next)} />}
 
       {tab === 'tools' && <AiToolsPanel key={`tools-${data.revision}-${version}`} settings={data.settings}
         tools={{ catalog: toolCatalog, loading: toolsLoading, error: toolsError, searchConfigured, localQualified: data.sandbox.qualified, reload: () => setToolsVersion(v => v + 1) }}
@@ -281,10 +287,16 @@ export function AiAdminPage({
 
       {tab === 'sprites' && <SpritesPanel key={`sprites-${version}`} disabled={locked} clearSensitive={clearSensitive} onDirty={setChildDirty} />}
 
-      {(tab === 'skills' || tab === 'mcp') && <Suspense fallback={<p role="status">{t('state.loading')}</p>}>
-        <AiExtensionPanel key={`${tab}-${data.revision}-${version}`} section={tab} settings={data.settings} available={data.status.available}
+      {tab === 'skills' && <Suspense fallback={<p role="status">{t('state.loading')}</p>}>
+        <SkillPanel key={`skills-${data.revision}-${version}`} settings={data.settings} available={data.status.available}
           disabled={locked} onDirty={setChildDirty} onBusy={setExtensionBusy} onReload={reload}
           onActivate={next => saveSettings(next)} />
+      </Suspense>}
+
+      {tab === 'mcp' && <Suspense fallback={<p role="status">{t('state.loading')}</p>}>
+        <McpPanel key={`mcp-${data.revision}-${version}`} settings={data.settings} available={data.status.available}
+          disabled={locked} onDirty={setChildDirty} onBusy={setExtensionBusy} onReload={reload}
+          onActivate={(next, credentials) => saveSettings(next, credentials)} />
       </Suspense>}
     </>}
 

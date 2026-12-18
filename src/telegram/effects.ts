@@ -74,14 +74,21 @@ export function createTelegramEffects(bot: Bot, configuration: ConfigurationServ
     return mapBotFullInfo(info);
   };
   return {
-    async describeGroup(chatId: number, signal: AbortSignal): Promise<{ title: string; present: boolean }> {
+    async describeGroup(chatId: number, signal: AbortSignal): Promise<{ title: string; present: boolean; chatType: 'group' | 'supergroup' | 'channel' }> {
       if (!Number.isSafeInteger(chatId) || chatId >= 0) throw new AppError('INVALID_INPUT');
       const chat = await telegramCall(health, signal, () => bot.api.getChat(chatId, telegramSignal(signal)));
-      if (chat.type !== 'group' && chat.type !== 'supergroup') throw new AppError('INVALID_INPUT');
+      if (chat.type !== 'group' && chat.type !== 'supergroup' && chat.type !== 'channel') throw new AppError('INVALID_INPUT');
       const member = await telegramCall(health, signal, () => bot.api.getChatMember(chatId, bot.botInfo.id, telegramSignal(signal)));
       const present = member.status === 'creator' || member.status === 'administrator' || member.status === 'member'
         || member.status === 'restricted' && member.is_member;
-      return { title: plainValue(chat.title), present };
+      return { title: plainValue(chat.title), present, chatType: chat.type };
+    },
+    async sendMessage(chatId: number, text: string, silent: boolean, signal: AbortSignal): Promise<{ messageId: number }> {
+      if (!Number.isSafeInteger(chatId) || chatId >= 0) throw new AppError('INVALID_INPUT');
+      const sent = await telegramCall(health, signal, () => bot.api.sendMessage(
+        chatId, text, { disable_notification: silent }, telegramSignal(signal),
+      ));
+      return { messageId: sent.message_id };
     },
     async notifyGroup(chatId: number, event: 'authorized' | 'revoked', language: Locale, signal: AbortSignal): Promise<boolean> {
       return bestEffort(() => telegramCall(health, signal, () => bot.api.sendMessage(

@@ -244,7 +244,7 @@
     "saved": "Saved.",
     "empty": "No entries.",
     "chatsTitle": "Conversations",
-    "chatsUsage": "Usage: /chats, /chats new [title], /chats topic <title>, /chats select <id>, /chats rename <id> <title>, /chats history <id>, /chats export <id>, /chats clear <id>, /chats delete <id>",
+    "chatsUsage": "Usage: /chats, /chats new [title], /chats topic <title>, /chats select <id>, /chats rename <id> <title>, /chats history <id>, /chats export <id>, /chats delete <id>",
     "taskDetails": "Trigger: {{trigger}}\nTools: {{tools}}\nRuns: {{completedRuns}}/{{maxRuns}} · Tokens: {{inputTokens}} / {{outputTokens}}\nExpires: {{expiresAt}}",
     "conversation": "{{title}}\nID: {{id}} · v{{revision}}",
     "newChat": "New chat",
@@ -747,5 +747,11 @@
     "noMatch": "No reliable match found.",
     "failed": "Image search failed.",
     "saucenaoKeyHint": "Add a SauceNAO key in Console for better illustration results."
+  },
+  "guest": {
+    "help": "御坂ゼロ Guest Mode:\n• Reply to an image + @me (or add \"sauce\"): reverse image search\n• Rates: @me 100 USD CNY\n• Weather: @me weather Tokyo / forecast London\n• Web search & Q&A (authorized users): @me search <query> or ask directly",
+    "aiRestricted": "Web search and AI Q&A require private AI authorization. You can still check weather, currency rates, or reverse-search images in Guest Mode.",
+    "searchTitle": "Search: {{query}}",
+    "searchEmpty": "No search results found."
   }
 }
