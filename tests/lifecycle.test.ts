@@ -227,7 +227,7 @@ describe('application construction and startup', () => {
   it('passes only actual update types, concurrency16 and no sink timeout or runner retry sleep', async () => {
     const f = await fixture({ web: false, dropPending: true });
     await f.app.start();
-    expect(ALLOWED_UPDATES).toEqual(['message', 'callback_query', 'my_chat_member', 'stopped_message_generation', 'chat_member', 'chat_join_request', 'edited_message', 'channel_post', 'edited_channel_post', 'guest_message']);
+    expect(ALLOWED_UPDATES).toEqual(['message', 'callback_query', 'my_chat_member', 'stopped_message_generation', 'chat_member', 'chat_join_request', 'edited_message', 'channel_post', 'edited_channel_post']);
     expect(RUNNER_CONCURRENCY).toBe(16);
     expect(f.runnerOptions).toEqual({ sink: { concurrency: 16 }, runner: {
       fetch: { timeout: 30, allowed_updates: ALLOWED_UPDATES }, maxRetryTime: 0, silent: true,
@@ -623,5 +623,22 @@ describe('owned polling retries', () => {
     await f.app.start();
     await expect(f.runnerInput.api.getUpdates({ offset: 1, limit: 10, timeout: 30 })).rejects.toMatchObject({ code: 'UNAVAILABLE' });
     expect(f.calls.filter(call => call.method === 'getUpdates')).toHaveLength(1);
+    expect(f.app.status().apiErrorCount).toBe(0);
+    expect(f.app.status().lastApiError).toBeNull();
+  });
+
+  it('excludes transient external Telegram 502/403-blocked errors from WebUI apiErrorCount while keeping bot errors', async () => {
+    const f = await fixture({ web: false });
+    let count = 0;
+    f.hookApi(call => {
+      if (call.method !== 'getUpdates') return;
+      count++;
+      if (count === 1) return { ok: false, error_code: 502, description: 'Bad Gateway' };
+      return undefined;
+    });
+    await f.app.start();
+    expect(await f.runnerInput.api.getUpdates({ offset: 1, limit: 10, timeout: 30 })).toEqual([]);
+    expect(f.app.status().apiErrorCount).toBe(0);
+    expect(f.app.status().lastApiError).toBeNull();
   });
 });

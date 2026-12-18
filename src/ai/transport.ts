@@ -14,6 +14,7 @@ export class AiProtocolError extends Error {
     readonly status?: number,
     readonly billable: boolean | 'unknown' = 'unknown',
     readonly detail?: string,
+    readonly attempt?: number,
   ) { super(code); }
 }
 export function protocolErrorCode(error: AiProtocolError): ErrorCode {
@@ -143,7 +144,7 @@ export type AiHttpTransport = (url: URL, options: AiHttpRequest) => Promise<Netw
 export interface AiTransportDependencies {
   request?: AiHttpTransport;
   lookup?: (hostname: string, signal: AbortSignal) => Promise<LookupAddress[]>;
-  onDiagnostic?: (event: { stage: string; host: string; httpStatus?: number; code: string; detail?: string; attempt?: number; delayMs?: number }) => void;
+  onDiagnostic?: (event: { stage: string; host: string; httpStatus?: number; code: string; detail?: string; attempt?: number; delayMs?: number; durationMs?: number }) => void;
 }
 export type MultipartPart = { name: string; value: string } | { name: string; filename: string; mimeType: string; bytes: Uint8Array };
 export interface AiPostRequest { origin: string; path: string; headers: Record<string, string>; body?: unknown; multipart?: readonly MultipartPart[]; allowCustomHeaders?: boolean }
@@ -264,22 +265,57 @@ export function createAiTransport(dependencies: AiTransportDependencies = {}): A
       signal.throwIfAborted();
       const maxRetries = !input.mcp && !fileRequest && input.method === 'POST' && Boolean(options.onEvent) ? 2 : 0;
       const retryBackoffMs = [1000, 2500];
+      const requestStartedAt = Date.now();
+      let attempts = 0;
       for (let attempt = 0; ; attempt++) {
+        attempts = attempt + 1;
         dispatched = true;
-        const pending = (dependencies.request ?? nativeRequest)(url, { addresses, headers, body, signal, method: input.method }).then(value => {
-          if (signal.aborted) { value.body.destroy(); throw new AiProtocolError('CANCELLED'); }
-          return value;
-        });
-        response = await abortable(pending, signal);
-        if ([429, 502, 503, 504].includes(response.status) && attempt < maxRetries) {
+        try {
+          const pending = (dependencies.request ?? nativeRequest)(url, { addresses, headers, body, signal, method: input.method }).then(value => {
+            if (signal.aborted) { value.body.destroy(); throw new AiProtocolError('CANCELLED'); }
+            return value;
+          });
+          response = await abortable(pending, signal);
+        } catch (error) {
+          if (signal.aborted || error instanceof AiProtocolError) throw error;
+          const errCode = typeof (error as { code?: unknown })?.code === 'string'
+            ? (error as { code: string }).code.replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 48)
+            : 'connect_error';
+          if (attempt < maxRetries) {
+            const delayMs = retryBackoffMs[attempt] ?? 2500;
+            dependencies.onDiagnostic?.({
+              stage: 'retry',
+              host: url.hostname,
+              code: 'NETWORK',
+              detail: errCode,
+              attempt: attempts,
+              delayMs,
+              durationMs: Date.now() - requestStartedAt,
+            });
+            await sleepAbortable(delayMs, signal);
+            resetIdle();
+            continue;
+          }
+          dependencies.onDiagnostic?.({
+            stage: 'failed',
+            host: url.hostname,
+            code: 'NETWORK',
+            detail: errCode,
+            attempt: attempts,
+            durationMs: Date.now() - requestStartedAt,
+          });
+          throw new AiProtocolError('NETWORK', undefined, dispatched ? 'unknown' : false, errCode, attempts);
+        }
+        if ([429, 500, 502, 503, 504].includes(response.status) && attempt < maxRetries) {
           const delayMs = parseRetryAfterMs(response.headers['retry-after']) ?? retryBackoffMs[attempt] ?? 2500;
           dependencies.onDiagnostic?.({
             stage: 'retry',
             host: url.hostname,
             httpStatus: response.status,
             code: response.status === 429 ? 'QUOTA' : 'NETWORK',
-            attempt: attempt + 1,
+            attempt: attempts,
             delayMs,
+            durationMs: Date.now() - requestStartedAt,
           });
           response.body.destroy();
           response = undefined;
@@ -290,8 +326,40 @@ export function createAiTransport(dependencies: AiTransportDependencies = {}): A
         break;
       }
       // No redirects, including same-origin redirects carrying credentials.
-      if (!(input.mcp ? [200, 202, 204] : fileRequest ? [200, 201, 204] : [200]).includes(response.status)) throw new AiProtocolError(response.status === 401 || response.status === 403 ? 'AUTH'
-        : response.status === 402 || response.status === 429 ? 'QUOTA' : 'NETWORK', response.status);
+      if (!(input.mcp ? [200, 202, 204] : fileRequest ? [200, 201, 204] : [200]).includes(response.status)) {
+        let errorTag: string | undefined;
+        try {
+          const errChunks: Buffer[] = [];
+          let errSize = 0;
+          for await (const chunk of response.body as AsyncIterable<Buffer>) {
+            if (signal.aborted) break;
+            const remaining = 4096 - errSize;
+            if (remaining <= 0) break;
+            errChunks.push(chunk.length > remaining ? chunk.subarray(0, remaining) : chunk);
+            errSize += Math.min(chunk.length, remaining);
+          }
+          const rawErr = Buffer.concat(errChunks, errSize).toString('utf8');
+          const parsedErr = JSON.parse(rawErr) as { error?: { type?: unknown; code?: unknown } };
+          const tag = typeof parsedErr?.error?.code === 'string' ? parsedErr.error.code
+            : typeof parsedErr?.error?.type === 'string' ? parsedErr.error.type : undefined;
+          if (tag) {
+            const safeTag = tag.replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 48);
+            if (safeTag) errorTag = `http_${response.status}:${safeTag}`;
+          }
+        } catch { /* ignore non-JSON or truncated error bodies */ }
+        const errCode = response.status === 401 || response.status === 403 ? 'AUTH'
+          : response.status === 402 || response.status === 429 ? 'QUOTA' : 'NETWORK';
+        dependencies.onDiagnostic?.({
+          stage: 'failed',
+          host: url.hostname,
+          httpStatus: response.status,
+          code: errCode,
+          ...(errorTag ? { detail: errorTag } : {}),
+          attempt: attempts,
+          durationMs: Date.now() - requestStartedAt,
+        });
+        throw new AiProtocolError(errCode, response.status, 'unknown', errorTag, attempts);
+      }
       const encoding = response.headers['content-encoding'];
       if (encoding && encoding.trim().toLowerCase() !== 'identity') throw new AiProtocolError('UNSUPPORTED');
       if (Number(response.headers['content-length']) > limits.responseBytes) throw new AiProtocolError('TOO_LARGE');

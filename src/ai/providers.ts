@@ -273,7 +273,13 @@ export function createAiProvider(input: ProviderProfile, dependencies: AiProvide
       }
       if (!trackedContext.inferenceStarted && retained) throw new AiFileCleanupError(code, structuredClone(trackedContext.files.slice(0, retained)), false);
       if (error instanceof AppError) throw error;
-      throw new AiProtocolError(code, error instanceof AiProtocolError ? error.status : undefined, billable, error instanceof AiProtocolError ? error.detail : undefined);
+      throw new AiProtocolError(
+        code,
+        error instanceof AiProtocolError ? error.status : undefined,
+        billable,
+        error instanceof AiProtocolError ? error.detail : undefined,
+        error instanceof AiProtocolError ? error.attempt : undefined,
+      );
     } finally { clearTimeout(idleTimer); clearTimeout(hardTimer); trackedContext.countMedia.clear(); trackedContext.media.clear(); }
   }, async release(references, signal) {
     const values = Array.isArray(references) ? references : (references as NativeContinuation).files ?? [];

@@ -14,7 +14,7 @@ type RichBlocks = RichContent['blocks'];
 
 const MAX_TELEGRAM_IMAGE_BYTES = 5 * 1024 * 1024;
 
-export function extractImageCandidate(message?: Message): { fileId: string; size: number; mimeType: string } | undefined {
+function extractImageCandidate(message?: Message): { fileId: string; size: number; mimeType: string } | undefined {
   if (!message) return undefined;
   const photo = message.photo?.findLast(item => item.file_size !== undefined && item.file_size > 0 && item.file_size <= MAX_TELEGRAM_IMAGE_BYTES)
     ?? message.photo?.[message.photo.length - 1];
@@ -32,7 +32,7 @@ export function extractImageCandidate(message?: Message): { fileId: string; size
   return undefined;
 }
 
-export async function downloadTelegramImage(bot: Bot, token: string, fileId: string, signal: AbortSignal): Promise<Uint8Array> {
+async function downloadTelegramImage(bot: Bot, token: string, fileId: string, signal: AbortSignal): Promise<Uint8Array> {
   const reqSignal = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
   throwIfAborted(reqSignal);
   const info = await bot.api.getFile(fileId, telegramSignal(reqSignal));
@@ -73,7 +73,7 @@ export async function downloadTelegramImage(bot: Bot, token: string, fileId: str
   return out;
 }
 
-export function parseEngineArg(argument: string): SauceEngineMode | undefined {
+function parseEngineArg(argument: string): SauceEngineMode | undefined {
   const token = argument.trim().toLowerCase().split(/\s+/)[0];
   if (!token) return undefined;
   if (token === 'anime' || token === 'tracemoe' || token === 'trace') return 'tracemoe';
@@ -96,7 +96,7 @@ function pickLeadMatch(matches: SauceSearchResult['matches']) {
     ?? matches[0];
 }
 
-export function buildResultRichContent(t: ReturnType<typeof translator>, result: SauceSearchResult, preview?: InputFile): RichContent {
+function buildResultRichContent(t: ReturnType<typeof translator>, result: SauceSearchResult, preview?: InputFile): RichContent {
   const blocks: RichBlocks = [];
   if (preview) {
     blocks.push({ type: 'photo', photo: { type: 'photo', media: preview } });

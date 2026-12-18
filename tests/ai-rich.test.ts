@@ -546,4 +546,14 @@ describe('AI rich bounds and lossless fallback', () => {
       ],
     });
   });
+
+  it('prunes empty streaming headings, blockquotes, and list items to avoid Telegram RICH_MESSAGE_CONTENT_REQUIRED', () => {
+    expect(aiAnswerContent('hello\n\n# ')).toEqual({ blocks: [paragraph('hello')], skip_entity_detection: true });
+    expect(aiAnswerContent('hello\n\n> ')).toEqual({ blocks: [paragraph('hello')], skip_entity_detection: true });
+    expect(aiAnswerContent('hello\n\n- ')).toEqual({ blocks: [paragraph('hello')], skip_entity_detection: true });
+    expect(aiAnswerContent('hello\n\n1. ')).toEqual({ blocks: [paragraph('hello')], skip_entity_detection: true });
+    expect(aiAnswerContent('# ')).toEqual(literal('# '));
+    expect(aiAnswerContent('> ')).toEqual(literal('> '));
+    expect(aiAnswerContent('- ')).toEqual(literal('- '));
+  });
 });

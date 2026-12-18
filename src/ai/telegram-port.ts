@@ -62,6 +62,5 @@ export interface AiTelegramPort {
   capture(context: InvocationContext, file: AiCapturedFile): Promise<string>;
   isReply(context: InvocationContext, messageId: number): boolean;
   hasBlockingRun?(context: InvocationContext): boolean;
-  guestAsk?(context: InvocationContext, prompt: string): Promise<string>;
   attachTelegram(delivery: AiDelivery, download: (file: AiCapturedFile, signal: AbortSignal) => Promise<Uint8Array>): void;
 }

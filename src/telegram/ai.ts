@@ -717,21 +717,24 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
   async function preview(run: Run) {
     if (run.finalizing || !live(run.target)) return;
     const t = translator(run.target.language);
-    const thinkingLabel = run.statusText ?? t(run.hasOutput ? 'bot:ai.statusGenerating' : run.reasoning ? 'bot:ai.statusThinking' : 'bot:ai.started');
+    const thinkingLabel = (run.statusText ?? t(run.hasOutput ? 'bot:ai.statusGenerating' : run.reasoning ? 'bot:ai.statusThinking' : 'bot:ai.started')).trim()
+      || t('bot:ai.started');
+    const visibleOutput = run.hasOutput ? previewSlice(run.text) : '';
+    const hasVisibleOutput = Boolean(visibleOutput.trim());
     let content: StructuredMessage;
     if (run.target.chat.type === 'private') {
       // Native RichBlockThinking renders Telegram's shimmering status header above streaming content (draft-only).
       const blocks: StructuredMessage['blocks'] = [{ type: 'thinking', text: thinkingLabel }];
-      if (run.hasOutput) {
-        const rendered = await answer(previewSlice(run.text), deps.logger);
+      if (hasVisibleOutput) {
+        const rendered = await answer(visibleOutput, deps.logger);
         blocks.push(...rendered.blocks);
       } else if (run.reasoning) {
         const clipped = clipReasoningPreview(run.reasoning);
         if (clipped) blocks.push({ type: 'blockquote', blocks: [{ type: 'paragraph', text: clipped }] });
       }
       content = { blocks, skip_entity_detection: true };
-    } else if (run.hasOutput) {
-      content = await answer(previewSlice(run.text), deps.logger);
+    } else if (hasVisibleOutput) {
+      content = await answer(visibleOutput, deps.logger);
       if (run.toolStatusActive) content.blocks.push({ type: 'footer', text: { type: 'italic', text: `💭 ${thinkingLabel}` } });
     } else if (run.reasoning) {
       const clipped = clipReasoningPreview(run.reasoning);
@@ -750,12 +753,28 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     }
     if (!content.blocks.length) return;
     if (run.target.chat.type !== 'private') content.blocks.push(...buttons(run.panel).map(row => ({ type: 'buttons' as const, buttons: row })));
-    if (run.target.chat.type === 'private') {
-      await api(s => bot.api.sendRichMessageDraft(run.target.chat.id, run.draftId, content, {
-        message_thread_id: run.target.chat.threadId, can_stop: true, keep_on_stop: true,
-      }, s), run.signal);
-    } else if (run.messageId !== undefined) {
-      await api(s => bot.api.editMessageText(run.target.chat.id, run.messageId!, content, { reply_markup: { inline_keyboard: [] } }, s), run.signal);
+    const draftStartedAt = Date.now();
+    try {
+      if (run.target.chat.type === 'private') {
+        await api(s => bot.api.sendRichMessageDraft(run.target.chat.id, run.draftId, content, {
+          message_thread_id: run.target.chat.threadId, can_stop: true, keep_on_stop: true,
+        }, s), run.signal);
+      } else if (run.messageId !== undefined) {
+        await api(s => bot.api.editMessageText(run.target.chat.id, run.messageId!, content, { reply_markup: { inline_keyboard: [] } }, s), run.signal);
+      }
+    } catch (error) {
+      if (!run.signal.aborted) {
+        deps.logger?.warn({
+          event: 'telegram.draft.failed',
+          component: 'telegram',
+          stage: run.hasOutput ? 'output' : run.reasoning ? 'reasoning' : 'status',
+          code: safeError(error).code,
+          draftLen: visibleOutput.length,
+          blocks: content.blocks.length,
+          durationMs: Math.max(0, Date.now() - draftStartedAt),
+        });
+      }
+      throw error;
     }
     run.nextAt = Date.now() + 750;
   }
@@ -892,6 +911,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       const run = live(target, turnSignal);
       if (!run || run.finalizing) return;
       if (text.length > aiTotalOutputTextLimits.characters || Buffer.byteLength(JSON.stringify(text)) > aiTotalOutputTextLimits.bytes) throw new AppError('AI_OUTPUT_LIMIT');
+      if (!text.trim()) return;
       // Load on first output; parsing stays coalesced with the actual preview updates.
       await (answerRenderer ??= import('./ai-rich.js'));
       if (!live(target, turnSignal) || run.finalizing) return;
@@ -907,10 +927,9 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       const ctx = createInvocation({ ...target, source: 'telegram', signal: AbortSignal.any([run.signal, turnSignal]) });
       const t = translator(target.language);
       const details = input === undefined ? deps.executor.pendingDetails(ctx, confirmation.token) : { confirmation, input };
-      const destructive = /\.(?:delete|remove|clear|disable|revoke)$/.test(details.confirmation.actionId);
       await proposal(ctx, details.confirmation, details.input, [{
         label: t('bot:ai.confirm'), action: 'ai.run.confirm', input: { runId: target.runId, token: confirmation.token },
-        style: destructive ? 'danger' : 'success',
+        style: 'success',
       }, { label: t('bot:ai.stop'), action: 'ai.run.stop', input: { runId: target.runId }, style: 'danger', sameRow: true }], run);
     },
     async choices(target, choice, turnSignal) {

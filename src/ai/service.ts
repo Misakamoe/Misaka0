@@ -776,59 +776,6 @@ export class AiService implements AiTelegramPort {
     }
   }
 
-  /** Stateless single-turn response for Telegram Guest Mode: no memory, history, or tools. */
-  async guestAsk(context: InvocationContext, prompt: string): Promise<string> {
-    if (context.source !== 'telegram' || context.chat.type !== 'private') throw new AppError('FORBIDDEN');
-    const trimmed = prompt.trim();
-    if (!trimmed) throw new AppError('INVALID_INPUT');
-    const selected = this.selection(context);
-    if (!selected.preset.inputCapabilities.includes('text')) throw new AppError('AI_INPUT_DISABLED');
-    if (!selected.preset.outputCapabilities.includes('text')) throw new AppError('AI_OUTPUT_UNSUPPORTED');
-    const profile = this.profile(selected);
-    const controller = new AbortController();
-    const abort = () => controller.abort();
-    context.signal.addEventListener('abort', abort, { once: true });
-    const timer = setTimeout(() => controller.abort(), 25_000);
-    timer.unref();
-    try {
-      const { createAiProvider } = await import('./providers.js');
-      const { buildMisakaSystemInstructions } = await import('./persona.js');
-      const provider = this.options.provider ? this.options.provider(profile) : createAiProvider(profile);
-      const system = `${buildMisakaSystemInstructions()}${selected.preset.system ? `\n\n${selected.preset.system}` : ''}\n\nReply in ${context.language}.\n[Guest Mode] You are answering a one-shot mention in an external Telegram chat. Reply concisely and directly. You have no access to chat history, personal memories, or external tools in this mode.`;
-      const maxOutputTokens = Math.min(selected.preset.budget.maxOutputTokens, 1536);
-      const response = await provider.generate(
-        {
-          system,
-          messages: [{ role: 'user', content: [{ type: 'text', text: trimmed.slice(0, 6000) }] }],
-          maxOutputTokens,
-        },
-        { signal: controller.signal },
-      );
-      if (this.store && response.usage) {
-        const inputTokens = response.usage.inputTokens ?? 0;
-        const outputTokens = response.usage.outputTokens ?? 0;
-        if (inputTokens > 0 || outputTokens > 0) {
-          const id = `guest:${context.invocationId}`;
-          const period = new Date(this.now()).toISOString().slice(0, 10);
-          const scope = aiScope(context);
-          this.store.usageReserve(scope, { id, actorId: context.actorId, period, amount: { inputTokens, outputTokens } });
-          this.store.usageSettle(scope, id, { inputTokens, outputTokens });
-        }
-      }
-      const text = response.text.trim();
-      if (!text) throw new AppError('AI_RESPONSE_INCOMPLETE');
-      return text;
-    } catch (error) {
-      if (error instanceof AppError) throw error;
-      const { AiProtocolError, protocolErrorCode } = await import('./transport.js');
-      if (error instanceof AiProtocolError) throw new AppError(protocolErrorCode(error));
-      throw new AppError(safeError(error).code);
-    } finally {
-      clearTimeout(timer);
-      context.signal.removeEventListener('abort', abort);
-    }
-  }
-
   personalSetup(context: InvocationContext, input: AiPersonalSetup): AiAdminSnapshot {
     this.admin(context);
     if (context.source !== 'http') throw new AppError('FORBIDDEN');
@@ -2214,6 +2161,8 @@ export class AiService implements AiTelegramPort {
     };
     const workSignal = AbortSignal.any([active.controller.signal, deadline.signal]); active.workSignal = workSignal;
     const target = this.target(active); let reserved = false; let terminal = true; let provider: AiProvider | undefined;
+    const runStartedAt = this.now();
+    let stepStartedAt = runStartedAt;
     let partialText = '';
     let runReasoning = '';
     let activeTool: string | undefined;
@@ -2451,6 +2400,7 @@ export class AiService implements AiTelegramPort {
           if (textBytes > remainingInput) throw new AppError('AI_CONTEXT_LIMIT');
         }
         this.save(active, 'running');
+        stepStartedAt = this.now();
         const generated = await provider.generate(request, { signal: workSignal,
           onFiles: files => { checkpoint.files = json(files, 8192) as AiJsonValue[]; this.save(active, 'running'); },
           onReasoning: async (delta, effectiveSignal) => {
@@ -2470,7 +2420,7 @@ export class AiService implements AiTelegramPort {
             partialText = text;
             // A provider deadline must not retire the delivery channel before its failure notice.
             const visible = sanitizeAssistantOutput(text, { group: !active.scope.ownerId, streaming: true });
-            if (visible) await this.delivery!.progress(target, visible, active.controller.signal);
+            if (visible.trim()) await this.delivery!.progress(target, visible, active.controller.signal);
           } });
         throwIfAborted(workSignal);
         touch();
@@ -2527,7 +2477,11 @@ export class AiService implements AiTelegramPort {
           this.options.logger?.warn({
             event: 'ai.protocol',
             component: 'ai.protocol',
+            stage: 'generate',
             code,
+            steps: checkpoint.steps,
+            durationMs: Math.max(0, this.now() - stepStartedAt),
+            ...(error.attempt !== undefined ? { attempt: error.attempt } : {}),
             ...(error.status !== undefined ? { httpStatus: error.status } : {}),
             ...(error.detail ? { detail: error.detail } : {}),
           });
@@ -2541,8 +2495,11 @@ export class AiService implements AiTelegramPort {
         this.options.logger?.warn({
           event: 'ai.run.failed',
           component: 'ai',
+          stage: activeTool ? 'tool' : 'run',
           code,
-          ...(code === 'AI_TOOL_LIMIT' ? { toolCallsUsed: checkpoint.calls } : {}),
+          steps: checkpoint.steps,
+          toolCalls: checkpoint.calls,
+          durationMs: Math.max(0, this.now() - runStartedAt),
         });
       }
       const authorized = !this.stopping && this.available(this.context(active, 'ai', undefined, new AbortController().signal));

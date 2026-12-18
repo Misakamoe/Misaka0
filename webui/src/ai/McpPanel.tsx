@@ -553,10 +553,10 @@ export function McpPanel({
   }
 
   return <section className="ai-panel" aria-labelledby="ai-mcp-heading">
-    <div className="ai-panel-head">
+    <div className="section-tools" style={{ flexWrap: 'wrap', alignItems: 'flex-start', marginBottom: 18 }}>
       <div>
-        <h3 id="ai-mcp-heading">{t('ai.mcp.title')}</h3>
-        <p className="help">{t('ai.mcp.subtitle')}</p>
+        <h3 id="ai-mcp-heading" style={{ margin: '0 0 4px' }}>{t('ai.mcp.title')}</h3>
+        <p className="help" style={{ margin: 0 }}>{t('ai.mcp.subtitle')}</p>
       </div>
       <div className="ai-pill-row">
         <button type="button" disabled={locked} onClick={() => {
@@ -575,7 +575,7 @@ export function McpPanel({
     {notice && <p role="status" className="notice">{notice}</p>}
     {available && !status && !error && <p role="status" className="help">{t('state.loading')}</p>}
 
-    {showJsonImport && <div className="ai-card ai-editor-card" style={{ marginBottom: 16 }}>
+    {showJsonImport && <div className="ai-form-card">
       <h4>{t('ai.mcp.importJson')}</h4>
       <p className="help">{t('ai.mcp.importJsonHelp')}</p>
       <textarea className="mono" rows={10} value={jsonText} disabled={locked}
@@ -596,7 +596,7 @@ export function McpPanel({
         {parsedImport.map(item => <div key={item.id} className="ai-card">
           <div className="ai-pill-row">
             <strong>{item.id}</strong>
-            <span className="ai-badge">{item.transport.toUpperCase()}</span>
+            <span className="ai-pill">{item.transport.toUpperCase()}</span>
           </div>
           <p className="help mono" style={{ overflowWrap: 'anywhere' }}>
             {item.transport === 'stdio' ? `${item.command} ${(item.args ?? []).join(' ')}`.trim() : item.endpoint}
@@ -605,7 +605,7 @@ export function McpPanel({
       </div>}
     </div>}
 
-    {editor && <div className="ai-card ai-editor-card" style={{ marginBottom: 16 }}>
+    {editor && <div className="ai-form-card">
       <h4>{editor.originalId ? t('ai.mcp.editTitle', { id: editor.originalId }) : t('ai.mcp.addButton')}</h4>
       <div className="ai-form-grid">
         <div>
@@ -787,10 +787,10 @@ export function McpPanel({
           <div>
             <div className="ai-pill-row">
               <strong>{profile.id}</strong>
-              <span className="ai-badge">{(profile.transport ?? 'http').toUpperCase()}</span>
+              <span className="ai-pill">{(profile.transport ?? 'http').toUpperCase()}</span>
               {profile.schemaDigest
-                ? <span className="ai-badge">{t('ai.mcp.toolSummary', { total: profile.tools.length, read: profile.readTools.length })}</span>
-                : <span className="ai-badge">{t('ai.mcp.notDiscovered')}</span>}
+                ? <span className="ai-pill ok">{t('ai.mcp.toolSummary', { total: profile.tools.length, read: profile.readTools.length })}</span>
+                : <span className="ai-pill warn">{t('ai.mcp.notDiscovered')}</span>}
             </div>
             {profile.note && <p className="help">{profile.note}</p>}
             <p className="help mono" style={{ overflowWrap: 'anywhere', fontSize: '.78rem' }}>{transportTargetSummary(profile)}</p>
@@ -800,7 +800,7 @@ export function McpPanel({
             <span className="slider" />
           </label>
         </div>
-        <div className="ai-card-actions">
+        <div className="ai-overview-actions" style={{ marginTop: 12 }}>
           <button type="button" disabled={locked} onClick={() => { setEditor(editorFromProfile(profile)); setShowJsonImport(false); }}>{t('ai.mcp.edit')}</button>
           <button type="button" disabled={locked} onClick={() => exportServerJson(profile)}>{t('ai.mcp.exportJson')}</button>
           <button type="button" className="danger-text" disabled={locked} onClick={() => setDeleting(profile)}>{t('common:actions.delete')}</button>

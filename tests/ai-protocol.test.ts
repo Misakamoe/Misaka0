@@ -131,6 +131,47 @@ describe('credentialed AI transport policy', () => {
     const failure = await createAiTransport({ lookup: publicDns, request: async () => { throw new Error('TEST_ONLY_SECRET upstream text'); } }).post(input, { signal: signal() }).catch(error => error);
     expect(String(failure)).toBe('Error: NETWORK');
   });
+
+  it('retries streaming requests on transient socket errors and HTTP 500/503 with diagnostic events', async () => {
+    vi.useFakeTimers();
+    try {
+      const diagnostics: Array<{ stage: string; code: string; httpStatus?: number; detail?: string; attempt?: number }> = [];
+      let calls = 0;
+      const request: AiHttpTransport = async () => {
+        calls++;
+        if (calls === 1) {
+          const err = new Error('socket hang up') as NodeJS.ErrnoException;
+          err.code = 'ECONNRESET';
+          throw err;
+        }
+        if (calls === 2) {
+          return {
+            status: 500,
+            headers: { 'content-type': 'application/json' },
+            body: Readable.from([Buffer.from(JSON.stringify({ error: { code: 'upstream_overloaded' } }))]),
+          };
+        }
+        return {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+          body: Readable.from([Buffer.from('data: ok\n\n')]),
+        };
+      };
+      const events: string[] = [];
+      const transport = createAiTransport({ request, lookup: publicDns, onDiagnostic: ev => diagnostics.push(ev) });
+      const pending = transport.post(input, { signal: signal(), onEvent: ev => { events.push(ev.data); } });
+      await vi.advanceTimersByTimeAsync(4000);
+      await pending;
+      expect(calls).toBe(3);
+      expect(events).toEqual(['ok']);
+      expect(diagnostics).toEqual([
+        expect.objectContaining({ stage: 'retry', code: 'NETWORK', detail: 'ECONNRESET', attempt: 1 }),
+        expect.objectContaining({ stage: 'retry', code: 'NETWORK', httpStatus: 500, attempt: 2 }),
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('native provider protocols', () => {

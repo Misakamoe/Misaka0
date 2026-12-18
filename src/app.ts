@@ -47,7 +47,7 @@ import { detectHardwareProfile, ResourcePolicy } from './resources.js';
 import { resolveBotTimeZone } from '../shared/time.js';
 import { SystemMetrics } from './system-metrics.js';
 
-export const ALLOWED_UPDATES = ['message', 'callback_query', 'my_chat_member', 'stopped_message_generation', 'chat_member', 'chat_join_request', 'edited_message', 'channel_post', 'edited_channel_post', 'guest_message'] as const;
+export const ALLOWED_UPDATES = ['message', 'callback_query', 'my_chat_member', 'stopped_message_generation', 'chat_member', 'chat_join_request', 'edited_message', 'channel_post', 'edited_channel_post'] as const;
 export const RUNNER_CONCURRENCY = 16;
 
 interface RunnerBot {
@@ -134,21 +134,47 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
     polling: 'stopped', http: config.web.enabled ? 'stopped' : 'disabled', lastApiError: null, apiErrorCount: 0,
   };
   let lastMiddlewareApiError: { code: string; at: number } | undefined;
+  const isNonBotTelegramError = (code: string, detail?: string): boolean => {
+    if (code === 'TELEGRAM_502' || code === 'TELEGRAM_503' || code === 'TELEGRAM_504' || code === 'TELEGRAM_429') return true;
+    const lower = (detail ?? '').toLowerCase();
+    if (!lower) return false;
+    if (code === 'TELEGRAM_400') {
+      return lower.includes('message is not modified')
+        || lower.includes('query is too old')
+        || lower.includes('message to edit not found')
+        || lower.includes('message to delete not found')
+        || lower.includes("message can't be deleted")
+        || lower.includes('message to reply not found')
+        || lower.includes('message_id_invalid')
+        || lower.includes('chat not found');
+    }
+    if (code === 'TELEGRAM_403') {
+      return lower.includes('bot was blocked')
+        || lower.includes('user is deactivated')
+        || lower.includes('bot was kicked')
+        || lower.includes("bot can't initiate conversation");
+    }
+    return false;
+  };
   const metrics = {
     recordUpdate: () => { health.updateCount += 1; },
-    recordApiError: (code: string, meta?: { method?: string; detail?: string }) => {
+    recordApiError: (code: string, meta?: { method?: string; detail?: string; external?: boolean }) => {
       const safe = /^[A-Z_0-9]{1,64}$/.test(code) ? code : 'TELEGRAM_ERROR';
       const now = Date.now();
       if (!meta?.method && lastMiddlewareApiError && lastMiddlewareApiError.code === safe && now - lastMiddlewareApiError.at < 100) {
         return;
       }
       if (meta?.method) lastMiddlewareApiError = { code: safe, at: now };
-      health.lastApiError = { code: safe, at: new Date(now).toISOString() };
-      health.apiErrorCount = (health.apiErrorCount ?? 0) + 1;
+      const external = meta?.external ?? isNonBotTelegramError(safe, meta?.detail);
+      if (!external) {
+        health.lastApiError = { code: safe, at: new Date(now).toISOString() };
+        health.apiErrorCount = (health.apiErrorCount ?? 0) + 1;
+      }
       logger.warn({
         event: 'telegram_api_error',
         component: 'telegram',
         code: safe,
+        ...(external ? { stage: 'external' } : {}),
         ...(meta?.method ? { method: meta.method } : {}),
         ...(meta?.detail ? { detail: meta.detail } : {}),
       });
@@ -195,7 +221,8 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
         const detail = typeof response.description === 'string'
           ? response.description.replace(/https?:\/\/\S+/gi, '[url]').replace(/\d{6,}/g, '[id]').slice(0, 140)
           : undefined;
-        metrics.recordApiError(`TELEGRAM_${response.error_code}`, { method, ...(detail ? { detail } : {}) });
+        const code = `TELEGRAM_${response.error_code}`;
+        metrics.recordApiError(code, { method, ...(detail ? { detail } : {}), external: isNonBotTelegramError(code, detail) });
       }
       return response;
     } catch (error) {

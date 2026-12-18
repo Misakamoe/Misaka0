@@ -44,7 +44,6 @@ import { createEmbyTelegramAdapter } from './emby.js';
 import type { EmbyService } from '../modules/emby.js';
 import { createSauceTelegramAdapter } from './sauce.js';
 import type { SauceService } from '../modules/sauce.js';
-import { createGuestTelegramAdapter } from './guest.js';
 
 export { createTelegramEffects } from './effects.js';
 export { SessionStore, sessionKey } from './session.js';
@@ -221,7 +220,6 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
   const remind = deps.remind ? createRemindTelegramAdapter(bot, { executor, access, configuration, sessions, health, signal }) : undefined;
   const emby = deps.emby ? createEmbyTelegramAdapter(bot, { executor, emby: deps.emby, access, configuration, signal }) : undefined;
   const sauce = deps.sauce ? createSauceTelegramAdapter(bot, { token: config.botToken, sauce: deps.sauce, configuration, signal }) : undefined;
-  const guest = createGuestTelegramAdapter(bot, { token: config.botToken, executor, access, configuration, sauce: deps.sauce, ai: deps.ai, health, signal });
 
   const edit = (operation: () => Promise<unknown>) => call(async () => {
     try { await operation(); }
@@ -2106,7 +2104,6 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
   bot.use(sequentialize(sessionKey));
   bot.use(async ctx => {
     if (ctx.update.my_chat_member) { await handleMembership(ctx); await moderation.events(ctx); return; }
-    if (ctx.update.guest_message) { await guest.handle(ctx); return; }
     if (ctx.update.channel_post) { await handleChannelPost(ctx); return; }
     const serviceMessage = ctx.update.message;
     if (serviceMessage && ['group', 'supergroup'].includes(serviceMessage.chat.type)

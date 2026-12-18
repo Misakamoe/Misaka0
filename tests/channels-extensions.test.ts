@@ -1,6 +1,5 @@
 import { mkdtemp, rm } from 'node:fs/promises';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Bot } from 'grammy';
+import { afterEach, describe, expect, it } from 'vitest';
 import { zipSync } from 'fflate';
 import { AccessService } from '../src/access.js';
 import { ActionExecutor, createInvocation } from '../src/actions.js';
@@ -16,7 +15,6 @@ import { normalizeImportedSkillMarkdown, unpackSkillFile } from '../src/ai/skill
 import { McpService, type ExtensionHttpRequest, type ExtensionSseRequest } from '../src/ai/mcp.js';
 import { withCommandStdio } from '../src/ai/mcp-stdio.js';
 import { BUILTIN_SKILL_AUTHORING } from '../src/ai/skills.js';
-import { createGuestTelegramAdapter } from '../src/telegram/guest.js';
 import { aiMcpSettingSchema } from '../shared/schemas/ai-extensions.js';
 
 const dirs: string[] = [];
@@ -190,91 +188,8 @@ describe('MCP SSE and STDIO command transports', () => {
   });
 });
 
-describe('Telegram Guest Mode adapter & upgraded skill-authoring', () => {
-  it('routes rate, search, stateless AI Q&A, restrictions, and rate limits through answerGuestQuery', async () => {
-    const bot = new Bot('99:TEST_TOKEN');
-    bot.botInfo = {
-      id: 99, is_bot: true, first_name: '御坂ゼロ', username: 'misaka_test_bot',
-      can_join_groups: true, can_read_all_group_messages: false, supports_inline_queries: false,
-      can_connect_to_business: false, has_main_web_app: false, has_topics_enabled: false,
-      allows_users_to_create_topics: false, has_topic_sidebar: false, can_manage_bots: false,
-      supports_guest_queries: true, supports_join_request_queries: false, needs_inline_query_location: false,
-    };
-    const answered: { guest_query_id: string; result: unknown }[] = [];
-    bot.api.config.use(async (_prev, method, payload) => {
-      if (method === 'answerGuestQuery') {
-        answered.push(payload as { guest_query_id: string; result: unknown });
-        return { ok: true, result: { inline_message_id: 'guest-msg-1' } } as never;
-      }
-      throw new Error(`Unexpected API method: ${method}`);
-    });
-
-    const execute = vi.fn(async (_ctx, action: string, input: Record<string, unknown>) => {
-      if (action === 'rate.convert') {
-        return {
-          status: 'succeeded' as const, invocationId: '1',
-          data: { kind: 'converted', amount: '100', result: '720', unitRate: '7.2', from: { code: 'USD', name: 'US Dollar', kind: 'fiat' }, to: { code: 'CNY', name: 'Yuan', kind: 'fiat' }, stale: false, sources: [] },
-        };
-      }
-      if (action === 'ai.search') {
-        return {
-          status: 'succeeded' as const, invocationId: '2',
-          data: { results: [{ title: `Result for ${String(input.query)}`, url: 'https://example.com/a', snippet: 'Snippet text' }] },
-        };
-      }
-      return { status: 'failed' as const, invocationId: 'x', error: { code: 'NOT_FOUND' as const } };
-    });
-    const guestAsk = vi.fn(async (_ctx, prompt: string) => `Answer: ${prompt}`);
-    const adapter = createGuestTelegramAdapter(bot, {
-      token: '99:TEST_TOKEN',
-      executor: { execute } as never,
-      access: { isAdmin: id => id === 1 },
-      configuration: { resolveLanguage: () => 'en' },
-      ai: { available: ctx => ctx.actorId === 1, guestAsk },
-      health: { recordApiError: () => undefined },
-      signal: new AbortController().signal,
-      now: () => 1_000_000,
-    });
-    bot.use(async ctx => { await adapter.handle(ctx); });
-
-    const makeGuest = (updateId: number, userId: number, text: string, replyText?: string) => ({
-      update_id: updateId,
-      guest_message: {
-        message_id: updateId,
-        date: 1700000000,
-        guest_query_id: `gq-${updateId}`,
-        chat: { id: -100999, type: 'supergroup' as const, title: 'External Group' },
-        from: { id: userId, is_bot: false, first_name: 'User' },
-        text,
-        ...(replyText ? { reply_to_message: { message_id: updateId - 1, date: 1700000000, chat: { id: -100999, type: 'supergroup' as const, title: 'External Group' }, text: replyText } } : {}),
-      },
-    });
-
-    // 1. Public rate conversion works for non-admin user.
-    await bot.handleUpdate(makeGuest(1, 55, '@misaka_test_bot 100 USD CNY') as never);
-    expect(execute).toHaveBeenCalledWith(expect.anything(), 'rate.convert', { query: '100 USD CNY' });
-    expect(JSON.stringify(answered.at(-1)!.result)).toContain('100 USD = 720 CNY');
-
-    // 2. Unauthorized user attempting web search gets restricted notice (no search call).
-    await bot.handleUpdate(makeGuest(2, 55, '@misaka_test_bot search vitest') as never);
-    expect(JSON.stringify(answered.at(-1)!.result)).toContain('require private AI authorization');
-
-    // 3. Authorized superadmin can run web search and stateless Q&A with quoted text.
-    await bot.handleUpdate(makeGuest(3, 1, '@misaka_test_bot search vitest') as never);
-    expect(execute).toHaveBeenCalledWith(expect.anything(), 'ai.search', { query: 'vitest', count: 5 });
-    expect(JSON.stringify(answered.at(-1)!.result)).toContain('Result for vitest');
-
-    await bot.handleUpdate(makeGuest(4, 1, '@misaka_test_bot summarize', 'Original paragraph') as never);
-    expect(guestAsk).toHaveBeenCalledWith(expect.anything(), '[Quoted message]\nOriginal paragraph\n\nsummarize');
-    expect(JSON.stringify(answered.at(-1)!.result)).toContain('Answer:');
-
-    // 4. Rate limit kicks in for non-admin after 6 rapid calls.
-    for (let i = 5; i <= 10; i++) {
-      await bot.handleUpdate(makeGuest(i, 55, '@misaka_test_bot') as never);
-    }
-    expect(JSON.stringify(answered.at(-1)!.result)).toContain('Too many requests');
-
-    // 5. Upgraded built-in skill-authoring guide includes progressive disclosure & trigger design.
+describe('Upgraded built-in skill-authoring guide', () => {
+  it('includes progressive disclosure, trigger design, and Misaka0 skill tools', () => {
     expect(BUILTIN_SKILL_AUTHORING.id).toBe('skill-authoring');
     expect(BUILTIN_SKILL_AUTHORING.body).toContain('Progressive Disclosure');
     expect(BUILTIN_SKILL_AUTHORING.body).toContain('ai.skills.load');

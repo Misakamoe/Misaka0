@@ -12,7 +12,7 @@ const PREVIOUS_LOG_FILE = 'runtime.prev.ndjson';
 const ALLOWED_FIELDS = new Set([
   'event', 'code', 'action', 'actionId', 'outcome', 'source', 'status', 'durationMs',
   'fields', 'component', 'module', 'engine', 'stage', 'host', 'httpStatus', 'detail', 'msg',
-  'method', 'attempt', 'delayMs',
+  'method', 'attempt', 'delayMs', 'draftLen', 'blocks', 'steps', 'toolCalls',
 ]);
 const SECRET_KEY = /token|secret|key|password|authorization|cookie|initdata|credential/i;
 const SENSITIVE_VALUE = /(?:Bearer\s+[A-Za-z0-9._~+/=-]{8,}|\b[1-9]\d{4,19}:[A-Za-z0-9_-]{20,}\b|\bsk-[A-Za-z0-9_-]{12,}\b)/gi;

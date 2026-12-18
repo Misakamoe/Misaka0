@@ -1084,9 +1084,78 @@ export function aiAnswerContent(text: string, onFallback?: (reason: string) => v
     return result;
   };
 
+  const hasNonEmptyRichText = (node: RichText | undefined): boolean => {
+    if (!node) return false;
+    if (typeof node === 'string') return node.trim().length > 0;
+    if (Array.isArray(node)) return node.some(hasNonEmptyRichText);
+    if (node.type === 'mathematical_expression') return node.expression.trim().length > 0;
+    if (node.type === 'custom_emoji') return node.alternative_text.trim().length > 0;
+    if ('text' in node) return hasNonEmptyRichText(node.text);
+    return false;
+  };
+  const hasVisibleBlockContent = (items: Blocks): boolean => items.some(block => {
+    switch (block.type) {
+      case 'paragraph':
+      case 'heading':
+      case 'pre':
+      case 'footer':
+      case 'pullquote':
+        return hasNonEmptyRichText(block.text);
+      case 'mathematical_expression':
+        return block.expression.trim().length > 0;
+      case 'divider':
+        return true;
+      case 'blockquote':
+      case 'expandable_blockquote':
+      case 'details':
+        return block.blocks.length > 0 && hasVisibleBlockContent(block.blocks);
+      case 'list':
+        return block.items.some(item => item.blocks.length > 0 && hasVisibleBlockContent(item.blocks));
+      case 'table':
+        return block.cells.some(row => row.some(cell => hasNonEmptyRichText(cell.text)));
+      default:
+        return true;
+    }
+  });
+  const sanitizeBlocks = (items: Blocks): Blocks => {
+    const cleaned: Blocks = [];
+    for (const block of items) {
+      switch (block.type) {
+        case 'paragraph':
+        case 'heading':
+        case 'footer':
+        case 'pullquote':
+          if (hasNonEmptyRichText(block.text)) cleaned.push(block);
+          break;
+        case 'blockquote':
+        case 'expandable_blockquote': {
+          const inner = sanitizeBlocks(block.blocks);
+          if (inner.length) cleaned.push({ ...block, blocks: inner });
+          break;
+        }
+        case 'details': {
+          const inner = sanitizeBlocks(block.blocks);
+          if (inner.length && hasNonEmptyRichText(block.summary)) cleaned.push({ ...block, blocks: inner });
+          break;
+        }
+        case 'list': {
+          const nextItems = block.items
+            .map(item => ({ ...item, blocks: sanitizeBlocks(item.blocks) }))
+            .filter(item => item.blocks.length > 0);
+          if (nextItems.length) cleaned.push({ ...block, items: nextItems });
+          break;
+        }
+        default:
+          cleaned.push(block);
+          break;
+      }
+    }
+    return cleaned;
+  };
+
   try {
     const ast = parser(blockTags.source, PARSER_OPTIONS);
-    const rendered = render(ast, 1);
+    const rendered = sanitizeBlocks(render(ast, 1));
     if (referencedFootnotes.length) {
       take(1, 1);
       rendered.push({ type: 'divider' });
@@ -1106,7 +1175,7 @@ export function aiAnswerContent(text: string, onFallback?: (reason: string) => v
       }
     }
     const content: AnswerContent = { blocks: rendered, skip_entity_detection: true };
-    if (!content.blocks.length) { onFallback?.('empty_blocks'); return literal; }
+    if (!content.blocks.length || !hasVisibleBlockContent(content.blocks)) { onFallback?.('empty_blocks'); return literal; }
     if (Buffer.byteLength(JSON.stringify(content)) > 128 * 1024) { onFallback?.('size_limit'); return literal; }
     return content;
   } catch {

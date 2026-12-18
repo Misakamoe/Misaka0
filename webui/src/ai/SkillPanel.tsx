@@ -255,10 +255,10 @@ export function SkillPanel({
   }
 
   return <section className="ai-panel" aria-labelledby="ai-skills-heading">
-    <div className="ai-panel-head">
+    <div className="section-tools" style={{ flexWrap: 'wrap', alignItems: 'flex-start', marginBottom: 18 }}>
       <div>
-        <h3 id="ai-skills-heading">{t('ai.skills.title')}</h3>
-        <p className="help">{t('ai.skills.subtitle')}</p>
+        <h3 id="ai-skills-heading" style={{ margin: '0 0 4px' }}>{t('ai.skills.title')}</h3>
+        <p className="help" style={{ margin: 0 }}>{t('ai.skills.subtitle')}</p>
       </div>
       <div className="ai-pill-row">
         <button type="button" className="primary" disabled={locked} onClick={() => {
@@ -274,7 +274,7 @@ export function SkillPanel({
     {notice && <p role="status" className="notice">{notice}</p>}
     {available && !status && !error && <p role="status" className="help">{t('state.loading')}</p>}
 
-    {showImport && <div className="ai-card ai-editor-card" style={{ marginBottom: 16 }}>
+    {showImport && <div className="ai-form-card">
       <div className="ai-tabs" role="tablist" style={{ marginBottom: 12 }}>
         {(['url', 'paste', 'file'] as const).map(mode => (
           <button key={mode} type="button" role="tab" aria-selected={importMode === mode}
@@ -335,7 +335,7 @@ export function SkillPanel({
             <strong>{preview.data.id}</strong>
             <p className="help">{preview.data.description}</p>
           </div>
-          <span className="ai-badge">{t('ai.skills.fileCount', { count: preview.data.files.length })}</span>
+          <span className="ai-pill">{t('ai.skills.fileCount', { count: preview.data.files.length })}</span>
         </div>
         {groups.length > 0 && <div className="ai-form-grid" style={{ marginTop: 8, marginBottom: 8 }}>
           <div className="full">
@@ -365,7 +365,7 @@ export function SkillPanel({
           <div>
             <div className="ai-pill-row">
               <strong>skill-authoring</strong>
-              <span className="ai-badge">{t('ai.skills.builtinBadge')}</span>
+              <span className="ai-pill ok">{t('ai.skills.builtinBadge')}</span>
             </div>
             <p className="help">{t('ai.skills.builtinDesc')}</p>
           </div>
@@ -377,7 +377,7 @@ export function SkillPanel({
           <div>
             <div className="ai-pill-row">
               <strong>{skill.id}</strong>
-              {skill.importSource && <span className="ai-badge">{t(`ai.skills.sources.${skill.importSource}`)}</span>}
+              {skill.importSource && <span className="ai-pill">{t(`ai.skills.sources.${skill.importSource}`)}</span>}
             </div>
             {skill.description && <p className="help">{skill.description}</p>}
             {skill.sourceUrl && <p className="help mono" style={{ overflowWrap: 'anywhere', fontSize: '.78rem' }}>{skill.sourceUrl}</p>}
@@ -387,7 +387,7 @@ export function SkillPanel({
             <span className="slider" />
           </label>
         </div>
-        <div className="ai-card-actions">
+        <div className="ai-overview-actions" style={{ marginTop: 12 }}>
           <button type="button" disabled={locked} onClick={() => { void inspectSkill(skill); }}>{t('ai.skills.view')}</button>
           {skill.sourceUrl && <button type="button" disabled={locked} onClick={() => { void updateFromUrl(skill); }}>{t('ai.skills.updateFromUrl')}</button>}
           {skill.sourceUrl && <button type="button" disabled={locked} onClick={() => {

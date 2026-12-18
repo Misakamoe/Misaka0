@@ -1486,4 +1486,27 @@ describe('AI management panel lifecycle', () => {
     expect(finalMsg.blocks.some(b => b.type === 'thinking')).toBe(false);
     expect(finalMsg.blocks[0]).toEqual({ type: 'heading', size: 1, text: 'Streaming Demo' });
   });
+
+  it('ignores whitespace-only progress deltas so empty paragraphs are never sent to sendRichMessageDraft', async () => {
+    vi.useFakeTimers();
+    const f = fixture(true);
+    const controller = new AbortController();
+    const t = target(3);
+    const delivery = f.delivery();
+
+    await delivery.started(t, controller.signal);
+    const initialDraftCount = f.calls.filter(c => c.method === 'sendRichMessageDraft').length;
+    await delivery.progress(t, '   \n\t  ', controller.signal);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(f.calls.filter(c => c.method === 'sendRichMessageDraft')).toHaveLength(initialDraftCount);
+
+    await delivery.progress(t, 'Actual token', controller.signal);
+    await vi.advanceTimersByTimeAsync(800);
+    const latest = f.calls.filter(c => c.method === 'sendRichMessageDraft').at(-1)!.payload.rich_message as { blocks: Array<{ type: string; text?: string }> };
+    expect(latest.blocks).toEqual([
+      { type: 'thinking', text: translator('en')('bot:ai.statusGenerating') },
+      { type: 'paragraph', text: 'Actual token' },
+    ]);
+    await delivery.retire(t);
+  });
 });
