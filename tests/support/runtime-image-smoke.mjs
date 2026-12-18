@@ -5,7 +5,6 @@ import { clearTimeout, setTimeout } from 'node:timers';
 import { Bot } from 'grammy';
 import { createApplication } from './dist/src/app.js';
 import { createInvocation } from './dist/src/actions.js';
-import { LocalSandbox, verifyLocalSandboxBuildIdentity } from './dist/src/ai/local-sandbox.js';
 import { confirmationSubjectSchema } from './dist/shared/schemas/index.js';
 import { rssKeywordFiltersSchema } from './dist/shared/schemas/rss.js';
 import { moderationSettingsSchema } from './dist/shared/schemas/moderation.js';
@@ -16,13 +15,9 @@ assert.notEqual(process.getuid(), 0);
 for (const path of ['/app/.env', '/app/legacy', '/app/tests', '/app/scripts', '/usr/bin/gcc', '/usr/bin/cc']) {
   await assert.rejects(access(path), { code: 'ENOENT' });
 }
-const manifestBytes = await readFile('/app/dist/sandbox/manifest.json');
-const manifest = JSON.parse(manifestBytes.toString('utf8'));
-assert.equal(manifest.available, true);
-verifyLocalSandboxBuildIdentity(await readFile('/app/dist/sandbox/sandbox-runner'), manifestBytes);
-for (const path of ['/app/dist', '/app/dist/sandbox', '/app/dist/sandbox/sandbox-runner', '/app/dist/src/ai/local-sandbox.js']) {
-  const info = await stat(path); assert.equal(info.uid, 0); assert.equal(info.mode & 0o022, 0);
-}
+const distInfo = await stat('/app/dist');
+assert.equal(distInfo.uid, 0);
+assert.equal(distInfo.mode & 0o022, 0);
 assert.equal(spawnSync('/usr/bin/ffmpeg', ['-version'], { env: {}, timeout: 5000, maxBuffer: 65536 }).status, 0);
 assert.deepEqual(rssKeywordFiltersSchema.parse({ include: [' NASA '], exclude: ['advertisement'] }),
   { include: ['NASA'], exclude: ['advertisement'] });
@@ -196,7 +191,6 @@ try {
   await within(approved.promise);
   assert.deepEqual(mutations.filter(item => item.method === 'approveChatJoinRequest').map(item => [item.chat_id, item.user_id]), [[-100, 20]]);
   assert.equal(methods.has('getUpdates'), false);
-  const local = await new LocalSandbox().probe();
   console.log(JSON.stringify({ runtimeStarted: true, pollingIsMocked: true, networkDisabled: true,
     automaticAiStorageVerified: true, miniAppWithoutOidcVerified: true,
     nativeModulesVerified: modules.data.length, relayDisabledByDefault: true, moderationDisabledByDefault: true, shuoDisabledByDefault: true, keywordFiltersVerified: true,
@@ -204,5 +198,5 @@ try {
     authoritativeApprovalSubjectVerified: true, copyableReplyIdentityVerified: true, productionRichTextParserVerified: true,
     boundedRssPreviewPixels: RSS_PHOTO_MAX_INPUT_PIXELS,
     compiledBundleVerified: true, uid: process.getuid(), process: result.data.resources.process,
-    cgroup: result.data.resources.cgroup, localQualification: local }, null, 2));
+    cgroup: result.data.resources.cgroup }, null, 2));
 } finally { await app.stop(); await rm(directory, { recursive: true, force: true }); }

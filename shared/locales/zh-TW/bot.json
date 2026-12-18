@@ -8,7 +8,6 @@
     "config": "發布設定",
     "refresh": "重新整理",
     "target": "目標：倉庫 / 分支 / 路徑",
-    "revision": "版本：v{{revision}}",
     "status": "狀態：{{enabled}} · Token：{{credential}}",
     "on": "已啟用",
     "off": "已停用",
@@ -26,11 +25,6 @@
       "html": "HTML",
       "text": "純文字"
     },
-    "fields": {
-      "source": "正文",
-      "tags": "標籤"
-    },
-    "input": "請傳送{{field}}：",
     "awaitingReply": "請傳送內容，或點擊取消返回。",
     "clear": "清空",
     "back": "返回",
@@ -309,7 +303,6 @@
     "cleanup": "清理服務訊息",
     "on": "開啟",
     "off": "關閉",
-    "inherit": "預設",
     "general": "預設",
     "refresh": "重新整理",
     "help": "指令說明",
@@ -508,7 +501,6 @@
     "disableConfirm": "確認關閉中繼？已有聯絡人紀錄會保留。",
     "empty": "暫無聯絡人。",
     "open": "開啟收件匣",
-    "request": "發起聯絡",
     "accept": "核准",
     "decline": "拒絕",
     "block": "封鎖",
@@ -543,7 +535,6 @@
     "disclosure": "僅產生轉換連結，請勿公開分享含憑證的訂閱網址。",
     "scvWarning": "提示：已開啟 scv（跳過憑證驗證），非必要建議關閉。",
     "scvUnknown": "自訂 scv 參數無法識別，請核實後端行為。",
-    "editSource": "編輯來源",
     "targets": "目標用戶端",
     "presets": "規則預設",
     "options": "選項",
@@ -674,7 +665,6 @@
     "usage": "/alias\n/alias add help 說明\n/alias remove help 說明"
   },
   "cancelled": "已取消。",
-  "inputClosed": "輸入已結束。",
   "privateOnly": "僅限私聊使用。",
   "unknownCommand": "未識別的指令，傳送 /help 檢視說明。",
   "unknownCommandSuggestion": "未識別的指令，你是否想輸入 {{commands}}？",

@@ -8,7 +8,6 @@
     "config": "发布设置",
     "refresh": "刷新",
     "target": "目标：仓库 / 分支 / 路径",
-    "revision": "版本：v{{revision}}",
     "status": "状态：{{enabled}} · Token：{{credential}}",
     "on": "已启用",
     "off": "已停用",
@@ -26,11 +25,6 @@
       "html": "HTML",
       "text": "纯文本"
     },
-    "fields": {
-      "source": "正文",
-      "tags": "标签"
-    },
-    "input": "请发送{{field}}：",
     "awaitingReply": "请发送内容，或点击取消返回。",
     "clear": "清空",
     "back": "返回",
@@ -309,7 +303,6 @@
     "cleanup": "清理服务消息",
     "on": "开启",
     "off": "关闭",
-    "inherit": "默认",
     "general": "默认",
     "refresh": "刷新",
     "help": "指令说明",
@@ -508,7 +501,6 @@
     "disableConfirm": "确认关闭中继？已有联系人记录会保留。",
     "empty": "暂无联系人。",
     "open": "打开收件箱",
-    "request": "发起联系",
     "accept": "批准",
     "decline": "拒绝",
     "block": "屏蔽",
@@ -543,7 +535,6 @@
     "disclosure": "仅生成转换链接，请勿公开分享含凭证的订阅地址。",
     "scvWarning": "提示：已开启 scv（跳过证书验证），非必要建议关闭。",
     "scvUnknown": "自定义 scv 参数无法识别，请核实后端行为。",
-    "editSource": "编辑来源",
     "targets": "目标客户端",
     "presets": "规则预设",
     "options": "选项",
@@ -674,7 +665,6 @@
     "usage": "/alias\n/alias add help 帮助\n/alias remove help 帮助"
   },
   "cancelled": "已取消。",
-  "inputClosed": "输入已结束。",
   "privateOnly": "仅限私聊使用。",
   "unknownCommand": "未识别的指令，发送 /help 查看帮助。",
   "unknownCommandSuggestion": "未识别的指令，你是否想输入 {{commands}}？",

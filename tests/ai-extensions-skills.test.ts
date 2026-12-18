@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { link, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { ExtensionError, extensionDigest, extensionJson, nativeModuleSkills, parseSkillDocument, SkillService, skillReviewDigest, type InstalledSkill } from '../src/ai/skills.js';
+import { ExtensionError, extensionDigest, extensionJson, parseSkillDocument, SkillService, skillReviewDigest, type InstalledSkill } from '../src/ai/skills.js';
 import { buildMisakaSystemInstructions, immutableAgentPolicy, misakaZeroPersona, radioNoiseLicense } from '../src/ai/persona.js';
 
 const scope = { ownerId: 'user:1', audience: 'private:1' };
@@ -153,11 +153,7 @@ describe('safe Skill frontmatter and canonical JSON', () => {
   });
 });
 
-describe('reviewed native descriptions and persona', () => {
-  it('registers exactly six native descriptions, not reflective executable tools', () => {
-    expect(nativeModuleSkills.map((item) => item.id).sort()).toEqual(['alias', 'emby', 'rate', 'remind', 'rss', 'sauce', 'sticker', 'subconv', 'weather']);
-    expect(nativeModuleSkills.every((item) => Object.isFrozen(item))).toBe(true);
-  });
+describe('persona and immutable policy', () => {
   it('keeps immutable policy before expression and preserves exact name/attribution/fan boundary', () => {
     expect(misakaZeroPersona.name).toBe('\u5fa1\u5742\u30bc\u30ed');
     expect(buildMisakaSystemInstructions().startsWith(immutableAgentPolicy[0]!)).toBe(true);

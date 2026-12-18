@@ -648,7 +648,7 @@ describe('Telegram with real Actions and persistent services', () => {
     expect(f.adapter.sessions.get(form.key)?.[inputFields[kind]]).toBeUndefined();
   });
 
-  it('completes each private panel input in place without sending inputClosed or clearing older forms', async () => {
+  it('completes each private panel input in place without deleting prompts or clearing older forms', async () => {
     const providers = lookupProviders();
     const f = await fixture({ fetcher: async url => ({ finalUrl: url, notModified: false, feed: { title: 'Feed', entries: [] } }) }, undefined, providers);
     const form = await waitingForms(f);
@@ -657,7 +657,6 @@ describe('Telegram with real Actions and persistent services', () => {
       const update = formReply(values[kind], form.prompts[kind], 1, 1, 9);
       await f.bot.handleUpdate(update);
       expect(f.calls.some(call => call.method === 'deleteMessage' && call.payload.message_id === form.prompts[kind].message_id)).toBe(false);
-      expect(f.sent().some(call => richText(call.payload).includes(translator('en')('bot:inputClosed')))).toBe(false);
       expect(f.adapter.sessions.get(form.key)?.[inputFields[kind]]).toBeUndefined();
       for (const other of inputKinds.filter(other => other !== kind)) {
         expect(f.adapter.sessions.get(form.key)?.[inputFields[other]]).toEqual(before[inputFields[other]]);

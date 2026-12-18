@@ -46,7 +46,6 @@ export interface WebRetrieval {
   search(input: DeepSeekSearchInput, options: { signal: AbortSignal }): Promise<RetrievalResult>;
   fetch(input: DeepSeekFetchInput, options: { signal: AbortSignal }): Promise<RetrievalResult>;
 }
-export type DeepSeekRetrieval = WebRetrieval;
 
 type RawItem = { title: string; url: string; snippet: string; summary: string; content: string; images?: string[] };
 
@@ -711,7 +710,7 @@ const fetchResponseSchema = z.object({ title: z.string(), content: z.string() })
 export function createDeepSeekRetrieval(settings: {
   apiKey: string; transport?: AiTransport; lookup?: (hostname: string, signal: AbortSignal) => Promise<LookupAddress[]>;
   onDiagnostic?: RetrievalDiagnostic;
-}): DeepSeekRetrieval {
+}): WebRetrieval {
   const apiKey = settings.apiKey;
   if (!apiKey || apiKey.length > 2048 || /[^\x21-\x7e]/.test(apiKey)) throw new AiProtocolError('INVALID_INPUT', undefined, false);
   const transport = settings.transport ?? createAiTransport();

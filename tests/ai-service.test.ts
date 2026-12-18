@@ -15,7 +15,6 @@ import { ActionExecutor, type ActionDefinition, type ActionServices, type Invoca
 import { aiScope } from '../src/ai/policy.js';
 import { createAiProvider, type AiProvider, type GenerationRequest, type GenerationResult, type NativeContinuation, type ProviderProfile } from '../src/ai/providers.js';
 import { AiService } from '../src/ai/service.js';
-import { SandboxService } from '../src/ai/sandbox.js';
 import type { AiCapturedFile, AiDelivery } from '../src/ai/telegram-port.js';
 import { AiProtocolError, createAiTransport, type AiHttpTransport, type AiTransport, type AiTransportDependencies } from '../src/ai/transport.js';
 import { resources as locales } from '../shared/locales/index.js';
@@ -146,7 +145,6 @@ describe('real AI service and Action executor boundary', () => {
     const network = { lookup: vi.fn(async () => { throw new Error('Unexpected DNS'); }),
       request: vi.fn(async () => { throw new Error('Unexpected network'); }) };
     const groupAdmin = vi.fn(async () => { throw new Error('Unexpected Telegram lookup'); });
-    const probe = vi.spyOn(SandboxService.prototype, 'probe').mockImplementation(() => { throw new Error('Unexpected sandbox probe'); });
     const f = await fixture({ retrievalNetwork: network, extensionNetwork: network, groupAdmin });
     const admin = () => invocation({ source: 'http' });
     const available = vi.spyOn(f.ai, 'available');
@@ -174,11 +172,10 @@ describe('real AI service and Action executor boundary', () => {
       search: ['ai.fetch', 'ai.search'], memory: ['ai.memory.forget', 'ai.memory.propose', 'ai.memory.read', 'ai.memory.revise'],
       automation: ['ai.automations.create', 'ai.automations.list', 'ai.automations.pause', 'ai.automations.remove', 'ai.automations.update'],
       skills: ['ai.skills.list', 'ai.skills.load', 'ai.skills.remove', 'ai.skills.save'],
-      local: ['ai.mcp.stdio.call', 'ai.mcp.stdio.list', 'ai.mcp.stdio.read', 'ai.mcp.stdio.resource', 'ai.sandbox.local.execute'],
       mcp: ['ai.mcp.call', 'ai.mcp.list', 'ai.mcp.read', 'ai.mcp.resource'],
       ai: ['ai.admin.inspect', 'ai.admin.settings.update', 'ai.extensions.list', 'ai.files.deliver', 'ai.files.from_sticker', 'ai.preset.invoke', 'ai.ui.choices'],
     });
-    expect(catalog.items).toHaveLength(65);
+    expect(catalog.items).toHaveLength(60);
     for (const locale of Object.values(locales)) for (const item of catalog.items) {
       const copy = locale.web.ai.toolPicker;
       expect(Object.hasOwn(copy.names, item.id.replaceAll('.', '_')), item.id).toBe(true);
@@ -200,7 +197,7 @@ describe('real AI service and Action executor boundary', () => {
       expect(data(await f.executor.execute<AiToolCatalog>(admin(), 'ai.admin.tools', {}))).toEqual(catalog);
       expect(available).not.toHaveBeenCalled(); expect(authorize).not.toHaveBeenCalled();
     }
-    for (const callback of [network.lookup, network.request, groupAdmin, probe, retrieve, credential,
+    for (const callback of [network.lookup, network.request, groupAdmin, retrieve, credential,
       f.provider, f.generate, f.download, ...handlers, ...Object.values(f.delivery), ...Object.values(f.effects)]) {
       expect(callback).not.toHaveBeenCalled();
     }

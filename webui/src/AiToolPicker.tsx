@@ -9,24 +9,21 @@ export interface AiToolPickerState {
   loading: boolean;
   error?: ErrorCode;
   searchConfigured: boolean;
-  localQualified: boolean;
   reload(): void;
 }
 
-const groupOrder = ['search', 'emby', 'sauce', 'remind', 'rate', 'weather', 'rss', 'sticker', 'subconv', 'relay', 'memory', 'skills', 'mcp', 'sandbox', 'local', 'automation', 'alias', 'core', 'ai', 'other'];
+const groupOrder = ['search', 'emby', 'sauce', 'remind', 'rate', 'weather', 'rss', 'sticker', 'subconv', 'relay', 'memory', 'skills', 'mcp', 'sandbox', 'automation', 'alias', 'core', 'ai', 'other'];
 
-export interface AiToolSelectorProps {
+interface AiToolSelectorProps {
   id: string;
   value: string[];
   onChange(tools: string[]): void;
   disabled?: boolean;
-  limit?: number;
-  label?: string;
   state?: AiToolPickerState;
-  invalid?: boolean;
 }
 
-export function AiToolSelector({ id, value, onChange, disabled, limit = 128, label, state, invalid }: AiToolSelectorProps) {
+export function AiToolSelector({ id, value, onChange, disabled, state }: AiToolSelectorProps) {
+  const limit = 128;
   const { t, i18n } = useTranslation();
   const [search, setSearch] = useState('');
   const [selectedOnly, setSelectedOnly] = useState(false);
@@ -70,8 +67,8 @@ export function AiToolSelector({ id, value, onChange, disabled, limit = 128, lab
   function toggleExpand(group: string) {
     setExpanded(current => ({ ...current, [group]: !current[group] }));
   }
-  return <fieldset id={id} className="ai-tool-picker" disabled={locked} aria-describedby={`${id}-help ${id}-count`} aria-invalid={Boolean(invalid)}>
-    <legend>{label || t('ai.toolPicker.title')}</legend>
+  return <fieldset id={id} className="ai-tool-picker" disabled={locked} aria-describedby={`${id}-help ${id}-count`}>
+    <legend>{t('ai.toolPicker.title')}</legend>
     <p id={`${id}-help`} className="help">{t('ai.toolPicker.help')}</p>
     <div className="ai-tool-search">
       <div><label htmlFor={`${id}-search`}>{t('ai.toolPicker.search')}</label>
@@ -132,8 +129,7 @@ export function AiToolSelector({ id, value, onChange, disabled, limit = 128, lab
           </div>
           {isOpen && <div className="ai-tool-group-body">
             {group === 'search' && !state?.searchConfigured && <p className="help">{t('ai.toolPicker.searchSetup')}</p>}
-            {group === 'local' && !state?.localQualified && <p className="help">{t('ai.toolPicker.localSetup')}</p>}
-            {['skills', 'mcp', 'local'].includes(group) && <p className="help">{t('ai.toolPicker.extensionSetup')}</p>}
+            {['skills', 'mcp'].includes(group) && <p className="help">{t('ai.toolPicker.extensionSetup')}</p>}
             {groupItems.map(item => {
               const checked = selected.includes(item.id);
               return <label key={item.id} className="ai-tool-option" data-effect={item.effect}>

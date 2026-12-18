@@ -2,21 +2,15 @@
 
 FROM node:24.22.2-bookworm-slim AS build
 WORKDIR /app
-RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
-    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
-    rm -f /etc/apt/apt.conf.d/docker-clean && \
-    apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev
 COPY package.json package-lock.json ./
 COPY webui/package.json webui/package.json
 RUN --mount=type=cache,target=/root/.npm npm ci --ignore-scripts
 COPY tsconfig.json tsconfig.build.json ./
 COPY src src
 COPY shared shared
-COPY scripts scripts
 COPY webui/index.html webui/tsconfig.json webui/vite.config.ts ./webui/
 COPY webui/src webui/src
-ARG TARGETARCH
-RUN npm run build && ([ "$TARGETARCH" != "amd64" ] || npm run verify:sandbox)
+RUN npm run build
 
 FROM node:24.22.2-bookworm-slim AS dependencies
 WORKDIR /app

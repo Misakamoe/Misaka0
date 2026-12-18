@@ -18,7 +18,7 @@
 
 - **开箱即用的轻量部署**：官方 Docker 镜像内置 Node.js 24 与 `ffmpeg`，以非 root、只读根目录安全运行，常态内存约 **50–60 MiB**，轻松运行在 1 CPU / 256 MiB 轻量实例上。
 - **一站式 AI 控制面板**：支持 **OpenAI Responses / Chat Completions**、**Anthropic Messages**、**Google Gemini** 四大协议与任意 HTTPS 中转站；支持自定义请求头、一键测试连接、自动拉取可用模型、可选思考等级、免配置纯 HTTP 联网搜索（DuckDuckGo / Bing RSS，零 Chromium），以及配置可被对话 AI 调用的专用生图/工具模型预设。
-- **9 个原生内置模块**：RSS 订阅（含关键词过滤与跨群一键复用）、天气、汇率、贴纸转换与整包下载、订阅链接转换、替身联系、群管理（反广告/入群验证/AI 举报/每日摘要）、GitHub 说说发布、多语言命令别名。
+- **12 个原生内置模块 + 远程沙箱**：RSS 订阅（含关键词过滤与跨群一键复用）、天气、汇率、贴纸转换与整包下载、订阅链接转换、替身联系、群管理（反广告/入群验证/AI 举报/每日摘要）、GitHub 说说发布、多语言命令别名、定时提醒、Emby 媒体库搜索与求片、以图搜图（SauceNAO / trace.moe / IQDB），以及可选的 Fly Sprites / InstaBox 云端 Linux 沙箱与 Skills / MCP 扩展。
 - **全端同源 WebUI**：支持浅色 / 深色双主题、桌面与移动端自适应，内置 SVG 资源监控图表，所有可配置模块均可在面板直接管理。
 - **四语界面**：机器人回复与 WebUI 完整支持 **简体中文**、**繁体中文**、**English** 与 **日本語**。
 
@@ -199,7 +199,7 @@ server {
 - **超管私聊**：`/webui`（管理后台）、`/stats`（运行与资源状态）、`/relay`（替身收件箱）、`/shuo`（说说发布）、`/addgroup`、`/listgroups`、`/alias`
 - **群聊**（需先由超管发送 `/addgroup` 授权）：`/ai`（或 @提及 / 回复触发）、`/mod`、`/report`、`/rss`、`/weather`、`/rate`
 
-### 9 个原生模块
+### 12 个原生模块
 
 | 模块 | 入口 | 说明与相关项目 |
 | --- | --- | --- |
@@ -212,14 +212,15 @@ server {
 | **群管理** (`moderation`) | `/mod`、`/report` & WebUI | 按群开启：入群验证、关键词与域名反广告、成员举报 AI 审核、每日群摘要与服务消息自动清理 |
 | **说说发布** (`shuo`) | `/shuo` & WebUI | 私聊撰写 Markdown/HTML 说说，预览确认后写入 GitHub 仓库的 [Hexo Theme Butterfly](https://github.com/jerryc127/hexo-theme-butterfly) 说说 JSON |
 | **命令别名** (`alias`) | `/alias` & WebUI | 自定义多语言斜杠命令别名（内置 `/帮助`、`/幫助`、`/ヘルプ` 等） |
+| **定时提醒** (`remind`) | `/remind` & WebUI | 零 Token 消耗的定时提醒（单次 / 每日 / 每周 / 间隔），支持私聊、群与话题独立触发 |
+| **Emby 媒体库** (`emby`) | `/emby` & WebUI | 对接自建 Emby / 求片门户，支持影视搜索、推荐、缺集查询、封面发送与求片提交 |
+| **以图搜图** (`sauce`) | `/sauce` & WebUI | 聚合 trace.moe（番剧截图）、SauceNAO（插画）与 IQDB（图站）以图搜源 |
 
 ---
 
 ## 运维与常见问题
 
 - **数据备份**：所有持久化状态（JSON 文件、`ai.sqlite` 与自动生成的 `ai-master.key`）均存放在 `MISAKA_DATA_DIR`（Docker 默认为 `misaka_data` 卷）。定期备份该目录即可完整迁移；请勿让多个实例同时挂载同一数据目录。
-- **为什么扩展页提示本地沙箱不可用（`CGROUP_DELEGATION_FAILED`）？**
-  这不是硬件限制。在标准只读、非特权 Docker 容器中，`/sys/fs/cgroup` 默认只读且未向容器委派可写 cgroup v2 子树，本地代码执行沙箱为保障隔离安全会自动禁用。AI 对话、联网搜索、所有内置模块以及远程沙箱/MCP 均不受任何影响。
 
 ---
 

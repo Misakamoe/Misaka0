@@ -72,30 +72,6 @@ export const aiMcpSettingSchema = z.strictObject({
 });
 export type AiMcpSetting = z.infer<typeof aiMcpSettingSchema>;
 
-export const aiSandboxLimitsSchema = z.strictObject({
-  memoryBytes: positive.max(64 * 1024 * 1024), cpuMs: positive.max(5000), pids: positive.max(16),
-  outputBytes: positive.max(64 * 1024), tempBytes: positive.max(4 * 1024 * 1024), wallMs: positive.max(15_000),
-});
-const relativeFile = z.string().max(240).regex(/^(?!.*(?:^|\/)\.{1,2}(?:\/|$))(?!\/)[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+){0,5}$/);
-const localLimits = aiSandboxLimitsSchema.refine(limits => limits.tempBytes % 4096 === 0);
-const local = { id, enabled: z.boolean(), scope: aiExtensionScopeSchema.optional(), runtime: z.literal('node'), limits: localLimits };
-export const aiLocalSandboxProfileSchema = z.strictObject({ ...local, reviewedDigest: digest.optional() })
-  .refine(profile => !profile.enabled || Boolean(profile.scope && profile.reviewedDigest));
-export type AiLocalSandboxProfile = z.infer<typeof aiLocalSandboxProfileSchema>;
-export const aiStdioMcpProfileSchema = z.strictObject({
-  ...local, bundle: z.strictObject({ id: aiSkillSettingSchema.shape.id, digest, entrypoint: relativeFile,
-    args: z.array(z.string().max(1024).refine(value => !value.includes('\0'))).max(32),
-    inputs: z.array(relativeFile).max(15).refine(unique),
-  }).refine(bundle => !bundle.inputs.includes(bundle.entrypoint)),
-  tools: z.array(tool).max(64).refine(unique), readTools: z.array(tool).max(64).refine(unique), schemaDigest: digest.optional(),
-}).refine(profile => (!profile.enabled || Boolean(profile.scope && profile.schemaDigest)) && profile.readTools.every(name => profile.tools.includes(name)));
-export type AiStdioMcpProfile = z.infer<typeof aiStdioMcpProfileSchema>;
-export const aiSandboxSettingSchema = z.strictObject({
-  enabled: z.boolean(),
-  localProfiles: z.array(aiLocalSandboxProfileSchema).max(8).refine(items => unique(items.map(item => item.id))).optional(),
-  stdioProfiles: z.array(aiStdioMcpProfileSchema).max(8).refine(items => unique(items.map(item => item.id))).optional(),
-});
-
 export const aiSkillUploadFileSchema = z.strictObject({
   path: z.string().max(240).regex(/^(?!.*(?:^|\/)\.\.(?:\/|$))(?!\/)[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+){0,5}$/),
   text: z.string().max(32_768),
@@ -144,25 +120,13 @@ export const aiSkillReviewResultSchema = z.strictObject({
   tools: z.array(z.string()).max(64), scopes: z.array(aiExtensionScopeSchema).max(64),
 });
 export const aiMcpReviewInputSchema = z.strictObject({ profile: aiMcpSettingSchema });
-export const aiLocalSandboxReviewInputSchema = z.strictObject({ profile: aiLocalSandboxProfileSchema });
-export const aiStdioMcpReviewInputSchema = z.strictObject({ profile: aiStdioMcpProfileSchema });
 export const aiMcpToolSchema = z.strictObject({ name: z.string(), description: z.string().optional(), inputSchema: z.record(z.string(), z.json()), outputSchema: z.record(z.string(), z.json()).optional() });
 export const aiMcpDiscoveryResultSchema = z.strictObject({ trust: z.literal('untrusted'), profileId: z.string(), digest,
   tools: z.array(aiMcpToolSchema).max(64), review: z.record(z.string(), z.json()) });
-export const aiLocalSandboxReviewResultSchema = z.strictObject({ profileId: z.string(), digest, policyHash: digest, runtime: z.literal('node') });
 export const aiMcpProfileInputSchema = z.strictObject({ profileId: id });
 export const aiMcpCallInputSchema = z.strictObject({ profileId: id, tool: tool, arguments: z.record(z.string(), z.json()) });
 export const aiMcpResourceInputSchema = z.strictObject({ profileId: id, reference: z.string().regex(/^mcp_[a-f0-9]{48}$/) });
-export const aiLocalSandboxExecuteInputSchema = z.strictObject({
-  profileId: id, language: z.literal('javascript'), code: z.string().min(1).max(16_384),
-  files: z.array(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/)).max(8),
-});
-export const aiLocalSandboxProbeResultSchema = z.strictObject({
-  localRunnerImplemented: z.literal(true), localEnabled: z.boolean(), localReason: z.string().regex(/^[A-Z0-9_]{1,80}$/),
-});
 export const aiExtensionStatusSchema = z.strictObject({
   skills: z.number().int().nonnegative(), mcp: z.number().int().nonnegative(),
-  localExecutors: z.number().int().nonnegative(), stdioMcp: z.number().int().nonnegative(),
   defaultScope: aiExtensionScopeSchema.optional(),
-  ...aiLocalSandboxProbeResultSchema.shape,
 });

@@ -67,32 +67,6 @@
   backdrop-filter: blur(12px) saturate(160%);
 }
 
-.ai-tool-picker .schema-editor {
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  padding: 0;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  overflow: visible;
-}
-.ai-tool-picker .schema-editor::before,
-.ai-tool-picker .schema-editor::after {
-  display: none;
-}
-
-.ai-env-editor {
-  margin-bottom: 14px;
-}
-
-.ai-env-checkbox {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-}
-
 .ai-card-selected { border-color: var(--accent-hi); }
 
 .ai-conv-toolbar {

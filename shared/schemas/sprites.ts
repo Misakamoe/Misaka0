@@ -2,12 +2,20 @@ import { z } from 'zod';
 import { revisionSchema } from './index.js';
 
 export const DEFAULT_SPRITES_API_BASE_URL = 'https://api.sprites.dev';
+export const DEFAULT_INSTABOX_API_BASE_URL = 'https://api.instabox.sh';
 export const DEFAULT_SPRITES_TIMEOUT_MS = 30_000;
 export const MAX_SPRITES_TIMEOUT_MS = 110_000;
 export const MAX_SPRITES_OUTPUT_CHARS = 24_576;
 export const MAX_SPRITES_COMBINED_OUTPUT_BYTES = 20_000;
 export const MAX_SPRITES_ENV_VARS = 32;
 export const MAX_SPRITES_ARGV_ITEMS = 64;
+
+export const sandboxProviderSchema = z.enum(['sprites', 'instabox']);
+export type SandboxProvider = z.infer<typeof sandboxProviderSchema>;
+
+export function defaultSandboxApiBaseUrl(provider: SandboxProvider): string {
+  return provider === 'instabox' ? DEFAULT_INSTABOX_API_BASE_URL : DEFAULT_SPRITES_API_BASE_URL;
+}
 
 const spriteNameSchema = z.string().trim().max(64).refine(
   value => value === '' || (/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/.test(value) && !value.includes('--')),
@@ -26,6 +34,7 @@ const spritesApiBaseUrlSchema = z.string().trim().max(512).refine(value => {
 
 export const spritesConfigViewSchema = z.strictObject({
   revision: revisionSchema,
+  provider: sandboxProviderSchema.default('sprites'),
   enabled: z.boolean(),
   apiBaseUrl: z.string().max(512),
   spriteName: z.string().max(64),
@@ -37,6 +46,7 @@ export type SpritesConfigView = z.infer<typeof spritesConfigViewSchema>;
 
 export const spritesConfigUpdateInputSchema = z.strictObject({
   revision: revisionSchema,
+  provider: sandboxProviderSchema.optional(),
   enabled: z.boolean(),
   apiBaseUrl: spritesApiBaseUrlSchema.optional(),
   spriteName: spriteNameSchema,
@@ -50,6 +60,7 @@ export type SpritesConfigUpdateInput = z.infer<typeof spritesConfigUpdateInputSc
 export const spritesDocumentSchema = z.strictObject({
   schema_version: z.literal(1),
   revision: revisionSchema,
+  provider: sandboxProviderSchema.default('sprites'),
   enabled: z.boolean(),
   apiBaseUrl: z.string().max(512),
   spriteName: z.string().max(64),
@@ -61,6 +72,7 @@ export type SpritesDocument = z.infer<typeof spritesDocumentSchema>;
 
 export const spritesTestResultSchema = z.strictObject({
   ok: z.boolean(),
+  provider: sandboxProviderSchema.optional(),
   spriteName: z.string().max(64),
   status: z.string().max(64),
   backend: z.string().max(64).optional(),
@@ -68,6 +80,7 @@ export const spritesTestResultSchema = z.strictObject({
 export type SpritesTestResult = z.infer<typeof spritesTestResultSchema>;
 
 export const spritesStatusResultSchema = z.strictObject({
+  provider: sandboxProviderSchema.optional(),
   enabled: z.boolean(),
   configured: z.boolean(),
   spriteName: z.string().max(64),

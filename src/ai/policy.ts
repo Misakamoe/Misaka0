@@ -23,12 +23,11 @@ export interface AiSelection {
 
 export function aiPolicyParts(settings: AiSettings): Map<string, unknown> {
   const parts = new Map<string, unknown>([['enabled', settings.enabled], ['limits', settings.limits],
-    ['search', settings.search ?? null], ['sandbox', settings.sandbox?.enabled ?? false], ['memory', settings.memory ?? null]]);
+    ['search', settings.search ?? null], ['memory', settings.memory ?? null]]);
   for (const id of settings.deniedUserIds) parts.set(`denied:${id}`, true);
   for (const grant of settings.grants) parts.set(`grant:${grant.kind}:${grant.subjectId}`, grant);
   for (const [kind, values] of [['provider', settings.providers], ['preset', settings.presets], ['skill', settings.skills ?? []],
-    ['mcp', settings.mcp ?? []], ['local', settings.sandbox?.localProfiles ?? []],
-    ['stdio', settings.sandbox?.stdioProfiles ?? []]] as const) {
+    ['mcp', settings.mcp ?? []]] as const) {
     for (const value of values) parts.set(`${kind}:${value.id}`, value);
   }
   for (const envVar of settings.envVars ?? []) parts.set(`env:${envVar.name}`, envVar);
@@ -64,19 +63,16 @@ export function aiPolicyDependencies(context: Pick<InvocationContext, 'actorId' 
   if (tools.some(tool => tool.startsWith('ai.skills.'))) {
     for (const skill of settings.skills ?? []) if (skill.scopes.some(matches)) keys.push(`skill:${skill.id}`);
   }
-  for (const [prefix, name, profiles] of [['ai.mcp.', 'mcp', settings.mcp ?? []],
-    ['ai.sandbox.', 'local', settings.sandbox?.localProfiles ?? []], ['ai.mcp.', 'stdio', settings.sandbox?.stdioProfiles ?? []]] as const) {
-    if (!tools.some(tool => tool.startsWith(prefix))) continue;
-    if (name !== 'mcp') keys.push('sandbox');
-    for (const profile of profiles) if (matches(profile.scope)) {
-      keys.push(`${name}:${profile.id}`);
-      if ('credentialRef' in profile && profile.credentialRef) keys.push(`credential:${profile.credentialRef}`);
-      if ('headers' in profile && profile.headers) {
+  if (tools.some(tool => tool.startsWith('ai.mcp.'))) {
+    for (const profile of settings.mcp ?? []) if (matches(profile.scope)) {
+      keys.push(`mcp:${profile.id}`);
+      if (profile.credentialRef) keys.push(`credential:${profile.credentialRef}`);
+      if (profile.headers) {
         for (const value of Object.values(profile.headers)) {
           if (/^(?:env|vault):[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(value)) keys.push(`credential:${value}`);
         }
       }
-      if ('env' in profile && profile.env) {
+      if (profile.env) {
         for (const value of Object.values(profile.env)) {
           if (/^(?:env|vault):[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(value)) keys.push(`credential:${value}`);
         }

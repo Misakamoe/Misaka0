@@ -148,7 +148,7 @@ describe('SpritesService', () => {
     });
 
     const tested = await service.testConnection(new AbortController().signal);
-    expect(tested).toEqual({ ok: true, spriteName: 'misaka-box', status: 'warm', backend: 'sprites_2' });
+    expect(tested).toEqual({ ok: true, provider: 'sprites', spriteName: 'misaka-box', status: 'warm', backend: 'sprites_2' });
     expect(requests[0]?.headers?.authorization).toBe(`Bearer ${secret}`);
     expect(requests[0]?.headers?.['sprites-api-version']).toBe('2026-12-01');
 
@@ -290,5 +290,155 @@ describe('SpritesService', () => {
         expect(Object.hasOwn(locale.web.ai.toolPicker.groups, item.group)).toBe(true);
       }
     }
+  });
+
+  it('supports InstaBox provider: testConnection, exec with cmd/argv/cwd/envs, auto-wake on 409, and token redaction', async () => {
+    const requests: SpritesHttpRequest[] = [];
+    const secret = 'ibk_test_secret_key_999';
+    let firstExec = true;
+    const transport: SpritesHttpTransport = async req => {
+      requests.push(req);
+      if (req.method === 'GET' && req.url.pathname === '/v1/machines/mybox') {
+        return {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+          body: Buffer.from(JSON.stringify({ id: 'm_abc', name: 'mybox', state: 'paused', templateId: 'agent-browser' })),
+        };
+      }
+      if (req.method === 'POST' && req.url.pathname === '/v1/machines/mybox/wake') {
+        return {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+          body: Buffer.from(JSON.stringify({ id: 'm_abc', name: 'mybox', state: 'running' })),
+        };
+      }
+      if (req.method === 'POST' && req.url.pathname === '/v1/machines/mybox/exec') {
+        if (firstExec) {
+          firstExec = false;
+          return {
+            status: 409,
+            headers: { 'content-type': 'application/json' },
+            body: Buffer.from(JSON.stringify({ error: 'machine_not_running' })),
+          };
+        }
+        return {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+          body: Buffer.from(JSON.stringify({
+            stdout: `instabox ok ${secret}\n`,
+            stderr: '',
+            exitCode: 0,
+            timedOut: false,
+            truncated: false,
+          })),
+        };
+      }
+      throw new Error(`Unexpected request: ${req.method} ${req.url.toString()}`);
+    };
+
+    const { service } = await createService(transport);
+    const saved = await service.updateConfig({
+      revision: 0,
+      provider: 'instabox',
+      enabled: true,
+      spriteName: 'MyBox',
+      timeoutMs: 45_000,
+      requireConfirmation: false,
+      token: secret,
+    });
+    expect(saved).toMatchObject({
+      provider: 'instabox',
+      apiBaseUrl: 'https://api.instabox.sh',
+      spriteName: 'mybox',
+      hasToken: true,
+    });
+
+    const tested = await service.testConnection(new AbortController().signal);
+    expect(tested).toEqual({
+      ok: true,
+      provider: 'instabox',
+      spriteName: 'mybox',
+      status: 'paused',
+      backend: 'agent-browser',
+    });
+    expect(requests[0]?.headers?.['x-api-key']).toBe(secret);
+
+    const execRes = await service.exec(invocation({ source: 'ai' }), {
+      command: 'python3 -c "print(6*7)"',
+      dir: '/data/home',
+      env: { FOO: 'bar' },
+    });
+    expect(execRes).toMatchObject({
+      spriteName: 'mybox',
+      exitCode: 0,
+      stdout: 'instabox ok [redacted]\n',
+      stderr: '',
+      truncated: false,
+      timedOut: false,
+    });
+    expect(requests.map(r => `${r.method} ${r.url.pathname}`)).toEqual([
+      'GET /v1/machines/mybox',
+      'POST /v1/machines/mybox/exec',
+      'POST /v1/machines/mybox/wake',
+      'POST /v1/machines/mybox/exec',
+    ]);
+    const execBody = JSON.parse(Buffer.from(requests[1]!.body!).toString('utf8')) as Record<string, unknown>;
+    expect(execBody).toEqual({
+      cmd: 'python3 -c "print(6*7)"',
+      cwd: '/data/home',
+      envs: { FOO: 'bar' },
+      timeoutSeconds: 45,
+    });
+  });
+
+  it('falls back to InstaBox /start and polls operation when /wake returns 409 for manually stopped machine', async () => {
+    const requests: SpritesHttpRequest[] = [];
+    let execAttempts = 0;
+    const transport: SpritesHttpTransport = async req => {
+      requests.push(req);
+      if (req.method === 'POST' && req.url.pathname === '/v1/machines/mybox/exec') {
+        execAttempts++;
+        if (execAttempts === 1) {
+          return { status: 409, headers: {}, body: Buffer.from('{"error":"machine_not_running"}') };
+        }
+        return {
+          status: 200,
+          headers: {},
+          body: Buffer.from(JSON.stringify({ stdout: 'started\n', stderr: '', exitCode: 0, timedOut: false, truncated: false })),
+        };
+      }
+      if (req.method === 'POST' && req.url.pathname === '/v1/machines/mybox/wake') {
+        return { status: 409, headers: {}, body: Buffer.from('{"error":"manual_stop"}') };
+      }
+      if (req.method === 'POST' && req.url.pathname === '/v1/machines/mybox/start') {
+        expect(req.headers?.['idempotency-key']).toBeTruthy();
+        return { status: 202, headers: {}, body: Buffer.from(JSON.stringify({ id: 'op_123', state: 'running' })) };
+      }
+      if (req.method === 'GET' && req.url.pathname === '/v1/operations/op_123') {
+        return { status: 200, headers: {}, body: Buffer.from(JSON.stringify({ id: 'op_123', state: 'succeeded' })) };
+      }
+      throw new Error(`Unexpected request: ${req.method} ${req.url.toString()}`);
+    };
+
+    const { service } = await createService(transport);
+    await service.updateConfig({
+      revision: 0,
+      provider: 'instabox',
+      enabled: true,
+      spriteName: 'mybox',
+      timeoutMs: 30_000,
+      requireConfirmation: false,
+      token: 'ibk_key',
+    });
+
+    const res = await service.exec(invocation({ source: 'ai' }), { argv: ['echo', 'started'] });
+    expect(res.stdout).toBe('started\n');
+    expect(requests.map(r => `${r.method} ${r.url.pathname}`)).toEqual([
+      'POST /v1/machines/mybox/exec',
+      'POST /v1/machines/mybox/wake',
+      'POST /v1/machines/mybox/start',
+      'GET /v1/operations/op_123',
+      'POST /v1/machines/mybox/exec',
+    ]);
   });
 });

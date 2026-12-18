@@ -3,12 +3,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createInstance } from 'i18next';
-import validator from '@rjsf/validator-ajv8';
 import { resources } from '../shared/locales/index.js';
-import {
-  coreSettingsMetadata, coreSettingsSchema, inputJsonSchema, secretChangeSchema, settingsJsonSchema, supportedLocales,
-  type SettingFieldMetadata,
-} from '../shared/schemas/index.js';
+import { coreSettingsMetadata, coreSettingsSchema, inputJsonSchema, supportedLocales } from '../shared/schemas/index.js';
 import { normalizeLanguage, translator } from '../src/i18n.js';
 import { modules } from '../src/modules/index.js';
 import { aliasMetadata } from '../src/modules/alias.js';
@@ -98,74 +94,24 @@ describe('shared localization', () => {
 });
 
 describe('settings and operation schema boundaries', () => {
-  const fixtureSchema = z.strictObject({
-    enabled: z.boolean(),
-    mode: z.enum(['first', 'second']),
-    options: z.strictObject({ retries: z.number().int().min(0).max(4) }),
-    labels: z.array(z.string().max(20)).max(3),
-    secret: z.string().default('PRIVATE_SCHEMA_DEFAULT'),
-    restartValue: z.string(),
-    immutable: z.string(),
-  });
-  const fields: Record<string, SettingFieldMetadata> = {
-    enabled: { labelKey: 'fixture.enabled', effect: 'immediate' },
-    mode: { labelKey: 'fixture.mode', effect: 'immediate' },
-    options: { labelKey: 'fixture.options', effect: 'immediate' },
-    labels: { labelKey: 'fixture.labels', effect: 'immediate' },
-    secret: { labelKey: 'fixture.secret', effect: 'immediate', secret: true },
-    restartValue: { labelKey: 'fixture.restartValue', effect: 'restart_required' },
-    immutable: { labelKey: 'fixture.immutable', effect: 'immediate', readOnly: true },
-  };
-  const saved = { enabled: true, mode: 'first' as const, options: { retries: 1 }, labels: ['one'], secret: 'PRIVATE_VALUE', restartValue: 'old', immutable: 'fixed' };
-
-  it('exports strict Draft 7 inputs and agrees with AJV on JSON-expressible boundaries', () => {
+  it('exports strict Draft 7 inputs and validates core settings boundaries', () => {
     const schema = inputJsonSchema(coreSettingsSchema);
     expect(schema.$schema).toBe('http://json-schema.org/draft-07/schema#');
     expect(schema.additionalProperties).toBe(false);
     expect((schema.properties as Record<string, { enum: string[] }>).defaultLanguage!.enum).toEqual([...supportedLocales]);
-    for (const value of [...supportedLocales.map(defaultLanguage => ({ defaultLanguage })),
-      { defaultLanguage: 'fr' }, { defaultLanguage: 'auto' }, { defaultLanguage: 'zh-Hant' },
+    for (const locale of supportedLocales) expect(coreSettingsSchema.safeParse({ defaultLanguage: locale }).success).toBe(true);
+    for (const invalid of [{ defaultLanguage: 'fr' }, { defaultLanguage: 'auto' }, { defaultLanguage: 'zh-Hant' },
       { defaultLanguage: 3 }, { defaultLanguage: 'en', token: 'secret' }, {}]) {
-      const frontend = validator.isValid(schema, value, schema);
-      expect(frontend).toBe(coreSettingsSchema.safeParse(value).success);
-    }
-    const schema2 = inputJsonSchema(fixtureSchema);
-    for (const value of [saved, { ...saved, options: { retries: '1' } }, { ...saved, mode: 'other' }, { ...saved, labels: ['a', 'b', 'c', 'd'] }]) {
-      expect(validator.isValid(schema2, value, schema2)).toBe(fixtureSchema.safeParse(value).success);
+      expect(coreSettingsSchema.safeParse(invalid).success).toBe(false);
     }
     expect(() => inputJsonSchema(z.strictObject({ date: z.date() }))).toThrow();
-  });
-
-  it('removes secret defaults and referenced enum values from public settings schemas', () => {
-    expect(JSON.stringify(settingsJsonSchema(fixtureSchema, fields))).not.toContain('PRIVATE_SCHEMA_DEFAULT');
-    const referenced = z.enum(['PRIVATE_ENUM_VALUE']).default('PRIVATE_ENUM_VALUE').meta({ id: 'private-credential' });
-    const referencedSchema = z.strictObject({ secret: referenced });
-    expect(JSON.stringify(settingsJsonSchema(referencedSchema, fields))).not.toContain('PRIVATE_ENUM_VALUE');
-    expect(settingsJsonSchema(referencedSchema, fields).properties).toEqual({ secret: { type: 'string', writeOnly: true } });
-  });
-
-  it('accepts only explicit secret replacements or clears, never masks or returned state', () => {
-    expect(secretChangeSchema.parse({ operation: 'replace', value: 'NEW_VALUE' })).toEqual({ operation: 'replace', value: 'NEW_VALUE' });
-    expect(secretChangeSchema.parse({ operation: 'clear' })).toEqual({ operation: 'clear' });
-    for (const change of ['********', { has_value: true }, { operation: 'replace', value: '********' },
-      { operation: 'replace', value: '' }, { operation: 'replace', value: 'x'.repeat(16_385) }, { operation: 'clear', value: 'unexpected' }]) {
-      expect(secretChangeSchema.safeParse(change).success).toBe(false);
-    }
   });
 });
 
 describe('legacy and frontend isolation', () => {
-  it('includes only the fixed sandbox build inputs in the Docker context', async () => {
+  it('excludes private files, runtime state, tests and legacy paths from the Docker context', async () => {
     const rules = (await readFile('.dockerignore', 'utf8')).split('\n').map(line => line.trim()).filter(line => line && !line.startsWith('#'));
-    const dockerfile = await readFile('Dockerfile', 'utf8');
     expect(rules[0]).toBe('**');
-    expect(dockerfile).toContain('COPY scripts scripts');
-    expect(rules.filter(rule => rule.startsWith('!scripts'))).toEqual([
-      '!scripts/', '!scripts/build-sandbox.mjs', '!scripts/sandbox-runner.c', '!scripts/sandbox-smoke.mjs',
-    ]);
-    for (const path of ['scripts/build-sandbox.mjs', 'scripts/sandbox-runner.c', 'scripts/sandbox-smoke.mjs']) {
-      expect((await readFile(path)).byteLength).toBeGreaterThan(0);
-    }
     for (const excluded of ['**/.env', '**/.env.*', '**/.git/', '**/.kilo/', '**/data/', 'legacy/', 'tests/']) expect(rules).toContain(excluded);
     expect(rules).not.toContain('!scripts/**');
     expect(rules).not.toContain('!data/');

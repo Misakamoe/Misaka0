@@ -82,7 +82,7 @@ function buildAiDiagnostics(
   runtime?: z.infer<typeof aiRuntimeHealthSchema>,
 ): string[] {
   const issues: string[] = [];
-  const { settings, credentials, sandbox } = snapshot;
+  const { settings, credentials } = snapshot;
   const credMap = new Map(credentials.map(item => [item.ref, item]));
   const providerMap = new Map(settings.providers.map(item => [item.id, item]));
   const presetMap = new Map(settings.presets.map(item => [item.id, item]));
@@ -133,9 +133,6 @@ function buildAiDiagnostics(
       if (!hasCredential) issues.push(`Search engine "${engine}" is enabled without an active API credential.`);
     }
   }
-  if (!sandbox.qualified && sandbox.reasons.length) {
-    issues.push(`Local sandbox unavailable: ${sandbox.reasons.join(', ')}.`);
-  }
   return issues.slice(0, 32);
 }
 
@@ -170,7 +167,7 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
   const admin = { scopes: ['private'], sources: ['telegram', 'http'], permission: 'superadmin', aiVisible: false, timeoutMs: 30_000 } as const;
   executor.register({ ...admin, id: 'ai.admin.get', input: emptyInputSchema, output: aiAdminSnapshotSchema, effect: 'read', execute: (_input, context) => service.admin(context) });
   executor.register({ ...admin, sources: ['telegram', 'http', 'ai'], aiVisible: true, id: 'ai.admin.inspect', input: emptyInputSchema, output: aiAdminInspectSchema, aiOutput: aiAdminInspectSchema, effect: 'read',
-    aiDescription: 'Inspect redacted AI settings, revision, provider/preset/tool/search configuration, credential presence (never raw secrets), sandbox status, and automated diagnostics (private superadmin only).',
+    aiDescription: 'Inspect redacted AI settings, revision, provider/preset/tool/search configuration, credential presence (never raw secrets), and automated diagnostics (private superadmin only).',
     modelOutput: output => compactAdminSnapshot(output),
     execute: (_input, context) => {
       const snapshot = service.admin(context, { allowAi: true });

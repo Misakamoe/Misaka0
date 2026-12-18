@@ -272,7 +272,7 @@ export function AiAdminPage({
         disabled={locked} timeZone={timeZone} onDirty={setChildDirty} onSaveSettings={next => saveSettings(next)} />}
 
       {tab === 'tools' && <AiToolsPanel key={`tools-${data.revision}-${version}`} settings={data.settings}
-        tools={{ catalog: toolCatalog, loading: toolsLoading, error: toolsError, searchConfigured, localQualified: data.sandbox.qualified, reload: () => setToolsVersion(v => v + 1) }}
+        tools={{ catalog: toolCatalog, loading: toolsLoading, error: toolsError, searchConfigured, reload: () => setToolsVersion(v => v + 1) }}
         disabled={locked} onDirty={setChildDirty} onSave={next => saveSettings(next)} />}
 
       {tab === 'grants' && <GrantPanel key={`grants-${data.revision}-${version}`} settings={data.settings} disabled={locked} onSave={next => saveSettings(next)} />}

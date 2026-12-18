@@ -385,9 +385,8 @@ export class ActionExecutor {
       else if (action.id.startsWith('ai.memory.')) group = 'memory';
       else if (action.id.startsWith('ai.automation') || action.id.startsWith('ai.jobs')) group = 'automation';
       else if (action.id.startsWith('ai.skills.')) group = 'skills';
-      else if (action.id.startsWith('ai.mcp.stdio.') || action.id.startsWith('ai.sandbox.local.')) group = 'local';
       else if (action.id.startsWith('ai.mcp.')) group = 'mcp';
-      else if (action.id.startsWith('ai.sandbox.') || root === 'sprites') group = 'sandbox';
+      else if (root === 'sprites') group = 'sandbox';
       else if (root === 'ai') group = 'ai';
       items.push({ id: action.id, group, effect: action.effect, scopes: [...action.scopes], permission: action.permission,
         approval: ['write', 'destructive', 'permission'].includes(action.effect) ? 'required'

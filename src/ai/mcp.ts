@@ -1,7 +1,14 @@
 import { randomBytes } from 'node:crypto';
 import { assertExtensionScope, ExtensionError, extensionDigest, extensionJson, type ExtensionScope } from './skills.js';
 import type { AiTransport, AiTransportDependencies } from './transport.js';
-import type { LocalStdioPort } from './local-sandbox.js';
+
+export interface LocalStdioPort {
+  /** One outstanding NDJSON request; total session input/output remains bounded. */
+  request(message: unknown): Promise<unknown>;
+  /** NDJSON notification with no response. */
+  notify(message: unknown): Promise<void>;
+  readonly signal: AbortSignal;
+}
 
 /** Implemented only by the trusted pinned transport adapter, never global fetch. */
 export interface ExtensionHttpRequest {

@@ -9,9 +9,6 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@rjsf/core": "6.11.1",
-    "@rjsf/utils": "6.11.1",
-    "@rjsf/validator-ajv8": "6.11.1",
     "i18next": "27.0.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",

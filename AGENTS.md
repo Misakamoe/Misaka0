@@ -1,44 +1,42 @@
 # AGENTS.md
 
 Repository guidance for coding agents working on **御坂ゼロ (Misaka0)**.
-See `README.md` for user-facing setup, environment variables, and deployment details.
+See `README.md` for deployment, environment variables, and user-facing documentation.
 
 ## Stack & Layout
 
 - **Runtime**: Node.js 24 LTS, strict TypeScript ESM (`NodeNext`, `.js` relative imports in backend code), grammY, Fastify 5. Single process, single bot.
 - **Workspaces**: Root npm workspace + `webui/` (React 19 + Vite 8), managed by the root `package-lock.json`. Install with `npm ci`.
 - **Directories**:
-  - `src/` — Backend runtime: `actions.ts` (Action executor), `ai/` (AI engine, protocols, search, encrypted SQLite store), `modules/` (9 explicit native modules), `telegram/` (grammY adapters), `web/` (Fastify auth & API routes).
+  - `src/` — Backend runtime:
+    - `actions.ts` — Unified Action executor (validation, auth, confirmation, timeouts, tool discovery).
+    - `ai/` — AI service, OpenAI / Anthropic / Gemini protocols, pure-HTTP web search & fetch, encrypted SQLite store, skills & HTTP/SSE/stdio MCP extensions, automations, moderation AI.
+    - `modules/` — 12 native modules registered in `src/modules/index.ts` (`alias`, `rss`, `rate`, `weather`, `sticker`, `subconv`, `relay`, `moderation`, `shuo`, `remind`, `emby`, `sauce`) plus Fly Sprites (`sprites.ts`).
+    - `telegram/` — grammY adapters, RichText / streaming draft rendering, interactive panels.
+    - `web/` — Fastify auth (Telegram Mini App + optional OIDC) and HTTP API routes.
   - `shared/` — Shared Zod schemas (`shared/schemas/`) and 4-language i18n bundles (`shared/locales/{zh-CN,zh-TW,en,ja}/{common,bot,web}.json`).
-  - `webui/` — Same-origin management console (Telegram Mini App + optional browser OIDC).
-  - `scripts/` — Native sandbox build/smoke, dist verification, and resource-envelope scripts.
+  - `webui/` — Same-origin management console (Academy City terminal UI).
+  - `scripts/` — Dist/bundle verification (`verify-dist.mjs`).
   - `tests/` — Vitest unit and integration test suite.
 
-## Architecture & Security Invariants
+## Architecture & Engineering Standards
 
-- **Unified Action Executor (`src/actions.ts`)**: Telegram, HTTP, and AI tool calls must go through the Action executor—never bypass validation, authorization, approvals, output validation, or redacted receipts.
-- **Trusted Context Only**: Only trusted adapters construct `InvocationContext`. Never accept actor ID, roles, invocation source, or approval state from user/model input.
-- **Strict Contracts**: Use Zod `strictObject` inputs (no unknown-field stripping or type coercion) and serializable DTO outputs. Keep business logic independent of grammY `Context` and HTTP `Request` objects.
-- **Explicit Module Registration**: `src/modules/index.ts` explicitly registers `alias`, `rss`, `rate`, `weather`, `sticker`, `subconv`, `relay`, `moderation`, and `shuo`. Do not scan directories or load modules dynamically.
-- **Scope Isolation**:
-  - Personal language/weather defaults belong strictly to the authenticated user; group commands must not read or mutate private defaults.
-  - Derive topic scope from `is_topic_message`, not `message_thread_id` alone.
-  - Preserve group allowlisting and private-only administration; Telegram group admins are not automatically configured superadmins.
-- **Approvals & Uncertainty**: Preserve one-time approvals, revision checks, and `OUTCOME_UNKNOWN` handling. Never replay a mutation or approval on expired panels or timeouts without checking current state.
-- **Moderation & Shuo**:
-  - Group moderation listening and automatic policies are opt-in per group, using executor-owned standing-policy authority. Acknowledged message deletion must precede kicking. Keep moderation AI tasks stateless and isolated from personal memory/history/tools.
-  - Shuo publishing requires private superadmin approval bound to the exact GitHub target, revision, source blob, and draft. Keep its GitHub token startup-only, preserve untouched entries in the Butterfly JSON array, sanitize newly rendered HTML, and never expose publishing to AI.
-- **AI Subsystem (`src/ai/`)**:
+- **Action Executor & Trust Boundaries**: Route Telegram, HTTP, and AI tool calls through `src/actions.ts`. Only trusted adapters build `InvocationContext`; never accept actor ID, roles, invocation source, or approval state from user or model input.
+- **Contracts & Compatibility**: Validate Action inputs/outputs with Zod and keep business logic decoupled from grammY `Context` and Fastify `Request`. When evolving stored JSON/SQLite schemas, strip or migrate legacy fields on read rather than breaking existing data.
+- **Explicit Module Registration**: Register native modules explicitly in `src/modules/index.ts`.
+- **Scope & Permissions**: Keep personal defaults scoped to the authenticated user, derive topic scope from `is_topic_message`, respect group allowlisting, and guard sensitive/destructive mutations with confirmation and revision checks.
+- **AI & Extensions**:
   - Support native OpenAI Responses/Chat Completions, Anthropic Messages, and Google Gemini protocols plus custom HTTPS relays and headers.
-  - Keep default web search zero-config and pure HTTP (DuckDuckGo / Bing RSS fallback); do not add browser/Chromium runtime dependencies.
-  - Keep AI credentials encrypted in SQLite via the master key; never leak secrets or raw provider errors to users or logs.
+  - Keep default web search pure HTTP (DuckDuckGo / Bing RSS fallback) with no Chromium/browser dependency.
+  - Keep AI credentials encrypted in SQLite; never leak secrets or raw provider credentials in responses or logs.
+  - Use Fly Sprites or InstaBox (`src/modules/sprites.ts`) for remote code execution and command/HTTP/SSE MCP (`src/ai/mcp*.ts`) for external tools.
 
 ## Locales, Telegram & WebUI
 
-- **i18n**: Put all user-facing copy in `shared/locales/{zh-CN,zh-TW,en,ja}/` (`common.json`, `bot.json`, `web.json`). Keep keys, interpolation variables, plural forms, and schema labels in sync across all four locales. Bind translators per invocation; preserve English fallback.
-- **Bot Persona**: The bot refers to itself as **御坂ゼロ**.
-- **Telegram Rendering**: Use native `sendRichMessage` and structured RichText. Keep dynamic content (group titles, RSS HTML, user input) literal and safely structured—never pass untrusted strings through raw Markdown/HTML parsers.
-- **WebUI (`webui/src/`)**: Maintain the low-saturation Tokiwadai / night-vision palette with WCAG AA contrast in both light and dark themes, mobile responsiveness without horizontal overflow, and strict isolation from backend modules and startup secrets.
+- **i18n**: Put user-facing strings in `shared/locales/{zh-CN,zh-TW,en,ja}/` (`common.json`, `bot.json`, `web.json`). Keep keys, interpolation placeholders, and plural forms synchronized across all four locales with English fallback.
+- **Persona**: The bot refers to itself as **御坂ゼロ**.
+- **Telegram Rendering**: Prefer native `sendRichMessage` / structured RichText (`src/telegram/rich.ts`, `src/telegram/ai-rich.ts`) and guard streaming drafts against empty/whitespace-only payloads.
+- **WebUI (`webui/src/`)**: Keep the Academy City terminal UI responsive across desktop, mobile, and Telegram Mini App, and keep backend modules and startup secrets out of the frontend bundle.
 
 ## Validation
 
@@ -46,13 +44,13 @@ Run relevant checks from the repository root before finishing code changes:
 
 - `npm run lint` — ESLint across `src`, `shared`, `webui/src`, `tests`, `scripts`, and root configs.
 - `npm run typecheck` — TypeScript check for backend/shared/tests and `webui/`.
-- `npm test` — Vitest suite (requires `ffmpeg` for VP9 sticker tests and `/tmp/kilo` directory).
-- `npm run build` — Compile backend, build native sandbox binary, and build `webui/dist`.
-- `npm run verify:dist` — Verify compiled artifacts, sandbox manifest, and public bundle isolation.
+- `npm test` — Vitest suite (requires `ffmpeg` for VP9 sticker tests and `/tmp/kilo` / `.kilo` directories).
+- `npm run build` — Compile backend (`dist/`) and build `webui/dist/`.
+- `npm run verify:dist` — Verify compiled entry point and public WebUI bundle isolation.
 
 ## Operational & Git Safety
 
-- Never expose `.env`, bot tokens, admin IDs, API keys, OIDC secrets, or private user data in code, logs, fixtures, screenshots, or commits.
-- Startup configuration uses `MISAKA_*` environment variables and private `.env` only; it is not runtime-editable business config.
-- Never run two pollers on one bot token or multiple writers on one `MISAKA_DATA_DIR`. Preserve existing JSON/SQLite state with atomic locked writes and revision checks; never delete or reset state to hide errors.
-- Keep dependencies lean—do not add heavy SDKs or browsers. Commit or push only when explicitly requested by the user.
+- Never expose `.env`, bot tokens, admin IDs, API keys, OIDC secrets, or private user data in code, logs, fixtures, or commits.
+- Keep dependencies lean—avoid heavy SDKs or browser runtimes.
+- Preserve existing JSON/SQLite user data; never delete or reset state to hide errors.
+- Commit or push only when explicitly requested by the user.

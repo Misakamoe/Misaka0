@@ -408,17 +408,6 @@ export class AiService implements AiTelegramPort {
     const [{ createAgentExtensions }, { AiAutomations }] = await Promise.all([import('./extensions.js'), import('./automation-service.js')]);
     this.extensions = createAgentExtensions({ dataDir: this.options.config.dataDir, settings: () => this.store!.getSettings(),
       credential: ref => this.credential(ref), authorize: (context, id) => this.authorize(context, id, 'read'),
-      readFile: async (context, ref, signal) => {
-        this.selection(context);
-        const file = this.ownedCapture(context, ref);
-        const bytes = await this.download!(file, signal);
-        const { validateAiFile } = await import('./artifacts.js');
-        validateAiFile(file, bytes); throwIfAborted(signal);
-        return { scope: { botId: context.botId, ownerId: context.actorId, audience: {
-          ...(context.chat.type === 'private' ? { kind: 'private' as const, userId: context.actorId } : { kind: 'group' as const, chatId: context.chat.id }),
-          ...(context.chat.threadId ? { threadId: context.chat.threadId } : {}) } }, bytes, name: file.name };
-      },
-      deliver: (context, file, signal) => this.deliverNative(context, file, signal),
       allowedTools: context => this.selection(context).preset.tools,
       upsertSkill: (context, skill) => {
         const snapshot = this.store!.getSettings();
@@ -463,8 +452,7 @@ export class AiService implements AiTelegramPort {
         }
         return true;
       },
-      now: this.options.now, network: this.options.extensionNetwork,
-      resources: this.options.resources ?? defaultResourcePolicy });
+      now: this.options.now, network: this.options.extensionNetwork });
     this.extensions.register(this.executor);
     this.automations = new AiAutomations({ store: this.store, select: context => this.selection(context),
       isMember: this.options.isMember ?? (async () => false),
@@ -653,9 +641,7 @@ export class AiService implements AiTelegramPort {
       ...(snapshot.settings.envVars ?? []).map(item => item.credentialRef)])];
     return { ...snapshot, credentials: this.vault ? refs.map(ref => this.vault!.state('instance', ref)) : [],
       status: this.store?.safeStatus() ?? { available: false, schemaVersion: 2, conversations: 0, turns: 0, memories: 0,
-        pendingRuns: 0, records: 0, storageBytes: 0 },
-      sandbox: { qualified: this.extensions?.safeStatus().localEnabled ?? false,
-        reasons: [this.extensions?.safeStatus().localReason ?? 'LOCAL_EXECUTION_NOT_QUALIFIED'] } };
+        pendingRuns: 0, records: 0, storageBytes: 0 } };
   }
 
   async updateSettings(
@@ -2284,7 +2270,7 @@ export class AiService implements AiTelegramPort {
         if (discoveredIds.has('remind.create')) routingHints.push('- Reminders: prefer remind.create for simple timed alarms (zero token cost); use ai.automations.create only when an AI run is needed.');
         if (discoveredIds.has('sauce.search')) routingHints.push('- Reverse image search: call sauce.search for anime scenes (trace.moe), illustrations (SauceNAO), or booru (IQDB).');
         if (discoveredIds.has('emby.search')) routingHints.push('- Media portal: use emby.search / emby.recommend to browse movies/TV and check availability.');
-        if (discoveredIds.has('sprites.exec') || discoveredIds.has('ai.sandbox.local.execute')) routingHints.push('- Computation & files: use sandbox execution for non-trivial calculations, parsing, or scriptable analysis.');
+        if (discoveredIds.has('sprites.exec')) routingHints.push('- Computation & files: use sandbox execution for non-trivial calculations, parsing, or scriptable analysis.');
         if (discoveredIds.has('core.status') || discoveredIds.has('core.logs.export') || discoveredIds.has('ai.admin.inspect')) routingHints.push('- Self-diagnosis: inspect core.status, core.logs.export, and ai.admin.inspect when troubleshooting bot behavior or settings.');
         const toolRoutingBlock = routingHints.length ? `Tool selection guide:\n${routingHints.join('\n')}\n` : '';
 

@@ -134,7 +134,7 @@ function formatRunStatus(language: Locale, status: AiRunStatus): string {
   if (tool === 'ai.search') return detail ? t('bot:ai.statusSearchDetail', { detail }) : t('bot:ai.statusSearch');
   if (tool === 'ai.fetch') return detail ? t('bot:ai.statusFetchDetail', { detail }) : t('bot:ai.statusFetch');
   if (tool === 'ai.preset.invoke') return detail ? t('bot:ai.statusPresetDetail', { detail }) : t('bot:ai.statusPreset');
-  if (tool === 'sprites.exec' || tool === 'sprites.status' || tool.startsWith('ai.sandbox.')) return t('bot:ai.statusSandbox');
+  if (tool === 'sprites.exec' || tool === 'sprites.status') return t('bot:ai.statusSandbox');
   if (tool.startsWith('ai.memory.')) return t('bot:ai.statusMemory');
   if (tool.startsWith('weather.')) return detail ? t('bot:ai.statusWeatherDetail', { detail }) : t('bot:ai.statusWeather');
   if (tool.startsWith('rate.')) return detail ? t('bot:ai.statusRateDetail', { detail }) : t('bot:ai.statusRate');

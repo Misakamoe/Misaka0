@@ -13,7 +13,6 @@ export type AiPersonalSetup = z.infer<typeof aiPersonalSetupSchema>;
 export const aiAdminSnapshotSchema = z.strictObject({
   revision: z.number().int().nonnegative(), settings: aiSettingsSchema,
   credentials: z.array(aiCredentialStateSchema).max(192), status: aiSafeStatusSchema,
-  sandbox: z.strictObject({ qualified: z.boolean(), reasons: z.array(z.string().max(128)).max(16) }),
 });
 export type AiAdminSnapshot = z.infer<typeof aiAdminSnapshotSchema>;
 export const aiAdminSecretUpdateSchema = z.strictObject({ revision: z.number().int().nonnegative(), change: aiCredentialChangeSchema });

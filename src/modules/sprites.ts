@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { request as httpsRequest } from 'node:https';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import {
@@ -6,7 +7,9 @@ import {
   MAX_SPRITES_COMBINED_OUTPUT_BYTES,
   MAX_SPRITES_OUTPUT_CHARS,
   MAX_SPRITES_TIMEOUT_MS,
+  defaultSandboxApiBaseUrl,
   spritesDocumentSchema,
+  type SandboxProvider,
   type SpritesConfigUpdateInput,
   type SpritesConfigView,
   type SpritesDocument,
@@ -56,9 +59,9 @@ const SPRITES_API_VERSION = '2026-12-01';
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 const MAX_EXEC_OUTPUT_BYTES = 65_536;
 
-function normalizeBaseUrl(raw?: string): string {
+function normalizeBaseUrl(raw?: string, provider: SandboxProvider = 'sprites'): string {
   const trimmed = (raw ?? '').trim().replace(/\/+$/, '');
-  if (!trimmed) return DEFAULT_SPRITES_API_BASE_URL;
+  if (!trimmed) return defaultSandboxApiBaseUrl(provider);
   const parsed = new URL(trimmed);
   if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.search || parsed.hash) {
     throw new AppError('INVALID_INPUT');
@@ -224,14 +227,11 @@ export class SpritesService {
     this.cipher = options.cipher;
   }
 
-  setCipher(cipher: SecretCipherPort): void {
-    this.cipher = cipher;
-  }
-
   async initialize(): Promise<void> {
     await this.doc.load({
       schema_version: 1,
       revision: 0,
+      provider: 'sprites',
       enabled: false,
       apiBaseUrl: DEFAULT_SPRITES_API_BASE_URL,
       spriteName: '',
@@ -241,10 +241,12 @@ export class SpritesService {
   }
 
   private view(doc: SpritesDocument): SpritesConfigView {
+    const provider: SandboxProvider = doc.provider ?? 'sprites';
     return {
       revision: doc.revision,
+      provider,
       enabled: doc.enabled,
-      apiBaseUrl: doc.apiBaseUrl || DEFAULT_SPRITES_API_BASE_URL,
+      apiBaseUrl: doc.apiBaseUrl || defaultSandboxApiBaseUrl(provider),
       spriteName: doc.spriteName,
       timeoutMs: doc.timeoutMs,
       requireConfirmation: doc.requireConfirmation,
@@ -261,7 +263,9 @@ export class SpritesService {
   }
 
   async updateConfig(input: SpritesConfigUpdateInput): Promise<SpritesConfigView> {
-    const apiBaseUrl = normalizeBaseUrl(input.apiBaseUrl);
+    const current = this.doc.snapshot();
+    const provider: SandboxProvider = input.provider ?? current.provider ?? 'sprites';
+    const apiBaseUrl = normalizeBaseUrl(input.apiBaseUrl, provider);
     const spriteName = input.spriteName.trim().toLowerCase();
     const trimmedToken = input.token?.trim();
     if (trimmedToken && /[^\x21-\x7e]/.test(trimmedToken)) {
@@ -277,6 +281,7 @@ export class SpritesService {
       if (input.enabled && (!spriteName || !candidate.tokenCipher)) {
         throw new AppError('INVALID_INPUT');
       }
+      candidate.provider = provider;
       candidate.enabled = input.enabled;
       candidate.apiBaseUrl = apiBaseUrl;
       candidate.spriteName = spriteName;
@@ -294,7 +299,29 @@ export class SpritesService {
   }
 
   private async fetchSpriteInfo(doc: SpritesDocument, token: string, signal: AbortSignal): Promise<{ status: string; backend?: string }> {
-    const base = normalizeBaseUrl(doc.apiBaseUrl);
+    const provider: SandboxProvider = doc.provider ?? 'sprites';
+    const base = normalizeBaseUrl(doc.apiBaseUrl, provider);
+    if (provider === 'instabox') {
+      const url = new URL(`${base}/v1/machines/${encodeURIComponent(doc.spriteName)}`);
+      const response = await this.transport({
+        url,
+        method: 'GET',
+        headers: { 'x-api-key': token },
+        signal,
+        timeoutMs: 15_000,
+      });
+      if (response.status === 401 || response.status === 403) throw new AppError('FORBIDDEN');
+      if (response.status === 404) throw new AppError('NOT_FOUND');
+      if (response.status === 429) throw new AppError('CAPACITY');
+      if (response.status < 200 || response.status >= 300) throw new AppError('UNAVAILABLE');
+      let parsed: unknown;
+      try { parsed = JSON.parse(response.body.toString('utf8')); } catch { throw new AppError('INVALID_OUTPUT'); }
+      const root = asRecord(parsed);
+      const data = asRecord(root?.machine) ?? asRecord(root?.data) ?? root;
+      const status = asString(data?.state) || asString(data?.status) || 'unknown';
+      const backend = asString(data?.templateId) || 'instabox';
+      return { status: status.slice(0, 64), backend: backend.slice(0, 64) };
+    }
     const url = new URL(`${base}/v1/sprites/${encodeURIComponent(doc.spriteName)}`);
     const response = await this.transport({
       url,
@@ -319,18 +346,138 @@ export class SpritesService {
     return { status: status.slice(0, 64), ...(backend ? { backend: backend.slice(0, 64) } : {}) };
   }
 
+  private async ensureInstaboxRunning(base: string, machineRef: string, token: string, signal: AbortSignal): Promise<void> {
+    const wakeUrl = new URL(`${base}/v1/machines/${encodeURIComponent(machineRef)}/wake`);
+    const wakeRes = await this.transport({
+      url: wakeUrl,
+      method: 'POST',
+      headers: { 'x-api-key': token, 'content-type': 'application/json' },
+      body: Buffer.from('{}', 'utf8'),
+      signal,
+      timeoutMs: 50_000,
+    });
+    if (wakeRes.status >= 200 && wakeRes.status < 300) return;
+    if (wakeRes.status === 401 || wakeRes.status === 403) throw new AppError('FORBIDDEN');
+    if (wakeRes.status === 404) throw new AppError('NOT_FOUND');
+    if (wakeRes.status === 429) throw new AppError('CAPACITY');
+    // Manual stop/suspend: wake refuses with 409; fall back to /start and poll operation.
+    if (wakeRes.status !== 409) throw new AppError('UNAVAILABLE');
+    const startUrl = new URL(`${base}/v1/machines/${encodeURIComponent(machineRef)}/start`);
+    const startRes = await this.transport({
+      url: startUrl,
+      method: 'POST',
+      headers: {
+        'x-api-key': token,
+        'content-type': 'application/json',
+        'idempotency-key': randomUUID(),
+      },
+      body: Buffer.from('{}', 'utf8'),
+      signal,
+      timeoutMs: 20_000,
+    });
+    if (startRes.status === 401 || startRes.status === 403) throw new AppError('FORBIDDEN');
+    if (startRes.status === 404) throw new AppError('NOT_FOUND');
+    if (startRes.status === 429) throw new AppError('CAPACITY');
+    if (startRes.status < 200 || startRes.status >= 300) throw new AppError('UNAVAILABLE');
+    let parsed: unknown;
+    try { parsed = JSON.parse(startRes.body.toString('utf8')); } catch { return; }
+    const op = asRecord(parsed);
+    const opId = asString(op?.id);
+    if (!opId || asString(op?.state) === 'succeeded') return;
+    const pollUrl = new URL(`${base}/v1/operations/${encodeURIComponent(opId)}?wait=25s`);
+    for (let i = 0; i < 3; i++) {
+      throwIfAborted(signal);
+      const pollRes = await this.transport({
+        url: pollUrl,
+        method: 'GET',
+        headers: { 'x-api-key': token },
+        signal,
+        timeoutMs: 30_000,
+      });
+      if (pollRes.status < 200 || pollRes.status >= 300) throw new AppError('UNAVAILABLE');
+      let pollParsed: unknown;
+      try { pollParsed = JSON.parse(pollRes.body.toString('utf8')); } catch { throw new AppError('INVALID_OUTPUT'); }
+      const state = asString(asRecord(pollParsed)?.state);
+      if (state === 'succeeded') return;
+      if (state === 'failed') throw new AppError('UNAVAILABLE');
+    }
+    throw new AppError('TIMEOUT');
+  }
+
+  private async execInstabox(doc: SpritesDocument, token: string, context: InvocationContext, input: SpritesExecInput): Promise<SpritesExecResult> {
+    const base = normalizeBaseUrl(doc.apiBaseUrl, 'instabox');
+    const timeoutMs = Math.min(input.timeoutMs ?? doc.timeoutMs, MAX_SPRITES_TIMEOUT_MS);
+    const timeoutSeconds = Math.max(1, Math.min(600, Math.ceil(timeoutMs / 1000)));
+    const url = new URL(`${base}/v1/machines/${encodeURIComponent(doc.spriteName)}/exec`);
+    const hasEnv = Boolean(input.env && Object.keys(input.env).length > 0);
+    const body = Buffer.from(JSON.stringify({
+      ...(input.command ? { cmd: input.command } : { argv: input.argv }),
+      ...(input.dir ? { cwd: input.dir } : {}),
+      ...(hasEnv ? { envs: input.env } : {}),
+      timeoutSeconds,
+    }), 'utf8');
+    const sendExec = () => this.transport({
+      url,
+      method: 'POST',
+      headers: {
+        'x-api-key': token,
+        'content-type': 'application/json',
+        accept: 'application/json',
+      },
+      body,
+      signal: context.signal,
+      timeoutMs: timeoutMs + 10_000,
+    });
+    const startedAt = Date.now();
+    let response = await sendExec();
+    if (response.status === 409) {
+      await this.ensureInstaboxRunning(base, doc.spriteName, token, context.signal);
+      response = await sendExec();
+    }
+    const durationMs = Math.max(0, Date.now() - startedAt);
+    if (response.status === 401 || response.status === 403) throw new AppError('FORBIDDEN');
+    if (response.status === 404) throw new AppError('NOT_FOUND');
+    if (response.status === 429) throw new AppError('CAPACITY');
+    if (response.status < 200 || response.status >= 300) throw new AppError('UNAVAILABLE');
+    let parsed: unknown;
+    try { parsed = JSON.parse(response.body.toString('utf8')); } catch { throw new AppError('INVALID_OUTPUT'); }
+    const data = asRecord(parsed);
+    if (!data) throw new AppError('INVALID_OUTPUT');
+    const rawStdout = asString(data.stdout) ?? '';
+    const rawStderr = asString(data.stderr) ?? '';
+    const exitCode = asNumber(data.exitCode) ?? 0;
+    const timedOut = data.timedOut === true;
+    const apiTruncated = data.truncated === true;
+    const clipped = clipExecOutput(
+      redactSecret(rawStdout, token),
+      redactSecret(rawStderr, token),
+    );
+    return {
+      spriteName: doc.spriteName,
+      exitCode: Math.trunc(exitCode),
+      stdout: clipped.stdout,
+      stderr: clipped.stderr,
+      truncated: apiTruncated || clipped.clipped,
+      timedOut,
+      durationMs,
+    };
+  }
+
   async testConnection(signal: AbortSignal): Promise<SpritesTestResult> {
     const doc = this.doc.snapshot();
     if (!doc.spriteName || !doc.tokenCipher) throw new AppError('UNAVAILABLE');
+    const provider: SandboxProvider = doc.provider ?? 'sprites';
     const token = this.openToken(doc);
     const info = await this.fetchSpriteInfo(doc, token, signal);
-    return { ok: true, spriteName: doc.spriteName, status: info.status, ...(info.backend ? { backend: info.backend } : {}) };
+    return { ok: true, provider, spriteName: doc.spriteName, status: info.status, ...(info.backend ? { backend: info.backend } : {}) };
   }
 
   async status(signal: AbortSignal): Promise<SpritesStatusResult> {
     const doc = this.doc.snapshot();
+    const provider: SandboxProvider = doc.provider ?? 'sprites';
     const configured = Boolean(doc.spriteName && doc.tokenCipher);
     const base: SpritesStatusResult = {
+      provider,
       enabled: doc.enabled,
       configured,
       spriteName: doc.spriteName,
@@ -351,7 +498,11 @@ export class SpritesService {
     const doc = this.doc.snapshot();
     if (!doc.enabled || !doc.spriteName || !doc.tokenCipher) throw new AppError('UNAVAILABLE');
     const token = this.openToken(doc);
-    const base = normalizeBaseUrl(doc.apiBaseUrl);
+    const provider: SandboxProvider = doc.provider ?? 'sprites';
+    if (provider === 'instabox') {
+      return this.execInstabox(doc, token, context, input);
+    }
+    const base = normalizeBaseUrl(doc.apiBaseUrl, 'sprites');
     const timeoutMs = Math.min(input.timeoutMs ?? doc.timeoutMs, MAX_SPRITES_TIMEOUT_MS);
     const url = new URL(`${base}/v1/sprites/${encodeURIComponent(doc.spriteName)}/exec`);
     const hasEnv = Boolean(input.env && Object.keys(input.env).length > 0);

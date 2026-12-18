@@ -8,7 +8,6 @@
     "config": "Settings",
     "refresh": "Refresh",
     "target": "Target: repo / branch / path",
-    "revision": "Rev: v{{revision}}",
     "status": "Status: {{enabled}} · Token: {{credential}}",
     "on": "Enabled",
     "off": "Disabled",
@@ -26,11 +25,6 @@
       "html": "HTML",
       "text": "Plain text"
     },
-    "fields": {
-      "source": "body",
-      "tags": "tags"
-    },
-    "input": "Send {{field}}:",
     "awaitingReply": "Send input or tap Cancel.",
     "clear": "Clear",
     "back": "Back",
@@ -309,7 +303,6 @@
     "cleanup": "Cleanup",
     "on": "On",
     "off": "Off",
-    "inherit": "Default",
     "general": "Default",
     "refresh": "Refresh",
     "help": "Commands",
@@ -508,7 +501,6 @@
     "disableConfirm": "Disable relay? Existing contacts are kept.",
     "empty": "No contacts.",
     "open": "Open inbox",
-    "request": "Request contact",
     "accept": "Accept",
     "decline": "Decline",
     "block": "Block",
@@ -543,7 +535,6 @@
     "disclosure": "Only generates a link; do not share subscription URLs containing credentials.",
     "scvWarning": "Warning: scv (skip TLS verify) is enabled.",
     "scvUnknown": "Unknown custom scv value.",
-    "editSource": "Sources",
     "targets": "Target",
     "presets": "Preset",
     "options": "Options",
@@ -674,7 +665,6 @@
     "usage": "/alias\n/alias add help h\n/alias remove help h"
   },
   "cancelled": "Cancelled.",
-  "inputClosed": "Input closed.",
   "privateOnly": "Private chat only.",
   "unknownCommand": "Unknown command. Send /help for commands.",
   "unknownCommandSuggestion": "Unknown command. Did you mean {{commands}}?",

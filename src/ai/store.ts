@@ -72,6 +72,7 @@ function parse<T>(schema: z.ZodType<T>, value: unknown, code: 'INVALID_INPUT' | 
 function stripLegacySettings(raw: unknown): unknown {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
   const copy: Record<string, unknown> = { ...(raw as Record<string, unknown>) };
+  delete copy.sandbox;
   if (copy.limits && typeof copy.limits === 'object' && !Array.isArray(copy.limits)) {
     const limits = { ...(copy.limits as Record<string, unknown>) };
     delete limits.dailyCostMicros;

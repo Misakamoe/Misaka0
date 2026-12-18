@@ -14,7 +14,6 @@ import i18n from './i18n';
 
 const AiAdminPage = lazy(() => import('./AiAdminPage').then((module) => ({ default: module.AiAdminPage })));
 const ModuleConfigPage = lazy(() => import('./ModuleConfigPage').then((module) => ({ default: module.ModuleConfigPage })));
-const nativeModuleConfigs = new Set(['alias', 'rss', 'rate', 'weather', 'subconv', 'relay', 'moderation', 'shuo', 'remind', 'emby', 'sauce']);
 
 function BrandMark() {
   return <span className="brand-mark" aria-hidden="true">
@@ -179,9 +178,7 @@ export function App() {
       </div>}
       {page === 'ai' && <Suspense fallback={<p role="status">{t('state.loading')}</p>}><AiAdminPage onDirty={setDirty} clearSensitive={logout || destination !== undefined} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} /></Suspense>}
       {page === 'modules' && (moduleId ? <>
-        {nativeModuleConfigs.has(moduleId)
-          ? <Suspense fallback={<p role="status">{t('state.loading')}</p>}><ModuleConfigPage moduleId={moduleId} onDirty={setDirty} /></Suspense>
-          : <SettingsPage moduleId={moduleId} onDirty={setDirty} />}
+        <Suspense fallback={<p role="status">{t('state.loading')}</p>}><ModuleConfigPage moduleId={moduleId} onDirty={setDirty} /></Suspense>
         <FabStack>
           <button type="button" className="fab-btn" title={t('modules.back')} aria-label={t('modules.back')} onClick={() => navigate('modules')}>
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15.5 10h-11M9 5.5L4.5 10 9 14.5" /></svg>

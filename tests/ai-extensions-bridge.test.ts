@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { aiDefaults, aiSettingsSchema, type AiSettingsSnapshot } from '../shared/schemas/ai.js';
 import { aiExtensionScopeSchema, aiMcpSettingSchema, type AiExtensionScope, type AiMcpSetting } from '../shared/schemas/ai-extensions.js';
 import type { ActionResult } from '../shared/schemas/index.js';
-import { createAgentExtensions, type OwnedSandboxInput } from '../src/ai/extensions.js';
+import { createAgentExtensions } from '../src/ai/extensions.js';
 import { AppError } from '../src/errors.js';
 import type { InvocationContext } from '../src/actions.js';
 import type { AiHttpTransport } from '../src/ai/transport.js';
@@ -46,10 +46,8 @@ async function fixture() {
         : body.method === 'resources/read' ? { contents: [{ uri: 'private://not-a-local-path', text: 'owned resource' }] } : result }, 200, body.method === 'initialize' ? { 'mcp-session-id': 'session-for-owner' } : {});
   });
   const lookup = vi.fn(async () => [{ address: '8.8.8.8', family: 4 }]);
-  const readOwned = vi.fn(async (): Promise<OwnedSandboxInput> => ({ scope, bytes: Buffer.from('input'), name: '../../ignored-untrusted-name' }));
-  const deliver = vi.fn(async () => {});
   const bridge = createAgentExtensions({ dataDir: core.directory, settings: () => snapshot, credential,
-    authorize, readFile: readOwned, deliver,
+    authorize,
     allowedTools: () => ['rate.convert', 'ai.skills.list', 'ai.skills.load', 'ai.skills.save', 'ai.skills.remove'],
     upsertSkill: (_context, skill) => {
       const existing = [...(snapshot.settings.skills ?? [])];
@@ -81,7 +79,7 @@ async function fixture() {
     snapshot.settings.mcp = [{ ...setting, enabled: true, schemaDigest: reviewed.digest }]; snapshot.revision++;
     request.mockClear(); credential.mockClear(); return reviewed;
   }
-  return { ...core, snapshot, bridge, request, lookup, credential, authorize, readOwned, deliver, human, agent, approveMcp, secret,
+  return { ...core, snapshot, bridge, request, lookup, credential, authorize, human, agent, approveMcp, secret,
     revoke: () => { permitted = false; }, changeTool: () => { toolDescription = 'changed'; }, setResult: (value: unknown) => { result = value; } };
 }
 
@@ -104,7 +102,7 @@ describe('extension Action bridge', () => {
   it('does not initialize disk, secrets, clients or probes until demanded', async () => {
     const f = await fixture();
     expect(f.request).not.toHaveBeenCalled(); expect(f.credential).not.toHaveBeenCalled();
-    expect(f.bridge.safeStatus()).toMatchObject({ localEnabled: false, localRunnerImplemented: true, localReason: 'LOCAL_NOT_PROBED' });
+    expect(f.bridge.safeStatus()).toEqual({ skills: 0, mcp: 0 });
     await expect(readFile(join(f.directory, 'skills', 'catalog.json'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
@@ -204,7 +202,7 @@ describe('extension Action bridge', () => {
     if (proposal.status !== 'pending_confirmation') throw new Error('No approval');
     f.snapshot.revision++;
     expect(await f.executor.confirm(invocation(), proposal.confirmation.token)).toMatchObject({ status: 'failed', error: { code: 'CONFLICT' } });
-    expect(f.readOwned).not.toHaveBeenCalled(); expect(f.credential).not.toHaveBeenCalled(); expect(f.request).not.toHaveBeenCalled();
+    expect(f.credential).not.toHaveBeenCalled(); expect(f.request).not.toHaveBeenCalled();
   });
 
   it('lists only scoped extension IDs, never endpoint credentials or another owner profile', async () => {

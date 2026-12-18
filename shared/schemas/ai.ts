@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { aiMcpSettingSchema, aiSandboxSettingSchema, aiSkillSettingSchema } from './ai-extensions.js';
+import { aiMcpSettingSchema, aiSkillSettingSchema } from './ai-extensions.js';
 
 const integer = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 const positiveId = integer.min(1);
@@ -93,7 +93,6 @@ export const aiSettingsSchema = z.strictObject({
   }).optional(),
   skills: z.array(aiSkillSettingSchema).max(32).optional(),
   mcp: z.array(aiMcpSettingSchema).max(16).optional(),
-  sandbox: aiSandboxSettingSchema.optional(),
   memory: z.strictObject({
     allowDirectGlobalEdit: z.boolean().default(false),
   }).optional(),

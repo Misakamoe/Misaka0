@@ -1,17 +1,14 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { Confirmation, GroupPage, GroupState, LanguagePreference, LogExport, ModuleMetadata, Preference, RuntimeStatus, SettingsDescriptor } from '../../shared/schemas';
-import { languagePreferences } from '../../shared/schemas';
+import type { Confirmation, GroupPage, GroupState, LanguagePreference, Locale, LogExport, ModuleMetadata, Preference, RuntimeStatus, SettingsSnapshot } from '../../shared/schemas';
+import { languagePreferences, supportedLocales } from '../../shared/schemas';
 import { DEFAULT_BOT_TIME_ZONE, formatDateTime } from '../../shared/time';
 import { action, ApiError, errorCode, query } from './api';
 import { ConfirmDialog } from './ConfirmDialog';
 import { FabStack } from './FabStack';
 import { MiuixSelect } from './MiuixSelect';
 import { telegram } from './platform';
-import type { FormSnapshot } from './SchemaForm';
 import { ResourceMetrics } from './ResourceMetrics';
-
-const SchemaForm = lazy(() => import('./SchemaForm').then((module) => ({ default: module.SchemaForm })));
 
 function useResource<T>(path: string, externalVersion = 0) {
   const [data, setData] = useState<T>();
@@ -190,9 +187,9 @@ function RailgunArc({ totalTokens, active }: { totalTokens: number; active: bool
   </div>;
 }
 
-export function StatusPage({ refreshSignal = 0, timeZone = DEFAULT_BOT_TIME_ZONE }: { refreshSignal?: number; timeZone?: string }) {
+export function StatusPage({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: string }) {
   const { t, i18n } = useTranslation();
-  const { data, error, refresh } = useResource<RuntimeStatus>('/api/status', refreshSignal);
+  const { data, error, refresh } = useResource<RuntimeStatus>('/api/status');
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string>();
   const [exportedLog, setExportedLog] = useState<{ filename: string; content: string }>();
@@ -430,42 +427,75 @@ export function GroupsPage({ onDirty, timeZone = DEFAULT_BOT_TIME_ZONE }: { onDi
   </>;
 }
 
-export function SettingsPage({ onDirty, moduleId }: { onDirty(value: boolean): void; moduleId?: string }) {
+export function SettingsPage({ onDirty }: { onDirty(value: boolean): void }) {
   const { t } = useTranslation();
-  const base = moduleId ? `/api/modules/${encodeURIComponent(moduleId)}` : '/api/settings/core';
-  const snapshotPath = moduleId ? `${base}/config` : base;
-  const [snapshot, setSnapshot] = useState<FormSnapshot>();
-  const [descriptor, setDescriptor] = useState<SettingsDescriptor>();
+  const [snapshot, setSnapshot] = useState<SettingsSnapshot>();
+  const [defaultLanguage, setDefaultLanguage] = useState<Locale>('zh-CN');
   const [error, setError] = useState<string>();
-  const [revision, setRevision] = useState(0);
+  const [version, setVersion] = useState(0);
+  const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [reload, setReload] = useState(false);
   const [pending, setPending] = useState<{ confirmation: Confirmation; resolve(): void; reject(error: ApiError): void }>();
   const [confirming, setConfirming] = useState(false);
   useEffect(() => {
     let active = true;
-    setSnapshot(undefined); setDescriptor(undefined); setError(undefined);
-    void Promise.all([query<FormSnapshot>(snapshotPath), query<SettingsDescriptor>(`${base}/schema`)]).then(([values, shape]) => {
-      if (active) { setSnapshot(values); setDescriptor(shape); }
+    setSnapshot(undefined); setError(undefined);
+    void query<SettingsSnapshot>('/api/settings/core').then((values) => {
+      if (active) { setSnapshot(values); setDefaultLanguage(values.saved.defaultLanguage); onDirty(false); }
     }).catch((failure: unknown) => { if (active) setError(errorCode(failure)); });
     return () => { active = false; };
-  }, [base, snapshotPath, revision]);
-  if (!snapshot || !descriptor) return <Loading error={error} retry={() => setRevision((value) => value + 1)} />;
+  }, [version, onDirty]);
+  if (!snapshot) return <Loading error={error} retry={() => setVersion((value) => value + 1)} />;
+  const dirty = defaultLanguage !== snapshot.saved.defaultLanguage;
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    if (busy || !dirty || !snapshot) return;
+    setBusy(true); setSaved(false); setError(undefined);
+    try {
+      const result = await action<SettingsSnapshot>('/api/settings/core', 'PUT', {
+        revision: snapshot.revision,
+        settings: { defaultLanguage },
+      });
+      if (result.status === 'succeeded') {
+        setSnapshot(result.data); setDefaultLanguage(result.data.saved.defaultLanguage); onDirty(false); setSaved(true);
+      } else if (result.status === 'pending_confirmation') {
+        await new Promise<void>((resolve, reject) => setPending({ confirmation: result.confirmation, resolve, reject }));
+      }
+    } catch (failure) {
+      setError(errorCode(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
   return <>
-    {saved && <p role="status" className="notice">{t('state.saved')}</p>}
-    <Suspense fallback={<p role="status">{t('state.loading')}</p>}><SchemaForm key={`${base}-${snapshot.revision}-${revision}`} descriptor={descriptor} snapshot={snapshot} onDirty={(dirty) => { onDirty(dirty); if (dirty) setSaved(false); }} onReload={() => setReload(true)} onSave={async (settings) => {
-      const result = await action<FormSnapshot>(snapshotPath, 'PUT', { revision: snapshot.revision, settings });
-      if (result.status === 'succeeded') { setSnapshot(result.data); setSaved(true); }
-      else if (result.status === 'pending_confirmation') await new Promise<void>((resolve, reject) => setPending({ confirmation: result.confirmation, resolve, reject }));
-    }} /></Suspense>
+    <form className="preferences-form" onSubmit={(event) => { void save(event); }}>
+      {error && <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p>{error === 'CONFLICT' && <button type="button" onClick={() => setVersion((v) => v + 1)}>{t('common:actions.refresh')}</button>}</div>}
+      {saved && <p role="status" className="notice">{t('state.saved')}</p>}
+      <div className="field-label">
+        <span className="field-label-title">
+          <label htmlFor="core-default-language">{t('settings.defaultLanguage')}</label>
+        </span>
+      </div>
+      <MiuixSelect id="core-default-language" value={defaultLanguage} disabled={busy} ariaDescribedBy="core-default-language-help"
+        options={supportedLocales.map((locale) => ({ value: locale, label: t(`common:languages.${locale}`) }))}
+        onChange={(next) => { const locale = next as Locale; setDefaultLanguage(locale); onDirty(locale !== snapshot.saved.defaultLanguage); setSaved(false); }} />
+      <p className="help" id="core-default-language-help">{t('settings.defaultLanguageHelp')}</p>
+      <div className="form-footer" data-dirty={dirty ? 'true' : undefined}>
+        <span className="help">{t(dirty ? 'state.dirty' : 'state.unchanged')}</span>
+        <div className="ai-pill-row">
+          {dirty && <button type="button" disabled={busy} onClick={() => { setDefaultLanguage(snapshot.saved.defaultLanguage); onDirty(false); setSaved(false); setError(undefined); }}>{t('common:actions.cancel')}</button>}
+          <button className="primary" disabled={busy || !dirty}>{t(busy ? 'common:actions.saving' : 'common:actions.save')}</button>
+        </div>
+      </div>
+    </form>
     {pending && <ConfirmDialog title={t('confirmation.settingsTitle')} danger busy={confirming} onCancel={() => { pending.reject(new ApiError('CANCELLED')); setPending(undefined); }} onConfirm={() => {
       if (confirming) return;
       setConfirming(true);
-      void query<FormSnapshot>('/api/confirm', 'POST', { token: pending.confirmation.token }).then((next) => { setSnapshot(next); setSaved(true); pending.resolve(); })
-        .catch((failure: unknown) => pending.reject(failure instanceof ApiError ? failure : new ApiError(errorCode(failure))))
+      void query<SettingsSnapshot>('/api/confirm', 'POST', { token: pending.confirmation.token }).then((next) => {
+        setSnapshot(next); setDefaultLanguage(next.saved.defaultLanguage); onDirty(false); setSaved(true); pending.resolve();
+      }).catch((failure: unknown) => pending.reject(failure instanceof ApiError ? failure : new ApiError(errorCode(failure))))
         .finally(() => { setPending(undefined); setConfirming(false); });
     }}><p>{t('confirmation.settingsHelp')}</p></ConfirmDialog>}
-    {reload && <ConfirmDialog title={t('state.leaveTitle')} confirm={t('state.reload')} onCancel={() => setReload(false)} onConfirm={() => { onDirty(false); setReload(false); setSaved(false); setRevision((value) => value + 1); }}><p>{t('state.reloadHelp')}</p></ConfirmDialog>}
   </>;
 }
 

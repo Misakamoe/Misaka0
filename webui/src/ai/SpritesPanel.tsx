@@ -2,16 +2,20 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Confirmation } from '../../../shared/schemas';
 import {
+  DEFAULT_INSTABOX_API_BASE_URL,
   DEFAULT_SPRITES_API_BASE_URL,
   DEFAULT_SPRITES_TIMEOUT_MS,
   MAX_SPRITES_TIMEOUT_MS,
+  defaultSandboxApiBaseUrl,
   spritesConfigViewSchema,
   spritesTestResultSchema,
+  type SandboxProvider,
   type SpritesConfigView,
   type SpritesTestResult,
 } from '../../../shared/schemas/sprites';
 import { action, ApiError, errorCode, query } from '../api';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { MiuixSelect } from '../MiuixSelect';
 import { NumberInput } from '../NumberInput';
 
 const SPRITE_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/;
@@ -41,6 +45,7 @@ export function SpritesPanel({
   const { t } = useTranslation();
   const [config, setConfig] = useState<SpritesConfigView>();
   const [version, setVersion] = useState(0);
+  const [provider, setProvider] = useState<SandboxProvider>('sprites');
   const [enabled, setEnabled] = useState(false);
   const [spriteName, setSpriteName] = useState('');
   const [apiBaseUrl, setApiBaseUrl] = useState(DEFAULT_SPRITES_API_BASE_URL);
@@ -57,16 +62,27 @@ export function SpritesPanel({
   const [pending, setPending] = useState<Confirmation>();
 
   function applyConfig(view: SpritesConfigView) {
+    const nextProvider = view.provider ?? 'sprites';
     setConfig(view);
+    setProvider(nextProvider);
     setEnabled(view.enabled);
     setSpriteName(view.spriteName);
-    setApiBaseUrl(view.apiBaseUrl || DEFAULT_SPRITES_API_BASE_URL);
+    setApiBaseUrl(view.apiBaseUrl || defaultSandboxApiBaseUrl(nextProvider));
     setTimeoutSec(Math.round(view.timeoutMs / 1000));
     setRequireConfirmation(view.requireConfirmation);
     setToken('');
     setClearToken(false);
     setFormError(undefined);
     setError(undefined);
+  }
+
+  function changeProvider(next: SandboxProvider) {
+    setProvider(next);
+    const trimmedUrl = apiBaseUrl.trim().replace(/\/+$/, '');
+    if (!trimmedUrl || trimmedUrl === DEFAULT_SPRITES_API_BASE_URL || trimmedUrl === DEFAULT_INSTABOX_API_BASE_URL) {
+      setApiBaseUrl(defaultSandboxApiBaseUrl(next));
+    }
+    setTestResult(undefined);
   }
 
   useEffect(() => {
@@ -85,9 +101,10 @@ export function SpritesPanel({
   }, [clearSensitive]);
 
   const dirty = Boolean(config && (
-    enabled !== config.enabled
+    provider !== (config.provider ?? 'sprites')
+    || enabled !== config.enabled
     || spriteName.trim().toLowerCase() !== config.spriteName
-    || (apiBaseUrl.trim() || DEFAULT_SPRITES_API_BASE_URL) !== config.apiBaseUrl
+    || (apiBaseUrl.trim() || defaultSandboxApiBaseUrl(provider)) !== config.apiBaseUrl
     || timeoutSec * 1000 !== config.timeoutMs
     || requireConfirmation !== config.requireConfirmation
     || token.trim().length > 0
@@ -107,7 +124,7 @@ export function SpritesPanel({
     setTestResult(undefined);
 
     const cleanName = spriteName.trim().toLowerCase();
-    const cleanUrl = (apiBaseUrl.trim() || DEFAULT_SPRITES_API_BASE_URL).replace(/\/+$/, '');
+    const cleanUrl = (apiBaseUrl.trim() || defaultSandboxApiBaseUrl(provider)).replace(/\/+$/, '');
     const cleanToken = token.trim();
     const effectiveHasToken = clearToken ? false : Boolean(cleanToken || config.hasToken);
     const timeoutMs = Math.round(timeoutSec * 1000);
@@ -133,6 +150,7 @@ export function SpritesPanel({
     try {
       const result = await action<unknown>('/api/sprites/config', 'PUT', {
         revision: config.revision,
+        provider,
         enabled,
         apiBaseUrl: cleanUrl,
         spriteName: cleanName,
@@ -237,18 +255,29 @@ export function SpritesPanel({
           <p className="help">{t('ai.sprites.scopeNote')}</p>
         </div>
 
-        <div>
-          <label htmlFor="ai-sprites-name">{t('ai.sprites.spriteName')}</label>
-          <input id="ai-sprites-name" className="mono" type="text" maxLength={64} value={spriteName} disabled={locked}
-            placeholder="misaka-box" autoComplete="off" onChange={e => setSpriteName(e.target.value)} />
-          <p className="help">{t('ai.sprites.spriteNameHelp')}</p>
+        <div className="full">
+          <label htmlFor="ai-sprites-provider">{t('ai.sprites.provider')}</label>
+          <MiuixSelect id="ai-sprites-provider" value={provider} disabled={locked}
+            options={[
+              { value: 'sprites', label: t('ai.sprites.providers.sprites') },
+              { value: 'instabox', label: t('ai.sprites.providers.instabox') },
+            ]}
+            onChange={value => changeProvider(value as SandboxProvider)} />
+          <p className="help">{t(`ai.sprites.providerHelp.${provider}`)}</p>
         </div>
 
         <div>
-          <label htmlFor="ai-sprites-token">{t('ai.sprites.token')}</label>
+          <label htmlFor="ai-sprites-name">{t(provider === 'instabox' ? 'ai.sprites.machineName' : 'ai.sprites.spriteName')}</label>
+          <input id="ai-sprites-name" className="mono" type="text" maxLength={64} value={spriteName} disabled={locked}
+            placeholder={provider === 'instabox' ? 'm_... or mybox' : 'misaka-box'} autoComplete="off" onChange={e => setSpriteName(e.target.value)} />
+          <p className="help">{t(provider === 'instabox' ? 'ai.sprites.machineNameHelp' : 'ai.sprites.spriteNameHelp')}</p>
+        </div>
+
+        <div>
+          <label htmlFor="ai-sprites-token">{t(provider === 'instabox' ? 'ai.sprites.apiKey' : 'ai.sprites.token')}</label>
           <input id="ai-sprites-token" type="password" maxLength={2048} value={token} disabled={locked || clearToken}
             autoComplete="new-password"
-            placeholder={t(config.hasToken ? 'ai.sprites.tokenKeepPlaceholder' : 'ai.sprites.tokenPlaceholder')}
+            placeholder={t(config.hasToken ? 'ai.sprites.tokenKeepPlaceholder' : provider === 'instabox' ? 'ai.sprites.apiKeyPlaceholder' : 'ai.sprites.tokenPlaceholder')}
             onChange={e => setToken(e.target.value)} />
           <p className="help">{t('ai.writeOnly')}</p>
           {config.hasToken && <div className="ai-check-row" style={{ marginTop: 6 }}>
@@ -262,7 +291,7 @@ export function SpritesPanel({
         <div>
           <label htmlFor="ai-sprites-url">{t('ai.sprites.apiBaseUrl')}</label>
           <input id="ai-sprites-url" className="mono" type="url" maxLength={512} value={apiBaseUrl} disabled={locked}
-            placeholder={DEFAULT_SPRITES_API_BASE_URL} autoComplete="off" onChange={e => setApiBaseUrl(e.target.value)} />
+            placeholder={defaultSandboxApiBaseUrl(provider)} autoComplete="off" onChange={e => setApiBaseUrl(e.target.value)} />
           <p className="help">{t('ai.sprites.apiBaseUrlHelp')}</p>
         </div>
 

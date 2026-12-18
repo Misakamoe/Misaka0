@@ -8,7 +8,6 @@
     "config": "公開設定",
     "refresh": "更新",
     "target": "対象：リポジトリ / ブランチ / パス",
-    "revision": "版：v{{revision}}",
     "status": "状態：{{enabled}} · Token：{{credential}}",
     "on": "有効",
     "off": "無効",
@@ -26,11 +25,6 @@
       "html": "HTML",
       "text": "プレーンテキスト"
     },
-    "fields": {
-      "source": "本文",
-      "tags": "タグ"
-    },
-    "input": "{{field}}を送信してください：",
     "awaitingReply": "内容を送信するか、キャンセルを押してください。",
     "clear": "クリア",
     "back": "戻る",
@@ -309,7 +303,6 @@
     "cleanup": "サービス整理",
     "on": "オン",
     "off": "オフ",
-    "inherit": "既定",
     "general": "既定",
     "refresh": "更新",
     "help": "コマンド一覧",
@@ -508,7 +501,6 @@
     "disableConfirm": "リレーを無効にしますか？既存の連絡先は保持されます。",
     "empty": "連絡先はありません。",
     "open": "受信箱を開く",
-    "request": "連絡を申請",
     "accept": "承認",
     "decline": "拒否",
     "block": "ブロック",
@@ -543,7 +535,6 @@
     "disclosure": "変換リンクのみ生成します。認証情報付き URL は公開しないでください。",
     "scvWarning": "注意：scv（証明書検証スキップ）が有効です。",
     "scvUnknown": "カスタム scv パラメータを認識できません。",
-    "editSource": "ソース編集",
     "targets": "クライアント",
     "presets": "プリセット",
     "options": "オプション",
@@ -674,7 +665,6 @@
     "usage": "/alias\n/alias add help ヘルプ\n/alias remove help ヘルプ"
   },
   "cancelled": "キャンセルしました。",
-  "inputClosed": "入力を終了しました。",
   "privateOnly": "個人チャット専用です。",
   "unknownCommand": "不明なコマンドです。/help をご確認ください。",
   "unknownCommandSuggestion": "不明なコマンドです。{{commands}} ではありませんか？",

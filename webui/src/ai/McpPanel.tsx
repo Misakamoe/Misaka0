@@ -204,6 +204,78 @@ function transportTargetSummary(profile: AiMcpSetting): string {
   return profile.endpoint ?? '';
 }
 
+function encodeKeyValueRows(
+  rows: readonly KeyValueRow[],
+  id: string,
+  prefix: string,
+  trimValue: boolean,
+  credentials: AiCredentialChange[],
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  rows.forEach((row, idx) => {
+    const k = row.key.trim();
+    const v = trimValue ? row.value.trim() : row.value;
+    if (!k) return;
+    if (row.secret && v && !isVaultOrEnvRef(v)) {
+      const ref = vaultRefFor(id, `${prefix}_${idx}_${k}`);
+      credentials.push({ operation: 'replace', ref, value: v });
+      out[k] = ref;
+    } else {
+      out[k] = v;
+    }
+  });
+  return out;
+}
+
+function McpKvEditor({
+  label,
+  rows,
+  maxRows,
+  locked,
+  mono,
+  keyPlaceholder,
+  keyAria,
+  valueAria,
+  addLabel,
+  encryptLabel,
+  onChange,
+}: {
+  label: string;
+  rows: KeyValueRow[];
+  maxRows: number;
+  locked: boolean;
+  mono?: boolean;
+  keyPlaceholder: string;
+  keyAria: string;
+  valueAria: string;
+  addLabel: string;
+  encryptLabel: string;
+  onChange(next: KeyValueRow[]): void;
+}) {
+  return <div className="full">
+    <div className="ai-pill-row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
+      <label>{label}</label>
+      <button type="button" disabled={locked || rows.length >= maxRows} onClick={() => onChange([
+        ...rows, { id: nextRowId(), key: '', value: '', secret: false },
+      ])}>{addLabel}</button>
+    </div>
+    {rows.map(row => <div key={row.id} className="ai-pill-row" style={{ marginBottom: 6 }}>
+      <input aria-label={keyAria} className={mono ? 'mono' : undefined} placeholder={keyPlaceholder} value={row.key} disabled={locked}
+        onChange={e => onChange(rows.map(r => r.id === row.id ? { ...r, key: e.target.value, secret: r.secret || looksSecretKey(e.target.value) } : r))} />
+      <input aria-label={valueAria} className={mono ? 'mono' : undefined} type={row.secret && !isVaultOrEnvRef(row.value) ? 'password' : 'text'}
+        placeholder="value or ${ENV_VAR}" value={row.value} disabled={locked}
+        onChange={e => onChange(rows.map(r => r.id === row.id ? { ...r, value: e.target.value } : r))} />
+      <label className="checkbox-label" style={{ whiteSpace: 'nowrap' }}>
+        <input type="checkbox" checked={row.secret} disabled={locked}
+          onChange={e => onChange(rows.map(r => r.id === row.id ? { ...r, secret: e.target.checked } : r))} />
+        <span>{encryptLabel}</span>
+      </label>
+      <button type="button" className="danger-text" disabled={locked}
+        onClick={() => onChange(rows.filter(r => r.id !== row.id))}>×</button>
+    </div>)}
+  </div>;
+}
+
 export function McpPanel({
   settings, available, disabled, onDirty, onBusy, onReload, onActivate,
 }: {
@@ -272,19 +344,7 @@ export function McpPanel({
     const credentials: AiCredentialChange[] = [];
 
     if (state.transport === 'stdio') {
-      const env: Record<string, string> = {};
-      state.env.forEach((row, idx) => {
-        const k = row.key.trim();
-        const v = row.value;
-        if (!k) return;
-        if (row.secret && v && !isVaultOrEnvRef(v)) {
-          const ref = vaultRefFor(id, `env_${idx}_${k}`);
-          credentials.push({ operation: 'replace', ref, value: v });
-          env[k] = ref;
-        } else {
-          env[k] = v;
-        }
-      });
+      const env = encodeKeyValueRows(state.env, id, 'env', false, credentials);
       const profile = aiMcpSettingSchema.parse({
         id,
         enabled: enable,
@@ -311,19 +371,7 @@ export function McpPanel({
       credentialRef = credentialRef && credentialRef.startsWith('vault:') ? credentialRef : vaultRefFor(id, 'token');
       credentials.push({ operation: 'replace', ref: credentialRef, value: state.newToken.trim() });
     }
-    const headers: Record<string, string> = {};
-    state.headers.forEach((row, idx) => {
-      const k = row.key.trim();
-      const v = row.value.trim();
-      if (!k) return;
-      if (row.secret && v && !isVaultOrEnvRef(v)) {
-        const ref = vaultRefFor(id, `hdr_${idx}_${k}`);
-        credentials.push({ operation: 'replace', ref, value: v });
-        headers[k] = ref;
-      } else {
-        headers[k] = v;
-      }
-    });
+    const headers = encodeKeyValueRows(state.headers, id, 'hdr', true, credentials);
     const profile = aiMcpSettingSchema.parse({
       id,
       enabled: enable,
@@ -648,28 +696,10 @@ export function McpPanel({
             <input id="mcp-timeout" type="number" min={5} max={120} value={editor.timeoutSeconds} disabled={locked} placeholder="25"
               onChange={e => setEditor({ ...editor, timeoutSeconds: e.target.value })} />
           </div>
-          <div className="full">
-            <div className="ai-pill-row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
-              <label>{t('ai.mcp.fields.headers')}</label>
-              <button type="button" disabled={locked || editor.headers.length >= 16} onClick={() => setEditor({
-                ...editor, headers: [...editor.headers, { id: nextRowId(), key: '', value: '', secret: false }],
-              })}>{t('ai.mcp.fields.addRow')}</button>
-            </div>
-            {editor.headers.map(row => <div key={row.id} className="ai-pill-row" style={{ marginBottom: 6 }}>
-              <input aria-label="Header name" placeholder="X-Api-Key" value={row.key} disabled={locked}
-                onChange={e => setEditor({ ...editor, headers: editor.headers.map(r => r.id === row.id ? { ...r, key: e.target.value, secret: r.secret || looksSecretKey(e.target.value) } : r) })} />
-              <input aria-label="Header value" type={row.secret && !isVaultOrEnvRef(row.value) ? 'password' : 'text'}
-                placeholder="value or ${ENV_VAR}" value={row.value} disabled={locked}
-                onChange={e => setEditor({ ...editor, headers: editor.headers.map(r => r.id === row.id ? { ...r, value: e.target.value } : r) })} />
-              <label className="checkbox-label" style={{ whiteSpace: 'nowrap' }}>
-                <input type="checkbox" checked={row.secret} disabled={locked}
-                  onChange={e => setEditor({ ...editor, headers: editor.headers.map(r => r.id === row.id ? { ...r, secret: e.target.checked } : r) })} />
-                <span>{t('ai.mcp.fields.encrypt')}</span>
-              </label>
-              <button type="button" className="danger-text" disabled={locked}
-                onClick={() => setEditor({ ...editor, headers: editor.headers.filter(r => r.id !== row.id) })}>×</button>
-            </div>)}
-          </div>
+          <McpKvEditor label={t('ai.mcp.fields.headers')} rows={editor.headers} maxRows={16} locked={locked}
+            keyPlaceholder="X-Api-Key" keyAria="Header name" valueAria="Header value"
+            addLabel={t('ai.mcp.fields.addRow')} encryptLabel={t('ai.mcp.fields.encrypt')}
+            onChange={headers => setEditor({ ...editor, headers })} />
         </> : <>
           <div>
             <label htmlFor="mcp-command">{t('ai.mcp.fields.command')}</label>
@@ -693,28 +723,10 @@ export function McpPanel({
             <input id="mcp-cwd" className="mono" value={editor.cwd} disabled={locked} placeholder="/work"
               onChange={e => setEditor({ ...editor, cwd: e.target.value, schemaDigest: undefined })} />
           </div>
-          <div className="full">
-            <div className="ai-pill-row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
-              <label>{t('ai.mcp.fields.env')}</label>
-              <button type="button" disabled={locked || editor.env.length >= 32} onClick={() => setEditor({
-                ...editor, env: [...editor.env, { id: nextRowId(), key: '', value: '', secret: false }],
-              })}>{t('ai.mcp.fields.addRow')}</button>
-            </div>
-            {editor.env.map(row => <div key={row.id} className="ai-pill-row" style={{ marginBottom: 6 }}>
-              <input aria-label="Env name" className="mono" placeholder="API_KEY" value={row.key} disabled={locked}
-                onChange={e => setEditor({ ...editor, env: editor.env.map(r => r.id === row.id ? { ...r, key: e.target.value, secret: r.secret || looksSecretKey(e.target.value) } : r) })} />
-              <input aria-label="Env value" className="mono" type={row.secret && !isVaultOrEnvRef(row.value) ? 'password' : 'text'}
-                placeholder="value or ${ENV_VAR}" value={row.value} disabled={locked}
-                onChange={e => setEditor({ ...editor, env: editor.env.map(r => r.id === row.id ? { ...r, value: e.target.value } : r) })} />
-              <label className="checkbox-label" style={{ whiteSpace: 'nowrap' }}>
-                <input type="checkbox" checked={row.secret} disabled={locked}
-                  onChange={e => setEditor({ ...editor, env: editor.env.map(r => r.id === row.id ? { ...r, secret: e.target.checked } : r) })} />
-                <span>{t('ai.mcp.fields.encrypt')}</span>
-              </label>
-              <button type="button" className="danger-text" disabled={locked}
-                onClick={() => setEditor({ ...editor, env: editor.env.filter(r => r.id !== row.id) })}>×</button>
-            </div>)}
-          </div>
+          <McpKvEditor label={t('ai.mcp.fields.env')} rows={editor.env} maxRows={32} locked={locked} mono
+            keyPlaceholder="API_KEY" keyAria="Env name" valueAria="Env value"
+            addLabel={t('ai.mcp.fields.addRow')} encryptLabel={t('ai.mcp.fields.encrypt')}
+            onChange={env => setEditor({ ...editor, env })} />
         </>}
 
         {groups.length > 0 && <div className="full">
