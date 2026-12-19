@@ -2106,6 +2106,9 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     if (ctx.update.my_chat_member) { await handleMembership(ctx); await moderation.events(ctx); return; }
     if (ctx.update.channel_post) { await handleChannelPost(ctx); return; }
     const serviceMessage = ctx.update.message;
+    if (serviceMessage && serviceMessage.chat.type !== 'private') {
+      ai.observeChatActivity(serviceMessage.chat.id, messageTopicId(serviceMessage), serviceMessage.message_id);
+    }
     if (serviceMessage && ['group', 'supergroup'].includes(serviceMessage.chat.type)
       && !serviceMessage.business_connection_id && !serviceMessage.sender_business_bot && !serviceMessage.guest_query_id
       && (serviceMessage.migrate_to_chat_id || serviceMessage.migrate_from_chat_id)) {

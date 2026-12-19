@@ -365,7 +365,7 @@ describe('AI delivery control lane', () => {
     expect(drafts[0]!.payload).toMatchObject({ can_stop: true, keep_on_stop: true, draft_id: expect.any(Number) });
     expect(drafts[1]!.payload).toMatchObject({ rich_message: { skip_entity_detection: true,
       blocks: [
-        { type: 'thinking', text: translator('en')('bot:ai.statusGenerating') },
+        { type: 'thinking', text: `💭 ${translator('en')('bot:ai.statusGenerating')}` },
         { type: 'paragraph', text: ['partial ', { type: 'bold', text: '19' }] },
       ] } });
     const text = '<script>literal</script> **formatted** /help @admin';
@@ -1457,13 +1457,13 @@ describe('AI management panel lifecycle', () => {
 
     await delivery.started(t, controller.signal);
     const firstDraft = f.calls.filter(c => c.method === 'sendRichMessageDraft').at(-1)!.payload.rich_message as { blocks: Array<{ type: string; text?: unknown; blocks?: unknown[] }> };
-    expect(firstDraft.blocks[0]).toEqual({ type: 'thinking', text: translator('en')('bot:ai.started') });
+    expect(firstDraft.blocks[0]).toEqual({ type: 'thinking', text: `💭 ${translator('en')('bot:ai.started')}` });
 
     const longReasoning = Array.from({ length: 12 }, (_, i) => `Thought line ${i + 1}`).join('\n');
     await delivery.reasoning!(t, longReasoning, controller.signal);
     await vi.advanceTimersByTimeAsync(800);
     const reasoningDraft = f.calls.filter(c => c.method === 'sendRichMessageDraft').at(-1)!.payload.rich_message as { blocks: Array<{ type: string; text?: unknown; blocks?: Array<{ text: string }> }> };
-    expect(reasoningDraft.blocks[0]).toEqual({ type: 'thinking', text: translator('en')('bot:ai.statusThinking') });
+    expect(reasoningDraft.blocks[0]).toEqual({ type: 'thinking', text: `💭 ${translator('en')('bot:ai.statusThinking')}` });
     expect(reasoningDraft.blocks[1]?.type).toBe('blockquote');
     const previewReasoning = reasoningDraft.blocks[1]!.blocks![0]!.text;
     expect(previewReasoning.split('\n').length).toBeLessThanOrEqual(6);
@@ -1473,12 +1473,12 @@ describe('AI management panel lifecycle', () => {
     await delivery.status!(t, { phase: 'tool', tool: 'ai.search', detail: 'telegram rich api' }, controller.signal);
     await vi.advanceTimersByTimeAsync(800);
     const toolDraft = f.calls.filter(c => c.method === 'sendRichMessageDraft').at(-1)!.payload.rich_message as { blocks: Array<{ type: string; text?: string }> };
-    expect(toolDraft.blocks[0]).toEqual({ type: 'thinking', text: 'Searching: telegram rich api' });
+    expect(toolDraft.blocks[0]).toEqual({ type: 'thinking', text: '💭 Searching: telegram rich api' });
 
     await delivery.progress(t, '# Streaming Demo\n\nAnswer body', controller.signal);
     await vi.advanceTimersByTimeAsync(800);
     const streamDraft = f.calls.filter(c => c.method === 'sendRichMessageDraft').at(-1)!.payload.rich_message as { blocks: Array<{ type: string; text?: string; size?: number }> };
-    expect(streamDraft.blocks[0]).toEqual({ type: 'thinking', text: translator('en')('bot:ai.statusGenerating') });
+    expect(streamDraft.blocks[0]).toEqual({ type: 'thinking', text: `💭 ${translator('en')('bot:ai.statusGenerating')}` });
     expect(streamDraft.blocks[1]).toEqual({ type: 'heading', size: 1, text: 'Streaming Demo' });
 
     await delivery.completed(t, '# Streaming Demo\n\nAnswer body', controller.signal);
@@ -1504,9 +1504,67 @@ describe('AI management panel lifecycle', () => {
     await vi.advanceTimersByTimeAsync(800);
     const latest = f.calls.filter(c => c.method === 'sendRichMessageDraft').at(-1)!.payload.rich_message as { blocks: Array<{ type: string; text?: string }> };
     expect(latest.blocks).toEqual([
-      { type: 'thinking', text: translator('en')('bot:ai.statusGenerating') },
+      { type: 'thinking', text: `💭 ${translator('en')('bot:ai.statusGenerating')}` },
       { type: 'paragraph', text: 'Actual token' },
     ]);
     await delivery.retire(t);
+  });
+
+  it('relocates completed group replies to bottom with reply_parameters when newer messages arrive in the same topic', async () => {
+    vi.useFakeTimers();
+    const f = fixture();
+    const s = new AbortController().signal;
+    const mention = update('@offline_bot hello', {
+      chat: -100,
+      thread: 9,
+      extra: { entities: [{ type: 'mention', offset: 0, length: 12 }] },
+    });
+    const triggerMessageId = mention.message!.message_id;
+    await f.bot.handleUpdate(mention);
+    const runTarget = target(-100, 9, 3, 'run-1');
+
+    await f.delivery().started(runTarget, s);
+    const placeholder = f.messages[0]!;
+    expect(f.calls.find(c => c.method === 'sendRichMessage')?.payload).toMatchObject({
+      chat_id: -100,
+      message_thread_id: 9,
+      reply_parameters: { message_id: triggerMessageId, allow_sending_without_reply: true },
+    });
+
+    await f.delivery().progress(runTarget, 'Streaming **draft**', s);
+    await vi.advanceTimersByTimeAsync(800);
+
+    // Activity in a different topic must not mark this topic's placeholder as superseded.
+    await f.bot.handleUpdate(update('chatter in another topic', { actor: 4, chat: -100, thread: 10 }));
+    // Activity in the same topic supersedes the placeholder.
+    await f.bot.handleUpdate(update('someone chimed in', { actor: 4, chat: -100, thread: 9 }));
+
+    const finalId = await f.delivery().completed(runTarget, 'Final **answer** at bottom', s);
+    const sendCalls = f.calls.filter(c => c.method === 'sendRichMessage');
+    expect(sendCalls).toHaveLength(2);
+    expect(sendCalls[1]!.payload).toMatchObject({
+      chat_id: -100,
+      message_thread_id: 9,
+      protect_content: false,
+      reply_parameters: { message_id: triggerMessageId, allow_sending_without_reply: true },
+      rich_message: { blocks: [{ type: 'paragraph', text: ['Final ', { type: 'bold', text: 'answer' }, ' at bottom'] }] },
+    });
+    expect(finalId).not.toBe(placeholder.message_id);
+    expect(f.calls.some(c => c.method === 'deleteMessage' && c.payload.chat_id === -100 && c.payload.message_id === placeholder.message_id)).toBe(true);
+  });
+
+  it('keeps quiet group replies in place when activity only occurs in another topic', async () => {
+    vi.useFakeTimers();
+    const f = fixture();
+    const s = new AbortController().signal;
+    const runTarget = target(-100, 9, 3, 'run-1');
+    await f.delivery().started(runTarget, s);
+    const placeholder = f.messages[0]!;
+
+    await f.bot.handleUpdate(update('other topic noise', { actor: 4, chat: -100, thread: 10 }));
+    const finalId = await f.delivery().completed(runTarget, 'Still in place', s);
+    expect(finalId).toBe(placeholder.message_id);
+    expect(f.calls.filter(c => c.method === 'sendRichMessage')).toHaveLength(1);
+    expect(f.calls.some(c => c.method === 'deleteMessage')).toBe(false);
   });
 });

@@ -41,12 +41,13 @@ type Proposal = { key: string; runId?: string; expiresAt: number; digest: string
   work?: Promise<void>; failed?: ReturnType<typeof safeError>['code'] };
 type Run = {
   target: AiDeliveryTarget; controller: AbortController; signal: AbortSignal; turnSignal: AbortSignal; detach: () => void;
-  draftId: number; messageId?: number; panel: Panel<Controls>; text: string; reasoning?: string; statusText?: string;
+  draftId: number; messageId?: number; triggerMessageId?: number; supersededByNewerMessage?: boolean;
+  panel: Panel<Controls>; text: string; reasoning?: string; statusText?: string;
   toolStatusActive: boolean; hasOutput: boolean;
   nextAt: number; timer?: ReturnType<typeof setTimeout>; work?: Promise<void>; retirement?: Promise<void>; finalizing: boolean; uncertain: boolean;
   approvedMessages?: number[];
 };
-type Album = { context: InvocationContext; files: AiCapturedFile[]; text: string; replyTo?: number; invalid: boolean; timer: ReturnType<typeof setTimeout> };
+type Album = { context: InvocationContext; files: AiCapturedFile[]; text: string; replyTo?: number; triggerMessageId?: number; invalid: boolean; timer: ReturnType<typeof setTimeout> };
 
 export interface AiAdapterDependencies {
   ai?: AiTelegramPort;
@@ -348,6 +349,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
   const exports = new Map<string, { key: string; controller: AbortController; work?: Promise<void> }>();
   const albums = new Map<string, Album>();
   const closedAlbums = new Map<string, number>();
+  const triggerMessages = new Map<string, number>();
   const pending = new Set<Promise<unknown>>();
   let cacheTimer: ReturnType<typeof setTimeout> | undefined;
   let backoffUntil = 0;
@@ -356,6 +358,29 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     void task.then(() => pending.delete(task), () => pending.delete(task));
     return task;
   };
+  function rememberTriggerMessage(runId: string, messageId: number): void {
+    const existing = runs.get(runId);
+    if (existing) {
+      existing.triggerMessageId ??= messageId;
+      return;
+    }
+    if (triggerMessages.size >= 256) {
+      const oldest = triggerMessages.keys().next().value;
+      if (oldest !== undefined) triggerMessages.delete(oldest);
+    }
+    triggerMessages.set(runId, messageId);
+  }
+  function observeChatActivity(chatId: number, threadId: number | undefined, messageId: number): void {
+    for (const run of runs.values()) {
+      if (run.target.chat.type !== 'private'
+        && run.target.chat.id === chatId
+        && (run.target.chat.threadId ?? 0) === (threadId ?? 0)
+        && run.messageId !== undefined
+        && messageId > run.messageId) {
+        run.supersededByNewerMessage = true;
+      }
+    }
+  }
   function pruneCaches() {
     if (cacheTimer) clearTimeout(cacheTimer);
     cacheTimer = undefined;
@@ -693,7 +718,10 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       await Promise.allSettled(draining);
       await Promise.all([panels.close(run.panel, reason),
         panels.closeOwned(scopeKey(run.target), reason, panel => panel.value.runId === run.target.runId)]);
-    }).finally(() => { if (runs.get(run.target.runId) === run) runs.delete(run.target.runId); }));
+    }).finally(() => {
+      triggerMessages.delete(run.target.runId);
+      if (runs.get(run.target.runId) === run) runs.delete(run.target.runId);
+    }));
     return run.retirement;
   }
   function bindSignal(run: Run, turnSignal: AbortSignal) {
@@ -724,7 +752,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     let content: StructuredMessage;
     if (run.target.chat.type === 'private') {
       // Native RichBlockThinking renders Telegram's shimmering status header above streaming content (draft-only).
-      const blocks: StructuredMessage['blocks'] = [{ type: 'thinking', text: thinkingLabel }];
+      const blocks: StructuredMessage['blocks'] = [{ type: 'thinking', text: `💭 ${thinkingLabel}` }];
       if (hasVisibleOutput) {
         const rendered = await answer(visibleOutput, deps.logger);
         blocks.push(...rendered.blocks);
@@ -835,22 +863,37 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
         return sentIds.length > 1 ? sentIds : sentIds[0];
       }
       const sentIds: number[] = [];
-      if (run.messageId !== undefined) {
-        await track(api(s => bot.api.editMessageText(target.chat.id, run.messageId!, chunks[0]!, {
-          reply_markup: { inline_keyboard: [] },
-        }, s), run.signal, true));
-        sentIds.push(run.messageId);
+      const replyOpts = run.triggerMessageId === undefined
+        ? {}
+        : { reply_parameters: { message_id: run.triggerMessageId, allow_sending_without_reply: true } };
+      const relocateToBottom = run.messageId === undefined || Boolean(run.supersededByNewerMessage) || chunks.length > 1;
+      if (relocateToBottom) {
+        const stalePlaceholderId = run.messageId;
+        for (const [index, chunk] of chunks.entries()) {
+          const message = await track(api(s => bot.api.sendRichMessage(target.chat.id, chunk, {
+            message_thread_id: target.chat.threadId,
+            protect_content: false,
+            ...(index === 0 ? replyOpts : {}),
+          }, s), run.signal, true));
+          sentIds.push(message.message_id);
+          observeChatActivity(target.chat.id, target.chat.threadId, message.message_id);
+        }
+        await cleanupApproved();
+        // Do not let the expiry hook edit or overwrite the relocated/deleted placeholder.
+        run.panel.messageId = undefined;
+        if (stalePlaceholderId !== undefined) {
+          await bot.api.deleteMessage(target.chat.id, stalePlaceholderId, telegramSignal(signal)).catch(() => undefined);
+        }
+        return sentIds.length > 1 ? sentIds : sentIds[0];
       }
-      for (const chunk of chunks.slice(1)) {
-        const message = await track(api(s => bot.api.sendRichMessage(target.chat.id, chunk, {
-          message_thread_id: target.chat.threadId, protect_content: false,
-        }, s), run.signal, true));
-        sentIds.push(message.message_id);
-      }
+      await track(api(s => bot.api.editMessageText(target.chat.id, run.messageId!, chunks[0]!, {
+        reply_markup: { inline_keyboard: [] },
+      }, s), run.signal, true));
+      sentIds.push(run.messageId!);
       await cleanupApproved();
       // Do not let the expiry hook overwrite the completed answer.
       run.panel.messageId = undefined;
-      return sentIds.length > 1 ? sentIds : sentIds[0];
+      return sentIds[0];
     } catch (error) { run.uncertain = safeError(error).code === 'OUTCOME_UNKNOWN'; throw error; }
     finally { await retire(run, 'used'); }
   }
@@ -866,9 +909,11 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
         action: 'ai.run.stop', input: { runId: target.runId }, style: 'danger' }] });
       let draftId: number;
       do { draftId = randomInt(1, 2_147_483_647); } while ([...runs.values()].some(run => run.draftId === draftId));
+      const triggerMessageId = triggerMessages.get(target.runId);
+      triggerMessages.delete(target.runId);
       const startedText = translator(target.language)('bot:ai.started');
       const run: Run = { target: { ...target, chat: { ...target.chat } }, controller, signal: combined, turnSignal,
-        detach: () => undefined, panel, draftId,
+        detach: () => undefined, panel, draftId, ...(triggerMessageId === undefined ? {} : { triggerMessageId }),
         text: startedText, statusText: startedText, toolStatusActive: false, hasOutput: false, nextAt: 0, finalizing: false, uncertain: false };
       runs.set(target.runId, run);
       bindSignal(run, turnSignal);
@@ -883,8 +928,10 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
             skip_entity_detection: true,
           }, {
             message_thread_id: target.chat.threadId,
+            ...(triggerMessageId === undefined ? {} : { reply_parameters: { message_id: triggerMessageId, allow_sending_without_reply: true } }),
           }, s), combined, true));
           run.messageId = message.message_id;
+          observeChatActivity(target.chat.id, target.chat.threadId, message.message_id);
           await panels.attach(panel, message.message_id);
         }
       } catch (error) {
@@ -954,6 +1001,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       const message = await track(api(s => bot.api.sendRichMessage(target.chat.id, content, {
         message_thread_id: target.chat.threadId,
       }, s), AbortSignal.any([run.signal, turnSignal]), true));
+      if (target.chat.type !== 'private') observeChatActivity(target.chat.id, target.chat.threadId, message.message_id);
       await panels.attach(panel, message.message_id);
       return message.message_id;
     },
@@ -1015,6 +1063,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
           ? bot.api.sendPhoto(target.chat.id, input, options, s)
           : file.mimeType === 'audio/mpeg' ? bot.api.sendAudio(target.chat.id, input, options, s)
             : bot.api.sendDocument(target.chat.id, input, { ...options, disable_content_type_detection: true }, s), run.signal, true));
+        if (target.chat.type !== 'private') observeChatActivity(target.chat.id, target.chat.threadId, sent.message_id);
         return sent.message_id;
       } catch (error) { run.uncertain = safeError(error).code === 'OUTCOME_UNKNOWN'; throw error; }
     },
@@ -1027,7 +1076,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
   }
   deps.ai?.attachTelegram(delivery, (file, turnSignal) => track(download(file, turnSignal)));
 
-  async function start(ctx: InvocationContext, text: string, files: AiCapturedFile[], replyTo?: number) {
+  async function start(ctx: InvocationContext, text: string, files: AiCapturedFile[], replyTo?: number, triggerMessageId?: number) {
     if (!deps.ai?.available(ctx)) { await send(ctx, translator(ctx.language)('bot:ai.unavailable')); return; }
     if (files.length > 5 || files.reduce((bytes, file) => bytes + file.size, 0) > maxUploadBytes() || text.length > maxText) throw new AppError('INVALID_INPUT');
     const attachments: string[] = [];
@@ -1035,6 +1084,10 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     const started = await deps.executor.execute(ctx, 'ai.run.start', {
       text, ...(attachments.length ? { attachments } : {}), ...(replyTo === undefined ? {} : { replyTo }),
     });
+    if (started.status === 'succeeded' && ctx.chat.type !== 'private' && triggerMessageId !== undefined) {
+      const runId = (started.data as { runId?: unknown } | undefined)?.runId;
+      if (typeof runId === 'string' && runId) rememberTriggerMessage(runId, triggerMessageId);
+    }
     if (started.status === 'rejected' && started.error.code === 'CONFLICT' && deps.ai.hasBlockingRun?.(ctx)) {
       const t = translator(ctx.language);
       await send(ctx, t('bot:ai.blockedPending'), [{ label: t('bot:ai.stop'), action: 'ai.run.stop', input: {}, style: 'danger' }]);
@@ -1097,7 +1150,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
         const timer = setTimeout(() => {
           const entry = albums.get(albumKey); albums.delete(albumKey); closedAlbums.set(albumKey, Date.now() + 120_000); pruneCaches();
           if (!entry || signal.aborted) return;
-          track((entry.invalid ? send(entry.context, t('bot:ai.unsupported')) : start(entry.context, entry.text, entry.files, entry.replyTo))
+          track((entry.invalid ? send(entry.context, t('bot:ai.unsupported')) : start(entry.context, entry.text, entry.files, entry.replyTo, entry.triggerMessageId))
             .catch(error => signal.aborted ? undefined : send(entry.context, t(`common:errors.${safeError(error).code}`)).catch(() => undefined)));
         }, 600);
         timer.unref();
@@ -1106,6 +1159,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
           files: replyFile ? [replyFile] : [],
           text: '',
           replyTo: ownedReply ? reply!.message_id : undefined,
+          triggerMessageId: message.message_id,
           invalid: false,
           timer,
         };
@@ -1120,7 +1174,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     const files: AiCapturedFile[] = [];
     if (replyFile) files.push(replyFile);
     if (file) files.push(file);
-    await start(invocation, effectiveBody, files, ownedReply ? reply!.message_id : undefined);
+    await start(invocation, effectiveBody, files, ownedReply ? reply!.message_id : undefined, message.message_id);
     return true;
   }
 
@@ -1393,7 +1447,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
   }
 
   return {
-    command, input, context,
+    command, input, context, observeChatActivity,
     suspendInput(ctx: Context): void {
       const message = ctx.update.message ?? ctx.callbackQuery?.message;
       if (message && sessionKey(ctx) && (message.chat.type !== 'private' || message.chat.id === ctx.from?.id)) suspendInput(context(ctx));
@@ -1480,6 +1534,10 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
             ? `[Choice button clicked: "${chosen.label}"]`
             : `[Choice button clicked: "${chosen.label}" (value: ${chosen.value})]`;
           const started = await deps.executor.execute(invocation, 'ai.run.start', { text: choiceText, replyTo: panel.messageId });
+          if (started.status === 'succeeded' && invocation.chat.type !== 'private' && panel.messageId !== undefined) {
+            const runId = (started.data as { runId?: unknown } | undefined)?.runId;
+            if (typeof runId === 'string' && runId) rememberTriggerMessage(runId, panel.messageId);
+          }
           if (started.status !== 'succeeded') {
             const t = translator(invocation.language);
             await send(invocation, t(started.status === 'pending_confirmation' ? 'bot:ai.failed' : `common:errors.${started.error.code}`));
@@ -1521,7 +1579,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       if (cacheTimer) clearTimeout(cacheTimer);
       cacheTimer = undefined;
       for (const album of albums.values()) clearTimeout(album.timer);
-      albums.clear(); closedAlbums.clear();
+      albums.clear(); closedAlbums.clear(); triggerMessages.clear();
       for (const run of runs.values()) { run.controller.abort(); void retire(run); }
       await Promise.allSettled([...pending]);
       proposals.clear();
