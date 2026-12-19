@@ -660,4 +660,65 @@ describe('independent DeepSeek retrieval', () => {
     }, { signal: signal() });
     expect(chatResult.usage.cachedInputTokens).toBe(1024);
   });
+
+  it('sanitizes provider-incompatible JSON Schema keywords in tool definitions (Unicode \\p{} patterns, propertyNames, const, oneOf, exclusive bounds)', async () => {
+    const chatWire = event({ choices: [{ index: 0, delta: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }] }) + 'data: [DONE]\n\n';
+    const chatMock = mockTransport(chatWire);
+    await createAiProvider(profile('openai-chat-completions'), { transport: chatMock.transport }).generate({
+      ...initial,
+      tools: [{
+        name: 'rss_update',
+        description: 'Update feed',
+        inputSchema: {
+          $schema: 'http://json-schema.org/draft-07/schema#',
+          type: 'object',
+          properties: {
+            id: { type: 'string', pattern: '^[a-f0-9]{12}$' },
+            chatId: { type: 'integer', exclusiveMaximum: 0 },
+            tmdbId: { type: 'integer', exclusiveMinimum: 0 },
+            filters: {
+              anyOf: [
+                {
+                  type: 'object',
+                  properties: {
+                    include: {
+                      type: 'array',
+                      items: { type: 'string', pattern: '^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]*$' },
+                    },
+                  },
+                },
+                { type: 'null' },
+              ],
+            },
+            headers: {
+              type: 'object',
+              propertyNames: { type: 'string', pattern: '^[A-Za-z-]+$' },
+              additionalProperties: { type: 'string' },
+            },
+            schedule: {
+              oneOf: [
+                { type: 'object', properties: { kind: { type: 'string', const: 'once' } } },
+              ],
+            },
+          },
+          additionalProperties: false,
+        },
+      }],
+    }, { signal: signal() });
+    const body = requestBody(chatMock.request);
+    const sentTools = body.tools as Array<{ function: { parameters: Record<string, unknown> } }>;
+    const params = sentTools[0]!.function.parameters;
+    expect(params).not.toHaveProperty('$schema');
+    const props = params.properties as Record<string, Record<string, unknown>>;
+    expect(props.id).toEqual({ type: 'string', pattern: '^[a-f0-9]{12}$' });
+    expect(props.chatId).toEqual({ type: 'integer', maximum: -1 });
+    expect(props.tmdbId).toEqual({ type: 'integer', minimum: 1 });
+    const filterObj = (props.filters!.anyOf as Array<Record<string, unknown>>)[0]!;
+    const includeItems = ((filterObj.properties as Record<string, Record<string, unknown>>).include!.items) as Record<string, unknown>;
+    expect(includeItems).toEqual({ type: 'string' });
+    expect(props.headers).toEqual({ type: 'object', additionalProperties: { type: 'string' } });
+    expect(props.schedule).toEqual({
+      anyOf: [{ type: 'object', properties: { kind: { type: 'string', enum: ['once'] } } }],
+    });
+  });
 });

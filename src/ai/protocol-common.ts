@@ -21,11 +21,55 @@ export function token(value: unknown): number | undefined {
   return value;
 }
 export function base64(bytes: Uint8Array): string { return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64'); }
+function sanitizeSchemaNode(value: unknown): unknown {
+  if (!value || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.map(sanitizeSchemaNode);
+  const node = value as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  const isInteger = node.type === 'integer';
+  for (const [key, entry] of Object.entries(node)) {
+    // Strip meta-schema and keywords rejected by xAI/Grok, Gemini, and OpenAI-compatible gateways.
+    if (key === '$schema' || key === 'propertyNames') continue;
+    // Many providers compile regex patterns with RE2/Rust/Python engines that reject Unicode property
+    // escapes (\p{...}/\P{...}), lookarounds, backreferences, or overly long date-time regexes.
+    // Local Zod validation in ActionExecutor still enforces every exact pattern on execution.
+    if (key === 'pattern' && typeof entry === 'string' && (/\\[pP]\{/.test(entry) || /\(\?[<=!]/.test(entry) || /\\[1-9]/.test(entry) || entry.length > 128)) {
+      continue;
+    }
+    if (key === 'const') {
+      if (out.enum === undefined && node.enum === undefined) out.enum = [entry];
+      continue;
+    }
+    if (key === 'oneOf') {
+      if (out.anyOf === undefined && node.anyOf === undefined) out.anyOf = sanitizeSchemaNode(entry);
+      continue;
+    }
+    if (key === 'exclusiveMinimum' && typeof entry === 'number') {
+      if (out.minimum === undefined && node.minimum === undefined) {
+        out.minimum = isInteger && Number.isSafeInteger(entry) ? entry + 1 : entry;
+      }
+      continue;
+    }
+    if (key === 'exclusiveMaximum' && typeof entry === 'number') {
+      if (out.maximum === undefined && node.maximum === undefined) {
+        out.maximum = isInteger && Number.isSafeInteger(entry) ? entry - 1 : entry;
+      }
+      continue;
+    }
+    if (key === 'properties' && entry && typeof entry === 'object' && !Array.isArray(entry)) {
+      const cleanedProps: Record<string, unknown> = {};
+      for (const [propName, propSchema] of Object.entries(entry as Record<string, unknown>)) {
+        cleanedProps[propName] = sanitizeSchemaNode(propSchema);
+      }
+      out.properties = cleanedProps;
+      continue;
+    }
+    out[key] = sanitizeSchemaNode(entry);
+  }
+  return out;
+}
 export function cleanToolSchema(schema: Record<string, unknown>): Record<string, unknown> {
-  if (!Object.hasOwn(schema, '$schema')) return schema;
-  const copy = { ...schema };
-  delete copy.$schema;
-  return copy;
+  return sanitizeSchemaNode(schema) as Record<string, unknown>;
 }
 export function argumentsObject(value: unknown, context: ProtocolContext): Record<string, unknown> {
   if (typeof value === 'string') {
