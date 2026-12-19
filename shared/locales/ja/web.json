@@ -27,7 +27,7 @@
     "name": "RSS 購読",
     "description": "チャット/トピック別の RSS/Atom 購読とフィルタ（/rss）。"
   },
-  "tagline": "御坂ゼロ コンソール",
+  "tagline": "学園都市ターミナル",
   "nav": {
     "label": "ナビゲーション",
     "status": "稼働状況",
@@ -38,7 +38,7 @@
     "skip": "本文へ移動"
   },
   "ai": {
-    "enable": "AI を有効化",
+    "enable": "ミサカネットワークを有効化",
     "manualSetup": "ウィザードをスキップして手動設定",
     "protocols": {
       "openai-responses": "OpenAI Responses",
@@ -78,7 +78,7 @@
       "testModel": "テスト用モデル ID",
       "testConnection": "接続テスト",
       "testing": "テスト中...",
-      "testOk": "接続成功（{{ms}} ms）",
+      "testOk": "接続正常（{{ms}} ms）、とミサカは報告します",
       "testFailed": "接続失敗：{{reason}}{{status}}",
       "testModelRequired": "テスト用のモデル ID を入力してください。",
       "statusEnabled": "有効",
@@ -334,11 +334,11 @@
       }
     },
     "searchStatus": {
-      "title": "Web 検索",
+      "title": "書庫検索（Web 検索）",
       "help": "既定では設定不要・無料の DuckDuckGo HTTP 検索を使用します。"
     },
     "setup": {
-      "title": "クイック設定",
+      "title": "ミサカネットワークへクイック接続",
       "help": "サービスを選び、API キーとモデル ID を入力するだけで有効化できます。",
       "service": "サービス",
       "services": {
@@ -380,7 +380,7 @@
       }
     },
     "title": "ミサカネットワーク AI",
-    "status": "AI 状態",
+    "status": "ミサカネットワーク状態",
     "pendingRuns": "稼働中",
     "storageBytes": "使用容量",
     "sprites": {

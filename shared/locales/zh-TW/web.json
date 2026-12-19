@@ -27,7 +27,7 @@
     "name": "RSS 訂閱",
     "description": "依聊天/話題管理 RSS/Atom 訂閱與關鍵詞過濾（/rss）"
   },
-  "tagline": "御坂ゼロ 控制台",
+  "tagline": "學園都市演算終端",
   "nav": {
     "label": "主導覽",
     "status": "運行狀態",
@@ -38,7 +38,7 @@
     "skip": "跳至主要內容"
   },
   "ai": {
-    "enable": "啟用 AI",
+    "enable": "啟用御坂網路",
     "manualSetup": "跳過精靈，手動設定",
     "protocols": {
       "openai-responses": "OpenAI Responses",
@@ -78,7 +78,7 @@
       "testModel": "測試用模型 ID",
       "testConnection": "測試連線",
       "testing": "測試中...",
-      "testOk": "連線正常（{{ms}} ms）",
+      "testOk": "連線正常（{{ms}} ms），御坂如此報告",
       "testFailed": "連線失敗：{{reason}}{{status}}",
       "testModelRequired": "請填寫測試用的模型 ID",
       "statusEnabled": "已啟用",
@@ -334,11 +334,11 @@
       }
     },
     "searchStatus": {
-      "title": "聯網搜尋",
+      "title": "書庫檢索（聯網搜尋）",
       "help": "預設使用免費免設定的 DuckDuckGo 純 HTTP 搜尋，無需瀏覽器依賴。"
     },
     "setup": {
-      "title": "快速設定 AI",
+      "title": "快速接入御坂網路",
       "help": "選擇服務商、填寫 API Key 與模型 ID 即可啟用。",
       "service": "服務商",
       "services": {
@@ -380,7 +380,7 @@
       }
     },
     "title": "御坂網路 AI",
-    "status": "AI 狀態",
+    "status": "御坂網路狀態",
     "pendingRuns": "執行中",
     "storageBytes": "儲存佔用",
     "sprites": {

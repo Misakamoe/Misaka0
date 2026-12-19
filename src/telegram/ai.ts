@@ -763,19 +763,19 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       content = { blocks, skip_entity_detection: true };
     } else if (hasVisibleOutput) {
       content = await answer(visibleOutput, deps.logger);
-      if (run.toolStatusActive) content.blocks.push({ type: 'footer', text: { type: 'italic', text: `💭 ${thinkingLabel}` } });
+      if (run.toolStatusActive) content.blocks.push({ type: 'footer', text: `💭 ${thinkingLabel}` });
     } else if (run.reasoning) {
       const clipped = clipReasoningPreview(run.reasoning);
       content = {
         blocks: [
-          { type: 'paragraph', text: { type: 'italic', text: `💭 ${thinkingLabel}` } },
+          { type: 'paragraph', text: `💭 ${thinkingLabel}` },
           ...(clipped ? [{ type: 'blockquote' as const, blocks: [{ type: 'paragraph' as const, text: clipped }] }] : []),
         ],
         skip_entity_detection: true,
       };
     } else {
       content = {
-        blocks: [{ type: 'paragraph', text: { type: 'italic', text: `💭 ${thinkingLabel}` } }],
+        blocks: [{ type: 'paragraph', text: `💭 ${thinkingLabel}` }],
         skip_entity_detection: true,
       };
     }
@@ -922,7 +922,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
         else {
           const message = await track(api(s => bot.api.sendRichMessage(target.chat.id, {
             blocks: [
-              { type: 'paragraph', text: { type: 'italic', text: `💭 ${startedText}` } },
+              { type: 'paragraph', text: `💭 ${startedText}` },
               ...buttons(panel).map(row => ({ type: 'buttons' as const, buttons: row })),
             ],
             skip_entity_detection: true,

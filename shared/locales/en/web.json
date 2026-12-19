@@ -27,7 +27,7 @@
     "name": "RSS Feeds",
     "description": "Manage chat/topic RSS feeds and keyword filters (/rss)."
   },
-  "tagline": "御坂ゼロ Console",
+  "tagline": "Academy City Terminal",
   "nav": {
     "label": "Navigation",
     "status": "Status",
@@ -38,7 +38,7 @@
     "skip": "Skip to main content"
   },
   "ai": {
-    "enable": "Enable AI",
+    "enable": "Enable Misaka Network",
     "manualSetup": "Skip wizard and configure manually",
     "protocols": {
       "openai-responses": "OpenAI Responses",
@@ -78,7 +78,7 @@
       "testModel": "Model ID for test",
       "testConnection": "Test",
       "testing": "Testing...",
-      "testOk": "Connected ({{ms}} ms)",
+      "testOk": "Connected ({{ms}} ms), reports Misaka",
       "testFailed": "Failed: {{reason}}{{status}}",
       "testModelRequired": "Enter a model ID to test.",
       "statusEnabled": "Enabled",
@@ -334,11 +334,11 @@
       }
     },
     "searchStatus": {
-      "title": "Web Search",
+      "title": "Bank Search (Web Search)",
       "help": "Uses free zero-config DuckDuckGo HTTP search by default."
     },
     "setup": {
-      "title": "Quick AI Setup",
+      "title": "Connect to Misaka Network",
       "help": "Pick a provider, enter your API key and model ID to enable.",
       "service": "Service",
       "services": {
@@ -380,7 +380,7 @@
       }
     },
     "title": "Misaka Network AI",
-    "status": "AI Status",
+    "status": "Misaka Network Status",
     "pendingRuns": "Active runs",
     "storageBytes": "Storage",
     "sprites": {
