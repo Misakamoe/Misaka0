@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   aiDefaults, aiInteractiveDailyRuns, MAX_AI_SEARCH_RESULTS, resolveSearchEngine,
-  type AiBusyPolicy, type AiCredentialChange, type AiCredentialState, type AiSearchEngine, type AiSettings,
+  type AiCredentialChange, type AiCredentialState, type AiSearchEngine, type AiSettings,
 } from '../../../shared/schemas/ai';
 import { errorCode } from '../api';
 import { NumberInput } from '../NumberInput';
@@ -41,8 +41,6 @@ export function LimitsSearchPanel({
   const [maxConversationsPerScope, setMaxConversationsPerScope] = useState(settings.limits.maxConversationsPerScope);
   const [maxTurnsPerConversation, setMaxTurnsPerConversation] = useState(settings.limits.maxTurnsPerConversation);
   const [maxStorageMb, setMaxStorageMb] = useState(Math.round(settings.limits.maxStorageBytes / (1024 * 1024)));
-  const [busyPolicy, setBusyPolicy] = useState<AiBusyPolicy>(settings.limits.busyPolicy ?? 'queue');
-  const [redactSecrets, setRedactSecrets] = useState(Boolean(settings.privacy?.redactSecrets));
 
   const initialEngine = resolveSearchEngine(settings.search);
   const [searchEnabled, setSearchEnabled] = useState(Boolean(settings.search?.enabled));
@@ -78,8 +76,7 @@ export function LimitsSearchPanel({
     && dailyRuns === defaultDailyRuns
     && maxConversationsPerScope === defaultLimits.maxConversationsPerScope
     && maxTurnsPerConversation === defaultLimits.maxTurnsPerConversation
-    && maxStorageMb === defaultStorageMb
-    && busyPolicy === 'queue';
+    && maxStorageMb === defaultStorageMb;
 
   function resetDefaultLimits() {
     setMaxConcurrentRuns(defaultLimits.maxConcurrentRuns);
@@ -88,7 +85,6 @@ export function LimitsSearchPanel({
     setMaxConversationsPerScope(defaultLimits.maxConversationsPerScope);
     setMaxTurnsPerConversation(defaultLimits.maxTurnsPerConversation);
     setMaxStorageMb(defaultStorageMb);
-    setBusyPolicy('queue');
     setFormError(undefined);
   }
 
@@ -98,8 +94,6 @@ export function LimitsSearchPanel({
     || maxConversationsPerScope !== settings.limits.maxConversationsPerScope
     || maxTurnsPerConversation !== settings.limits.maxTurnsPerConversation
     || maxStorageMb !== Math.round(settings.limits.maxStorageBytes / (1024 * 1024))
-    || busyPolicy !== (settings.limits.busyPolicy ?? 'queue')
-    || redactSecrets !== Boolean(settings.privacy?.redactSecrets)
     || searchEnabled !== Boolean(settings.search?.enabled)
     || hasTypedKey
     || (searchEnabled && (
@@ -160,7 +154,7 @@ export function LimitsSearchPanel({
       maxTurnsPerConversation: Math.max(1, Math.min(100_000, Math.round(maxTurnsPerConversation))),
       maxStorageBytes: Math.max(1, Math.min(1024, Math.round(maxStorageMb))) * 1024 * 1024,
       dailyRuns: Math.max(0, Math.min(1_000_000, Math.round(dailyRuns))),
-      ...(busyPolicy !== 'queue' ? { busyPolicy } : {}),
+      ...(settings.limits.busyPolicy ? { busyPolicy: settings.limits.busyPolicy } : {}),
     };
     const clampedMaxResults = Math.max(1, Math.min(MAX_AI_SEARCH_RESULTS, Math.round(searchMaxResults)));
     setMaxConcurrentRuns(clampedLimits.maxConcurrentRuns);
@@ -174,7 +168,6 @@ export function LimitsSearchPanel({
     const next: AiSettings = {
       ...settings,
       limits: clampedLimits,
-      ...(redactSecrets || settings.privacy ? { privacy: { redactSecrets } } : {}),
       ...(searchEnabled ? {
         search: {
           enabled: true,
@@ -233,24 +226,6 @@ export function LimitsSearchPanel({
         <label htmlFor="ai-limit-turns">{t('ai.limits.maxTurns')}</label>
         <NumberInput id="ai-limit-turns" min={1} max={100_000} value={maxTurnsPerConversation} disabled={disabled} onValueChange={setMaxTurnsPerConversation} />
       </div>
-      <div>
-        <label htmlFor="ai-limit-busy-policy">{t('ai.limits.busyPolicy')}</label>
-        <select id="ai-limit-busy-policy" value={busyPolicy} disabled={disabled} onChange={event => setBusyPolicy(event.target.value as AiBusyPolicy)}>
-          <option value="queue">{t('ai.limits.busyPolicies.queue')}</option>
-          <option value="interject">{t('ai.limits.busyPolicies.interject')}</option>
-        </select>
-      </div>
-    </div>
-
-    <div className="log-line" style={{ marginTop: 20 }}>
-      <h2>{t('ai.limits.privacyTitle')}</h2>
-      <p className="help" style={{ marginBottom: 12 }}>{t('ai.limits.privacyHelp')}</p>
-      <div className="ai-check-row">
-        <label>
-          <input type="checkbox" checked={redactSecrets} disabled={disabled} onChange={event => setRedactSecrets(event.target.checked)} />
-          {t('ai.limits.redactSecrets')}
-        </label>
-      </div>
     </div>
 
     <div className="log-line" style={{ marginTop: 20 }}>
@@ -308,8 +283,6 @@ export function LimitsSearchPanel({
           setMaxConversationsPerScope(settings.limits.maxConversationsPerScope);
           setMaxTurnsPerConversation(settings.limits.maxTurnsPerConversation);
           setMaxStorageMb(Math.round(settings.limits.maxStorageBytes / (1024 * 1024)));
-          setBusyPolicy(settings.limits.busyPolicy ?? 'queue');
-          setRedactSecrets(Boolean(settings.privacy?.redactSecrets));
           setSearchEnabled(Boolean(settings.search?.enabled));
           setSearchEngine(initialEngine);
           setSearchBaseUrl(settings.search?.baseUrl ?? '');

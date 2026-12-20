@@ -8,6 +8,29 @@ import { NumberInput } from '../NumberInput';
 const inputCaps = ['text', 'image', 'audio', 'document'] as const;
 const outputCaps = ['text', 'image', 'audio', 'file'] as const;
 
+function formatTokenCount(value: number | undefined): string {
+  if (value === undefined) return '';
+  if (value >= 1_000_000 && value % 1_000_000 === 0) return `${value / 1_000_000}m`;
+  if (value >= 1000 && value % 1000 === 0) return `${value / 1000}k`;
+  if (value === 1_048_576) return '1048576';
+  return String(value);
+}
+
+/** Parse optional human-readable token limit like "128k", "1m", "32000", or "" (follow provider). Returns null on invalid text. */
+function parseTokenInput(raw: string, max: number): number | undefined | null {
+  const trimmed = raw.trim().replace(/,/g, '');
+  if (!trimmed) return undefined;
+  const match = /^(\d+(?:\.\d+)?)\s*([km])?$/i.exec(trimmed);
+  if (!match) return null;
+  const base = Number(match[1]);
+  if (!Number.isFinite(base) || base <= 0) return null;
+  const unit = match[2]?.toLowerCase();
+  const multiplier = unit === 'm' ? 1_000_000 : unit === 'k' ? 1_000 : 1;
+  const parsed = Math.round(base * multiplier);
+  if (!Number.isSafeInteger(parsed) || parsed < 1) return null;
+  return Math.min(max, parsed);
+}
+
 function uniquePresetId(base: string, existing: readonly AiPreset[]): string {
   const clean = base.replace(/[^a-zA-Z0-9_.-]/g, '') || 'preset';
   const safe = /^[a-zA-Z]/.test(clean) ? clean : `m_${clean}`;
@@ -35,8 +58,8 @@ export function PresetPanel({
   const [system, setSystem] = useState('');
   const [inputs, setInputs] = useState<AiPreset['inputCapabilities']>(['text']);
   const [outputs, setOutputs] = useState<AiPreset['outputCapabilities']>(['text']);
-  const [maxInputTokens, setMaxInputTokens] = useState(MAX_AI_INPUT_TOKENS);
-  const [maxOutputTokens, setMaxOutputTokens] = useState(32_768);
+  const [maxInputTokensText, setMaxInputTokensText] = useState('');
+  const [maxOutputTokensText, setMaxOutputTokensText] = useState('');
   const [maxToolCalls, setMaxToolCalls] = useState(24);
   const [maxDurationSec, setMaxDurationSec] = useState(60);
   const [chatTokenLimit, setChatTokenLimit] = useState<'' | 'max_tokens' | 'max_completion_tokens'>('');
@@ -60,8 +83,8 @@ export function PresetPanel({
     setSystem('');
     setInputs(['text']);
     setOutputs(['text']);
-    setMaxInputTokens(budget.maxInputTokens);
-    setMaxOutputTokens(budget.maxOutputTokens);
+    setMaxInputTokensText(formatTokenCount(budget.maxInputTokens));
+    setMaxOutputTokensText(formatTokenCount(budget.maxOutputTokens));
     setMaxToolCalls(budget.maxToolCalls);
     setMaxDurationSec(Math.round(budget.maxDurationMs / 1000));
     setChatTokenLimit('');
@@ -81,8 +104,8 @@ export function PresetPanel({
     setSystem(preset.system ?? '');
     setInputs([...preset.inputCapabilities]);
     setOutputs([...preset.outputCapabilities]);
-    setMaxInputTokens(preset.budget.maxInputTokens);
-    setMaxOutputTokens(preset.budget.maxOutputTokens);
+    setMaxInputTokensText(formatTokenCount(preset.budget.maxInputTokens));
+    setMaxOutputTokensText(formatTokenCount(preset.budget.maxOutputTokens));
     setMaxToolCalls(preset.budget.maxToolCalls);
     setMaxDurationSec(Math.round(preset.budget.maxDurationMs / 1000));
     setChatTokenLimit(preset.chatTokenLimit ?? '');
@@ -126,6 +149,10 @@ export function PresetPanel({
     if (!providerId || !settings.providers.some(item => item.id === providerId)) { setFormError(t('ai.presets.selectProvider')); return; }
     const trimmedModel = model.trim();
     if (!trimmedModel || /\s/.test(trimmedModel)) { setFormError(t('ai.presets.invalidModel')); return; }
+    const parsedInputTokens = parseTokenInput(maxInputTokensText, MAX_AI_INPUT_TOKENS);
+    if (parsedInputTokens === null) { setFormError(t('ai.presets.invalidTokens')); return; }
+    const parsedOutputTokens = parseTokenInput(maxOutputTokensText, MAX_AI_OUTPUT_TOKENS);
+    if (parsedOutputTokens === null) { setFormError(t('ai.presets.invalidTokens')); return; }
     const selectedProvider = settings.providers.find(item => item.id === providerId);
     const existing = editing !== 'new' ? settings.presets.find(item => item.id === editing) : undefined;
     const preset: AiPreset = {
@@ -140,8 +167,8 @@ export function PresetPanel({
       inputCapabilities: inputs,
       outputCapabilities: outputs,
       budget: {
-        maxInputTokens: Math.max(1, Math.min(MAX_AI_INPUT_TOKENS, Math.round(maxInputTokens))),
-        maxOutputTokens: Math.max(1, Math.min(MAX_AI_OUTPUT_TOKENS, Math.round(maxOutputTokens))),
+        ...(parsedInputTokens !== undefined ? { maxInputTokens: parsedInputTokens } : {}),
+        ...(parsedOutputTokens !== undefined ? { maxOutputTokens: parsedOutputTokens } : {}),
         maxToolCalls: Math.max(0, Math.min(64, Math.round(maxToolCalls))),
         maxDurationMs: Math.max(1000, Math.min(600_000, Math.round(maxDurationSec * 1000))),
       },
@@ -155,20 +182,59 @@ export function PresetPanel({
     const grants = editing !== 'new' && editing !== preset.id
       ? settings.grants.map(grant => grant.presetId === editing ? { ...grant, presetId: preset.id } : grant)
       : settings.grants;
+    const nextDefaultPresetId = editing === 'new'
+      ? (settings.defaultPresetId ?? preset.id)
+      : settings.defaultPresetId === editing
+        ? preset.id
+        : settings.defaultPresetId;
     try {
-      await onSave({ ...settings, presets, grants });
+      await onSave({
+        ...settings,
+        presets,
+        grants,
+        ...(nextDefaultPresetId ? { defaultPresetId: nextDefaultPresetId } : {}),
+      });
       setEditing(null);
     } catch (failure) {
       setFormError(t(`common:errors.${errorCode(failure)}`));
     }
   }
 
+  const primaryPresetId = (settings.defaultPresetId && settings.presets.some(item => item.id === settings.defaultPresetId))
+    ? settings.defaultPresetId
+    : settings.presets[0]?.id;
+
+  async function setPrimaryPreset(presetId: string) {
+    setFormError(undefined);
+    const grants = settings.grants.map(grant => {
+      if (!grant.presetId) return grant;
+      const copy = { ...grant };
+      delete copy.presetId;
+      return copy;
+    });
+    await onSave({ ...settings, defaultPresetId: presetId, grants }).catch(failure => {
+      setFormError(t(`common:errors.${errorCode(failure)}`));
+    });
+  }
+
   async function removePreset(preset: AiPreset) {
-    if (settings.grants.some(grant => grant.presetId === preset.id)) {
-      setFormError(t('ai.presets.inUse'));
-      return;
-    }
-    await onSave({ ...settings, presets: settings.presets.filter(item => item.id !== preset.id) }).catch(() => {});
+    setFormError(undefined);
+    const nextPresets = settings.presets.filter(item => item.id !== preset.id);
+    const nextGrants = settings.grants.map(grant => {
+      if (grant.presetId !== preset.id) return grant;
+      const copy = { ...grant };
+      delete copy.presetId;
+      return copy;
+    });
+    const nextDefault = settings.defaultPresetId === preset.id
+      ? nextPresets[0]?.id
+      : settings.defaultPresetId;
+    const nextSettings: AiSettings = { ...settings, presets: nextPresets, grants: nextGrants };
+    if (nextDefault) nextSettings.defaultPresetId = nextDefault;
+    else delete nextSettings.defaultPresetId;
+    await onSave(nextSettings).catch(failure => {
+      setFormError(t(`common:errors.${errorCode(failure)}`));
+    });
   }
 
   const chosenProvider = settings.providers.find(item => item.id === providerId);
@@ -238,11 +304,15 @@ export function PresetPanel({
         </div>
         <div>
           <label htmlFor="ai-preset-in-tokens">{t('ai.presets.maxInputTokens')}</label>
-          <NumberInput id="ai-preset-in-tokens" min={1} max={MAX_AI_INPUT_TOKENS} value={maxInputTokens} disabled={disabled} onValueChange={setMaxInputTokens} />
+          <input id="ai-preset-in-tokens" type="text" value={maxInputTokensText} disabled={disabled}
+            placeholder={t('ai.presets.tokenPlaceholder', { example: '128k' })} autoComplete="off"
+            onChange={event => setMaxInputTokensText(event.target.value)} />
         </div>
         <div>
           <label htmlFor="ai-preset-out-tokens">{t('ai.presets.maxOutputTokens')}</label>
-          <NumberInput id="ai-preset-out-tokens" min={1} max={MAX_AI_OUTPUT_TOKENS} value={maxOutputTokens} disabled={disabled} onValueChange={setMaxOutputTokens} />
+          <input id="ai-preset-out-tokens" type="text" value={maxOutputTokensText} disabled={disabled}
+            placeholder={t('ai.presets.tokenPlaceholder', { example: '32k' })} autoComplete="off"
+            onChange={event => setMaxOutputTokensText(event.target.value)} />
         </div>
         <div>
           <label htmlFor="ai-preset-reasoning">{t('ai.presets.reasoningEffort')}</label>
@@ -287,25 +357,33 @@ export function PresetPanel({
     {!settings.presets.length ? <div className="empty-state">
       <p>{t('ai.presets.empty')}</p>
     </div> : <div className="ai-card-list">
-      {settings.presets.map(preset => <article key={preset.id} className="ai-card">
-        <div className="ai-card-head">
-          <div className="ai-card-title">
-            <h3>{preset.id}</h3>
-            <span className="ai-pill">{preset.providerId}</span>
-            <span className="ai-pill"><code>{preset.model}</code></span>
-            {preset.reasoningEffort && <span className="ai-pill">{t(`ai.presets.reasoningLevels.${preset.reasoningEffort}`)}</span>}
-            {preset.callable && <span className="ai-pill ok">{t('ai.presets.callableBadge')}</span>}
+      {settings.presets.map(preset => {
+        const isPrimary = preset.id === primaryPresetId;
+        return <article key={preset.id} className="ai-card">
+          <div className="ai-card-head">
+            <div className="ai-card-title">
+              <h3>{preset.id}</h3>
+              {isPrimary && <span className="ai-pill ok">{t('ai.presets.primaryBadge')}</span>}
+              <span className="ai-pill">{preset.providerId}</span>
+              <span className="ai-pill"><code>{preset.model}</code></span>
+              {preset.reasoningEffort && <span className="ai-pill">{t(`ai.presets.reasoningLevels.${preset.reasoningEffort}`)}</span>}
+              {preset.callable && <span className="ai-pill ok">{t('ai.presets.callableBadge')}</span>}
+            </div>
+            <div className="ai-overview-actions">
+              {!isPrimary && <button type="button" disabled={disabled} onClick={() => void setPrimaryPreset(preset.id)}>{t('ai.presets.setPrimary')}</button>}
+              <button type="button" disabled={disabled} onClick={() => startEdit(preset)}>{t('ai.providers.edit')}</button>
+              <button type="button" className="danger-text" disabled={disabled} onClick={() => void removePreset(preset)}>{t('common:actions.delete')}</button>
+            </div>
           </div>
-          <div className="ai-overview-actions">
-            <button type="button" disabled={disabled} onClick={() => startEdit(preset)}>{t('ai.providers.edit')}</button>
-            <button type="button" className="danger-text" disabled={disabled} onClick={() => void removePreset(preset)}>{t('common:actions.delete')}</button>
+          <div className="ai-card-meta">
+            <span>{t('ai.presets.inputCaps')}: {preset.inputCapabilities.map(cap => t(`ai.presets.caps.${cap}`)).join(' / ')}</span>
+            <span>{t('ai.presets.outputCaps')}: {preset.outputCapabilities.map(cap => t(`ai.presets.caps.${cap}`)).join(' / ')}</span>
+            {(preset.budget.maxInputTokens !== undefined || preset.budget.maxOutputTokens !== undefined) && <span>
+              Token: {formatTokenCount(preset.budget.maxInputTokens) || t('ai.presets.tokenAuto')} / {formatTokenCount(preset.budget.maxOutputTokens) || t('ai.presets.tokenAuto')}
+            </span>}
           </div>
-        </div>
-        <div className="ai-card-meta">
-          <span>{t('ai.presets.inputCaps')}: {preset.inputCapabilities.map(cap => t(`ai.presets.caps.${cap}`)).join(' / ')}</span>
-          <span>{t('ai.presets.outputCaps')}: {preset.outputCapabilities.map(cap => t(`ai.presets.caps.${cap}`)).join(' / ')}</span>
-        </div>
-      </article>)}
+        </article>;
+      })}
     </div>}
   </section>;
 }

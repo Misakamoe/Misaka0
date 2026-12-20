@@ -88,7 +88,7 @@ export function AiSetupForm({ revision, disabled, clearSensitive, onDirty, onSav
           <p className="help">{t('ai.setup.groupsHelp')}</p>
           {groupsError ? <p role="alert" className="notice error">{t(`common:errors.${groupsError}`)}</p> : groupsOpen && !groups ? <p role="status">{t('state.loading')}</p> : null}
           {groups && <>{groups.items.length ? groups.items.map(group => <div className="schema-field" key={group.id}>
-            <label><input type="checkbox" checked={groupIds.includes(group.id)} onChange={event => setGroupIds(current => event.target.checked ? [...current, group.id] : current.filter(id => id !== group.id))} /> {group.title || t('groups.unknownTitle')} <span className="mono help">{group.id}</span></label>
+            <label className="checkbox"><input type="checkbox" checked={groupIds.includes(group.id)} onChange={event => setGroupIds(current => event.target.checked ? [...current, group.id] : current.filter(id => id !== group.id))} /><span>{group.title || t('groups.unknownTitle')} <span className="mono help">{group.id}</span></span></label>
           </div>) : <p className="help">{t('groups.empty')}</p>}
             <div className="button-row"><button type="button" disabled={page === 0} onClick={() => setPage(value => value - 1)}>{t('common:actions.previous')}</button><span className="help">{t('groups.page', { page: page + 1, pages: Math.max(1, Math.ceil(groups.total / groups.pageSize)) })}</span><button type="button" disabled={(page + 1) * groups.pageSize >= groups.total} onClick={() => setPage(value => value + 1)}>{t('common:actions.next')}</button></div>
           </>}

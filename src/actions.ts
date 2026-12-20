@@ -125,6 +125,7 @@ export interface ActionDefinition<I, O> {
 
 export interface TelegramEffects {
   describeGroup(chatId: number, signal: AbortSignal): Promise<{ title: string; present: boolean; chatType?: 'group' | 'supergroup' | 'channel' }>;
+  describeSubject?(subjectId: number, signal: AbortSignal): Promise<{ name?: string; username?: string } | null>;
   notifyGroup(chatId: number, event: 'authorized' | 'revoked', language: Locale, signal: AbortSignal): Promise<boolean>;
   leaveGroup(chatId: number, signal: AbortSignal): Promise<boolean>;
   sendMessage?(chatId: number, text: string, silent: boolean, signal: AbortSignal): Promise<{ messageId: number }>;
@@ -815,6 +816,33 @@ export class ActionExecutor {
         if (!Object.values(input).some(value => value !== undefined)) throw new AppError('INVALID_INPUT');
         return this.services.effects.updateBotSettings(input, context.signal);
       } });
+    this.register({ ...common, sources: ['http'], id: 'ai.admin.subjects.resolve',
+      input: z.strictObject({ ids: z.array(z.number().int().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER).refine(v => v !== 0)).max(64) }),
+      output: z.strictObject({ labels: z.record(z.string(), z.strictObject({ name: z.string().max(160).optional(), username: z.string().max(64).optional() })) }),
+      effect: 'read', permission: 'superadmin', aiVisible: false,
+      execute: async (input, context) => {
+        const labels: Record<string, { name?: string; username?: string }> = {};
+        const storedGroups = new Map<number, string>();
+        let page = 0;
+        for (let i = 0; i < 50; i++) {
+          const listing = this.services.access.list(page);
+          for (const g of listing.items) storedGroups.set(g.id, g.title);
+          if ((page + 1) * listing.pageSize >= listing.total || !listing.items.length) break;
+          page++;
+        }
+        const uniqueIds = [...new Set(input.ids)];
+        await Promise.all(uniqueIds.map(async id => {
+          const fallbackName = id < 0 ? storedGroups.get(id) : undefined;
+          const live = this.services.effects.describeSubject
+            ? await this.services.effects.describeSubject(id, context.signal).catch(() => null)
+            : null;
+          const name = live?.name || fallbackName;
+          const username = live?.username;
+          if (name || username) labels[String(id)] = { ...(name ? { name } : {}), ...(username ? { username } : {}) };
+        }));
+        return { labels };
+      },
+    });
     this.register({ ...common, sources: ['telegram', 'http'], id: 'preferences.get', input: emptyInputSchema, output: preferenceSchema,
       effect: 'read', permission: 'self', aiVisible: false,
       execute: (_input, context) => this.services.configuration.getPreference(context.actorId, context.languageHint) });

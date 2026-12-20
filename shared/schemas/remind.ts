@@ -82,6 +82,10 @@ export const remindSnoozeInputSchema = z.strictObject({
   minutes: z.number().int().min(1).max(1440),
 });
 
+export const remindAcknowledgeInputSchema = z.strictObject({
+  id: remindIdSchema,
+});
+
 export const remindDeleteResultSchema = z.strictObject({
   deleted: z.boolean(),
 });

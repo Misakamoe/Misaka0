@@ -12,7 +12,7 @@ import { aiControlIdSchema, aiControlMutationSchema, aiControlPageSchema, aiOpaq
 import { emptyInputSchema } from '../../shared/schemas/index.js';
 import type { ActionExecutor } from '../actions.js';
 import { AppError } from '../errors.js';
-import { aiScope } from './policy.js';
+import { aiScope, resolveGrantPreset } from './policy.js';
 import type { AiService } from './service.js';
 
 const retrievalItem = z.strictObject({
@@ -66,8 +66,8 @@ const aiAdminSelfUpdateSchema = z.strictObject({
     tools: z.array(z.string().min(2).max(64)).max(128).optional(),
     maxDurationMs: z.number().int().min(5_000).max(300_000).optional(),
     maxToolCalls: z.number().int().min(0).max(64).optional(),
-    maxInputTokens: z.number().int().min(1024).max(1_048_576).optional(),
-    maxOutputTokens: z.number().int().min(256).max(128_000).optional(),
+    maxInputTokens: z.number().int().min(1024).max(1_048_576).nullable().optional(),
+    maxOutputTokens: z.number().int().min(256).max(128_000).nullable().optional(),
   })).max(16).optional(),
   limits: z.strictObject({
     maxConcurrentRuns: z.number().int().min(1).max(8).optional(),
@@ -88,7 +88,6 @@ function buildAiDiagnostics(
   const { settings, credentials } = snapshot;
   const credMap = new Map(credentials.map(item => [item.ref, item]));
   const providerMap = new Map(settings.providers.map(item => [item.id, item]));
-  const presetMap = new Map(settings.presets.map(item => [item.id, item]));
   const enabledProviders = settings.providers.filter(item => item.enabled);
   if (runtime?.initializationError) issues.push(`AI store initialization failed (${runtime.initializationError}).`);
   if (runtime?.approvalFailure) issues.push('Approval expiry background worker failed; AI selection is latched in STORAGE_ERROR until restart.');
@@ -116,11 +115,11 @@ function buildAiDiagnostics(
     }
   }
   for (const grant of settings.grants) {
-    const preset = presetMap.get(grant.presetId);
-    if (!preset) issues.push(`Grant "${grant.id}" references missing preset "${grant.presetId}".`);
+    const preset = resolveGrantPreset(settings, grant);
+    if (!preset) issues.push(`Grant "${grant.id}" has no active model preset available.`);
     else {
       const provider = providerMap.get(preset.providerId);
-      if (!provider || !provider.enabled) issues.push(`Grant "${grant.id}" uses preset "${grant.presetId}" whose provider "${preset.providerId}" is unavailable.`);
+      if (!provider || !provider.enabled) issues.push(`Grant "${grant.id}" uses preset "${preset.id}" whose provider "${preset.providerId}" is unavailable.`);
     }
   }
   const search = settings.search;
@@ -217,8 +216,10 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
         if (patch.tools !== undefined) target.tools = patch.tools;
         if (patch.maxDurationMs !== undefined) target.budget.maxDurationMs = patch.maxDurationMs;
         if (patch.maxToolCalls !== undefined) target.budget.maxToolCalls = patch.maxToolCalls;
-        if (patch.maxInputTokens !== undefined) target.budget.maxInputTokens = patch.maxInputTokens;
-        if (patch.maxOutputTokens !== undefined) target.budget.maxOutputTokens = patch.maxOutputTokens;
+        if (patch.maxInputTokens === null) delete target.budget.maxInputTokens;
+        else if (patch.maxInputTokens !== undefined) target.budget.maxInputTokens = patch.maxInputTokens;
+        if (patch.maxOutputTokens === null) delete target.budget.maxOutputTokens;
+        else if (patch.maxOutputTokens !== undefined) target.budget.maxOutputTokens = patch.maxOutputTokens;
       }
       if (input.limits) {
         if (input.limits.maxConcurrentRuns !== undefined) next.limits.maxConcurrentRuns = input.limits.maxConcurrentRuns;

@@ -22,10 +22,10 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
   if (!records.length) throw new AiProtocolError('INVALID_INPUT', undefined, false);
   const parts: Record<string, unknown>[] = []; let completed = false;
   const modalities = context.profile.capabilities.output.filter(type => type !== 'file').map(type => type.toUpperCase());
-  const maxOutputTokens = request.maxOutputTokens ?? 4096;
+  const maxOutputTokens = request.maxOutputTokens;
   const geminiBudgets = { low: 1024, medium: 4096, high: 16_384, xhigh: 24_576 } as const;
-  const thinkingBudget = context.profile.reasoningEffort && maxOutputTokens > 1024
-    ? Math.min(geminiBudgets[context.profile.reasoningEffort], Math.max(512, maxOutputTokens - 1024))
+  const thinkingBudget = context.profile.reasoningEffort && (maxOutputTokens === undefined || maxOutputTokens > 1024)
+    ? (maxOutputTokens === undefined ? geminiBudgets[context.profile.reasoningEffort] : Math.min(geminiBudgets[context.profile.reasoningEffort], Math.max(512, maxOutputTokens - 1024)))
     : undefined;
   const wire = context.files.some(ref => ref.storage === 'inline')
     ? (await import('./protocol-files.js')).materializeInlineImages(context, records)
@@ -34,7 +34,7 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
       ...(request.system ? { systemInstruction: { parts: [{ text: request.system }] } } : {}),
       ...(request.tools?.length ? { tools: [{ functionDeclarations: request.tools.map(tool => ({ name: tool.name, description: tool.description, parametersJsonSchema: cleanToolSchema(tool.inputSchema) })) }] } : {}),
       ...(request.toolChoice ? { toolConfig: { functionCallingConfig: { mode: 'NONE' } } } : {}),
-      generationConfig: { maxOutputTokens, candidateCount: 1, responseModalities: modalities,
+      generationConfig: { ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}), candidateCount: 1, responseModalities: modalities,
         ...(thinkingBudget !== undefined ? { thinkingConfig: { thinkingBudget } } : {}),
         ...(context.profile.audioVoice ? { speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: context.profile.audioVoice } } } } : {}) } };
   await enforceInputBudget(context, request, body, options, { ...body, contents: records });

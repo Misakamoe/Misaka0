@@ -364,7 +364,7 @@ export function ProviderPanel({
           <input ref={apiKeyRef} id="ai-provider-key" type="password" maxLength={16_384} autoComplete="new-password" disabled={disabled || testing}
             placeholder={existingCred?.hasValue ? t('ai.providers.keyKeepPlaceholder') : t('ai.providers.keyPlaceholder')}
             onChange={event => { setHasTypedKey(Boolean(event.target.value.trim())); if (event.target.value) setClearVaultKey(false); }} />
-          {existingCred?.hasValue && !hasTypedKey && <label className="help" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 8 }}>
+          {existingCred?.hasValue && !hasTypedKey && <label className="checkbox" style={{ marginTop: 8 }}>
             <input type="checkbox" checked={clearVaultKey} disabled={disabled || testing} onChange={event => setClearVaultKey(event.target.checked)} />
             {t('ai.deleteCredential')}
           </label>}

@@ -92,7 +92,9 @@ export function EnvVarPanel({
         <div>
           <label htmlFor="ai-env-name">{t('ai.envVars.name')}</label>
           <input id="ai-env-name" className="mono" type="text" maxLength={64} value={draft.name} disabled={disabled || draft.mode !== 'new'}
-            placeholder="GITHUB_TOKEN" autoComplete="off" onChange={e => setDraft({ ...draft, name: e.target.value.toUpperCase() })} />
+            placeholder="GITHUB_TOKEN" autoComplete="off" autoCapitalize="characters" spellCheck={false}
+            onChange={e => setDraft({ ...draft, name: e.target.value })}
+            onBlur={e => setDraft({ ...draft, name: e.target.value.trim().toUpperCase() })} />
           <p className="help">{t('ai.envVars.nameHelp')}</p>
         </div>
         <div>

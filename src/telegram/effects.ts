@@ -68,12 +68,43 @@ function mapBotFullInfo(info: BotFullInfo): TelegramBotSettings {
 }
 
 export function createTelegramEffects(bot: Bot, configuration: ConfigurationService, health: ApiHealth, adminIds: readonly number[] = []) {
+  const subjectCache = new Map<number, { value: { name?: string; username?: string } | null; expiresAt: number }>();
   const getBotSettings = async (signal: AbortSignal): Promise<TelegramBotSettings> => {
     const info = await telegramCall(health, signal, () => bot.api.getMe(telegramSignal(signal)));
     bot.botInfo = info;
     return mapBotFullInfo(info);
   };
   return {
+    async describeSubject(subjectId: number, signal: AbortSignal): Promise<{ name?: string; username?: string } | null> {
+      if (!Number.isSafeInteger(subjectId) || subjectId === 0) return null;
+      const now = Date.now();
+      const cached = subjectCache.get(subjectId);
+      if (cached && cached.expiresAt > now) return cached.value;
+      try {
+        const chat = await bot.api.getChat(subjectId, telegramSignal(signal));
+        let name: string | undefined;
+        let username: string | undefined;
+        if ('title' in chat && typeof chat.title === 'string' && chat.title.trim()) {
+          name = plainValue(chat.title, 160);
+        } else if ('first_name' in chat) {
+          const full = [chat.first_name, 'last_name' in chat ? chat.last_name : undefined].filter(Boolean).join(' ').trim();
+          if (full) name = plainValue(full, 160);
+        }
+        if ('username' in chat && typeof chat.username === 'string' && chat.username.trim()) {
+          username = plainValue(chat.username, 64);
+        }
+        const value = name || username ? { ...(name ? { name } : {}), ...(username ? { username } : {}) } : null;
+        if (subjectCache.size >= 256) {
+          const oldest = subjectCache.keys().next().value;
+          if (oldest !== undefined) subjectCache.delete(oldest);
+        }
+        subjectCache.set(subjectId, { value, expiresAt: now + 600_000 });
+        return value;
+      } catch {
+        subjectCache.set(subjectId, { value: null, expiresAt: now + 120_000 });
+        return null;
+      }
+    },
     async describeGroup(chatId: number, signal: AbortSignal): Promise<{ title: string; present: boolean; chatType: 'group' | 'supergroup' | 'channel' }> {
       if (!Number.isSafeInteger(chatId) || chatId >= 0) throw new AppError('INVALID_INPUT');
       const chat = await telegramCall(health, signal, () => bot.api.getChat(chatId, telegramSignal(signal)));

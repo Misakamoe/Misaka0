@@ -1,4 +1,5 @@
 import {
+  remindAcknowledgeInputSchema,
   remindCreateInputSchema,
   remindDeleteResultSchema,
   remindListInputSchema,
@@ -63,6 +64,17 @@ export function registerRemindActions(executor: Pick<ActionExecutor, 'register'>
     output: remindViewSchema,
     effect: 'personal_write',
     execute: (input, context) => service.snooze(context, input.id, input.minutes),
+  });
+
+  executor.register({
+    ...common,
+    sources: ['telegram'],
+    aiVisible: false,
+    id: 'remind.acknowledge',
+    input: remindAcknowledgeInputSchema,
+    output: remindDeleteResultSchema,
+    effect: 'personal_write',
+    execute: (input, context) => service.acknowledge(context, input.id),
   });
 
   executor.register({

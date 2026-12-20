@@ -161,8 +161,8 @@ describe('native moderation integration', () => {
     expect(f.moderation.snapshot(-100).settings.listening).toBe(false);
     await f.bot.handleUpdate(stale);
     expect(f.moderation.snapshot(-100).settings.listening).toBe(true);
-    expect(f.moderation.snapshot(-100).settings.rules.enabled).toBe(true);
-    expect(f.moderation.snapshot(-100).settings.digest.enabled).toBe(true);
+    expect(f.moderation.snapshot(-100).settings.rules.enabled).toBe(false);
+    expect(f.moderation.snapshot(-100).settings.digest.enabled).toBe(false);
     await f.bot.handleUpdate(stale);
     expect(f.moderation.snapshot(-100).settings.listening).toBe(true);
   });

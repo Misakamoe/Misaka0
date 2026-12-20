@@ -128,6 +128,11 @@
       "callableDescription": "チャット AI 向けの用途説明",
       "callablePlaceholder": "例: プロンプトから高品質な画像を生成する",
       "callableBadge": "AI 呼出可",
+      "primaryBadge": "メイン",
+      "setPrimary": "メインに設定",
+      "tokenPlaceholder": "空欄でプロバイダー既定（例: {{example}}）",
+      "tokenAuto": "自動",
+      "invalidTokens": "トークン上限の形式が無効です。数値または 128k / 1m を入力してください（空欄で既定）。",
       "fetchModels": "モデル取得",
       "fetchingModels": "取得中...",
       "modelsLoaded": "{{count}} 件のモデルを取得しました。",
@@ -378,6 +383,10 @@
         "skills": "カスタムスキル",
         "mcp": "MCP"
       }
+    },
+    "other": {
+      "tab": "その他",
+      "title": "その他の設定"
     },
     "title": "ミサカネットワーク AI",
     "status": "ミサカネットワーク状態",
@@ -681,6 +690,7 @@
     "aiTokens": "トークン消費（24h）",
     "aiTokensDetail": "入力 {{input}} / 出力 {{output}}",
     "lastError": "直近エラー",
+    "none": "なし",
     "exportLogs": "ログ出力",
     "exportingLogs": "出力中..."
   },
@@ -764,7 +774,9 @@
       "empty": "エイリアスはまだありません。"
     },
     "rss": {
-      "help": "管理者 DM の RSS 購読とキーワードフィルタを管理します（グループ購読は対象グループで /rss を使用）。",
+      "help": "DM・許可済みグループ・チャンネルの RSS 購読とキーワードフィルタを管理します。",
+      "target": "対象チャット",
+      "targetPrivate": "現在の DM",
       "url": "フィード URL",
       "title": "カスタムタイトル（任意）",
       "silent": "サイレント配信",

@@ -956,10 +956,12 @@ describe('usage limits and scoped policy invalidation', () => {
     const f = await fixture({ settings: selected }); register(f, 'fixture.read', () => true);
     const text = 'A full answer with evidence. '.repeat(700);
     f.generate.mockImplementationOnce(async request => {
-      expect(request.maxOutputTokens).toBe(32_768);
+      expect(request.maxOutputTokens).toBeUndefined();
       return { ...calls(request, [{ action: 'fixture.read' }]), usage: { billable: 'unknown' } };
     }).mockImplementationOnce(async (request, options) => {
-      expect(request).toMatchObject({ maxInputTokens: 1_048_576, maxOutputTokens: 32_768, toolChoice: 'none' });
+      expect(request.maxInputTokens).toBeUndefined();
+      expect(request.maxOutputTokens).toBeUndefined();
+      expect(request.toolChoice).toBe('none');
       await options.onText!(text, options.signal); return { ...final(text), usage: { billable: 'unknown' } };
     });
     const ticket = await start(f); await settled(f, ticket.runId);
@@ -982,8 +984,8 @@ describe('usage limits and scoped policy invalidation', () => {
     if (!known) {
       const budget = selected.presets[0]!.budget;
       expect(requests.every(request => request.maxInputTokens === budget.maxInputTokens && request.maxOutputTokens === budget.maxOutputTokens)).toBe(true);
-      expect(requests.reduce((sum, request) => sum + request.maxInputTokens!, 0)).toBeLessThanOrEqual(budget.maxInputTokens * (budget.maxToolCalls + 1));
-      expect(requests.reduce((sum, request) => sum + request.maxOutputTokens!, 0)).toBeLessThanOrEqual(budget.maxOutputTokens * (budget.maxToolCalls + 1));
+      expect(requests.reduce((sum, request) => sum + request.maxInputTokens!, 0)).toBeLessThanOrEqual(budget.maxInputTokens! * (budget.maxToolCalls + 1));
+      expect(requests.reduce((sum, request) => sum + request.maxOutputTokens!, 0)).toBeLessThanOrEqual(budget.maxOutputTokens! * (budget.maxToolCalls + 1));
     }
     await settled(f, (await start(f, bob())).runId, bob());
     const conversation = f.store.conversationGet(aiScope(alice()), first.conversationId)!;
@@ -1205,7 +1207,7 @@ describe('search readiness, accounting and real model roundtrips', () => {
     });
     const ticket = await start(f); await settled(f, ticket.runId);
     expect(request).toHaveBeenCalledOnce(); expect(post).toHaveBeenCalledTimes(2);
-    expect(requests.every(input => input.maxOutputTokens === 32_768)).toBe(true);
+    expect(requests.every(input => input.maxOutputTokens === undefined)).toBe(true);
     expect(f.delivery.completed).toHaveBeenCalledWith(expect.anything(), reply, expect.any(AbortSignal));
     expect(f.store.runGet(aiScope(alice()), ticket.runId)!.continuation).toMatchObject({ calls: 1 });
   });

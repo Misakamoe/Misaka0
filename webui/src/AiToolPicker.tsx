@@ -79,7 +79,6 @@ export function AiToolSelector({ id, value, onChange, disabled, state }: AiToolS
       <label><input type="checkbox" checked={selectedOnly} onChange={event => setSelectedOnly(event.target.checked)} />{t('ai.toolPicker.selectedOnly')}</label>
       <span id={`${id}-count`} className="help" aria-live="polite">{t('ai.toolPicker.selected', { selected: selected.length, limit })}</span>
       <button type="button" disabled={locked || Boolean(state?.loading || state?.error) || isDefault} onClick={() => onChange(defaults)}>{t('ai.toolPicker.resetDefaults')}</button>
-      <button type="button" disabled={locked || !selected.length} onClick={() => onChange([])}>{t('ai.toolPicker.clear')}</button>
     </div>
     {selected.length >= limit && <p className="help">{t('ai.toolPicker.atLimit', { limit })}</p>}
     {state?.loading && <p role="status" className="help">{t('ai.toolPicker.loading')}</p>}

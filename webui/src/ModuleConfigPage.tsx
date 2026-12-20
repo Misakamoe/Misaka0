@@ -161,6 +161,8 @@ function AliasConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
 
 function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   const { t } = useTranslation();
+  const [groups, setGroups] = useState<GroupPage['items']>([]);
+  const [targetChatId, setTargetChatId] = useState<number | undefined>(undefined);
   const [page, setPage] = useState(0);
   const [data, setData] = useState<RssList>();
   const [recs, setRecs] = useState<RssRecommendations['items']>([]);
@@ -174,21 +176,40 @@ function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   const [editExclude, setEditExclude] = useState('');
   const { busy, error, saved, setError, setSaved, run } = useActionState();
 
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const list: GroupPage['items'] = [];
+        for (let p = 0; p < 50; p++) {
+          const res = await query<GroupPage>(`/api/groups?page=${p}`);
+          list.push(...res.items);
+          if ((p + 1) * res.pageSize >= res.total || !res.items.length) break;
+        }
+        if (active) setGroups(list);
+      } catch { /* Optional authorized groups list. */ }
+    })();
+    return () => { active = false; };
+  }, []);
+
+  const chatParam = targetChatId !== undefined ? `&chatId=${targetChatId}` : '';
+  const chatBody = targetChatId !== undefined ? { chatId: targetChatId } : {};
+
   const load = useCallback(async (targetPage = page) => {
     setError(undefined);
     try {
       const [list, recommended] = await Promise.all([
-        query<RssList>(`/api/rss?page=${targetPage}`),
-        query<RssRecommendations>('/api/rss/recommendations').catch(() => ({ items: [] })),
+        query<RssList>(`/api/rss?page=${targetPage}${chatParam}`),
+        query<RssRecommendations>(`/api/rss/recommendations${targetChatId !== undefined ? `?chatId=${targetChatId}` : ''}`).catch(() => ({ items: [] })),
       ]);
       setData(list); setRecs(recommended.items);
     } catch (failure) { setError(errorCode(failure)); }
-  }, [page, setError]);
+  }, [page, chatParam, targetChatId, setError]);
   useEffect(() => { void load(page); onDirty(false); }, [page, load, onDirty]);
 
   const quickAdd = (feedUrl: string) => {
     if (busy) return;
-    void run(async () => { await query('/api/rss', 'POST', { url: feedUrl, silent }); await load(0); setPage(0); });
+    void run(async () => { await query('/api/rss', 'POST', { url: feedUrl, silent, ...chatBody }); await load(0); setPage(0); });
   };
 
   const addFeed = (event: React.FormEvent) => {
@@ -199,6 +220,7 @@ function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
       await query('/api/rss', 'POST', {
         url: url.trim(), ...(title.trim() ? { title: title.trim() } : {}), silent,
         ...(include.length || exclude.length ? { filters: { include, exclude } } : {}),
+        ...chatBody,
       });
       setUrl(''); setTitle(''); setIncludeText(''); setExcludeText(''); onDirty(false);
       await load(0); setPage(0);
@@ -207,7 +229,7 @@ function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
 
   const toggleField = (item: RssSubscriptionView, patch: { paused?: boolean; silent?: boolean }) => {
     if (busy) return;
-    void run(async () => { await query('/api/rss', 'PUT', { id: item.id, revision: item.revision, ...patch }); await load(page); });
+    void run(async () => { await query('/api/rss', 'PUT', { id: item.id, revision: item.revision, ...patch, ...chatBody }); await load(page); });
   };
 
   const saveFilters = (event: React.FormEvent) => {
@@ -215,7 +237,7 @@ function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
     if (!editing || busy) return;
     const include = splitKeywords(editInclude); const exclude = splitKeywords(editExclude);
     void run(async () => {
-      await query('/api/rss', 'PUT', { id: editing.id, revision: editing.revision, filters: include.length || exclude.length ? { include, exclude } : null });
+      await query('/api/rss', 'PUT', { id: editing.id, revision: editing.revision, filters: include.length || exclude.length ? { include, exclude } : null, ...chatBody });
       setEditing(undefined); await load(page);
     });
   };
@@ -223,7 +245,7 @@ function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   const removeFeed = (item: RssSubscriptionView) => {
     if (busy) return;
     void run(async () => {
-      await query('/api/rss/remove', 'POST', { id: item.id, revision: item.revision });
+      await query('/api/rss/remove', 'POST', { id: item.id, revision: item.revision, ...chatBody });
       if (editing?.id === item.id) setEditing(undefined);
       await load(page);
     });
@@ -232,6 +254,21 @@ function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   if (!data) return <LoadingGate error={error} onRetry={() => void load(page)} />;
   return <section className="ai-panel">
     <PanelHeader title={t('rss.name')} description={t('moduleConfig.rss.help')} error={error} saved={saved} />
+    {groups.length > 0 && <div style={{ marginBottom: 16 }}>
+      <label htmlFor="rss-target">{t('moduleConfig.rss.target')}</label>
+      <select id="rss-target" value={targetChatId !== undefined ? String(targetChatId) : ''} disabled={busy} onChange={event => {
+        const next = event.target.value ? Number(event.target.value) : undefined;
+        setTargetChatId(next);
+        setPage(0);
+        setEditing(undefined);
+        setSaved(false);
+      }}>
+        <option value="">{t('moduleConfig.rss.targetPrivate')}</option>
+        {groups.map(group => <option key={group.id} value={String(group.id)}>
+          {group.title || group.id} ({group.id})
+        </option>)}
+      </select>
+    </div>}
     <form className="ai-form-grid" onSubmit={addFeed}>
       <div className="full">
         <label htmlFor="rss-url">{t('moduleConfig.rss.url')}</label>
@@ -709,8 +746,8 @@ function ModerationConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
             setDraft({
               ...draft,
               listening: on,
-              rules: on && !draft.rules.enabled && !draft.digest.enabled ? { ...draft.rules, enabled: true } : !on ? { ...draft.rules, enabled: false } : draft.rules,
-              digest: on && !draft.rules.enabled && !draft.digest.enabled ? { ...draft.digest, enabled: true } : !on ? { ...draft.digest, enabled: false } : draft.digest,
+              rules: !on ? { ...draft.rules, enabled: false } : draft.rules,
+              digest: !on ? { ...draft.digest, enabled: false } : draft.digest,
             });
           }} />{t('moduleConfig.moderation.listening')}</label>
           <label><input type="checkbox" checked={draft.rules.enabled} disabled={busy} onChange={event => {
@@ -1071,9 +1108,9 @@ function EmbyConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
         </div>}
       </div>
       {testResult && <p className="help" role="status">{t('moduleConfig.emby.testOk', { username: testResult.username ?? config.username })}</p>}
-      <SaveFooter dirty={dirty} busy={busy} left={<div className="button-row">
+      <SaveFooter dirty={dirty} busy={busy} left={
         <button type="button" disabled={busy || !config.hasPassword || !config.baseUrl} onClick={runTest}>{t('moduleConfig.emby.test')}</button>
-      </div>} />
+      } />
     </form>
   </section>;
 }

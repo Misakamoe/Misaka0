@@ -115,7 +115,7 @@ describe('automatic durable AI master key', () => {
 });
 
 describe('fresh personal setup transaction', () => {
-  it.each([['openai-responses', 32_768], ['openai-chat-completions', 32_768], ['openai-responses', 2048]] as const)('enforces real persona/catalog and unknown-usage read-roundtrip budgets: %s/%i', async (protocol, outputLimit) => {
+  it.each([['openai-responses', undefined], ['openai-chat-completions', undefined], ['openai-responses', 2048]] as const)('enforces real persona/catalog and unknown-usage read-roundtrip budgets: %s/%s', async (protocol, outputLimit) => {
     const weatherJson = vi.fn(async () => ({ results: [{ id: 1, name: 'Tokyo', country: 'Japan', latitude: 35.68, longitude: 139.69, timezone: 'Asia/Tokyo' }] }));
     const rateJson = vi.fn(async () => { throw new Error('No rate network in same-currency conversion'); });
     const f = await fixture({ weather: { json: weatherJson }, rate: { json: rateJson } });
@@ -125,7 +125,8 @@ describe('fresh personal setup transaction', () => {
     const calls = [{ id: 'read-rate', name: providerToolName('rate.convert'), arguments: { amount: '2', from: 'USD', to: 'USD' } },
       { id: 'read-weather', name: providerToolName('weather.search'), arguments: { query: 'Tokyo' } }];
     const post = vi.fn<AiTransport['post']>(async (request, options) => {
-      expect(Buffer.byteLength(JSON.stringify(request.body))).toBeLessThanOrEqual(requests.at(-1)!.maxInputTokens!);
+      const cap = requests.at(-1)!.maxInputTokens;
+      if (cap !== undefined) expect(Buffer.byteLength(JSON.stringify(request.body))).toBeLessThanOrEqual(cap);
       const first = requests.length === 1;
       if (protocol === 'openai-responses') {
         await options.onEvent!({ event: 'message', data: JSON.stringify({ type: 'response.completed', response: { status: 'completed', model: input.model,
@@ -148,7 +149,7 @@ describe('fresh personal setup transaction', () => {
       failed: vi.fn<AiDelivery['failed']>(async () => {}), file: vi.fn<AiDelivery['file']>(async () => {}), retire: vi.fn<AiDelivery['retire']>(async () => {}) };
     f.ai.attachTelegram(delivery, async () => { throw new Error('No downloads in text setup regression'); });
     f.ai.personalSetup(admin(), { ...input, protocol, baseUrl: 'https://api.openai.com/v1' });
-    if (outputLimit === 2048) {
+    if (outputLimit !== undefined) {
       const existing = f.store.getSettings(); existing.settings.presets[0]!.budget.maxOutputTokens = outputLimit;
       f.store.updateSettings(existing.settings, existing.revision);
     }
@@ -161,12 +162,12 @@ describe('fresh personal setup transaction', () => {
     const view = f.ai.runView(context, runId);
     expect(view, JSON.stringify({ view, requests: requests.length })).toMatchObject({ state: 'completed' });
     const budget = f.store.getSettings().settings.presets[0]!.budget;
-    expect(budget).toEqual({ ...aiInteractiveBudget(), maxOutputTokens: outputLimit });
+    expect(budget).toEqual({ ...aiInteractiveBudget(), ...(outputLimit !== undefined ? { maxOutputTokens: outputLimit } : {}) });
     expect(f.store.getSettings().settings.limits.dailyRuns).toBe(aiInteractiveDailyRuns);
     expect(requests).toHaveLength(2); expect(post).toHaveBeenCalledTimes(2);
     expect(requests[0]!.system).toContain(buildMisakaSystemInstructions());
     expect(Buffer.byteLength(requests[0]!.system!)).toBeGreaterThan(2000);
-    expect(requests[0]!.tools!.map(tool => tool.name).sort()).toEqual([...aiDefaultTools].filter(id => !id.startsWith('remind.') && !id.startsWith('emby.') && !id.startsWith('sauce.') && id !== 'ai.preset.invoke').map(providerToolName).sort());
+    expect(requests[0]!.tools!.map(tool => tool.name).sort()).toEqual([...aiDefaultTools].filter(id => !id.startsWith('remind.') && !id.startsWith('emby.') && !id.startsWith('sauce.') && !id.startsWith('sprites.') && id !== 'ai.preset.invoke').map(providerToolName).sort());
     expect(requests[0]!.tools!.find(tool => tool.name === providerToolName('weather.query'))!.inputSchema).toHaveProperty('properties.location.properties.latitude');
     expect(requests[1]!.system).toBe(requests[0]!.system); expect(requests[1]!.tools).toEqual(requests[0]!.tools);
     expect(requests[1]!.toolResults).toMatchObject([{ id: 'read-rate', result: { status: 'succeeded', data: { kind: 'converted', amount: '2', result: '2' } } },

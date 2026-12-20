@@ -17,11 +17,12 @@ import { LimitsSearchPanel } from './ai/LimitsSearchPanel';
 import { ConversationPanel } from './ai/ConversationPanel';
 import { EnvVarPanel } from './ai/EnvVarPanel';
 import { SpritesPanel } from './ai/SpritesPanel';
+import { OtherSettingsPanel } from './ai/OtherSettingsPanel';
 
 const SkillPanel = lazy(() => import('./ai/SkillPanel').then(module => ({ default: module.SkillPanel })));
 const McpPanel = lazy(() => import('./ai/McpPanel').then(module => ({ default: module.McpPanel })));
 
-type AiTab = 'providers' | 'presets' | 'memory' | 'grants' | 'limits' | 'conversations' | 'env' | 'sprites' | 'skills' | 'mcp' | 'tools';
+type AiTab = 'providers' | 'presets' | 'memory' | 'grants' | 'limits' | 'conversations' | 'env' | 'sprites' | 'skills' | 'mcp' | 'tools' | 'other';
 
 function unifiedPresetTools(settings: AiSettings): string[] {
   if (!settings.presets.length) return [...aiDefaultTools];
@@ -79,10 +80,12 @@ export function AiAdminPage({
   onDirty,
   clearSensitive,
   timeZone = DEFAULT_BOT_TIME_ZONE,
+  currentUser,
 }: {
   onDirty(dirty: boolean): void;
   clearSensitive: boolean;
   timeZone?: string;
+  currentUser?: { id: number; name: string };
 }) {
   const { t } = useTranslation();
   const [data, setData] = useState<AiAdminSnapshot>();
@@ -99,7 +102,6 @@ export function AiAdminPage({
   const [toolsError, setToolsError] = useState<ReturnType<typeof errorCode>>();
   const [toolsVersion, setToolsVersion] = useState(0);
   const [confirmDisable, setConfirmDisable] = useState(false);
-  const [confirmStopRuns, setConfirmStopRuns] = useState(false);
   const [pending, setPending] = useState<{ confirmation: Confirmation; resolve(): void; reject(error: ApiError): void }>();
 
   useEffect(() => { onDirty(childDirty); }, [childDirty, onDirty]);
@@ -225,9 +227,6 @@ export function AiAdminPage({
         </div>
       </div>
       <div className="ai-overview-actions">
-        {data.status.pendingRuns > 0 && (
-          <button type="button" className="danger-text" disabled={locked} onClick={() => setConfirmStopRuns(true)}>{t('ai.stopPendingRuns')}</button>
-        )}
         {data.settings.enabled
           ? <button type="button" className="danger-text" disabled={locked} onClick={() => setConfirmDisable(true)}>{t('ai.disable')}</button>
           : <button type="button" className="primary" disabled={locked || !data.settings.providers.length} onClick={() => void saveSettings({ ...data.settings, enabled: true }).catch(() => {})}>{t('ai.enable')}</button>}
@@ -243,6 +242,10 @@ export function AiAdminPage({
           <button type="button" className={tab === 'tools' ? 'primary' : undefined} aria-pressed={tab === 'tools'}
             onClick={() => { setTab(current => current === 'tools' ? 'providers' : 'tools'); setChildDirty(false); setSaved(false); }}>
             {t('ai.toolPicker.title')}
+          </button>
+          <button type="button" className={tab === 'other' ? 'primary' : undefined} aria-pressed={tab === 'other'}
+            onClick={() => { setTab(current => current === 'other' ? 'providers' : 'other'); setChildDirty(false); setSaved(false); }}>
+            {t('ai.other.tab')}
           </button>
         </>}
       </div>
@@ -275,10 +278,13 @@ export function AiAdminPage({
         tools={{ catalog: toolCatalog, loading: toolsLoading, error: toolsError, searchConfigured, reload: () => setToolsVersion(v => v + 1) }}
         disabled={locked} onDirty={setChildDirty} onSave={next => saveSettings(next)} />}
 
-      {tab === 'grants' && <GrantPanel key={`grants-${data.revision}-${version}`} settings={data.settings} disabled={locked} onSave={next => saveSettings(next)} />}
+      {tab === 'grants' && <GrantPanel key={`grants-${data.revision}-${version}`} settings={data.settings} disabled={locked} currentUser={currentUser} onSave={next => saveSettings(next)} />}
 
       {tab === 'limits' && <LimitsSearchPanel key={`limits-${data.revision}-${version}`} settings={data.settings} credentials={data.credentials}
         disabled={locked} clearSensitive={clearSensitive} onDirty={setChildDirty} onSave={saveSettings} />}
+
+      {tab === 'other' && <OtherSettingsPanel key={`other-${data.revision}-${version}`} settings={data.settings}
+        disabled={locked} onDirty={setChildDirty} onSave={next => saveSettings(next)} />}
 
       {tab === 'conversations' && <ConversationPanel key={`conversations-${version}`} disabled={locked} timeZone={timeZone} onStorageChanged={reload} />}
 
@@ -304,11 +310,6 @@ export function AiAdminPage({
       setConfirmDisable(false);
       void mutate('/api/ai/disable', 'POST', { revision: data.revision }).catch(() => {});
     }}><p>{t('ai.disableHelp')}</p></ConfirmDialog>}
-
-    {confirmStopRuns && <ConfirmDialog title={t('ai.stopPendingRunsTitle')} danger confirm={t('ai.stopPendingRuns')} onCancel={() => setConfirmStopRuns(false)} onConfirm={() => {
-      setConfirmStopRuns(false);
-      void mutate('/api/ai/runs/stop', 'POST', {}).catch(() => {});
-    }}><p>{t('ai.stopPendingRunsHelp')}</p></ConfirmDialog>}
 
     {pending && <ConfirmDialog title={t('ai.confirmTitle')} danger busy={busy} onCancel={() => { pending.reject(new ApiError('CANCELLED')); setPending(undefined); }} onConfirm={() => {
       if (busy) return;

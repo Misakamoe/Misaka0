@@ -209,10 +209,7 @@ export function createModerationAdapter(bot: Bot, options: {
     const next = structuredClone(snapshot.settings);
     if (field === 'listening') {
       next.listening = value;
-      if (value && !next.rules.enabled && !next.digest.enabled) {
-        next.rules.enabled = true;
-        next.digest.enabled = true;
-      } else if (!value) {
+      if (!value) {
         next.rules.enabled = false;
         next.digest.enabled = false;
       }

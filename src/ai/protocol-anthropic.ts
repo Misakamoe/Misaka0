@@ -27,9 +27,11 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
     if (usage.output_tokens !== undefined) output.usage.outputTokens = token(usage.output_tokens);
     if (cacheRead) output.usage.cachedInputTokens = cacheRead;
   };
-  const maxTokens = request.maxOutputTokens ?? 4096;
   const effortBudgets = { low: 2048, medium: 8192, high: 16_384, xhigh: 24_576 } as const;
-  const thinkingBudget = context.profile.reasoningEffort ? Math.min(effortBudgets[context.profile.reasoningEffort], Math.max(1024, maxTokens - 1024)) : undefined;
+  const rawThinking = context.profile.reasoningEffort ? effortBudgets[context.profile.reasoningEffort] : undefined;
+  // Anthropic Messages API requires max_tokens on the wire; when omitted, pick a generous default that leaves room for thinking.
+  const maxTokens = request.maxOutputTokens ?? (rawThinking ? Math.min(64_000, rawThinking + 8192) : 8192);
+  const thinkingBudget = rawThinking ? Math.min(rawThinking, Math.max(1024, maxTokens - 1024)) : undefined;
   const cacheControl = { type: 'ephemeral' } as const;
   const cachedSystem = request.system && request.cacheKey
     ? [{ type: 'text', text: request.system, cache_control: cacheControl }]

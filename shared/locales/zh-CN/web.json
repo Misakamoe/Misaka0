@@ -128,6 +128,11 @@
       "callableDescription": "给对话 AI 看的用途说明",
       "callablePlaceholder": "例如：根据提示词生成高清插画图片",
       "callableBadge": "可被 AI 调用",
+      "primaryBadge": "主预设",
+      "setPrimary": "设为主预设",
+      "tokenPlaceholder": "留空跟随厂商（如 {{example}}）",
+      "tokenAuto": "跟随厂商",
+      "invalidTokens": "Token 上限格式无效，支持数字或 128k / 1m（留空跟随厂商）",
       "fetchModels": "获取模型",
       "fetchingModels": "获取中...",
       "modelsLoaded": "已获取 {{count}} 个可用模型",
@@ -378,6 +383,10 @@
         "skills": "技能",
         "mcp": "MCP"
       }
+    },
+    "other": {
+      "tab": "其他",
+      "title": "其他设置"
     },
     "title": "御坂网络 AI",
     "status": "御坂网络状态",
@@ -681,6 +690,7 @@
     "aiTokens": "Token 消耗（24h）",
     "aiTokensDetail": "输入 {{input}} / 输出 {{output}}",
     "lastError": "最近异常",
+    "none": "无",
     "exportLogs": "导出日志",
     "exportingLogs": "导出中..."
   },
@@ -764,7 +774,9 @@
       "empty": "暂无自定义别名"
     },
     "rss": {
-      "help": "管理当前超管私聊中的 RSS 订阅与关键词过滤（群内订阅请在对应群使用 /rss）",
+      "help": "管理私聊、已授权群聊与频道的 RSS 订阅及关键词过滤",
+      "target": "管理对象",
+      "targetPrivate": "当前私聊",
       "url": "订阅地址",
       "title": "自定义标题（可选）",
       "silent": "静默推送",

@@ -108,6 +108,16 @@ describe('remind module', () => {
       expect(listed.items[0]!.state).toBe('completed');
       expect(listed.items[0]!.firedCount).toBe(1);
 
+      // Acknowledging a completed one-shot reminder automatically deletes it.
+      const ack = await service.acknowledge(user, item.id);
+      expect(ack).toEqual({ deleted: true });
+      expect(service.list(user).total).toBe(0);
+
+      // Acknowledging an active recurring reminder keeps it intact.
+      const daily = await service.create(user, { text: 'Daily check', schedule: { kind: 'daily', time: '09:00', timeZone: 'Asia/Shanghai' } });
+      expect(await service.acknowledge(user, daily.id)).toEqual({ deleted: false });
+      expect(service.list(user).total).toBe(1);
+
       await storage.close();
     } finally {
       vi.useRealTimers();

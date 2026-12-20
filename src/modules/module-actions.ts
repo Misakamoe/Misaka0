@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { emptyInputSchema } from '../../shared/schemas/index.js';
 import { aliasMutationResultSchema, aliasMutationSchema, aliasSnapshotSchema } from '../../shared/schemas/alias.js';
-import { rssAddInputSchema, rssGetInputSchema, rssListInputSchema, rssListSchema, rssMutationSchema, rssRecommendationsSchema, rssRemoveInputSchema, rssSubscriptionSchema, rssUpdateInputSchema } from '../../shared/schemas/rss.js';
+import { rssAddInputSchema, rssGetInputSchema, rssListInputSchema, rssListSchema, rssMutationSchema, rssRecommendationsInputSchema, rssRecommendationsSchema, rssRemoveInputSchema, rssSubscriptionSchema, rssUpdateInputSchema } from '../../shared/schemas/rss.js';
 import { rateCurrenciesSchema, rateInputSchema, ratePageInputSchema, rateProviderConfigSchema, rateProviderUpdateSchema, rateResultSchema } from '../../shared/schemas/rate.js';
 import { weatherDefaultInputSchema, weatherDefaultSchema, weatherProviderConfigSchema, weatherProviderUpdateSchema, weatherQueryInputSchema, weatherResultSchema, weatherSearchInputSchema, weatherSearchSchema } from '../../shared/schemas/weather.js';
 import { STICKER_CONVERT_TIMEOUT_MS, stickerCancelInputSchema, stickerCancelResultSchema, stickerConvertInputSchema, stickerInspectInputSchema, stickerResultSchema, stickerViewSchema } from '../../shared/schemas/sticker.js';
@@ -69,8 +69,8 @@ export function registerRssActions(executor: Pick<ActionExecutor, 'register'>, s
   executor.register({ ...common, id: 'rss.list', input: rssListInputSchema, output: rssListSchema, effect: 'read',
     aiOutput: rssListSchema.extend({ items: z.array(modelSubscription).max(5) }), modelOutput: output => ({ ...output, items: output.items.map(project) }),
     aiDescription: 'List scoped RSS IDs, titles, keyword filters and health. Private superadmins may pass optional chatId for an authorized group or channel. Source URLs are withheld from the model.', execute: (input, context) => service.list(resolveTarget(context, input.chatId), input.page) });
-  executor.register({ ...common, sources: ['telegram', 'http'], aiVisible: false, id: 'rss.recommendations', input: emptyInputSchema, output: rssRecommendationsSchema, effect: 'read',
-    execute: (_input, context) => service.recommendations(resolveTarget(context), false) });
+  executor.register({ ...common, sources: ['telegram', 'http'], aiVisible: false, id: 'rss.recommendations', input: rssRecommendationsInputSchema, output: rssRecommendationsSchema, effect: 'read',
+    execute: (input, context) => service.recommendations(resolveTarget(context, input.chatId), false) });
   executor.register({ ...common, id: 'rss.get', input: rssGetInputSchema, output: rssSubscriptionSchema, effect: 'read',
     aiOutput: modelSubscription, modelOutput: project,
     aiDescription: 'Read scoped RSS metadata, keyword filters and revision. Private superadmins may pass optional chatId for an authorized group or channel. Source URLs are withheld from the model.', execute: (input, context) => service.get(resolveTarget(context, input.chatId), input.id) });

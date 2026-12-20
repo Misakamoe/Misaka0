@@ -499,8 +499,9 @@ export class AiStore implements AiCredentialBackend {
         presets: [{ id: presetId, providerId, model: valid.model, tools: [...aiDefaultTools],
           inputCapabilities: ['text'], outputCapabilities: ['text'],
           budget: aiInteractiveBudget() }],
-        grants: [{ id: `owner-${suffix}`, kind: 'private', subjectId: ownerId, presetId },
-          ...valid.groupIds.map((subjectId, index) => ({ id: `group-${index}-${suffix}`, kind: 'group', subjectId, presetId }))],
+        defaultPresetId: presetId,
+        grants: [{ id: `owner-${suffix}`, kind: 'private', subjectId: ownerId },
+          ...valid.groupIds.map((subjectId, index) => ({ id: `group-${index}-${suffix}`, kind: 'group', subjectId }))],
         search: current.settings.search ?? { enabled: true, engine: 'duckduckgo', maxResults: 5 },
         limits: { ...current.settings.limits, dailyRuns: current.settings.limits.dailyRuns ?? aiInteractiveDailyRuns },
       });

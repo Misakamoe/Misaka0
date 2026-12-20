@@ -337,7 +337,7 @@ describe('native provider protocols', () => {
     expect(onText).not.toHaveBeenCalled(); expect(result.toolCalls[0]).toEqual({ id: 'call_native', name: tool.name, arguments: { city: 'Tokyo' } });
     expect(result.continuation?.records.at(-1)?.reasoning_content).toBe('private compatible reasoning');
     expect(mock.request.mock.calls[0]![0].pathname).toBe('/v1/chat/completions');
-    expect(requestBody(mock.request).max_tokens).toBe(4096);
+    expect(requestBody(mock.request)).not.toHaveProperty('max_tokens');
     expect(requestBody(mock.request)).not.toHaveProperty('max_completion_tokens');
   });
   it('accepts New-API / One-API Chat Completions trailing empty-delta usage chunks and reasoning aliases', async () => {

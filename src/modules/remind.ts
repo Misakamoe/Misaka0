@@ -264,6 +264,21 @@ export class RemindService {
     return toView(snoozed!);
   }
 
+  async acknowledge(context: InvocationContext, id: string): Promise<{ deleted: boolean }> {
+    throwIfAborted(context.signal);
+    let deleted = false;
+    await this.file.update(doc => {
+      const index = doc.items.findIndex(item => item.id === id && sameScope(item, context));
+      if (index === -1) return;
+      if (doc.items[index]!.state !== 'completed') return;
+      doc.items.splice(index, 1);
+      doc.revision += 1;
+      deleted = true;
+    }, { signal: context.signal });
+    if (deleted) this.reschedule();
+    return { deleted };
+  }
+
   async remove(context: InvocationContext, id: string, revision: number): Promise<{ deleted: boolean }> {
     throwIfAborted(context.signal);
     await this.file.update(doc => {

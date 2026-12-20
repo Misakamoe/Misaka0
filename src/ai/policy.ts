@@ -21,8 +21,17 @@ export interface AiSelection {
   policyKey?: string;
 }
 
+export function resolveGrantPreset(settings: AiSettings, grant?: AiGrant): AiPreset | undefined {
+  if (grant?.presetId) return settings.presets.find(item => item.id === grant.presetId);
+  if (settings.defaultPresetId) {
+    const primary = settings.presets.find(item => item.id === settings.defaultPresetId);
+    if (primary) return primary;
+  }
+  return settings.presets[0];
+}
+
 export function aiPolicyParts(settings: AiSettings): Map<string, unknown> {
-  const parts = new Map<string, unknown>([['enabled', settings.enabled], ['limits', settings.limits],
+  const parts = new Map<string, unknown>([['enabled', settings.enabled], ['defaultPresetId', settings.defaultPresetId ?? null], ['limits', settings.limits],
     ['search', settings.search ?? null], ['memory', settings.memory ?? null], ['privacy', settings.privacy ?? null]]);
   for (const id of settings.deniedUserIds) parts.set(`denied:${id}`, true);
   for (const grant of settings.grants) parts.set(`grant:${grant.kind}:${grant.subjectId}`, grant);
@@ -42,7 +51,8 @@ export function aiPolicyDependencies(context: Pick<InvocationContext, 'actorId' 
   if (/^ai\.(?:conversations\.|memory\.(?:remember|update|delete|list)$)/.test(actionId)) return keys;
   keys.push('limits', `grant:${kind}:${subject}`);
   const grant = settings.grants.find(item => item.kind === kind && item.subjectId === subject);
-  const preset = settings.presets.find(item => item.id === grant?.presetId);
+  if (!grant?.presetId) keys.push('defaultPresetId');
+  const preset = resolveGrantPreset(settings, grant);
   const provider = settings.providers.find(item => item.id === preset?.providerId);
   if (preset) keys.push(`preset:${preset.id}`);
   if (provider) keys.push(`provider:${provider.id}`, `credential:${provider.credentialRef}`);
@@ -103,7 +113,7 @@ export function selectAiAudience(kind: 'private' | 'group', subject: number, sna
   if (!Number.isSafeInteger(subject) || (kind === 'group' ? subject >= 0 || !access.isAllowed(subject) : subject <= 0)) throw new AppError('FORBIDDEN');
   const grant = settings.grants.find(item => item.kind === kind && item.subjectId === subject);
   if (!grant || grant.expiresAt && Date.parse(grant.expiresAt) <= now) throw new AppError('FORBIDDEN');
-  const preset = settings.presets.find(item => item.id === grant.presetId);
+  const preset = resolveGrantPreset(settings, grant);
   const provider = preset && settings.providers.find(item => item.id === preset.providerId && item.enabled);
   if (!preset || !provider) throw new AppError('UNAVAILABLE');
   return { snapshot, grant, preset, provider };

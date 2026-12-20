@@ -1,0 +1,34 @@
+/* Unified toggle switch direction (label left, switch right) and compact single-toggle spacing. */
+.checkbox,
+.checkbox-label,
+.ai-tool-selection label {
+  display: inline-flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  margin: 0;
+  padding: 6px 2px;
+  cursor: pointer;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.ai-check-row:has(> label:only-child) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.ai-check-row:has(> label:only-child) > label {
+  justify-content: flex-start;
+  gap: 12px;
+  width: auto;
+}
+
+/* Status bento error identifier display (prevents overflow for long error codes like TELEGRAM_UNAVAILABLE). */
+.bento-num-code {
+  font-size: clamp(1rem, 2.2vw, 1.45rem);
+  line-height: 1.25;
+  word-break: break-all;
+}

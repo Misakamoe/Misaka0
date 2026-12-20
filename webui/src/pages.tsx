@@ -290,18 +290,20 @@ export function StatusPage({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: st
         <div className="bento-num mono">{num(data.ai.requests)}</div>
       </div>}
 
-      <div className={`bento-card bento-tile ${errorCount > 0 ? 'bento-accent-danger' : 'bento-accent-goggle'}`}>
+      <div className={`bento-card bento-tile ${data.lastApiError ? 'bento-accent-danger' : 'bento-accent-goggle'}`}>
         <div className="bento-tile-head">
           <span className="bento-label">{t('status.lastError')}</span>
           <span className="bento-icon" aria-hidden="true">
-            {errorCount > 0
+            {data.lastApiError
               ? <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="10" cy="10" r="7" /><path d="M10 6.5v4.2M10 13.5h.01" /></svg>
               : <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="10" cy="10" r="7" /><path d="M7.2 10.2l2 2 3.8-4.2" /></svg>}
           </span>
         </div>
-        <div className={`bento-num mono${errorCount > 0 ? ' bento-num-danger' : ''}`}>{num(errorCount)}</div>
-        {data.lastApiError && <div className="bento-sub" title={t(`common:errors.${data.lastApiError.code}`, { defaultValue: t('common:errors.UNAVAILABLE') })}>
-          {formatDateTime(data.lastApiError.at, i18n.language, resolvedZone, { timeStyle: 'medium' })}
+        <div className={`bento-num mono${data.lastApiError ? ' bento-num-danger bento-num-code' : ''}`} title={data.lastApiError?.code}>
+          {data.lastApiError ? data.lastApiError.code : t('status.none')}
+        </div>
+        {data.lastApiError && <div className="bento-sub" title={t(`common:errors.${data.lastApiError.code}`, { defaultValue: data.lastApiError.code })}>
+          {formatDateTime(data.lastApiError.at, i18n.language, resolvedZone, { timeStyle: 'medium' })}{errorCount > 1 ? ` · ×${num(errorCount)}` : ''}
         </div>}
       </div>
 
@@ -592,7 +594,6 @@ function PreferenceForm({ initial, onDirty, onSaved }: { initial: Preference; on
     </div>
     <MiuixSelect id="language-preference" value={language} disabled={busy} ariaDescribedBy="language-help" options={languagePreferences.map((value) => ({ value, label: t(`common:languages.${value}`) }))} onChange={(next) => { const nextLang = next as LanguagePreference; setLanguage(nextLang); onDirty(nextLang !== preference.language); setSaved(false); }} />
     <p className="help" id="language-help">{t('preferences.languageHelp')}</p>
-    <p className="help">{t('preferences.resolved', { language: t(`common:languages.${preference.resolvedLanguage}`) })}</p>
     <div className="form-footer" data-dirty={dirty ? 'true' : undefined}>
       <span className="help">{t(dirty ? 'state.dirty' : 'state.unchanged')}</span>
       <div className="ai-pill-row">

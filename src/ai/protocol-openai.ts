@@ -31,7 +31,8 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
     ? (await import('./protocol-files.js')).materializeInlineImages(context, records) : records;
   const body = { model: context.profile.model, input: wire, ...(request.system ? { instructions: request.system } : {}),
     ...(tools.length ? { tools } : {}),
-    stream: true, store: false, include: ['reasoning.encrypted_content'], truncation: 'disabled', max_output_tokens: request.maxOutputTokens ?? 4096,
+    stream: true, store: false, include: ['reasoning.encrypted_content'], truncation: 'disabled',
+    ...(request.maxOutputTokens !== undefined ? { max_output_tokens: request.maxOutputTokens } : {}),
     ...(request.cacheKey ? { prompt_cache_key: request.cacheKey } : {}),
     ...(context.profile.reasoningEffort ? { reasoning: { effort: context.profile.reasoningEffort } } : {}),
     ...(request.toolChoice ? { tool_choice: request.toolChoice } : {}) };
@@ -135,7 +136,7 @@ async function generateChat(context: ProtocolContext, request: GenerationRequest
   const wire = context.files.some(ref => ref.storage === 'inline')
     ? (await import('./protocol-files.js')).materializeInlineImages(context, records) : records;
   const body = { model: context.profile.model, messages: wire, ...(tools.length ? { tools } : {}), stream: true, stream_options: { include_usage: true },
-    [context.profile.chatTokenLimit ?? 'max_tokens']: request.maxOutputTokens ?? 4096,
+    ...(request.maxOutputTokens !== undefined ? { [context.profile.chatTokenLimit ?? 'max_tokens']: request.maxOutputTokens } : {}),
     ...(context.profile.reasoningEffort ? { reasoning_effort: context.profile.reasoningEffort === 'xhigh' ? 'high' : context.profile.reasoningEffort } : {}),
     ...(request.toolChoice ? { tool_choice: request.toolChoice } : {}) };
   await enforceInputBudget(context, request, body, options, { ...body, messages: records });

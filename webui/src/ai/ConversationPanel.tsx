@@ -9,7 +9,7 @@ import { ApiError, errorCode, query } from '../api';
 import { ConfirmDialog } from '../ConfirmDialog';
 
 type ScopeFilter = 'all' | 'private' | 'group';
-type Modal = { kind: 'rename'; item: AiAdminConversationItem; title: string } | { kind: 'clear' | 'delete'; item: AiAdminConversationItem };
+type Modal = { kind: 'rename'; item: AiAdminConversationItem; title: string } | { kind: 'delete'; item: AiAdminConversationItem };
 
 const scopeOf = (item: AiAdminConversationItem) => ({
   chatId: item.scope.chatId, ...(item.scope.threadId !== undefined ? { threadId: item.scope.threadId } : {}),
@@ -116,15 +116,6 @@ export function ConversationPanel({
         setItems(cur => cur.map(patch));
         setSelected(cur => cur ? patch(cur) : cur);
         setNotice(t('ai.conversations.renamed'));
-      } else if (modal.kind === 'clear') {
-        const res = await query<{ revision: number; updatedAt: string }>('/api/ai/admin/conversations/clear', 'POST', {
-          scope: scopeOf(item), id: item.id, revision: item.revision,
-        });
-        const patch = (e: AiAdminConversationItem) => keyOf(e) === key ? { ...e, ...res, turns: 0, runs: 0, hasPendingRun: false } : e;
-        setItems(cur => cur.map(patch));
-        if (selected && keyOf(selected) === key) { setSelected(patch(selected)); setTurns([]); setTurnsCursor(null); }
-        setNotice(t('ai.conversations.cleared'));
-        onStorageChanged();
       } else {
         await query<{ deleted: boolean }>('/api/ai/admin/conversations/delete', 'POST', {
           scope: scopeOf(item), id: item.id, revision: item.revision,
@@ -180,7 +171,6 @@ export function ConversationPanel({
         <div className="button-row">
           <button type="button" disabled={turnsLoading} onClick={() => void loadHistory(selected, 0, false)}>{t('common:actions.refresh')}</button>
           <button type="button" disabled={disabled || mutating || selected.hasPendingRun} onClick={() => setModal({ kind: 'rename', item: selected, title: selected.title })}>{t('ai.conversations.rename')}</button>
-          <button type="button" disabled={disabled || mutating || selected.hasPendingRun} onClick={() => setModal({ kind: 'clear', item: selected })}>{t('ai.conversations.clear')}</button>
           <button type="button" className="danger-text" disabled={disabled || mutating || selected.hasPendingRun} onClick={() => setModal({ kind: 'delete', item: selected })}>{t('ai.conversations.delete')}</button>
           <button type="button" onClick={() => { setSelected(undefined); setTurns([]); setTurnsCursor(null); }}>{t('common:actions.close')}</button>
         </div>
@@ -225,7 +215,6 @@ export function ConversationPanel({
               <div className="button-row">
                 <button type="button" className={active ? 'primary' : undefined} onClick={() => { setSelected(item); setTurns([]); setTurnsCursor(null); void loadHistory(item, 0, false); }}>{t('ai.conversations.viewHistory')}</button>
                 <button type="button" disabled={disabled || mutating || item.hasPendingRun} onClick={() => setModal({ kind: 'rename', item, title: item.title })}>{t('ai.conversations.rename')}</button>
-                <button type="button" disabled={disabled || mutating || item.hasPendingRun} onClick={() => setModal({ kind: 'clear', item })}>{t('ai.conversations.clear')}</button>
                 <button type="button" className="danger-text" disabled={disabled || mutating || item.hasPendingRun} onClick={() => setModal({ kind: 'delete', item })}>{t('ai.conversations.delete')}</button>
               </div>
             </div>

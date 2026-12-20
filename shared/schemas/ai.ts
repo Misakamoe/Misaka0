@@ -45,7 +45,8 @@ export const MAX_AI_OUTPUT_TOKENS = 128_000;
 export const MAX_AI_SEARCH_RESULTS = 50;
 
 export const aiBudgetSchema = z.strictObject({
-  maxInputTokens: integer.min(1).max(MAX_AI_INPUT_TOKENS), maxOutputTokens: integer.min(1).max(MAX_AI_OUTPUT_TOKENS),
+  maxInputTokens: integer.min(1).max(MAX_AI_INPUT_TOKENS).optional(),
+  maxOutputTokens: integer.min(1).max(MAX_AI_OUTPUT_TOKENS).optional(),
   maxToolCalls: integer.max(64), maxDurationMs: integer.min(1000).max(600_000),
 });
 export const aiPresetSchema = z.strictObject({
@@ -64,7 +65,7 @@ export const aiPresetSchema = z.strictObject({
 });
 export const aiGrantSchema = z.strictObject({
   id: name, kind: z.enum(['private', 'group']), subjectId: z.number().int().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER),
-  presetId: name, expiresAt: timestamp.optional(),
+  presetId: name.optional(), expiresAt: timestamp.optional(),
 }).refine(value => value.kind === 'private' ? value.subjectId > 0 : value.subjectId < 0, { message: 'INVALID_INPUT' });
 export const aiBusyPolicySchema = z.enum(['queue', 'interject']);
 export type AiBusyPolicy = z.infer<typeof aiBusyPolicySchema>;
@@ -82,6 +83,7 @@ export function resolveSearchEngine(search?: { engine?: AiSearchEngine; provider
 }
 export const aiSettingsSchema = z.strictObject({
   enabled: z.boolean(), providers: z.array(aiProviderSchema).max(16), presets: z.array(aiPresetSchema).max(64),
+  defaultPresetId: name.optional(),
   grants: z.array(aiGrantSchema).max(1000), deniedUserIds: z.array(positiveId).max(1000).refine(unique), limits: aiLimitsSchema,
   search: z.strictObject({
     enabled: z.boolean(),
@@ -114,7 +116,9 @@ export const aiSettingsSchema = z.strictObject({
     || !unique(settings.grants.map(item => item.id)) || !unique(settings.grants.map(item => `${item.kind}:${item.subjectId}`))
     || !unique((settings.skills ?? []).map(item => item.id)) || !unique((settings.mcp ?? []).map(item => item.id))
     || !unique((settings.envVars ?? []).map(item => item.name))
-    || settings.presets.some(item => !providers.has(item.providerId)) || settings.grants.some(item => !presets.has(item.presetId))
+    || settings.presets.some(item => !providers.has(item.providerId))
+    || Boolean(settings.defaultPresetId && !presets.has(settings.defaultPresetId))
+    || settings.grants.some(item => Boolean(item.presetId && !presets.has(item.presetId)))
     || (searchEngine === 'deepseek' && settings.search?.providerId && !providers.has(settings.search.providerId))) context.addIssue({ code: 'custom', message: 'INVALID_INPUT' });
   for (const preset of settings.presets) {
     const protocol = settings.providers.find(provider => provider.id === preset.providerId)?.protocol;
@@ -144,8 +148,11 @@ export const aiOutputTextLimits = Object.freeze({ characters: 30_720, bytes: 60_
 export const aiTotalOutputTextLimits = Object.freeze({ characters: 120_000, bytes: 240_000 });
 export const aiInteractiveDailyRuns = 0;
 export const aiDefaultTools: readonly string[] = Object.freeze([
-  'ai.search', 'ai.fetch', 'ai.preset.invoke', 'ai.files.deliver', 'ai.ui.choices',
+  'ai.search', 'ai.fetch', 'ai.preset.invoke', 'ai.files.deliver', 'ai.ui.choices', 'ai.extensions.list',
   'ai.memory.read', 'ai.memory.propose', 'ai.memory.revise', 'ai.memory.forget',
+  'ai.skills.list', 'ai.skills.load', 'ai.skills.save', 'ai.skills.remove',
+  'ai.mcp.list', 'ai.mcp.read', 'ai.mcp.call', 'ai.mcp.resource',
+  'sprites.status', 'sprites.exec',
   'rate.convert', 'rate.currencies',
   'weather.query', 'weather.search', 'weather.default.get', 'weather.default.set',
   'rss.list', 'rss.get', 'rss.add', 'rss.update', 'rss.remove',
@@ -161,7 +168,7 @@ export const aiDefaultTools: readonly string[] = Object.freeze([
   'ai.admin.inspect', 'ai.admin.settings.update',
 ]);
 export function aiInteractiveBudget(): AiBudget {
-  return { maxInputTokens: MAX_AI_INPUT_TOKENS, maxOutputTokens: 32_768, maxToolCalls: 24, maxDurationMs: 60_000 };
+  return { maxToolCalls: 24, maxDurationMs: 60_000 };
 }
 export function aiDefaults(): AiSettings {
   return { enabled: false, providers: [], presets: [], grants: [], deniedUserIds: [], limits: {

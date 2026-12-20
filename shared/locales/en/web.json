@@ -128,6 +128,11 @@
       "callableDescription": "Description shown to chat AI",
       "callablePlaceholder": "e.g. Generate high-quality illustrations from a prompt",
       "callableBadge": "AI Callable",
+      "primaryBadge": "Primary",
+      "setPrimary": "Set Primary",
+      "tokenPlaceholder": "Follow provider (e.g. {{example}})",
+      "tokenAuto": "Auto",
+      "invalidTokens": "Invalid token limit; enter a number or 128k / 1m (leave blank for provider default).",
       "fetchModels": "Fetch models",
       "fetchingModels": "Fetching...",
       "modelsLoaded": "Loaded {{count}} models.",
@@ -378,6 +383,10 @@
         "skills": "Custom skills",
         "mcp": "MCP"
       }
+    },
+    "other": {
+      "tab": "Other",
+      "title": "Other Settings"
     },
     "title": "Misaka Network AI",
     "status": "Misaka Network Status",
@@ -681,6 +690,7 @@
     "aiTokens": "Token Usage (24h)",
     "aiTokensDetail": "In {{input}} / Out {{output}}",
     "lastError": "Last Error",
+    "none": "None",
     "exportLogs": "Export logs",
     "exportingLogs": "Exporting..."
   },
@@ -766,7 +776,9 @@
       "empty": "No custom aliases yet."
     },
     "rss": {
-      "help": "Manage private RSS feeds and keyword filters (use /rss inside a group for group feeds).",
+      "help": "Manage RSS feeds and keyword filters for private chat, authorized groups, and channels.",
+      "target": "Target Chat",
+      "targetPrivate": "Current Private Chat",
       "url": "Feed URL",
       "title": "Custom title (optional)",
       "silent": "Silent",

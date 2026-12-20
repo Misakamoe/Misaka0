@@ -12,6 +12,7 @@ export const rssKeywordFiltersSchema = z.strictObject({
 });
 export type RssKeywordFilters = z.infer<typeof rssKeywordFiltersSchema>;
 export const rssListInputSchema = z.strictObject({ page: z.number().int().min(0).max(100_000).default(0), chatId: groupIdSchema.optional() });
+export const rssRecommendationsInputSchema = z.strictObject({ chatId: groupIdSchema.optional() });
 export const rssGetInputSchema = z.strictObject({ id: rssIdSchema, chatId: groupIdSchema.optional() });
 export const rssAddInputSchema = z.strictObject({
   url: z.string().min(1).max(2048), title: z.string().trim().min(1).max(128).optional(), silent: z.boolean().default(true),

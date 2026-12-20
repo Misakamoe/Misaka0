@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { aiModerationFileSchema, aiTaskPrincipalSchema, type AiModerationCleanup, type AiTaskPrincipal } from '../../shared/schemas/ai-moderation.js';
 import { moderationDigestSchema, moderationVerdictSchema } from '../../shared/schemas/moderation.js';
-import type { AiScope } from '../../shared/schemas/ai.js';
+import { MAX_AI_INPUT_TOKENS, MAX_AI_OUTPUT_TOKENS, type AiScope } from '../../shared/schemas/ai.js';
 import type { ModerationAiPort, ModerationTaskInput } from '../modules/moderation-port.js';
 import { AppError, throwIfAborted } from '../errors.js';
 import type { AiSelection } from './policy.js';
@@ -68,7 +68,7 @@ export class AiModeration {
       inputBudget: chatId => {
         const selected = this.deps.select(chatId);
         const overhead = Math.max(instructions('report', 'zh-CN').length, instructions('digest', 'zh-CN').length) + selected.preset.model.length + 2048;
-        return Math.max(0, Math.min(120_000, Math.floor((selected.preset.budget.maxInputTokens - overhead) * 0.85)));
+        return Math.max(0, Math.min(120_000, Math.floor(((selected.preset.budget.maxInputTokens ?? MAX_AI_INPUT_TOKENS) - overhead) * 0.85)));
       },
     };
   }
@@ -175,20 +175,22 @@ export class AiModeration {
       await authorize();
     }
     const budget = selection.preset.budget;
+    const effectiveMaxInput = budget.maxInputTokens ?? MAX_AI_INPUT_TOKENS;
+    const effectiveMaxOutput = budget.maxOutputTokens ?? MAX_AI_OUTPUT_TOKENS;
     const profile = this.deps.profile(selection);
     profile.capabilities = { input: input.photo ? ['text', 'image'] : ['text'], output: ['text'] };
     delete profile.imageGeneration; delete profile.audioVoice;
     const provider = this.deps.provider ? this.deps.provider(profile) : createAiProvider(profile, { fileScope: `${JSON.stringify(scope)}:${id}` });
     const request: GenerationRequest = { system: instructions(input.kind, input.language), messages: [{ role: 'user', content: [
       { type: 'text', text: input.text }, ...(input.photo ? [{ type: 'image' as const, bytes: input.photo.bytes, mimeType: input.photo.mimeType, filename: 'photo.jpg' }] : []),
-    ] }], maxInputTokens: budget.maxInputTokens, maxOutputTokens: budget.maxOutputTokens };
+    ] }], maxInputTokens: effectiveMaxInput, ...(budget.maxOutputTokens !== undefined ? { maxOutputTokens: budget.maxOutputTokens } : {}) };
     const encoded = JSON.stringify({ system: request.system, text: input.text, model: profile.model });
-    if (Buffer.byteLength(encoded) + 2048 > budget.maxInputTokens) throw new AppError('AI_CONTEXT_LIMIT');
+    if (Buffer.byteLength(encoded) + 2048 > effectiveMaxInput) throw new AppError('AI_CONTEXT_LIMIT');
     await authorize();
     store.taskAdmit(scope, { version: 1, id, principal, kind: input.kind, policyKey: selection.policyKey,
       fingerprint: hash(JSON.stringify([principal, input.threadId ?? null, input.kind, input.language, input.text, input.photo ? hash(input.photo.bytes) : null])),
       period: new Date(this.deps.now()).toISOString().slice(0, 10), state: 'admitted' },
-    { inputTokens: budget.maxInputTokens, outputTokens: budget.maxOutputTokens });
+    { inputTokens: effectiveMaxInput, outputTokens: effectiveMaxOutput });
     let dispatched = false; let finished = false; let actual: AiUsageAmount | null = { inputTokens: 0, outputTokens: 0 };
     let files: ProviderFileReference[] = [];
     let uploadAdmitted = false;
@@ -212,8 +214,8 @@ export class AiModeration {
         onFiles: async references => { saveFiles(references); await authorize(); } });
       saveFiles([...(result.cleanup ?? []), ...(result.continuation?.files ?? []), ...files]);
       await authorize();
-      if (result.usage.inputTokens !== undefined && (!Number.isSafeInteger(result.usage.inputTokens) || result.usage.inputTokens < 0 || result.usage.inputTokens > budget.maxInputTokens)) throw new AppError('AI_CONTEXT_LIMIT');
-      if (result.usage.outputTokens !== undefined && (!Number.isSafeInteger(result.usage.outputTokens) || result.usage.outputTokens < 0 || result.usage.outputTokens > budget.maxOutputTokens)) throw new AppError('AI_OUTPUT_LIMIT');
+      if (result.usage.inputTokens !== undefined && (!Number.isSafeInteger(result.usage.inputTokens) || result.usage.inputTokens < 0 || (budget.maxInputTokens !== undefined && result.usage.inputTokens > budget.maxInputTokens))) throw new AppError('AI_CONTEXT_LIMIT');
+      if (result.usage.outputTokens !== undefined && (!Number.isSafeInteger(result.usage.outputTokens) || result.usage.outputTokens < 0 || (budget.maxOutputTokens !== undefined && result.usage.outputTokens > budget.maxOutputTokens))) throw new AppError('AI_OUTPUT_LIMIT');
       actual = { inputTokens: result.usage.inputTokens ?? 0, outputTokens: result.usage.outputTokens ?? 0 };
       if (result.toolCalls.length || result.artifacts?.length || result.continuation?.pending.length
         || typeof result.text !== 'string' || Buffer.byteLength(result.text) > 16_384) throw new AppError('INVALID_OUTPUT');

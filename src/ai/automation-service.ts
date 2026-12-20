@@ -176,7 +176,8 @@ export class AiAutomations {
       || selection.grant.id !== job.grantId || selection.preset.id !== job.presetId)) throw new AppError('FORBIDDEN');
     if (definition.tools.some(tool => !selection.preset.tools.includes(tool) || tool.startsWith('ai.automations.')
       || ['ai.memory.propose', 'ai.memory.revise', 'ai.memory.forget'].includes(tool))
-      || definition.maxInputTokens > selection.preset.budget.maxInputTokens || definition.maxOutputTokens > selection.preset.budget.maxOutputTokens) throw new AppError('FORBIDDEN');
+      || (selection.preset.budget.maxInputTokens !== undefined && definition.maxInputTokens > selection.preset.budget.maxInputTokens)
+      || (selection.preset.budget.maxOutputTokens !== undefined && definition.maxOutputTokens > selection.preset.budget.maxOutputTokens)) throw new AppError('FORBIDDEN');
     return { ...selection, policyKey };
   }
 

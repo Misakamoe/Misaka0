@@ -374,6 +374,7 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
       const t = translator(inv.language);
       if (!id) return;
       if (action === 'ok') {
+        await deps.executor.execute(inv, 'remind.acknowledge', { id }).catch(() => undefined);
         const body = ('text' in message && typeof message.text === 'string' && message.text.trim())
           ? message.text.trim()
           : t('bot:remind.firedTitle');

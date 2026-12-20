@@ -3,7 +3,7 @@ import { lstat, mkdir, mkdtemp, open, rm } from 'node:fs/promises';
 import { isIP } from 'node:net';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { aiArtifactMetadataSchema, aiDefaults, aiJsonValueSchema, aiSettingsSchema, aiTotalOutputTextLimits, MAX_AI_UPLOAD_BYTES, resolveSearchEngine, type AiConversation, type AiJsonValue, type AiMemory, type AiMemoryScope, type AiPage, type AiRun, type AiScope, type AiSearchEngine, type AiSettings } from '../../shared/schemas/ai.js';
+import { aiArtifactMetadataSchema, aiDefaults, aiJsonValueSchema, aiSettingsSchema, aiTotalOutputTextLimits, MAX_AI_INPUT_TOKENS, MAX_AI_OUTPUT_TOKENS, MAX_AI_UPLOAD_BYTES, resolveSearchEngine, type AiConversation, type AiJsonValue, type AiMemory, type AiMemoryScope, type AiPage, type AiRun, type AiScope, type AiSearchEngine, type AiSettings } from '../../shared/schemas/ai.js';
 import { aiPersonalSetupSchema, type AiAdminSnapshot, type AiPersonalSetup } from '../../shared/schemas/ai-admin.js';
 import { aiRunStartSchema, type AiRunStart, type AiRunView } from '../../shared/schemas/ai-control.js';
 import { localeSchema, type ActionResult } from '../../shared/schemas/index.js';
@@ -1204,8 +1204,8 @@ export class AiService implements AiTelegramPort {
             ],
           }],
           tools: [],
-          maxInputTokens: targetPreset.budget.maxInputTokens,
-          maxOutputTokens: targetPreset.budget.maxOutputTokens,
+          ...(targetPreset.budget.maxInputTokens !== undefined ? { maxInputTokens: targetPreset.budget.maxInputTokens } : inputImages.length ? { maxInputTokens: MAX_AI_INPUT_TOKENS } : {}),
+          ...(targetPreset.budget.maxOutputTokens !== undefined ? { maxOutputTokens: targetPreset.budget.maxOutputTokens } : {}),
         }, { signal: context.signal });
         text = generated.text.slice(0, 8192);
         for (const file of (generated.artifacts ?? []).slice(0, 3)) {
@@ -1623,8 +1623,14 @@ export class AiService implements AiTelegramPort {
     if (automation) {
       checkpoint.automationId = automation.id;
       checkpoint.allowedTools = [...automation.allowedTools];
-      checkpoint.budget = { maxInputTokens: Math.min(automation.maxInputTokens, selected.preset.budget.maxInputTokens),
-        maxOutputTokens: Math.min(automation.maxOutputTokens, selected.preset.budget.maxOutputTokens) };
+      checkpoint.budget = {
+        maxInputTokens: selected.preset.budget.maxInputTokens !== undefined
+          ? Math.min(automation.maxInputTokens, selected.preset.budget.maxInputTokens)
+          : automation.maxInputTokens,
+        maxOutputTokens: selected.preset.budget.maxOutputTokens !== undefined
+          ? Math.min(automation.maxOutputTokens, selected.preset.budget.maxOutputTokens)
+          : automation.maxOutputTokens,
+      };
       checkpoint.remainingMs = Math.min(checkpoint.remainingMs, Math.max(0, context.deadline - this.now()));
     }
     const run = store.runCreate(scope, { conversationId: conversation.id, actorId: context.actorId, presetId: selected.preset.id,
@@ -2259,8 +2265,8 @@ export class AiService implements AiTelegramPort {
       this.save(active, 'running');
       if (!checkpoint.started) { await this.delivery!.started(target, active.controller.signal); checkpoint.started = true; }
       this.store!.usageReserve(active.scope, { id: active.run.id, actorId: active.run.actorId, period: active.run.createdAt.slice(0, 10), runId: active.run.id,
-        amount: { inputTokens: selection.preset.budget.maxInputTokens * (wholeRunTokenCap ? 1 : requestLimit),
-          outputTokens: selection.preset.budget.maxOutputTokens * (wholeRunTokenCap ? 1 : requestLimit) } });
+        amount: { inputTokens: (selection.preset.budget.maxInputTokens ?? MAX_AI_INPUT_TOKENS) * (wholeRunTokenCap ? 1 : requestLimit),
+          outputTokens: (selection.preset.budget.maxOutputTokens ?? MAX_AI_OUTPUT_TOKENS) * (wholeRunTokenCap ? 1 : requestLimit) } });
       reserved = true;
       if (!checkpoint.prefixId) {
         const { buildMisakaSystemInstructions } = await import('./persona.js');
@@ -2455,17 +2461,20 @@ export class AiService implements AiTelegramPort {
           await this.delivery!.status?.(target, { phase: 'generating' }, active.controller.signal).catch(() => undefined);
         }
         // Interactive runs cap each request; standing automations retain their whole-run token cap.
-        const remainingInput = selection.preset.budget.maxInputTokens - (wholeRunTokenCap ? checkpoint.inputTokens : 0);
-        const remainingOutput = selection.preset.budget.maxOutputTokens - (wholeRunTokenCap ? checkpoint.outputTokens : 0);
-        if (remainingInput < 1) throw new AppError('AI_CONTEXT_LIMIT');
-        if (remainingOutput < 1) throw new AppError('AI_OUTPUT_LIMIT');
+        const configuredInput = selection.preset.budget.maxInputTokens;
+        const configuredOutput = selection.preset.budget.maxOutputTokens;
+        const remainingInput = configuredInput !== undefined ? configuredInput - (wholeRunTokenCap ? checkpoint.inputTokens : 0) : undefined;
+        const remainingOutput = configuredOutput !== undefined ? configuredOutput - (wholeRunTokenCap ? checkpoint.outputTokens : 0) : undefined;
+        if (remainingInput !== undefined && remainingInput < 1) throw new AppError('AI_CONTEXT_LIMIT');
+        if (remainingOutput !== undefined && remainingOutput < 1) throw new AppError('AI_OUTPUT_LIMIT');
         partialText = '';
         let partialReasoning = '';
         const overheadBytes = Buffer.byteLength(JSON.stringify({ system: prefix.system, tools }));
         const hardwareContextBytes = detectHardwareProfile().aiMaxContextBytes;
+        const effectiveInputBudget = remainingInput ?? MAX_AI_INPUT_TOKENS;
         const contextBudget = wholeRunTokenCap
-          ? Math.max(1024, Math.min(MAX_CONTEXT_BYTES, remainingInput - overheadBytes - 512))
-          : Math.max(1024, Math.min(hardwareContextBytes, remainingInput - overheadBytes - 1024));
+          ? Math.max(1024, Math.min(MAX_CONTEXT_BYTES, effectiveInputBudget - overheadBytes - 512))
+          : Math.max(1024, Math.min(hardwareContextBytes, effectiveInputBudget - overheadBytes - 1024));
         const { inlineImageTransport } = await import('./providers.js');
         const inlineTextFiles = selection.provider.protocol === 'openai-chat-completions' || inlineImageTransport(profile) || !selection.preset.inputCapabilities.includes('document');
         const messages = checkpoint.native ? [] : await this.initialMessages(active, contextBudget, inlineTextFiles);
@@ -2480,12 +2489,15 @@ export class AiService implements AiTelegramPort {
           }) as ProviderToolResult[]
           : undefined;
         const cacheKey = `misaka_${createHash('sha256').update(`${aiScopeId(active.scope)}:${active.run.conversationId}:${selection.preset.id}`).digest('hex').slice(0, 32)}`;
-        const request: GenerationRequest & { maxInputTokens: number; maxOutputTokens: number } = { system: prefix.system, messages, tools,
-          maxInputTokens: remainingInput, maxOutputTokens: remainingOutput, cacheKey,
+        const hasMedia = messages.some(message => message.content.some(part => part.type !== 'text'))
+          || Boolean((checkpoint.native as { files?: unknown[] } | undefined)?.files?.length);
+        const request: GenerationRequest = { system: prefix.system, messages, tools, cacheKey,
+          ...(remainingInput !== undefined ? { maxInputTokens: remainingInput } : hasMedia ? { maxInputTokens: MAX_AI_INPUT_TOKENS } : {}),
+          ...(remainingOutput !== undefined ? { maxOutputTokens: remainingOutput } : {}),
           ...(checkpoint.native ? { continuation: checkpoint.native as unknown as NativeContinuation,
             toolResults: providerToolResults } : {}),
           ...(toolBudgetExhausted ? { toolChoice: 'none' as const } : {}) };
-        if (wholeRunTokenCap) {
+        if (wholeRunTokenCap && remainingInput !== undefined) {
           const textBytes = Buffer.byteLength(JSON.stringify({ system: prefix.system, tools,
             messages: messages.map(message => ({ role: message.role, text: message.content.filter(part => part.type === 'text') })),
             native: checkpoint.native ?? null, results: checkpoint.results }));
@@ -2520,12 +2532,12 @@ export class AiService implements AiTelegramPort {
         if (generated.cleanup) checkpoint.files = json(generated.cleanup, 8192) as AiJsonValue[];
         if (generated.text.length > aiTotalOutputTextLimits.characters || Buffer.byteLength(JSON.stringify(generated.text)) > aiTotalOutputTextLimits.bytes) throw new AppError('AI_OUTPUT_LIMIT');
         partialText = generated.text;
-        if (generated.usage.inputTokens !== undefined && generated.usage.inputTokens > request.maxInputTokens) throw new AppError('AI_CONTEXT_LIMIT');
-        if (generated.usage.outputTokens !== undefined && generated.usage.outputTokens > request.maxOutputTokens) throw new AppError('AI_OUTPUT_LIMIT');
+        if (remainingInput !== undefined && generated.usage.inputTokens !== undefined && generated.usage.inputTokens > remainingInput) throw new AppError('AI_CONTEXT_LIMIT');
+        if (remainingOutput !== undefined && generated.usage.outputTokens !== undefined && generated.usage.outputTokens > remainingOutput) throw new AppError('AI_OUTPUT_LIMIT');
         checkpoint.inputTokens += generated.usage.inputTokens ?? 0;
         checkpoint.outputTokens += generated.usage.outputTokens ?? 0;
-        if (wholeRunTokenCap && checkpoint.inputTokens > selection.preset.budget.maxInputTokens) throw new AppError('AI_CONTEXT_LIMIT');
-        if (wholeRunTokenCap && checkpoint.outputTokens > selection.preset.budget.maxOutputTokens) throw new AppError('AI_OUTPUT_LIMIT');
+        if (wholeRunTokenCap && configuredInput !== undefined && checkpoint.inputTokens > configuredInput) throw new AppError('AI_CONTEXT_LIMIT');
+        if (wholeRunTokenCap && configuredOutput !== undefined && checkpoint.outputTokens > configuredOutput) throw new AppError('AI_OUTPUT_LIMIT');
         if (generated.toolCalls.length) {
           const remainingCalls = selection.preset.budget.maxToolCalls - checkpoint.calls;
           if (remainingCalls <= 0) throw new AppError('AI_TOOL_LIMIT');

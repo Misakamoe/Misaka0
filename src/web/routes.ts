@@ -133,10 +133,20 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     ['/api/emby/config', 'emby.config.get'],
     ['/api/sauce/config', 'sauce.config.get'],
     ['/api/sprites/config', 'sprites.config.get'],
-    ['/api/rss/recommendations', 'rss.recommendations'],
   ]) {
     app.get(path!, async (request, reply) => sendResult(reply, await deps.executor.execute(context(request), action!, request.query)));
   }
+  app.get('/api/rss/recommendations', async (request, reply) => {
+    const input = { ...(request.query as Record<string, unknown>) };
+    if (typeof input.chatId === 'string' && /^-[1-9]\d*$/.test(input.chatId)) input.chatId = Number(input.chatId);
+    return sendResult(reply, await deps.executor.execute(context(request), 'rss.recommendations', input));
+  });
+  app.get('/api/ai/admin/subjects', async (request, reply) => {
+    const raw = (request.query as Record<string, unknown>).ids;
+    const parts = typeof raw === 'string' && raw.trim() ? raw.split(',').map(v => v.trim()).filter(Boolean) : [];
+    const ids = parts.map(v => (/^-?[1-9]\d*$/.test(v) ? Number(v) : NaN));
+    return sendResult(reply, await deps.executor.execute(context(request), 'ai.admin.subjects.resolve', { ids }));
+  });
   app.get('/api/ai/admin/conversations', async (request, reply) => {
     const input = { ...(request.query as Record<string, unknown>) };
     if (typeof input.offset === 'string' && /^(0|[1-9]\d*)$/.test(input.offset)) input.offset = Number(input.offset);
