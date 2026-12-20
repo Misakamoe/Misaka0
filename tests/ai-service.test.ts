@@ -1580,6 +1580,44 @@ describe('search readiness, accounting and real model roundtrips', () => {
     expect(f.delivery.completed).toHaveBeenCalledWith(expect.objectContaining({ runId: ticket.runId }), 'Finished after long reasoning.', expect.any(AbortSignal));
   });
 
+  it('returns tool TIMEOUT to the model without aborting the AI run idle timer', async () => {
+    vi.useFakeTimers();
+    const selected = settings(['fixture.slow']);
+    selected.presets[0]!.budget.maxDurationMs = 1000;
+    const f = await fixture({ settings: selected });
+    f.executor.register({
+      id: 'fixture.slow',
+      scopes: ['private', 'group'],
+      sources: ['ai'],
+      permission: 'any',
+      effect: 'read',
+      timeoutMs: 1000,
+      aiVisible: true,
+      aiDescription: 'Slow tool for timeout test',
+      input: z.strictObject({}),
+      output: z.strictObject({ ok: z.boolean() }),
+      execute: async (_input, context) => {
+        await new Promise<void>(resolve => context.signal.addEventListener('abort', () => resolve(), { once: true }));
+        return { ok: true };
+      },
+    });
+    let toolResultSeen: unknown;
+    f.generate
+      .mockImplementationOnce(async request => calls(request, [{ action: 'fixture.slow', arguments: {} }]))
+      .mockImplementationOnce(async (request, options) => {
+        toolResultSeen = request.toolResults?.[0]?.result;
+        await options.onText?.('Tool timed out, replying anyway.', options.signal);
+        return final('Tool timed out, replying anyway.');
+      });
+    const ticket = await start(f, alice(), { text: 'run slow tool' });
+    await vi.waitFor(() => expect(f.generate).toHaveBeenCalledTimes(1));
+    await vi.advanceTimersByTimeAsync(1100);
+    await settled(f, ticket.runId, alice(), 'completed');
+    expect(f.delivery.failed).not.toHaveBeenCalled();
+    expect(f.delivery.completed).toHaveBeenCalledWith(expect.objectContaining({ runId: ticket.runId }), 'Tool timed out, replying anyway.', expect.any(AbortSignal));
+    expect(toolResultSeen).toMatchObject({ status: 'failed', error: { code: 'TIMEOUT' } });
+  });
+
   it('retains saved search vault credential state in admin() after switching search engines', async () => {
     const f = await fixture();
     const adminCtx = invocation({ source: 'http' });

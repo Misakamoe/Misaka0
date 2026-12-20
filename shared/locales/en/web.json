@@ -647,7 +647,7 @@
     "tasks": {
       "title": "Automations",
       "help": "Run scheduled or event-driven AI prompts automatically (daily, weekly, interval, cron, once, or module events). You can also ask 御坂ゼロ in Telegram to create or edit tasks.",
-      "add": "+ New Task",
+      "add": "New Task",
       "newTitle": "New Automation",
       "editTitle": "Edit Automation",
       "nameLabel": "Task name",

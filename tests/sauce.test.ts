@@ -123,4 +123,59 @@ describe('SauceService', () => {
 
     cipher.close();
   });
+
+  it('retries IQDB 307 cookie redirects with extended timeout and does not cache empty failures', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'misaka-sauce-iqdb-'));
+    dirs.push(dir);
+    const storage = new JsonStorage(dir);
+    await storage.initialize();
+
+    let attempt = 0;
+    const timeouts: (number | undefined)[] = [];
+    const seenCookies: (string | undefined)[] = [];
+    const transport: SauceHttpTransport = async req => {
+      attempt += 1;
+      timeouts.push(req.timeoutMs);
+      seenCookies.push(req.headers?.cookie);
+      if (attempt === 1) {
+        return { status: 503, headers: {}, body: Buffer.from('busy') };
+      }
+      if (attempt === 2) {
+        return {
+          status: 307,
+          headers: { 'set-cookie': ['iqdb_bcc=abc123; path=/; SameSite=Lax; Secure'] },
+          body: Buffer.from(''),
+        };
+      }
+      return {
+        status: 200,
+        headers: {},
+        body: Buffer.from(`
+          <table>
+            <tr><th>Best match</th></tr>
+            <tr><td><a href="//danbooru.donmai.us/posts/99999"><img src="/danbooru/t.jpg" /></a></td></tr>
+            <tr><td>86% similarity</td></tr>
+          </table>
+        `),
+      };
+    };
+
+    const service = new SauceService(storage, { transport, isAdmin: () => true });
+    await service.initialize();
+    const ctx = makeContext('private');
+
+    const failed = await service.searchByBytes(ctx, FAKE_PNG, 'image/png', { engine: 'iqdb' });
+    expect(failed.matches).toEqual([]);
+    expect(failed.warnings).toEqual(['iqdb_unavailable']);
+    expect(failed.cached).toBe(false);
+
+    // Retry must not hit cache after an empty failure, and must follow 307 set-cookie.
+    const retried = await service.searchByBytes(ctx, FAKE_PNG, 'image/png', { engine: 'iqdb' });
+    expect(retried.cached).toBe(false);
+    expect(retried.warnings).toEqual([]);
+    expect(retried.matches).toHaveLength(1);
+    expect(retried.matches[0]!.urls[0]).toBe('https://danbooru.donmai.us/posts/99999');
+    expect(timeouts).toEqual([45_000, 45_000, 45_000]);
+    expect(seenCookies).toEqual([undefined, undefined, 'iqdb_bcc=abc123']);
+  });
 });

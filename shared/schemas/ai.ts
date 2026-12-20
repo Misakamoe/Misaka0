@@ -168,7 +168,7 @@ export const aiDefaultTools: readonly string[] = Object.freeze([
   'ai.admin.inspect', 'ai.admin.settings.update',
 ]);
 export function aiInteractiveBudget(): AiBudget {
-  return { maxToolCalls: 24, maxDurationMs: 60_000 };
+  return { maxToolCalls: 24, maxDurationMs: 120_000 };
 }
 export function aiDefaults(): AiSettings {
   return { enabled: false, providers: [], presets: [], grants: [], deniedUserIds: [], limits: {

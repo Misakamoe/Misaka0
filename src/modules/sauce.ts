@@ -24,6 +24,7 @@ export interface SauceHttpRequest {
   body?: Uint8Array;
   signal: AbortSignal;
   maxBytes?: number;
+  timeoutMs?: number;
 }
 
 export interface SauceHttpResponse {
@@ -39,6 +40,8 @@ const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 const CACHE_TTL_MS = 10 * 60_000;
 const CACHE_MAX_ENTRIES = 64;
+const DEFAULT_TIMEOUT_MS = 20_000;
+const IQDB_TIMEOUT_MS = 45_000;
 
 function detectImageMime(bytes: Uint8Array): string | undefined {
   if (bytes.byteLength < 12) return undefined;
@@ -92,7 +95,7 @@ async function defaultSauceTransport(input: SauceHttpRequest): Promise<SauceHttp
     throw new AppError('INVALID_INPUT');
   }
   throwIfAborted(input.signal);
-  const signal = AbortSignal.any([input.signal, AbortSignal.timeout(20_000)]);
+  const signal = AbortSignal.any([input.signal, AbortSignal.timeout(input.timeoutMs ?? DEFAULT_TIMEOUT_MS)]);
   let addresses = await resolveFeedAddresses(input.url.hostname, signal);
   if (addresses.some(a => !publicAddress(a.address))) {
     addresses = await resolvePublicAddresses(input.url.hostname, signal);
@@ -411,13 +414,25 @@ export class SauceService {
   private async queryIqdb(bytes: Uint8Array, mimeType: string, signal: AbortSignal): Promise<SauceMatch[]> {
     const ext = mimeType === 'image/png' ? 'png' : mimeType === 'image/webp' ? 'webp' : mimeType === 'image/gif' ? 'gif' : 'jpg';
     const form = buildMultipart('file', `image.${ext}`, mimeType, bytes);
-    const res = await this.transport({
+    const post = (cookie?: string) => this.transport({
       url: new URL('https://iqdb.org/'),
       method: 'POST',
-      headers: { 'content-type': form.contentType },
+      headers: {
+        'content-type': form.contentType,
+        ...(cookie ? { cookie } : {}),
+      },
       body: form.body,
       signal,
+      timeoutMs: IQDB_TIMEOUT_MS,
     });
+    let res = await post();
+    if (res.status === 302 || res.status === 307) {
+      const rawCookie = res.headers['set-cookie'];
+      const cookies = (Array.isArray(rawCookie) ? rawCookie : rawCookie ? [rawCookie] : [])
+        .map(line => line.split(';', 1)[0]?.trim())
+        .filter((pair): pair is string => Boolean(pair && pair.includes('=')));
+      if (cookies.length) res = await post(cookies.join('; '));
+    }
     if (res.status < 200 || res.status >= 300) throw new AppError('UNAVAILABLE');
     return parseIqdbHtml(res.body.toString('utf8')).slice(0, 5);
   }
@@ -518,14 +533,16 @@ export class SauceService {
       warnings: warnings.slice(0, 6),
     };
 
-    if (this.cache.size >= CACHE_MAX_ENTRIES) {
-      for (const [k, v] of this.cache) if (v.expiresAt <= now) this.cache.delete(k);
+    if (deduped.length > 0 || warnings.length === 0) {
       if (this.cache.size >= CACHE_MAX_ENTRIES) {
-        const first = this.cache.keys().next().value;
-        if (first) this.cache.delete(first);
+        for (const [k, v] of this.cache) if (v.expiresAt <= now) this.cache.delete(k);
+        if (this.cache.size >= CACHE_MAX_ENTRIES) {
+          const first = this.cache.keys().next().value;
+          if (first) this.cache.delete(first);
+        }
       }
+      this.cache.set(cacheKey, { result, expiresAt: now + CACHE_TTL_MS });
     }
-    this.cache.set(cacheKey, { result, expiresAt: now + CACHE_TTL_MS });
 
     return { ...result, matches: deduped.slice(0, limit) };
   }

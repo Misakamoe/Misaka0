@@ -2093,7 +2093,7 @@ export class AiService implements AiTelegramPort {
 
   private context(active: ActiveRun, source: 'ai' | 'telegram' = 'ai', invocationId?: string, signal = active.workSignal ?? active.controller.signal): InvocationContext {
     return createInvocation({ ...active.checkpoint.actor, source, confirmationSource: 'telegram', signal,
-      deadline: this.now() + Math.min(60_000, active.checkpoint.remainingMs), aiRunId: active.run.id,
+      deadline: this.now() + Math.min(120_000, active.checkpoint.remainingMs), aiRunId: active.run.id,
       aiGrantId: active.checkpoint.grantId, aiSettingsRevision: active.checkpoint.settingsRevision ?? active.run.settingsRevision,
       ...(active.checkpoint.automationId ? { automationId: active.checkpoint.automationId } : {}), ...(invocationId ? { invocationId } : {}) });
   }
@@ -2254,6 +2254,7 @@ export class AiService implements AiTelegramPort {
       idleTimer = setTimeout(() => deadline.abort(), idleMs);
       idleTimer.unref();
     };
+    const pauseIdle = () => { clearTimeout(idleTimer); };
     const workSignal = AbortSignal.any([active.controller.signal, deadline.signal]); active.workSignal = workSignal;
     const target = this.target(active); let reserved = false; let terminal = true; let provider: AiProvider | undefined;
     const runStartedAt = this.now();
@@ -2411,9 +2412,14 @@ export class AiService implements AiTelegramPort {
         if (!call) throw new AppError('CONFLICT');
         // Populate resolvedSecrets in memory so tool result scrubbing masks any echoed secret.
         this.rehydrateToolArguments(active, call.arguments);
-        const result = await this.executor!.confirm(this.context(active, 'telegram'), approval);
+        pauseIdle();
+        let result;
+        try {
+          result = await this.executor!.confirm(this.context(active, 'telegram'), approval);
+        } finally {
+          touch();
+        }
         this.acceptToolResult(active, call, result);
-        touch();
       }
       for (;;) {
         throwIfAborted(workSignal);
@@ -2437,7 +2443,13 @@ export class AiService implements AiTelegramPort {
           activeTool = call.name;
           await this.delivery!.status?.(target, { phase: 'tool', tool: call.name, ...(detail ? { detail } : {}) }, active.controller.signal).catch(() => undefined);
           const execArgs = this.rehydrateToolArguments(active, call.arguments);
-          const result = await this.executor!.executeTool(context, call.name, execArgs);
+          pauseIdle();
+          let result;
+          try {
+            result = await this.executor!.executeTool(context, call.name, execArgs);
+          } finally {
+            touch();
+          }
           if (result.status === 'pending_confirmation') {
             activeTool = undefined;
             if (this.approvalDeadlines.size >= 16) throw new AppError('CAPACITY');
@@ -2458,7 +2470,6 @@ export class AiService implements AiTelegramPort {
           }
           this.acceptToolResult(active, call, result);
           activeTool = undefined;
-          touch();
         }
         if (++checkpoint.steps > requestLimit) throw new AppError('AI_TOOL_LIMIT');
         if (checkpoint.steps > 1) {

@@ -43,7 +43,7 @@ export function registerSauceActions(
     sources: ['telegram', 'http', 'ai'],
     permission: 'any',
     effect: 'read',
-    timeoutMs: 30_000,
+    timeoutMs: 50_000,
     aiVisible: true,
     aiDescription: 'Reverse image search (anime frames via trace.moe, illustrations/posters via SauceNAO, booru via IQDB). Pass an unexpired cached imageRef from this conversation OR a public HTTPS imageUrl. Note: trace.moe scores are anime-frame fingerprint similarities and are NOT directly comparable to SauceNAO scores—for live-action photos or non-anime artwork, prioritize SauceNAO/IQDB results and treat trace.moe matches skeptically.',
     input: sauceSearchInputSchema,
