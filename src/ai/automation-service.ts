@@ -372,25 +372,64 @@ export class AiAutomations {
     return this.checkSelection(context, definition, job);
   }
 
-  private async create(context: InvocationContext, definition: AutomationDefinition): Promise<AutomationView> {
-    this.human(context);
-    const selection = await this.fresh(context, definition);
+  private createRecord(context: InvocationContext, selection: AiSelection, definition: AutomationDefinition, includeActor = false): AutomationView {
     const nextAt = validateAutomation(definition, this.now());
     const scope = aiScope(context);
-    if (this.store.recordList(scope, 'automation', { idPrefix: ownerPrefix(context.actorId), limit: MAX_JOBS_PER_OWNER }).items.length >= MAX_JOBS_PER_OWNER) throw new AppError('CAPACITY');
+    if (this.store.recordList(scope, 'automation', { idPrefix: ownerPrefix(context.actorId), limit: MAX_JOBS_PER_OWNER }).items.length >= MAX_JOBS_PER_OWNER) {
+      throw new AppError('CAPACITY');
+    }
     const job: Job = {
       version: 1, definition,
       actor: { botId: context.botId, actorId: context.actorId, chat: { ...context.chat }, language: context.language },
       policyRevision: selection.snapshot.revision, policyKey: selection.policyKey, grantId: selection.grant.id, presetId: selection.preset.id,
       generation: 0, nextAt, completedRuns: 0, lastRunAt: null, occurrenceId: null,
     };
-    const expires = expiresMs(definition);
-    const due = nextAt ?? expires ?? undefined;
+    const due = nextAt ?? expiresMs(definition) ?? undefined;
     const record = this.store.recordCreate(scope, 'automation', `${ownerPrefix(context.actorId)}${randomUUID()}`, {
       payload: job as AiJsonValue, state: 'active', ...(due === undefined ? {} : { dueAt: new Date(due).toISOString() }),
     });
     this.changed();
-    return this.view(scope, record);
+    return this.view(scope, record, includeActor);
+  }
+
+  private async pauseRecord(scope: AiScope, record: AiRecord, job: Job, includeActor = false): Promise<AutomationView> {
+    const paused = this.write(scope, record, { ...job, generation: job.generation + 1, nextAt: null, occurrenceId: null }, 'paused');
+    await this.cancel(record.id, scope);
+    this.changed();
+    return this.view(scope, paused, includeActor);
+  }
+
+  private resumeRecord(scope: AiScope, record: AiRecord, job: Job, selection: AiSelection, includeActor = false): AutomationView {
+    if (job.definition.maxRuns != null && job.completedRuns >= job.definition.maxRuns) throw new AppError('INVALID_INPUT');
+    const nextAt = validateAutomation(job.definition, this.now());
+    const next: Job = {
+      ...job, generation: job.generation + 1, occurrenceId: null, nextAt,
+      policyRevision: selection.snapshot.revision, policyKey: selection.policyKey, grantId: selection.grant.id, presetId: selection.preset.id,
+    };
+    const activated = this.write(scope, record, next, 'active');
+    this.changed();
+    return this.view(scope, activated, includeActor);
+  }
+
+  private queueManualRun(scope: AiScope, record: AiRecord, job: Job, selection: AiSelection, includeActor = false): { queued: boolean; automation: AutomationView } {
+    if (record.state === 'working' || (this.#active && this.#active.id === record.id)) throw new AppError('CONFLICT');
+    const refreshed: Job = {
+      ...job, policyRevision: selection.snapshot.revision, policyKey: selection.policyKey, grantId: selection.grant.id, presetId: selection.preset.id,
+    };
+    const updated = this.write(scope, record, refreshed, record.state ?? 'active');
+    this.store.recordCreate(scope, 'outbox', `manual.${randomUUID()}`, {
+      payload: { version: 1, automationId: record.id, generation: refreshed.generation, requestedAt: this.now() },
+      state: 'automation-manual',
+      dueAt: new Date(this.now()).toISOString(),
+    });
+    this.changed();
+    return { queued: true, automation: this.view(scope, updated, includeActor) };
+  }
+
+  private async create(context: InvocationContext, definition: AutomationDefinition): Promise<AutomationView> {
+    this.human(context);
+    const selection = await this.fresh(context, definition);
+    return this.createRecord(context, selection, definition);
   }
 
   private async update(context: InvocationContext, id: string, revision: number, definition: AutomationDefinition): Promise<AutomationView> {
@@ -417,57 +456,22 @@ export class AiAutomations {
 
   private async pause(context: InvocationContext, id: string, revision: number): Promise<AutomationView> {
     this.human(context);
-    const scope = aiScope(context);
     const { record, job } = this.owned(context, id, revision);
-    const paused = this.write(scope, record, { ...job, generation: job.generation + 1, nextAt: null, occurrenceId: null }, 'paused');
-    await this.cancel(id, scope);
-    this.changed();
-    return this.view(scope, paused);
+    return this.pauseRecord(aiScope(context), record, job);
   }
 
   private async resume(context: InvocationContext, id: string, revision: number): Promise<AutomationView> {
     this.human(context);
-    const scope = aiScope(context);
     const { record, job } = this.owned(context, id, revision);
     const selection = await this.fresh(context, job.definition);
-    if (job.definition.maxRuns != null && job.completedRuns >= job.definition.maxRuns) throw new AppError('INVALID_INPUT');
-    const nextAt = validateAutomation(job.definition, this.now());
-    const next: Job = {
-      ...job,
-      generation: job.generation + 1,
-      occurrenceId: null,
-      nextAt,
-      policyRevision: selection.snapshot.revision,
-      policyKey: selection.policyKey,
-      grantId: selection.grant.id,
-      presetId: selection.preset.id,
-    };
-    const activated = this.write(scope, record, next, 'active');
-    this.changed();
-    return this.view(scope, activated);
+    return this.resumeRecord(aiScope(context), record, job, selection);
   }
 
   private async runNow(context: InvocationContext, id: string, revision: number): Promise<{ queued: boolean; automation: AutomationView }> {
     this.human(context);
-    const scope = aiScope(context);
     const { record, job } = this.owned(context, id, revision);
-    if (record.state === 'working' || (this.#active && this.#active.id === id)) throw new AppError('CONFLICT');
     const selection = await this.fresh(context, job.definition);
-    const refreshed: Job = {
-      ...job,
-      policyRevision: selection.snapshot.revision,
-      policyKey: selection.policyKey,
-      grantId: selection.grant.id,
-      presetId: selection.preset.id,
-    };
-    const updated = this.write(scope, record, refreshed, record.state ?? 'active');
-    this.store.recordCreate(scope, 'outbox', `manual.${randomUUID()}`, {
-      payload: { version: 1, automationId: record.id, generation: refreshed.generation, requestedAt: this.now() },
-      state: 'automation-manual',
-      dueAt: new Date(this.now()).toISOString(),
-    });
-    this.changed();
-    return { queued: true, automation: this.view(scope, updated) };
+    return this.queueManualRun(aiScope(context), record, job, selection);
   }
 
   private listAllAdmin(): AutomationView[] {
@@ -499,32 +503,14 @@ export class AiAutomations {
     if (this.#closed) throw new AppError('CANCELLED');
     const targetCtx = this.targetContext(adminContext, target);
     const selection = this.checkSelection(targetCtx, definition);
-    const nextAt = validateAutomation(definition, this.now());
-    const scope = aiScope(targetCtx);
-    if (this.store.recordList(scope, 'automation', { idPrefix: ownerPrefix(targetCtx.actorId), limit: MAX_JOBS_PER_OWNER }).items.length >= MAX_JOBS_PER_OWNER) {
-      throw new AppError('CAPACITY');
-    }
-    const job: Job = {
-      version: 1, definition,
-      actor: { botId: targetCtx.botId, actorId: targetCtx.actorId, chat: { ...targetCtx.chat }, language: targetCtx.language },
-      policyRevision: selection.snapshot.revision, policyKey: selection.policyKey, grantId: selection.grant.id, presetId: selection.preset.id,
-      generation: 0, nextAt, completedRuns: 0, lastRunAt: null, occurrenceId: null,
-    };
-    const expires = expiresMs(definition);
-    const due = nextAt ?? expires ?? undefined;
-    const record = this.store.recordCreate(scope, 'automation', `${ownerPrefix(targetCtx.actorId)}${randomUUID()}`, {
-      payload: job as AiJsonValue, state: 'active', ...(due === undefined ? {} : { dueAt: new Date(due).toISOString() }),
-    });
-    this.changed();
-    return this.view(scope, record, true);
+    return this.createRecord(targetCtx, selection, definition, true);
   }
 
   private async adminUpdate(adminContext: InvocationContext, id: string, revision: number, definition: AutomationDefinition): Promise<AutomationView> {
     if (this.#closed) throw new AppError('CANCELLED');
     const { scope, record, job } = this.findById(id, revision);
     if (definition.maxRuns != null && definition.maxRuns <= job.completedRuns) throw new AppError('INVALID_INPUT');
-    const targetCtx = createInvocation({ ...job.actor, source: 'telegram', signal: adminContext.signal });
-    const selection = this.checkSelection(targetCtx, definition);
+    const selection = this.checkSelection(createInvocation({ ...job.actor, source: 'telegram', signal: adminContext.signal }), definition);
     const nextAt = validateAutomation(definition, this.now());
     const next: Job = {
       ...job, definition, generation: job.generation + 1, occurrenceId: null, nextAt: null,
@@ -541,46 +527,21 @@ export class AiAutomations {
   private async adminPause(id: string, revision: number): Promise<AutomationView> {
     if (this.#closed) throw new AppError('CANCELLED');
     const { scope, record, job } = this.findById(id, revision);
-    const paused = this.write(scope, record, { ...job, generation: job.generation + 1, nextAt: null, occurrenceId: null }, 'paused');
-    await this.cancel(id, scope);
-    this.changed();
-    return this.view(scope, paused, true);
+    return this.pauseRecord(scope, record, job, true);
   }
 
   private async adminResume(adminContext: InvocationContext, id: string, revision: number): Promise<AutomationView> {
     if (this.#closed) throw new AppError('CANCELLED');
     const { scope, record, job } = this.findById(id, revision);
-    if (job.definition.maxRuns != null && job.completedRuns >= job.definition.maxRuns) throw new AppError('INVALID_INPUT');
-    const targetCtx = createInvocation({ ...job.actor, source: 'telegram', signal: adminContext.signal });
-    const selection = this.checkSelection(targetCtx, job.definition);
-    const nextAt = validateAutomation(job.definition, this.now());
-    const next: Job = {
-      ...job, generation: job.generation + 1, occurrenceId: null, nextAt,
-      policyRevision: selection.snapshot.revision, policyKey: selection.policyKey, grantId: selection.grant.id, presetId: selection.preset.id,
-    };
-    const activated = this.write(scope, record, next, 'active');
-    this.changed();
-    return this.view(scope, activated, true);
+    const selection = this.checkSelection(createInvocation({ ...job.actor, source: 'telegram', signal: adminContext.signal }), job.definition);
+    return this.resumeRecord(scope, record, job, selection, true);
   }
 
   private async adminRunNow(adminContext: InvocationContext, id: string, revision: number): Promise<{ queued: boolean; automation: AutomationView }> {
     if (this.#closed) throw new AppError('CANCELLED');
     const { scope, record, job } = this.findById(id, revision);
-    if (record.state === 'working' || (this.#active && this.#active.id === id)) throw new AppError('CONFLICT');
-    const targetCtx = createInvocation({ ...job.actor, source: 'telegram', signal: adminContext.signal });
-    const selection = this.checkSelection(targetCtx, job.definition);
-    const refreshed: Job = {
-      ...job, policyRevision: selection.snapshot.revision, policyKey: selection.policyKey,
-      grantId: selection.grant.id, presetId: selection.preset.id,
-    };
-    const updated = this.write(scope, record, refreshed, record.state ?? 'active');
-    this.store.recordCreate(scope, 'outbox', `manual.${randomUUID()}`, {
-      payload: { version: 1, automationId: record.id, generation: refreshed.generation, requestedAt: this.now() },
-      state: 'automation-manual',
-      dueAt: new Date(this.now()).toISOString(),
-    });
-    this.changed();
-    return { queued: true, automation: this.view(scope, updated, true) };
+    const selection = this.checkSelection(createInvocation({ ...job.actor, source: 'telegram', signal: adminContext.signal }), job.definition);
+    return this.queueManualRun(scope, record, job, selection, true);
   }
 
   private async cancel(id: string, scope: AiScope): Promise<void> {

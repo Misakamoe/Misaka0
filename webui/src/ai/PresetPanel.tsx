@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { aiDefaultTools, aiInteractiveBudget, MAX_AI_INPUT_TOKENS, MAX_AI_OUTPUT_TOKENS, type AiPreset, type AiReasoningEffort, type AiSettings } from '../../../shared/schemas/ai';
 import { aiProviderModelsResultSchema } from '../../../shared/schemas/ai-admin';
 import { errorCode, query } from '../api';
+import { MiuixSelect } from '../MiuixSelect';
 import { NumberInput } from '../NumberInput';
 
 const inputCaps = ['text', 'image', 'audio', 'document'] as const;
@@ -275,11 +276,12 @@ export function PresetPanel({
           {modelsNotice && <p className="help" style={{ marginTop: 6, marginBottom: 0 }}>{modelsNotice}</p>}
           {availableModels.length > 0 && <div style={{ marginTop: 8 }}>
             <label htmlFor="ai-preset-model-select">{t('ai.presets.pickModel')}</label>
-            <select id="ai-preset-model-select" value={availableModels.includes(model) ? model : ''} disabled={disabled}
-              onChange={event => { if (event.target.value) setModel(event.target.value); }}>
-              <option value="">{t('ai.presets.pickModelPlaceholder')}</option>
-              {availableModels.map(item => <option key={item} value={item}>{item}</option>)}
-            </select>
+            <MiuixSelect id="ai-preset-model-select" value={availableModels.includes(model) ? model : ''} disabled={disabled}
+              options={[
+                { value: '', label: t('ai.presets.pickModelPlaceholder') },
+                ...availableModels.map(item => ({ value: item, label: item })),
+              ]}
+              onChange={next => { if (next) setModel(next); }} />
           </div>}
         </div>
         <div className="full">

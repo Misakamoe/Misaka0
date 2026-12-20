@@ -43,3 +43,33 @@
   padding-top: 20px;
   border-top: 1px solid var(--border-subtle, rgba(128, 128, 128, 0.2));
 }
+
+/* Keep card titles and action buttons (e.g. Delete) aligned on the same row regardless of title length. */
+.ai-card-head {
+  flex-wrap: nowrap;
+  align-items: center;
+}
+
+.ai-card-title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ai-card-head > .ai-overview-actions,
+.ai-card-head > .button-row {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
+.ai-card > .ai-card-head:only-child {
+  margin-bottom: -18px;
+  border-bottom: 0;
+}
+
+@media (max-width: 520px) {
+  .ai-card-head:has(.ai-overview-actions > button:nth-child(2)),
+  .ai-card-head:has(.button-row > button:nth-child(2)) {
+    flex-wrap: wrap;
+  }
+}

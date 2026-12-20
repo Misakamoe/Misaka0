@@ -56,10 +56,15 @@ export function GrantPanel({
     return () => { active = false; };
   }, []);
 
+  const visibleGrants = useMemo(
+    () => settings.grants.filter(grant => !(grant.kind === 'private' && currentUser && grant.subjectId === currentUser.id)),
+    [settings.grants, currentUser],
+  );
+
   const subjectIdsKey = useMemo(() => {
-    const ids = [...new Set([...settings.grants.map(grant => grant.subjectId), ...settings.deniedUserIds])].slice(0, 64);
+    const ids = [...new Set([...visibleGrants.map(grant => grant.subjectId), ...settings.deniedUserIds])].slice(0, 64);
     return ids.join(',');
-  }, [settings.grants, settings.deniedUserIds]);
+  }, [visibleGrants, settings.deniedUserIds]);
 
   useEffect(() => {
     if (!subjectIdsKey) { setLabels({}); return; }
@@ -152,8 +157,8 @@ export function GrantPanel({
       </div>
     </form>
 
-    {!settings.grants.length ? <div className="empty-state"><p>{t('ai.grants.empty')}</p></div> : <div className="ai-card-list">
-      {settings.grants.map(grant => {
+    {!visibleGrants.length ? <div className="empty-state"><p>{t('ai.grants.empty')}</p></div> : <div className="ai-card-list">
+      {visibleGrants.map(grant => {
         const name = displayLabel(grant.subjectId);
         return <article key={grant.id} className="ai-card">
           <div className="ai-card-head">

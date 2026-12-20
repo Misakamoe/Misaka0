@@ -11,7 +11,6 @@
     "status": "Status: {{enabled}} · Token: {{credential}}",
     "on": "Enabled",
     "off": "Disabled",
-    "credentials": "Set GitHub token via MISAKA_SHUO_GITHUB_TOKEN.",
     "emptyValue": "Not set",
     "save": "Save",
     "confirmSettings": "Save settings? Existing drafts will expire.",
@@ -117,8 +116,7 @@
     "githubStar": "**GitHub**\n[Misakamoe/Misaka0](https://github.com/Misakamoe/Misaka0)"
   },
   "catalog": {
-    "heading": "Commands ({{total}}) {{page}}/{{pages}}",
-    "hint": "Use /help for an overview."
+    "heading": "Commands ({{total}}) {{page}}/{{pages}}"
   },
   "panels": {
     "previous": "◁",
@@ -129,7 +127,7 @@
     "updated": "Refreshed.",
     "reopen": "Open /{{command}}"
   },
-  "start": "御坂ゼロ (Misaka0)\n\nOpen-source Telegram all-in-one assistant with Misaka Network AI, RSS, weather, exchange rates, sticker conversion, reminders, group moderation, Emby, and reverse image search\n\nUse /help for help · /commands for all commands · /settings for language",
+  "start": "御坂ゼロ (Misaka0)\n\nOpen-source Telegram all-in-one assistant with Misaka Network AI, RSS, weather, exchange rates, sticker conversion, reminders, group moderation, Emby, and reverse image search\n\nUse /help for help · /commands for all commands",
   "githubStarButton": "GitHub",
   "remind": {
     "title": "⏰ Reminders",
@@ -239,7 +237,6 @@
     "empty": "No entries.",
     "chatsTitle": "Conversations",
     "chatsUsage": "Usage: /chats, /chats new [title], /chats topic <title>, /chats select <id>, /chats rename <id> <title>, /chats history <id>, /chats export <id>, /chats delete <id>",
-    "taskDetails": "Trigger: {{trigger}}\nTools: {{tools}}\nRuns: {{completedRuns}}/{{maxRuns}} · Tokens: {{inputTokens}} / {{outputTokens}}\nExpires: {{expiresAt}}",
     "conversation": "{{title}}\nID: {{id}} · v{{revision}}",
     "newChat": "New chat",
     "select": "Select",
@@ -253,7 +250,6 @@
     "tasksTitle": "Scheduled Tasks",
     "tasksUsage": "Usage: /tasks, /tasks run <ID>, /tasks pause <ID>, /tasks resume <ID>, /tasks remove <ID>",
     "pause": "Pause",
-    "taskRow": "{{title}}\nID: {{id}} · v{{revision}}\nState: {{state}} · TZ: {{timeZone}}\nTarget: {{target}}",
     "nextRun": "Next run: ",
     "adminTitle": "Misaka Network AI",
     "adminUsage": "Use /webui for full settings, or /aiconfig disable to disable AI.",
@@ -389,8 +385,6 @@
     }
   },
   "idInfo": {
-    "self": "You",
-    "reply": "Replied",
     "name": "Name: ",
     "username": "Username: ",
     "type": "Type: ",
@@ -728,7 +722,6 @@
     "personalTitle": "Language",
     "coreTitle": "Default Language",
     "personal": "Preference: {{language}}",
-    "core": "Saved: {{saved}} · Active: {{effective}} · Restart: {{restart}}",
     "defaultLanguage": "Default: {{language}}",
     "saved": "Language saved.",
     "menuFailed": "Saved, but menu sync delayed; retry if needed.",

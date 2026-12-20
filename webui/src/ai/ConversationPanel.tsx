@@ -169,7 +169,6 @@ export function ConversationPanel({
           {selected.hasPendingRun && <span className="state-badge state-running">{t('ai.pendingRuns')}</span>}
         </div>
         <div className="button-row">
-          <button type="button" disabled={turnsLoading} onClick={() => void loadHistory(selected, 0, false)}>{t('common:actions.refresh')}</button>
           <button type="button" disabled={disabled || mutating || selected.hasPendingRun} onClick={() => setModal({ kind: 'rename', item: selected, title: selected.title })}>{t('ai.conversations.rename')}</button>
           <button type="button" className="danger-text" disabled={disabled || mutating || selected.hasPendingRun} onClick={() => setModal({ kind: 'delete', item: selected })}>{t('ai.conversations.delete')}</button>
           <button type="button" onClick={() => { setSelected(undefined); setTurns([]); setTurnsCursor(null); }}>{t('common:actions.close')}</button>

@@ -199,13 +199,13 @@ export function AiAdminPage({
 
   const tabs: { id: AiTab; label: string }[] = [
     { id: 'models', label: t('ai.tabs.models') },
+    { id: 'limits', label: t('ai.tabs.limits') },
+    { id: 'sprites', label: t('ai.tabs.sprites') },
+    { id: 'grants', label: t('ai.tabs.grants') },
     { id: 'tasks', label: t('ai.tabs.tasks') },
     { id: 'memory', label: t('ai.tabs.memory') },
-    { id: 'grants', label: t('ai.tabs.grants') },
-    { id: 'limits', label: t('ai.tabs.limits') },
     { id: 'conversations', label: t('ai.tabs.conversations') },
     { id: 'env', label: t('ai.tabs.envVars') },
-    { id: 'sprites', label: t('ai.tabs.sprites') },
   ];
 
   return <div className="ai-panel">

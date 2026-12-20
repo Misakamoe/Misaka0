@@ -2,7 +2,7 @@ import type { InputRichMessageWithoutUpload, RichText } from 'grammy/types';
 import { parser, RuleType, type MarkdownToJSX } from 'markdown-to-jsx/markdown';
 import { aiOutputTextLimits } from '../../shared/schemas/ai.js';
 import { AppError } from '../errors.js';
-import { scanInlineEntities } from './rich.js';
+import { safeEmail, safeUrl, scanInlineEntities } from './rich.js';
 
 type Blocks = NonNullable<InputRichMessageWithoutUpload['blocks']>;
 type AnswerContent = { blocks: Blocks; skip_entity_detection: boolean };
@@ -635,20 +635,8 @@ function extractInlineSyntax(text: string): { source: string; sentinel: string; 
   return entries.length ? { source: out, sentinel, entries } : { source: text, sentinel: '', entries: [] };
 }
 
-function linkUrl(target: string | null): string | undefined {
-  if (!target || target.length > 2048 || !/^https?:\/\//i.test(target)
-    || /[\p{Cc}\p{Cf}\s\\]/u.test(target) || /%(?:0[\da-f]|1[\da-f]|7f)/i.test(target)
-    || /^https?:\/\/[^/?#]*@/i.test(target)) return;
-  try {
-    const url = new URL(target);
-    if ((url.protocol === 'http:' || url.protocol === 'https:') && url.hostname && !url.username && !url.password) return target;
-  } catch { /* Invalid targets are displayed without a link. */ }
-}
-
 function mailtoTarget(target: string | null): string | undefined {
-  if (!target || target.length > 320 || !/^mailto:/i.test(target)) return;
-  const email = target.slice(7);
-  if (/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(email)) return email;
+  return target && /^mailto:/i.test(target) ? safeEmail(target) : undefined;
 }
 
 function telTarget(target: string | null): string | undefined {
@@ -859,7 +847,7 @@ export function aiAnswerContent(text: string, onFallback?: (reason: string) => v
       }
       case RuleType.link: {
         const value = inline(node.children, depth + 1, true);
-        const url = linkUrl(node.target);
+        const url = safeUrl(node.target);
         if (url) return { type: 'url', text: value, url };
         const email = mailtoTarget(node.target);
         if (email) return { type: 'email_address', text: value, email_address: email };
@@ -875,7 +863,7 @@ export function aiAnswerContent(text: string, onFallback?: (reason: string) => v
         }
         const value = leaf(node.alt || node.target || '');
         if (!value) throw new Error('Missing image text');
-        const url = linkUrl(node.target);
+        const url = safeUrl(node.target);
         take(depth + 1);
         return url ? { type: 'url', text: value, url } : value;
       }

@@ -1,7 +1,7 @@
 {
   "shuo": {
     "name": "Shuo 投稿",
-    "description": "DM の /shuo から GitHub Shuo JSON を管理・公開（MISAKA_SHUO_GITHUB_TOKEN が必要）。",
+    "description": "DM の /shuo から GitHub Shuo JSON を管理・公開（MISAKA_SHUO_GITHUB_TOKEN が必要）",
     "fields": {
       "enabled": "配信を有効化",
       "repository": "GitHub リポジトリ (owner/repo)",
@@ -13,19 +13,19 @@
   },
   "subconv": {
     "name": "購読変換",
-    "description": "DM の /subconv から変換リンクを生成します。"
+    "description": "DM の /subconv から変換リンクを生成します"
   },
   "rate": {
     "name": "為替換算",
-    "description": "法定通貨・暗号資産のリアルタイム換算（/rate）。"
+    "description": "法定通貨・暗号資産のリアルタイム換算（/rate）"
   },
   "weather": {
     "name": "天気",
-    "description": "現在の天気・予報と既定都市（/weather）。"
+    "description": "現在の天気・予報と既定都市（/weather）"
   },
   "rss": {
     "name": "RSS 購読",
-    "description": "チャット/トピック別の RSS/Atom 購読とフィルタ（/rss）。"
+    "description": "チャット/トピック別の RSS/Atom 購読とフィルタ（/rss）"
   },
   "tagline": "学園都市ターミナル",
   "nav": {
@@ -47,8 +47,6 @@
       "google-generate-content": "Google Gemini"
     },
     "tabs": {
-      "providers": "プロバイダー",
-      "presets": "プリセット",
       "memory": "メモリ管理",
       "grants": "アクセス権限",
       "limits": "制限・検索",
@@ -65,7 +63,7 @@
       "editTitle": "プロバイダー編集",
       "edit": "編集",
       "id": "プロバイダー ID",
-      "baseUrlHelp": "公式エンドポイントまたはカスタム HTTPS 中継 URL。",
+      "baseUrlHelp": "公式エンドポイントまたはカスタム HTTPS 中継 URL",
       "credentialSource": "キーの保存先",
       "vaultName": "Vault キー名",
       "envName": "環境変数名",
@@ -73,8 +71,8 @@
       "keyKeepPlaceholder": "空欄で維持、入力で上書き",
       "moreOptions": "詳細（カスタムヘッダー / オリジン / Anthropic バージョン）",
       "customHeaders": "カスタム HTTP ヘッダー（1行1件 Name: Value・任意）",
-      "customHeadersHelp": "例: HTTP-Referer や中継ヘッダー（最大 16 件）。",
-      "invalidHeaders": "ヘッダー形式が無効です（Name: Value 形式、予約ヘッダー不可）。",
+      "customHeadersHelp": "例: HTTP-Referer や中継ヘッダー（最大 16 件）",
+      "invalidHeaders": "ヘッダー形式が無効です（Name: Value 形式、予約ヘッダー不可）",
       "extraOrigins": "追加の許可 HTTPS オリジン（1行1件・任意）",
       "anthropicVersion": "Anthropic バージョン日付（任意）",
       "testModel": "テスト用モデル ID",
@@ -82,19 +80,19 @@
       "testing": "テスト中...",
       "testOk": "接続正常（{{ms}} ms）、とミサカは報告します",
       "testFailed": "接続失敗：{{reason}}{{status}}",
-      "testModelRequired": "テスト用のモデル ID を入力してください。",
+      "testModelRequired": "テスト用のモデル ID を入力してください",
       "statusEnabled": "有効",
       "statusDisabled": "無効",
       "turnOn": "有効化",
       "turnOff": "無効化",
       "presetCount": "プリセット：{{count}}",
-      "empty": "プロバイダーがありません。",
-      "invalidId": "英字で始まり、英数字・.・_・- のみ使用できます。",
-      "duplicateId": "その ID は既に存在します。",
-      "invalidUrl": "有効な HTTPS URL を入力してください。",
-      "invalidOrigin": "パスを含まない HTTPS オリジンを入力してください。",
-      "invalidCredentialRef": "キー名は英字で始まり、英数字・.・_・- のみ使用できます。",
-      "inUse": "プリセットまたは検索で使用中のため削除できません。"
+      "empty": "プロバイダーがありません",
+      "invalidId": "英字で始まり、英数字・.・_・- のみ使用できます",
+      "duplicateId": "その ID は既に存在します",
+      "invalidUrl": "有効な HTTPS URL を入力してください",
+      "invalidOrigin": "パスを含まない HTTPS オリジンを入力してください",
+      "invalidCredentialRef": "キー名は英字で始まり、英数字・.・_・- のみ使用できます",
+      "inUse": "プリセットまたは検索で使用中のため削除できません"
     },
     "presets": {
       "title": "モデルプリセット",
@@ -119,13 +117,13 @@
       "maxToolCalls": "最大ツール回数",
       "chatTokenLimit": "トークン上限パラメータ",
       "tokenFieldDefault": "デフォルト (max_tokens)",
-      "empty": "プリセットはありません。",
-      "needProvider": "先にプロバイダーを追加してください。",
-      "invalidId": "プリセット ID が無効です。",
-      "duplicateId": "そのプリセット ID は既に存在します。",
-      "selectProvider": "プロバイダーを選択してください。",
-      "invalidModel": "モデル ID を入力してください。",
-      "inUse": "アクセス権限で使用中のため削除できません。",
+      "empty": "プリセットはありません",
+      "needProvider": "先にプロバイダーを追加してください",
+      "invalidId": "プリセット ID が無効です",
+      "duplicateId": "そのプリセット ID は既に存在します",
+      "selectProvider": "プロバイダーを選択してください",
+      "invalidModel": "モデル ID を入力してください",
+      "inUse": "アクセス権限で使用中のため削除できません",
       "callable": "他の AI プリセットからツールとして呼び出しを許可（画像生成など）",
       "callableDescription": "チャット AI 向けの用途説明",
       "callablePlaceholder": "例: プロンプトから高品質な画像を生成する",
@@ -134,11 +132,11 @@
       "setPrimary": "メインに設定",
       "tokenPlaceholder": "空欄でプロバイダー既定（例: {{example}}）",
       "tokenAuto": "自動",
-      "invalidTokens": "トークン上限の形式が無効です。数値または 128k / 1m を入力してください（空欄で既定）。",
+      "invalidTokens": "トークン上限の形式が無効です。数値または 128k / 1m を入力してください（空欄で既定）",
       "fetchModels": "モデル取得",
       "fetchingModels": "取得中...",
-      "modelsLoaded": "{{count}} 件のモデルを取得しました。",
-      "modelsEmpty": "モデル一覧が空でした。手動で入力してください。",
+      "modelsLoaded": "{{count}} 件のモデルを取得しました",
+      "modelsEmpty": "モデル一覧が空でした。手動で入力してください",
       "pickModel": "取得したモデルから選択",
       "pickModelPlaceholder": "モデルを選択...",
       "reasoningEffort": "思考レベル（任意）",
@@ -160,15 +158,15 @@
       "groupId": "Telegram グループ ID",
       "pickGroup": "許可グループを選択...",
       "add": "権限を追加",
-      "empty": "アクセス権限はありません。",
-      "needPreset": "先にプリセットを作成してください。",
-      "invalidSubject": "正のユーザー ID または負のグループ ID を入力してください。",
-      "selectPreset": "プリセットを選択してください。",
-      "duplicate": "この対象には既に権限があります。",
+      "empty": "アクセス権限はありません",
+      "needPreset": "先にプリセットを作成してください",
+      "invalidSubject": "正のユーザー ID または負のグループ ID を入力してください",
+      "selectPreset": "プリセットを選択してください",
+      "duplicate": "この対象には既に権限があります",
       "deniedTitle": "ブロックユーザー",
       "addDenied": "ブロック追加",
-      "noDenied": "ブロックユーザーはいません。",
-      "invalidUser": "正のユーザー ID を入力してください。"
+      "noDenied": "ブロックユーザーはいません",
+      "invalidUser": "正のユーザー ID を入力してください"
     },
     "limits": {
       "title": "実行制限",
@@ -183,10 +181,10 @@
       "searchEngine": "検索サービス",
       "searchMaxResults": "最大検索件数",
       "searchBaseUrl": "検索サービス URL (HTTPS)",
-      "searchUrlRequired": "SearXNG には HTTPS URL が必要です。",
-      "searchUrlHelpRequired": "自前 SearXNG の HTTPS URL を入力してください（例: https://search.example.com）。",
-      "searchUrlHelpOptional": "空欄で公式エンドポイントを使用します。独自 HTTPS URL も指定可能です。",
-      "searchKeyHelp": "選択した検索サービスの API キーを入力してください（暗号化保存されます）。",
+      "searchUrlRequired": "SearXNG には HTTPS URL が必要です",
+      "searchUrlHelpRequired": "自前 SearXNG の HTTPS URL を入力してください（例: https://search.example.com）",
+      "searchUrlHelpOptional": "空欄で公式エンドポイントを使用します。独自 HTTPS URL も指定可能です",
+      "searchKeyHelp": "選択した検索サービスの API キーを入力してください（暗号化保存されます）",
       "engines": {
         "duckduckgo": "DuckDuckGo（設定不要・無料）",
         "searxng": "SearXNG（自前・無料）",
@@ -207,23 +205,22 @@
     },
     "toolPicker": {
       "title": "許可ツール",
-      "help": "このプリセットで使えるツールを選択します。",
+      "help": "このプリセットで使えるツールを選択します",
       "search": "ツール検索",
       "reload": "再読み込み",
       "selectedOnly": "選択済みのみ",
       "selected": "{{selected}} / {{limit}} 選択",
       "resetDefaults": "既定に戻す",
-      "clear": "クリア",
       "loading": "読み込み中...",
-      "loadFailed": "読み込みに失敗しました。",
-      "atLimit": "最大 {{limit}} 個までです。",
+      "loadFailed": "読み込みに失敗しました",
+      "atLimit": "最大 {{limit}} 個までです",
       "unknown": "その他の保存済みツール",
-      "unknownHelp": "現在の一覧にないツール ID です。",
+      "unknownHelp": "現在の一覧にないツール ID です",
       "saved": "保存済みツール",
-      "savedHelp": "一覧を取得できないため既存設定を維持します。",
-      "empty": "ツールがありません。",
-      "noMatches": "一致するツールがありません。",
-      "searchSetup": "「制限・検索」で Web 検索を有効にしてください。",
+      "savedHelp": "一覧を取得できないため既存設定を維持します",
+      "empty": "ツールがありません",
+      "noMatches": "一致するツールがありません",
+      "searchSetup": "「制限・検索」で Web 検索を有効にしてください",
       "extensionSetup": "先に「スキル / MCP」タブで設定を完了してください",
       "groups": {
         "search": "Web 検索",
@@ -344,11 +341,11 @@
     },
     "searchStatus": {
       "title": "書庫検索（Web 検索）",
-      "help": "既定では設定不要・無料の DuckDuckGo HTTP 検索を使用します。"
+      "help": "既定では設定不要・無料の DuckDuckGo HTTP 検索を使用します"
     },
     "setup": {
       "title": "ミサカネットワークへクイック接続",
-      "help": "サービスを選び、API キーとモデル ID を入力するだけで有効化できます。",
+      "help": "サービスを選び、API キーとモデル ID を入力するだけで有効化できます",
       "service": "サービス",
       "services": {
         "openai": "OpenAI",
@@ -361,28 +358,28 @@
       "customize": "URL・プロトコルを変更",
       "apiKey": "API キー",
       "model": "モデル ID",
-      "modelHelp": "プロバイダー対応のモデル ID を入力してください。",
+      "modelHelp": "プロバイダー対応のモデル ID を入力してください",
       "groups": "グループも同時に許可",
-      "groupsHelp": "任意。選択したグループで AI を利用できます。",
+      "groupsHelp": "任意。選択したグループで AI を利用できます",
       "selectedGroups": "選択中: {{total}}",
-      "consent": "保存すると Telegram で /ai や DM チャットが使えます。",
+      "consent": "保存すると Telegram で /ai や DM チャットが使えます",
       "save": "保存して有効化",
       "reset": "リセット",
       "validation": {
-        "apiKey": "API キーを入力してください。",
-        "model": "モデル ID を入力してください。",
-        "baseUrl": "有効な HTTPS URL を入力してください。",
-        "protocol": "プロトコルを選択してください。",
-        "groupIds": "選択したグループを確認してください。",
-        "revision": "更新してやり直してください。"
+        "apiKey": "API キーを入力してください",
+        "model": "モデル ID を入力してください",
+        "baseUrl": "有効な HTTPS URL を入力してください",
+        "protocol": "プロトコルを選択してください",
+        "groupIds": "選択したグループを確認してください",
+        "revision": "更新してやり直してください"
       }
     },
     "extensions": {
-      "stdioApproval": "ローカルサンドボックス内で MCP ツールを検出します。",
+      "stdioApproval": "ローカルサンドボックス内で MCP ツールを検出します",
       "approveTitle": "実行しますか？",
-      "credentialTransfer": "下の HTTPS エンドポイントに接続してツールを検出します。",
+      "credentialTransfer": "下の HTTPS エンドポイントに接続してツールを検出します",
       "installApproval": "スキルをサーバーに保存しますか？",
-      "copied": "コピーしました。",
+      "copied": "コピーしました",
       "counts": {
         "skills": "カスタムスキル",
         "mcp": "MCP"
@@ -398,45 +395,45 @@
     "storageBytes": "使用容量",
     "sprites": {
       "title": "リモートサンドボックス",
-      "help": "Fly Sprites または InstaBox 経由で隔離されたクラウド Linux VM に接続します。",
+      "help": "Fly Sprites または InstaBox 経由で隔離されたクラウド Linux VM に接続します",
       "test": "接続テスト",
       "testing": "テスト中…",
       "testOk": "接続成功：{{name}} · {{status}}{{backend}}",
       "enabled": "リモートサンドボックスを有効化",
-      "scopeNote": "管理者 DM 専用です。ツール一覧で有効にしてください。",
+      "scopeNote": "管理者 DM 専用です。ツール一覧で有効にしてください",
       "spriteName": "Sprite 名",
-      "spriteNameHelp": "Fly コンソールで作成済みの Sprite 名（例: misaka-box、`--` 不可）。",
+      "spriteNameHelp": "Fly コンソールで作成済みの Sprite 名（例: misaka-box、`--` 不可）",
       "token": "Sprites トークン",
       "tokenPlaceholder": "Fly Sprites 組織または制限付きトークンを入力",
       "tokenKeepPlaceholder": "暗号化保存済み（空欄で維持）",
       "clearToken": "保存済みトークンを削除",
       "apiBaseUrl": "API ベース URL",
-      "apiBaseUrlHelp": "選択したプロバイダーの公式エンドポイントが既定値です。",
+      "apiBaseUrlHelp": "選択したプロバイダーの公式エンドポイントが既定値です",
       "timeoutSec": "既定タイムアウト（秒）",
-      "timeoutHelp": "1 回のコマンド最大実行時間（1〜110 秒）。",
+      "timeoutHelp": "1 回のコマンド最大実行時間（1〜110 秒）",
       "requireConfirmation": "コマンド実行前に確認を求める",
-      "requireConfirmationHelp": "既定ではオフ。オンにすると毎回承認を求めます。",
-      "invalidName": "サンドボックス名 / ID の形式が無効です（英数字、. _ - のみ、-- 不可）。",
-      "invalidUrl": "API ベース URL には有効な HTTPS URL を指定してください。",
-      "invalidTimeout": "タイムアウトは 1〜110 秒の間で指定してください。",
-      "requiredWhenEnabled": "有効化する前にサンドボックス名 / ID とキーを設定してください。",
+      "requireConfirmationHelp": "既定ではオフ。オンにすると毎回承認を求めます",
+      "invalidName": "サンドボックス名 / ID の形式が無効です（英数字、. _ - のみ、-- 不可）",
+      "invalidUrl": "API ベース URL には有効な HTTPS URL を指定してください",
+      "invalidTimeout": "タイムアウトは 1〜110 秒の間で指定してください",
+      "requiredWhenEnabled": "有効化する前にサンドボックス名 / ID とキーを設定してください",
       "provider": "プロバイダー",
       "providers": {
         "sprites": "Fly Sprites",
         "instabox": "InstaBox"
       },
       "providerHelp": {
-        "sprites": "Fly.io Sprites マイクロVM（https://api.sprites.dev、Bearer トークン認証）。",
-        "instabox": "InstaBox クラウド Linux VM（https://api.instabox.sh、X-API-Key 認証、休止時は自動復帰）。"
+        "sprites": "Fly.io Sprites マイクロVM（https://api.sprites.dev、Bearer トークン認証）",
+        "instabox": "InstaBox クラウド Linux VM（https://api.instabox.sh、X-API-Key 認証、休止時は自動復帰）"
       },
       "machineName": "Machine ID または名前",
-      "machineNameHelp": "InstaBox で作成済みのマシン ID（m_...）または名前（例: mybox）。",
+      "machineNameHelp": "InstaBox で作成済みのマシン ID（m_...）または名前（例: mybox）",
       "apiKey": "InstaBox API キー",
       "apiKeyPlaceholder": "InstaBox API キー（ibk_...）を入力"
     },
     "envVars": {
       "title": "環境変数",
-      "help": "暗号化保存され、サーバー側でのみ {{placeholder}} を置換します。AI からは秘匿されます。",
+      "help": "暗号化保存され、サーバー側でのみ {{placeholder}} を置換します。AI からは秘匿されます",
       "search": "環境変数を検索",
       "searchPlaceholder": "名前・説明・ホストで絞り込み",
       "add": "変数追加",
@@ -450,11 +447,11 @@
       "description": "説明（AI に表示）",
       "descriptionPlaceholder": "例：GitHub API 用の読み取り専用トークン",
       "allowedHosts": "許可ホスト（任意）",
-      "allowedHostsHelp": "カンマまたは空白区切り（*.example.com 対応）。",
+      "allowedHostsHelp": "カンマまたは空白区切り（*.example.com 対応）",
       "enabled": "有効",
       "enable": "有効化",
       "disable": "無効化",
-      "empty": "環境変数はありません。",
+      "empty": "環境変数はありません",
       "hostsBound": "許可ホスト：{{hosts}}",
       "hostsAny": "全公開 HTTPS ホスト",
       "invalidName": "英大文字で始まり、A-Z・0-9・_ のみ使用できます",
@@ -462,7 +459,7 @@
       "invalidHosts": "ホスト形式が無効、または 16 件を超えています",
       "valueRequired": "値を入力してください",
       "deleteTitle": "環境変数を削除しますか？",
-      "deleteHelp": "{{name}} を完全に削除します。"
+      "deleteHelp": "{{name}} を完全に削除します"
     },
     "conversations": {
       "title": "会話履歴",
@@ -474,7 +471,7 @@
       },
       "searchPlaceholder": "タイトルまたは ID で検索",
       "total": "全 {{count}} 件",
-      "privacyNote": "管理者自身の DM と許可グループのみ表示します。削除しても 24h トークン統計は維持されます。",
+      "privacyNote": "管理者自身の DM と許可グループのみ表示します。削除しても 24h トークン統計は維持されます",
       "historyTitle": "履歴",
       "untitled": "無題の会話",
       "scopePrivate": "DM",
@@ -485,15 +482,13 @@
       "viewHistory": "ログ表示",
       "rename": "名前変更",
       "renameLabel": "タイトル",
-      "renamed": "名前を変更しました。",
-      "clear": "クリア",
-      "cleared": "クリアしました。",
+      "renamed": "名前を変更しました",
       "delete": "削除",
       "deleteTitle": "会話を削除しますか？",
-      "deleteHelp": "「{{title}}」と履歴を完全に削除します（24h トークン統計は維持されます）。",
-      "deleted": "削除しました。",
-      "empty": "会話はありません。",
-      "emptyHistory": "メッセージはありません。",
+      "deleteHelp": "「{{title}}」と履歴を完全に削除します（24h トークン統計は維持されます）",
+      "deleted": "削除しました",
+      "empty": "会話はありません",
+      "emptyHistory": "メッセージはありません",
       "emptyTurn": "（本文なし）",
       "loadMore": "さらに読み込む",
       "reasoning": "思考要約",
@@ -504,21 +499,18 @@
         "tool": "ツール"
       }
     },
-    "storageUnavailable": "AI データベースが利用できません。データディレクトリとマスターキーを確認してください。",
+    "storageUnavailable": "AI データベースが利用できません。データディレクトリとマスターキーを確認してください",
     "disable": "AI を無効化",
     "disableTitle": "AI を無効化しますか？",
-    "disableHelp": "新規リクエストを停止します。会話履歴は残ります。",
-    "stopPendingRuns": "残留タスクを解除",
-    "stopPendingRunsTitle": "実行中の全タスクを強制停止しますか？",
-    "stopPendingRunsHelp": "待機中・実行中・承認待ち・再起動残留の不明タスクをすべて中止し、会話のブロックを解除します。",
+    "disableHelp": "新規リクエストを停止します。会話履歴は残ります",
     "present": "設定済み",
     "absent": "未設定",
     "environment": "環境変数",
     "vault": "暗号化 Vault",
-    "writeOnly": "暗号化保存され、再表示されません。",
+    "writeOnly": "暗号化保存され、再表示されません",
     "deleteCredential": "キーを削除",
     "confirmTitle": "変更を保存しますか？",
-    "confirmHelp": "確認して適用してください。",
+    "confirmHelp": "確認して適用してください",
     "fields": {
       "enabled": "有効",
       "protocol": "プロトコル",
@@ -539,8 +531,8 @@
         "user": "個人"
       },
       "scopeHelp": {
-        "global": "管理者の個人チャット新規会話に既定で注入されます。複数ファイル対応。",
-        "user": "ユーザーごとに分離され、Bot が DM で自由に読み書きできます。"
+        "global": "管理者の個人チャット新規会話に既定で注入されます。複数ファイル対応",
+        "user": "ユーザーごとに分離され、Bot が DM で自由に読み書きできます"
       },
       "allowDirectGlobalEdit": "AI によるグローバルメモリの確認なし編集を許可",
       "createTitle": "メモリファイル作成",
@@ -548,13 +540,13 @@
       "name": "ファイル名",
       "content": "内容",
       "charCount": "{{count}} / {{max}} 文字",
-      "empty": "メモリファイルはありません。",
-      "saved": "メモリを保存しました。",
-      "deleted": "メモリを削除しました。",
+      "empty": "メモリファイルはありません",
+      "saved": "メモリを保存しました",
+      "deleted": "メモリを削除しました",
       "deleteTitle": "メモリファイルを削除しますか？",
-      "deleteHelp": "「{{name}}」を完全に削除します。元に戻せません。",
-      "invalidName": "ファイル名が無効です（1〜64文字、/ \\ : .. は不可）。",
-      "invalidText": "内容を入力してください（最大 16,384 文字）。"
+      "deleteHelp": "「{{name}}」を完全に削除します。元に戻せません",
+      "invalidName": "ファイル名が無効です（1〜64文字、/ \\ : .. は不可）",
+      "invalidText": "内容を入力してください（最大 16,384 文字）"
     },
     "skills": {
       "title": "スキル管理",
@@ -576,9 +568,9 @@
       "privateOnly": "管理者個人チャットのみ",
       "previewFiles": "ファイル内容をプレビュー",
       "installAndEnable": "インポートして有効化",
-      "imported": "スキルをインポートして有効化しました。",
+      "imported": "スキルをインポートして有効化しました",
       "builtinBadge": "内蔵",
-      "builtinDesc": "Telegram チャットから御坂ゼロにスキルの作成・更新・削除を直接依頼できます。",
+      "builtinDesc": "Telegram チャットから御坂ゼロにスキルの作成・更新・削除を直接依頼できます",
       "sources": {
         "url": "URL",
         "paste": "貼付",
@@ -588,7 +580,7 @@
       "view": "表示",
       "updateFromUrl": "URL から更新",
       "copyUrl": "URL をコピー",
-      "urlCopied": "ソース URL をコピーしました。",
+      "urlCopied": "ソース URL をコピーしました",
       "deleteTitle": "スキルを削除しますか？",
       "deleteHelp": "スキル「{{id}}」を設定から削除しますか？"
     },
@@ -597,11 +589,11 @@
       "subtitle": "Streamable HTTP・SSE・STDIO に対応し、標準 mcpServers JSON 貼り付けインポートが可能",
       "addButton": "MCP を追加",
       "importJson": "JSON 貼付インポート",
-      "importJsonHelp": "Claude Desktop / Cursor / OpenMinis の mcpServers JSON に対応。機密 Header/環境変数は暗号化保存されます。",
+      "importJsonHelp": "Claude Desktop / Cursor / OpenMinis の mcpServers JSON に対応。機密 Header/環境変数は暗号化保存されます",
       "parseJson": "解析プレビュー",
       "commitImport": "{{count}} 件をインポート",
-      "importedCount": "{{count}} 件の MCP サーバーをインポートしました。編集からツール検出後に有効化してください。",
-      "exportedJson": "mcpServers JSON をコピーしました（機密値はマスク済み）。",
+      "importedCount": "{{count}} 件の MCP サーバーをインポートしました。編集からツール検出後に有効化してください",
+      "exportedJson": "mcpServers JSON をコピーしました（機密値はマスク済み）",
       "edit": "編集",
       "editTitle": "MCP を編集 · {{id}}",
       "empty": "MCP サーバーは未設定です",
@@ -632,24 +624,24 @@
         "scope": "スコープ"
       },
       "discoverTools": "接続テストとツール検出",
-      "discoveredCount": "{{count}} 個のツールを検出しました。許可するツールを選択して保存してください。",
+      "discoveredCount": "{{count}} 個のツールを検出しました。許可するツールを選択して保存してください",
       "discoveredTools": "検出されたツール（{{count}}）",
       "selectAllTools": "すべて選択",
       "markAllReadOnly": "すべて読取専用",
       "readOnlyTool": "確認不要の読取専用",
       "saveAndEnable": "保存して有効化",
       "saveDraft": "下書き保存",
-      "discoverBeforeEnable": "有効化する前にツール検出を実行してください。",
+      "discoverBeforeEnable": "有効化する前にツール検出を実行してください",
       "toolSummary": "{{total}} ツール · {{read}} 読取専用",
       "notDiscovered": "未検出",
       "exportJson": "JSON コピー",
       "deleteTitle": "MCP サーバーを削除しますか？",
       "deleteHelp": "MCP サーバー「{{id}}」を削除しますか？",
       "importErrors": {
-        "INVALID_JSON": "JSON 構文が無効です。",
-        "NO_SERVERS": "MCP サーバー項目が見つかりません。",
-        "MISSING_TARGET": "各項目に url（HTTP/SSE）または command（STDIO）が必要です。",
-        "HTTPS_REQUIRED": "リモート MCP エンドポイントは HTTPS が必須です。"
+        "INVALID_JSON": "JSON 構文が無効です",
+        "NO_SERVERS": "MCP サーバー項目が見つかりません",
+        "MISSING_TARGET": "各項目に url（HTTP/SSE）または command（STDIO）が必要です",
+        "HTTPS_REQUIRED": "リモート MCP エンドポイントは HTTPS が必須です"
       }
     },
     "tasks": {
@@ -682,7 +674,6 @@
       "eventLabel": "イベント",
       "cooldownLabel": "クールダウン（分）",
       "timeZoneLabel": "タイムゾーン",
-      "weekdaysLabel": "曜日",
       "wd0": "日",
       "wd1": "月",
       "wd2": "火",
@@ -693,9 +684,6 @@
       "maxRunsLabel": "最大実行回数（任意）",
       "unlimitedPlaceholder": "空欄で無制限",
       "expiresAtLabel": "有効期限（任意）",
-      "toolsLabel": "許可するツール",
-      "selectAllTools": "すべて選択",
-      "clearTools": "クリア",
       "empty": "自動化タスクはありません",
       "runNow": "今すぐ実行",
       "runQueued": "即時実行をキューに追加しました",
@@ -705,9 +693,8 @@
       "unlimited": "無制限",
       "nextRun": "次回実行",
       "lastRun": "前回実行",
-      "toolsCount": "ツール {{count}} 件",
       "deleteTitle": "自動化タスクを削除",
-      "deleteHelp": "タスク「{{title}}」を完全に削除しますか？この操作は取り消せません。",
+      "deleteHelp": "タスク「{{title}}」を完全に削除しますか？この操作は取り消せません",
       "summaryDaily": "毎日 {{time}}",
       "summaryWeekly": "毎週 {{days}} {{time}}",
       "summaryInterval": "{{minutes}} 分ごと",
@@ -735,13 +722,13 @@
     "checking": "認証確認中...",
     "browser": "ブラウザ",
     "miniapp": "Telegram Mini App",
-    "expired": "ログイン期限が切れました。",
-    "loggedOut": "ログアウトしました。",
-    "reopen": "Mini App を開き直してください。",
-    "openTelegram": "Telegram の DM で御坂ゼロに /webui を送信してください。",
+    "expired": "ログイン期限が切れました",
+    "loggedOut": "ログアウトしました",
+    "reopen": "Mini App を開き直してください",
+    "openTelegram": "Telegram の DM で御坂ゼロに /webui を送信してください",
     "logoutTitle": "ログアウトしますか？",
-    "logoutHelp": "現在のセッションを終了します。",
-    "logoutFailed": "切断結果を確認できませんでした。タブを閉じてください。"
+    "logoutHelp": "現在のセッションを終了します",
+    "logoutFailed": "切断結果を確認できませんでした。タブを閉じてください"
   },
   "state": {
     "loading": "読み込み中...",
@@ -754,8 +741,8 @@
     "discard": "確定",
     "reload": "更新",
     "noValue": "未設定",
-    "validation": "強調された項目を確認してください。",
-    "fieldError": "入力が無効です。"
+    "validation": "強調された項目を確認してください",
+    "fieldError": "入力が無効です"
   },
   "status": {
     "state": "状態",
@@ -775,8 +762,8 @@
   },
   "groups": {
     "title": "グループ・チャンネル",
-    "empty": "許可済みグループはありません。",
-    "emptyHelp": "下にグループ ID を入力するか、グループ内で /addgroup を送信してください。",
+    "empty": "許可済みグループはありません",
+    "emptyHelp": "下にグループ ID を入力するか、グループ内で /addgroup を送信してください",
     "chatId": "グループ / チャンネル ID",
     "chatIdHelp": "負の整数（例: -1001234567890。チャンネル内で /id を送信して確認可能）",
     "authorize": "許可",
@@ -787,12 +774,12 @@
     "unknownTitle": "無題のグループ",
     "revoke": "取消",
     "revokeTitle": "グループ許可を取り消しますか？",
-    "revokeHelp": "{{target}} の許可を取り消して退出します。",
-    "expires": "{{time}} に期限切れ。",
-    "partial": "許可は取り消されましたが、退出または通知が完了していません。",
+    "revokeHelp": "{{target}} の許可を取り消して退出します",
+    "expires": "{{time}} に期限切れ",
+    "partial": "許可は取り消されましたが、退出または通知が完了していません",
     "page": "{{page}} / {{pages}} ページ",
     "total": "全 {{count}} グループ",
-    "invalidId": "有効な負のグループ ID を入力してください。",
+    "invalidId": "有効な負のグループ ID を入力してください",
     "typeGroup": "グループ",
     "typeChannel": "チャンネル",
     "send": "送信",
@@ -800,49 +787,48 @@
     "sendText": "メッセージ内容",
     "sendPlaceholder": "送信するプレーンテキストを入力...",
     "sendSilent": "サイレント送信（通知音なし）",
-    "sendConfirmHelp": "送信先と内容を確認してから確定してください。",
-    "sent": "メッセージを送信しました。"
+    "sendConfirmHelp": "送信先と内容を確認してから確定してください",
+    "sent": "メッセージを送信しました"
   },
   "settings": {
     "title": "基本設定",
-    "description": "Bot の既定言語を設定します。",
+    "description": "Bot の既定言語を設定します",
     "defaultLanguage": "既定言語",
-    "defaultLanguageHelp": "グループ通知および既定 UI 言語に使用されます。"
+    "defaultLanguageHelp": "グループ通知および既定 UI 言語に使用されます"
   },
   "modules": {
     "empty": "モジュールなし",
-    "emptyHelp": "モジュールはありません。",
+    "emptyHelp": "モジュールはありません",
     "configure": "設定",
     "back": "戻る",
     "aliasName": "指令エイリアス",
-    "aliasDescription": "DM の /alias でコマンド別名を管理します。",
+    "aliasDescription": "DM の /alias でコマンド別名を管理します",
     "stickerName": "スタンプ変換",
-    "stickerDescription": "DM でスタンプ変換・ZIP 出力を行います（/sticker）。",
+    "stickerDescription": "DM でスタンプ変換・ZIP 出力を行います（/sticker）",
     "relayName": "リレー連絡",
-    "relayDescription": "DM の /relay・/contact で双方向リレーを行います。",
+    "relayDescription": "DM の /relay・/contact で双方向リレーを行います",
     "remindName": "リマインダー",
-    "remindDescription": "/remind または AI からトークン消費なしで定期通知を作成します。",
+    "remindDescription": "/remind または AI からトークン消費なしで定期通知を作成します",
     "moderationName": "風紀委員（グループ管理）",
-    "moderationDescription": "グループ内 /mod で参加認証・スパム対策・AI 報告審査・日次要約を管理します。",
+    "moderationDescription": "グループ内 /mod で参加認証・スパム対策・AI 報告審査・日次要約を管理します",
     "embyName": "Emby",
-    "embyDescription": "Emby の検索・人気一覧・リクエスト送信を行います。",
+    "embyDescription": "Emby の検索・人気一覧・リクエスト送信を行います",
     "sauceName": "画像検索",
-    "sauceDescription": "trace.moe・SauceNAO・IQDB でアニメやイラストの出典を検索します。"
+    "sauceDescription": "trace.moe・SauceNAO・IQDB でアニメやイラストの出典を検索します"
   },
   "preferences": {
     "title": "個人設定",
-    "description": "Telegram の言語設定とリアルタイム同期します。",
+    "description": "Telegram の言語設定とリアルタイム同期します",
     "language": "言語",
-    "languageHelp": "自動は Telegram またはブラウザ言語に従います。",
-    "menuPending": "保存済み（コマンドメニュー同期に遅延あり）",
-    "resolved": "適用中: {{language}}"
+    "languageHelp": "自動は Telegram またはブラウザ言語に従います",
+    "menuPending": "保存済み（コマンドメニュー同期に遅延あり）"
   },
   "form": {
     "copy": "コピー"
   },
   "confirmation": {
     "settingsTitle": "変更を確認しますか？",
-    "settingsHelp": "確認して変更を保存してください。"
+    "settingsHelp": "確認して変更を保存してください"
   },
   "moduleConfig": {
     "alias": {
@@ -850,10 +836,10 @@
       "name": "エイリアス",
       "add": "追加",
       "aliases": "登録済みエイリアス",
-      "empty": "エイリアスはまだありません。"
+      "empty": "エイリアスはまだありません"
     },
     "rss": {
-      "help": "DM・許可済みグループ・チャンネルの RSS 購読とキーワードフィルタを管理します。",
+      "help": "DM・許可済みグループ・チャンネルの RSS 購読とキーワードフィルタを管理します",
       "target": "対象チャット",
       "targetPrivate": "現在の DM",
       "url": "フィード URL",
@@ -869,7 +855,7 @@
       "filters": "キーワード",
       "pause": "一時停止",
       "resume": "再開",
-      "empty": "購読はまだありません。"
+      "empty": "購読はまだありません"
     },
     "providerSource": {
       "saved": "WebUI 保存済み",
@@ -879,14 +865,14 @@
     "providerKeepPlaceholder": "設定済み（空欄のまま維持）",
     "providerClearSaved": "保存済みの上書きを解除",
     "rate": {
-      "help": "任意の ExchangeRate-API / CoinGecko キー。未設定時は環境変数または無料 API にフォールバックします。",
+      "help": "任意の ExchangeRate-API / CoinGecko キー。未設定時は環境変数または無料 API にフォールバックします",
       "apiKey": "ExchangeRate-API Key（任意）",
-      "apiKeyHelp": "16〜128 文字、暗号化保存。",
+      "apiKeyHelp": "16〜128 文字、暗号化保存",
       "coinGeckoKey": "CoinGecko API Key（任意）",
-      "coinGeckoKeyHelp": "暗号資産上限を上げる任意の Demo API キー。"
+      "coinGeckoKeyHelp": "暗号資産上限を上げる任意の Demo API キー"
     },
     "weather": {
-      "help": "DM の /weather 用既定都市を設定します。",
+      "help": "DM の /weather 用既定都市を設定します",
       "current": "現在のデフォルト",
       "none": "未設定",
       "clear": "デフォルト解除",
@@ -894,7 +880,7 @@
       "searchButton": "検索",
       "setDefault": "デフォルトに設定",
       "providersTitle": "データソースと API キー",
-      "providersHelp": "和風天気 / OpenWeatherMap キー、または無料フォールバック Open-Meteo を設定します。",
+      "providersHelp": "和風天気 / OpenWeatherMap キー、または無料フォールバック Open-Meteo を設定します",
       "qweatherHost": "QWeather API Host",
       "qweatherKey": "QWeather API Key",
       "openWeatherKey": "OpenWeatherMap API Key"
@@ -930,19 +916,19 @@
       "contactsTitle": "連絡先とチャット履歴",
       "visitor": "ユーザー",
       "viewHistory": "履歴を見る",
-      "noContacts": "連絡先はまだありません。",
+      "noContacts": "連絡先はまだありません",
       "historyTitle": "チャット履歴",
       "sender": "送信者",
       "message": "内容",
       "time": "時刻",
       "senderOwner": "管理者",
       "senderVisitor": "訪問者",
-      "noHistory": "履歴はありません。"
+      "noHistory": "履歴はありません"
     },
     "moderation": {
-      "noGroups": "許可されたグループがありません。先にグループを許可してください。",
+      "noGroups": "許可されたグループがありません。先にグループを許可してください",
       "group": "グループを選択",
-      "paused": "このグループの管理は一時停止中です。",
+      "paused": "このグループの管理は一時停止中です",
       "resume": "管理を再開",
       "listening": "メッセージ監視",
       "rules": "ルールフィルタ",
@@ -961,7 +947,7 @@
       "exemptUsers": "除外ユーザー ID（カンマ区切り）"
     },
     "remind": {
-      "help": "個人リマインダーを管理します（AI トークン消費なし）。",
+      "help": "個人リマインダーを管理します（AI トークン消費なし）",
       "text": "リマインド内容",
       "textPlaceholder": "例：薬を飲む / 水を飲む / 19:30 会議",
       "kind": "繰り返し",
@@ -977,7 +963,7 @@
       "schedule": "スケジュール",
       "nextAt": "次回通知",
       "create": "作成",
-      "empty": "リマインダーはありません。",
+      "empty": "リマインダーはありません",
       "deleteTitle": "このリマインダーを削除しますか？",
       "states": {
         "active": "有効",
@@ -993,7 +979,7 @@
       "wd6": "土"
     },
     "emby": {
-      "help": "Emby の URL・アカウント・許可グループを設定します。",
+      "help": "Emby の URL・アカウント・許可グループを設定します",
       "enabled": "Emby を有効化",
       "baseUrl": "サーバー URL (HTTPS)",
       "username": "ユーザー名",
@@ -1002,12 +988,12 @@
       "clearPassword": "パスワードを削除",
       "allowAllGroups": "全許可グループに開放",
       "allowedGroups": "指定グループ",
-      "noGroups": "許可済みグループはありません。",
+      "noGroups": "許可済みグループはありません",
       "test": "接続テスト",
       "testOk": "接続成功（{{username}}）"
     },
     "sauce": {
-      "help": "画像検索の既定エンジンと任意の API キーを設定します。",
+      "help": "画像検索の既定エンジンと任意の API キーを設定します",
       "enabled": "画像検索を有効化",
       "allowGroups": "許可グループで使用を許可",
       "defaultEngine": "既定エンジン",

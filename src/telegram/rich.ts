@@ -8,12 +8,6 @@ export function commandEntities(text: string, offset = 0): MessageEntity[] {
   }));
 }
 
-export function mentionEntities(text: string, offset = 0): MessageEntity[] {
-  return Array.from(text.matchAll(/(^|[^A-Za-z0-9._%+-])(@[A-Za-z][A-Za-z0-9_]{2,31})(?![A-Za-z0-9_]|\.[A-Za-z])/g), match => ({
-    type: 'mention', offset: offset + match.index + match[1]!.length, length: match[2]!.length,
-  }));
-}
-
 export function safeUrl(target: string | null | undefined): string | undefined {
   if (!target || target.length > 2048 || !/^https?:\/\//i.test(target)
     || /[\p{Cc}\p{Cf}\s\\]/u.test(target) || /%(?:0[\da-f]|1[\da-f]|7f)/i.test(target)
@@ -119,23 +113,6 @@ export function scanInlineEntities(text: string): DetectedRichEntity[] {
     }
   }
   return results;
-}
-
-export function inlineRichText(text: string): { text: RichText; hasBotCommand: boolean } {
-  const entities = scanInlineEntities(text);
-  if (!entities.length) return { text, hasBotCommand: false };
-  const parts: RichText[] = [];
-  let cursor = 0;
-  let hasBotCommand = false;
-  for (const entity of entities) {
-    if (entity.offset < cursor) continue;
-    if (entity.offset > cursor) parts.push(text.slice(cursor, entity.offset));
-    if (typeof entity.node === 'object' && !Array.isArray(entity.node) && entity.node.type === 'bot_command') hasBotCommand = true;
-    parts.push(entity.node);
-    cursor = entity.offset + entity.length;
-  }
-  if (cursor < text.length) parts.push(text.slice(cursor));
-  return { text: parts.length === 1 ? parts[0]! : parts, hasBotCommand };
 }
 
 // Convert only ordinary controls. Preserve an entire special keyboard instead of changing its semantics.

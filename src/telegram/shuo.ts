@@ -143,20 +143,22 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
           ...fields.map(field => [cell(t(`web:shuo.fields.${field}`)), cell(v.settings![field] || t('bot:shuo.emptyValue'))]),
         ],
       });
-      if (!v.confirmation) {
+      if (!v.confirmation && !v.field) {
         const cfgButtons = [
           { ...button('enabled', `${t('web:shuo.fields.enabled')}: ${active(v.settings!.enabled)}`), ...(v.settings!.enabled ? { style: 'primary' as const } : {}) },
           ...fields.map(field => button(`input:${field}`, t(`web:shuo.fields.${field}`))),
         ];
         for (let i = 0; i < cfgButtons.length; i += 2) row(...cfgButtons.slice(i, i + 2));
         row({ ...button('save', t('bot:shuo.save')), style: 'success' });
-      } else text(t('bot:shuo.confirmSettings'));
+      } else if (v.confirmation) text(t('bot:shuo.confirmSettings'));
     } else if (v.screen === 'compose') {
       if (target) text(`${t('bot:shuo.target')}: ${targetText(target)}`);
       text(`${t('bot:shuo.composer', { format: t(`bot:shuo.formats.${v.composer!.format}`), count: v.composer!.source.length })}\n${t('bot:shuo.tagsValue', { tags: v.composer!.tags.join(', ') || t('bot:shuo.emptyValue') })}`);
-      row(button('input:source', t('bot:shuo.editSource')), button('input:tags', t('bot:shuo.editTags')));
-      row(...formats.map(format => ({ ...button(`format:${format}`, t(`bot:shuo.formats.${format}`)), ...(v.composer!.format === format ? { style: 'primary' as const } : {}) })));
-      if (v.composer!.source) row({ ...button('preview', t('bot:shuo.preview')), style: 'primary' });
+      if (!v.field) {
+        row(button('input:source', t('bot:shuo.editSource')), button('input:tags', t('bot:shuo.editTags')));
+        row(...formats.map(format => ({ ...button(`format:${format}`, t(`bot:shuo.formats.${format}`)), ...(v.composer!.format === format ? { style: 'primary' as const } : {}) })));
+        if (v.composer!.source) row({ ...button('preview', t('bot:shuo.preview')), style: 'primary' });
+      }
     } else if (v.screen === 'list') {
       text(t('bot:shuo.listPage', { page: v.list!.page + 1, total: v.list!.total }));
       if (!v.list!.items.length) text(t('bot:shuo.emptyList'));
@@ -184,7 +186,7 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
       else {
         text(t('bot:shuo.publicWarning'));
         if (v.prepared!.type === 'remove') text(t('bot:shuo.removeWarning'));
-        if (!v.confirmation) {
+        if (!v.confirmation && !v.field) {
           row({ ...button('publish', t('bot:shuo.publish')), style: v.prepared!.type === 'remove' ? 'danger' : 'success' });
           if (v.composer) row(button('input:source', t('bot:shuo.editSource')), button('input:tags', t('bot:shuo.editTags')));
         }

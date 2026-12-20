@@ -31,7 +31,7 @@
   "nav": {
     "label": "主导航",
     "status": "运行状态",
-    "groups": "群组与频道",
+    "groups": "群组频道",
     "settings": "核心设置",
     "modules": "模块管理",
     "ai": "御坂网络",
@@ -47,15 +47,13 @@
       "google-generate-content": "Google Gemini"
     },
     "tabs": {
-      "providers": "供应商",
-      "presets": "模型预设",
       "memory": "记忆管理",
       "grants": "访问授权",
       "limits": "限额与搜索",
       "conversations": "对话记录",
       "envVars": "环境变量",
       "sprites": "远程沙箱",
-      "models": "供应商与预设",
+      "models": "供应商预设",
       "tasks": "自动化任务"
     },
     "providers": {
@@ -88,7 +86,7 @@
       "turnOn": "启用",
       "turnOff": "停用",
       "presetCount": "预设：{{count}}",
-      "empty": "暂无供应商，点击右上角新增。",
+      "empty": "暂无供应商，点击右上角新增",
       "invalidId": "标识须以字母开头，仅含字母、数字、点、下划线或短横线",
       "duplicateId": "该供应商 ID 已存在",
       "invalidUrl": "请填写有效的 HTTPS 地址",
@@ -213,7 +211,6 @@
       "selectedOnly": "仅看已选",
       "selected": "已选 {{selected}} / {{limit}}",
       "resetDefaults": "恢复默认",
-      "clear": "清空",
       "loading": "加载工具列表中...",
       "loadFailed": "工具列表加载失败",
       "atLimit": "最多选择 {{limit}} 个工具",
@@ -344,11 +341,11 @@
     },
     "searchStatus": {
       "title": "书库检索（联网搜索）",
-      "help": "默认使用免费免配置的 DuckDuckGo 纯 HTTP 搜索，无需浏览器依赖。"
+      "help": "默认使用免费免配置的 DuckDuckGo 纯 HTTP 搜索，无需浏览器依赖"
     },
     "setup": {
       "title": "快速接入御坂网络",
-      "help": "选择服务商、填写 API Key 和模型 ID 即可启用。",
+      "help": "选择服务商、填写 API Key 和模型 ID 即可启用",
       "service": "服务商",
       "services": {
         "openai": "OpenAI",
@@ -398,24 +395,24 @@
     "storageBytes": "存储占用",
     "sprites": {
       "title": "远程沙箱",
-      "help": "通过 Fly Sprites 或 InstaBox 接入隔离的云端 Linux 虚拟机沙箱。",
+      "help": "通过 Fly Sprites 或 InstaBox 接入隔离的云端 Linux 虚拟机沙箱",
       "test": "测试连接",
       "testing": "测试中…",
       "testOk": "连接正常：{{name}} · {{status}}{{backend}}",
       "enabled": "启用远程沙箱",
-      "scopeNote": "仅限管理员私聊使用，需在工具列表中勾选对应工具。",
+      "scopeNote": "仅限管理员私聊使用，需在工具列表中勾选对应工具",
       "spriteName": "Sprite 名称",
-      "spriteNameHelp": "已在 Fly 控制台创建的 Sprite 名称（如 misaka-box），不含 --。",
+      "spriteNameHelp": "已在 Fly 控制台创建的 Sprite 名称（如 misaka-box），不含 --",
       "token": "Sprites Token",
       "tokenPlaceholder": "输入 Fly Sprites 组织或受限 Token",
       "tokenKeepPlaceholder": "已加密保存（留空则保持不变）",
       "clearToken": "清除已保存的 Token",
       "apiBaseUrl": "API 地址",
-      "apiBaseUrlHelp": "默认使用所选服务商官方地址，一般无需修改。",
+      "apiBaseUrlHelp": "默认使用所选服务商官方地址，一般无需修改",
       "timeoutSec": "默认命令超时（秒）",
-      "timeoutHelp": "单次命令最长运行时间（1–110 秒），超时将自动终止。",
+      "timeoutHelp": "单次命令最长运行时间（1–110 秒），超时将自动终止",
       "requireConfirmation": "执行命令前需要确认",
-      "requireConfirmationHelp": "默认关闭；开启后每次执行都会弹出确认卡片。",
+      "requireConfirmationHelp": "默认关闭；开启后每次执行都会弹出确认卡片",
       "invalidName": "沙箱名称 / ID 格式无效（仅支持字母、数字、. _ - 且不能包含 --）",
       "invalidUrl": "API 地址必须为合法的 HTTPS URL",
       "invalidTimeout": "超时时间需在 1 到 110 秒之间",
@@ -426,17 +423,17 @@
         "instabox": "InstaBox"
       },
       "providerHelp": {
-        "sprites": "Fly.io Sprites 轻量隔离 VM（https://api.sprites.dev，Bearer Token 鉴权）。",
-        "instabox": "InstaBox 云端完整 Linux VM（https://api.instabox.sh，X-API-Key 鉴权，休眠时自动唤醒）。"
+        "sprites": "Fly.io Sprites 轻量隔离 VM（https://api.sprites.dev，Bearer Token 鉴权）",
+        "instabox": "InstaBox 云端完整 Linux VM（https://api.instabox.sh，X-API-Key 鉴权，休眠时自动唤醒）"
       },
       "machineName": "Machine ID 或名称",
-      "machineNameHelp": "已在 InstaBox 创建的机器 ID（m_...）或机器名称（如 mybox）。",
+      "machineNameHelp": "已在 InstaBox 创建的机器 ID（m_...）或机器名称（如 mybox）",
       "apiKey": "InstaBox API Key",
       "apiKeyPlaceholder": "输入 InstaBox API Key（ibk_...）"
     },
     "envVars": {
       "title": "环境变量",
-      "help": "加密保存，仅在服务端发请求时替换 {{placeholder}} 并自动脱敏，AI 不可读取原值。",
+      "help": "加密保存，仅在服务端发请求时替换 {{placeholder}} 并自动脱敏，AI 不可读取原值",
       "search": "搜索环境变量",
       "searchPlaceholder": "按名称、说明或域名筛选",
       "add": "新增变量",
@@ -462,7 +459,7 @@
       "invalidHosts": "域名格式无效或超过 16 项",
       "valueRequired": "新建或未写入密文的参数须填写值",
       "deleteTitle": "删除环境变量？",
-      "deleteHelp": "将永久删除 {{name}}，无法恢复。"
+      "deleteHelp": "将永久删除 {{name}}，无法恢复"
     },
     "conversations": {
       "title": "对话记录",
@@ -474,7 +471,7 @@
       },
       "searchPlaceholder": "搜索标题或 ID",
       "total": "共 {{count}} 个对话",
-      "privacyNote": "仅显示当前管理员私聊与授权群聊。清空或删除不影响 24h Token 统计。",
+      "privacyNote": "仅显示当前管理员私聊与授权群聊。清空或删除不影响 24h Token 统计",
       "historyTitle": "历史记录",
       "untitled": "未命名对话",
       "scopePrivate": "私聊",
@@ -486,11 +483,9 @@
       "rename": "重命名",
       "renameLabel": "对话标题",
       "renamed": "已重命名",
-      "clear": "清空",
-      "cleared": "已清空",
       "delete": "删除",
       "deleteTitle": "删除该对话？",
-      "deleteHelp": "永久删除「{{title}}」及记录（不影响 24h Token 统计）。",
+      "deleteHelp": "永久删除「{{title}}」及记录（不影响 24h Token 统计）",
       "deleted": "已删除",
       "empty": "暂无对话",
       "emptyHistory": "暂无消息",
@@ -508,9 +503,6 @@
     "disable": "停用 AI",
     "disableTitle": "停用 AI？",
     "disableHelp": "将停止响应新的 AI 请求，已有对话记录会保留",
-    "stopPendingRuns": "清空阻塞任务",
-    "stopPendingRunsTitle": "强制停止全部运行中任务？",
-    "stopPendingRunsHelp": "将立即取消所有正在运行、排队中、待审批及重启残留的未知状态任务，解除会话阻塞。",
     "present": "已配置密钥",
     "absent": "未配置密钥",
     "environment": "环境变量",
@@ -539,8 +531,8 @@
         "user": "个人记忆"
       },
       "scopeHelp": {
-        "global": "仅超管私聊新会话默认注入，支持多个文件。",
-        "user": "按用户隔离，Bot 可在私聊中自由读写。"
+        "global": "仅超管私聊新会话默认注入，支持多个文件",
+        "user": "按用户隔离，Bot 可在私聊中自由读写"
       },
       "allowDirectGlobalEdit": "允许 AI 免确认直接编辑全局记忆",
       "createTitle": "新建记忆文件",
@@ -552,7 +544,7 @@
       "saved": "记忆已保存",
       "deleted": "记忆已删除",
       "deleteTitle": "删除记忆文件？",
-      "deleteHelp": "将永久删除「{{name}}」，无法恢复。",
+      "deleteHelp": "将永久删除「{{name}}」，无法恢复",
       "invalidName": "文件名无效（1–64 字符，不可含 / \\ : 或 ..）",
       "invalidText": "内容不能为空且不超过 16384 字符"
     },
@@ -576,9 +568,9 @@
       "privateOnly": "仅当前管理员私聊",
       "previewFiles": "预览文件内容",
       "installAndEnable": "导入并启用",
-      "imported": "技能已导入并启用。",
+      "imported": "技能已导入并启用",
       "builtinBadge": "内置",
-      "builtinDesc": "在 Telegram 对话中直接让御坂ゼロ创建、更新或删除自定义技能。",
+      "builtinDesc": "在 Telegram 对话中直接让御坂ゼロ创建、更新或删除自定义技能",
       "sources": {
         "url": "URL",
         "paste": "粘贴",
@@ -588,7 +580,7 @@
       "view": "查看",
       "updateFromUrl": "从来源更新",
       "copyUrl": "复制来源",
-      "urlCopied": "已复制来源链接。",
+      "urlCopied": "已复制来源链接",
       "deleteTitle": "删除技能？",
       "deleteHelp": "确认从配置中移除技能「{{id}}」？"
     },
@@ -597,11 +589,11 @@
       "subtitle": "支持 Streamable HTTP、SSE 与 STDIO，兼容标准 mcpServers JSON 导入",
       "addButton": "添加 MCP",
       "importJson": "粘贴 JSON 导入",
-      "importJsonHelp": "支持 Claude Desktop / Cursor / OpenMinis 的 mcpServers JSON 格式；敏感 Header/环境变量将自动加密存入密钥库。",
+      "importJsonHelp": "支持 Claude Desktop / Cursor / OpenMinis 的 mcpServers JSON 格式；敏感 Header/环境变量将自动加密存入密钥库",
       "parseJson": "解析预览",
       "commitImport": "导入 {{count}} 个服务器",
-      "importedCount": "已导入 {{count}} 个 MCP 服务器，请点击编辑完成工具发现后启用。",
-      "exportedJson": "已复制 mcpServers JSON（密钥已脱敏）。",
+      "importedCount": "已导入 {{count}} 个 MCP 服务器，请点击编辑完成工具发现后启用",
+      "exportedJson": "已复制 mcpServers JSON（密钥已脱敏）",
       "edit": "编辑",
       "editTitle": "编辑 MCP · {{id}}",
       "empty": "暂未配置 MCP 服务器",
@@ -632,24 +624,24 @@
         "scope": "生效作用域"
       },
       "discoverTools": "测试并发现工具",
-      "discoveredCount": "已发现 {{count}} 个工具，请勾选授权后保存。",
+      "discoveredCount": "已发现 {{count}} 个工具，请勾选授权后保存",
       "discoveredTools": "发现的工具（{{count}}）",
       "selectAllTools": "全选工具",
       "markAllReadOnly": "全部标记只读",
       "readOnlyTool": "免确认只读",
       "saveAndEnable": "保存并启用",
       "saveDraft": "仅保存草稿",
-      "discoverBeforeEnable": "启用前请先执行一次「测试并发现工具」。",
+      "discoverBeforeEnable": "启用前请先执行一次「测试并发现工具」",
       "toolSummary": "{{total}} 工具 · {{read}} 只读",
       "notDiscovered": "待发现工具",
       "exportJson": "复制 JSON",
       "deleteTitle": "删除 MCP 服务器？",
       "deleteHelp": "确认删除 MCP 服务器「{{id}}」？",
       "importErrors": {
-        "INVALID_JSON": "JSON 格式无效，请检查语法。",
-        "NO_SERVERS": "未解析到任何 MCP 服务器条目。",
-        "MISSING_TARGET": "每个条目必须包含 url（HTTP/SSE）或 command（STDIO）。",
-        "HTTPS_REQUIRED": "远程 MCP 地址必须使用 HTTPS。"
+        "INVALID_JSON": "JSON 格式无效，请检查语法",
+        "NO_SERVERS": "未解析到任何 MCP 服务器条目",
+        "MISSING_TARGET": "每个条目必须包含 url（HTTP/SSE）或 command（STDIO）",
+        "HTTPS_REQUIRED": "远程 MCP 地址必须使用 HTTPS"
       }
     },
     "tasks": {
@@ -682,7 +674,6 @@
       "eventLabel": "监听事件",
       "cooldownLabel": "冷却时间（分钟）",
       "timeZoneLabel": "时区",
-      "weekdaysLabel": "选择星期",
       "wd0": "日",
       "wd1": "一",
       "wd2": "二",
@@ -693,9 +684,6 @@
       "maxRunsLabel": "最大执行次数（可选）",
       "unlimitedPlaceholder": "留空表示不限",
       "expiresAtLabel": "过期时间（可选）",
-      "toolsLabel": "允许调用的工具",
-      "selectAllTools": "全选可用",
-      "clearTools": "清空",
       "empty": "暂无自动化任务",
       "runNow": "立即运行",
       "runQueued": "已加入立即执行队列",
@@ -705,9 +693,8 @@
       "unlimited": "不限",
       "nextRun": "下次运行",
       "lastRun": "上次运行",
-      "toolsCount": "{{count}} 个工具",
       "deleteTitle": "删除自动化任务",
-      "deleteHelp": "确认永久删除任务「{{title}}」？此操作不可撤销。",
+      "deleteHelp": "确认永久删除任务「{{title}}」？此操作不可撤销",
       "summaryDaily": "每天 {{time}}",
       "summaryWeekly": "每周 {{days}} {{time}}",
       "summaryInterval": "每 {{minutes}} 分钟",
@@ -774,7 +761,7 @@
     "exportingLogs": "导出中..."
   },
   "groups": {
-    "title": "群组与频道",
+    "title": "群组频道",
     "empty": "暂无授权群聊",
     "emptyHelp": "在下方输入群 ID 授权，或在群内发送 /addgroup",
     "chatId": "群组 / 频道 ID",
@@ -800,8 +787,8 @@
     "sendText": "消息内容",
     "sendPlaceholder": "输入要发送的纯文本消息...",
     "sendSilent": "静默发送（无通知音）",
-    "sendConfirmHelp": "请确认消息内容与目标无误后点击确认发送。",
-    "sent": "消息已发送。"
+    "sendConfirmHelp": "请确认消息内容与目标无误后点击确认发送",
+    "sent": "消息已发送"
   },
   "settings": {
     "title": "核心设置",
@@ -834,8 +821,7 @@
     "description": "界面语言与 Telegram 实时同步",
     "language": "语言",
     "languageHelp": "自动跟随 Telegram 或浏览器语言",
-    "menuPending": "已保存，指令菜单同步略有延迟",
-    "resolved": "当前生效：{{language}}"
+    "menuPending": "已保存，指令菜单同步略有延迟"
   },
   "form": {
     "copy": "复制"
@@ -879,14 +865,14 @@
     "providerKeepPlaceholder": "已配置（留空保持不变）",
     "providerClearSaved": "清除已保存覆盖",
     "rate": {
-      "help": "可选配置 ExchangeRate-API 与 CoinGecko Key，留空清除时回退环境变量；未配置时法币自动使用免费接口。",
+      "help": "可选配置 ExchangeRate-API 与 CoinGecko Key，留空清除时回退环境变量；未配置时法币自动使用免费接口",
       "apiKey": "ExchangeRate-API Key（可选）",
-      "apiKeyHelp": "16–128 位字符，加密存储不回显。",
+      "apiKeyHelp": "16–128 位字符，加密存储不回显",
       "coinGeckoKey": "CoinGecko API Key（可选）",
-      "coinGeckoKeyHelp": "可选 Demo API Key，用于提高加密货币限额。"
+      "coinGeckoKeyHelp": "可选 Demo API Key，用于提高加密货币限额"
     },
     "weather": {
-      "help": "设置私聊默认天气城市。",
+      "help": "设置私聊默认天气城市",
       "current": "当前默认地点",
       "none": "未设置",
       "clear": "清除默认地点",
@@ -894,7 +880,7 @@
       "searchButton": "搜索",
       "setDefault": "设为默认",
       "providersTitle": "数据源与 API 密钥",
-      "providersHelp": "配置和风天气 / OpenWeatherMap 密钥或开关免费源 Open-Meteo。",
+      "providersHelp": "配置和风天气 / OpenWeatherMap 密钥或开关免费源 Open-Meteo",
       "qweatherHost": "和风天气 API Host",
       "qweatherKey": "和风天气 API Key",
       "openWeatherKey": "OpenWeatherMap API Key"
@@ -961,7 +947,7 @@
       "exemptUsers": "豁免用户 ID（逗号分隔）"
     },
     "remind": {
-      "help": "管理个人定时提醒（零 AI Token 消耗）。",
+      "help": "管理个人定时提醒（零 AI Token 消耗）",
       "text": "提醒内容",
       "textPlaceholder": "例如：吃药 / 喝水 / 19:30 开会",
       "kind": "重复方式",
@@ -993,7 +979,7 @@
       "wd6": "周六"
     },
     "emby": {
-      "help": "配置 Emby 求片站地址、账号与授权群聊。",
+      "help": "配置 Emby 求片站地址、账号与授权群聊",
       "enabled": "启用 Emby",
       "baseUrl": "服务地址 (HTTPS)",
       "username": "用户名",
@@ -1002,12 +988,12 @@
       "clearPassword": "清除密码",
       "allowAllGroups": "允许所有授权群聊使用",
       "allowedGroups": "指定群聊",
-      "noGroups": "暂无授权群聊。",
+      "noGroups": "暂无授权群聊",
       "test": "测试连接",
       "testOk": "连接成功（账号：{{username}}）"
     },
     "sauce": {
-      "help": "配置以图搜图默认引擎与可选 API 密钥。",
+      "help": "配置以图搜图默认引擎与可选 API 密钥",
       "enabled": "启用以图搜图",
       "allowGroups": "允许在授权群聊使用",
       "defaultEngine": "默认引擎",
