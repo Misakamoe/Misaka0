@@ -1899,4 +1899,15 @@ describe('search readiness, accounting and real model roundtrips', () => {
     expect(recentHistoryText).not.toContain(testToken);
     expect(recentHistoryText).toContain(placeholderSeen);
   });
+
+  it('stores large run prefixes with all default tools and memories without hitting CAPACITY', async () => {
+    const { aiDefaultTools } = await import('../shared/schemas/ai.js');
+    const f = await fixture({ settings: settings([...aiDefaultTools]) });
+    const scope = aiScope(alice());
+    f.store.memoryPut(scope, { name: 'context.md', text: 'A'.repeat(12_000) });
+    f.generate.mockResolvedValueOnce(final('All tools loaded fine.'));
+    const ticket = await start(f, alice(), { text: 'Hello' });
+    await settled(f, ticket.runId, alice(), 'completed');
+    expect(f.delivery.completed).toHaveBeenCalledWith(expect.anything(), 'All tools loaded fine.', expect.anything());
+  });
 });
