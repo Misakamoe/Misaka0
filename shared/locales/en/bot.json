@@ -111,7 +111,7 @@
   "help": {
     "intro": "**御坂ゼロ**\n\nMisaka Network AI, RSS, FX, weather, sticker conversion, subconv, relay, Judgment moderation, Emby, image search, and reminders.\nUse /commands for the full list.",
     "table": "**Commands**\n\n| Feature | Commands |\n| --- | --- |\n| All commands | /commands |\n| Language | DM /settings |\n| Misaka Network AI | /ai, /chats, /memory, /tasks |\n| RSS / Remind | /rss, /remind |\n| FX / Weather | /rate, /weather, /forecast |\n| Stickers | Send a sticker or pack link in DM |\n| Subconv / Relay | DM /subconv, /contact |\n| Emby / Sauce | /emby, /sauce |\n| Judgment | Group /mod, /report, /warn, /mute |",
-    "details": "**Usage**\n\n- Built-in tools work directly in DM; AI requires provider and grant setup in Web Console.\n- Groups must be authorized with /addgroup first; trigger AI via /ai, @mention, or reply.",
+    "details": "**Notes**\n\n- Common tools work directly in private chat.\n- Authorize a group with /addgroup first, then use /ai, @mention, or reply.",
     "adminPrivate": "**Admin**\n\n/webui · /stats · /addgroup · /listgroups · /alias · /relay · /shuo",
     "adminGroup": "**Group setup**\n\nSend /addgroup to authorize this group, then open /mod.",
     "githubStar": "**GitHub**\n[Misakamoe/Misaka0](https://github.com/Misakamoe/Misaka0)"
@@ -121,15 +121,15 @@
     "hint": "Use /help for an overview."
   },
   "panels": {
-    "previous": "◁ Prev",
-    "next": "Next ▷",
+    "previous": "◁",
+    "next": "▷",
     "page": "{{page}}/{{pages}}",
     "selectPage": "Select page ({{page}}/{{pages}})",
     "back": "Back",
     "updated": "Refreshed.",
     "reopen": "Open /{{command}}"
   },
-  "start": "Hello, I am 御坂ゼロ, says Misaka as Misaka greets you.\n\nSend a message or sticker in DM, or try /weather, /rate, /rss, and /remind.\n/help for commands · /settings for language.",
+  "start": "御坂ゼロ (Misaka0)\n\nOpen-source Telegram all-in-one assistant with Misaka Network AI, RSS, weather, exchange rates, sticker conversion, reminders, group moderation, Emby, and reverse image search\n\nUse /help for help · /commands for all commands · /settings for language",
   "githubStarButton": "GitHub",
   "remind": {
     "title": "⏰ Reminders",
@@ -228,7 +228,7 @@
     "usage": "Usage: /ai <text>, /ai stop [id], /ai status <id>, or send text, images, or files.",
     "blockedReply": "Cannot reply to that bot message.",
     "unsupported": "Unsupported file format or size limit exceeded.",
-    "started": "Syncing with Misaka Network...",
+    "started": "Connecting to Misaka Network...",
     "stop": "Stop",
     "stopped": "Calculation aborted, confirms Misaka.",
     "blockedPending": "A pending run is blocking this chat. Tap Stop below or send /ai stop.",
@@ -251,7 +251,7 @@
     "memoryUsage": "Usage: /memory, /memory remember <text>, /memory update <id> <text>, /memory delete <id>",
     "memoryRow": "{{name}}\n{{text}}\nID: {{id}} · v{{revision}}",
     "tasksTitle": "Scheduled Tasks",
-    "tasksUsage": "Usage: /tasks, /tasks create <JSON>, /tasks update <JSON>, /tasks pause <id>, /tasks remove <id>",
+    "tasksUsage": "Usage: /tasks, /tasks run <ID>, /tasks pause <ID>, /tasks resume <ID>, /tasks remove <ID>",
     "pause": "Pause",
     "taskRow": "{{title}}\nID: {{id}} · v{{revision}}\nState: {{state}} · TZ: {{timeZone}}\nTarget: {{target}}",
     "nextRun": "Next run: ",
@@ -287,7 +287,29 @@
     "statusMcp": "Calling MCP tool…",
     "statusSkills": "Loading skill…",
     "statusChoices": "Sending options…",
-    "statusTool": "Running {{tool}}…"
+    "statusTool": "Running {{tool}}…",
+    "memoryItem": "{{index}}. {{name}} (v{{revision}})",
+    "resume": "Resume",
+    "runNow": "Run now",
+    "taskRunStarted": "Task run queued",
+    "taskResumed": "Task resumed",
+    "taskPaused": "Task paused",
+    "taskScheduleOnce": "Once: {{at}}",
+    "taskScheduleInterval": "Every {{minutes}} min",
+    "taskScheduleDaily": "Daily {{time}}",
+    "taskScheduleWeekly": "Weekly {{days}} {{time}}",
+    "taskScheduleCron": "Cron: {{expression}}",
+    "taskScheduleEvent": "Event: {{event}} ({{minutes}}m cooldown)",
+    "taskUnlimited": "Unlimited",
+    "taskRuns": "Runs: ",
+    "taskTools": "Tools: ",
+    "taskHint": "Ask 御坂ゼロ in chat to create or edit tasks, or manage them in the WebUI Automations tab",
+    "taskStates": {
+      "active": "Active",
+      "paused": "Paused",
+      "completed": "Completed",
+      "unknown": "Unknown"
+    }
   },
   "moderation": {
     "title": "Judgment (Moderation)",
@@ -451,7 +473,18 @@
       "snow": "Snow",
       "storm": "Storm",
       "unknown": "Unknown"
-    }
+    },
+    "tableMetric": "Metric",
+    "tableValue": "Value",
+    "tableDate": "Date",
+    "tableWeather": "Weather",
+    "tableTemp": "Temp",
+    "tableRain": "Rain",
+    "temperature": "Temperature",
+    "feelsLike": "Feels like",
+    "humidity": "Humidity",
+    "wind": "Wind",
+    "rain": "Precipitation"
   },
   "sticker": {
     "title": "Sticker Converter",
@@ -549,7 +582,7 @@
     "expired": "Panel expired; run /subconv again.",
     "result": "Sources: {{count}} · Target: {{target}}\nBackend: {{backend}}",
     "input": "Send {{field}}:",
-    "inputHint": "One per line (name=value for custom params). /cancel to stop.",
+    "inputHint": "Send one item per line (custom params as name=value)",
     "invalidInput": "Invalid {{field}}.",
     "fields": {
       "source": "sources",
@@ -581,7 +614,9 @@
       "universal": "Universal",
       "customized": "Custom",
       "extra": "Extra"
-    }
+    },
+    "morePresets": "Other presets ▸",
+    "hidePresets": "Hide other ▾"
   },
   "rss": {
     "title": "RSS Feeds ({{count}})",
@@ -601,7 +636,7 @@
     "row": "{{index}}. {{title}}\n{{status}} · {{notification}}",
     "detail": "{{title}}\nID: {{id}}\nURL: {{url}}\n{{status}} · {{notification}}",
     "health": "Interval: {{interval}}m · Pending: {{pending}} · Uncertain: {{uncertain}}\nLast check: {{lastCheck}} · Last OK: {{lastSuccess}}\nStreak: {{failures}} · Total: {{checks}} checks / {{totalFailures}} fails",
-    "input": "Send RSS/Atom URL (optional title after space). /cancel to stop.",
+    "input": "Send an RSS/Atom URL (optional title after a space)",
     "recommended": "Or reuse an existing feed:",
     "includeKeywords": "include keywords",
     "excludeKeywords": "exclude keywords",
@@ -613,7 +648,7 @@
     "noKeywords": "None",
     "filterSummary": "Include: {{include}}\nExclude: {{exclude}}",
     "moreKeywords": "(+{{count}} more)",
-    "filterInput": "Send {{kind}}, one per line (max {{count}}, {{length}} chars each). /cancel to stop.",
+    "filterInput": "Send {{kind}} to add, one per line (max {{count}}, {{length}} chars each)",
     "filterHelp": "Case-insensitive match on title and body.",
     "usage": "Usage: /rss or:\n/rss add <url> [title]\n/rss remove <id>\n/rss mute <id> on|off\n/rss pause <id> on|off\n/rss filter <id> [clear]",
     "added": "Feed added.",
@@ -655,7 +690,7 @@
     "remove": "Remove alias",
     "chooseCommand": "Select command",
     "chooseAlias": "Select alias to remove",
-    "input": "Send alias for /{{command}} (no / or spaces). /cancel to stop.",
+    "input": "Send an alias for /{{command}} (no / or spaces)",
     "added": "Added: /{{alias}} -> /{{command}}",
     "removed": "Removed: /{{alias}}",
     "invalidName": "Letters, digits, and _ only (max 32).",
@@ -674,7 +709,7 @@
   "stats": "御坂ゼロ Status\nUptime: {{uptime}}s\nUpdates: {{updates}}\nGroups: {{groups}}\nPolling: {{polling}} · HTTP: {{http}}\nLast error: {{apiError}}",
   "noError": "None",
   "groups": {
-    "usage": "DM: /addgroup -1001234567890; in a group: /addgroup.",
+    "usage": "Private chat: /addgroup -1001234567890\nIn a group: send /addgroup to authorize this group",
     "waiting": "Group not authorized; admin notified.",
     "adminGuide": "Group not authorized. Send /addgroup or /addgroup@{{username}}.",
     "approval": "Group authorization request\nTitle: {{title}}\nID: {{chatId}}",
@@ -682,9 +717,9 @@
     "revoked": "Group authorization revoked; leaving group.",
     "authorizeReceipt": "Group {{chatId}} authorized (changed: {{changed}} · notified: {{notified}}).",
     "revokeReceipt": "Group {{chatId}} revoked (changed: {{changed}} · notified: {{notified}} · left: {{left}}).",
-    "empty": "No authorized groups.",
-    "heading": "Authorized Groups ({{total}}) {{page}}/{{pages}}",
-    "row": "{{title}}\nID: {{chatId}} · Added {{at}} · Present: {{present}}",
+    "empty": "No authorized groups or channels",
+    "heading": "Authorized Chats ({{total}}) {{page}}/{{pages}}",
+    "row": "[{{type}}] {{title}}\nID: {{chatId}} · Authorized {{at}} · Present: {{present}}",
     "revoke": "Revoke {{chatId}}",
     "confirmAuthorize": "Authorize group {{chatId}}?",
     "confirmRevoke": "Revoke group {{chatId}} and leave?"
@@ -692,7 +727,7 @@
   "settings": {
     "personalTitle": "Language",
     "coreTitle": "Default Language",
-    "personal": "Preference: {{language}} · Active: {{resolved}}",
+    "personal": "Preference: {{language}}",
     "core": "Saved: {{saved}} · Active: {{effective}} · Restart: {{restart}}",
     "defaultLanguage": "Default: {{language}}",
     "saved": "Language saved.",
@@ -737,5 +772,15 @@
     "noMatch": "No reliable match found.",
     "failed": "Image search failed.",
     "saucenaoKeyHint": "Add a SauceNAO key in Console for better illustration results."
+  },
+  "statsTable": {
+    "title": "御坂ゼロ Status",
+    "metric": "Metric",
+    "value": "Value",
+    "uptime": "Uptime",
+    "updates": "Updates",
+    "groups": "Authorized chats",
+    "polling": "Connection",
+    "apiError": "Last error"
   }
 }

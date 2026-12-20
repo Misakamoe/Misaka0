@@ -113,7 +113,7 @@ export function createEmbyTelegramAdapter(bot: Bot, deps: {
         { text: t('bot:emby.selectAll'), callback_data: `emb:${panel.id}:sa` },
         { text: t('bot:emby.confirmSeasons'), callback_data: `emb:${panel.id}:sc`, style: 'success' },
       ]);
-      rows.push([{ text: t('bot:back'), callback_data: `emb:${panel.id}:sb` }]);
+      rows.push([{ text: t('bot:panels.back'), callback_data: `emb:${panel.id}:sb` }]);
       return rows;
     }
 
@@ -179,28 +179,35 @@ export function createEmbyTelegramAdapter(bot: Bot, deps: {
     return { blocks, skip_entity_detection: true };
   }
 
-  async function sendNotice(chatId: number, threadId: number | undefined, text: string): Promise<void> {
-    const threadOpt = threadId ? { message_thread_id: threadId } : {};
+  async function sendNotice(chatId: number, threadId: number | undefined, text: string, replyTo?: number): Promise<void> {
+    const opts = {
+      ...(threadId ? { message_thread_id: threadId } : {}),
+      ...(replyTo === undefined ? {} : { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } }),
+    };
     await bot.api.sendRichMessage(chatId, {
       blocks: [{ type: 'paragraph', text }],
       skip_entity_detection: true,
-    }, threadOpt, telegramSignal(deps.signal));
+    }, opts, telegramSignal(deps.signal));
   }
 
   async function renderNewPanel(ctx: Context, panel: EmbyPanelState): Promise<void> {
     const t = translator(languageOf(ctx));
     const item = panel.items[panel.index]!;
-    const threadOpt = panel.threadId ? { message_thread_id: panel.threadId } : {};
+    const replyTo = ctx.message?.message_id;
+    const opts = {
+      ...(panel.threadId ? { message_thread_id: panel.threadId } : {}),
+      ...(replyTo === undefined ? {} : { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } }),
+    };
     const photo = await resolvePhotoMedia(item);
 
     if (photo) {
       try {
-        const sent = await bot.api.sendRichMessage(panel.chatId, buildRichContent(t, panel, photo), threadOpt, telegramSignal(deps.signal));
+        const sent = await bot.api.sendRichMessage(panel.chatId, buildRichContent(t, panel, photo), opts, telegramSignal(deps.signal));
         panel.messageId = sent.message_id;
         return;
       } catch { /* fallback to text-only rich card */ }
     }
-    const sent = await bot.api.sendRichMessage(panel.chatId, buildRichContent(t, panel), threadOpt, telegramSignal(deps.signal));
+    const sent = await bot.api.sendRichMessage(panel.chatId, buildRichContent(t, panel), opts, telegramSignal(deps.signal));
     panel.messageId = sent.message_id;
   }
 
@@ -233,7 +240,7 @@ export function createEmbyTelegramAdapter(bot: Bot, deps: {
       if (res.status !== 'succeeded') {
         const msgKey = res.status === 'failed' && res.error.code === 'FORBIDDEN' ? 'bot:emby.forbidden'
           : res.status === 'failed' && res.error.code === 'NOT_FOUND' ? 'bot:emby.notConfigured' : 'bot:emby.failed';
-        await sendNotice(inv.chat.id, inv.chat.threadId, t(msgKey));
+        await sendNotice(inv.chat.id, inv.chat.threadId, t(msgKey), ctx.message?.message_id);
         return true;
       }
       items = [...res.data.movies, ...res.data.tvs];
@@ -242,14 +249,14 @@ export function createEmbyTelegramAdapter(bot: Bot, deps: {
       if (res.status !== 'succeeded') {
         const msgKey = res.status === 'failed' && res.error.code === 'FORBIDDEN' ? 'bot:emby.forbidden'
           : res.status === 'failed' && res.error.code === 'NOT_FOUND' ? 'bot:emby.notConfigured' : 'bot:emby.failed';
-        await sendNotice(inv.chat.id, inv.chat.threadId, t(msgKey));
+        await sendNotice(inv.chat.id, inv.chat.threadId, t(msgKey), ctx.message?.message_id);
         return true;
       }
       items = res.data.items;
     }
 
     if (!items.length) {
-      await sendNotice(inv.chat.id, inv.chat.threadId, t('bot:emby.empty'));
+      await sendNotice(inv.chat.id, inv.chat.threadId, t('bot:emby.empty'), ctx.message?.message_id);
       return true;
     }
 
@@ -287,7 +294,7 @@ export function createEmbyTelegramAdapter(bot: Bot, deps: {
 
     prune();
     const panel = panels.get(panelId);
-    if (!panel) { await answer(t('bot:panelExpired')); return; }
+    if (!panel) { await answer(t('bot:expired')); return; }
     const inv = invocationOf(ctx);
     if (!inv || inv.chat.id !== panel.chatId || !deps.emby.isChatAllowed(inv)) {
       await answer(t('bot:emby.forbidden'));

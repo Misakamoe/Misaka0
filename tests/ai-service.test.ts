@@ -170,12 +170,12 @@ describe('real AI service and Action executor boundary', () => {
       sticker: ['sticker.cancel', 'sticker.convert', 'sticker.inspect', 'sticker.sources'],
       subconv: ['subconv.generate_owned', 'subconv.options.set', 'subconv.settings.get', 'subconv.sources'],
       search: ['ai.fetch', 'ai.search'], memory: ['ai.memory.forget', 'ai.memory.propose', 'ai.memory.read', 'ai.memory.revise'],
-      automation: ['ai.automations.create', 'ai.automations.list', 'ai.automations.pause', 'ai.automations.remove', 'ai.automations.update'],
+      automation: ['ai.automations.create', 'ai.automations.list', 'ai.automations.pause', 'ai.automations.remove', 'ai.automations.resume', 'ai.automations.run', 'ai.automations.update'],
       skills: ['ai.skills.list', 'ai.skills.load', 'ai.skills.remove', 'ai.skills.save'],
       mcp: ['ai.mcp.call', 'ai.mcp.list', 'ai.mcp.read', 'ai.mcp.resource'],
       ai: ['ai.admin.inspect', 'ai.admin.settings.update', 'ai.extensions.list', 'ai.files.deliver', 'ai.files.from_sticker', 'ai.preset.invoke', 'ai.ui.choices'],
     });
-    expect(catalog.items).toHaveLength(60);
+    expect(catalog.items).toHaveLength(62);
     for (const locale of Object.values(locales)) for (const item of catalog.items) {
       const copy = locale.web.ai.toolPicker;
       expect(Object.hasOwn(copy.names, item.id.replaceAll('.', '_')), item.id).toBe(true);

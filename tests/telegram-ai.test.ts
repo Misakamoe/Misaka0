@@ -375,8 +375,9 @@ describe('AI delivery control lane', () => {
     await vi.advanceTimersByTimeAsync(5000);
     expect(f.calls.filter(call => call.method === 'sendRichMessage')).toHaveLength(1);
     const payload = f.calls.find(call => call.method === 'sendRichMessage')!.payload;
-    expect(payload).toMatchObject({ protect_content: false, rich_message: { skip_entity_detection: true,
-      blocks: [{ type: 'paragraph', text: ['<script>literal</script> ', { type: 'bold', text: 'formatted' }, ' /help @admin'] }] } });
+    expect(payload).toMatchObject({ protect_content: false, rich_message: { skip_entity_detection: false,
+      blocks: [{ type: 'paragraph', text: ['<script>literal</script> ', { type: 'bold', text: 'formatted' }, ' ',
+        { type: 'bot_command', text: '/help', bot_command: 'help' }, ' ', { type: 'mention', text: '@admin', username: 'admin' }] }] } });
     expect(payload).not.toHaveProperty('parse_mode');
     expect(payload.rich_message).not.toHaveProperty('markdown'); expect(payload.rich_message).not.toHaveProperty('html');
   });
@@ -887,10 +888,16 @@ describe('AI private management and download boundary', () => {
     f.execute.mockResolvedValueOnce(success({ items: [task], nextCursor: null }));
     await f.bot.handleUpdate(update('/tasks'));
     expect(f.execute).toHaveBeenCalledWith(expect.objectContaining({ actorId: 3, source: 'telegram', chat: { id: 3, type: 'private' } }), 'ai.automations.list', {});
-    const text = richText(f.messages.at(-1)!);
-    expect(text).toContain('Asia/Tokyo');
-    expect(text).toContain('1024');
-    expect(text).toContain('256');
+    const panel = f.messages.at(-1)!;
+    const text = richText(panel);
+    expect(text).toContain('Weather report');
+    expect(text).toContain('Once:');
+    // Clicking task button opens detail view with timezone, instruction, and Run/Pause/Delete controls
+    f.execute.mockResolvedValueOnce(success({ items: [task], nextCursor: null }));
+    await f.bot.handleUpdate(click(panel, callbacks(panel)[0]!));
+    const detailText = richText(panel);
+    expect(detailText).toContain('Asia/Tokyo');
+    expect(detailText).toContain('Read local weather');
   });
 
   it('keeps explicit memories separate from ordinary model messages and never accepts an actor parameter', async () => {
@@ -902,6 +909,25 @@ describe('AI private management and download boundary', () => {
       ['ai.memory.remember', { text: 'I prefer tea' }], ['ai.memory.update', { id: 'fact-1', revision: 2, text: 'I prefer coffee' }],
       ['ai.memory.delete', { id: 'fact-1', revision: 3 }],
     ]);
+  });
+
+  it('hides memory contents in multi-file list and shows content only when an item is clicked', async () => {
+    const f = fixture();
+    const items = [
+      { id: 'mem-1', name: 'Profile', text: 'SECRET_PROFILE_BODY', revision: 1, sequence: 1, createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z' },
+      { id: 'mem-2', name: 'Notes', text: 'SECRET_NOTES_BODY', revision: 2, sequence: 2, createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z' },
+    ];
+    f.execute.mockResolvedValueOnce(success({ items, nextCursor: null }));
+    await f.bot.handleUpdate(update('/memory'));
+    const panel = f.messages.at(-1)!;
+    expect(richText(panel)).toContain('Profile');
+    expect(richText(panel)).toContain('Notes');
+    expect(richText(panel)).not.toContain('SECRET_PROFILE_BODY');
+    expect(richText(panel)).not.toContain('SECRET_NOTES_BODY');
+    f.execute.mockResolvedValueOnce(success({ items, nextCursor: null }));
+    await f.bot.handleUpdate(click(panel, callbacks(panel)[0]!));
+    expect(richText(panel)).toContain('SECRET_PROFILE_BODY');
+    expect(richText(panel)).not.toContain('SECRET_NOTES_BODY');
   });
 
   it('creates a private native topic only when advertised and binds the new conversation to that actual thread', async () => {

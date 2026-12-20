@@ -109,8 +109,10 @@ export function createModerationAdapter(bot: Bot, options: {
   }
   async function send(ctx: Context, text: string, temporary = true): Promise<void> {
     if (!ctx.chat || stopped) return;
+    const replyTo = ctx.message?.message_id;
     const message = await telegramCall(health, signal, () => bot.api.sendRichMessage(ctx.chat!.id, panelContent(text), {
       message_thread_id: messageTopicId(ctx.message ?? ctx.callbackQuery?.message ?? {}), disable_notification: true,
+      ...(replyTo === undefined ? {} : { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } }),
     }, telegramSignal(signal)));
     if (temporary && service && ctx.chat.type === 'supergroup') await service.trackTemporary(ctx.chat.id,
       { chatId: ctx.chat.id, messageId: message.message_id }, Date.now() + 300_000);
@@ -134,7 +136,7 @@ export function createModerationAdapter(bot: Bot, options: {
     const t = translator(locale);
     const active = (value: boolean) => t(value ? 'bot:moderation.on' : 'bot:moderation.off');
     const s = snapshot.settings;
-    return `${t('bot:moderation.title')}\n${t('bot:moderation.settingsSummary', {
+    return `${t('bot:moderation.title')}\n\n${t('bot:moderation.settingsSummary', {
       chatId: snapshot.chatId, revision: snapshot.revision, listening: active(s.listening), rules: active(s.rules.enabled),
       verification: active(s.verification.enabled), reports: active(s.reports.enabled), digest: active(s.digest.enabled), cleanup: active(s.cleanup.enabled),
       time: s.digest.time, zone: s.digest.timeZone ?? snapshot.botTimeZone,
@@ -142,7 +144,7 @@ export function createModerationAdapter(bot: Bot, options: {
       blocked: s.rules.blockedDomains.length, allowed: s.rules.allowedDomains.length, pending: snapshot.pendingReports, warnings: snapshot.warningCount,
     })}${snapshot.paused ? `\n${t('bot:moderation.paused')}` : ''}`;
   }
-  async function display(panel: ModPanel, text: string, keyboard: InlineKeyboard): Promise<void> {
+  async function display(panel: ModPanel, text: string, keyboard: InlineKeyboard, replyTo?: number): Promise<void> {
     const rich = panelContent(text, [], richButtonRows(keyboard) ?? []);
     const t = translator(panel.binding.language);
     if (panel.expiresAt !== null) rich.blocks.push({ type: 'paragraph', text: [t('bot:moderation.expires'), ' ',
@@ -154,8 +156,10 @@ export function createModerationAdapter(bot: Bot, options: {
         catch (error) { if (!(error instanceof GrammyError && error.error_code === 400 && error.description.startsWith('Bad Request: message is not modified'))) throw error; }
       });
     } else {
-      const message = await telegramCall(health, signal, () => bot.api.sendRichMessage(panel.binding.chatId, rich,
-        { message_thread_id: panel.binding.threadId, disable_notification: true }, telegramSignal(signal)));
+      const message = await telegramCall(health, signal, () => bot.api.sendRichMessage(panel.binding.chatId, rich, {
+        message_thread_id: panel.binding.threadId, disable_notification: true,
+        ...(replyTo === undefined ? {} : { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } }),
+      }, telegramSignal(signal)));
       await panels.attach(panel, message.message_id);
       if (service && panel.expiresAt !== null) await service.trackTemporary(panel.binding.chatId,
         { chatId: panel.binding.chatId, messageId: message.message_id }, panel.expiresAt);
@@ -177,7 +181,7 @@ export function createModerationAdapter(bot: Bot, options: {
     }
     keyboard.text(t('bot:moderation.refresh'), callbackData(panel, 'refresh')).text(t('bot:moderation.help'), callbackData(panel, 'help'));
     if (snapshot.paused) keyboard.row().text(t('bot:moderation.resume'), callbackData(panel, 'resume'));
-    await display(panel, `${summary(snapshot, panel.binding.language)}${note ? `\n${note}` : ''}`, keyboard);
+    await display(panel, `${summary(snapshot, panel.binding.language)}${note ? `\n${note}` : ''}`, keyboard, old ? undefined : ctx.message?.message_id);
   }
   async function result(ctx: Context, actionId: string, actionResult: ActionResult, preview: string): Promise<void> {
     const t = translator(language(ctx));

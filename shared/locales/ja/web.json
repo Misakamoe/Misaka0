@@ -54,7 +54,9 @@
       "limits": "制限・検索",
       "conversations": "会話履歴",
       "envVars": "環境変数",
-      "sprites": "サンドボックス"
+      "sprites": "サンドボックス",
+      "models": "プロバイダーとプリセット",
+      "tasks": "自動化タスク"
     },
     "providers": {
       "title": "API プロバイダー",
@@ -335,7 +337,9 @@
         "emby_seasons": "Emby 不足シーズン確認",
         "emby_subscribe": "Emby リクエスト送信",
         "sauce_search": "画像検索",
-        "groups_send": "グループ・チャンネルへメッセージ送信"
+        "groups_send": "グループ・チャンネルへメッセージ送信",
+        "ai_automations_resume": "タスクを再開",
+        "ai_automations_run": "タスクを今すぐ実行"
       }
     },
     "searchStatus": {
@@ -647,6 +651,81 @@
         "MISSING_TARGET": "各項目に url（HTTP/SSE）または command（STDIO）が必要です。",
         "HTTPS_REQUIRED": "リモート MCP エンドポイントは HTTPS が必須です。"
       }
+    },
+    "tasks": {
+      "title": "自動化タスク",
+      "help": "スケジュールまたはモジュールイベントで御坂ゼロのプロンプトを自動実行します（毎日・毎週・間隔・Cron・1回・イベント対応）。Telegram 上で AI に作成を依頼することもできます。",
+      "add": "+ 新規タスク",
+      "newTitle": "新規自動化タスク",
+      "editTitle": "自動化タスクを編集",
+      "nameLabel": "タスク名",
+      "namePlaceholder": "例：朝のブリーフィング",
+      "targetLabel": "配信先",
+      "targetPrivate": "現在の管理者個人チャット",
+      "topicIdLabel": "トピック ID（任意）",
+      "optionalPlaceholder": "空欄で既定",
+      "instructionLabel": "実行指示（プロンプト）",
+      "instructionPlaceholder": "例：今日の天気と主要な RSS 更新を短い箇条書きでまとめて送って",
+      "scheduleKind": "スケジュール種別",
+      "kinds": {
+        "daily": "毎日",
+        "weekly": "毎週",
+        "interval": "一定間隔",
+        "cron": "Cron 式",
+        "once": "1回のみ",
+        "event": "モジュールイベント"
+      },
+      "timeLabel": "実行時刻",
+      "minutesLabel": "間隔（分：5〜43200）",
+      "cronLabel": "5 フィールド Cron（分 時 日 月 曜）",
+      "onceAtLabel": "実行日時",
+      "eventLabel": "イベント",
+      "cooldownLabel": "クールダウン（分）",
+      "timeZoneLabel": "タイムゾーン",
+      "weekdaysLabel": "曜日",
+      "wd0": "日",
+      "wd1": "月",
+      "wd2": "火",
+      "wd3": "水",
+      "wd4": "木",
+      "wd5": "金",
+      "wd6": "土",
+      "maxRunsLabel": "最大実行回数（任意）",
+      "unlimitedPlaceholder": "空欄で無制限",
+      "expiresAtLabel": "有効期限（任意）",
+      "toolsLabel": "許可するツール",
+      "selectAllTools": "すべて選択",
+      "clearTools": "クリア",
+      "empty": "自動化タスクはありません",
+      "runNow": "今すぐ実行",
+      "runQueued": "即時実行をキューに追加しました",
+      "pause": "一時停止",
+      "resume": "再開",
+      "runsStat": "実行 {{completed}} / {{max}}",
+      "unlimited": "無制限",
+      "nextRun": "次回実行",
+      "lastRun": "前回実行",
+      "toolsCount": "ツール {{count}} 件",
+      "deleteTitle": "自動化タスクを削除",
+      "deleteHelp": "タスク「{{title}}」を完全に削除しますか？この操作は取り消せません。",
+      "summaryDaily": "毎日 {{time}}",
+      "summaryWeekly": "毎週 {{days}} {{time}}",
+      "summaryInterval": "{{minutes}} 分ごと",
+      "summaryOnce": "1回 {{at}}",
+      "summaryEvent": "イベント {{event}}（クールダウン {{minutes}} 分）",
+      "states": {
+        "active": "稼働中",
+        "paused": "一時停止",
+        "completed": "完了",
+        "unknown": "不明"
+      },
+      "invalidForm": "タスク名と実行指示を入力してください",
+      "invalidTime": "有効な時刻を入力してください",
+      "invalidWeekly": "曜日を1つ以上選択し、有効な時刻を入力してください",
+      "invalidInterval": "5〜43200 の整数（分）を入力してください",
+      "invalidCron": "5 フィールドの有効な Cron 式を入力してください（例：0 9 * * 1-5）",
+      "invalidMaxRuns": "最大実行回数は 1〜100000 の整数で指定してください",
+      "invalidTarget": "有効な配信先を選択してください"
     }
   },
   "auth": {

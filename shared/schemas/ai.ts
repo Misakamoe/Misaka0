@@ -160,7 +160,7 @@ export const aiDefaultTools: readonly string[] = Object.freeze([
   'emby.search', 'emby.recommend', 'emby.seasons', 'emby.subscribe',
   'sauce.search',
   'alias.list', 'alias.add', 'alias.remove',
-  'ai.automations.list', 'ai.automations.create', 'ai.automations.update', 'ai.automations.pause', 'ai.automations.remove',
+  'ai.automations.list', 'ai.automations.create', 'ai.automations.update', 'ai.automations.pause', 'ai.automations.resume', 'ai.automations.run', 'ai.automations.remove',
   'core.info', 'modules.list',
   'core.status', 'core.logs.export', 'core.settings.get', 'core.settings.schema', 'core.settings.update',
   'groups.list', 'groups.state',

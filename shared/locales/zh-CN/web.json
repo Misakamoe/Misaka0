@@ -54,7 +54,9 @@
       "limits": "限额与搜索",
       "conversations": "对话记录",
       "envVars": "环境变量",
-      "sprites": "远程沙箱"
+      "sprites": "远程沙箱",
+      "models": "供应商与预设",
+      "tasks": "自动化任务"
     },
     "providers": {
       "title": "API 供应商",
@@ -335,7 +337,9 @@
         "emby_seasons": "Emby 查询缺失季",
         "emby_subscribe": "Emby 提交求片",
         "sauce_search": "以图搜图",
-        "groups_send": "向群组或频道发送消息"
+        "groups_send": "向群组或频道发送消息",
+        "ai_automations_resume": "恢复任务",
+        "ai_automations_run": "立即运行任务"
       }
     },
     "searchStatus": {
@@ -647,6 +651,81 @@
         "MISSING_TARGET": "每个条目必须包含 url（HTTP/SSE）或 command（STDIO）。",
         "HTTPS_REQUIRED": "远程 MCP 地址必须使用 HTTPS。"
       }
+    },
+    "tasks": {
+      "title": "自动化任务",
+      "help": "按计划或模块事件自动触发御坂ゼロ执行指令，支持每日、每周、固定间隔、Cron 与单次任务，也可在 Telegram 中直接让 AI 创建",
+      "add": "+ 新建任务",
+      "newTitle": "新建自动化任务",
+      "editTitle": "编辑自动化任务",
+      "nameLabel": "任务名称",
+      "namePlaceholder": "例如：每日早报",
+      "targetLabel": "投递目标",
+      "targetPrivate": "当前管理员私聊",
+      "topicIdLabel": "话题 ID（可选）",
+      "optionalPlaceholder": "留空表示默认",
+      "instructionLabel": "执行指令（Prompt）",
+      "instructionPlaceholder": "例如：汇总今天的天气与重点 RSS 订阅，并用简短清单汇报给我",
+      "scheduleKind": "触发方式",
+      "kinds": {
+        "daily": "每天定时",
+        "weekly": "每周定时",
+        "interval": "固定间隔",
+        "cron": "Cron 表达式",
+        "once": "单次定时",
+        "event": "模块事件"
+      },
+      "timeLabel": "执行时间",
+      "minutesLabel": "间隔分钟数（5–43200）",
+      "cronLabel": "5 段 Cron 表达式（分 时 日 月 周）",
+      "onceAtLabel": "执行时间",
+      "eventLabel": "监听事件",
+      "cooldownLabel": "冷却时间（分钟）",
+      "timeZoneLabel": "时区",
+      "weekdaysLabel": "选择星期",
+      "wd0": "日",
+      "wd1": "一",
+      "wd2": "二",
+      "wd3": "三",
+      "wd4": "四",
+      "wd5": "五",
+      "wd6": "六",
+      "maxRunsLabel": "最大执行次数（可选）",
+      "unlimitedPlaceholder": "留空表示不限",
+      "expiresAtLabel": "过期时间（可选）",
+      "toolsLabel": "允许调用的工具",
+      "selectAllTools": "全选可用",
+      "clearTools": "清空",
+      "empty": "暂无自动化任务",
+      "runNow": "立即运行",
+      "runQueued": "已加入立即执行队列",
+      "pause": "暂停",
+      "resume": "恢复",
+      "runsStat": "已执行 {{completed}} / {{max}}",
+      "unlimited": "不限",
+      "nextRun": "下次运行",
+      "lastRun": "上次运行",
+      "toolsCount": "{{count}} 个工具",
+      "deleteTitle": "删除自动化任务",
+      "deleteHelp": "确认永久删除任务「{{title}}」？此操作不可撤销。",
+      "summaryDaily": "每天 {{time}}",
+      "summaryWeekly": "每周 {{days}} {{time}}",
+      "summaryInterval": "每 {{minutes}} 分钟",
+      "summaryOnce": "单次 {{at}}",
+      "summaryEvent": "事件 {{event}}（冷却 {{minutes}} 分钟）",
+      "states": {
+        "active": "运行中",
+        "paused": "已暂停",
+        "completed": "已完成",
+        "unknown": "状态未知"
+      },
+      "invalidForm": "请填写任务名称与执行指令",
+      "invalidTime": "请输入有效的时间",
+      "invalidWeekly": "请至少选择一个星期并填写有效时间",
+      "invalidInterval": "请输入 5 到 43200 之间的整数分钟数",
+      "invalidCron": "Cron 表达式格式无效（需为标准 5 段格式，如 0 9 * * 1-5）",
+      "invalidMaxRuns": "最大执行次数需为 1 到 100000 的整数",
+      "invalidTarget": "请选择有效的投递目标"
     }
   },
   "auth": {

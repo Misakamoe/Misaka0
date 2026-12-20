@@ -164,7 +164,7 @@ export function createRelayTelegramAdapter(bot: Bot, deps: Dependencies) {
       if (Buffer.byteLength(data) > 64) throw new AppError('CAPACITY');
       return { text: label, callback_data: data, ...(style ? { style } : {}) };
     };
-    const blocks: InputRichMessage['blocks'] = [{ type: 'paragraph', text: { type: 'marked', text: t(value.owner ? 'bot:relay.inbox' : 'bot:relay.title') } }];
+    const blocks: InputRichMessage['blocks'] = [{ type: 'paragraph', text: { type: 'bold', text: t(value.owner ? 'bot:relay.inbox' : 'bot:relay.title') } }];
     if (value.confirm) {
       blocks.push({ type: 'paragraph', text: t(value.confirm === 'enable' ? 'bot:relay.enableConfirm' : 'bot:relay.disableConfirm') },
         { type: 'buttons', buttons: [button('apply', t('common:actions.confirm'), undefined, value.confirm === 'enable' ? 'success' : 'danger'), button('home', t('common:actions.cancel'))] });
@@ -174,8 +174,8 @@ export function createRelayTelegramAdapter(bot: Bot, deps: Dependencies) {
       const history = value.history;
       const item = history.contact;
       const zone = resolveBotTimeZone(process.env.TZ);
-      blocks.push({ type: 'paragraph', text: [{ type: 'marked', text: nameText(item.visitor.name) },
-        ...(item.visitor.username ? [` (@${item.visitor.username})`] : []), ` · ID: ${item.visitor.id}`] });
+      blocks.push({ type: 'paragraph', text: [{ type: 'bold', text: nameText(item.visitor.name) },
+        ...(item.visitor.username ? [' (', { type: 'mention' as const, text: `@${item.visitor.username}`, username: item.visitor.username }, ')'] : []), ` · ID: ${item.visitor.id}`] });
       if (!history.items.length) {
         blocks.push({ type: 'paragraph', text: t('bot:relay.noHistory') });
       } else {
@@ -188,16 +188,16 @@ export function createRelayTelegramAdapter(bot: Bot, deps: Dependencies) {
         blocks.push({ type: 'paragraph', text: lines.join('\n') });
       }
       const nav: RichMessageButton[] = [];
-      if (history.page + 1 < history.totalPages) nav.push(button('hpage', t('common:actions.previous'), history.page + 1));
-      if (history.page > 0) nav.push(button('hpage', t('common:actions.next'), history.page - 1));
+      if (history.page + 1 < history.totalPages) nav.push(button('hpage', t('bot:panels.previous'), history.page + 1));
+      if (history.page > 0) nav.push(button('hpage', t('bot:panels.next'), history.page - 1));
       if (nav.length) blocks.push({ type: 'buttons', buttons: nav });
       blocks.push({ type: 'buttons', buttons: [button('backcontact', t('bot:panels.back'))] });
       return { blocks, skip_entity_detection: true };
     }
     if (value.contact) {
       const item = value.contact;
-      if ('visitor' in item) blocks.push({ type: 'paragraph', text: [{ type: 'marked', text: nameText(item.visitor.name) },
-        ...(item.visitor.username ? [`\n@${item.visitor.username}`] : []), `\nID: ${item.visitor.id}`] });
+      if ('visitor' in item) blocks.push({ type: 'paragraph', text: [{ type: 'bold', text: nameText(item.visitor.name) },
+        ...(item.visitor.username ? ['\n', { type: 'mention' as const, text: `@${item.visitor.username}`, username: item.visitor.username }] : []), `\nID: ${item.visitor.id}`] });
       blocks.push({ type: 'paragraph', text: t(`bot:relay.states.${item.status}`) });
       if (value.owner) blocks.push({ type: 'paragraph', text: t('bot:relay.ownerHint') });
       else if (item.status === 'accepted') blocks.push({ type: 'paragraph', text: t(item.routingActive ? 'bot:relay.active' : 'bot:relay.paused') });
@@ -214,8 +214,8 @@ export function createRelayTelegramAdapter(bot: Bot, deps: Dependencies) {
       if (!value.items.length) blocks.push({ type: 'paragraph', text: t('bot:relay.empty') });
       for (const [index, item] of value.items.entries()) blocks.push({ type: 'buttons', buttons: [button('select', `${nameText(item.visitor.name)} - ${t(`bot:relay.states.${item.status}`)}`, index)] });
       const navigation: RichMessageButton[] = [];
-      if (value.page > 0) navigation.push(button('page', t('common:actions.previous'), value.page - 1));
-      if (value.page + 1 < value.total) navigation.push(button('page', t('common:actions.next'), value.page + 1));
+      if (value.page > 0) navigation.push(button('page', t('bot:panels.previous'), value.page - 1));
+      if (value.page + 1 < value.total) navigation.push(button('page', t('bot:panels.next'), value.page + 1));
       if (navigation.length) blocks.push({ type: 'buttons', buttons: navigation });
     } else {
       blocks.push({ type: 'paragraph', text: t(value.available ? 'bot:relay.intro' : 'bot:relay.unavailable') });
@@ -254,7 +254,11 @@ export function createRelayTelegramAdapter(bot: Bot, deps: Dependencies) {
     await panels.render(panel, async () => {
       const rich = render(panel);
       if (panel.messageId === undefined) {
-        const sent = await call(() => bot.api.sendRichMessage(panel.binding.chatId, rich, { message_thread_id: panel.binding.threadId, protect_content: true }, signal));
+        const replyTo = ctx.message?.message_id;
+        const sent = await call(() => bot.api.sendRichMessage(panel.binding.chatId, rich, {
+          message_thread_id: panel.binding.threadId, protect_content: true,
+          ...(replyTo === undefined ? {} : { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } }),
+        }, signal));
         panel.messageId = sent.message_id;
       } else await call(() => bot.api.editMessageText(panel.binding.chatId, panel.messageId!, rich, {}, signal));
     });

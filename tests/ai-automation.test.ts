@@ -34,4 +34,25 @@ describe('declarative automation scheduling', () => {
     expect(new Date(nextAutomationTime(trigger, Date.parse('2026-11-01T06:10:00Z'))!).toISOString()).toBe('2026-11-02T06:30:00.000Z');
   });
 
+  it('supports weekly, 5-field cron, and optional expiresAt/maxRuns/token budgets', () => {
+    const weekly = automationDefinitionSchema.parse({
+      title: 'Weekday briefing',
+      instruction: 'Summarize news',
+      trigger: { kind: 'weekly', days: [1, 3, 5], time: '09:00', timeZone: 'UTC' },
+    });
+    expect(weekly.tools).toEqual([]);
+    // 2026-11-11 is Wednesday 00:00Z -> same day 09:00Z
+    expect(new Date(validateAutomation(weekly, now)!).toISOString()).toBe('2026-11-11T09:00:00.000Z');
+    // After Wednesday 09:00Z -> Friday 2026-11-13 09:00Z
+    expect(new Date(nextAutomationTime(weekly.trigger, Date.parse('2026-11-11T09:00:00Z'))!).toISOString()).toBe('2026-11-13T09:00:00.000Z');
+
+    const cron = automationDefinitionSchema.parse({
+      title: 'Cron job',
+      instruction: 'Check status',
+      trigger: { kind: 'cron', expression: '30 8 * * 1-5', timeZone: 'UTC' },
+    });
+    expect(new Date(validateAutomation(cron, now)!).toISOString()).toBe('2026-11-11T08:30:00.000Z');
+    expect(automationDefinitionSchema.safeParse({ ...cron, trigger: { kind: 'cron', expression: 'bad cron', timeZone: 'UTC' } }).success).toBe(false);
+  });
+
 });

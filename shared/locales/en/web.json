@@ -54,7 +54,9 @@
       "limits": "Limits & Search",
       "conversations": "Conversations",
       "envVars": "Env Vars",
-      "sprites": "Sandbox"
+      "sprites": "Sandbox",
+      "models": "Providers & Presets",
+      "tasks": "Automations"
     },
     "providers": {
       "title": "API Providers",
@@ -335,7 +337,9 @@
         "emby_seasons": "Emby Missing Seasons",
         "emby_subscribe": "Emby Submit Request",
         "sauce_search": "Image search",
-        "groups_send": "Send message to group or channel"
+        "groups_send": "Send message to group or channel",
+        "ai_automations_resume": "Resume task",
+        "ai_automations_run": "Run task now"
       }
     },
     "searchStatus": {
@@ -647,6 +651,81 @@
         "MISSING_TARGET": "Each entry must specify url (HTTP/SSE) or command (STDIO).",
         "HTTPS_REQUIRED": "Remote MCP endpoints must use HTTPS."
       }
+    },
+    "tasks": {
+      "title": "Automations",
+      "help": "Run scheduled or event-driven AI prompts automatically (daily, weekly, interval, cron, once, or module events). You can also ask 御坂ゼロ in Telegram to create or edit tasks.",
+      "add": "+ New Task",
+      "newTitle": "New Automation",
+      "editTitle": "Edit Automation",
+      "nameLabel": "Task name",
+      "namePlaceholder": "e.g. Morning briefing",
+      "targetLabel": "Delivery target",
+      "targetPrivate": "Current admin private chat",
+      "topicIdLabel": "Topic ID (optional)",
+      "optionalPlaceholder": "Leave blank for default",
+      "instructionLabel": "Prompt instruction",
+      "instructionPlaceholder": "e.g. Summarize today's weather and key RSS updates in a short checklist",
+      "scheduleKind": "Schedule",
+      "kinds": {
+        "daily": "Daily",
+        "weekly": "Weekly",
+        "interval": "Interval",
+        "cron": "Cron expression",
+        "once": "One-time",
+        "event": "Module event"
+      },
+      "timeLabel": "Time",
+      "minutesLabel": "Interval minutes (5–43200)",
+      "cronLabel": "5-field Cron (min hour dom mon dow)",
+      "onceAtLabel": "Run at",
+      "eventLabel": "Event",
+      "cooldownLabel": "Cooldown (minutes)",
+      "timeZoneLabel": "Time zone",
+      "weekdaysLabel": "Weekdays",
+      "wd0": "Sun",
+      "wd1": "Mon",
+      "wd2": "Tue",
+      "wd3": "Wed",
+      "wd4": "Thu",
+      "wd5": "Fri",
+      "wd6": "Sat",
+      "maxRunsLabel": "Max runs (optional)",
+      "unlimitedPlaceholder": "Leave blank for unlimited",
+      "expiresAtLabel": "Expires at (optional)",
+      "toolsLabel": "Allowed tools",
+      "selectAllTools": "Select all",
+      "clearTools": "Clear",
+      "empty": "No automations yet",
+      "runNow": "Run now",
+      "runQueued": "Queued immediate run",
+      "pause": "Pause",
+      "resume": "Resume",
+      "runsStat": "Runs {{completed}} / {{max}}",
+      "unlimited": "∞",
+      "nextRun": "Next run",
+      "lastRun": "Last run",
+      "toolsCount": "{{count}} tools",
+      "deleteTitle": "Delete automation",
+      "deleteHelp": "Permanently delete \"{{title}}\"? This cannot be undone.",
+      "summaryDaily": "Daily {{time}}",
+      "summaryWeekly": "Weekly {{days}} {{time}}",
+      "summaryInterval": "Every {{minutes}} min",
+      "summaryOnce": "Once {{at}}",
+      "summaryEvent": "Event {{event}} ({{minutes}}m cooldown)",
+      "states": {
+        "active": "Active",
+        "paused": "Paused",
+        "completed": "Completed",
+        "unknown": "Unknown"
+      },
+      "invalidForm": "Please enter a task name and prompt instruction",
+      "invalidTime": "Please enter a valid time",
+      "invalidWeekly": "Select at least one weekday and a valid time",
+      "invalidInterval": "Enter an integer between 5 and 43200 minutes",
+      "invalidCron": "Invalid 5-field cron expression (e.g. 0 9 * * 1-5)",
+      "invalidMaxRuns": "Max runs must be an integer between 1 and 100000",
+      "invalidTarget": "Please choose a valid delivery target"
     }
   },
   "auth": {

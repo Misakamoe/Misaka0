@@ -233,8 +233,8 @@ describe('private native subconv frontend', () => {
     native(pane);
     expect(f.subconv.settings(owner())).toEqual({ revision: 0, settings: subconvDefaults() });
     expect(f.subconv.settings(owner()).settings.backend).toBe('');
-    expect(richText(pane)).toContain('TLS');
-    expect(richText(pane)).toContain(translator('en')('bot:subconv.disclosure'));
+    expect(richText(pane)).not.toContain(translator('en')('bot:subconv.disclosure'));
+    expect(richText(pane)).not.toContain(translator('en')('bot:subconv.scvWarning'));
     expect(buttonRows(pane)).toHaveLength(5);
     expect(execute.mock.calls.map(call => call[1])).toEqual(['subconv.settings.get']);
     expect(network).not.toHaveBeenCalled();
@@ -259,8 +259,12 @@ describe('private native subconv frontend', () => {
     }
     await f.bot.handleUpdate(f.click('uhome', pane, 10));
     await f.bot.handleUpdate(f.click('upresets', pane, 10));
+    // Extra presets are collapsed behind a toggle button by default
+    expect(callbacks(pane).filter(data => /:upreset:\d$/.test(data))).toHaveLength(4);
+    expect(callbacks(pane).some(data => data.endsWith(':upreextra'))).toBe(true);
+    await f.bot.handleUpdate(f.click('upreextra', pane, 10));
     expect(callbacks(pane).filter(data => /:upreset:\d$/.test(data))).toHaveLength(7);
-    expect(pane.rich_message?.blocks.filter(block => block.type === 'paragraph')).toHaveLength(4);
+    expect(pane.rich_message?.blocks.filter(block => block.type === 'paragraph')).toHaveLength(3);
     for (const [index, preset] of subconvPresets.entries()) {
       await f.bot.handleUpdate(f.click(`upreset:${index}`, pane, 10));
       expect(f.subconv.settings(owner()).settings.options.remoteConfig).toBe(preset.url);
@@ -274,8 +278,13 @@ describe('private native subconv frontend', () => {
     const f = await fixture(); const pane = await open(f);
     await f.bot.handleUpdate(f.click('uoptions', pane, 10));
     const flags = [...subconvBooleanFields, ...subconvTriStateFields];
+    let currentPage = 0;
     for (const [index, field] of flags.entries()) {
-      await f.bot.handleUpdate(f.click(`upage:${Math.floor(index / 6)}`, pane, 10));
+      const wantPage = Math.floor(index / 6);
+      if (wantPage !== currentPage) {
+        await f.bot.handleUpdate(f.click(`upage:${wantPage}`, pane, 10));
+        currentPage = wantPage;
+      }
       expect(callbacks(pane).filter(data => /:uflag:/.test(data))).toHaveLength(6);
       if (field === 'udp' || field === 'tfo') {
         for (const state of [true, false, null]) {
@@ -973,19 +982,22 @@ describe('Telegram with real Actions and persistent services', () => {
     await f.bot.handleUpdate(text('/weather 北京市海淀区', 10));
     const pane = f.last(10);
     expect(richText(pane)).toContain('北京市 / 北京 / 海淀');
-    expect(richText(pane)).toContain('Temp: 8');
+    expect(richText(pane)).toContain('8 °C');
     expect(richText(pane)).toContain('☀️ Clear');
-    expect(richText(pane)).toContain('🌡️ Temp: 8');
-    expect(richText(pane)).toContain('🥶 Feels: 7 °C (Cold)');
-    expect(richText(pane)).toContain('💧 Humidity: 50%');
-    expect(richText(pane)).toContain('🌬️ Wind: 7.2');
-    expect(richText(pane)).toContain('🌧️ Rain: 0');
+    expect(richText(pane)).toContain('🌡️ Temperature');
+    expect(richText(pane)).toContain('🥶 Feels like');
+    expect(richText(pane)).toContain('7 °C（Cold）');
+    expect(richText(pane)).toContain('💧 Humidity');
+    expect(richText(pane)).toContain('50%');
+    expect(richText(pane)).toContain('🌬️ Wind');
+    expect(richText(pane)).toContain('7.2 km/h');
+    expect(richText(pane)).toContain('🌧️ Precipitation');
     expect(callbacks(pane).some(data => data.endsWith(':winput'))).toBe(false);
     expect(f.weather.getDefault(10).location).toBeNull();
     await f.bot.handleUpdate(f.click('wsave', pane, 10));
     expect(f.weather.getDefault(10)).toMatchObject({ revision: 1, location: { name: '海淀', latitude: 39.96, longitude: 116.3 } });
     await f.bot.handleUpdate(f.click('wforecast', pane, 10));
-    expect(richText(pane)).toContain('2026-11-10');
+    expect(richText(pane)).toContain('11-10');
     expect(richText(pane)).toContain('☁️ Cloudy');
     expect(callbacks(pane).some(data => data.endsWith(':winput'))).toBe(false);
     await f.bot.handleUpdate(f.click('wclear', pane, 10));
@@ -1028,7 +1040,7 @@ describe('Telegram with real Actions and persistent services', () => {
     const execute = vi.spyOn(f.executor, 'execute');
     const reply = { ...pane, message_thread_id: 999_123, is_topic_message: false } as Message;
     await f.bot.handleUpdate(button(buttonData(pane, 'wforecast'), reply, 10));
-    expect(richText(pane)).toContain('2026-11-10');
+    expect(richText(pane)).toContain('11-10');
     expect(execute).toHaveBeenCalledTimes(1);
     expect(execute.mock.calls[0]![1]).toBe('weather.query');
     expect(execute.mock.calls[0]![0].chat.threadId).toBeUndefined();
@@ -1048,7 +1060,7 @@ describe('Telegram with real Actions and persistent services', () => {
     await f.bot.handleUpdate(f.click('wforecast', original, 11));
     const own = f.last(-100, 9);
     expect(own.message_id).not.toBe(original.message_id);
-    expect(richText(own)).toContain('2026-11-10');
+    expect(richText(own)).toContain('11-10');
     expect(richText(own)).not.toContain('PRIVATE_DEFAULT');
     expect(original).toEqual(before);
     expect(execute.mock.calls.map(call => call[1])).toEqual(['weather.query']);
@@ -1057,7 +1069,7 @@ describe('Telegram with real Actions and persistent services', () => {
     expect(f.weather.getDefault(10)).toEqual({ revision: 1, location });
     expect(f.weather.getDefault(11).location!.label).toBe('OTHER_PRIVATE_DEFAULT');
     await f.bot.handleUpdate(f.click('wcurrent', own, 11));
-    expect(richText(own)).toContain('Temp: 8');
+    expect(richText(own)).toContain('8 °C');
     expect(original).toEqual(before);
   });
   it('does not share private weather, cross topics/chats, or grant group default-location writes', async () => {
@@ -1109,8 +1121,9 @@ describe('Telegram with real Actions and persistent services', () => {
       : { temperature: { value: 8 }, feelsLike: { value: feelsLike }, condition: { code: 100, text: 'Clear' } });
     const f = await fixture({}, undefined, { weather: { qweatherHost: 'test.qweatherapi.com', qweatherKey: 'TEST_ONLY_KEY', json } });
     await f.bot.handleUpdate(text('/weather 北京海淀区', 10));
-    expect(richText(f.last(10))).toContain(`${icon} Feels: ${feelsLike === null ? '--' : feelsLike} °C (${label})`);
-    expect(richText(f.last(10))).toContain('🌡️ Temp: 8');
+    expect(richText(f.last(10))).toContain(`${icon} Feels like`);
+    expect(richText(f.last(10))).toContain(`${feelsLike === null ? '--' : feelsLike} °C（${label}）`);
+    expect(richText(f.last(10))).toContain('🌡️ Temperature | 8 °C');
   });
   it.each([
     ['qweather', 100, '☀️'], ['qweather', 101, '☁️'], ['qweather', 150, '🌙'], ['qweather', 302, '⛈️'],
@@ -1129,7 +1142,7 @@ describe('Telegram with real Actions and persistent services', () => {
     const f = await fixture({}, undefined, { weather });
     await f.bot.handleUpdate(text('/weather 39.96,116.30', 10));
     expect(richText(f.last(10))).toContain(icon);
-    expect(richText(f.last(10))).toContain('🌡️ Temp: 8');
+    expect(richText(f.last(10))).toContain('🌡️ Temperature | 8 °C');
     expect(callbacks(f.last(10)).some(data => data.endsWith(':winput'))).toBe(false);
   });
   it('accepts an explicitly shared location only in the owner/topic-bound weather input', async () => {
@@ -1155,7 +1168,7 @@ describe('Telegram with real Actions and persistent services', () => {
     const intended = shared(10, 9);
     intended.message!.reply_to_message = { ...telegramMessage(prompt), reply_to_message: undefined };
     await f.bot.handleUpdate(intended);
-    expect(richText(pane)).toContain('Temp: 8');
+    expect(richText(pane)).toContain('8 °C');
     expect(f.weather.getDefault(10).location).toBeNull();
     await f.bot.handleUpdate(f.click('wsave', pane, 10));
     expect(f.weather.getDefault(10).location).toMatchObject({ latitude: 39.96, longitude: 116.3 });
@@ -1523,7 +1536,7 @@ describe('Telegram with real Actions and persistent services', () => {
     await f.bot.handleUpdate(text('/commands', 10));
     expect(richText(f.last(10))).toContain('/新别名');
     expectNativeCommands(f.sent().at(-1)!.payload.rich_message,
-      ['/start', '/help', '/帮助', '/幫助', '/ヘルプ', '/新别名', '/id', '/commands', '/cancel', '/settings', '/help']);
+      ['/start', '/help', '/帮助', '/幫助', '/ヘルプ', '/新别名', '/id', '/commands', '/cancel', '/settings', '/rss', '/rate', '/weather', '/forecast']);
     await f.bot.handleUpdate(text('/alias remove help 新别名'));
     expect(execute).toHaveBeenCalledWith(expect.anything(), 'alias.remove', { command: 'help', alias: '新别名', revision: 1 });
     expect(f.aliases.resolve('新别名')).toBeUndefined();
@@ -1580,7 +1593,7 @@ describe('Telegram with real Actions and persistent services', () => {
     const f = await fixture();
     const pane = await aliasInput(f, 9);
     const prompt = f.last(1, 9);
-    expectNativeCommands(f.calls.filter(call => call.method === 'editMessageText').at(-1)!.payload.rich_message, ['/help', '/cancel']);
+    expectNativeCommands(f.calls.filter(call => call.method === 'editMessageText').at(-1)!.payload.rich_message, ['/help']);
     expect(richText(pane)).not.toMatch(/revision|Panel expires at|\{\{/i);
     const key = `${me.id}:1:1:9`;
     expect(f.adapter.sessions.get(key)?.aliasInput).toMatchObject({ messageId: pane.message_id, promptMessageId: prompt.message_id, command: 'help', revision: 0 });
@@ -2390,7 +2403,7 @@ describe('Telegram sticker panels with real scoped Actions', () => {
     await f.bot.handleUpdate(sticker(kind, 10, 10, undefined, { emoji: '\u{1f680}', set_name: 'Example_pack' }));
     const pane = f.last(10);
     const description = `${t('bot:sticker.single', { kind: t(`bot:sticker.kinds.${kind}`), width: 512, height: 256 })} \u{1f680}`;
-    expect(richText(pane)).toBe(`${t('bot:sticker.title')}\n${description}\n${t(kind === 'static' ? 'bot:sticker.hint' : 'bot:sticker.animationHint')}`);
+    expect(richText(pane)).toBe(`${t('bot:sticker.title')}\n\n${description}\n${t(kind === 'static' ? 'bot:sticker.hint' : 'bot:sticker.animationHint')}`);
     expect(richText(pane).length).toBeLessThan(180);
     expect(richText(pane)).not.toMatch(/Associated emoji:|Dimensions:|Delivery mode:|10 minutes/);
     expectNativeSticker(pane);

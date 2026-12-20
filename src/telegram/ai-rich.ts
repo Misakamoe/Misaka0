@@ -2,9 +2,10 @@ import type { InputRichMessageWithoutUpload, RichText } from 'grammy/types';
 import { parser, RuleType, type MarkdownToJSX } from 'markdown-to-jsx/markdown';
 import { aiOutputTextLimits } from '../../shared/schemas/ai.js';
 import { AppError } from '../errors.js';
+import { scanInlineEntities } from './rich.js';
 
 type Blocks = NonNullable<InputRichMessageWithoutUpload['blocks']>;
-type AnswerContent = { blocks: Blocks; skip_entity_detection: true };
+type AnswerContent = { blocks: Blocks; skip_entity_detection: boolean };
 type MathEntry = { kind: 'inline' | 'block'; expression: string };
 type BlockTagEntry =
   | { kind: 'details'; summary: string; body: string; isOpen: boolean }
@@ -690,6 +691,7 @@ export function aiAnswerContent(text: string, onFallback?: (reason: string) => v
   let nodes = 0;
   let blocks = 0;
   let characters = 0;
+  let hasBotCommand = false;
   const referencedFootnotes: string[] = [];
   const footnoteNumbers = new Map<string, number>();
 
@@ -715,8 +717,30 @@ export function aiAnswerContent(text: string, onFallback?: (reason: string) => v
     return result.length === 1 ? result[0]! : result.length ? result : '';
   };
 
-  const expandInlineMarks = (value: string, depth: number): RichText => {
-    if (!value.includes('||') && !value.includes('++')) return leaf(value);
+  const expandInlineEntities = (value: string, depth: number, insideLink: boolean): RichText => {
+    if (insideLink || (!value.includes('@') && !value.includes('/') && !value.includes(':'))) return leaf(value);
+    const entities = scanInlineEntities(value);
+    if (!entities.length) return leaf(value);
+    const parts: RichText[] = [];
+    let cursor = 0;
+    for (const entity of entities) {
+      if (entity.offset < cursor) continue;
+      if (entity.offset > cursor) parts.push(leaf(value.slice(cursor, entity.offset)));
+      take(depth + 1);
+      const node = entity.node;
+      if (typeof node === 'object' && !Array.isArray(node)) {
+        if (node.type === 'bot_command') hasBotCommand = true;
+        if ('text' in node && typeof node.text === 'string') leaf(node.text);
+      }
+      parts.push(node);
+      cursor = entity.offset + entity.length;
+    }
+    if (cursor < value.length) parts.push(leaf(value.slice(cursor)));
+    return joined(parts);
+  };
+
+  const expandInlineMarks = (value: string, depth: number, insideLink: boolean): RichText => {
+    if (!value.includes('||') && !value.includes('++')) return expandInlineEntities(value, depth, insideLink);
     const parts: RichText[] = [];
     let cursor = 0;
     let i = 0;
@@ -728,9 +752,9 @@ export function aiAnswerContent(text: string, onFallback?: (reason: string) => v
         if (close > i + 2 && !isEscaped(value, close)) {
           const inner = value.slice(i + 2, close);
           if (inner.trim() && !inner.includes('\n')) {
-            if (i > cursor) parts.push(leaf(value.slice(cursor, i)));
+            if (i > cursor) parts.push(expandInlineEntities(value.slice(cursor, i), depth, insideLink));
             take(depth + 1);
-            parts.push({ type: ch === '|' ? 'spoiler' : 'underline', text: leaf(inner) });
+            parts.push({ type: ch === '|' ? 'spoiler' : 'underline', text: expandInlineEntities(inner, depth + 1, insideLink) });
             cursor = close + 2;
             i = cursor;
             continue;
@@ -739,19 +763,19 @@ export function aiAnswerContent(text: string, onFallback?: (reason: string) => v
       }
       i++;
     }
-    if (!parts.length) return leaf(value);
-    if (cursor < value.length) parts.push(leaf(value.slice(cursor)));
+    if (!parts.length) return expandInlineEntities(value, depth, insideLink);
+    if (cursor < value.length) parts.push(expandInlineEntities(value.slice(cursor), depth, insideLink));
     return joined(parts);
   };
 
-  const expandFootnotes = (value: string, depth: number): RichText => {
-    if (!footnoteRe || !value.includes(footnotes.sentinel)) return expandInlineMarks(value, depth);
+  const expandFootnotes = (value: string, depth: number, insideLink: boolean): RichText => {
+    if (!footnoteRe || !value.includes(footnotes.sentinel)) return expandInlineMarks(value, depth, insideLink);
     const parts: RichText[] = [];
     let cursor = 0;
     footnoteRe.lastIndex = 0;
     for (const match of value.matchAll(footnoteRe)) {
       const start = match.index;
-      if (start > cursor) parts.push(expandInlineMarks(value.slice(cursor, start), depth));
+      if (start > cursor) parts.push(expandInlineMarks(value.slice(cursor, start), depth, insideLink));
       const name = footnotes.refs[Number(match[1])];
       if (!name) throw new Error('Invalid footnote token');
       let num = footnoteNumbers.get(name);
@@ -764,48 +788,48 @@ export function aiAnswerContent(text: string, onFallback?: (reason: string) => v
       parts.push({ type: 'reference_link', text: leaf(`[${num}]`), reference_name: name });
       cursor = start + match[0].length;
     }
-    if (cursor < value.length) parts.push(expandInlineMarks(value.slice(cursor), depth));
+    if (cursor < value.length) parts.push(expandInlineMarks(value.slice(cursor), depth, insideLink));
     return joined(parts);
   };
 
-  const expandInlineTagTokens = (value: string, depth: number): RichText => {
-    if (!inlineTagRe || !value.includes(inlineSyntax.sentinel)) return expandFootnotes(value, depth);
+  const expandInlineTagTokens = (value: string, depth: number, insideLink: boolean): RichText => {
+    if (!inlineTagRe || !value.includes(inlineSyntax.sentinel)) return expandFootnotes(value, depth, insideLink);
     const parts: RichText[] = [];
     let cursor = 0;
     inlineTagRe.lastIndex = 0;
     for (const match of value.matchAll(inlineTagRe)) {
       const start = match.index;
-      if (start > cursor) parts.push(expandFootnotes(value.slice(cursor, start), depth));
+      if (start > cursor) parts.push(expandFootnotes(value.slice(cursor, start), depth, insideLink));
       const entry = inlineSyntax.entries[Number(match[1])];
       if (!entry) throw new Error('Invalid inline tag token');
       take(depth + 1);
       const innerAst = parser(entry.body, PARSER_OPTIONS);
       const first = innerAst[0];
       const innerText: RichText = innerAst.length === 1 && first?.type === RuleType.paragraph
-        ? inline(first.children, depth + 1)
-        : expandInlineMath(entry.body, depth + 1);
+        ? inline(first.children, depth + 1, insideLink)
+        : expandInlineMath(entry.body, depth + 1, insideLink);
       parts.push({ type: entry.type, text: innerText });
       cursor = start + match[0].length;
     }
-    if (cursor < value.length) parts.push(expandFootnotes(value.slice(cursor), depth));
+    if (cursor < value.length) parts.push(expandFootnotes(value.slice(cursor), depth, insideLink));
     return joined(parts);
   };
 
-  const expandInlineMath = (value: string, depth: number): RichText => {
-    if (!mathTokenRe || !value.includes(math.sentinel)) return expandInlineTagTokens(value, depth);
+  const expandInlineMath = (value: string, depth: number, insideLink = false): RichText => {
+    if (!mathTokenRe || !value.includes(math.sentinel)) return expandInlineTagTokens(value, depth, insideLink);
     const parts: RichText[] = [];
     let cursor = 0;
     mathTokenRe.lastIndex = 0;
     for (const match of value.matchAll(mathTokenRe)) {
       const start = match.index;
-      if (start > cursor) parts.push(expandInlineTagTokens(value.slice(cursor, start), depth));
+      if (start > cursor) parts.push(expandInlineTagTokens(value.slice(cursor, start), depth, insideLink));
       const entry = math.entries[Number(match[2])];
       if (!entry) throw new Error('Invalid math token');
       take(depth + 1);
       parts.push({ type: 'mathematical_expression', expression: leaf(entry.expression) });
       cursor = start + match[0].length;
     }
-    if (cursor < value.length) parts.push(expandInlineTagTokens(value.slice(cursor), depth));
+    if (cursor < value.length) parts.push(expandInlineTagTokens(value.slice(cursor), depth, insideLink));
     return joined(parts);
   };
 
@@ -818,10 +842,10 @@ export function aiAnswerContent(text: string, onFallback?: (reason: string) => v
     return expandInlineMath(fragment, depth);
   };
 
-  const inline = (ast: MarkdownToJSX.ASTNode[], depth: number): RichText => joined(ast.map(node => {
+  const inline = (ast: MarkdownToJSX.ASTNode[], depth: number, insideLink = false): RichText => joined(ast.map(node => {
     take(depth);
     switch (node.type) {
-      case RuleType.text: return expandInlineMath(node.text, depth);
+      case RuleType.text: return expandInlineMath(node.text, depth, insideLink);
       case RuleType.breakLine: return leaf('\n');
       case RuleType.codeInline:
         take(depth + 1);
@@ -831,10 +855,10 @@ export function aiAnswerContent(text: string, onFallback?: (reason: string) => v
         const type = node.tag === 'strong' ? 'bold' : node.tag === 'em' ? 'italic'
           : node.tag === 'del' ? 'strikethrough' : node.tag === 'mark' ? 'marked' : undefined;
         if (!type) throw new Error('Unsupported style');
-        return { type, text: inline(node.children, depth + 1) };
+        return { type, text: inline(node.children, depth + 1, insideLink) };
       }
       case RuleType.link: {
-        const value = inline(node.children, depth + 1);
+        const value = inline(node.children, depth + 1, true);
         const url = linkUrl(node.target);
         if (url) return { type: 'url', text: value, url };
         const email = mailtoTarget(node.target);
@@ -1174,7 +1198,7 @@ export function aiAnswerContent(text: string, onFallback?: (reason: string) => v
         });
       }
     }
-    const content: AnswerContent = { blocks: rendered, skip_entity_detection: true };
+    const content: AnswerContent = { blocks: rendered, skip_entity_detection: !hasBotCommand };
     if (!content.blocks.length || !hasVisibleBlockContent(content.blocks)) { onFallback?.('empty_blocks'); return literal; }
     if (Buffer.byteLength(JSON.stringify(content)) > 128 * 1024) { onFallback?.('size_limit'); return literal; }
     return content;

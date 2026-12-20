@@ -118,8 +118,11 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
   const prompts = new Map<string, number>();
   const call = <T>(work: () => Promise<T>): Promise<T> => telegramCall(deps.health, signal, work);
   const threadOpt = (threadId?: number) => threadId === undefined ? {} : { message_thread_id: threadId };
-  const sendText = (chatId: number, threadId: number | undefined, text: string) =>
-    call(() => bot.api.sendMessage(chatId, text, threadOpt(threadId), apiSignal));
+  const sendText = (chatId: number, threadId: number | undefined, text: string, replyTo?: number) =>
+    call(() => bot.api.sendMessage(chatId, text, {
+      ...threadOpt(threadId),
+      ...(replyTo === undefined ? {} : { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } }),
+    }, apiSignal));
 
   const panels = new PanelStore<View>({
     ttlMs: TTL_MS,
@@ -127,7 +130,7 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
       clearInput(panel);
       if (reason === 'replaced' || panel.messageId === undefined) return;
       const t = translator(panel.binding.language);
-      const text = reason === 'cancelled' ? t('bot:panelCancelled') : reason === 'expired' ? t('bot:panelExpired') : t('bot:panelClosed');
+      const text = reason === 'expired' ? t('bot:expired') : t('bot:cancelled');
       await call(() => bot.api.editMessageText(panel.binding.chatId, panel.messageId!, { blocks: [{ type: 'paragraph', text }], skip_entity_detection: true }, {}, apiSignal)).catch(() => undefined);
     },
   });
@@ -215,11 +218,11 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
       }
       if (list && list.totalPages > 1) {
         const nav: RichMessageButton[] = [];
-        if (list.page > 0) nav.push(btn(t('bot:previous'), `pg:${list.page - 1}`));
-        if (list.page + 1 < list.totalPages) nav.push(btn(t('bot:next'), `pg:${list.page + 1}`));
+        if (list.page > 0) nav.push(btn(t('bot:panels.previous'), `pg:${list.page - 1}`));
+        if (list.page + 1 < list.totalPages) nav.push(btn(t('bot:panels.next'), `pg:${list.page + 1}`));
         rows.push(nav);
       }
-      rows.push([btn(t('bot:refresh'), 'ref'), btn(t('bot:close'), 'cls')]);
+      rows.push([btn(t('common:actions.refresh'), 'ref'), btn(t('common:actions.close'), 'cls')]);
       addRows(rows);
     } else if (v.screen === 'new') {
       title(t('bot:remind.newTitle'));
@@ -229,11 +232,11 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
         [btn(t('bot:remind.q120m'), 'qa:120'), btn(t('bot:remind.qTom9'), 'qo:1:09:00'), btn(t('bot:remind.qDaily9'), 'qd:09:00'), btn(t('bot:remind.qDaily21'), 'qd:21:00')],
         [btn(t('bot:remind.modeOnce'), 'm:once'), btn(t('bot:remind.modeDaily'), 'm:daily')],
         [btn(t('bot:remind.modeWeekly'), 'm:weekly'), btn(t('bot:remind.modeInterval'), 'm:interval')],
-        [btn(t('bot:back'), 'home')],
+        [btn(t('bot:panels.back'), 'home')],
       ]);
     } else if (v.screen === 'once_day') {
       title(t('bot:remind.pickDayTitle'));
-      addRows([[btn(t('bot:remind.today'), 'day:0'), btn(t('bot:remind.tomorrow'), 'day:1'), btn(t('bot:remind.dayAfterTomorrow'), 'day:2')], [btn(t('bot:back'), 'new')]]);
+      addRows([[btn(t('bot:remind.today'), 'day:0'), btn(t('bot:remind.tomorrow'), 'day:1'), btn(t('bot:remind.dayAfterTomorrow'), 'day:2')], [btn(t('bot:panels.back'), 'new')]]);
     } else if (v.screen === 'weekly_days') {
       const selected = new Set(v.draft?.weekdays ?? [1, 2, 3, 4, 5]);
       title(t('bot:remind.pickWeekdaysTitle'));
@@ -241,14 +244,14 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
       addRows([
         [1, 2, 3, 4].map(wdBtn), [5, 6, 0].map(wdBtn),
         [btn(t('bot:remind.weekdaysPreset'), 'wp:work'), btn(t('bot:remind.weekendPreset'), 'wp:end')],
-        [btn(t('bot:remind.nextStep'), 'w_next'), btn(t('bot:back'), 'new')],
+        [btn(t('bot:remind.nextStep'), 'w_next'), btn(t('bot:panels.back'), 'new')],
       ]);
     } else if (v.screen === 'time') {
       title(t('bot:remind.pickTimeTitle'));
       addRows([
         TIME_PRESETS.slice(0, 4).map(time => btn(time, `tm:${time}`)),
         TIME_PRESETS.slice(4, 8).map(time => btn(time, `tm:${time}`)),
-        [btn(t('bot:remind.customTime'), 'tm_in'), btn(t('bot:back'), 'new')],
+        [btn(t('bot:remind.customTime'), 'tm_in'), btn(t('bot:panels.back'), 'new')],
       ]);
     } else if (v.screen === 'interval') {
       title(t('bot:remind.pickIntervalTitle'));
@@ -256,7 +259,7 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
       addRows([
         INTERVAL_PRESETS.slice(0, 4).map(m => btn(fmtMin(m), `iv:${m}`)),
         INTERVAL_PRESETS.slice(4).map(m => btn(fmtMin(m), `iv:${m}`)),
-        [btn(t('bot:remind.customInterval'), 'iv_in'), btn(t('bot:back'), 'new')],
+        [btn(t('bot:remind.customInterval'), 'iv_in'), btn(t('bot:panels.back'), 'new')],
       ]);
     } else {
       title(t('bot:remind.enterTextTitle'));
@@ -265,7 +268,7 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
       addRows([
         [btn(t('bot:remind.presetWater'), 'pt:0'), btn(t('bot:remind.presetRest'), 'pt:1')],
         [btn(t('bot:remind.presetMeds'), 'pt:2'), btn(t('bot:remind.presetMeeting'), 'pt:3')],
-        [btn(t('bot:back'), 'new')],
+        [btn(t('bot:panels.back'), 'new')],
       ]);
     }
     return { blocks, skip_entity_detection: true };
@@ -335,7 +338,11 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
     const list = unwrap(await deps.executor.execute<RemindList>(inv, 'remind.list', { page: 0 }));
     const bind = binding(ctx);
     const panel = panels.create(bind, { screen: 'list', generation: 0, page: 0, list, ...(notice ? { notice } : {}) });
-    const sent = await call(() => bot.api.sendRichMessage(bind.chatId, buildContent(panel), threadOpt(bind.threadId), apiSignal));
+    const replyTo = ctx.message?.message_id;
+    const sent = await call(() => bot.api.sendRichMessage(bind.chatId, buildContent(panel), {
+      ...threadOpt(bind.threadId),
+      ...(replyTo === undefined ? {} : { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } }),
+    }, apiSignal));
     panels.attach(panel, sent.message_id);
   }
 
@@ -344,14 +351,15 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
     const inv = invocation(ctx);
     const t = translator(inv.language);
     const tz = resolveBotTimeZone();
+    const replyTo = ctx.message?.message_id;
     if (!argument.trim()) { await openList(ctx); return true; }
     const quick = parseShorthand(argument, tz);
-    if (!quick) { await sendText(inv.chat.id, inv.chat.threadId, t('bot:remind.usage')); return true; }
+    if (!quick) { await sendText(inv.chat.id, inv.chat.threadId, t('bot:remind.usage'), replyTo); return true; }
     try {
       const created = unwrap(await deps.executor.execute<RemindView>(inv, 'remind.create', quick));
       await openList(ctx, t('bot:remind.createdNotice', { text: created.text, nextAt: created.nextAt ? formatDateTime(created.nextAt, inv.language, tz) : '' }));
     } catch (error) {
-      await sendText(inv.chat.id, inv.chat.threadId, t(`common:errors.${safeError(error).code}`));
+      await sendText(inv.chat.id, inv.chat.threadId, t(`common:errors.${safeError(error).code}`), replyTo);
     }
     return true;
   }

@@ -11,6 +11,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { FabStack } from './FabStack';
 import { ProviderPanel } from './ai/ProviderPanel';
 import { PresetPanel } from './ai/PresetPanel';
+import { TasksPanel } from './ai/TasksPanel';
 import { MemorySection } from './ai/MemorySection';
 import { GrantPanel } from './ai/GrantPanel';
 import { LimitsSearchPanel } from './ai/LimitsSearchPanel';
@@ -22,7 +23,7 @@ import { OtherSettingsPanel } from './ai/OtherSettingsPanel';
 const SkillPanel = lazy(() => import('./ai/SkillPanel').then(module => ({ default: module.SkillPanel })));
 const McpPanel = lazy(() => import('./ai/McpPanel').then(module => ({ default: module.McpPanel })));
 
-type AiTab = 'providers' | 'presets' | 'memory' | 'grants' | 'limits' | 'conversations' | 'env' | 'sprites' | 'skills' | 'mcp' | 'tools' | 'other';
+type AiTab = 'models' | 'tasks' | 'memory' | 'grants' | 'limits' | 'conversations' | 'env' | 'sprites' | 'skills' | 'mcp' | 'tools' | 'other';
 
 function unifiedPresetTools(settings: AiSettings): string[] {
   if (!settings.presets.length) return [...aiDefaultTools];
@@ -90,12 +91,14 @@ export function AiAdminPage({
   const { t } = useTranslation();
   const [data, setData] = useState<AiAdminSnapshot>();
   const [version, setVersion] = useState(0);
-  const [tab, setTab] = useState<AiTab>('providers');
+  const [tab, setTab] = useState<AiTab>('models');
   const [skipQuickSetup, setSkipQuickSetup] = useState(false);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [childDirty, setChildDirty] = useState(false);
+  const [providerDirty, setProviderDirty] = useState(false);
+  const [presetDirty, setPresetDirty] = useState(false);
   const [extensionBusy, setExtensionBusy] = useState(false);
   const [toolCatalog, setToolCatalog] = useState<AiToolCatalog>();
   const [toolsLoading, setToolsLoading] = useState(false);
@@ -104,7 +107,7 @@ export function AiAdminPage({
   const [confirmDisable, setConfirmDisable] = useState(false);
   const [pending, setPending] = useState<{ confirmation: Confirmation; resolve(): void; reject(error: ApiError): void }>();
 
-  useEffect(() => { onDirty(childDirty); }, [childDirty, onDirty]);
+  useEffect(() => { onDirty(childDirty || (tab === 'models' && (providerDirty || presetDirty))); }, [childDirty, providerDirty, presetDirty, tab, onDirty]);
 
   useEffect(() => {
     let active = true;
@@ -195,8 +198,8 @@ export function AiAdminPage({
   ));
 
   const tabs: { id: AiTab; label: string }[] = [
-    { id: 'providers', label: t('ai.tabs.providers') },
-    { id: 'presets', label: t('ai.tabs.presets') },
+    { id: 'models', label: t('ai.tabs.models') },
+    { id: 'tasks', label: t('ai.tabs.tasks') },
     { id: 'memory', label: t('ai.tabs.memory') },
     { id: 'grants', label: t('ai.tabs.grants') },
     { id: 'limits', label: t('ai.tabs.limits') },
@@ -232,19 +235,19 @@ export function AiAdminPage({
           : <button type="button" className="primary" disabled={locked || !data.settings.providers.length} onClick={() => void saveSettings({ ...data.settings, enabled: true }).catch(() => {})}>{t('ai.enable')}</button>}
         {!fresh && <>
           <button type="button" className={tab === 'skills' ? 'primary' : undefined} aria-pressed={tab === 'skills'}
-            onClick={() => { setTab(current => current === 'skills' ? 'providers' : 'skills'); setChildDirty(false); setSaved(false); }}>
+            onClick={() => { setTab(current => current === 'skills' ? 'models' : 'skills'); setChildDirty(false); setSaved(false); }}>
             {t('ai.extensions.counts.skills')}
           </button>
           <button type="button" className={tab === 'mcp' ? 'primary' : undefined} aria-pressed={tab === 'mcp'}
-            onClick={() => { setTab(current => current === 'mcp' ? 'providers' : 'mcp'); setChildDirty(false); setSaved(false); }}>
+            onClick={() => { setTab(current => current === 'mcp' ? 'models' : 'mcp'); setChildDirty(false); setSaved(false); }}>
             {t('ai.extensions.counts.mcp')}
           </button>
           <button type="button" className={tab === 'tools' ? 'primary' : undefined} aria-pressed={tab === 'tools'}
-            onClick={() => { setTab(current => current === 'tools' ? 'providers' : 'tools'); setChildDirty(false); setSaved(false); }}>
+            onClick={() => { setTab(current => current === 'tools' ? 'models' : 'tools'); setChildDirty(false); setSaved(false); }}>
             {t('ai.toolPicker.title')}
           </button>
           <button type="button" className={tab === 'other' ? 'primary' : undefined} aria-pressed={tab === 'other'}
-            onClick={() => { setTab(current => current === 'other' ? 'providers' : 'other'); setChildDirty(false); setSaved(false); }}>
+            onClick={() => { setTab(current => current === 'other' ? 'models' : 'other'); setChildDirty(false); setSaved(false); }}>
             {t('ai.other.tab')}
           </button>
         </>}
@@ -265,11 +268,15 @@ export function AiAdminPage({
         </button>)}
       </div>
 
-      {tab === 'providers' && <ProviderPanel key={`providers-${data.revision}-${version}`} settings={data.settings} credentials={data.credentials}
-        disabled={locked} clearSensitive={clearSensitive} onDirty={setChildDirty} onSave={saveSettings} />}
+      {tab === 'models' && <div className="ai-stack">
+        <ProviderPanel key={`providers-${data.revision}-${version}`} settings={data.settings} credentials={data.credentials}
+          disabled={locked} clearSensitive={clearSensitive} onDirty={setProviderDirty} onSave={saveSettings} />
+        <PresetPanel key={`presets-${data.revision}-${version}`} settings={data.settings}
+          disabled={locked} onDirty={setPresetDirty} onSave={next => saveSettings(next)} />
+      </div>}
 
-      {tab === 'presets' && <PresetPanel key={`presets-${data.revision}-${version}`} settings={data.settings}
-        disabled={locked} onDirty={setChildDirty} onSave={next => saveSettings(next)} />}
+      {tab === 'tasks' && <TasksPanel key={`tasks-${data.revision}-${version}`} settings={data.settings}
+        disabled={locked} timeZone={timeZone} onDirty={setChildDirty} />}
 
       {tab === 'memory' && <MemorySection key={`memory-${data.revision}-${version}`} settings={data.settings}
         disabled={locked} timeZone={timeZone} onDirty={setChildDirty} onSaveSettings={next => saveSettings(next)} />}

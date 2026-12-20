@@ -121,48 +121,58 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
       { type: 'date_time', text: iso, unix_time: Math.floor(Date.parse(iso) / 1000), date_time_format: 'Dt' }] });
     const active = (value: boolean) => t(value ? 'bot:shuo.on' : 'bot:shuo.off');
     const target = v.prepared?.target ?? v.entry?.target ?? v.receipt?.target ?? v.list?.target ?? v.settings ?? v.status?.target;
-    if (target) text(`${t('bot:shuo.target')}\n${targetText(target)}`);
     if (v.screen === 'busy') text(t('bot:shuo.busy'));
     else if (v.screen === 'home') {
-      text(t('bot:shuo.status', { enabled: active(v.status!.enabled), credential: active(v.status!.credentialReady) }));
-      text(t('bot:shuo.credentials'));
+      const infoLines: string[] = [];
+      if (target) infoLines.push(`${t('bot:shuo.target')}: ${targetText(target)}`);
+      infoLines.push(t('bot:shuo.status', { enabled: active(v.status!.enabled), credential: active(v.status!.credentialReady) }));
+      text(infoLines.join('\n'));
       if (v.status!.blocked) text(t('bot:shuo.unknown'));
       row({ ...button('new', t('bot:shuo.new')), style: 'success' }, button('list', t('bot:shuo.list')), button('config', t('bot:shuo.config')));
       const operations = v.status!.operations.filter(item => item.status === 'unknown');
-      for (const receipt of operations.slice(-5)) row(button(`receipt:${v.status!.operations.indexOf(receipt)}`, `${t('bot:shuo.review')} ${receipt.id.slice(0, 8)}`));
+      const opButtons = operations.slice(-5).map(receipt => button(`receipt:${v.status!.operations.indexOf(receipt)}`, `${t('bot:shuo.review')} ${receipt.id.slice(0, 8)}`));
+      for (let i = 0; i < opButtons.length; i += 2) row(...opButtons.slice(i, i + 2));
       if (operations.length > 5) text(t('bot:shuo.moreUnknown', { count: operations.length }));
-      row(button('home', t('bot:shuo.refresh')));
     } else if (v.screen === 'config' || v.confirmation?.actionId === 'shuo.settings.update') {
-      text(t('bot:shuo.credentials'));
-      text(`${t('web:shuo.fields.enabled')}: ${active(v.settings!.enabled)}`);
-      for (const field of fields) text(`${t(`web:shuo.fields.${field}`)}: ${v.settings![field] || t('bot:shuo.emptyValue')}`);
+      const cell = (value: string, header = false) => ({ text: value, align: 'left' as const, valign: 'top' as const, ...(header ? { is_header: true as const } : {}) });
+      blocks.push({
+        type: 'table', is_bordered: true, is_striped: true, is_compact: true,
+        cells: [
+          [cell(t('bot:shuo.config'), true), cell(t('bot:statsTable.value'), true)],
+          [cell(t('web:shuo.fields.enabled')), cell(active(v.settings!.enabled))],
+          ...fields.map(field => [cell(t(`web:shuo.fields.${field}`)), cell(v.settings![field] || t('bot:shuo.emptyValue'))]),
+        ],
+      });
       if (!v.confirmation) {
-        row(button('enabled', t('web:shuo.fields.enabled')));
-        for (const field of fields) row(button(`input:${field}`, t(`web:shuo.fields.${field}`)));
+        const cfgButtons = [
+          { ...button('enabled', `${t('web:shuo.fields.enabled')}: ${active(v.settings!.enabled)}`), ...(v.settings!.enabled ? { style: 'primary' as const } : {}) },
+          ...fields.map(field => button(`input:${field}`, t(`web:shuo.fields.${field}`))),
+        ];
+        for (let i = 0; i < cfgButtons.length; i += 2) row(...cfgButtons.slice(i, i + 2));
         row({ ...button('save', t('bot:shuo.save')), style: 'success' });
       } else text(t('bot:shuo.confirmSettings'));
     } else if (v.screen === 'compose') {
-      text(t('bot:shuo.composer', { format: t(`bot:shuo.formats.${v.composer!.format}`), count: v.composer!.source.length }));
-      text(t('bot:shuo.tagsValue', { tags: v.composer!.tags.join(', ') || t('bot:shuo.emptyValue') }));
+      if (target) text(`${t('bot:shuo.target')}: ${targetText(target)}`);
+      text(`${t('bot:shuo.composer', { format: t(`bot:shuo.formats.${v.composer!.format}`), count: v.composer!.source.length })}\n${t('bot:shuo.tagsValue', { tags: v.composer!.tags.join(', ') || t('bot:shuo.emptyValue') })}`);
       row(button('input:source', t('bot:shuo.editSource')), button('input:tags', t('bot:shuo.editTags')));
-      row(...formats.map(format => button(`format:${format}`, t(`bot:shuo.formats.${format}`))));
-      if (v.composer!.source) row(button('preview', t('bot:shuo.preview')));
+      row(...formats.map(format => ({ ...button(`format:${format}`, t(`bot:shuo.formats.${format}`)), ...(v.composer!.format === format ? { style: 'primary' as const } : {}) })));
+      if (v.composer!.source) row({ ...button('preview', t('bot:shuo.preview')), style: 'primary' });
     } else if (v.screen === 'list') {
       text(t('bot:shuo.listPage', { page: v.list!.page + 1, total: v.list!.total }));
       if (!v.list!.items.length) text(t('bot:shuo.emptyList'));
-      for (const item of v.list!.items) {
-        text(`${item.index + 1}. ${item.summary}`);
-        row(button(`get:${item.index}`, `${t('bot:shuo.view')} ${item.index + 1}`));
+      else {
+        text(v.list!.items.map(item => `${item.index + 1}. ${item.summary}`).join('\n'));
+        const itemButtons = v.list!.items.map(item => button(`get:${item.index}`, `${t('bot:shuo.view')} ${item.index + 1}`));
+        for (let i = 0; i < itemButtons.length; i += 3) row(...itemButtons.slice(i, i + 3));
       }
       const navigation: RichMessageButton[] = [];
-      if (v.list!.page > 0) navigation.push(button(`page:${v.list!.page - 1}`, t('common:actions.previous')));
-      if ((v.list!.page + 1) * 5 < v.list!.total) navigation.push(button(`page:${v.list!.page + 1}`, t('common:actions.next')));
+      if (v.list!.page > 0) navigation.push(button(`page:${v.list!.page - 1}`, t('bot:panels.previous')));
+      if ((v.list!.page + 1) * 5 < v.list!.total) navigation.push(button(`page:${v.list!.page + 1}`, t('bot:panels.next')));
       if (navigation.length) row(...navigation);
     } else if (v.screen === 'post' || v.prepared) {
       const post = v.prepared && v.prepared.type !== 'remove'
         ? { ...v.prepared.post, content: v.prepared.html, tags: v.prepared.tags } : v.entry!.post;
-      text(t('bot:shuo.change', { type: t(`bot:shuo.types.${v.prepared?.type ?? 'update'}`), index: (v.prepared?.index ?? v.entry!.index) + 1 }));
-      text(`SHA: ${v.prepared?.baseSha ?? v.entry!.sha}`);
+      text(`${t('bot:shuo.change', { type: t(`bot:shuo.types.${v.prepared?.type ?? 'update'}`), index: (v.prepared?.index ?? v.entry!.index) + 1 })}\nSHA: ${v.prepared?.baseSha ?? v.entry!.sha}`);
       if (v.document) text(t('bot:shuo.fullDocument'));
       else {
         const { content: _content, ...metadata } = post;
@@ -194,14 +204,19 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
     }
     if (v.field) {
       text(t('bot:shuo.awaitingReply'));
-      if (v.field !== 'source') row(button('clear', t('bot:shuo.clear')));
-      row(button('back', t('bot:shuo.back')));
+      const fieldRow: RichMessageButton[] = [];
+      if (v.field !== 'source') fieldRow.push(button('clear', t('bot:shuo.clear')));
+      fieldRow.push(button('back', t('bot:shuo.back')));
+      row(...fieldRow);
     }
-    if (v.screen !== 'home' && v.screen !== 'busy') row(button('home', t('bot:shuo.home')));
-    row(button('cancel', t('common:actions.cancel')));
+    const footerRow: RichMessageButton[] = [];
+    if (v.screen === 'home') footerRow.push(button('home', t('bot:shuo.refresh')));
+    else if (v.screen !== 'busy') footerRow.push(button('home', t('bot:shuo.home')));
+    footerRow.push(button('cancel', t('common:actions.cancel')));
+    row(...footerRow);
     return { blocks, skip_entity_detection: true };
   }
-  async function display(panel: ShuoPanel): Promise<void> {
+  async function display(panel: ShuoPanel, replyTo?: number): Promise<void> {
     const generation = panel.value.generation;
     panel.value.ready = false;
     const rendered = await panels.render(panel, async () => {
@@ -209,6 +224,7 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
       if (panel.messageId === undefined) {
         const sent = await call(() => bot.api.sendRichMessage(panel.binding.chatId, rich, {
           message_thread_id: panel.binding.threadId, protect_content: true,
+          ...(replyTo === undefined ? {} : { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } }),
         }, apiSignal)); panel.messageId = sent.message_id;
       } else await call(() => bot.api.editMessageText(panel.binding.chatId, panel.messageId!, rich, {}, apiSignal));
     });
@@ -238,7 +254,7 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
     const panel = current ?? panels.create(owner, { ...next, generation: 0, allowed: [], ready: false });
     owned.add(panel);
     if (current) await advance(ctx, panel, next);
-    try { await display(panel); }
+    try { await display(panel, current ? undefined : ctx.message?.message_id); }
     catch (error) {
       if (panel.messageId === undefined) {
         // Unattached panels do not receive onClose. No draft or job is started before this first send.

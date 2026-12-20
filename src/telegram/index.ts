@@ -74,7 +74,7 @@ interface GroupMutationResult {
   left: boolean;
 }
 
-type PanelValue = { language: Locale; generation: number; signature?: string; lastView?: { text: string; entities?: MessageEntity[] } } & (
+type PanelValue = { language: Locale; generation: number; signature?: string; lastView?: { text: string; entities?: MessageEntity[]; blocks?: InputRichMessage['blocks'] } } & (
   | { kind: 'settings'; revision?: number }
   | { kind: 'commands'; page: number }
   | { kind: 'groups'; page: number; revision: number; groups: { id: number; groupRevision: number }[] }
@@ -85,16 +85,16 @@ type PanelValue = { language: Locale; generation: number; signature?: string; la
   | { kind: 'weather'; view: 'input' | 'locations' | 'result'; mode: 'current' | 'forecast'; days: number; locations: WeatherLocation[]; result?: WeatherResult; defaultRevision?: number }
   | { kind: 'sticker'; info: StickerView; delivery: StickerDelivery; busy: boolean; uncertain: boolean; terminalNotice?: string }
   | { kind: 'subconv'; snapshot: SubconvSnapshot; source: string; customParams: SubconvCustomParam[];
-    view: 'main' | 'targets' | 'presets' | 'options' | 'filters' | 'input' | 'result'; page: number; input?: SubconvInputField; result?: SubconvResult }
+    view: 'main' | 'targets' | 'presets' | 'options' | 'filters' | 'input' | 'result'; page: number; showExtraPresets?: boolean; input?: SubconvInputField; result?: SubconvResult }
 );
 type CorePanel = Panel<PanelValue>;
-interface PanelView { text: string; preformatted?: string; keyboard?: InlineKeyboard; buttonRows?: RichMessageButton[][]; buttonRowLabels?: Record<number, RichText>; entities?: MessageEntity[] }
+interface PanelView { text: string; blocks?: InputRichMessage['blocks']; preformatted?: string; keyboard?: InlineKeyboard; buttonRows?: RichMessageButton[][]; buttonRowLabels?: Record<number, RichText>; entities?: MessageEntity[] }
 
 const subconvInputFields = ['source', 'backend', 'remoteConfig', 'include', 'exclude', 'filename', 'customParams'] as const;
 const subconvFlags = [...subconvBooleanFields, ...subconvTriStateFields];
 
 function panelCallback(data: string) {
-  const subconv = /^mk:ui:(u):([a-f0-9]{24}):(0|[1-9]\d{0,5}):(uhome|utargets|upresets|uoptions|ufilters|ugenerate|ureset|uclear|uinput:[0-6]|utarget:[0-5]|upreset:[0-6]|uflag:(?:[0-9]|1[01])|upage:[01])$/.exec(data);
+  const subconv = /^mk:ui:(u):([a-f0-9]{24}):(0|[1-9]\d{0,5}):(uhome|utargets|upresets|upreextra|uoptions|ufilters|ugenerate|ureset|uclear|uinput:[0-6]|utarget:[0-5]|upreset:[0-6]|uflag:(?:[0-9]|1[01])|upage:[01])$/.exec(data);
   if (subconv) {
     const [operation, argument] = subconv[4]!.split(':');
     return { route: subconv[1]!, id: subconv[2]!, generation: Number(subconv[3]), operation: operation!, argument };
@@ -147,7 +147,7 @@ function operationAllowed(panel: CorePanel, operation: string): boolean {
     case 'subconv': return operation === 'uhome'
       || panel.value.view === 'main' && ['utargets', 'upresets', 'uoptions', 'ufilters', 'ugenerate', 'ureset', 'uinput'].includes(operation)
       || panel.value.view === 'targets' && operation === 'utarget'
-      || panel.value.view === 'presets' && ['upreset', 'uinput'].includes(operation)
+      || panel.value.view === 'presets' && ['upreset', 'uinput', 'upreextra'].includes(operation)
       || panel.value.view === 'options' && ['uflag', 'upage'].includes(operation)
       || panel.value.view === 'filters' && operation === 'uinput'
       || panel.value.view === 'input' && operation === 'uclear';
@@ -255,7 +255,10 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       return;
     }
     const view = panel.value.lastView ?? { text: translator(panel.value.language)('bot:expired') };
-    const rich = panelContent(view.text, view.entities, [[reopenButton(panelRoute(panel), panel.binding.userId, panel.value.language)]]);
+    const reopenRow = [reopenButton(panelRoute(panel), panel.binding.userId, panel.value.language)];
+    const rich: InputRichMessage = view.blocks
+      ? { blocks: [...view.blocks, { type: 'buttons', buttons: reopenRow }], skip_entity_detection: true }
+      : panelContent(view.text, view.entities, [reopenRow]);
     await edit(() => bot.api.editMessageText(panel.binding.chatId, panel.messageId!, rich, {
       reply_markup: { inline_keyboard: [] },
     }, signal));
@@ -313,14 +316,26 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       ? { ...view.keyboard, inline_keyboard: view.keyboard.inline_keyboard.filter(row => row.length) }
       : { inline_keyboard: [] };
     const rows = [...(view.buttonRows ?? []), ...(converted ?? [])];
-    const content = panelContent(view.text, view.entities, rows, view.buttonRowLabels);
+    const content = view.blocks
+      ? {
+        blocks: [
+          ...view.blocks,
+          ...rows.flatMap((row, index) => {
+            if (!row.length) return [];
+            const label = view.buttonRowLabels?.[index];
+            return [...(label ? [{ type: 'paragraph' as const, text: label }] : []), { type: 'buttons' as const, buttons: [...row] }];
+          }),
+        ],
+        skip_entity_detection: !(view.entities?.some(entity => entity.type === 'bot_command')),
+      }
+      : panelContent(view.text, view.entities, rows, view.buttonRowLabels);
     const rich: InputRichMessage = view.preformatted === undefined ? content : {
-      ...content, blocks: [content.blocks[0], { type: 'pre', text: view.preformatted }, ...content.blocks.slice(1)], skip_entity_detection: true,
+      ...content, blocks: [content.blocks[0]!, { type: 'pre', text: view.preformatted }, ...content.blocks.slice(1)], skip_entity_detection: true,
     };
     const signature = JSON.stringify({ rich, keyboard: replyMarkup });
     if (panel.messageId === undefined) {
       try {
-        panel.value.lastView = { text: view.text, entities: view.entities };
+        panel.value.lastView = { text: view.text, entities: view.entities, blocks: view.blocks };
         const message = await call(() => bot.api.sendRichMessage(panel.binding.chatId, rich, {
           message_thread_id: panel.binding.threadId, reply_markup: replyMarkup,
           ...(replyTo === undefined ? {} : { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } }),
@@ -333,7 +348,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       await panels.render(panel, async () => {
         if (panel.value.signature === signature) return;
         await edit(() => bot.api.editMessageText(panel.binding.chatId, panel.messageId!, rich, { reply_markup: replyMarkup }, signal));
-        panel.value.lastView = { text: view.text, entities: view.entities };
+        panel.value.lastView = { text: view.text, entities: view.entities, blocks: view.blocks };
         panel.value.signature = signature;
       });
     }
@@ -518,7 +533,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     const message = supportedMessage(ctx)!;
     const language = languageOf(ctx);
     const t = translator(language);
-    const page = paginate(visibleCommands(access.isAdmin(ctx.from!.id), message.chat.type === 'private'), requestedPage, 6);
+    const page = paginate(visibleCommands(access.isAdmin(ctx.from!.id), message.chat.type === 'private'), requestedPage, 10);
     const panel = current ?? await createPanel(ctx, { kind: 'commands', language, generation: 0, page: page.page });
     if (panel.value.kind !== 'commands') throw new AppError('FORBIDDEN');
     if (current) refreshGeneration(panel);
@@ -526,15 +541,13 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     panel.value.page = page.page;
     let text = t('bot:catalog.heading', { page: page.page + 1, pages: page.pages, total: page.total });
     const entities: MessageEntity[] = [];
-    for (const command of page.items) {
+    for (const [index, command] of page.items.entries()) {
       const aliases = executor.aliasesFor(command.name);
       const label = `/${command.name}${aliases.length ? ` (${aliases.map(alias => `/${alias}`).join(', ')})` : ''}`;
-      entities.push(...commandEntities(label, text.length + 1));
-      text += `\n${label} - ${t(`bot:commands.${command.name}`)}`;
+      const prefix = index === 0 ? '\n\n' : '\n';
+      entities.push(...commandEntities(label, text.length + prefix.length));
+      text += `${prefix}${label} - ${t(`bot:commands.${command.name}`)}`;
     }
-    const hint = t('bot:catalog.hint');
-    entities.push(...commandEntities(hint, text.length + 2));
-    text += `\n\n${hint}`;
     await displayPanel(panel, selection ? pageSelection(panel, page, selection.window) : { text, entities, keyboard: navigation(panel, page) }, message.message_id);
   }
 
@@ -567,7 +580,10 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     const entities: MessageEntity[] = [];
     for (const group of data.items) {
       const at = formatDateTime(group.authorizedAt, languageOf(ctx), resolveBotTimeZone(process.env.TZ), { dateStyle: 'medium', timeStyle: 'short' });
-      const row = t('bot:groups.row', { title: plainValue(group.title), chatId: group.id, at, present: t(group.present ? 'common:yes' : 'common:no') });
+      const row = t('bot:groups.row', {
+        type: t(group.chatType === 'channel' ? 'bot:idInfo.channel' : 'bot:idInfo.group'),
+        title: plainValue(group.title), chatId: group.id, at, present: t(group.present ? 'common:yes' : 'common:no'),
+      });
       entities.push({ type: 'date_time', offset: text.length + 2 + row.lastIndexOf(at), length: at.length,
         unix_time: Math.floor(Date.parse(group.authorizedAt) / 1000), date_time_format: 'Dt' });
       text += `\n\n${row}`;
@@ -598,7 +614,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       keyboard.text(t(`common:languages.${choice}`), callbackData(panel, `lang:${choice}`));
       if (choice === preference.language) keyboard.primary();
     }
-    let text = t('bot:settings.personal', {
+    const personalLine = t('bot:settings.personal', {
       language: t(`common:languages.${preference.language}`), resolved: t(`common:languages.${preference.resolvedLanguage}`),
     });
     if (settings) {
@@ -608,13 +624,15 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         keyboard.text(t('bot:settings.defaultLanguage', { language: t(`common:languages.${choice}`) }), callbackData(panel, `corelang:${choice}`));
         if (choice === settings.saved.defaultLanguage) keyboard.primary();
       }
-      text += `\n\n${t('bot:settings.core', {
-        saved: t(`common:languages.${settings.saved.defaultLanguage}`),
-        effective: t(`common:languages.${settings.effective.defaultLanguage}`), restart: t(settings.requiresRestart ? 'common:yes' : 'common:no'),
-      })}`;
     }
-    if (notice) text = `${notice}\n\n${text}`;
-    await displayPanel(panel, { text, keyboard }, supportedMessage(ctx)!.message_id);
+    const title = t('bot:settings.personalTitle');
+    const blocks: InputRichMessage['blocks'] = [
+      { type: 'paragraph', text: { type: 'bold', text: title } },
+      { type: 'paragraph', text: personalLine },
+      ...(notice ? [{ type: 'paragraph' as const, text: notice }] : []),
+    ];
+    const text = [title, personalLine, ...(notice ? [notice] : [])].join('\n\n');
+    await displayPanel(panel, { text, blocks, keyboard }, supportedMessage(ctx)!.message_id);
   }
 
   function aliasNotice(ctx: Context, result: ActionResult<AliasMutationResult>, operation: 'add' | 'remove'): string {
@@ -1177,7 +1195,9 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     if (current) refreshGeneration(panel);
     Object.assign(panel.value, { language, mode, days, view: result ? 'result' : 'locations', locations, result, defaultRevision: undefined });
     const keyboard = new InlineKeyboard();
-    let text = t('bot:weather.title');
+    const title = t('bot:weather.title');
+    let text = title;
+    let blocks: InputRichMessage['blocks'] | undefined;
     if (!result) {
       text += '\n\n' + t('bot:weather.choose');
       for (const [index, candidate] of locations.entries()) {
@@ -1185,22 +1205,59 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         keyboard.text(`${index + 1}. ${plainValue(candidate.label, 55)}`, callbackData(panel, `wlocation:${index}`)).row();
       }
     } else {
-      text += '\n\n' + plainValue(result.location.label, 300);
+      const locationLabel = plainValue(result.location.label, 300);
+      text += '\n\n' + locationLabel;
       const value = (number: number | null) => number === null ? t('bot:weather.missing') : new Intl.NumberFormat(language, { maximumFractionDigits: 1 }).format(number);
       const feeling = result.feelsLike === null ? 'unknown' : result.feelsLike < 10 ? 'cold' : result.feelsLike < 18 ? 'cool'
         : result.feelsLike < 26 ? 'comfortable' : result.feelsLike < 32 ? 'warm' : 'hot';
       const feelsIcon = { cold: '🥶', cool: '🧥', comfortable: '🙂', warm: '😅', hot: '🥵', unknown: '🌡️' }[feeling];
-      if (mode === 'current') text += '\n\n' + t('bot:weather.current', {
-        condition: weatherDescription(ctx, result.description, result.code, result.provider), temperature: value(result.temperature), feelsLike: value(result.feelsLike),
-        feelsIcon, feelsLabel: t(`bot:weather.feels.${feeling}`), humidity: value(result.humidity), wind: value(result.windKph), rain: value(result.precipitation),
-      });
-      else for (const day of result.days) text += '\n\n' + t('bot:weather.day', { date: day.date, condition: weatherDescription(ctx, day.description, day.code, result.provider),
-        min: value(day.min), max: value(day.max), rain: value(day.precipitation), probability: value(day.probability) });
-      text += '\n\n' + t('bot:weather.source', { source: t(`bot:weather.providers.${result.provider}`), at: new Intl.DateTimeFormat(language, {
+      const cell = (content: RichText, header = false) => ({ text: content, align: 'left' as const, valign: 'top' as const, ...(header ? { is_header: true as const } : {}) });
+      blocks = [{ type: 'paragraph', text: [{ type: 'bold', text: `${title} · ${locationLabel}` }] }];
+      if (mode === 'current') {
+        const condition = weatherDescription(ctx, result.description, result.code, result.provider);
+        text += '\n\n' + t('bot:weather.current', {
+          condition, temperature: value(result.temperature), feelsLike: value(result.feelsLike),
+          feelsIcon, feelsLabel: t(`bot:weather.feels.${feeling}`), humidity: value(result.humidity), wind: value(result.windKph), rain: value(result.precipitation),
+        });
+        blocks.push(
+          { type: 'paragraph', text: condition },
+          {
+            type: 'table', is_bordered: true, is_striped: true, is_compact: true,
+            cells: [
+              [cell(t('bot:weather.tableMetric'), true), cell(t('bot:weather.tableValue'), true)],
+              [cell(`🌡️ ${t('bot:weather.temperature')}`), cell(`${value(result.temperature)} °C`)],
+              [cell(`${feelsIcon} ${t('bot:weather.feelsLike')}`), cell(`${value(result.feelsLike)} °C（${t(`bot:weather.feels.${feeling}`)}）`)],
+              [cell(`💧 ${t('bot:weather.humidity')}`), cell(`${value(result.humidity)}%`)],
+              [cell(`🌬️ ${t('bot:weather.wind')}`), cell(`${value(result.windKph)} km/h`)],
+              [cell(`🌧️ ${t('bot:weather.rain')}`), cell(`${value(result.precipitation)} mm`)],
+            ],
+          },
+        );
+      } else {
+        const rows = [
+          [cell(t('bot:weather.tableDate'), true), cell(t('bot:weather.tableWeather'), true), cell(t('bot:weather.tableTemp'), true), cell(t('bot:weather.tableRain'), true)],
+        ];
+        for (const day of result.days) {
+          const cond = weatherDescription(ctx, day.description, day.code, result.provider);
+          text += '\n\n' + t('bot:weather.day', { date: day.date, condition: cond,
+            min: value(day.min), max: value(day.max), rain: value(day.precipitation), probability: value(day.probability) });
+          rows.push([
+            cell(day.date.slice(5)),
+            cell(cond),
+            cell(`${value(day.min)}~${value(day.max)}°C`),
+            cell(`${value(day.precipitation)}mm · ${value(day.probability)}%`),
+          ]);
+        }
+        blocks.push({ type: 'table', is_bordered: true, is_striped: true, is_compact: true, cells: rows });
+      }
+      const sourceText = t('bot:weather.source', { source: t(`bot:weather.providers.${result.provider}`), at: new Intl.DateTimeFormat(language, {
         dateStyle: 'short', timeStyle: 'short', timeZone: result.location.timezone ?? 'UTC',
       }).format(new Date(result.observedAt ?? result.fetchedAt)) + ` (${result.location.timezone ?? 'UTC'})` });
-      if (result.model) text += '\n' + t('bot:weather.model');
-      if (result.fallback) text += '\n' + t('bot:weather.fallback');
+      text += '\n\n' + sourceText;
+      const footerLines = [sourceText];
+      if (result.model) { text += '\n' + t('bot:weather.model'); footerLines.push(t('bot:weather.model')); }
+      if (result.fallback) { text += '\n' + t('bot:weather.fallback'); footerLines.push(t('bot:weather.fallback')); }
+      blocks.push({ type: 'footer', text: footerLines.join('\n') });
       keyboard.text(t(mode === 'current' ? 'bot:weather.forecast' : 'bot:weather.now'), callbackData(panel, mode === 'current' ? 'wforecast' : 'wcurrent')).row();
       if (supportedMessage(ctx)!.chat.type === 'private') {
         const saved = await lookupData(ctx, await executor.execute<{ revision: number; location: WeatherLocation | null }>(invocation(ctx, 'weather-default'), 'weather.default.get', {}));
@@ -1212,8 +1269,11 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         }
       }
     }
-    if (notice) text += '\n\n' + notice;
-    await displayPanel(panel, { text, keyboard }, supportedMessage(ctx)!.message_id);
+    if (notice) {
+      text += '\n\n' + notice;
+      blocks?.push({ type: 'paragraph', text: notice });
+    }
+    await displayPanel(panel, { text, ...(blocks ? { blocks } : {}), keyboard }, supportedMessage(ctx)!.message_id);
   }
   async function weatherCommand(ctx: Context, argument: string, forecast = false): Promise<void> {
     const request = parseWeatherIntent(argument, forecast);
@@ -1282,12 +1342,13 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     if (panel.value.kind !== 'sticker') throw new AppError('FORBIDDEN');
     const { info, delivery, busy, uncertain } = panel.value;
     const t = translator(panel.value.language);
-    const text = [t('bot:sticker.title'), info.kind === 'pack'
+    const bodyLines = [info.kind === 'pack'
       ? t('bot:sticker.pack', { title: plainValue(info.title ?? info.setName ?? ''), count: info.count })
       : [t('bot:sticker.single', { kind: t(`bot:sticker.kinds.${info.sourceKind}`), width: info.width, height: info.height }),
         ...(info.emoji ? [plainValue(info.emoji, 64)] : [])].join(' '),
     ...(!closed ? [t(info.kind === 'pack' ? 'bot:sticker.packLimit' : info.sourceKind === 'static' ? 'bot:sticker.hint' : 'bot:sticker.animationHint')] : []),
-    ...(notice ? [notice] : [])].join('\n');
+    ...(notice ? [notice] : [])];
+    const text = `${t('bot:sticker.title')}\n\n${bodyLines.join('\n')}`;
     const buttonRows: RichMessageButton[][] = [];
     if (closed) buttonRows.push([reopenButton('k', panel.binding.userId, panel.value.language)]);
     else if (busy) buttonRows.push([{ text: t('bot:sticker.cancel'), callback_data: callbackData(panel, 'stcancel'), style: 'danger' }]);
@@ -1447,7 +1508,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     const target = subconvTargets.find(target => target.id === options.target)!.label;
     const preset = subconvPresets.find(preset => preset.url === options.remoteConfig)?.label
       ?? t(options.remoteConfig ? 'bot:subconv.customPreset' : 'bot:subconv.empty');
-    let text = `${t('bot:subconv.title')}\n${t('bot:subconv.summary', {
+    let text = `${t('bot:subconv.title')}\n\n${t('bot:subconv.summary', {
       backend: backend ? plainValue(new URL(backend).host, 256) : t('bot:subconv.empty'), target, preset,
       count: subconvSourceCount(value.source), custom: value.customParams.length,
     })}`;
@@ -1463,12 +1524,25 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         })));
       }
     } else if (value.view === 'presets') {
+      const hasSelectedExtra = subconvPresets.some(p => p.group === 'extra' && p.url === options.remoteConfig);
+      const showExtra = value.showExtraPresets ?? hasSelectedExtra;
+      let lastGroup: string | undefined;
       for (const [index, preset] of subconvPresets.entries()) {
-        if (index === 0 || preset.group !== subconvPresets[index - 1]!.group) {
+        if (preset.group === 'extra') continue;
+        if (preset.group !== lastGroup) {
           buttonRowLabels[buttonRows.length] = [{ type: 'bold', text: t(`bot:subconv.presetGroups.${preset.group}`) }];
+          lastGroup = preset.group;
         }
         buttonRows.push([{ text: preset.label, callback_data: callbackData(panel, `upreset:${index}`),
           ...(preset.url === options.remoteConfig ? { style: 'primary' as const } : {}) }]);
+      }
+      buttonRows.push([{ text: t(showExtra ? 'bot:subconv.hidePresets' : 'bot:subconv.morePresets'), callback_data: callbackData(panel, 'upreextra') }]);
+      if (showExtra) {
+        for (const [index, preset] of subconvPresets.entries()) {
+          if (preset.group !== 'extra') continue;
+          buttonRows.push([{ text: preset.label, callback_data: callbackData(panel, `upreset:${index}`),
+            ...(preset.url === options.remoteConfig ? { style: 'primary' as const } : {}) }]);
+        }
       }
       buttonRows.push([inputButton('remoteConfig')]);
     } else if (value.view === 'options') {
@@ -1478,8 +1552,15 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         buttonRows.push([{ text: `${label(field)}: ${t(`bot:subconv.states.${state === null ? 'default' : String(state)}`)}`,
           callback_data: callbackData(panel, `uflag:${index}`), ...(state === true ? { style: 'primary' as const } : {}) }]);
       }
-      buttonRows.push([0, 1].map(page => ({ text: `${page + 1}/2`, callback_data: callbackData(panel, `upage:${page}`),
-        ...(page === value.page ? { style: 'primary' as const } : {}) })));
+      buttonRows.push([
+        value.page === 0
+          ? { text: t('bot:panels.previous'), disabled: true }
+          : { text: t('bot:panels.previous'), callback_data: callbackData(panel, `upage:${value.page - 1}`) },
+        { text: t('bot:panels.page', { page: value.page + 1, pages: 2 }), disabled: true },
+        value.page === 1
+          ? { text: t('bot:panels.next'), disabled: true }
+          : { text: t('bot:panels.next'), callback_data: callbackData(panel, `upage:${value.page + 1}`) },
+      ]);
     } else if (value.view === 'filters') {
       for (const field of ['include', 'exclude', 'filename'] as const) {
         buttonRows.push([{ ...inputButton(field), text: `${label(field)}: ${t(options[field] ? 'bot:subconv.set' : 'bot:subconv.unset')}` }]);
@@ -1489,14 +1570,12 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       buttonRows.push([button('clear', 'uclear')]);
     } else if (value.result) {
       const result = value.result;
-      text = `${t('bot:subconv.title')}\n${t('bot:subconv.result', { count: result.sourceCount,
+      text = `${t('bot:subconv.title')}\n\n${t('bot:subconv.result', { count: result.sourceCount,
         target: subconvTargets.find(target => target.id === result.target)?.label ?? t('bot:subconv.customPreset'),
         backend: plainValue(result.backendHost, 256) })}\n${t('bot:subconv.copyHint')}`;
       if (result.url.length <= 256) buttonRows.push([{ text: t('bot:subconv.copy'), copy_text: { text: result.url } }]);
     }
-    text += `\n\n${t('bot:subconv.disclosure')}`;
-    if (value.view === 'result' && value.result?.skipsCertVerification === null) text += `\n${t('bot:subconv.scvUnknown')}`;
-    else if (value.view === 'result' ? value.result?.skipsCertVerification : options.scv) text += `\n${t('bot:subconv.scvWarning')}`;
+    if (value.view === 'result' && value.result?.skipsCertVerification === null) text += `\n\n${t('bot:subconv.scvUnknown')}`;
     if (notice) text += `\n\n${notice}`;
     if (value.view !== 'main') buttonRows.push([button('back', 'uhome')]);
     return { text, buttonRows, buttonRowLabels, ...(value.view === 'result' && value.result ? { preformatted: value.result.url } : {}) };
@@ -1621,7 +1700,10 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       }
       if (!await saveSubconv(ctx, panel, settings)) return;
     } else if (operation === 'upage') value.page = Number(argument);
-    else {
+    else if (operation === 'upreextra') {
+      const hasSelectedExtra = subconvPresets.some(p => p.group === 'extra' && p.url === value.snapshot.settings.options.remoteConfig);
+      value.showExtraPresets = !(value.showExtraPresets ?? hasSelectedExtra);
+    } else {
       value.view = operation === 'utargets' ? 'targets' : operation === 'upresets' ? 'presets'
         : operation === 'uoptions' ? 'options' : operation === 'ufilters' ? 'filters' : 'main';
       value.page = 0;
@@ -1654,7 +1736,10 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     switch (name) {
       case 'start': {
         const info = await resultData(ctx, await executor.execute(invocation(ctx), 'core.info', {}));
-        if (info) await send(ctx, t('bot:start'), new InlineKeyboard().url(t('bot:githubStarButton'), 'https://github.com/Misakamoe/Misaka0'));
+        if (info) {
+          const text = t('bot:start');
+          await send(ctx, text, new InlineKeyboard().url(t('bot:githubStarButton'), 'https://github.com/Misakamoe/Misaka0'), commandEntities(text));
+        }
         return;
       }
       case 'help': {
@@ -1672,8 +1757,12 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         if (reply && reply.chat.id !== message.chat.id) throw new AppError('INVALID_INPUT');
         const sender = reply?.sender_chat;
         const user = sender ? undefined : reply ? reply.from : ctx.from;
-        const content: RichText[] = [{ type: 'marked', text: t(reply ? 'bot:idInfo.reply' : 'bot:idInfo.self') }];
-        const row = (label: string, value: RichText) => { content.push('\n', `${t(`bot:idInfo.${label}`)} `, value); };
+        const content: RichText[] = [];
+        const pushLine = (...parts: RichText[]) => {
+          if (content.length) content.push('\n');
+          content.push(...parts);
+        };
+        const row = (label: string, value: RichText) => { pushLine(t(`bot:idInfo.${label}`), value); };
         const id = (label: string, value: number | undefined, missing = t('bot:idInfo.unavailable')) => {
           if (value === undefined || !Number.isSafeInteger(value) || value === 0) { row(label, missing); return; }
           row(label, { type: 'code', text: String(value) });
@@ -1681,19 +1770,22 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         if (sender) {
           row('name', plainValue(sender.type === 'private' ? [sender.first_name, sender.last_name].filter(Boolean).join(' ') : sender.title, 128));
           row('type', t(sender.type === 'channel' ? 'bot:idInfo.channel' : 'bot:idInfo.group'));
-          row('username', 'username' in sender && sender.username ? `@${plainValue(sender.username, 64)}` : t('bot:idInfo.unavailable'));
+          const uname = 'username' in sender && sender.username ? plainValue(sender.username, 64) : undefined;
+          row('username', uname ? { type: 'mention', text: `@${uname}`, username: uname } : t('bot:idInfo.unavailable'));
           id('senderChatId', sender.id);
-          content.push('\n', t('bot:idInfo.anonymous'));
+          pushLine(t('bot:idInfo.anonymous'));
         } else if (user) {
           row('name', plainValue([user.first_name, user.last_name].filter(Boolean).join(' '), 128));
           row('type', t(user.is_bot ? 'bot:idInfo.bot' : 'bot:idInfo.user'));
-          row('username', user.username ? `@${plainValue(user.username, 64)}` : t('bot:idInfo.unavailable'));
+          const uname = user.username ? plainValue(user.username, 64) : undefined;
+          row('username', uname ? { type: 'mention', text: `@${uname}`, username: uname } : t('bot:idInfo.unavailable'));
           id('userId', user.id);
-        } else content.push('\n', t('bot:idInfo.missing'));
+        } else pushLine(t('bot:idInfo.missing'));
         id('chatId', message.chat.id);
-        id('threadId', messageTopicId(message), t('bot:noThread'));
+        const topicId = messageTopicId(message);
+        if (topicId !== undefined) id('threadId', topicId);
         await call(() => bot.api.sendRichMessage(message.chat.id, { blocks: [{ type: 'paragraph', text: content }], skip_entity_detection: true }, {
-          message_thread_id: messageTopicId(message), reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true },
+          message_thread_id: topicId, reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true },
         }, signal));
         return;
       }
@@ -1725,11 +1817,12 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
           if (safeError(error).code !== 'UNAVAILABLE') throw error;
           // Fall back to plain text if Telegram rejects a rich-message block (e.g. date_time formatting).
           const plain = (rich.blocks ?? []).map(block => {
-            if (block.type !== 'paragraph') return '';
             const flatten = (node: RichText): string => typeof node === 'string' ? node
               : Array.isArray(node) ? node.map(flatten).join('')
                 : 'text' in node ? flatten(node.text as RichText) : '';
-            return flatten(block.text);
+            if (block.type === 'paragraph' || block.type === 'footer') return flatten(block.text);
+            if (block.type === 'table') return block.cells.map(row => row.map(c => c.text ? flatten(c.text) : '').join(' | ')).join('\n');
+            return '';
           }).filter(Boolean).join('\n\n');
           await send(ctx, plain || t('bot:noError'));
         }
@@ -1749,7 +1842,8 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         const chatId = privateChat ? Number(argument) : message.chat.id;
         if (privateChat && !/^-[1-9]\d*$/.test(argument) || !Number.isSafeInteger(chatId) || chatId >= 0
           || !privateChat && argument !== '' && argument !== String(chatId)) {
-          await send(ctx, t('bot:groups.usage')); return;
+          const usage = t('bot:groups.usage');
+          await send(ctx, usage, undefined, commandEntities(usage)); return;
         }
         await mutationReceipt(ctx, 'groups.authorize', await executor.execute<GroupMutationResult>(invocation(ctx), 'groups.authorize', {
           ...access.state(chatId),
@@ -1921,10 +2015,9 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     if (command.name === 'id') {
       const title = 'title' in post.chat && post.chat.title ? plainValue(post.chat.title) : '';
       const lines = [
-        t('bot:idInfo.title'),
-        `${t('bot:idInfo.type')}: ${t('bot:idInfo.channel')}`,
-        ...(title ? [`${t('bot:idInfo.chat')}: ${title}`] : []),
-        `${t('bot:idInfo.chatId')}: ${post.chat.id}`,
+        ...(title ? [`${t('bot:idInfo.name')}${title}`] : []),
+        `${t('bot:idInfo.type')}${t('bot:idInfo.channel')}`,
+        `${t('bot:idInfo.chatId')}${post.chat.id}`,
       ];
       await replyChannel(lines.join('\n'));
       return;

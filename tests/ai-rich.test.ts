@@ -275,11 +275,23 @@ describe('AI rich presentation safety', () => {
     expect(objects(aiAnswerContent(`[label](${url}a)`)).some(node => node.type === 'url')).toBe(false);
   });
 
-  it('does not auto-detect bare URLs, commands, mentions, email, phone numbers, or hashtags', () => {
-    const source = '/help @admin https://example.test test@example.test +12345678901 #tag $USD 4242424242424242';
-    expect(aiAnswerContent(source)).toEqual(literal(source));
-    expect(aiAnswerContent(`**${source}**`)).toEqual({
-      blocks: [paragraph({ type: 'bold', text: source })], skip_entity_detection: true,
+  it('renders bare URLs, commands, @mentions, and emails as native RichText entities while keeping phone/hashtag/cashtag literal', () => {
+    const source = '/help @admin https://example.test test@example.test mailto:dev@example.test +12345678901 #tag $USD 4242424242424242';
+    const content = aiAnswerContent(source);
+    expect(content).toEqual({
+      blocks: [paragraph([
+        { type: 'bot_command', text: '/help', bot_command: 'help' },
+        ' ',
+        { type: 'mention', text: '@admin', username: 'admin' },
+        ' ',
+        { type: 'url', text: 'https://example.test', url: 'https://example.test' },
+        ' ',
+        { type: 'email_address', text: 'test@example.test', email_address: 'test@example.test' },
+        ' ',
+        { type: 'email_address', text: 'mailto:dev@example.test', email_address: 'dev@example.test' },
+        ' +12345678901 #tag $USD 4242424242424242',
+      ])],
+      skip_entity_detection: false,
     });
   });
 

@@ -42,12 +42,12 @@ const checkpointSchema = z.strictObject({
   pending: z.array(z.strictObject({ id: z.string(), name: z.string(), arguments: z.record(z.string(), aiJsonValueSchema), skippedByLimit: z.boolean().optional() })).max(64),
   results: z.array(z.strictObject({ id: z.string(), name: z.string(), result: aiJsonValueSchema })).max(64),
   toolIndex: z.number().int().nonnegative(), error: z.string().optional(), automationId: z.string().optional(),
-  allowedTools: z.array(z.string()).max(24).optional(),
+  allowedTools: z.array(z.string()).max(48).optional(),
   files: z.array(aiJsonValueSchema).max(8).optional(),
   prefixId: z.string().max(128).optional(),
   policyKey: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   settingsRevision: z.number().int().nonnegative().optional(),
-  budget: z.strictObject({ maxInputTokens: z.number().int().positive(), maxOutputTokens: z.number().int().positive() }).optional(),
+  budget: z.strictObject({ maxInputTokens: z.number().int().positive().optional(), maxOutputTokens: z.number().int().positive().optional() }).optional(),
   inputDigests: z.array(z.strictObject({ reference: z.string().max(128), sha256: z.string().regex(/^[a-f0-9]{64}$/) })).max(5).optional(),
 });
 type Checkpoint = z.infer<typeof checkpointSchema>;
@@ -1623,14 +1623,18 @@ export class AiService implements AiTelegramPort {
     if (automation) {
       checkpoint.automationId = automation.id;
       checkpoint.allowedTools = [...automation.allowedTools];
-      checkpoint.budget = {
-        maxInputTokens: selected.preset.budget.maxInputTokens !== undefined
-          ? Math.min(automation.maxInputTokens, selected.preset.budget.maxInputTokens)
-          : automation.maxInputTokens,
-        maxOutputTokens: selected.preset.budget.maxOutputTokens !== undefined
-          ? Math.min(automation.maxOutputTokens, selected.preset.budget.maxOutputTokens)
-          : automation.maxOutputTokens,
-      };
+      const maxIn = automation.maxInputTokens !== undefined && selected.preset.budget.maxInputTokens !== undefined
+        ? Math.min(automation.maxInputTokens, selected.preset.budget.maxInputTokens)
+        : (automation.maxInputTokens ?? selected.preset.budget.maxInputTokens);
+      const maxOut = automation.maxOutputTokens !== undefined && selected.preset.budget.maxOutputTokens !== undefined
+        ? Math.min(automation.maxOutputTokens, selected.preset.budget.maxOutputTokens)
+        : (automation.maxOutputTokens ?? selected.preset.budget.maxOutputTokens);
+      if (maxIn !== undefined || maxOut !== undefined) {
+        checkpoint.budget = {
+          ...(maxIn !== undefined ? { maxInputTokens: maxIn } : {}),
+          ...(maxOut !== undefined ? { maxOutputTokens: maxOut } : {}),
+        };
+      }
       checkpoint.remainingMs = Math.min(checkpoint.remainingMs, Math.max(0, context.deadline - this.now()));
     }
     const run = store.runCreate(scope, { conversationId: conversation.id, actorId: context.actorId, presetId: selected.preset.id,

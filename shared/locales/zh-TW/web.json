@@ -54,7 +54,9 @@
       "limits": "限額與搜尋",
       "conversations": "對話紀錄",
       "envVars": "環境變數",
-      "sprites": "遠端沙箱"
+      "sprites": "遠端沙箱",
+      "models": "供應商與預設",
+      "tasks": "自動化任務"
     },
     "providers": {
       "title": "API 供應商",
@@ -335,7 +337,9 @@
         "emby_seasons": "Emby 查詢缺失季",
         "emby_subscribe": "Emby 提交求片",
         "sauce_search": "以圖搜圖",
-        "groups_send": "向群組或頻道傳送訊息"
+        "groups_send": "向群組或頻道傳送訊息",
+        "ai_automations_resume": "恢復任務",
+        "ai_automations_run": "立即執行任務"
       }
     },
     "searchStatus": {
@@ -647,6 +651,81 @@
         "MISSING_TARGET": "每個項目必須包含 url（HTTP/SSE）或 command（STDIO）。",
         "HTTPS_REQUIRED": "遠端 MCP 位址必須使用 HTTPS。"
       }
+    },
+    "tasks": {
+      "title": "自動化任務",
+      "help": "按排程或模組事件自動觸發御坂ゼロ執行指令，支援每日、每週、固定間隔、Cron 與單次任務，也可在 Telegram 中直接請 AI 建立",
+      "add": "+ 新建任務",
+      "newTitle": "新建自動化任務",
+      "editTitle": "編輯自動化任務",
+      "nameLabel": "任務名稱",
+      "namePlaceholder": "例如：每日早報",
+      "targetLabel": "投遞目標",
+      "targetPrivate": "目前管理員私聊",
+      "topicIdLabel": "話題 ID（可選）",
+      "optionalPlaceholder": "留空表示預設",
+      "instructionLabel": "執行指令（Prompt）",
+      "instructionPlaceholder": "例如：彙總今天的天氣與重點 RSS 訂閱，並用簡短清單回報給我",
+      "scheduleKind": "觸發方式",
+      "kinds": {
+        "daily": "每天定時",
+        "weekly": "每週定時",
+        "interval": "固定間隔",
+        "cron": "Cron 運算式",
+        "once": "單次定時",
+        "event": "模組事件"
+      },
+      "timeLabel": "執行時間",
+      "minutesLabel": "間隔分鐘數（5–43200）",
+      "cronLabel": "5 段 Cron 運算式（分 時 日 月 週）",
+      "onceAtLabel": "執行時間",
+      "eventLabel": "監聽事件",
+      "cooldownLabel": "冷卻時間（分鐘）",
+      "timeZoneLabel": "時區",
+      "weekdaysLabel": "選擇星期",
+      "wd0": "日",
+      "wd1": "一",
+      "wd2": "二",
+      "wd3": "三",
+      "wd4": "四",
+      "wd5": "五",
+      "wd6": "六",
+      "maxRunsLabel": "最大執行次數（可選）",
+      "unlimitedPlaceholder": "留空表示不限",
+      "expiresAtLabel": "過期時間（可選）",
+      "toolsLabel": "允許呼叫的工具",
+      "selectAllTools": "全選可用",
+      "clearTools": "清空",
+      "empty": "暫無自動化任務",
+      "runNow": "立即執行",
+      "runQueued": "已加入立即執行佇列",
+      "pause": "暫停",
+      "resume": "恢復",
+      "runsStat": "已執行 {{completed}} / {{max}}",
+      "unlimited": "不限",
+      "nextRun": "下次執行",
+      "lastRun": "上次執行",
+      "toolsCount": "{{count}} 個工具",
+      "deleteTitle": "刪除自動化任務",
+      "deleteHelp": "確認永久刪除任務「{{title}}」？此操作無法復原。",
+      "summaryDaily": "每天 {{time}}",
+      "summaryWeekly": "每週 {{days}} {{time}}",
+      "summaryInterval": "每 {{minutes}} 分鐘",
+      "summaryOnce": "單次 {{at}}",
+      "summaryEvent": "事件 {{event}}（冷卻 {{minutes}} 分鐘）",
+      "states": {
+        "active": "執行中",
+        "paused": "已暫停",
+        "completed": "已完成",
+        "unknown": "狀態未知"
+      },
+      "invalidForm": "請填寫任務名稱與執行指令",
+      "invalidTime": "請輸入有效的時間",
+      "invalidWeekly": "請至少選擇一個星期並填寫有效時間",
+      "invalidInterval": "請輸入 5 到 43200 之間的整數分鐘數",
+      "invalidCron": "Cron 運算式格式無效（需為標準 5 段格式，如 0 9 * * 1-5）",
+      "invalidMaxRuns": "最大執行次數需為 1 到 100000 的整數",
+      "invalidTarget": "請選擇有效的投遞目標"
     }
   },
   "auth": {

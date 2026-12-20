@@ -328,7 +328,7 @@ describe('offline Telegram admission and commands', () => {
     for (const command of ['/start', '/stats', '/id', '/commands', '/cancel']) await f.bot.handleUpdate(message(command, { thread: 42 }));
     expect(f.execute.mock.calls.map(call => call[1])).toEqual(['core.info', 'core.status', 'sticker.cancel']);
     expect(f.sent().every(call => call.payload.message_thread_id === 42)).toBe(true);
-    expect(f.messages.some(message => richText(message).includes('User ID:  1'))).toBe(true);
+    expect(f.messages.some(message => richText(message).includes('User ID: 1'))).toBe(true);
     expect(f.sent().some(call => String(call.payload.text).includes('Natural-language AI'))).toBe(false);
     expect(f.execute.mock.calls[0]![0]).toMatchObject({ actorId: 1, source: 'telegram', botId: me.id, chat: { id: 1, type: 'private', threadId: 42 }, language: 'en' });
   });
@@ -347,7 +347,7 @@ describe('offline Telegram admission and commands', () => {
     expect(serialized).not.toContain('copy_text');
     expect(serialized).not.toContain('"type":"button"');
     expect(response.reply_markup).toBeUndefined();
-    expect(serialized).not.toContain('"type":"mention"');
+    expect(serialized).toContain(JSON.stringify({ type: 'mention', text: '@alice_example', username: 'alice_example' }));
     expect(serialized).not.toContain('callback_data');
     expect(f.calls.at(-1)?.payload).toMatchObject({ reply_parameters: { message_id: update.message!.message_id } });
     expect(f.execute).not.toHaveBeenCalled();
@@ -375,7 +375,7 @@ describe('offline Telegram admission and commands', () => {
       reply_to_message: undefined, from: { id: 42, is_bot: false, first_name: 'Visible sender' },
       forward_origin: { type: 'user', date: 10, sender_user: { id: 99, is_bot: false, first_name: 'Original author' } } };
     await f.bot.handleUpdate(update);
-    expect(richText(f.last())).toContain('User ID:  42');
+    expect(richText(f.last())).toContain('User ID: 42');
     expect(JSON.stringify(f.last().rich_message)).not.toContain('"type":"code","text":"99"');
     expect(richText(f.last())).not.toContain('Original author');
   });
@@ -387,7 +387,7 @@ describe('offline Telegram admission and commands', () => {
       forward_origin: { type: 'hidden_user', date: 10, sender_user_name: 'Hidden original' } };
     await f.bot.handleUpdate(update);
     expect(richText(f.last())).toContain('Sender unavailable');
-    expect(richText(f.last())).toContain('Topic ID:  None');
+    expect(richText(f.last())).not.toContain('Topic ID:');
     expect(JSON.stringify(f.last().rich_message)).not.toContain('"type":"code","text":"55"');
     expect(richText(f.last())).not.toContain('Hidden original');
     expect(f.calls.at(-1)?.payload.message_thread_id).toBeUndefined();
@@ -397,7 +397,7 @@ describe('offline Telegram admission and commands', () => {
     const f = fixture(); const key = `${me.id}:1:1:0`;
     f.adapter.sessions.setInput(key, 'rssInput', { panelId: 'rss', messageId: 12, promptMessageId: 13 });
     await f.bot.handleUpdate(message('/id'));
-    expect(richText(f.last())).toContain('User ID:  1');
+    expect(richText(f.last())).toContain('User ID: 1');
     expect(JSON.stringify(f.last().rich_message)).toContain('"type":"code","text":"1"');
     expect(JSON.stringify(f.last().rich_message)).not.toContain('"type":"button"');
     expect(f.adapter.sessions.get(key)?.rssInput).toEqual({ panelId: 'rss', messageId: 12, promptMessageId: 13 });
@@ -678,28 +678,28 @@ describe('safe callbacks and bounded interaction', () => {
     expect(catalogue!.method).toBe('sendRichMessage');
     const pane = f.last();
     const privateCommands = commands.filter(command => !('group' in command && command.group));
-    const pages = Math.ceil(privateCommands.length / 6);
+    const pages = Math.ceil(privateCommands.length / 10);
     expectNativeCommands(catalogue!.payload.rich_message,
-      ['/start', '/help', '/帮助', '/幫助', '/ヘルプ', '/id', '/commands', '/cancel', '/settings', '/help']);
-    expect(richText(pane).split('\n').filter(line => /^\/\w+(?: \([^\n]+\))? - /.test(line))).toHaveLength(6);
+      ['/start', '/help', '/帮助', '/幫助', '/ヘルプ', '/id', '/commands', '/cancel', '/settings', '/stats', '/logs', '/addgroup', '/listgroups']);
+    expect(richText(pane).split('\n').filter(line => /^\/\w+(?: \([^\n]+\))? - /.test(line))).toHaveLength(10);
     expect(pane.reply_markup?.inline_keyboard ?? []).toEqual([]);
     expect(buttonRows(pane)).toHaveLength(1);
     const firstRow = buttonRows(pane)[0]!;
     expect(firstRow).toHaveLength(3);
-    expect(firstRow.map(button => button.text)).toEqual(['\u25c1 Prev', `1/${pages}`, 'Next \u25b7']);
+    expect(firstRow.map(button => button.text)).toEqual(['\u25c1', `1/${pages}`, '\u25b7']);
     expect(firstRow[0]).not.toHaveProperty('callback_data');
     expect(firstRow[1]).toHaveProperty('callback_data', buttonData(pane, 'pick'));
     await f.bot.handleUpdate(f.click('page:1', pane));
     expectNativeCommands(f.calls.filter(call => call.method === 'editMessageText').at(-1)!.payload.rich_message,
-      ['/stats', '/logs', '/addgroup', '/listgroups', '/webui', '/alias', '/别名', '/別名', '/エイリアス', '/help']);
-    expect(richText(pane)).toContain('/stats -');
-    expect(richText(pane).split('\n').filter(line => /^\/\w+(?: \([^\n]+\))? - /.test(line))).toHaveLength(6);
+      ['/webui', '/alias', '/别名', '/別名', '/エイリアス', '/rss', '/rate', '/weather', '/forecast', '/sticker', '/subconv', '/contact', '/relay']);
+    expect(richText(pane)).toContain('/webui -');
+    expect(richText(pane).split('\n').filter(line => /^\/\w+(?: \([^\n]+\))? - /.test(line))).toHaveLength(10);
     expect(buttonRows(pane)[0]![2]).toHaveProperty('callback_data');
     for (let page = 2; page < pages; page++) {
       await f.bot.handleUpdate(f.click(`page:${page}`, pane));
-      const expected = privateCommands.slice(page * 6, (page + 1) * 6);
+      const expected = privateCommands.slice(page * 10, (page + 1) * 10);
       expectNativeCommands(f.calls.filter(call => call.method === 'editMessageText').at(-1)!.payload.rich_message,
-        [...expected.flatMap(command => [`/${command.name}`, ...(f.aliases[command.name] ?? []).map(alias => `/${alias}`)]), '/help']);
+        expected.flatMap(command => [`/${command.name}`, ...(f.aliases[command.name] ?? []).map(alias => `/${alias}`)]));
       expect(richText(pane).split('\n').filter(line => /^\/\w+(?: \([^\n]+\))? - /.test(line))).toHaveLength(expected.length);
       if (page < pages - 1) expect(buttonRows(pane)[0]![2]).toHaveProperty('callback_data');
     }
@@ -765,7 +765,7 @@ describe('safe callbacks and bounded interaction', () => {
     const f = fixture();
     await f.bot.handleUpdate(message('/commands', { thread: 9 }));
     const pane = f.last(1, 9);
-    const pages = Math.ceil(commands.filter(command => !('group' in command && command.group)).length / 6);
+    const pages = Math.ceil(commands.filter(command => !('group' in command && command.group)).length / 10);
     const original = structuredClone(pane.rich_message);
     const stale = f.click('page:1', pane, { thread: 9 });
     await f.bot.handleUpdate(f.click('pick', pane, { user: 2, thread: 9 }));
@@ -778,8 +778,8 @@ describe('safe callbacks and bounded interaction', () => {
     await f.bot.handleUpdate(stale);
     expect(pane.rich_message).toEqual(selection);
     await f.bot.handleUpdate(f.click('page:1', pane, { thread: 9 }));
-    expect(richText(pane)).toContain('/stats -');
-    expect(buttonRows(pane)[0]!.map(button => button.text)).toEqual(['\u25c1 Prev', `2/${pages}`, 'Next \u25b7']);
+    expect(richText(pane)).toContain('/webui -');
+    expect(buttonRows(pane)[0]!.map(button => button.text)).toEqual(['\u25c1', `2/${pages}`, '\u25b7']);
     await f.bot.handleUpdate(f.click('pick', pane, { thread: 9 }));
     expect(buttonRows(pane)[0]![1]).toMatchObject({ text: '2', style: 'primary' });
     await f.bot.handleUpdate(f.click('page:1', pane, { thread: 9 }));
@@ -862,9 +862,9 @@ describe('safe callbacks and bounded interaction', () => {
     expect(f.calls.filter(call => call.method.startsWith('editMessage'))).toHaveLength(0);
     expect(f.calls.filter(call => call.method === 'answerCallbackQuery')).toHaveLength(6);
     await f.bot.handleUpdate(callback(data, { thread: 9 }, pane));
-    expect(richText(pane)).toContain('/stats -');
+    expect(richText(pane)).toContain('/webui -');
     await f.bot.handleUpdate(f.click('pick', pane, { thread: 9 }));
-    expect(richText(pane)).toContain(`Select page (2/${Math.ceil(commands.filter(command => !('group' in command && command.group)).length / 6)})`);
+    expect(richText(pane)).toContain(`Select page (2/${Math.ceil(commands.filter(command => !('group' in command && command.group)).length / 10)})`);
     await vi.advanceTimersByTimeAsync(600_001);
     await f.bot.handleUpdate(f.click('page:0', pane, { thread: 9 }));
     expect(richText(pane)).toContain('/help (');
@@ -1438,7 +1438,7 @@ describe('Unicode aliases and safe panel reopen', () => {
     const pane = f.last(10);
     expect(richText(pane)).toContain('/幫助');
     expectNativeCommands(f.sent()[0]!.payload.rich_message,
-      ['/start', '/help', '/帮助', '/幫助', '/ヘルプ', '/id', '/commands', '/cancel', '/settings', '/help']);
+      ['/start', '/help', '/帮助', '/幫助', '/ヘルプ', '/id', '/commands', '/cancel', '/settings', '/rss', '/rate', '/weather', '/forecast']);
     expect(richText(pane)).not.toContain('private_status');
     expect(f.aliasesFor.mock.calls.flat()).not.toContain('stats');
     expect(f.aliasesFor.mock.calls.flat()).not.toContain('alias');
@@ -1448,7 +1448,7 @@ describe('Unicode aliases and safe panel reopen', () => {
     expect(richText(pane)).toContain('/动态帮助');
     expect(richText(pane)).not.toContain('/幫助');
     expectNativeCommands(f.calls.filter(call => call.method === 'editMessageText').at(-1)!.payload.rich_message,
-      ['/start', '/help', '/动态帮助', '/id', '/commands', '/cancel', '/settings', '/help']);
+      ['/start', '/help', '/动态帮助', '/id', '/commands', '/cancel', '/settings', '/rss', '/rate', '/weather', '/forecast']);
     expect(f.sent()).toHaveLength(1);
   });
 

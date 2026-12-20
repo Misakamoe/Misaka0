@@ -9,6 +9,8 @@ export function richText(value: unknown): string {
     if ('type' in value && (value.type === 'buttons' || value.type === 'button')) return '';
     if ('blocks' in value && Array.isArray(value.blocks)) return value.blocks
       .filter(block => block?.type !== 'buttons').map(richText).join('\n\n');
+    if ('cells' in value && Array.isArray(value.cells)) return value.cells
+      .map(row => Array.isArray(row) ? row.map(richText).join(' | ') : '').join('\n');
     if ('text' in value) return richText(value.text);
     if ('markdown' in value) return richText(value.markdown);
   }

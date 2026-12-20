@@ -32,3 +32,14 @@
   line-height: 1.25;
   word-break: break-all;
 }
+
+.ai-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.ai-stack > section + section {
+  padding-top: 20px;
+  border-top: 1px solid var(--border-subtle, rgba(128, 128, 128, 0.2));
+}

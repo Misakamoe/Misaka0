@@ -53,22 +53,18 @@ describe('localized resource status', () => {
   for (const language of supportedLocales) {
     it(`${language}: renders full scoped resources with IEC bytes, CPU >100%, native time and normal bold sections`, () => {
       expect(systemMetricsSchema.parse(snapshot)).toEqual(snapshot);
-      const t = translator(language);
       const rich = statusMessage(status(snapshot), language);
       const text = richText(rich);
       const percent = new Intl.NumberFormat(language, { style: 'percent', maximumFractionDigits: 1 });
       expect(text).toContain(percent.format(1.7525));
       expect(text).toContain(percent.format(0.355));
       expect(text).toContain(percent.format(1.855));
-      for (const value of ['80 MiB', '24 MiB', '32 MiB', '108 MiB', '16 GiB', '6 GiB', '96 MiB', '128 MiB', '256 MiB']) expect(text).toContain(value);
-      for (const key of ['scopes.ancestor', 'scopes.current']) {
-        expect(text).toContain(t(`common:resources.${key}`));
-      }
-      expect(text).toContain(t('common:resources.pidsValue', { current: '0', limit: t('common:resources.limited', { value: '64' }), scope: t('common:resources.scopes.current') }));
+      for (const value of ['80 MiB', '24 MiB', '32 MiB', '16 GiB', '6 GiB', '96 MiB', '256 MiB']) expect(text).toContain(value);
+      expect(text).toContain('0 / 64');
       expect(text).not.toMatch(/NaN|undefined|null|\{\{|common:resources/);
       expect(text.length).toBeLessThan(4096);
       expect(rich.skip_entity_detection).toBe(true);
-      expect(rich.blocks?.every(block => block.type === 'paragraph')).toBe(true);
+      expect(rich.blocks?.some(block => block.type === 'table')).toBe(true);
       expect(JSON.stringify(rich)).not.toMatch(/"(?:markdown|html|parse_mode|heading|size)"/);
       expect(JSON.stringify(rich)).toContain('"type":"bold"');
       expect(JSON.stringify(rich)).toContain('"type":"date_time"');
@@ -81,12 +77,10 @@ describe('localized resource status', () => {
       expect(systemMetricsSchema.parse(empty)).toEqual(empty);
       let text = richText(statusMessage(status(empty), language));
       expect(text).toContain(t('common:resources.warmup'));
-      expect(text).toContain(t('common:resources.memoryValue', { available: t('common:resources.unavailable'), total: '16 GiB' }));
-      const pids = t('common:resources.pidsValue', { current: t('common:resources.unavailable'), limit: t('common:resources.unavailable'), scope: t('common:resources.scopes.unavailable') });
-      expect(text).toContain(pids);
+      expect(text).toContain(`${t('common:resources.unavailable')} / 16 GiB`);
       expect(text).not.toContain('0 B');
       empty.cgroup.memoryLimit = 'limited';
-      expect(richText(statusMessage(status(empty), language))).toContain(t('common:resources.limited', { value: t('common:resources.unavailable') }));
+      expect(richText(statusMessage(status(empty), language))).toContain(t('common:resources.unavailable'));
       const unlimited = structuredClone(empty);
       unlimited.intervalSeconds = 5;
       Object.assign(unlimited.cgroup, { cpuLimit: 'unlimited', memoryLimit: 'unlimited', swapLimit: 'unlimited', pidsLimitState: 'unlimited' });
@@ -107,9 +101,9 @@ describe('localized resource status', () => {
       input.cgroup.version = version;
       input.cgroup.state = 'unavailable';
       const rich = statusMessage(status(input), language);
-      const block = rich.blocks?.at(-1);
-      expect(richText(block)).toContain(translator(language)(`common:resources.${version === 'v1' ? 'v1Unavailable' : 'unavailable'}`));
-      expect(richText(block)).not.toMatch(/0 B|0%/);
+      const tableBlock = rich.blocks?.find(block => block.type === 'table' && JSON.stringify(block).includes(translator(language)('common:resources.cgroup')));
+      expect(richText(tableBlock)).toContain(translator(language)(`common:resources.${version === 'v1' ? 'v1Unavailable' : 'unavailable'}`));
+      expect(richText(tableBlock)).not.toMatch(/0 B|0%/);
     }
   });
 

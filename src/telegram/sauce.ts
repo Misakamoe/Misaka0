@@ -148,12 +148,15 @@ export function createSauceTelegramAdapter(bot: Bot, deps: {
   configuration: ConfigurationService;
   signal: AbortSignal;
 }) {
-  async function sendNotice(chatId: number, threadId: number | undefined, text: string): Promise<void> {
-    const threadOpt = threadId ? { message_thread_id: threadId } : {};
+  async function sendNotice(chatId: number, threadId: number | undefined, text: string, replyTo?: number): Promise<void> {
+    const opts = {
+      ...(threadId ? { message_thread_id: threadId } : {}),
+      ...(replyTo === undefined ? {} : { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } }),
+    };
     await bot.api.sendRichMessage(chatId, {
       blocks: [{ type: 'paragraph', text }],
       skip_entity_detection: true,
-    }, threadOpt, telegramSignal(deps.signal));
+    }, opts, telegramSignal(deps.signal));
   }
 
   async function command(ctx: Context, name: string, argument: string): Promise<boolean> {
@@ -169,7 +172,11 @@ export function createSauceTelegramAdapter(bot: Bot, deps: {
       : deps.configuration.settings().effective.defaultLanguage;
     const t = translator(language);
     const threadId = ctx.message?.is_topic_message ? ctx.message.message_thread_id : undefined;
-    const threadOpt = threadId ? { message_thread_id: threadId } : {};
+    const replyTo = ctx.message?.message_id;
+    const sendOpts = {
+      ...(threadId ? { message_thread_id: threadId } : {}),
+      ...(replyTo === undefined ? {} : { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } }),
+    };
 
     const inv = createInvocation({
       actorId: from.id,
@@ -182,13 +189,13 @@ export function createSauceTelegramAdapter(bot: Bot, deps: {
     });
 
     if (!deps.sauce.isChatAllowed(inv)) {
-      await sendNotice(chat.id, threadId, t('bot:sauce.forbidden'));
+      await sendNotice(chat.id, threadId, t('bot:sauce.forbidden'), replyTo);
       return true;
     }
 
     const candidate = extractImageCandidate(ctx.message) ?? extractImageCandidate(ctx.message?.reply_to_message);
     if (!candidate) {
-      await sendNotice(chat.id, threadId, t('bot:sauce.usage'));
+      await sendNotice(chat.id, threadId, t('bot:sauce.usage'), replyTo);
       return true;
     }
 
@@ -197,7 +204,7 @@ export function createSauceTelegramAdapter(bot: Bot, deps: {
       const bytes = await downloadTelegramImage(bot, deps.token, candidate.fileId, deps.signal);
       const result = await deps.sauce.searchByBytes(inv, bytes, candidate.mimeType, { engine, limit: 5 });
       if (!result.matches.length) {
-        await sendNotice(chat.id, threadId, t('bot:sauce.noMatch'));
+        await sendNotice(chat.id, threadId, t('bot:sauce.noMatch'), replyTo);
         return true;
       }
 
@@ -206,15 +213,15 @@ export function createSauceTelegramAdapter(bot: Bot, deps: {
         const preview = await deps.sauce.fetchPreviewImage(bestThumb, deps.signal);
         if (preview) {
           try {
-            await bot.api.sendRichMessage(chat.id, buildResultRichContent(t, result, new InputFile(preview.bytes, preview.name)), threadOpt, telegramSignal(deps.signal));
+            await bot.api.sendRichMessage(chat.id, buildResultRichContent(t, result, new InputFile(preview.bytes, preview.name)), sendOpts, telegramSignal(deps.signal));
             return true;
           } catch { /* fall through to text-only rich card */ }
         }
       }
 
-      await bot.api.sendRichMessage(chat.id, buildResultRichContent(t, result), threadOpt, telegramSignal(deps.signal));
+      await bot.api.sendRichMessage(chat.id, buildResultRichContent(t, result), sendOpts, telegramSignal(deps.signal));
     } catch {
-      await sendNotice(chat.id, threadId, t('bot:sauce.failed'));
+      await sendNotice(chat.id, threadId, t('bot:sauce.failed'), replyTo);
     }
     return true;
   }

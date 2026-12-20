@@ -3,26 +3,55 @@ import type { Locale, RuntimeStatus } from '../../shared/schemas/index.js';
 import { formatDateTime, resolveBotTimeZone } from '../../shared/time.js';
 import { translator } from '../i18n.js';
 import { plainValue } from './effects.js';
-import { panelContent } from './rich.js';
+
+function formatUptime(seconds: number): string {
+  const total = Math.max(0, Math.floor(seconds));
+  const days = Math.floor(total / 86_400);
+  const hours = Math.floor((total % 86_400) / 3_600);
+  const minutes = Math.floor((total % 3_600) / 60);
+  const secs = total % 60;
+  const parts: string[] = [];
+  if (days) parts.push(`${days}d`);
+  if (hours || days) parts.push(`${hours}h`);
+  if (minutes || hours || days) parts.push(`${minutes}m`);
+  if (!days) parts.push(`${secs}s`);
+  return parts.join(' ');
+}
 
 export function statusMessage(status: RuntimeStatus, language: Locale): InputRichMessage {
   const t = translator(language);
   const r = (key: string, parameters?: Record<string, unknown>) => t(`common:resources.${key}`, parameters);
-  const core = t('bot:stats', {
-    uptime: Math.floor(status.uptimeSeconds), updates: status.updateCount, groups: status.authorizedGroupCount,
-    polling: t(`common:states.${status.polling}`), http: t(`common:states.${status.http}`),
-    apiError: status.lastApiError ? plainValue(status.lastApiError.code, 64) : t('bot:noError'),
+  const cell = (text: RichText, header = false) => ({
+    text,
+    align: 'left' as const,
+    valign: 'top' as const,
+    ...(header ? { is_header: true as const } : {}),
   });
-  const blocks: InputRichMessage['blocks'] = [...panelContent(core).blocks];
-  const section = (title: string, rows: string[]) => {
-    const text: RichText = [{ type: 'bold', text: title }, '\n' + rows.join('\n')];
-    blocks.push({ type: 'paragraph', text });
-  };
+
+  const blocks: InputRichMessage['blocks'] = [
+    { type: 'paragraph', text: { type: 'bold', text: t('bot:statsTable.title') } },
+    {
+      type: 'table',
+      is_bordered: true,
+      is_striped: true,
+      is_compact: true,
+      cells: [
+        [cell(t('bot:statsTable.metric'), true), cell(t('bot:statsTable.value'), true)],
+        [cell(t('bot:statsTable.uptime')), cell(formatUptime(status.uptimeSeconds))],
+        [cell(t('bot:statsTable.updates')), cell(String(status.updateCount))],
+        [cell(t('bot:statsTable.groups')), cell(String(status.authorizedGroupCount))],
+        [cell(t('bot:statsTable.polling')), cell(`${t(`common:states.${status.polling}`)} / HTTP ${t(`common:states.${status.http}`)}`)],
+        [cell(t('bot:statsTable.apiError')), cell(status.lastApiError ? { type: 'code', text: plainValue(status.lastApiError.code, 64) } : t('bot:noError'))],
+      ],
+    },
+  ];
+
   const snapshot = status.resources;
   if (!snapshot) {
-    section(r('title'), [r('unavailable')]);
+    blocks.push({ type: 'paragraph', text: [{ type: 'bold', text: r('title') }, '\n', r('unavailable')] });
     return { blocks, skip_entity_detection: true };
   }
+
   const number = new Intl.NumberFormat(language, { maximumFractionDigits: 2 });
   const percent = new Intl.NumberFormat(language, { style: 'percent', maximumFractionDigits: 1 });
   const numeric = (value: number | null) => value === null ? r('unavailable') : number.format(value);
@@ -32,41 +61,42 @@ export function statusMessage(status: RuntimeStatus, language: Locale): InputRic
     const exponent = value === 0 ? 0 : Math.min(Math.floor(Math.log(value) / Math.log(1024)), units.length - 1);
     return `${number.format(value / 1024 ** exponent)} ${units[exponent]}`;
   };
-  const cpu = (value: number | null, interval = snapshot.intervalSeconds) => value === null ? r(interval === null ? 'warmup' : 'unavailable') : percent.format(value / 100);
+  const cpu = (value: number | null, interval = snapshot.intervalSeconds) =>
+    value === null ? r(interval === null ? 'warmup' : 'unavailable') : percent.format(value / 100);
   const limit = (state: 'limited' | 'unlimited' | 'unavailable', value: number | null, format = bytes) =>
-    state !== 'limited' ? r(state) : r('limited', { value: format(value) });
-  const row = (key: string, value: string) => `${r(key)}: ${value}`;
+    state !== 'limited' ? r(state) : format(value);
+
   const { process, system, cgroup } = snapshot;
+  const resourceRows = [
+    [cell(r('title'), true), cell(t('bot:statsTable.value'), true)],
+    [cell(`${r('process')} CPU / RSS`), cell(`${cpu(process.cpuPercent)} · ${bytes(process.rssBytes)}`)],
+    [cell(`${r('process')} ${r('heap')}`), cell(`${bytes(process.heapUsedBytes)} / ${bytes(process.heapTotalBytes)}`)],
+    [cell(`${r('system')} CPU`), cell(`${system.logicalCpus === null ? r('unavailable') : cpu(system.cpuPercent)} (${numeric(system.availableCpus)}/${numeric(system.logicalCpus)})`)],
+    [cell(`${r('system')} ${r('memory')}`), cell(`${bytes(system.memoryAvailableBytes)} / ${bytes(system.memoryTotalBytes)}`)],
+  ];
+
+  if (cgroup.version === 'v2' && cgroup.state !== 'unavailable') {
+    const cgCpu = cgroup.cpuScope === 'unavailable' || cgroup.state === 'partial' && cgroup.cpuPercent === null
+      ? r('unavailable') : cpu(cgroup.cpuPercent, cgroup.cpuIntervalSeconds);
+    const cgMemLimit = limit(cgroup.memoryLimit, cgroup.memoryLimitBytes);
+    const cgPidLimit = limit(cgroup.pidsLimitState, cgroup.pidsLimit, numeric);
+    resourceRows.push(
+      [cell(`${r('cgroup')} CPU`), cell(`${cgCpu} (${limit(cgroup.cpuLimit, cgroup.cpuQuotaCores, v => r('cores', { value: numeric(v) }))})`)],
+      [cell(`${r('cgroup')} ${r('memory')}`), cell(`${bytes(cgroup.memoryCurrentBytes)} / ${cgMemLimit}`)],
+      [cell(`${r('cgroup')} ${r('pids')}`), cell(`${numeric(cgroup.pidsCurrent)} / ${cgPidLimit}`)],
+    );
+  } else {
+    resourceRows.push([cell(r('cgroup')), cell(r(cgroup.version === 'v1' ? 'v1Unavailable' : 'unavailable'))]);
+  }
+
+  blocks.push({ type: 'table', is_bordered: true, is_striped: true, is_compact: true, cells: resourceRows });
+
   const timeZone = status.botTimeZone ?? resolveBotTimeZone(globalThis.process.env.TZ);
   const date = formatDateTime(snapshot.sampledAt, language, timeZone, { dateStyle: 'medium', timeStyle: 'medium' });
-  section(r('process'), [
-    row('cpu', cpu(process.cpuPercent)),
-    row('rss', bytes(process.rssBytes)),
-    row('heap', r('heapValue', { used: bytes(process.heapUsedBytes), total: bytes(process.heapTotalBytes), limit: bytes(process.heapLimitBytes) })),
-  ]);
-  section(r('system'), [
-    row('cpu', system.logicalCpus === null ? r('unavailable') : cpu(system.cpuPercent)),
-    row('cpus', r('cpusValue', { logical: numeric(system.logicalCpus), available: numeric(system.availableCpus) })),
-    row('memory', r('memoryValue', { available: bytes(system.memoryAvailableBytes), total: bytes(system.memoryTotalBytes) })),
-  ]);
-  if (cgroup.version !== 'v2' || cgroup.state === 'unavailable') {
-    blocks.push({ type: 'paragraph', text: [
-      { type: 'bold', text: r('cgroup') }, '\n', r(cgroup.version === 'v1' ? 'v1Unavailable' : 'unavailable'),
-      '\n', r('sampledAt') + ': ', { type: 'date_time', text: date, unix_time: Math.floor(Date.parse(snapshot.sampledAt) / 1000), date_time_format: 'DT' },
-    ] });
-  } else {
-    const cgroupRows = [
-      row('cpu', r('cgroupCpuValue', { usage: cgroup.cpuScope === 'unavailable' || cgroup.state === 'partial' && cgroup.cpuPercent === null
-        ? r('unavailable') : cpu(cgroup.cpuPercent, cgroup.cpuIntervalSeconds),
-        quota: limit(cgroup.cpuLimit, cgroup.cpuQuotaCores, value => r('cores', { value: numeric(value) })), scope: r(`scopes.${cgroup.cpuScope}`) })),
-      row('memory', r('cgroupMemoryValue', { current: bytes(cgroup.memoryCurrentBytes), peak: bytes(cgroup.memoryPeakBytes),
-        limit: limit(cgroup.memoryLimit, cgroup.memoryLimitBytes), scope: r(`scopes.${cgroup.memoryScope}`) })),
-      row('pids', r('pidsValue', { current: numeric(cgroup.pidsCurrent), limit: limit(cgroup.pidsLimitState, cgroup.pidsLimit, numeric), scope: r(`scopes.${cgroup.pidsScope}`) })),
-    ];
-    blocks.push({ type: 'paragraph', text: [
-      { type: 'bold', text: r('cgroup') }, '\n', cgroupRows.join('\n'),
-      '\n', r('sampledAt') + ': ', { type: 'date_time', text: date, unix_time: Math.floor(Date.parse(snapshot.sampledAt) / 1000), date_time_format: 'DT' },
-    ] });
-  }
+  blocks.push({
+    type: 'footer',
+    text: [r('sampledAt'), ': ', { type: 'date_time', text: date, unix_time: Math.floor(Date.parse(snapshot.sampledAt) / 1000), date_time_format: 'DT' }],
+  });
+
   return { blocks, skip_entity_detection: true };
 }
