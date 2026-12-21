@@ -21,7 +21,6 @@
     "swap": "交换区",
     "pids": "进程数",
     "availability": "状态",
-    "heapValue": "已用 {{used}} / 已分配 {{total}} / 上限 {{limit}}",
     "cpusValue": "逻辑 {{logical}} / 可用 {{available}}",
     "loadValue": "1m {{one}} / 5m {{five}} / 15m {{fifteen}}",
     "memoryValue": "可用 {{available}} / 总计 {{total}}",

@@ -97,10 +97,13 @@ select {
   -webkit-appearance: none;
   padding-right: 36px;
   cursor: pointer;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M5 6.1L8 3.1l3 3M5 9.9L8 12.9l3-3' stroke='%238e9e99' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M5 6.1L8 3.1l3 3M5 9.9L8 12.9l3-3' stroke='%238aa2b8' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 12px center;
   background-size: 16px 16px;
+}
+select:focus {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M5 6.1L8 3.1l3 3M5 9.9L8 12.9l3-3' stroke='%23b8e2ff' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 @supports (appearance: base-select) {
   select, select::picker(select) {
@@ -156,7 +159,7 @@ input[readonly], select:disabled, input:disabled, textarea:disabled {
   color: var(--muted);
   cursor: not-allowed;
 }
-input[aria-invalid='true'], .has-error input, .has-error select {
+input[aria-invalid='true'] {
   border-color: var(--danger);
   background-color: var(--surface);
 }
@@ -260,14 +263,13 @@ input[type='checkbox']:focus-visible {
   min-width: 136px;
 }
 .preferences-form .miuix-select,
-.schema-editor .miuix-select,
 .ai-form-grid .miuix-select { display: block; width: 100%; }
 .miuix-select-trigger {
   width: 100%;
   justify-content: space-between;
   gap: 10px;
   min-height: 42px;
-  padding: 9px 14px;
+  padding: 9px 12px 9px 14px;
   border: 1px solid var(--glass-outline);
   border-radius: var(--radius-sm);
   background: var(--glass-control);
@@ -300,22 +302,6 @@ input[type='checkbox']:focus-visible {
 .miuix-select.open .miuix-select-chevron {
   transform: rotate(180deg);
   color: var(--accent-hi);
-}
-.miuix-select.compact { min-width: 96px; }
-.miuix-select.compact .miuix-select-trigger {
-  min-height: 36px;
-  padding: 6px 12px;
-  font-size: .8rem;
-  border-radius: var(--radius-sm);
-  background: var(--glass-card);
-  border: 1px solid var(--glass-outline);
-}
-.miuix-select.compact .miuix-select-trigger:hover:not(:disabled) {
-  background: var(--subtle);
-}
-.miuix-select.compact.open .miuix-select-trigger,
-.miuix-select.compact .miuix-select-trigger:focus-visible {
-  border-color: var(--accent-hi);
 }
 .miuix-select-menu {
   position: fixed;
@@ -366,7 +352,7 @@ h1, h2, h3, p { margin-top: 0; }
 h1 { font-size: clamp(1.6rem, 2.8vw, 2.05rem); letter-spacing: -.03em; font-weight: 660; line-height: 1.2; }
 h2 { font-size: 1.02rem; font-weight: 620; letter-spacing: -.015em; }
 p { line-height: 1.62; }
-code, .mono, .metrics dd {
+code, .mono {
   font-family: "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   font-variant-numeric: tabular-nums;
 }

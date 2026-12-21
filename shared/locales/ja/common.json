@@ -21,7 +21,6 @@
     "swap": "スワップ",
     "pids": "プロセス数",
     "availability": "状態",
-    "heapValue": "使用 {{used}} / 割当 {{total}} / 上限 {{limit}}",
     "cpusValue": "論理 {{logical}} / 利用可 {{available}}",
     "loadValue": "1m {{one}} / 5m {{five}} / 15m {{fifteen}}",
     "memoryValue": "空き {{available}} / 合計 {{total}}",

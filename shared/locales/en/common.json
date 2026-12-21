@@ -21,7 +21,6 @@
     "swap": "Swap",
     "pids": "Processes",
     "availability": "Status",
-    "heapValue": "{{used}} used / {{total}} alloc / {{limit}} max",
     "cpusValue": "{{logical}} logical / {{available}} available",
     "loadValue": "1m {{one}} / 5m {{five}} / 15m {{fifteen}}",
     "memoryValue": "{{available}} free / {{total}} total",

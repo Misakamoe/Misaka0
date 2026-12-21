@@ -249,7 +249,6 @@
     "memoryUsage": "用法：/memory、/memory remember <内容>、/memory update <ID> <内容>、/memory delete <ID>",
     "memoryRow": "{{name}}\n{{text}}\nID：{{id}} · v{{revision}}",
     "tasksTitle": "定时任务",
-    "tasksUsage": "用法：/tasks、/tasks run <ID>、/tasks pause <ID>、/tasks resume <ID>、/tasks remove <ID>",
     "pause": "暂停",
     "nextRun": "下次执行：",
     "adminTitle": "御坂网络 AI",
@@ -401,7 +400,6 @@
     "anonymous": "匿名群/频道消息，无个人 ID",
     "missing": "无法获取发送方信息"
   },
-  "noThread": "无",
   "provider": {
     "NOT_CONFIGURED": "尚未配置该数据源",
     "AUTH": "数据源密钥校验失败",

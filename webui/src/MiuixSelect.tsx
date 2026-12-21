@@ -12,7 +12,6 @@ export function MiuixSelect({
   options,
   onChange,
   disabled,
-  compact,
   ariaLabel,
   ariaDescribedBy,
 }: {
@@ -21,7 +20,6 @@ export function MiuixSelect({
   options: readonly MiuixSelectOption[];
   onChange: (value: string) => void;
   disabled?: boolean;
-  compact?: boolean;
   ariaLabel?: string;
   ariaDescribedBy?: string;
 }) {
@@ -144,7 +142,7 @@ export function MiuixSelect({
     document.body,
   ) : null;
 
-  return <div ref={rootRef} className={`miuix-select${compact ? ' compact' : ''}${open ? ' open' : ''}`}>
+  return <div ref={rootRef} className={`miuix-select${open ? ' open' : ''}`}>
     <button
       ref={triggerRef}
       id={id}

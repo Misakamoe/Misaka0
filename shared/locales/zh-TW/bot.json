@@ -249,7 +249,6 @@
     "memoryUsage": "用法：/memory、/memory remember <內容>、/memory update <ID> <內容>、/memory delete <ID>",
     "memoryRow": "{{name}}\n{{text}}\nID：{{id}} · v{{revision}}",
     "tasksTitle": "定時任務",
-    "tasksUsage": "用法：/tasks、/tasks run <ID>、/tasks pause <ID>、/tasks resume <ID>、/tasks remove <ID>",
     "pause": "暫停",
     "nextRun": "下次執行：",
     "adminTitle": "御坂網路 AI",
@@ -401,7 +400,6 @@
     "anonymous": "匿名群/頻道訊息，無個人 ID",
     "missing": "無法取得傳送方資訊"
   },
-  "noThread": "無",
   "provider": {
     "NOT_CONFIGURED": "尚未設定該資料來源",
     "AUTH": "資料來源金鑰驗證失敗",

@@ -51,13 +51,11 @@ const STATIONS: Array<[number, number]> = [
 ];
 
 const CARD_SELECTOR = [
-  '.surface-card',
   '.bento-card',
   '.module-card',
   '.log-line',
   '.authorize-form',
   '.empty-state',
-  '.schema-editor',
   '.preferences-form',
   '.ai-overview',
   '.ai-card',

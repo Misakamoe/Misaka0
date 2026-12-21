@@ -249,7 +249,6 @@
     "memoryUsage": "Usage: /memory, /memory remember <text>, /memory update <id> <text>, /memory delete <id>",
     "memoryRow": "{{name}}\n{{text}}\nID: {{id}} · v{{revision}}",
     "tasksTitle": "Scheduled Tasks",
-    "tasksUsage": "Usage: /tasks, /tasks run <ID>, /tasks pause <ID>, /tasks resume <ID>, /tasks remove <ID>",
     "pause": "Pause",
     "nextRun": "Next run: ",
     "adminTitle": "Misaka Network AI",
@@ -401,7 +400,6 @@
     "anonymous": "Anonymous group/channel message; no user ID.",
     "missing": "Sender unavailable."
   },
-  "noThread": "None",
   "provider": {
     "NOT_CONFIGURED": "Provider not configured.",
     "AUTH": "Provider authentication failed.",

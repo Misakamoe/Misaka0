@@ -21,7 +21,6 @@
     "swap": "交換空間",
     "pids": "程序數",
     "availability": "狀態",
-    "heapValue": "已用 {{used}} / 已配置 {{total}} / 上限 {{limit}}",
     "cpusValue": "邏輯 {{logical}} / 可用 {{available}}",
     "loadValue": "1m {{one}} / 5m {{five}} / 15m {{fifteen}}",
     "memoryValue": "可用 {{available}} / 總計 {{total}}",

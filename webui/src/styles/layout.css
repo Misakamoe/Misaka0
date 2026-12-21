@@ -197,15 +197,12 @@ nav button[aria-current='page'] .nav-icon { opacity: 1; }
 button:hover .danger-glyph { color: var(--danger); opacity: 1; }
 
 
-.surface-card,
 .table-scroll,
 .bento-card,
-.metrics > div,
 .module-card,
 .log-line,
 .authorize-form,
 .empty-state,
-.schema-editor,
 .preferences-form,
 .ai-overview,
 .ai-card,
@@ -213,12 +210,6 @@ button:hover .danger-glyph { color: var(--danger); opacity: 1; }
   background: var(--surface);
   border: 1px solid var(--glass-outline);
   box-shadow: var(--glass-rim), var(--shadow-sm);
-}
-
-.surface-card {
-  border-radius: var(--radius-md);
-  overflow: hidden;
-  margin-bottom: 20px;
 }
 
 table { border-collapse: collapse; width: 100%; font-size: .86rem; }

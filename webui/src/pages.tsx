@@ -502,15 +502,7 @@ function CoreSettings({ onDirty }: { onDirty(value: boolean): void }) {
       <div className="settings-card-heading"><h2 id="core-card-title">{t('settings.title')}</h2><p className="help">{t('settings.description')}</p></div>
       {error && <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p>{error === 'CONFLICT' && <button type="button" onClick={() => setVersion((v) => v + 1)}>{t('common:actions.refresh')}</button>}</div>}
       {saved && <TransientStatus>{t('state.saved')}</TransientStatus>}
-      <div className="field-label">
-        <span className="field-label-title">
-          <span className="setting-row-icon" aria-hidden="true">
-            <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><circle cx="10" cy="10" r="3" /><path d="M10 2.5v2M10 15.5v2M17.5 10h-2M4.5 10h-2m12.8-5.3-1.4 1.4m-7.8 7.8-1.4 1.4m12.1 0-1.4-1.4m-7.8-7.8L4.2 4.7" /></svg>
-          </span>
-          <label htmlFor="core-default-language">{t('settings.defaultLanguage')}</label>
-        </span>
-      </div>
-      <MiuixSelect id="core-default-language" value={defaultLanguage} disabled={busy} ariaDescribedBy="core-default-language-help"
+      <MiuixSelect id="core-default-language" value={defaultLanguage} disabled={busy} ariaLabel={t('settings.defaultLanguage')} ariaDescribedBy="core-default-language-help"
         options={supportedLocales.map((locale) => ({ value: locale, label: t(`common:languages.${locale}`) }))}
         onChange={(next) => { const locale = next as Locale; setDefaultLanguage(locale); onDirty(locale !== snapshot.saved.defaultLanguage); setSaved(false); }} />
       <p className="help" id="core-default-language-help">{t('settings.defaultLanguageHelp')}</p>
@@ -617,15 +609,7 @@ function PreferenceForm({ initial, onDirty, onSaved }: { initial: Preference; on
     <div className="settings-card-heading"><h2 id="preferences-card-title">{t('preferences.title')}</h2><p className="help">{t('preferences.description')}</p></div>
     {error && <p role="alert" className="notice error">{t(`common:errors.${error}`)}</p>}
     {saved && <TransientStatus delay={8000}>{t(preference.menuSynced ? 'state.saved' : 'preferences.menuPending')}</TransientStatus>}
-    <div className="field-label">
-      <span className="field-label-title">
-        <span className="setting-row-icon" aria-hidden="true">
-          <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="10" cy="10" r="7" /><path d="M3.4 10h13.2M10 3a11 11 0 0 1 0 14M10 3a11 11 0 0 0 0 14" /></svg>
-        </span>
-        <label htmlFor="language-preference">{t('preferences.language')}</label>
-      </span>
-    </div>
-    <MiuixSelect id="language-preference" value={language} disabled={busy} ariaDescribedBy="language-help" options={languagePreferences.map((value) => ({ value, label: t(`common:languages.${value}`) }))} onChange={(next) => { const nextLang = next as LanguagePreference; setLanguage(nextLang); onDirty(nextLang !== preference.language); setSaved(false); }} />
+    <MiuixSelect id="language-preference" value={language} disabled={busy} ariaLabel={t('preferences.language')} ariaDescribedBy="language-help" options={languagePreferences.map((value) => ({ value, label: t(`common:languages.${value}`) }))} onChange={(next) => { const nextLang = next as LanguagePreference; setLanguage(nextLang); onDirty(nextLang !== preference.language); setSaved(false); }} />
     <p className="help" id="language-help">{t('preferences.languageHelp')}</p>
     <div className="form-footer" data-dirty={dirty ? 'true' : undefined}>
       <span className="help">{t(dirty ? 'state.dirty' : 'state.unchanged')}</span>
