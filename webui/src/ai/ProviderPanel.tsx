@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { resolveSearchEngine, type AiCredentialChange, type AiCredentialState, type AiProtocol, type AiProvider, type AiSettings } from '../../../shared/schemas/ai';
 import { aiProviderTestResultSchema, type AiProviderTestResult } from '../../../shared/schemas/ai-admin';
 import { action, errorCode } from '../api';
+import { MiuixSelect } from '../MiuixSelect';
 import { TransientStatus } from '../TransientStatus';
 
 interface ProviderTemplate {
@@ -339,9 +340,9 @@ export function ProviderPanel({
         </div>
         <div>
           <label htmlFor="ai-provider-protocol">{t('ai.fields.protocol')}</label>
-          <select id="ai-provider-protocol" value={protocol} disabled={disabled || testing} onChange={event => setProtocol(event.target.value as AiProtocol)}>
-            {protocols.map(item => <option key={item} value={item}>{t(`ai.protocols.${item}`)}</option>)}
-          </select>
+          <MiuixSelect id="ai-provider-protocol" value={protocol} disabled={disabled || testing}
+            options={protocols.map(item => ({ value: item, label: t(`ai.protocols.${item}`) }))}
+            onChange={value => setProtocol(value as AiProtocol)} />
         </div>
         <div className="full">
           <label htmlFor="ai-provider-url">{t('ai.fields.baseUrl')}</label>
@@ -350,10 +351,12 @@ export function ProviderPanel({
         </div>
         <div>
           <label htmlFor="ai-provider-cred-mode">{t('ai.providers.credentialSource')}</label>
-          <select id="ai-provider-cred-mode" value={credMode} disabled={disabled || testing} onChange={event => { setCredMode(event.target.value as 'vault' | 'env'); setClearVaultKey(false); }}>
-            <option value="vault">{t('ai.vault')}</option>
-            <option value="env">{t('ai.environment')}</option>
-          </select>
+          <MiuixSelect id="ai-provider-cred-mode" value={credMode} disabled={disabled || testing}
+            options={[
+              { value: 'vault', label: t('ai.vault') },
+              { value: 'env', label: t('ai.environment') },
+            ]}
+            onChange={value => { setCredMode(value as 'vault' | 'env'); setClearVaultKey(false); }} />
         </div>
         <div>
           <label htmlFor="ai-provider-cred-name">{t(credMode === 'vault' ? 'ai.providers.vaultName' : 'ai.providers.envName')}</label>

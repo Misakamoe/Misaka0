@@ -5,6 +5,7 @@ import {
   type AiCredentialChange, type AiCredentialState, type AiSearchEngine, type AiSettings,
 } from '../../../shared/schemas/ai';
 import { errorCode, validHttps } from '../api';
+import { MiuixSelect } from '../MiuixSelect';
 import { NumberInput } from '../NumberInput';
 
 const searchEngines: readonly { id: AiSearchEngine; needsKey: boolean; optionalKey?: boolean; needsUrl?: boolean; optionalUrl?: boolean; urlPlaceholder?: string }[] = [
@@ -230,9 +231,9 @@ export function LimitsSearchPanel({
       {searchEnabled && <div className="ai-form-grid">
         <div>
           <label htmlFor="ai-search-engine">{t('ai.limits.searchEngine')}</label>
-          <select id="ai-search-engine" value={searchEngine} disabled={disabled} onChange={event => onEngineChange(event.target.value as AiSearchEngine)}>
-            {searchEngines.map(item => <option key={item.id} value={item.id}>{t(`ai.limits.engines.${item.id}`)}</option>)}
-          </select>
+          <MiuixSelect id="ai-search-engine" value={searchEngine} disabled={disabled}
+            options={searchEngines.map(item => ({ value: item.id, label: t(`ai.limits.engines.${item.id}`) }))}
+            onChange={value => onEngineChange(value as AiSearchEngine)} />
         </div>
         <div>
           <label htmlFor="ai-search-max">{t('ai.limits.searchMaxResults')}</label>
@@ -246,10 +247,12 @@ export function LimitsSearchPanel({
         {(meta.needsKey || meta.optionalKey) && <>
           <div>
             <label htmlFor="ai-search-cred-mode">{t('ai.providers.credentialSource')}</label>
-            <select id="ai-search-cred-mode" value={credMode} disabled={disabled} onChange={event => setCredMode(event.target.value as 'vault' | 'env')}>
-              <option value="vault">{t('ai.vault')}</option>
-              <option value="env">{t('ai.environment')}</option>
-            </select>
+            <MiuixSelect id="ai-search-cred-mode" value={credMode} disabled={disabled}
+              options={[
+                { value: 'vault', label: t('ai.vault') },
+                { value: 'env', label: t('ai.environment') },
+              ]}
+              onChange={value => setCredMode(value as 'vault' | 'env')} />
           </div>
           <div>
             <label htmlFor="ai-search-cred-name">{t(credMode === 'vault' ? 'ai.providers.vaultName' : 'ai.providers.envName')}</label>

@@ -8,6 +8,7 @@ import {
 } from '../../../shared/schemas/ai-extensions';
 import { action, ApiError, authorizedGroups, errorCode, query } from '../api';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { MiuixSelect } from '../MiuixSelect';
 import { TransientStatus } from '../TransientStatus';
 import type { z } from 'zod';
 
@@ -341,10 +342,12 @@ export function SkillPanel({
         {groups.length > 0 && <div className="ai-form-grid" style={{ marginTop: 8, marginBottom: 8 }}>
           <div className="full">
             <label htmlFor="skill-scope-group">{t('ai.skills.extraGroupScope')}</label>
-            <select id="skill-scope-group" value={targetGroupId} disabled={locked} onChange={e => setTargetGroupId(e.target.value)}>
-              <option value="">{t('ai.skills.privateOnly')}</option>
-              {groups.map(g => <option key={g.id} value={String(g.id)}>{g.title || g.id} ({g.id})</option>)}
-            </select>
+            <MiuixSelect id="skill-scope-group" value={targetGroupId} disabled={locked}
+              options={[
+                { value: '', label: t('ai.skills.privateOnly') },
+                ...groups.map(g => ({ value: String(g.id), label: `${g.title || g.id} (${g.id})` })),
+              ]}
+              onChange={setTargetGroupId} />
           </div>
         </div>}
         <details style={{ marginBottom: 10 }}>

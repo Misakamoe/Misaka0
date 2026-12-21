@@ -4,6 +4,7 @@ import { groupPageSchema, type GroupPage } from '../../shared/schemas';
 import { aiProtocolSchema, type AiProtocol } from '../../shared/schemas/ai';
 import { aiPersonalSetupSchema, type AiPersonalSetup } from '../../shared/schemas/ai-admin';
 import { errorCode, query } from './api';
+import { MiuixSelect } from './MiuixSelect';
 
 const services = {
   openai: { protocol: 'openai-responses', baseUrl: 'https://api.openai.com/v1' },
@@ -74,12 +75,15 @@ export function AiSetupForm({ revision, disabled, clearSensitive, onDirty, onSav
     }}>
       <fieldset disabled={disabled}>
         <div className="schema-field"><label htmlFor="ai-setup-service">{t('ai.setup.service')}</label>
-          <select id="ai-setup-service" value={service} onChange={event => choose(event.target.value as keyof typeof services)}>
-            {(Object.keys(services) as (keyof typeof services)[]).map(value => <option key={value} value={value}>{t(`ai.setup.services.${value}`)}</option>)}
-          </select></div>
+          <MiuixSelect id="ai-setup-service" value={service} disabled={disabled}
+            options={(Object.keys(services) as (keyof typeof services)[]).map(value => ({ value, label: t(`ai.setup.services.${value}`) }))}
+            onChange={next => choose(next as keyof typeof services)} /></div>
         <p className="help">{t('ai.setup.destination')} <code style={{ overflowWrap: 'anywhere' }}>{baseUrl || t('state.noValue')}</code></p>
         <details open={service === 'custom' ? true : undefined}><summary>{t('ai.setup.customize')}</summary>
-          <div className="schema-field"><label htmlFor="ai-setup-protocol">{t('ai.fields.protocol')}</label><select id="ai-setup-protocol" value={protocol} onChange={event => { setProtocol(event.target.value as AiProtocol); setInvalid([]); }}>{aiProtocolSchema.options.map(value => <option key={value} value={value}>{t(`ai.options.${value}`)}</option>)}</select></div>
+          <div className="schema-field"><label htmlFor="ai-setup-protocol">{t('ai.fields.protocol')}</label>
+            <MiuixSelect id="ai-setup-protocol" value={protocol} disabled={disabled}
+              options={aiProtocolSchema.options.map(value => ({ value, label: t(`ai.options.${value}`) }))}
+              onChange={next => { setProtocol(next as AiProtocol); setInvalid([]); }} /></div>
           <div className="schema-field"><label htmlFor="ai-setup-url">{t('ai.fields.baseUrl')}</label><input id="ai-setup-url" type="url" value={baseUrl} maxLength={2048} onChange={event => { setBaseUrl(event.target.value); setInvalid([]); }} /></div>
         </details>
         <div className="schema-field"><label htmlFor="ai-setup-key">{t('ai.setup.apiKey')}</label><input ref={secret} id="ai-setup-key" type="password" maxLength={16_384} autoComplete="new-password" aria-describedby="ai-setup-key-help" onChange={event => { setSecretDirty(Boolean(event.target.value)); setInvalid([]); }} /><p id="ai-setup-key-help" className="help">{t('ai.writeOnly')}</p></div>

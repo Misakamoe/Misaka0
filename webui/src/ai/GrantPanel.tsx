@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AiGrant, AiSettings } from '../../../shared/schemas/ai';
 import { authorizedGroups, errorCode, query } from '../api';
+import { MiuixSelect } from '../MiuixSelect';
 
 interface GroupOption { id: number; title?: string; chatType?: 'group' | 'supergroup' | 'channel' }
 interface SubjectLabel { name?: string; username?: string }
@@ -134,17 +135,21 @@ export function GrantPanel({
       <div className="ai-form-grid">
         <div>
           <label htmlFor="ai-grant-kind">{t('ai.grants.kind')}</label>
-          <select id="ai-grant-kind" value={kind} disabled={disabled} onChange={event => { setKind(event.target.value as 'private' | 'group'); setSubjectId(''); }}>
-            <option value="private">{t('ai.grants.private')}</option>
-            <option value="group">{t('ai.grants.group')}</option>
-          </select>
+          <MiuixSelect id="ai-grant-kind" value={kind} disabled={disabled}
+            options={[
+              { value: 'private', label: t('ai.grants.private') },
+              { value: 'group', label: t('ai.grants.group') },
+            ]}
+            onChange={value => { setKind(value as 'private' | 'group'); setSubjectId(''); }} />
         </div>
         <div>
           <label htmlFor="ai-grant-subject">{t(kind === 'private' ? 'ai.grants.userId' : 'ai.grants.groupId')}</label>
-          {kind === 'group' && groups.length > 0 ? <select id="ai-grant-subject" value={subjectId} disabled={disabled} onChange={event => setSubjectId(event.target.value)}>
-            <option value="">{t('ai.grants.pickGroup')}</option>
-            {groups.map(group => <option key={group.id} value={String(group.id)}>{group.title ? `${group.title} (${group.id})` : group.id}</option>)}
-          </select> : <input id="ai-grant-subject" inputMode="numeric" value={subjectId} disabled={disabled} placeholder={kind === 'private' ? '123456789' : '-1001234567890'} onChange={event => setSubjectId(event.target.value)} />}
+          {kind === 'group' && groups.length > 0 ? <MiuixSelect id="ai-grant-subject" value={subjectId} disabled={disabled}
+            options={[
+              { value: '', label: t('ai.grants.pickGroup') },
+              ...groups.map(group => ({ value: String(group.id), label: group.title ? `${group.title} (${group.id})` : String(group.id) })),
+            ]}
+            onChange={setSubjectId} /> : <input id="ai-grant-subject" inputMode="numeric" value={subjectId} disabled={disabled} placeholder={kind === 'private' ? '123456789' : '-1001234567890'} onChange={event => setSubjectId(event.target.value)} />}
         </div>
       </div>
       <div className="button-row">

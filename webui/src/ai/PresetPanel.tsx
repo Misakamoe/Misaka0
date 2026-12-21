@@ -258,14 +258,14 @@ export function PresetPanel({
         </div>
         <div>
           <label htmlFor="ai-preset-provider">{t('ai.presets.provider')}</label>
-          <select id="ai-preset-provider" value={providerId} disabled={disabled} onChange={event => {
-            const nextProvider = settings.providers.find(provider => provider.id === event.target.value);
-            setProviderId(event.target.value);
-            if (nextProvider?.protocol !== 'google-generate-content' && nextProvider?.protocol !== 'openai-chat-completions') setInputs(current => current.filter(cap => cap !== 'audio'));
-            setAvailableModels([]); setModelsNotice(undefined);
-          }}>
-            {settings.providers.map(provider => <option key={provider.id} value={provider.id}>{provider.id} ({t(`ai.protocols.${provider.protocol}`)})</option>)}
-          </select>
+          <MiuixSelect id="ai-preset-provider" value={providerId} disabled={disabled}
+            options={settings.providers.map(provider => ({ value: provider.id, label: `${provider.id} (${t(`ai.protocols.${provider.protocol}`)})` }))}
+            onChange={value => {
+              const nextProvider = settings.providers.find(provider => provider.id === value);
+              setProviderId(value);
+              if (nextProvider?.protocol !== 'google-generate-content' && nextProvider?.protocol !== 'openai-chat-completions') setInputs(current => current.filter(cap => cap !== 'audio'));
+              setAvailableModels([]); setModelsNotice(undefined);
+            }} />
         </div>
         <div className="full">
           <label htmlFor="ai-preset-model">{t('ai.setup.model')}</label>
@@ -322,13 +322,15 @@ export function PresetPanel({
         </div>
         <div>
           <label htmlFor="ai-preset-reasoning">{t('ai.presets.reasoningEffort')}</label>
-          <select id="ai-preset-reasoning" value={reasoningEffort} disabled={disabled} onChange={event => setReasoningEffort(event.target.value as '' | AiReasoningEffort)}>
-            <option value="">{t('ai.presets.reasoningLevels.default')}</option>
-            <option value="low">{t('ai.presets.reasoningLevels.low')}</option>
-            <option value="medium">{t('ai.presets.reasoningLevels.medium')}</option>
-            <option value="high">{t('ai.presets.reasoningLevels.high')}</option>
-            <option value="xhigh">{t('ai.presets.reasoningLevels.xhigh')}</option>
-          </select>
+          <MiuixSelect id="ai-preset-reasoning" value={reasoningEffort} disabled={disabled}
+            options={[
+              { value: '', label: t('ai.presets.reasoningLevels.default') },
+              { value: 'low', label: t('ai.presets.reasoningLevels.low') },
+              { value: 'medium', label: t('ai.presets.reasoningLevels.medium') },
+              { value: 'high', label: t('ai.presets.reasoningLevels.high') },
+              { value: 'xhigh', label: t('ai.presets.reasoningLevels.xhigh') },
+            ]}
+            onChange={value => setReasoningEffort(value as '' | AiReasoningEffort)} />
         </div>
         <div>
           <label htmlFor="ai-preset-tool-calls">{t('ai.presets.maxToolCalls')}</label>
@@ -336,11 +338,13 @@ export function PresetPanel({
         </div>
         {chosenProvider?.protocol === 'openai-chat-completions' && <div>
           <label htmlFor="ai-preset-token-field">{t('ai.presets.chatTokenLimit')}</label>
-          <select id="ai-preset-token-field" value={chatTokenLimit} disabled={disabled} onChange={event => setChatTokenLimit(event.target.value as '' | 'max_tokens' | 'max_completion_tokens')}>
-            <option value="">{t('ai.presets.tokenFieldDefault')}</option>
-            <option value="max_tokens">max_tokens</option>
-            <option value="max_completion_tokens">max_completion_tokens</option>
-          </select>
+          <MiuixSelect id="ai-preset-token-field" value={chatTokenLimit} disabled={disabled}
+            options={[
+              { value: '', label: t('ai.presets.tokenFieldDefault') },
+              { value: 'max_tokens', label: 'max_tokens' },
+              { value: 'max_completion_tokens', label: 'max_completion_tokens' },
+            ]}
+            onChange={value => setChatTokenLimit(value as '' | 'max_tokens' | 'max_completion_tokens')} />
         </div>}
         <div className="full">
           <div className="ai-check-row">

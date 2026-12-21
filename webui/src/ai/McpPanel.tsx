@@ -8,6 +8,7 @@ import {
 } from '../../../shared/schemas/ai-extensions';
 import { action, ApiError, authorizedGroups, errorCode, query } from '../api';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { MiuixSelect } from '../MiuixSelect';
 import { TransientStatus } from '../TransientStatus';
 import type { z } from 'zod';
 
@@ -732,10 +733,12 @@ export function McpPanel({
 
         {groups.length > 0 && <div className="full">
           <label htmlFor="mcp-scope">{t('ai.mcp.fields.scope')}</label>
-          <select id="mcp-scope" value={editor.groupId} disabled={locked} onChange={e => setEditor({ ...editor, groupId: e.target.value, schemaDigest: undefined })}>
-            <option value="">{t('ai.skills.privateOnly')}</option>
-            {groups.map(g => <option key={g.id} value={String(g.id)}>{g.title || g.id} ({g.id})</option>)}
-          </select>
+          <MiuixSelect id="mcp-scope" value={editor.groupId} disabled={locked}
+            options={[
+              { value: '', label: t('ai.skills.privateOnly') },
+              ...groups.map(g => ({ value: String(g.id), label: `${g.title || g.id} (${g.id})` })),
+            ]}
+            onChange={value => setEditor({ ...editor, groupId: value, schemaDigest: undefined })} />
         </div>}
       </div>
 

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AiBusyPolicy, AiSettings } from '../../../shared/schemas/ai';
 import { errorCode } from '../api';
+import { MiuixSelect } from '../MiuixSelect';
 
 export function OtherSettingsPanel({
   settings, disabled, onDirty, onSave,
@@ -48,10 +49,12 @@ export function OtherSettingsPanel({
     <div className="ai-form-grid">
       <div>
         <label htmlFor="ai-other-busy-policy">{t('ai.limits.busyPolicy')}</label>
-        <select id="ai-other-busy-policy" value={busyPolicy} disabled={disabled} onChange={event => setBusyPolicy(event.target.value as AiBusyPolicy)}>
-          <option value="queue">{t('ai.limits.busyPolicies.queue')}</option>
-          <option value="interject">{t('ai.limits.busyPolicies.interject')}</option>
-        </select>
+        <MiuixSelect id="ai-other-busy-policy" value={busyPolicy} disabled={disabled}
+          options={[
+            { value: 'queue', label: t('ai.limits.busyPolicies.queue') },
+            { value: 'interject', label: t('ai.limits.busyPolicies.interject') },
+          ]}
+          onChange={value => setBusyPolicy(value as AiBusyPolicy)} />
       </div>
     </div>
 

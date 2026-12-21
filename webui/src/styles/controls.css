@@ -97,50 +97,6 @@ select {
   -webkit-appearance: none;
   padding-right: 36px;
   cursor: pointer;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M5 6.1L8 3.1l3 3M5 9.9L8 12.9l3-3' stroke='%238aa2b8' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 12px center;
-  background-size: 16px 16px;
-}
-select:focus {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M5 6.1L8 3.1l3 3M5 9.9L8 12.9l3-3' stroke='%23b8e2ff' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-}
-@supports (appearance: base-select) {
-  select, select::picker(select) {
-    appearance: base-select;
-  }
-  select::picker-icon { display: none; }
-  select::picker(select) {
-    border: 1px solid var(--glass-border);
-    border-radius: var(--radius-md);
-    background: var(--surface);
-    color: var(--text);
-    box-shadow: var(--shadow-md);
-    padding: 6px;
-    margin-top: 6px;
-    max-height: 280px;
-    overflow-y: auto;
-  }
-  .miuix-time-bar select::picker(select) {
-    max-height: 196px;
-  }
-  .miuix-time-bar select option {
-    padding: 5px 10px;
-    font-size: .82rem;
-    border-radius: 8px;
-  }
-  select option {
-    border-radius: 12px;
-    padding: 9px 12px;
-    font-size: .86rem;
-    color: var(--text);
-  }
-  select option:hover { background: var(--subtle); }
-  select option:checked {
-    background: var(--accent-soft);
-    color: var(--accent-hi);
-    font-weight: 600;
-  }
 }
 input:not([type='checkbox']):hover:not(:disabled):not([readonly]),
 select:hover:not(:disabled),
@@ -261,8 +217,10 @@ input[type='checkbox']:focus-visible {
   position: relative;
   display: inline-block;
   min-width: 136px;
+  max-width: 100%;
 }
 .preferences-form .miuix-select,
+.schema-field .miuix-select,
 .ai-form-grid .miuix-select { display: block; width: 100%; }
 .miuix-select-trigger {
   width: 100%;
@@ -311,7 +269,7 @@ input[type='checkbox']:focus-visible {
   margin: 0;
   padding: 6px;
   list-style: none;
-  z-index: 120;
+  z-index: 130;
   border-radius: var(--radius-md);
   border: 1px solid var(--glass-border);
   background: var(--glass-bg);

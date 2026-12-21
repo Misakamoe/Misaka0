@@ -1,22 +1,3 @@
-@supports (appearance: base-select) {
-  select::picker(select) {
-    border-radius: 4px 14px 4px 14px;
-    border: 1px solid var(--glass-border);
-    background: rgba(4, 11, 22, .92);
-    -webkit-backdrop-filter: blur(22px) saturate(170%);
-    backdrop-filter: blur(22px) saturate(170%);
-    box-shadow: var(--scr-shadow-hover);
-  }
-  select option {
-    border-radius: 3px 9px 3px 9px;
-  }
-  select option:checked {
-    background: var(--accent-soft);
-    color: var(--accent-hi);
-    box-shadow: inset 0 0 0 1px var(--glass-border);
-  }
-}
-
 .ai-tool-picker {
   border-radius: 4px 18px 4px 18px;
   border: 1px solid var(--glass-border);

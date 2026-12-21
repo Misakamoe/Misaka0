@@ -140,9 +140,9 @@ function AliasConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
     <form className="ai-form-grid" onSubmit={addAlias}>
       <div>
         <label htmlFor="alias-command">{t('moduleConfig.alias.command')}</label>
-        <select id="alias-command" value={command} disabled={busy} onChange={event => setCommand(event.target.value)}>
-          {commonCommands.map(cmd => <option key={cmd} value={cmd}>/{cmd}</option>)}
-        </select>
+        <MiuixSelect id="alias-command" value={command} disabled={busy}
+          options={commonCommands.map(cmd => ({ value: cmd, label: `/${cmd}` }))}
+          onChange={setCommand} />
       </div>
       <div>
         <label htmlFor="alias-name">{t('moduleConfig.alias.name')}</label>
@@ -252,18 +252,18 @@ function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
     <PanelHeader title={t('rss.name')} description={t('moduleConfig.rss.help')} error={error} saved={saved} />
     {groups.length > 0 && <div style={{ marginBottom: 16 }}>
       <label htmlFor="rss-target">{t('moduleConfig.rss.target')}</label>
-      <select id="rss-target" value={targetChatId !== undefined ? String(targetChatId) : ''} disabled={busy} onChange={event => {
-        const next = event.target.value ? Number(event.target.value) : undefined;
-        setTargetChatId(next);
-        setPage(0);
-        setEditing(undefined);
-        setSaved(false);
-      }}>
-        <option value="">{t('moduleConfig.rss.targetPrivate')}</option>
-        {groups.map(group => <option key={group.id} value={String(group.id)}>
-          {group.title || group.id} ({group.id})
-        </option>)}
-      </select>
+      <MiuixSelect id="rss-target" value={targetChatId !== undefined ? String(targetChatId) : ''} disabled={busy}
+        options={[
+          { value: '', label: t('moduleConfig.rss.targetPrivate') },
+          ...groups.map(group => ({ value: String(group.id), label: `${group.title || group.id} (${group.id})` })),
+        ]}
+        onChange={value => {
+          const next = value ? Number(value) : undefined;
+          setTargetChatId(next);
+          setPage(0);
+          setEditing(undefined);
+          setSaved(false);
+        }} />
     </div>}
     <form className="ai-form-grid" onSubmit={addFeed}>
       <div className="full">
@@ -524,17 +524,18 @@ function SubconvConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
       <div className="full"><label htmlFor="subconv-backend">{t('moduleConfig.subconv.backend')}</label><input id="subconv-backend" type="url" value={draft.backend} disabled={busy} placeholder="https://sub.example.com/sub" onChange={event => { setDraft({ ...draft, backend: event.target.value }); setSaved(false); }} /></div>
       <div>
         <label htmlFor="subconv-target">{t('moduleConfig.subconv.target')}</label>
-        <select id="subconv-target" value={draft.options.target} disabled={busy} onChange={event => updateOptions('target', event.target.value as SubconvSettings['options']['target'])}>
-          {subconvTargets.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-        </select>
+        <MiuixSelect id="subconv-target" value={draft.options.target} disabled={busy}
+          options={subconvTargets.map(item => ({ value: item.id, label: item.label }))}
+          onChange={value => updateOptions('target', value as SubconvSettings['options']['target'])} />
       </div>
       <div>
         <label htmlFor="subconv-preset">{t('moduleConfig.subconv.preset')}</label>
-        <select id="subconv-preset" value={subconvPresets.find(item => item.url === draft.options.remoteConfig)?.id ?? ''} disabled={busy}
-          onChange={event => { const found = subconvPresets.find(item => item.id === event.target.value); if (found) updateOptions('remoteConfig', found.url); }}>
-          <option value="">{t('moduleConfig.subconv.customPreset')}</option>
-          {subconvPresets.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-        </select>
+        <MiuixSelect id="subconv-preset" value={subconvPresets.find(item => item.url === draft.options.remoteConfig)?.id ?? ''} disabled={busy}
+          options={[
+            { value: '', label: t('moduleConfig.subconv.customPreset') },
+            ...subconvPresets.map(item => ({ value: item.id, label: item.label })),
+          ]}
+          onChange={value => { const found = subconvPresets.find(item => item.id === value); if (found) updateOptions('remoteConfig', found.url); }} />
       </div>
       <div className="full"><label htmlFor="subconv-remote">{t('moduleConfig.subconv.remoteConfig')}</label><input id="subconv-remote" type="url" value={draft.options.remoteConfig} disabled={busy} onChange={event => updateOptions('remoteConfig', event.target.value)} /></div>
       <div><label htmlFor="subconv-include">{t('moduleConfig.subconv.include')}</label><input id="subconv-include" value={draft.options.include} disabled={busy} onChange={event => updateOptions('include', event.target.value)} /></div>
@@ -542,12 +543,13 @@ function SubconvConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
       <div><label htmlFor="subconv-filename">{t('moduleConfig.subconv.filename')}</label><input id="subconv-filename" value={draft.options.filename} disabled={busy} onChange={event => updateOptions('filename', event.target.value)} /></div>
       {subconvTriStateFields.map(field => <div key={field}>
         <label htmlFor={`subconv-${field}`}>{field.toUpperCase()}</label>
-        <select id={`subconv-${field}`} value={draft.options[field] === null ? 'default' : draft.options[field] ? 'true' : 'false'} disabled={busy}
-          onChange={event => updateOptions(field, event.target.value === 'default' ? null : event.target.value === 'true')}>
-          <option value="default">{t('moduleConfig.subconv.triDefault')}</option>
-          <option value="true">{t('common:yes')}</option>
-          <option value="false">{t('common:no')}</option>
-        </select>
+        <MiuixSelect id={`subconv-${field}`} value={draft.options[field] === null ? 'default' : draft.options[field] ? 'true' : 'false'} disabled={busy}
+          options={[
+            { value: 'default', label: t('moduleConfig.subconv.triDefault') },
+            { value: 'true', label: t('common:yes') },
+            { value: 'false', label: t('common:no') },
+          ]}
+          onChange={value => updateOptions(field, value === 'default' ? null : value === 'true')} />
       </div>)}
     </div>
     <div className="ai-check-row" style={{ marginTop: 12 }}>
@@ -746,12 +748,12 @@ function ModerationConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
     <PanelHeader title={t('modules.moderationName')} description={t('modules.moderationDescription')} error={error} errorFields={errorFields} saved={saved} />
     <div style={{ marginBottom: 16 }}>
       <label htmlFor="mod-group-select">{t('moduleConfig.moderation.group')}</label>
-      <select id="mod-group-select" value={chatId ?? ''} disabled={busy} onChange={event => {
-        const id = Number(event.target.value);
-        if (dirty) setPendingGroup(id); else switchGroup(id);
-      }}>
-        {groups.map(group => <option key={group.id} value={group.id}>{group.title || group.id} ({group.id})</option>)}
-      </select>
+      <MiuixSelect id="mod-group-select" value={chatId !== undefined ? String(chatId) : ''} disabled={busy}
+        options={groups.map(group => ({ value: String(group.id), label: `${group.title || group.id} (${group.id})` }))}
+        onChange={value => {
+          const id = Number(value);
+          if (dirty) setPendingGroup(id); else switchGroup(id);
+        }} />
     </div>
     {pendingGroup !== undefined && <ConfirmDialog title={t('state.leaveTitle')} danger confirm={t('state.discard')}
       onCancel={() => setPendingGroup(undefined)} onConfirm={() => switchGroup(pendingGroup)}><p>{t('state.leaveHelp')}</p></ConfirmDialog>}
@@ -786,10 +788,12 @@ function ModerationConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
         </div>
         <div>
           <label htmlFor="mod-lang">{t('moduleConfig.moderation.language')}</label>
-          <select id="mod-lang" value={draft.language ?? ''} disabled={busy} onChange={event => setDraft({ ...draft, language: (event.target.value || null) as Locale | null })}>
-            <option value="">{t('common:languages.auto')}</option>
-            {supportedLocales.map(loc => <option key={loc} value={loc}>{t(`common:languages.${loc}`)}</option>)}
-          </select>
+          <MiuixSelect id="mod-lang" value={draft.language ?? ''} disabled={busy}
+            options={[
+              { value: '', label: t('common:languages.auto') },
+              ...supportedLocales.map(loc => ({ value: loc, label: t(`common:languages.${loc}`) })),
+            ]}
+            onChange={value => setDraft({ ...draft, language: (value || null) as Locale | null })} />
         </div>
         <div><label htmlFor="mod-verify-timeout">{t('moduleConfig.moderation.verifyTimeout')}</label><NumberInput id="mod-verify-timeout" min={30} max={240} value={draft.verification.timeoutSeconds} disabled={busy} onValueChange={timeoutSeconds => setDraft({ ...draft, verification: { ...draft.verification, timeoutSeconds } })} /></div>
         <div><label htmlFor="mod-digest-time">{t('moduleConfig.moderation.digestTime')}</label><input id="mod-digest-time" value={draft.digest.time} placeholder="23:00" disabled={busy} onChange={event => setDraft({ ...draft, digest: { ...draft.digest, time: event.target.value } })} /></div>

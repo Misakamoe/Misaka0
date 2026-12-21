@@ -37,7 +37,7 @@ export function MiuixSelect({
     const trigger = triggerRef.current;
     if (!trigger) return;
     const rect = trigger.getBoundingClientRect();
-    const menuWidth = menuRef.current?.offsetWidth || Math.max(rect.width, 136);
+    const menuWidth = menuRef.current?.offsetWidth || Math.max(rect.width, 72);
     const menuHeight = menuRef.current?.offsetHeight || Math.min(options.length * 40 + 14, 280);
     const left = Math.max(12, Math.min(rect.left, window.innerWidth - menuWidth - 12));
     const spaceBelow = window.innerHeight - rect.bottom - 14;

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import { MiuixSelect } from './MiuixSelect';
 
 const pad = (value: number) => String(value).padStart(2, '0');
-const HOURS = Array.from({ length: 24 }, (_, index) => pad(index));
-const MINUTES = Array.from({ length: 60 }, (_, index) => pad(index));
+const HOURS = Array.from({ length: 24 }, (_, index) => { const v = pad(index); return { value: v, label: v }; });
+const MINUTES = Array.from({ length: 60 }, (_, index) => { const v = pad(index); return { value: v, label: v }; });
 
 function parseDateTime(value: string) {
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(value);
@@ -101,12 +102,16 @@ export function MiuixDateTimePicker({
     if (!open) return;
     function handlePointer(event: PointerEvent) {
       const target = event.target as Node;
-      if (!rootRef.current?.contains(target) && !popoverRef.current?.contains(target)) {
+      if (
+        !rootRef.current?.contains(target)
+        && !popoverRef.current?.contains(target)
+        && !(target instanceof Element && target.closest('.miuix-select-menu'))
+      ) {
         setOpen(false);
       }
     }
     function handleKey(event: KeyboardEvent) {
-      if (event.key === 'Escape') setOpen(false);
+      if (event.key === 'Escape' && !document.querySelector('.miuix-select-menu')) setOpen(false);
     }
     window.addEventListener('pointerdown', handlePointer);
     window.addEventListener('keydown', handleKey);
@@ -177,17 +182,15 @@ export function MiuixDateTimePicker({
         </div>
       </>}
       <div className={`miuix-time-bar${mode === 'time' ? ' solo' : ''}`}>
-        <select aria-label="Hour" value={tm.hour} onChange={event => {
-          const nextHour = event.target.value;
+        <MiuixSelect ariaLabel="Hour" value={tm.hour} options={HOURS} onChange={nextHour => {
           if (mode === 'time') onChange(`${nextHour}:${tm.minute}`);
           else updateDateTime(dt.year, dt.month, dt.day, nextHour, dt.minute);
-        }}>{HOURS.map(hour => <option key={hour} value={hour}>{hour}</option>)}</select>
+        }} />
         <span className="miuix-time-sep">:</span>
-        <select aria-label="Minute" value={tm.minute} onChange={event => {
-          const nextMinute = event.target.value;
+        <MiuixSelect ariaLabel="Minute" value={tm.minute} options={MINUTES} onChange={nextMinute => {
           if (mode === 'time') onChange(`${tm.hour}:${nextMinute}`);
           else updateDateTime(dt.year, dt.month, dt.day, dt.hour, nextMinute);
-        }}>{MINUTES.map(minute => <option key={minute} value={minute}>{minute}</option>)}</select>
+        }} />
       </div>
       <div className="miuix-dt-foot">
         <button type="button" className="primary" onClick={() => setOpen(false)}>{t('common:actions.confirm')}</button>
