@@ -217,7 +217,7 @@ describe('real AI service and Action executor boundary', () => {
     const base = settings(['ai.memory.read', 'ai.memory.propose', 'ai.memory.revise', 'ai.memory.forget']);
     base.grants.push({ id: 'admin', kind: 'private', subjectId: 1, presetId: 'fixed' });
     const f = await fixture({ settings: base });
-    // Ordinary user can create and update personal memory files directly without confirmation, isolated from other users.
+
     f.generate.mockImplementationOnce(async request => calls(request, [{ action: 'ai.memory.propose', arguments: { name: 'prefs.md', text: 'Alice prefers green tea.' } }]))
       .mockResolvedValueOnce(final('saved personal'));
     const userTicket = await start(f, alice());
@@ -225,7 +225,6 @@ describe('real AI service and Action executor boundary', () => {
     expect(f.store.memoryList(aiScope(alice())).items).toMatchObject([{ name: 'prefs.md', scope: 'user', text: 'Alice prefers green tea.' }]);
     expect(f.store.memoryList(aiScope(bob())).items).toEqual([]);
 
-    // Non-admin attempting to edit global memory is rejected with FORBIDDEN without an approval prompt.
     f.generate.mockImplementationOnce(async request => calls(request, [{ action: 'ai.memory.propose', arguments: { scope: 'global', name: 'global.md', text: 'Unauthorized global write.' } }]))
       .mockResolvedValueOnce(final('denied'));
     const deniedTicket = await start(f, alice());
@@ -233,7 +232,6 @@ describe('real AI service and Action executor boundary', () => {
     expect(f.store.globalMemoryList().items).toEqual([]);
     expect(f.delivery.approval).not.toHaveBeenCalled();
 
-    // Superadmin editing global memory requires confirmation by default (allowDirectGlobalEdit is false).
     const admin = () => invocation({ actorId: 1, chat: { id: 1, type: 'private' } });
     f.generate.mockImplementationOnce(async request => calls(request, [{ action: 'ai.memory.propose', arguments: { scope: 'global', name: 'global.md', text: 'Superadmin global rule.' } }]))
       .mockResolvedValueOnce(final('saved global'));
@@ -246,7 +244,6 @@ describe('real AI service and Action executor boundary', () => {
     await settled(f, globalTicket.runId, admin(), 'completed');
     expect(f.store.globalMemoryList().items).toMatchObject([{ name: 'global.md', scope: 'global', text: 'Superadmin global rule.' }]);
 
-    // Global memory is injected by default into new superadmin private sessions, never ordinary users.
     f.generate.mockResolvedValueOnce(final('ok-admin')).mockResolvedValueOnce(final('ok-alice'));
     const adminNew = await start(f, admin(), { text: 'hello' });
     await settled(f, adminNew.runId, admin(), 'completed');
@@ -255,7 +252,6 @@ describe('real AI service and Action executor boundary', () => {
     expect(f.generate.mock.calls.at(-2)![0].system).toContain('Superadmin global rule.');
     expect(f.generate.mock.calls.at(-1)![0].system).not.toContain('Superadmin global rule.');
 
-    // When allowDirectGlobalEdit is enabled, superadmin AI edits global memory without confirmation.
     const currentAdmin = f.ai.admin(admin());
     await f.ai.updateSettings(admin(), { ...currentAdmin.settings, memory: { allowDirectGlobalEdit: true } }, currentAdmin.revision);
     f.generate.mockImplementationOnce(async request => calls(request, [{ action: 'ai.memory.propose', arguments: { scope: 'global', name: 'extra.md', text: 'Direct global update.' } }]))
@@ -843,7 +839,7 @@ describe('AI files, cancellation and durable safety', () => {
     await f.ai.stop(); const restarted = new AiService({ config: f.config, access: f.access, provider: f.provider });
     try {
       await restarted.initialize();
-      // Graceful shutdown revokes pending approvals; stale running rows still recover as unknown.
+
       expect(ids.map(id => restarted.data(alice()).runGet(scope, id)?.state)).toEqual(['cancelled', 'unknown', 'cancelled', 'unknown']);
       expect(f.provider).not.toHaveBeenCalled(); expect(f.delivery.completed).not.toHaveBeenCalled();
     } finally { await restarted.stop(); }
@@ -1246,7 +1242,7 @@ describe('search readiness, accounting and real model roundtrips', () => {
       protocol: 'openai-responses', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4.1-mini', credentialRef: 'vault:nonexistent',
     });
     expect(missingKey).toMatchObject({ status: 'succeeded', data: { ok: false, errorCode: 'AI_PROVIDER_AUTH' } });
-    // Reasoning models that hit OUTPUT_LIMIT on the short probe still prove connectivity & auth succeeded.
+
     f.generate.mockRejectedValueOnce(new AiProtocolError('OUTPUT_LIMIT'));
     const outputLimitProbe = await f.executor.execute(httpAdmin(), 'ai.admin.provider.test', {
       protocol: 'google-generate-content', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-2.5-pro', apiKey: 'sk-google-probe',
@@ -1268,7 +1264,7 @@ describe('search readiness, accounting and real model roundtrips', () => {
     const initial = settings(['ai.search', 'ai.fetch', 'core.info']);
     initial.search = { enabled: true, engine: 'duckduckgo', maxResults: 3 };
     const f = await fixture({ settings: initial, retrievalNetwork: { request, lookup } });
-    // Editing the chat provider to a custom relay URL must not trigger AI_SEARCH_UNAVAILABLE.
+
     const current = f.store.getSettings();
     const edited = await f.executor.execute(httpAdmin(), 'ai.admin.update', {
       revision: current.revision,
@@ -1278,14 +1274,14 @@ describe('search readiness, accounting and real model roundtrips', () => {
       },
     });
     expect(edited.status).toBe('succeeded');
-    // Zero-config DuckDuckGo search works without any API key and charges 0 cost.
+
     const searchRes = data(await f.executor.execute(alice(), 'ai.search', { query: 'zero config', count: 5 })) as {
       results: { title: string; url: string; snippet: string }[]; usage: { provider: string; billable: boolean };
     };
     expect(searchRes.usage).toEqual({ provider: 'duckduckgo', operation: 'search', requests: 1, billable: false });
     expect(searchRes.results).toHaveLength(1);
     expect(searchRes.results[0]).toMatchObject({ title: 'Zero Config Guide', url: 'https://docs.example.org/guide', snippet: 'Lightweight HTTP search without Chromium.' });
-    // Generic pure-HTTP fetch extracts title and readable text, stripping scripts/styles.
+
     const fetchRes = data(await f.executor.execute(alice(), 'ai.fetch', { url: 'https://docs.example.org/guide' })) as {
       results: { title: string; content: string }[]; usage: { provider: string; billable: boolean };
     };
@@ -1293,13 +1289,13 @@ describe('search readiness, accounting and real model roundtrips', () => {
     expect(fetchRes.results[0]?.title).toBe('Guide Page');
     expect(fetchRes.results[0]?.content).toContain('Pure HTTP body.');
     expect(fetchRes.results[0]?.content).not.toContain('evil()');
-    // Private IP fetch is blocked before network dispatch.
+
     expect(await f.executor.execute(alice(), 'ai.fetch', { url: 'http://127.0.0.1/secret' })).toMatchObject({ error: { code: 'INVALID_INPUT' } });
   });
 
   it('invokes callable image presets via /v1/images/generations, delivers >1MiB images, and retries without response_format on 400', async () => {
     const lookup = async () => [{ address: '8.8.8.8', family: 4 }];
-    // 1.5 MiB PNG payload (exceeds 1 MiB MAX_FILE_BYTES, must still be delivered).
+
     const largePng = Buffer.alloc(1_500_000, 0x2a);
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(largePng, 0);
     const jpegBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
@@ -1434,7 +1430,7 @@ describe('search readiness, accounting and real model roundtrips', () => {
     });
     const first = await start(f, group(3), { text: 'First question' });
     await firstEntered.promise;
-    // Concurrent request in the same group conversation must queue instead of failing with CONFLICT.
+
     const second = await start(f, group(4), { text: 'Second question' });
     expect(second.conversationId).toBe(first.conversationId);
     expect(f.generate).toHaveBeenCalledTimes(1);
@@ -1442,13 +1438,13 @@ describe('search readiness, accounting and real model roundtrips', () => {
     await settled(f, first.runId, group(3));
     await settled(f, second.runId, group(4));
     expect(f.generate).toHaveBeenCalledTimes(2);
-    // Assistant history turn must not carry [Speaker user:...], while user turns still distinguish speakers.
+
     const secondMessages = f.generate.mock.calls[1]![0].messages;
     expect(secondMessages.map(m => m.role)).toEqual(['user', 'assistant', 'user']);
     expect((secondMessages[0]!.content[0] as { text: string }).text).toBe('[Speaker user:3]\nFirst question');
     expect((secondMessages[1]!.content[0] as { text: string }).text).toBe('First group reply.');
     expect((secondMessages[2]!.content[0] as { text: string }).text).toBe('[Speaker user:4]\nSecond question');
-    // Echoed [Speaker user:...] prefixes must be stripped from both streamed progress and final replies.
+
     expect(f.delivery.progress.mock.calls.every(call => !call[1].includes('[Speaker user:'))).toBe(true);
     expect(f.delivery.completed.mock.calls[0]![1]).toBe('First group reply.');
     expect(f.delivery.completed.mock.calls[1]![1]).toBe('Second group reply.');
@@ -1456,7 +1452,7 @@ describe('search readiness, accounting and real model roundtrips', () => {
 
   it('forwards owned image attachments to /v1/images/edits for image-to-image preset invocation', async () => {
     const lookup = async () => [{ address: '8.8.8.8', family: 4 }];
-    // Valid minimal PNG header + 16x16 IHDR (>= 33 bytes)
+
     const inputPng = Buffer.alloc(40, 0);
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52]).copy(inputPng, 0);
     inputPng.writeUInt32BE(16, 16);
@@ -1693,13 +1689,12 @@ describe('search readiness, accounting and real model roundtrips', () => {
     base.grants.push({ id: 'g-admin', kind: 'private', subjectId: 1, presetId: base.presets[0]!.id, expiresAt: '2099-01-01T00:00:00.000Z' });
     const f = await fixture({ settings: base });
     const adminCtx = invocation();
-    // Non-admin and group contexts cannot call self-diagnosis tools
+
     expect(await f.executor.executeTool(alice(), 'ai.admin.inspect', {})).toMatchObject({ status: 'rejected', error: { code: 'FORBIDDEN' } });
     expect(await f.executor.executeTool(alice(), 'core.logs.export', {})).toMatchObject({ status: 'rejected', error: { code: 'FORBIDDEN' } });
     expect(await f.executor.executeTool(invocation({ actorId: 1, chat: { id: -100, type: 'supergroup' } }), 'ai.admin.inspect', {}))
       .toMatchObject({ status: 'rejected', error: { code: 'FORBIDDEN' } });
 
-    // Private superadmin AI run can inspect redacted AI settings + automated diagnostics and propose an approval-gated fix
     let inspectedData: { revision: number; diagnostics: string[]; runtime: { approvalFailure: boolean; automationFailed: boolean; activeRuns: number; queuedRuns: number } } | undefined;
     f.generate
       .mockImplementationOnce(async req => calls(req, [{ action: 'ai.admin.inspect', arguments: {} }]))
@@ -1720,7 +1715,6 @@ describe('search readiness, accounting and real model roundtrips', () => {
     await settled(f, ticket.runId, adminCtx);
     expect(f.ai.admin(adminCtx).settings.providers.find(p => p.id === 'broken')?.enabled).toBe(false);
 
-    // Rejects raw credentials field even if proposed
     const rejectedSecrets = await f.executor.execute(adminCtx, 'ai.admin.settings.update', {
       revision: f.ai.admin(adminCtx).revision,
       providerPatches: [{ id: 'broken', enabled: false }],
@@ -1794,7 +1788,6 @@ describe('search readiness, accounting and real model roundtrips', () => {
     });
     f.store.credentialPut('instance', 'vault:env-demo-token', secret);
 
-    // Allowed host: substitutes secret in outbound header and scrubs echoed secret from response.
     const allowed = data<{ results: Array<{ content: string }> }>(await f.executor.execute(alice(), 'ai.fetch', {
       url: 'https://api.example.com/v1/check',
       headers: { authorization: 'Bearer {{ENV:DEMO_TOKEN}}' },
@@ -1803,7 +1796,6 @@ describe('search readiness, accounting and real model roundtrips', () => {
     expect(allowed.results[0]?.content).toContain('[REDACTED]');
     expect(allowed.results[0]?.content).not.toContain(secret);
 
-    // Disallowed host: rejected with FORBIDDEN before making any outbound request.
     const blocked = await f.executor.execute(alice(), 'ai.fetch', {
       url: 'https://evil.example.org/steal',
       headers: { authorization: 'Bearer {{ENV:DEMO_TOKEN}}' },
@@ -1849,12 +1841,10 @@ describe('search readiness, accounting and real model roundtrips', () => {
     const first = await start(f, alice(), { text: 'Check Tokyo weather' });
     await secondStepEntered.promise;
 
-    // Interject with a new message while run 1 is mid-generation.
     const followUp = await start(f, alice(), { text: 'Actually check Osaka instead' });
     await settled(f, followUp.runId, alice(), 'completed');
     expect(f.ai.runView(alice(), first.runId).state).toBe('cancelled');
 
-    // Follow-up model request must include both the completed tool result AND the interruption run-event.
     const followUpReq = JSON.stringify(f.generate.mock.calls[2]![0]);
     expect(followUpReq).toContain('fixture.lookup');
     expect(followUpReq).toContain('Tokyo');
@@ -1897,13 +1887,11 @@ describe('search readiness, accounting and real model roundtrips', () => {
       },
     });
 
-    // 1. Default OFF: plaintext passes through untouched.
     f.generate.mockResolvedValueOnce(final('Noted without redaction.'));
     const offRun = await start(f, alice(), { text: `Use ${secret}` });
     await settled(f, offRun.runId, alice(), 'completed');
     expect(JSON.stringify(f.generate.mock.calls[0]![0])).toContain(secret);
 
-    // 2. Enable privacy.redactSecrets: plaintext is redacted before history & model, rehydrated on tool call, and re-scrubbed on tool return.
     const current = f.store.getSettings();
     f.store.updateSettings({ ...current.settings, privacy: { redactSecrets: true } }, current.revision);
     f.generate.mockClear();
@@ -1930,7 +1918,6 @@ describe('search readiness, accounting and real model roundtrips', () => {
     await settled(f, onRun.runId, alice(), 'completed');
     expect(receivedTokens).toEqual([secret]);
 
-    // Stored turns must never contain raw secret or system botToken.
     const history = f.store.conversationRecent(aiScope(alice()), onRun.conversationId, 20);
     const recentHistoryText = JSON.stringify(history.slice(-4));
     expect(recentHistoryText).not.toContain(secret);

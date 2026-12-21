@@ -27,8 +27,7 @@ export const remindScheduleSchema = z.discriminatedUnion('kind', [
 ]);
 export type RemindSchedule = z.infer<typeof remindScheduleSchema>;
 
-export const remindStateSchema = z.enum(['active', 'paused', 'completed']);
-export type RemindState = z.infer<typeof remindStateSchema>;
+export const remindStateSchema = z.enum(['active', 'paused', 'completed', 'unknown']);
 
 export const remindItemSchema = z.strictObject({
   id: remindIdSchema,

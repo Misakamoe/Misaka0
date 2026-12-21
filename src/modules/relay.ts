@@ -20,7 +20,7 @@ export interface RelayTransport {
   notify(target: RelayTarget, notice: RelayNotice, signal: AbortSignal): Promise<number>;
   copy(source: RelayMessage, target: RelayTarget, signal: AbortSignal): Promise<number>;
 }
-// Construct only for an acknowledged Telegram 4xx response, never a network/timeout error.
+
 export class RelayTransportError extends Error {
   constructor(readonly status: number) { super('RELAY_TRANSPORT_REJECTED'); }
 }
@@ -209,7 +209,6 @@ export class RelayService {
     };
   }
 
-  // Trusted adapter capture only: never expose this method or its fields as Action parameters.
   capture(context: InvocationContext, input: RelayCapture): string {
     const scope = this.scope(context); const now = this.now();
     const parsed = z.strictObject({ messageId, replyToMessageId: messageId.optional(), sentAt: timestamp,
@@ -234,7 +233,7 @@ export class RelayService {
   private mapping(state: State, scope: Scope, replyTo: number): Mapping | undefined {
     return state.mappings.find(item => sameScope(item.scope, scope) && item.messageId === replyTo);
   }
-  // Source ownership survives mode changes so duplicate updates cannot become another module's input.
+
   ownsMessage(context: InvocationContext, sourceMessageId: number): boolean {
     const scope = this.scope(context);
     return this.file.snapshot().attempts.some(item => item.key === `copy:${scopeKey(scope)}:${sourceMessageId}`)
@@ -253,8 +252,7 @@ export class RelayService {
     if (contact && this.active(contact)) return 'active';
     return 'none';
   }
-  // Routing-only adapter hook. Other commands/prompts win, including while acceptance is in flight.
-  // This changes no persisted business state and never resumes a mode; resume is an Action.
+
   suspend(context: InvocationContext): void {
     const scope = this.scope(context);
     const state = this.file.snapshot();
@@ -351,7 +349,7 @@ export class RelayService {
       const key = `resume:${scopeKey(scope)}:${createHash('sha256').update(context.invocationId).digest('hex')}`;
       if (state.attempts.some(item => item.key === key)) return this.view(contact, scope);
       const claim = this.modes.get(contact.id);
-      // Persist consumption, not the active mode: a replay after restart must not restore consent.
+
       await this.file.update(candidate => {
         this.prune(candidate, contact.id);
         if (candidate.attempts.length >= MAX_ATTEMPTS) throw new AppError('CAPACITY');
@@ -415,7 +413,7 @@ export class RelayService {
     for (const [id, mode] of this.modes) if (!ids.has(id) || mode.kind !== 'suspended' && mode.expires <= now) this.modes.delete(id);
   }
   private mark(state: State, key: string, contactId: string): void {
-    // Reserve acknowledgement mapping capacity before an irreversible external effect.
+
     if (state.attempts.length >= MAX_ATTEMPTS || state.mappings.length > MAX_MAPPINGS - 2) throw new AppError('CAPACITY');
     state.attempts.push({ key, contactId, status: 'attempted', expires: this.now() + METADATA_TTL });
   }
@@ -441,7 +439,7 @@ export class RelayService {
       throw new AppError(code);
     }
     try {
-      // Finish the durable acknowledgement even after cancellation; stop() drains this write.
+
       await this.file.update(state => {
         state.attempts.find(item => item.key === key)!.status = 'sent';
         const add = (scope: Scope, id: number, peerMessageId?: number) => {
@@ -485,7 +483,7 @@ export class RelayService {
       try { const value = await work(signal); job.finished = true; result.resolve(value); }
       catch (error) { job.finished = true; result.reject(error); }
     }, signal);
-    // Cancel queued callers immediately, but retain their queue slots until drained to bound memory.
+
     this.tasks.set(task, job);
     void task.catch(error => { job.finished = true; result.reject(error); }).finally(() => {
       signal.removeEventListener('abort', onAbort); this.tasks.delete(task);
@@ -493,8 +491,7 @@ export class RelayService {
     if (signal.aborted) onAbort();
     return result.promise;
   }
-  // Does not join the mutation queue: cancellation must be able to interrupt its active send.
-  // True means matching work was found or a pending/accepted routing claim was explicitly paused.
+
   async cancel(context: InvocationContext): Promise<boolean> {
     const scope = this.scope(context); throwIfAborted(context.signal);
     const contact = this.file.snapshot().contacts.find(item => sameScope(item.visitor, scope));

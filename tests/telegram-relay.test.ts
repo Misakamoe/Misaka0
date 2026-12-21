@@ -99,7 +99,7 @@ async function fixture() {
         for (const field of ['text', 'entities', 'caption', 'caption_entities', 'photo', 'video', 'animation', 'audio', 'voice', 'video_note', 'document', 'sticker', 'location', 'venue', 'contact'] as const) {
           if (source[field] !== undefined) Object.assign(sent, { [field]: structuredClone(source[field]) });
         }
-        // Telegram retains source buttons unless the copy explicitly replaces its markup.
+
         Object.assign(sent, { reply_markup: structuredClone(call.payload.reply_markup ?? source.reply_markup) });
         const replyId = (call.payload.reply_parameters as { message_id?: number } | undefined)?.message_id;
         const original = incoming.get(`${chatId}:${replyId}`) ?? messages.find(item => item.chat.id === chatId && item.message_id === replyId);

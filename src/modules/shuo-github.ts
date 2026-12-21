@@ -51,7 +51,7 @@ export function parseShuoRemote(content: string): ShuoRemote {
   const parsed = shuoRemoteSchema.safeParse(value);
   if (!parsed.success) throw new AppError('INVALID_OUTPUT', ['shuo.remote.records']);
   if (parsed.data.some(post => Buffer.byteLength(post.content) > SHUO_HTML_MAX_BYTES)) throw new AppError('CAPACITY', ['shuo.remote.content']);
-  // Keep complete original object slices instead of serializing untouched legacy records.
+
   const entries: string[] = [];
   let depth = 0; let quoted = false; let escaped = false; let start = -1;
   for (let i = 0; i < content.length; i++) {
@@ -91,7 +91,7 @@ const nativeRequest: ShuoGithubRequest = async input => {
         const value = response.headers[name];
         if (typeof value === 'string') headers[name] = value;
       }
-      // Error bodies are neither needed nor trusted. Native https never follows redirects.
+
       if (status !== 200 && status !== 201) {
         response.destroy(); resolve({ status, headers, body: new Uint8Array() }); return;
       }

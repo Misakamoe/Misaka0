@@ -147,7 +147,7 @@ export class ShuoService implements ShuoServiceApi {
           ...(current.settings.avatar ? { avatar: current.settings.avatar } : {}),
           date, content: html, key: operationId, tags: change.tags,
         };
-        // Butterfly interpolates metadata directly; escaping tags would break its raw-value filters.
+
         this.validateSettings({ ...shuoDefaults(), author: post.author ?? '', avatar: post.avatar ?? '' }, false);
         if ([...change.tags, ...(typeof post.key === 'string' ? [post.key] : [])]
           .some(value => !value.isWellFormed() || /[<>&"'`\\\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value))) {
@@ -191,7 +191,7 @@ export class ShuoService implements ShuoServiceApi {
       const entry: z.infer<typeof journalSchema> = { id: draftId, scope: draft.scope, digest: draft.digest,
         target, type: draft.preview.type, baseSha: draft.preview.baseSha, candidateSha: shuoBlobSha(draft.content),
         status: 'unknown', createdAt: timestamp, updatedAt: timestamp };
-      // Durable uncertainty precedes dispatch. A crash at any later point must never enable replay.
+
       await this.document.update(candidate => {
         if (candidate.journal.length >= 100) {
           const discard = candidate.journal.findIndex(item => item.status !== 'unknown');
@@ -226,7 +226,7 @@ export class ShuoService implements ShuoServiceApi {
     const jobs = [...this.jobs].filter(job => sameScope(job.scope, scope));
     for (const job of jobs) job.controller.abort();
     await Promise.allSettled(jobs.map(job => job.promise));
-    // A renderer may have completed while cancellation was awaiting actual job cleanup.
+
     for (const [id, draft] of this.drafts) if (sameScope(draft.scope, scope)) { this.drafts.delete(id); cancelled++; }
     this.scheduleExpiry();
     return { cancelled: cancelled + jobs.length };
@@ -236,7 +236,7 @@ export class ShuoService implements ShuoServiceApi {
       const entry = this.operation(id);
       if (entry.status !== 'unknown') return receipt(entry);
       const remote = await this.options.github.read(entry.target, signal);
-      // A different current blob is not proof that a timed-out publication never happened.
+
       if (remote.sha !== entry.candidateSha || digest(`[\n${remote.entries.join(',\n')}\n]\n`) !== entry.digest) return receipt(entry);
       return this.setStatus(id, 'confirmed');
     }, signal));
@@ -312,7 +312,7 @@ export class ShuoService implements ShuoServiceApi {
   private operation(id: string): z.infer<typeof journalSchema> {
     const entry = this.document.snapshot().journal.find(item => item.id === id);
     if (!entry) throw new AppError('NOT_FOUND');
-    // Shared public-write receipts are recoverable through freshly authorized admin Actions.
+
     return entry;
   }
   private async setStatus(id: string, status: ShuoReceipt['status'], signal?: AbortSignal): Promise<ShuoReceipt> {

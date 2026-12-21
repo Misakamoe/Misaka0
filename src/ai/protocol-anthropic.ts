@@ -14,7 +14,7 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
   const records: Record<string, unknown>[] = [...request.continuation?.records ?? []];
   if (request.toolResults?.length) records.push({ role: 'user', content: request.toolResults.map(result => ({ type: 'tool_result', tool_use_id: result.id, content: JSON.stringify(result.result) })) });
   records.push(...request.messages.map(message => ({ role: message.role, content: message.content.map(part => content(part, context)) })));
-  // Current Claude models prohibit assistant prefills; never fabricate a partial reasoning prefix.
+
   if (!records.length || records.at(-1)?.role !== 'user') throw new AiProtocolError('UNSUPPORTED', undefined, false);
   const blocks = new Map<number, { value: Record<string, unknown>; args: string; bytes: number; stopped: boolean }>();
   let started = false; let completed = false; let finish = ''; let tools = 0;
@@ -29,7 +29,7 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
   };
   const effortBudgets = { low: 2048, medium: 8192, high: 16_384, xhigh: 24_576 } as const;
   const rawThinking = context.profile.reasoningEffort ? effortBudgets[context.profile.reasoningEffort] : undefined;
-  // Anthropic Messages API requires max_tokens on the wire; when omitted, pick a generous default that leaves room for thinking.
+
   const maxTokens = request.maxOutputTokens ?? (rawThinking ? Math.min(64_000, rawThinking + 8192) : 8192);
   const thinkingBudget = rawThinking ? Math.min(rawThinking, Math.max(1024, maxTokens - 1024)) : undefined;
   const cacheControl = { type: 'ephemeral' } as const;
@@ -130,7 +130,7 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
       if (type === 'message_delta') {
         const delta = object(data.delta); const usage = data.usage === undefined ? {} : object(data.usage);
         if (delta.stop_reason !== undefined && delta.stop_reason !== null) finish = string(delta.stop_reason);
-        // message_delta usage is cumulative, not incremental.
+
         usageUpdate(usage);
         return;
       }

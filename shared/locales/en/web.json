@@ -970,7 +970,8 @@
       "states": {
         "active": "Active",
         "paused": "Paused",
-        "completed": "Completed"
+        "completed": "Completed",
+        "unknown": "Delivery outcome unknown"
       },
       "wd0": "Sun",
       "wd1": "Mon",

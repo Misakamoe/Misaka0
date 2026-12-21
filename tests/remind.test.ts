@@ -13,7 +13,7 @@ afterEach(async () => {
   await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })));
 });
 
-async function createService(nowValue = Date.parse('2026-06-01T01:00:00.000Z')) {
+async function createService(nowValue = Date.parse('2026-06-01T01:00:00.000Z'), deliver?: (item: RemindItem) => Promise<void>) {
   const dir = await mkdtemp(join(tmpdir(), 'misaka-remind-'));
   dirs.push(dir);
   const storage = new JsonStorage(dir);
@@ -23,7 +23,7 @@ async function createService(nowValue = Date.parse('2026-06-01T01:00:00.000Z')) 
   const service = new RemindService(storage, {
     now: () => clock,
     transport: {
-      deliver: async item => { delivered.push(item); },
+      deliver: async item => { if (deliver) await deliver(item); else delivered.push(item); },
     },
   });
   await service.initialize();
@@ -47,14 +47,19 @@ function ctx(actorId = 1, chatId = 1, type: 'private' | 'supergroup' = 'private'
 
 describe('remind module', () => {
   it('computes nextRemindTime for once, interval, daily, and weekly schedules', () => {
-    const base = Date.parse('2026-06-01T00:30:00.000Z'); // Monday 08:30 Asia/Shanghai
+    const base = Date.parse('2026-06-01T00:30:00.000Z');
     expect(nextRemindTime({ kind: 'once', at: '2026-06-01T01:00:00.000Z' }, base)).toBe(Date.parse('2026-06-01T01:00:00.000Z'));
     expect(nextRemindTime({ kind: 'once', at: '2026-06-01T00:00:00.000Z' }, base)).toBeNull();
     expect(nextRemindTime({ kind: 'interval', minutes: 15 }, base)).toBe(base + 15 * 60_000);
-    // Daily 09:00 Asia/Shanghai = 01:00 UTC same day
+
     expect(nextRemindTime({ kind: 'daily', time: '09:00', timeZone: 'Asia/Shanghai' }, base)).toBe(Date.parse('2026-06-01T01:00:00.000Z'));
-    // Weekly Tuesday (2) 09:00 Asia/Shanghai = 2026-06-02T01:00:00.000Z
+
     expect(nextRemindTime({ kind: 'weekly', weekdays: [2], time: '09:00', timeZone: 'Asia/Shanghai' }, base)).toBe(Date.parse('2026-06-02T01:00:00.000Z'));
+  });
+
+  it('finds the next weekly occurrence when DST skips the requested local time', () => {
+    const next = nextRemindTime({ kind: 'weekly', weekdays: [0], time: '02:30', timeZone: 'America/New_York' }, Date.parse('2026-03-01T07:30:00Z'));
+    expect(new Date(next!).toISOString()).toBe('2026-03-15T06:30:00.000Z');
   });
 
   it('creates, lists, toggles, snoozes, and deletes reminders with strict scope isolation', async () => {
@@ -100,6 +105,7 @@ describe('remind module', () => {
 
       setNow(base + 60_000);
       await vi.advanceTimersByTimeAsync(60_000);
+      await vi.waitFor(() => expect(delivered).toHaveLength(1));
       await service.stop();
 
       expect(delivered).toHaveLength(1);
@@ -108,12 +114,10 @@ describe('remind module', () => {
       expect(listed.items[0]!.state).toBe('completed');
       expect(listed.items[0]!.firedCount).toBe(1);
 
-      // Acknowledging a completed one-shot reminder automatically deletes it.
       const ack = await service.acknowledge(user, item.id);
       expect(ack).toEqual({ deleted: true });
       expect(service.list(user).total).toBe(0);
 
-      // Acknowledging an active recurring reminder keeps it intact.
       const daily = await service.create(user, { text: 'Daily check', schedule: { kind: 'daily', time: '09:00', timeZone: 'Asia/Shanghai' } });
       expect(await service.acknowledge(user, daily.id)).toEqual({ deleted: false });
       expect(service.list(user).total).toBe(1);
@@ -122,5 +126,46 @@ describe('remind module', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('marks failed one-time delivery as unknown instead of claiming completion or retrying', async () => {
+    vi.useFakeTimers();
+    try {
+      const base = Date.parse('2026-06-01T01:00:00.000Z');
+      const deliver = vi.fn(async () => { throw new Error('uncertain delivery'); });
+      const { service, storage, setNow } = await createService(base, deliver);
+      const user = ctx();
+      const item = await service.create(user, { text: 'Check delivery', afterMinutes: 1 });
+      service.start(); setNow(base + 60_000); await vi.advanceTimersByTimeAsync(60_000);
+      await vi.waitFor(() => expect(deliver).toHaveBeenCalledOnce());
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(deliver).toHaveBeenCalledOnce();
+      await service.stop();
+      const listed = service.list(user).items[0]!;
+      expect(listed).toMatchObject({ id: item.id, state: 'unknown', nextAt: null, firedCount: 0, lastFiredAt: null });
+      await storage.close();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('does not redeliver on restart if the completion write fails after delivery', async () => {
+    vi.useFakeTimers();
+    const base = Date.parse('2026-06-01T01:00:00Z');
+    const { service, storage, delivered, setNow } = await createService(base);
+    try {
+      await service.create(ctx(), { text: 'Once', afterMinutes: 1 });
+      storage.options.beforeCommit = async () => { if (delivered.length) throw new Error('disk busy'); };
+      setNow(base + 60_000);
+      service.start();
+      await vi.waitFor(() => expect(delivered).toHaveLength(1));
+      await service.stop();
+      const retry = vi.fn();
+      const restored = new RemindService(storage, { now: () => base + 120_000, transport: { deliver: retry } });
+      await restored.initialize();
+      restored.start();
+      await vi.advanceTimersByTimeAsync(1000);
+      await restored.stop();
+      expect(restored.list(ctx()).items[0]?.state).toBe('unknown');
+      expect(retry).not.toHaveBeenCalled();
+    } finally { await service.stop(); await storage.close(); vi.useRealTimers(); }
   });
 });

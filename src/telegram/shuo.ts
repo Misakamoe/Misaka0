@@ -1,10 +1,10 @@
 import { InputFile, type Bot, type Context } from 'grammy';
 import type { InputRichMessage, Message, RichMessageButton } from 'grammy/types';
-import type { ActionResult, Confirmation } from '../../shared/schemas/index.js';
+import type { Confirmation } from '../../shared/schemas/index.js';
 import { SHUO_SOURCE_MAX_CHARS, shuoSettingsSchema, shuoInputTagsSchema, type ShuoGet, type ShuoList,
   type ShuoPrepared, type ShuoPrepareInput, type ShuoReceipt, type ShuoSettings, type ShuoSettingsSnapshot,
   type ShuoStatus, type ShuoTarget } from '../../shared/schemas/shuo.js';
-import { createInvocation, type ActionExecutor, type InvocationContext } from '../actions.js';
+import { actionData as data, createInvocation, type ActionExecutor, type InvocationContext } from '../actions.js';
 import type { AccessService } from '../access.js';
 import type { ConfigurationService } from '../configuration.js';
 import { AppError, safeError } from '../errors.js';
@@ -31,10 +31,6 @@ const fields = ['repository', 'branch', 'path', 'author', 'avatar'] as const;
 const formats = ['markdown', 'html', 'text'] as const;
 const ttl = 300_000;
 const targetText = (target: ShuoTarget) => `${target.repository}\n${target.branch}\n${target.path}`;
-function data<T>(result: ActionResult<T>): T {
-  if (result.status !== 'succeeded') throw new AppError(result.status === 'pending_confirmation' ? 'CONFIRMATION_REQUIRED' : result.error.code);
-  return result.data;
-}
 
 export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
   const shutdown = new AbortController();
@@ -87,7 +83,7 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
     if (code === 'CANCELLED') return;
     const t = translator(context(ctx).language);
     try { await tell(ctx, t(code === 'OUTCOME_UNKNOWN' ? 'bot:shuo.unknown' : `common:errors.${code}`), true); }
-    catch { /* No retries or raw transport diagnostics. */ }
+    catch {}
   }
   const panels = new PanelStore<View>({ ttlMs: ttl, capacity: 32, onClose: async panel => {
     const firstClose = owned.delete(panel);
@@ -97,13 +93,13 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
     if (stopped) return;
     if (firstClose) {
       try { data(await deps.executor.execute(panelContext(panel, 'expire'), 'shuo.cancel', {})); }
-      catch { /* Backend draft expiry still applies if cancellation is unavailable. */ }
+      catch {}
     }
     if (panel.messageId === undefined) return;
     try { await call(() => bot.api.editMessageText(panel.binding.chatId, panel.messageId!, {
       blocks: [{ type: 'paragraph', text: translator(panel.binding.language)('bot:shuo.expired') },
         { type: 'buttons', buttons: [reopen(panel.binding.language)] }], skip_entity_detection: true,
-    }, {}, apiSignal)); } catch { /* In-memory controls remain invalid even if Telegram cannot be edited. */ }
+    }, {}, apiSignal)); } catch {}
   } });
 
   function render(panel: ShuoPanel): InputRichMessage {
@@ -259,7 +255,7 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
     try { await display(panel, current ? undefined : ctx.message?.message_id); }
     catch (error) {
       if (panel.messageId === undefined) {
-        // Unattached panels do not receive onClose. No draft or job is started before this first send.
+
         owned.delete(panel);
         deps.sessions.clearInput(owner.key, 'shuoInput', panel.id);
         panel.value.ready = false; panel.value.allowed = [];
@@ -306,7 +302,7 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
       panels.get(panel.id, { ...panel.binding, messageId: panel.messageId! });
       if (generation !== panel.value.generation) throw new AppError('CONFLICT');
       panel.value.prepared = prepared; panel.value.screen = 'preview';
-      // Removal previews use the complete fetched original, never the service's bounded deletion summary.
+
       if (original && (prepared.index !== original.index || prepared.baseSha !== original.sha
         || targetText(prepared.target) !== targetText(original.target))) throw new AppError('CONFLICT');
       await document(panel, original?.post ?? { ...prepared.post, content: prepared.html, tags: prepared.tags }, remove);
@@ -314,13 +310,13 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
     } catch (error) {
       if (!signal.aborted) {
         try {
-          // A transport AbortError does not cancel a still-live editor.
+
           panels.get(panel.id, { ...panel.binding, messageId: panel.messageId! });
           if (generation === panel.value.generation) {
             await advance(ctx, panel, recovery);
             await display(panel);
           }
-        } catch { /* Never revive a closed panel or replace the original failure with a recovery error. */ }
+        } catch {}
       }
       throw error;
     }
@@ -378,9 +374,9 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
     await advance(ctx, panel, { screen: 'busy', revision: v.revision }, true);
     const generation = panel.value.generation;
     const controller = new AbortController(); jobs.set(panel.binding.key, controller);
-    // Release the serialized update lane while retaining and draining the real executor promise.
+
     const task = (async () => {
-      try { await display(panel); } catch { /* Progress is cosmetic, not another approval gate. */ }
+      try { await display(panel); } catch {}
       if (signal.aborted || controller.signal.aborted) return;
       let current: ShuoPanel;
       try { current = panels.get(panel.id, { ...binding(ctx), messageId: panel.messageId! }); } catch { return; }
@@ -403,11 +399,11 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
           const text = [t('bot:shuo.title'), t('bot:shuo.target'), targetText(receipt.target), receipt.id,
             t(`bot:shuo.receipts.${receipt.status}`), `SHA: ${receipt.baseSha}`,
             `${t('bot:shuo.candidateSha')}: ${receipt.candidateSha}`, `${t('bot:shuo.updated')} ${receipt.updatedAt}`].join('\n');
-          // Only the receipt is retried, once, including transport aborts unrelated to cancellation.
+
           try { await call(() => bot.api.sendMessage(panel.binding.chatId, text, {
             message_thread_id: panel.binding.threadId, protect_content: true, entities: [],
             reply_parameters: { message_id: panel.messageId!, allow_sending_without_reply: true },
-          }, apiSignal)); } catch { /* Retain the result for display repair, never replay the public write. */ }
+          }, apiSignal)); } catch {}
         }
       } else {
         jobs.delete(panel.binding.key);
@@ -439,7 +435,7 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
       const language = deps.configuration.resolveLanguage(ctx.from?.id ?? 0, ctx.from?.language_code);
       try { await call(() => bot.api.answerCallbackQuery(ctx.callbackQuery!.id, allowed ? {} : {
         text: translator(language)('common:errors.FORBIDDEN'), show_alert: true,
-      }, apiSignal)); } catch { /* Callback execution independently rechecks authorization. */ }
+      }, apiSignal)); } catch {}
       return allowed;
     },
     async command(ctx: Context, name: string, argument: string): Promise<boolean> {

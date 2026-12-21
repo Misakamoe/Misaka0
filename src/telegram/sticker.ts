@@ -64,7 +64,7 @@ export function createStickerTransport(bot: Bot, token: string, fetcher: typeof 
       try {
         const info = await read(() => bot.api.getFile(file.fileId, telegramSignal(request)), request);
         const path = info.file_path;
-        // Only Telegram's relative file path is used. Never accept a caller URL or follow redirects with the token.
+
         if (!path || path.length > 512 || !/^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(path)
           || info.file_size !== undefined && (!Number.isSafeInteger(info.file_size) || info.file_size < 1 || info.file_size > maxBytes)) throw new AppError('INVALID_INPUT');
         throwIfAborted(request);
@@ -78,7 +78,7 @@ export function createStickerTransport(bot: Bot, token: string, fetcher: typeof 
           || length !== null && (!/^[0-9]+$/.test(length) || !Number.isSafeInteger(Number(length)) || Number(length) < 1 || Number(length) > maxBytes)) throw new AppError('INVALID_INPUT');
         reader = response.body.getReader();
         const size = length === null ? info.file_size : Number(length);
-        // Captured metadata is only a sizing hint; unknown-length bodies may still grow to the cap.
+
         const hint = file.fileSize !== undefined && Number.isSafeInteger(file.fileSize) && file.fileSize > 0
           ? file.fileSize : 64 * 1024;
         let data = Buffer.allocUnsafe(size ?? Math.min(hint, maxBytes));
@@ -126,7 +126,7 @@ export function createStickerTransport(bot: Bot, token: string, fetcher: typeof 
             : await bot.api.sendDocument(target.chatId, file, { ...options, disable_content_type_detection: true }, telegramSignal(signal));
         return sent.message_id;
       } catch (error) {
-        // An upload may have arrived before cancellation or a lost response. Never send a fallback copy.
+
         if (error instanceof GrammyError && error.error_code < 500) {
           throw new AppError(error.error_code === 429 ? 'CAPACITY' : error.error_code === 403 ? 'FORBIDDEN' : 'INVALID_INPUT');
         }

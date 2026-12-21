@@ -11,6 +11,7 @@ import {
 import type { InvocationContext } from '../actions.js';
 import { AppError, throwIfAborted } from '../errors.js';
 import { JsonDocument, type JsonStorage } from '../storage.js';
+import { nextWallTime } from '../../shared/time.js';
 
 export { remindMetadata } from './metadata.js';
 
@@ -19,9 +20,6 @@ const MAX_TOTAL_ITEMS = 500;
 const PAGE_SIZE = 6;
 const MISSED_ONCE_GRACE_MS = 24 * 60 * 60_000;
 const MAX_TIMER_MS = 2_147_000_000;
-const WEEKDAY_MAP: Readonly<Record<string, number>> = {
-  Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6,
-};
 
 export interface RemindTransport {
   deliver(item: RemindItem, signal: AbortSignal): Promise<void>;
@@ -44,45 +42,10 @@ export function nextRemindTime(schedule: RemindSchedule, after: number): number 
     if (!Number.isFinite(start)) return null;
     return start > after ? start : start + (Math.floor((after - start) / interval) + 1) * interval;
   }
-  const format = new Intl.DateTimeFormat('en-US', {
-    timeZone: schedule.timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    weekday: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  });
-  const local = (at: number) => {
-    const parts = Object.fromEntries(format.formatToParts(at).map(part => [part.type, part.value]));
-    return {
-      day: `${parts.year}-${parts.month}-${parts.day}`,
-      time: `${parts.hour}:${parts.minute}`,
-      weekday: WEEKDAY_MAP[parts.weekday ?? ''] ?? -1,
-    };
-  };
-  const previous = local(after);
-  const days = schedule.kind === 'weekly' ? 8 : 3;
-  const start = Math.floor(after / 60_000) * 60_000 + 60_000;
-  const end = start + days * 24 * 60 * 60_000;
-  for (let at = start; at < end; at += 60_000) {
-    const candidate = local(at);
-    if (candidate.time !== schedule.time) continue;
-    if (schedule.kind === 'weekly' && !schedule.weekdays.includes(candidate.weekday)) continue;
-    if (candidate.day === previous.day && previous.time >= schedule.time) continue;
-    let repeated = false;
-    for (let earlier = at - 4 * 60 * 60_000; earlier < at; earlier += 60_000) {
-      const other = local(earlier);
-      if (other.day === candidate.day && other.time === candidate.time) {
-        repeated = true;
-        break;
-      }
-    }
-    if (repeated) continue;
-    return at;
-  }
-  throw new AppError('INVALID_INPUT');
+  const at = nextWallTime(after, schedule.timeZone, schedule.time,
+    weekday => schedule.kind === 'daily' || schedule.weekdays.includes(weekday), schedule.kind === 'weekly' ? 15 : 4);
+  if (at === null) throw new AppError('INVALID_INPUT');
+  return at;
 }
 
 function toView(item: RemindItem): RemindView {
@@ -144,7 +107,7 @@ export class RemindService {
       .filter(item => sameScope(item, context))
       .sort((a, b) => {
         if (a.state !== b.state) {
-          const order = { active: 0, paused: 1, completed: 2 } as const;
+          const order = { active: 0, paused: 1, unknown: 2, completed: 3 } as const;
           return order[a.state] - order[b.state];
         }
         const left = a.nextAt ? Date.parse(a.nextAt) : Number.MAX_SAFE_INTEGER;
@@ -189,7 +152,6 @@ export class RemindService {
       const owned = doc.items.filter(existing => existing.ownerId === context.actorId).length;
       if (owned >= MAX_ITEMS_PER_OWNER) throw new AppError('CAPACITY');
       doc.items.push(item);
-      doc.revision += 1;
     }, { signal: context.signal });
     this.reschedule();
     return toView(item);
@@ -212,7 +174,6 @@ export class RemindService {
         updated = { ...current, state: 'active', nextAt: new Date(next).toISOString(), revision: current.revision + 1 };
       }
       doc.items[index] = updated;
-      doc.revision += 1;
     }, { signal: context.signal });
     this.reschedule();
     return toView(updated!);
@@ -258,7 +219,6 @@ export class RemindService {
         };
         doc.items.push(snoozed);
       }
-      doc.revision += 1;
     }, { signal: context.signal });
     this.reschedule();
     return toView(snoozed!);
@@ -272,7 +232,6 @@ export class RemindService {
       if (index === -1) return;
       if (doc.items[index]!.state !== 'completed') return;
       doc.items.splice(index, 1);
-      doc.revision += 1;
       deleted = true;
     }, { signal: context.signal });
     if (deleted) this.reschedule();
@@ -286,13 +245,12 @@ export class RemindService {
       if (index === -1) throw new AppError('NOT_FOUND');
       if (doc.items[index]!.revision !== revision) throw new AppError('CONFLICT');
       doc.items.splice(index, 1);
-      doc.revision += 1;
     }, { signal: context.signal });
     this.reschedule();
     return { deleted: true };
   }
 
-  private reschedule(): void {
+  private reschedule(minDelay = 0): void {
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
     if (!this.started || this.closed || this.running) return;
@@ -301,12 +259,13 @@ export class RemindService {
       .map(item => Date.parse(item.nextAt!))
       .filter(Number.isFinite);
     if (!dueTimes.length) return;
-    const delay = Math.min(MAX_TIMER_MS, Math.max(0, Math.min(...dueTimes) - this.now()));
+    const delay = Math.min(MAX_TIMER_MS, Math.max(minDelay, Math.min(...dueTimes) - this.now()));
     this.timer = setTimeout(() => {
       this.timer = undefined;
+      let backoff = 0;
       this.running = this.drain()
-        .catch(error => { this.options.onError?.(error); })
-        .finally(() => { this.running = undefined; this.reschedule(); });
+        .catch(error => { backoff = 30_000; this.options.onError?.(error); })
+        .finally(() => { this.running = undefined; this.reschedule(backoff); });
     }, delay);
     this.timer.unref();
   }
@@ -325,32 +284,30 @@ export class RemindService {
         if (!due) return;
         const dueMs = Date.parse(due.nextAt!);
         const staleOnce = due.schedule.kind === 'once' && now - dueMs > MISSED_ONCE_GRACE_MS;
-        let delivered = false;
-        if (!staleOnce) {
-          try {
-            await this.options.transport.deliver(due, controller.signal);
-            delivered = true;
-          } catch (error) {
-            this.options.onError?.(error);
-          }
+        const claim = await this.file.update(doc => {
+          const current = doc.items.find(item => item.id === due.id);
+          if (!current || current.revision !== due.revision || current.state !== 'active') return false;
+          current.state = staleOnce ? 'completed' : 'unknown';
+          current.nextAt = null;
+          current.revision++;
+        }, { signal: controller.signal });
+        if (!claim.changed || staleOnce) continue;
+        try {
+          await this.options.transport.deliver(due, controller.signal);
+        } catch (error) {
+          this.options.onError?.(error);
+          continue;
         }
         const afterNow = this.now();
+        const next = nextRemindTime(due.schedule, Math.max(dueMs, afterNow));
         await this.file.update(doc => {
-          const index = doc.items.findIndex(item => item.id === due.id);
-          if (index === -1) return;
-          const current = doc.items[index]!;
-          if (current.revision !== due.revision || current.state !== 'active') return;
-          const next = nextRemindTime(current.schedule, afterNow);
-          const nextState = next === null ? 'completed' : 'active';
-          doc.items[index] = {
-            ...current,
-            state: nextState,
-            nextAt: next === null ? null : new Date(next).toISOString(),
-            lastFiredAt: delivered ? new Date(afterNow).toISOString() : current.lastFiredAt,
-            firedCount: delivered ? current.firedCount + 1 : current.firedCount,
-            revision: current.revision + 1,
-          };
-          doc.revision += 1;
+          const current = doc.items.find(item => item.id === due.id);
+          if (!current || current.revision !== due.revision + 1 || current.state !== 'unknown') return false;
+          current.state = next === null ? 'completed' : 'active';
+          current.nextAt = next === null ? null : new Date(next).toISOString();
+          current.lastFiredAt = new Date(afterNow).toISOString();
+          current.firedCount++;
+          current.revision++;
         });
       }
     } finally {

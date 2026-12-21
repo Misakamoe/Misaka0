@@ -968,7 +968,8 @@
       "states": {
         "active": "有効",
         "paused": "一時停止",
-        "completed": "完了"
+        "completed": "完了",
+        "unknown": "配信結果を確認できません"
       },
       "wd0": "日",
       "wd1": "月",

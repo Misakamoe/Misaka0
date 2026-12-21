@@ -401,7 +401,7 @@ export class WeatherService {
         for (const [index, provider] of providers.entries()) {
           if ((this.cooldown.get(provider) ?? 0) > this.now()) continue;
           try {
-            // Shared entries retain coordinates/provider timezone, never a caller's personal label.
+
             const value = await this.queryProvider({ ...input, location: {
               ...input.location, id: 'coordinates', name: '', label: `${input.location.latitude}, ${input.location.longitude}`, country: '',
             } }, locale, provider);

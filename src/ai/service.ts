@@ -26,7 +26,7 @@ import type { AiModuleEvent } from '../../shared/schemas/ai-automation.js';
 import { AsyncMutex } from '../storage.js';
 import { AiModeration, type ModerationJob } from './moderation.js';
 import type { ModerationAiPort } from '../modules/moderation-port.js';
-import { decodeTextBuffer, EXTRACTABLE_DOCUMENT_MIMES, isTextDocumentFormat, normalizeInputMime, TRANSCODABLE_IMAGE_MIMES } from './file-formats.js';
+import { decodeTextBuffer, detectImageMimeStrict, EXTRACTABLE_DOCUMENT_MIMES, isTextDocumentFormat, normalizeInputMime, TRANSCODABLE_IMAGE_MIMES } from './file-formats.js';
 import {
   collectStartupSecrets, containsSecretPlaceholder, MAX_SCOPED_REDACTED_SECRETS,
   redactText, rehydrateValue, scrubSecretsFromValue,
@@ -186,7 +186,7 @@ export function sanitizeAssistantOutput(text: string, options: { group: boolean;
   if (options.streaming) {
     const trimmed = out.trimStart();
     const lower = trimmed.toLowerCase();
-    // Hold back incomplete leading internal tags/lines during streaming until closed or diverged.
+
     if (lower.startsWith('<previous_reasoning>') && !lower.includes('</previous_reasoning>')) return '';
     if (trimmed.startsWith('<') && trimmed.length < 22 && '<previous_reasoning>'.startsWith(lower)) return '';
     if ((lower.startsWith('recorded action outcome') || lower.startsWith('recorded run event')) && !trimmed.includes('\n')) return '';
@@ -195,17 +195,6 @@ export function sanitizeAssistantOutput(text: string, options: { group: boolean;
       && '[speaker user:'.startsWith(lower.slice(0, 14))) return '';
   }
   return out.replace(/^\s+/, (ws) => (ws.includes('\n') ? '' : ws));
-}
-
-function detectImageMimeStrict(bytes: Buffer): string | undefined {
-  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
-    && bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a) return 'image/png';
-  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
-  if (bytes.length >= 12 && bytes.subarray(0, 4).toString('ascii') === 'RIFF'
-    && bytes.subarray(8, 12).toString('ascii') === 'WEBP') return 'image/webp';
-  if (bytes.length >= 6 && (bytes.subarray(0, 6).toString('ascii') === 'GIF87a'
-    || bytes.subarray(0, 6).toString('ascii') === 'GIF89a')) return 'image/gif';
-  return undefined;
 }
 
 function detectImageMime(bytes: Buffer, hint?: unknown): string {
@@ -466,7 +455,10 @@ export class AiService implements AiTelegramPort {
     void this.getMediaCache().prune().catch(() => undefined);
     const botId = Number(this.options.config.botToken.split(':', 1)[0]);
     this.store.taskRecover(botId);
-    while (this.store.moderationPrune(botId, this.now()) === 500) { /* Expire bounded batches before accepting ingestion. */ }
+    for (;;) {
+      const pruned = this.store.moderationPrune(botId, this.now());
+      if (pruned < 500) break;
+    }
     let after = 0;
     for (;;) {
       const page = this.store.runScanPending({ after, limit: 20 });
@@ -1089,7 +1081,7 @@ export class AiService implements AiTelegramPort {
     const artifacts: { mimeType: string; bytes: Buffer }[] = [];
     let reclaimBytes = inputImages.reduce((sum, image) => sum + image.bytes.byteLength, 0);
     try {
-      // Support standard OpenAI /images/generations & /images/edits for image-output presets (DALL-E / gpt-image / Flux / Nano Banana relays).
+
       if ((targetProvider.protocol === 'openai-chat-completions'
         || targetProvider.protocol === 'openai-responses' && !targetPreset.imageGeneration)
         && targetPreset.outputCapabilities.includes('image')) {
@@ -1122,7 +1114,7 @@ export class AiService implements AiTelegramPort {
         try {
           raw = await postImage(true);
         } catch (error) {
-          // Newer OpenAI gpt-image-* endpoints reject response_format and always return b64_json.
+
           if (error instanceof AiProtocolError && error.status === 400) {
             this.options.logger?.warn({
               event: 'ai.image.retry',
@@ -1139,7 +1131,7 @@ export class AiService implements AiTelegramPort {
           const downloaded = await downloadGeneratedImage(url, context.signal, this.options.imageNetwork).catch(() => undefined);
           if (!downloaded && !context.signal.aborted) {
             let host = 'unknown';
-            try { host = new URL(url).hostname; } catch { /* ignore */ }
+            try { host = new URL(url).hostname; } catch {}
             this.options.logger?.warn({ event: 'ai.image.download_failed', component: 'ai.image', host, code: 'UNAVAILABLE' });
           }
           return downloaded;
@@ -1776,7 +1768,7 @@ export class AiService implements AiTelegramPort {
               ...(pendingTool ? { activeTool: pendingTool } : {}),
             })),
           }]);
-        } catch { /* ignore capacity errors while recording cancellation context */ }
+        } catch {}
       }
       await this.releaseStoppedRun(scope, cancelled);
     }
@@ -1977,7 +1969,7 @@ export class AiService implements AiTelegramPort {
     if (!reference || !turn?.artifacts?.includes(reference) || turn.actorId !== active.run.actorId || !this.download) throw new AppError('NOT_FOUND');
     const stored = capturedSchema.safeParse(this.store!.recordGet(active.scope, 'artifact', reference)?.payload);
     if (!stored.success || stored.data.actorId !== active.run.actorId) throw new AppError('NOT_FOUND');
-    // New-use expiry cannot expand this lease: only the original admitted turn's digest is eligible.
+
     const file = stored.data.file;
     const bytes = await this.download(file, signal);
     throwIfAborted(signal); this.selection(context);
@@ -2118,8 +2110,7 @@ export class AiService implements AiTelegramPort {
   }
 
   private saveTerminal(active: ActiveRun, state: AiRun['state'], error: string): void {
-    // A terminal run cannot replay a proposal. Receipts retain completed effects while
-    // assembly buffers are dropped so quota failure cannot trap a durable running row.
+
     const checkpoint = { ...active.checkpoint, system: undefined, pending: [], results: [], toolIndex: 0, error };
     let continuation: AiJsonValue;
     try { continuation = json(checkpoint); }
@@ -2138,7 +2129,7 @@ export class AiService implements AiTelegramPort {
     const hardware = detectHardwareProfile();
     const recentLimit = hardware.constrained ? 60 : 120;
     const rawTurns = this.store!.conversationRecent(active.scope, active.run.conversationId, recentLimit);
-    // Reorder queued-run turns so earlier assistant replies precede this run's input turn and later queued user turns are excluded.
+
     const inputIndex = rawTurns.findIndex(turn => turn.id === active.checkpoint.inputTurnId);
     const turns = inputIndex >= 0 && inputIndex < rawTurns.length - 1
       ? [
@@ -2342,7 +2333,6 @@ export class AiService implements AiTelegramPort {
           hour: '2-digit', minute: '2-digit', hour12: false, weekday: 'short',
         }).format(new Date(this.now()));
 
-        // Surface matching installed skills & MCP servers upfront (OpenMinis-style) so the model triggers them proactively.
         const scopeMatches = (s?: { botId: number; ownerId: number; audience: { kind: 'private'; userId: number; threadId?: number } | { kind: 'group'; chatId: number; threadId?: number } }) => {
           if (!s || s.botId !== active.scope.botId || s.ownerId !== active.run.actorId) return false;
           if (active.scope.ownerId !== undefined) {
@@ -2397,7 +2387,7 @@ export class AiService implements AiTelegramPort {
       const prefix = prefixSchema.parse(this.store!.recordGet(active.scope, 'receipt', checkpoint.prefixId)?.payload);
       const toolDefinitions = prefix.tools;
       const toolNames = new Map(toolDefinitions.map(tool => [providerToolName(tool.id), tool.id]));
-      // The native schemas forbid dots in function names. The mapping is injective and never uses model-selected IDs.
+
       const tools = toolDefinitions.map(tool => ({ name: providerToolName(tool.id), description: tool.description, inputSchema: tool.inputSchema }));
       if (toolNames.size !== toolDefinitions.length) throw new AppError('INTERNAL_ERROR');
       const { createAiProvider } = await import('./providers.js');
@@ -2410,7 +2400,7 @@ export class AiService implements AiTelegramPort {
         this.confirmations.delete(active.run.id);
         const call = checkpoint.pending[checkpoint.toolIndex];
         if (!call) throw new AppError('CONFLICT');
-        // Populate resolvedSecrets in memory so tool result scrubbing masks any echoed secret.
+
         this.rehydrateToolArguments(active, call.arguments);
         pauseIdle();
         let result;
@@ -2475,7 +2465,7 @@ export class AiService implements AiTelegramPort {
         if (checkpoint.steps > 1) {
           await this.delivery!.status?.(target, { phase: 'generating' }, active.controller.signal).catch(() => undefined);
         }
-        // Interactive runs cap each request; standing automations retain their whole-run token cap.
+
         const configuredInput = selection.preset.budget.maxInputTokens;
         const configuredOutput = selection.preset.budget.maxOutputTokens;
         const remainingInput = configuredInput !== undefined ? configuredInput - (wholeRunTokenCap ? checkpoint.inputTokens : 0) : undefined;
@@ -2537,7 +2527,7 @@ export class AiService implements AiTelegramPort {
             const text = partialText + delta;
             if (text.length > aiTotalOutputTextLimits.characters || Buffer.byteLength(JSON.stringify(text)) > aiTotalOutputTextLimits.bytes) throw new AppError('AI_OUTPUT_LIMIT');
             partialText = text;
-            // A provider deadline must not retire the delivery channel before its failure notice.
+
             const visible = sanitizeAssistantOutput(text, { group: !active.scope.ownerId, streaming: true });
             if (visible.trim()) await this.delivery!.progress(target, visible, active.controller.signal);
           } });
@@ -2653,14 +2643,14 @@ export class AiService implements AiTelegramPort {
               ...(reasoningSummary ? { reasoning: reasoningSummary } : {}),
             })),
           }]);
-        } catch { /* Never fail error cleanup on capacity limits. */ }
+        } catch {}
       }
       checkpoint.error = code;
       const unknown = code === 'OUTCOME_UNKNOWN';
       if (['queued', 'running', 'waiting-approval'].includes(active.run.state)) this.saveTerminal(active, unknown ? 'unknown' : code === 'CANCELLED' || active.controller.signal.aborted ? 'cancelled' : 'failed', code);
       if (!authorized) active.controller.abort();
       if (!active.controller.signal.aborted && !unknown) {
-        try { await this.delivery!.failed(target, code, active.controller.signal, partialText); } catch { /* Never retry a failed or ambiguous delivery. */ }
+        try { await this.delivery!.failed(target, code, active.controller.signal, partialText); } catch {}
       }
     } finally {
       clearTimeout(idleTimer);
@@ -2673,7 +2663,7 @@ export class AiService implements AiTelegramPort {
         try {
           await provider.release(checkpoint.files as unknown as ProviderFileReference[], AbortSignal.timeout(5000));
           checkpoint.files = [];
-        } catch { /* Opaque references stay encrypted for scoped cleanup; never retry generation. */ }
+        } catch {}
       }
       if (reserved && terminal) this.store!.usageSettle(active.scope, active.run.id, {
         inputTokens: checkpoint.inputTokens, outputTokens: checkpoint.outputTokens });
@@ -2771,7 +2761,7 @@ export class AiService implements AiTelegramPort {
             checkpoint.files = [];
             this.store!.runUpdate(scope, run.id, { revision: run.revision, state: run.state, continuation: json(checkpoint) });
           }
-        } catch { /* Expiry is provider-defined; failed cleanup never licenses a generation retry. */ }
+        } catch {}
       }
     }
     try { this.store!.usageSettle(scope, run.id, {

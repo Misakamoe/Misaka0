@@ -32,7 +32,6 @@ const DEADLINE_MS = 15_000;
 const GIF_DEADLINE_MS = 60_000;
 const validDimension = (value: number) => Number.isSafeInteger(value) && value > 0 && value <= 512;
 
-// Read only the bounded WebM envelope. Never trust a duration tag alone, or use -t to silently trim it.
 function inspectVideo(data: Buffer, firstFrame = false): { width: number; height: number; duration: number; firstFrame?: Buffer } {
   const invalid = (): never => { throw new AppError('INVALID_INPUT'); };
   let nodes = 0;
@@ -130,7 +129,7 @@ function inspectVideo(data: Buffer, firstFrame = false): { width: number; height
       const number = vint(block.start, block.end);
       if (number.value !== trackNumber) continue;
       const start = block.start + number.length;
-      // Lacing obscures the frame count and timing; Telegram VP9 stickers do not need it.
+
       if (start + 3 >= block.end || (data[start + 2]! & 6) !== 0 || timestamps.length >= 180) return invalid();
       const timestamp = (time + data.readInt16BE(start)) * scale;
       timestamps.push({ time: timestamp, duration });
@@ -156,9 +155,7 @@ function inspectVideo(data: Buffer, firstFrame = false): { width: number; height
     return Buffer.concat([Buffer.from(id, 'hex'), size, content]);
   };
   const copy = (element: Element) => wrap(element.id.toString(16), data.subarray(element.start, element.end));
-  // ffmpeg may probe/prefetch codec packets even with -frames:v 1. Supply a
-  // standalone first-block container only AFTER the entire original was inspected.
-  // BlockGroup is preserved intact, including VP9 alpha BlockAdditions.
+
   const cluster = wrap('1f43b675', Buffer.concat([copy(firstBlock!.time), copy(firstBlock!.field)]));
   const single = Buffer.concat([copy(header), wrap('18538067', Buffer.concat([copy(info), copy(tracks), cluster]))]);
   return { width, height, duration: Math.max(duration, declaredDuration), firstFrame: single };
@@ -237,7 +234,7 @@ async function convertVideoToGif(request: StickerConversionRequest, video: NonNu
   }));
   signal.addEventListener('abort', abort, { once: true });
   child.on('error', () => { failure ??= new AppError('UNAVAILABLE'); });
-  child.stdin.on('error', () => { /* Exit status determines whether EPIPE was caused by an error or early stop. */ });
+  child.stdin.on('error', () => {   });
   let stderrBytes = 0;
   child.stderr.on('data', (chunk: Buffer) => {
     stderrBytes += chunk.length;
@@ -271,8 +268,7 @@ async function convertVideoToGif(request: StickerConversionRequest, video: NonNu
 async function decodeVideo(request: StickerConversionRequest, video: NonNullable<RenderJob['video']>, signal: AbortSignal, frame: (data: Buffer) => Promise<void>): Promise<void> {
   const { width, height } = video;
   const frameBytes = width * height * 4;
-  // PNG validates the whole container above, but deliberately does NOT decode later
-  // compressed payloads. Later corrupt codec packets are relevant only to GIF export.
+
   const args = [
     '-hide_banner', '-loglevel', 'error', '-nostdin', '-xerror', '-filter_threads', '1',
     '-protocol_whitelist', 'pipe', '-f', 'matroska', '-c:v', 'libvpx-vp9', '-threads', '1',
@@ -293,7 +289,7 @@ async function decodeVideo(request: StickerConversionRequest, video: NonNullable
   }));
   signal.addEventListener('abort', abort, { once: true });
   child.on('error', () => { failure ??= new AppError('UNAVAILABLE'); });
-  child.stdin.on('error', () => { /* The close status decides whether an early first-frame EPIPE was expected. */ });
+  child.stdin.on('error', () => {   });
   let stderrBytes = 0;
   child.stderr.on('data', (chunk: Buffer) => {
     stderrBytes += chunk.length;
@@ -313,7 +309,7 @@ async function decodeVideo(request: StickerConversionRequest, video: NonNullable
         chunk.copy(pixels, offset, start, start + size); start += size; offset += size;
         if (offset === frameBytes) {
           if (++count > video.count) throw new AppError('INVALID_INPUT');
-          await frame(pixels); // One IPC frame in flight; decoder pipe supplies backpressure.
+          await frame(pixels);
           offset = 0;
         }
       }
@@ -331,7 +327,7 @@ async function decodeVideo(request: StickerConversionRequest, video: NonNullable
 async function render(job: RenderJob, source: StickerConversionRequest, signal: AbortSignal, workerMaxOldSpaceMb?: number): Promise<ConvertedSticker> {
   if (signal.aborted) throw new AppError(signal.reason === 'TIMEOUT' ? 'TIMEOUT' : 'CANCELLED');
   const worker = fork(new URL(import.meta.url.endsWith('.ts') ? './sticker-worker.ts' : './sticker-worker.js', import.meta.url), [], {
-    // Keep standard hosts uncapped; on constrained hosts cap worker heap to avoid OOM-killing the main process.
+
     execArgv: workerMaxOldSpaceMb ? [`--max-old-space-size=${workerMaxOldSpaceMb}`] : [],
     env: {}, serialization: 'advanced',
     stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
@@ -340,7 +336,7 @@ async function render(job: RenderJob, source: StickerConversionRequest, signal: 
   let failure: AppError | undefined;
   let result: ConvertedSticker | undefined;
   let ready = Promise.withResolvers<void>();
-  // A rejected ready promise is also observed while a non-video job is running.
+
   void ready.promise.catch(() => {});
   const stop = (error: AppError) => { failure ??= error; ready.reject(failure); worker.kill('SIGKILL'); };
   const abort = () => stop(new AppError(signal.reason === 'TIMEOUT' ? 'TIMEOUT' : 'CANCELLED'));
@@ -392,7 +388,6 @@ async function render(job: RenderJob, source: StickerConversionRequest, signal: 
     signal.removeEventListener('abort', abort);
   }
 }
-
 
 export function createStickerConverter(options: {
   timeoutMs?: number;

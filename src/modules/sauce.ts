@@ -1,6 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { request as httpsRequest } from 'node:https';
-import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import {
   sauceDocumentSchema,
   type SauceConfigUpdateInput,
@@ -15,7 +14,7 @@ import { AppError, throwIfAborted } from '../errors.js';
 import { publicAddress, resolveFeedAddresses, resolvePublicAddresses } from '../network.js';
 import { JsonDocument, type JsonStorage } from '../storage.js';
 import type { SecretCipherPort } from './emby.js';
-import { list, number, object, string } from './provider-http.js';
+import { list, number, object, readProviderResponse, string } from './provider-http.js';
 
 export interface SauceHttpRequest {
   url: URL;
@@ -118,35 +117,7 @@ async function defaultSauceTransport(input: SauceHttpRequest): Promise<SauceHttp
         ...input.headers,
       },
       lookup: (_host, options, cb) => options.all ? cb(null, addresses) : cb(null, addresses[0]!.address, addresses[0]!.family),
-    }, response => {
-      const status = response.statusCode ?? 0;
-      const encoding = response.headers['content-encoding']?.trim().toLowerCase();
-      if (encoding && !['gzip', 'deflate', 'br', 'identity'].includes(encoding)) {
-        response.destroy();
-        reject(new AppError('UNAVAILABLE'));
-        return;
-      }
-      const decoder = encoding === 'gzip' ? createGunzip() : encoding === 'deflate' ? createInflate() : encoding === 'br' ? createBrotliDecompress() : undefined;
-      const decoded = decoder ?? response;
-      const chunks: Buffer[] = [];
-      let compressed = 0;
-      let size = 0;
-      const fail = () => { response.destroy(); decoded.destroy(); reject(new AppError('CAPACITY')); };
-      response.on('error', err => { if (decoded !== response) decoded.destroy(err); reject(err); });
-      response.on('data', (chunk: Buffer) => { compressed += chunk.length; if (compressed > maxBytes * 2) fail(); });
-      if (decoder) response.pipe(decoder);
-      decoded.on('error', reject);
-      decoded.on('data', (chunk: Buffer) => {
-        size += chunk.length;
-        if (size > maxBytes) fail();
-        else chunks.push(chunk);
-      });
-      decoded.once('end', () => {
-        const headers: Record<string, string | string[] | undefined> = {};
-        for (const [k, v] of Object.entries(response.headers)) headers[k.toLowerCase()] = v;
-        resolve({ status, headers, body: Buffer.concat(chunks, size) });
-      });
-    });
+    }, response => resolve(readProviderResponse(response, signal, maxBytes)));
     req.on('error', err => reject(input.signal.aborted ? new AppError('CANCELLED') : err));
     if (payload) req.write(payload);
     req.end();
@@ -481,7 +452,7 @@ export class SauceService {
         enginesUsed.push('tracemoe');
         try {
           const hits = await this.queryTraceMoe(bytes, mimeType, tracemoeKey, context.signal);
-          // trace.moe produces false positives around 87-89% on non-anime images; require >=90% in auto mode.
+
           collected.push(...(mode === 'auto' ? hits.filter(h => h.similarity >= 90) : hits));
         } catch (err) { warnings.push(err instanceof AppError && err.code === 'RATE_LIMITED' ? 'tracemoe_rate_limited' : 'tracemoe_unavailable'); }
         return;
@@ -510,7 +481,7 @@ export class SauceService {
 
     const rankScore = (m: SauceMatch): number => {
       if (mode !== 'auto') return m.similarity;
-      // SauceNAO and trace.moe similarities are on different scales; boost SauceNAO/IQDB on confident hits.
+
       if (m.engine === 'saucenao' && m.similarity >= 65) return m.similarity + 25;
       if (m.engine === 'iqdb' && m.similarity >= 70) return m.similarity + 10;
       return m.similarity;

@@ -45,7 +45,6 @@ interface FormattedContentOptions {
   isGif: (source: string, mime?: string) => boolean;
 }
 
-/** Builds only our bounded DTO. No source tag, attribute, or executable Telegram entity is returned. */
 export function parseFormattedContent(html: string, options: FormattedContentOptions): {
   content: string; contentLinks: FeedLink[]; imagePositions: FeedImagePosition[]; contentFormat: FeedContentFormat;
 } | undefined {
@@ -53,7 +52,7 @@ export function parseFormattedContent(html: string, options: FormattedContentOpt
   const root: Element = { name: '', children: [] };
   const stack = [root];
   let tags = 0; let ignored = 0; let meaningful = false;
-  // Parse the entire bounded source, even after the eventual text limit, to retain all safe media.
+
   new Parser({
     onopentag(rawName, attributes) {
       const name = rawName.split(':').at(-1)!;
@@ -196,7 +195,7 @@ export function parseFormattedContent(html: string, options: FormattedContentOpt
         if (!value) {
           if (text) {
             full = true;
-            // A style boundary can coincide exactly with the cap in the middle of an authority.
+
             if (!gap) {
               const tail = /\S+$/.exec(content)?.[0];
               if (tail) anchors.push({ offset: content.length - tail.length, length: tail.length });
@@ -242,7 +241,7 @@ export function parseFormattedContent(html: string, options: FormattedContentOpt
           if (word) { write(word, content.length > offset ? whitespace : '', token.context); whitespace = ''; }
         }
       }
-      // Non-code trailing Unicode spaces follow the legacy cleansing rule without moving an occurrence into a surrogate pair.
+
       if (!pre) {
         content = content.slice(0, offset) + content.slice(offset).trimEnd();
         for (const image of images) imagePositions[image]!.offset = Math.min(imagePositions[image]!.offset, content.length);

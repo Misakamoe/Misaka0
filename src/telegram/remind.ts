@@ -1,9 +1,8 @@
 import type { Bot, Context } from 'grammy';
 import type { InputRichMessage, RichMessageButton } from 'grammy/types';
-import type { ActionResult } from '../../shared/schemas/index.js';
 import type { RemindItem, RemindList, RemindSchedule, RemindView } from '../../shared/schemas/remind.js';
 import { formatDateTime, resolveBotTimeZone } from '../../shared/time.js';
-import { createInvocation, type ActionExecutor, type InvocationContext } from '../actions.js';
+import { actionData as unwrap, createInvocation, type ActionExecutor, type InvocationContext } from '../actions.js';
 import type { AccessService } from '../access.js';
 import type { ConfigurationService } from '../configuration.js';
 import { AppError, safeError } from '../errors.js';
@@ -31,11 +30,6 @@ const TTL_MS = 600_000;
 const TIME_PRESETS = ['08:00', '09:00', '12:00', '14:00', '18:00', '20:00', '21:00', '22:00'] as const;
 const INTERVAL_PRESETS = [5, 15, 30, 60, 120, 240, 720] as const;
 
-function unwrap<T>(result: ActionResult<T>): T {
-  if (result.status !== 'succeeded') throw new AppError(result.status === 'pending_confirmation' ? 'CONFIRMATION_REQUIRED' : result.error.code);
-  return result.data;
-}
-
 function zonedParts(ms: number, fmt: Intl.DateTimeFormat): { y: number; m: number; d: number; h: number; min: number } {
   const parts = Object.fromEntries(fmt.formatToParts(ms).map(p => [p.type, Number(p.value)]));
   return { y: parts.year!, m: parts.month!, d: parts.day!, h: parts.hour! % 24, min: parts.minute! };
@@ -48,7 +42,7 @@ function formatZonedTimestamp(dayOffset: number, time: string, timeZone: string,
   });
   const base = zonedParts(now + dayOffset * 86_400_000, fmt);
   const targetUtc = Date.UTC(base.y, base.m - 1, base.d, hour, minute);
-  // Converge local wall-clock to UTC in 2 offset steps (handles DST transitions accurately).
+
   let guess = targetUtc;
   for (let i = 0; i < 3; i++) {
     const got = zonedParts(guess, fmt);
@@ -194,7 +188,7 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
     const tz = resolveBotTimeZone();
     const v = panel.value;
     const blocks: InputRichMessage['blocks'] = [];
-    const btn = (text: string, data: string): RichMessageButton => ({ text, callback_data: `rm:${panel.id}:${data}` });
+    const btn = (text: string, data: string): RichMessageButton => ({ text, callback_data: `rm:${panel.id}:${v.generation}:${data}` });
     const title = (text: string) => blocks.push({ type: 'paragraph', text: { type: 'bold', text } });
     const addRows = (rows: RichMessageButton[][]) => { for (const row of rows) if (row.length) blocks.push({ type: 'buttons', buttons: row }); };
 
@@ -204,15 +198,16 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
       const list = v.list;
       if (!list?.items.length) blocks.push({ type: 'paragraph', text: t('bot:remind.empty') });
       else for (const item of list.items) {
-        const icon = item.state === 'active' ? '•' : item.state === 'paused' ? '‖' : '✓';
-        const nextText = item.nextAt ? formatDateTime(item.nextAt, panel.binding.language, tz) : t(`bot:remind.state.${item.state}`);
+        const icon = item.state === 'active' ? '•' : item.state === 'paused' ? '‖' : item.state === 'unknown' ? '!' : '✓';
+        const zone = 'timeZone' in item.schedule ? item.schedule.timeZone : tz;
+        const nextText = item.nextAt ? formatDateTime(item.nextAt, panel.binding.language, zone, { showZone: true }) : t(`bot:remind.state.${item.state}`);
         blocks.push({ type: 'paragraph', text: `${icon} ${item.text}\n${itemScheduleLabel(t, item.schedule)} · ${nextText}` });
       }
       const rows: RichMessageButton[][] = [[{ ...btn(t('bot:remind.newButton'), 'new'), style: 'success' }]];
       for (const item of list?.items ?? []) {
         const short = Array.from(item.text).slice(0, 14).join('');
         rows.push([
-          btn(`${item.state === 'active' ? '‖' : '▷'} ${short}`, `tg:${item.id}:${item.revision}`),
+          ...(item.state === 'completed' || item.state === 'unknown' && item.schedule.kind === 'once' ? [] : [btn(`${item.state === 'active' ? '‖' : '▷'} ${short}`, `tg:${item.id}:${item.revision}`)]),
           { ...btn(t('bot:remind.deleteButton'), `dl:${item.id}:${item.revision}`), style: 'danger' },
         ]);
       }
@@ -275,7 +270,10 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
   }
 
   async function render(panel: RemindPanel): Promise<void> {
-    if (panel.messageId !== undefined) await call(() => bot.api.editMessageText(panel.binding.chatId, panel.messageId!, buildContent(panel), {}, apiSignal));
+    if (panel.messageId !== undefined) {
+      panel.value.generation++;
+      await call(() => bot.api.editMessageText(panel.binding.chatId, panel.messageId!, buildContent(panel), {}, apiSignal));
+    }
   }
 
   async function askInput(panel: RemindPanel, field: RemindInputField): Promise<void> {
@@ -283,7 +281,7 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
     clearInput(panel);
     const key = panel.binding.key;
     const t = translator(panel.binding.language);
-    const generation = ++panel.value.generation;
+    const generation = panel.value.generation;
     deps.sessions.setInput(key, 'remindInput', { panelId: panel.id, messageId: panel.messageId, field, generation });
     const promptKey = field === 'time' ? 'bot:remind.promptTime' : field === 'interval' ? 'bot:remind.promptInterval' : 'bot:remind.promptText';
     const sent = await call(() => bot.api.sendMessage(panel.binding.chatId, t(promptKey), {
@@ -409,54 +407,54 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
       return;
     }
 
-    const parts = raw.split(':');
-    const panelId = parts[1];
-    const op = parts[2];
+    const [, panelId, generation, op, ...args] = raw.split(':');
     if (!panelId || !op) return;
     let panel: RemindPanel;
     try { panel = panels.get(panelId, { ...binding(ctx), messageId: message.message_id }); } catch { return; }
+    if (String(panel.value.generation) !== generation || !buildContent(panel).blocks?.some(block =>
+      block.type === 'buttons' && block.buttons.some(button => 'callback_data' in button && button.callback_data === raw))) return;
     const inv = invocation(ctx);
     const t = translator(panel.binding.language);
     try {
       panel.value.notice = undefined;
       if (op === 'cls') { await panels.close(panel, 'used'); return; }
-      if (op === 'home' || op === 'ref' || op === 'pg') { await refreshList(inv, panel, op === 'pg' ? Number(parts[3] ?? 0) : panel.value.page); return; }
-      if (op === 'tg') { unwrap(await deps.executor.execute<RemindView>(inv, 'remind.toggle', { id: parts[3]!, revision: Number(parts[4]!) })); await refreshList(inv, panel, panel.value.page); return; }
+      if (op === 'home' || op === 'ref' || op === 'pg') { await refreshList(inv, panel, op === 'pg' ? Number(args[0]) : panel.value.page); return; }
+      if (op === 'tg') { unwrap(await deps.executor.execute<RemindView>(inv, 'remind.toggle', { id: args[0], revision: Number(args[1]) })); await refreshList(inv, panel, panel.value.page); return; }
       if (op === 'dl') {
-        const result = await deps.executor.execute(inv, 'remind.delete', { id: parts[3]!, revision: Number(parts[4]!) });
+        const result = await deps.executor.execute(inv, 'remind.delete', { id: args[0], revision: Number(args[1]) });
         unwrap(result.status === 'pending_confirmation' ? await deps.executor.confirm(inv, result.confirmation.token) : result);
         await refreshList(inv, panel, panel.value.page);
         return;
       }
       if (op === 'new') { clearInput(panel); panel.value.screen = 'new'; panel.value.draft = undefined; await render(panel); return; }
-      if (op === 'qa') { await enterTextStep(panel, { kind: 'once', afterMinutes: Number(parts[3]!) }); return; }
-      if (op === 'qo') { await enterTextStep(panel, { kind: 'once', dayOffset: Number(parts[3]!), time: `${parts[4]!}:${parts[5]!}` }); return; }
-      if (op === 'qd') { await enterTextStep(panel, { kind: 'daily', time: `${parts[3]!}:${parts[4]!}` }); return; }
+      if (op === 'qa') { await enterTextStep(panel, { kind: 'once', afterMinutes: Number(args[0]) }); return; }
+      if (op === 'qo') { await enterTextStep(panel, { kind: 'once', dayOffset: Number(args[0]), time: args.slice(1).join(':') }); return; }
+      if (op === 'qd') { await enterTextStep(panel, { kind: 'daily', time: args.join(':') }); return; }
       if (op === 'm') {
-        const mode = parts[3] as Draft['kind'];
+        const mode = args[0] as Draft['kind'];
         panel.value.draft = mode === 'once' ? { kind: 'once', dayOffset: 0 } : mode === 'weekly' ? { kind: 'weekly', weekdays: [1, 2, 3, 4, 5] } : { kind: mode };
         panel.value.screen = mode === 'once' ? 'once_day' : mode === 'daily' ? 'time' : mode === 'weekly' ? 'weekly_days' : 'interval';
         await render(panel);
         return;
       }
-      if (op === 'day') { panel.value.draft = { kind: 'once', dayOffset: Number(parts[3]!) }; panel.value.screen = 'time'; await render(panel); return; }
+      if (op === 'day') { panel.value.draft = { kind: 'once', dayOffset: Number(args[0]) }; panel.value.screen = 'time'; await render(panel); return; }
       if (op === 'wd') {
-        const day = Number(parts[3]!);
+        const day = Number(args[0]);
         const current = new Set<number>(panel.value.draft?.weekdays ?? [1, 2, 3, 4, 5]);
         if (current.has(day) && current.size > 1) current.delete(day); else current.add(day);
         panel.value.draft = { kind: 'weekly', weekdays: [...current].sort((a, b) => a - b) };
         await render(panel);
         return;
       }
-      if (op === 'wp') { panel.value.draft = { kind: 'weekly', weekdays: parts[3] === 'end' ? [0, 6] : [1, 2, 3, 4, 5] }; await render(panel); return; }
+      if (op === 'wp') { panel.value.draft = { kind: 'weekly', weekdays: args[0] === 'end' ? [0, 6] : [1, 2, 3, 4, 5] }; await render(panel); return; }
       if (op === 'w_next') { panel.value.screen = 'time'; await render(panel); return; }
-      if (op === 'tm') { await enterTextStep(panel, { ...(panel.value.draft ?? { kind: 'once', dayOffset: 0 }), time: `${parts[3]!}:${parts[4]!}` }); return; }
+      if (op === 'tm') { await enterTextStep(panel, { ...panel.value.draft!, time: args.join(':') }); return; }
       if (op === 'tm_in') { await askInput(panel, 'time'); return; }
-      if (op === 'iv') { await enterTextStep(panel, { kind: 'interval', minutes: Number(parts[3]!) }); return; }
+      if (op === 'iv') { await enterTextStep(panel, { kind: 'interval', minutes: Number(args[0]) }); return; }
       if (op === 'iv_in') { await askInput(panel, 'interval'); return; }
       if (op === 'pt') {
         const presets = ['presetWaterText', 'presetRestText', 'presetMedsText', 'presetMeetingText'].map(k => t(`bot:remind.${k}`));
-        await finalizeCreate(ctx, panel, presets[Number(parts[3]!)] ?? presets[0]!);
+        await finalizeCreate(ctx, panel, presets[Number(args[0])]!);
       }
     } catch (error) {
       panel.value.notice = t(`common:errors.${safeError(error).code}`);

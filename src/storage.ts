@@ -8,11 +8,10 @@ import { AppError, throwIfAborted } from './errors.js';
 
 export const JSON_DOCUMENT_MAX_BYTES = 8 * 1024 * 1024;
 
-// Size admission without retaining another full pretty-printed document alongside the candidate.
 export function jsonDocumentByteLength(value: unknown): number {
   if (value === undefined) throw new AppError('STORAGE_ERROR');
   function size(item: unknown, depth: number): number {
-    if (item === undefined) return 4; // Undefined array slots serialize as null; object fields are omitted below.
+    if (item === undefined) return 4;
     if (item === null || typeof item === 'string' || typeof item === 'boolean' || typeof item === 'number') return Buffer.byteLength(JSON.stringify(item));
     if (typeof item !== 'object' || depth > 64) throw new AppError('STORAGE_ERROR');
     let count = 0; let children = 0;
@@ -100,7 +99,7 @@ export class JsonDocument<T extends Versioned> {
       this.owner.assertOpen();
       const current = this.snapshot();
       if (options.revision !== undefined && options.revision !== current.revision) throw new AppError('CONFLICT');
-      // The frozen snapshot and revision are checked under the same lock as mutation.
+
       if (options.preflight?.(current) === false) {
         throwIfAborted(options.signal);
         return { snapshot: current, changed: false };
@@ -136,13 +135,12 @@ export class JsonDocument<T extends Versioned> {
       throwIfAborted(signal);
       await rename(temporary, path);
       committed = true;
-      // Best-effort directory sync after atomic rename; some virtual/container filesystems disallow directory fsync.
-      await open(this.owner.directory, constants.O_RDONLY)
-        .then(async directory => { try { await directory.sync(); } finally { await directory.close(); } })
-        .catch(() => undefined);
+
+      const directory = await open(this.owner.directory, constants.O_RDONLY);
+      try { await directory.sync(); } finally { await directory.close(); }
     } catch (error) {
       if (committed) {
-        // A failed durability barrier cannot safely be called a rollback.
+        if (['EINVAL', 'ENOTSUP', 'EISDIR', 'EPERM'].includes((error as NodeJS.ErrnoException).code ?? '')) return;
         this.unavailable = true;
         throw new AppError('OUTCOME_UNKNOWN');
       }

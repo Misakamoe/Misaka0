@@ -1,4 +1,4 @@
-import type { ActionResult, ErrorCode, Me } from '../../shared/schemas';
+import type { ActionResult, ErrorCode, GroupPage, Me } from '../../shared/schemas';
 import { errorCodeSchema } from '../../shared/schemas';
 import { z } from 'zod';
 
@@ -85,6 +85,22 @@ export async function query<T>(path: string, method = 'GET', body?: unknown): Pr
   const result = await action<T>(path, method, body);
   if (result.status !== 'succeeded') throw new ApiError('CONFIRMATION_REQUIRED');
   return result.data;
+}
+
+export async function authorizedGroups(): Promise<GroupPage['items']> {
+  const groups: GroupPage['items'] = [];
+  for (let page = 0; ; page++) {
+    const result = await query<GroupPage>(`/api/groups?page=${page}`);
+    groups.push(...result.items);
+    if ((page + 1) * result.pageSize >= result.total || !result.items.length) return groups;
+  }
+}
+
+export function validHttps(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'https:' && !parsed.username && !parsed.password && !parsed.search && !parsed.hash && Boolean(parsed.hostname);
+  } catch { return false; }
 }
 
 export function errorCode(error: unknown): ErrorCode {

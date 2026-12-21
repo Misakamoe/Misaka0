@@ -188,6 +188,17 @@ describe('shared Action execution and trusted context', () => {
     expect(await f.executor.execute(invocation({ actorId: 2, chat: { id: 2, type: 'private' }, invocationId: 'test.same' }), 'groups.authorize', { chatId: -200, revision: 1 })).toMatchObject({ status: 'succeeded' });
   });
 
+  it('does not expose cached action results to mutation by the caller', async () => {
+    const f = await fixture();
+    await f.access.authorize(-100, 'Original', 1, 0);
+    const context = invocation({ invocationId: 'mutable-result' });
+    const first = await f.executor.execute<{ items: { title: string }[] }>(context, 'groups.list', { page: 0 });
+    if (first.status !== 'succeeded') throw new Error('Expected a group list');
+    first.data.items[0]!.title = 'Changed by caller';
+    const replay = await f.executor.execute(context, 'groups.list', { page: 0 });
+    expect(replay).toMatchObject({ status: 'succeeded', data: { items: [{ title: 'Original' }] } });
+  });
+
   it('serializes HTTP/Telegram configuration edits and returns a retryable menu-sync warning without rollback', async () => {
     const f = await fixture();
     const results = await Promise.all([
@@ -549,7 +560,7 @@ describe('idle Action cache reclamation', () => {
       await entered.promise;
       const reservedBytes = f.executor['retainedBytes'];
       expect(f.executor['expiryTimer']).toBeUndefined();
-      expect(vi.getTimerCount()).toBe(1); // Only the running Action deadline.
+      expect(vi.getTimerCount()).toBe(1);
       await f.executor.execute(invocation(), 'core.info', {});
       token(await f.executor.prepare(invocation(), 'core.info', {}));
       expect(vi.getTimerCount()).toBe(2);

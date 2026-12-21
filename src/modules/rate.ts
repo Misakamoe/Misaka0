@@ -24,11 +24,10 @@ export class RateService {
   private readonly now: () => number;
   private readonly abort = new AbortController();
   private fiatTask?: Promise<void>;
-  private cryptoTask?: Promise<void>;
+  private readonly cryptoTasks = new Map<string, Promise<void>>();
   private fiatRetryAt = 0;
-  private cryptoRetryAt = 0;
+  private readonly cryptoRetries = new Map<string, { at: number; error: ProviderError }>();
   private fiatError: ProviderError = new ProviderError('NETWORK');
-  private cryptoError: ProviderError = new ProviderError('NETWORK');
   private catalogValue?: CurrencyCatalog;
   private catalogCodes?: readonly (readonly [string, string])[];
   private catalogDate?: string;
@@ -70,7 +69,7 @@ export class RateService {
       state.revision += 1;
     }, { signal });
     if (parsed.exchangeRateKey !== undefined) this.fiatRetryAt = 0;
-    if (parsed.coinGeckoKey !== undefined) this.cryptoRetryAt = 0;
+    if (parsed.coinGeckoKey !== undefined) this.cryptoRetries.clear();
     return this.getProviderConfig();
   }
   private runtime() { return this.runtimeTask ??= import('./rate-runtime.js'); }
@@ -172,13 +171,20 @@ export class RateService {
     await cancellable(this.fiatTask, signal);
   }
   private async coins(currencies: CurrencyDefinition[], signal: AbortSignal): Promise<void> {
-    const wanted = currencies.filter(currency => currency.kind === 'crypto');
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const state = this.snapshot();
-      const missing = wanted.filter(currency => !state.crypto[currency.code] || this.now() - state.crypto[currency.code]!.fetchedAt >= 300_000);
-      if (!missing.length) return;
-      if (this.now() < this.cryptoRetryAt) throw this.cryptoError;
-      if (!this.cryptoTask) this.cryptoTask = (async () => {
+    const state = this.snapshot();
+    const tasks = new Set<Promise<void>>();
+    const missing = currencies.filter(currency => {
+      if (currency.kind !== 'crypto') return false;
+      const cached = state.crypto[currency.code];
+      if (cached && this.now() - cached.fetchedAt < 300_000) return false;
+      const retry = this.cryptoRetries.get(currency.code);
+      if (retry && this.now() < retry.at) throw retry.error;
+      const active = this.cryptoTasks.get(currency.code);
+      if (active) tasks.add(active);
+      return !active;
+    });
+    if (missing.length) {
+      const task = (async () => {
         const url = new URL('https://api.coingecko.com/api/v3/simple/price');
         url.searchParams.set('ids', [...new Set(missing.map(currency => currency.coinId!))].join(','));
         url.searchParams.set('vs_currencies', 'usd'); url.searchParams.set('include_last_updated_at', 'true');
@@ -191,13 +197,15 @@ export class RateService {
         });
         await this.file.update(candidate => { for (const [code, value] of values) candidate.crypto[code] = value; }, { signal: this.abort.signal });
       })().catch(error => {
-        this.cryptoError = error instanceof ProviderError ? error : new ProviderError('NETWORK');
-        this.cryptoRetryAt = this.now() + Math.max(60_000, this.cryptoError.retryAfterMs ?? 0);
+        const failure = error instanceof ProviderError ? error : new ProviderError('NETWORK');
+        const at = this.now() + Math.max(60_000, failure.retryAfterMs ?? 0);
+        for (const { code } of missing) this.cryptoRetries.set(code, { at, error: failure });
         throw error;
-      }).finally(() => { this.cryptoTask = undefined; });
-      await cancellable(this.cryptoTask, signal);
+      }).finally(() => { for (const { code } of missing) this.cryptoTasks.delete(code); });
+      for (const { code } of missing) this.cryptoTasks.set(code, task);
+      tasks.add(task);
     }
-    throw new ProviderError('NETWORK');
+    if (tasks.size) await cancellable(Promise.all(tasks), signal);
   }
   async currencies(page: number, signal: AbortSignal): Promise<RateCurrencies> {
     throwIfAborted(signal); throwIfAborted(this.abort.signal);
@@ -270,7 +278,7 @@ export class RateService {
   async stop(): Promise<void> {
     this.abort.abort();
     if (this.catalogIdleTimer) { clearTimeout(this.catalogIdleTimer); this.catalogIdleTimer = undefined; }
-    await Promise.allSettled([this.fiatTask, this.cryptoTask, this.runtimeTask]);
+    await Promise.allSettled([this.fiatTask, ...this.cryptoTasks.values(), this.runtimeTask]);
     this.catalogValue = undefined;
     this.catalogCodes = undefined;
   }

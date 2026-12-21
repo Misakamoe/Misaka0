@@ -26,10 +26,10 @@ const INSET_EVENTS = ['safeAreaChanged', 'contentSafeAreaChanged', 'fullscreenCh
 export function useTheme() {
   useEffect(() => {
     if (telegram) {
-      try { telegram.setHeaderColor?.(THEME_BG); } catch { /* ignore unsupported client versions */ }
-      try { telegram.setBackgroundColor?.(THEME_BG); } catch { /* ignore unsupported client versions */ }
-      try { telegram.setBottomBarColor?.(THEME_BG); } catch { /* ignore unsupported client versions */ }
-      try { telegram.disableVerticalSwipes?.(); } catch { /* ignore unsupported client versions */ }
+      try { telegram.setHeaderColor?.(THEME_BG); } catch {}
+      try { telegram.setBackgroundColor?.(THEME_BG); } catch {}
+      try { telegram.setBottomBarColor?.(THEME_BG); } catch {}
+      try { telegram.disableVerticalSwipes?.(); } catch {}
     }
     function sync() {
       document.documentElement.dataset.theme = 'dark';

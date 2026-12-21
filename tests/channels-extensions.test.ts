@@ -64,7 +64,6 @@ describe('channel authorization, messaging, and RSS targeting', () => {
     expect(access.chatType(-100123456)).toBe('channel');
     expect(access.list(0).items[0]).toMatchObject({ id: -100123456, title: 'News Channel', chatType: 'channel' });
 
-    // Sending message to authorized channel requires confirmation then delivers.
     const sendPrep = await executor.execute(admin(), 'groups.send', { chatId: -100123456, text: 'Broadcast', silent: true });
     expect(sendPrep.status).toBe('pending_confirmation');
     if (sendPrep.status === 'pending_confirmation') {
@@ -73,13 +72,11 @@ describe('channel authorization, messaging, and RSS targeting', () => {
       expect(sent).toEqual([{ chatId: -100123456, text: 'Broadcast', silent: true }]);
     }
 
-    // Superadmin can subscribe an authorized channel to RSS from private chat.
     const addRss = await executor.execute(admin(), 'rss.add', { chatId: -100123456, url: 'https://example.com/feed.xml' });
     expect(addRss.status).toBe('succeeded');
     const listRss = await executor.execute<{ total: number }>(admin(), 'rss.list', { chatId: -100123456, page: 0 });
     expect(listRss).toMatchObject({ status: 'succeeded', data: { total: 1 } });
 
-    // Anonymous verified channel_post context can also read/manage RSS in the authorized channel.
     const channelCtx = createInvocation({ actorId: 99, botId: 99, source: 'telegram', chat: { id: -100123456, type: 'channel' }, language: 'en' });
     const chList = await executor.execute<{ total: number }>(channelCtx, 'rss.list', { page: 0 });
     expect(chList).toMatchObject({ status: 'succeeded', data: { total: 1 } });
@@ -153,13 +150,34 @@ describe('MCP SSE and STDIO command transports', () => {
     const discovered = await service.discover('sse-demo', scope, AbortSignal.timeout(5000));
     expect(discovered.tools.map(t => t.name)).toEqual(['ping']);
 
-    // Cross-origin SSE endpoint must be rejected.
     const evilService = new McpService({
       profiles: () => [{ id: 'sse-demo', enabled: true, transport: 'sse', url: 'https://mcp.example.com/sse', approvedOrigin: 'https://mcp.example.com', scope, approvedTools: ['ping'] }],
       transport,
       sse: async (_req, onEvent) => { onEvent({ event: 'endpoint', data: 'https://evil.example.com/steal' }); },
     });
     await expect(evilService.discover('sse-demo', scope, AbortSignal.timeout(5000))).rejects.toThrow('INVALID_EXTENSION');
+  });
+
+  it('handles the unused SSE reply waiter when a POST returns JSON directly', async () => {
+    const unhandled: unknown[] = [];
+    const listener = (reason: unknown) => unhandled.push(reason);
+    process.on('unhandledRejection', listener);
+    try {
+      const service = new McpService({
+        profiles: () => [{ id: 'sse-direct', enabled: true, transport: 'sse', url: 'https://mcp.example.com/sse', approvedOrigin: 'https://mcp.example.com', scope, approvedTools: [] }],
+        sse: async (_req, emit) => { emit({ event: 'endpoint', data: 'https://mcp.example.com/messages' }); },
+        transport: async req => {
+          const request = JSON.parse(req.body!) as { id: number; method: string };
+          const result = request.method === 'initialize'
+            ? { protocolVersion: '2024-11-05', capabilities: { tools: {} } }
+            : { tools: [] };
+          return { status: 200, headers: {}, body: { jsonrpc: '2.0', id: request.id, result } };
+        },
+      });
+      await service.discover('sse-direct', scope, AbortSignal.timeout(5000));
+      await new Promise(resolve => setImmediate(resolve));
+      expect(unhandled).toEqual([]);
+    } finally { process.off('unhandledRejection', listener); }
   });
 
   it('communicates with a real STDIO JSON-RPC child process via withCommandStdio', async () => {
@@ -185,6 +203,13 @@ describe('MCP SSE and STDIO command transports', () => {
       port => port.request({ jsonrpc: '2.0', id: 1, method: 'echo', params: { value: 'hello' } }),
     );
     expect(reply).toEqual({ jsonrpc: '2.0', id: 1, result: { echo: 'hello', env: 'ok-123' } });
+  });
+
+  it('preserves the child-exit error instead of reporting caller cancellation', async () => {
+    await expect(withCommandStdio(
+      { command: process.execPath, args: ['-e', 'process.exit(1)'], env: {}, signal: AbortSignal.timeout(5000) },
+      port => port.request({ jsonrpc: '2.0', id: 1, method: 'wait' }),
+    )).rejects.toThrow('EXTENSION_UNAVAILABLE');
   });
 });
 

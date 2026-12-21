@@ -25,7 +25,7 @@ export function contentLinkUrl(input: string, baseUrl?: string): string | undefi
     if (input.length > 2048 || /[\p{Cc}\p{Cf}]/u.test(input)) return;
     const url = new URL(input, baseUrl);
     normalizePublicUrl(url.href);
-    // Article anchors matter to readers; only feed retrieval URLs discard fragments.
+
     return url.href;
   } catch { return; }
 }

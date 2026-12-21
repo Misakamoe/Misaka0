@@ -24,7 +24,6 @@ export const subconvOwnedReceiptSchema = z.strictObject({ delivered: z.literal(t
 
 export type StickerSources = z.infer<typeof stickerSourcesSchema>;
 export type SubconvSources = z.infer<typeof subconvSourcesSchema>;
-export type SubconvSafeSettings = z.infer<typeof subconvSafeSettingsSchema>;
 export type SubconvOptionsUpdate = z.infer<typeof subconvOptionsUpdateSchema>;
 export type SubconvGenerateOwned = z.infer<typeof subconvGenerateOwnedSchema>;
 export type SubconvOwnedReceipt = z.infer<typeof subconvOwnedReceiptSchema>;

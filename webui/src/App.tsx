@@ -47,7 +47,6 @@ const pageHeaders: Record<Page, string> = {
   settings: 'MISAKA.NET // TERMINAL CONFIG',
 };
 
-// One credential exchange per document. A failed/expired Mini App must be reopened, not replayed.
 let bootstrap: Promise<Me> | undefined;
 let miniAppAttempted = false;
 function authenticate() {

@@ -36,7 +36,6 @@ export interface OidcAdapter {
   exchange(callback: URL, attempt: OidcAttempt, signal: AbortSignal): Promise<Identity>;
 }
 
-/** Official metadata is pinned: discovery cannot change issuer or credential destinations. */
 const AUTH_STAGE = Symbol('authStage');
 const AUTH_DETAIL = Symbol('authDetail');
 export function authFailureStage(error: unknown): string | undefined {
@@ -82,7 +81,7 @@ export function createOidcAdapter(config: StartupConfig, options: { customFetch?
       if (options.customFetch) return options.customFetch(url, { ...init, signal: combined });
       return fetch(url, { ...init, signal: combined, body: init.body instanceof Uint8Array ? new Uint8Array(init.body) : init.body });
     };
-    // Code-flow tokens are not signature-checked by openid-client unless explicitly enabled.
+
     client.enableNonRepudiationChecks(oidc);
     return oidc;
   };
@@ -105,16 +104,14 @@ export function createOidcAdapter(config: StartupConfig, options: { customFetch?
         if (callback.origin + callback.pathname !== redirectUri || callback.hash) throw new AppError('AUTH_INVALID');
         const client = await load();
         throwIfAborted(signal);
-        // A fresh client per exchange fetches the current JWKS, including rotated keys.
-        // Telegram's live redirect flow may omit `nonce` in id_token (relying on PKCE S256 + state);
-        // inspect only whether the returned JWT carries a `nonce` claim so signature & claim checks stay strict.
+
         let tokenHasNonce = true;
         const oidc = configuration(signal, client);
         const baseFetch = oidc[client.customFetch]!;
         oidc[client.customFetch] = async (url, init) => {
           let requestInit = init;
           if (String(url) === `${OIDC_ISSUER}/token`) {
-            // Telegram expects raw base64(client_id:client_secret) without RFC 6749 form-URL-encoding of secret characters.
+
             const headers = new Headers(init.headers);
             headers.set('authorization', `Basic ${Buffer.from(`${oidcClientId}:${oidcClientSecret}`, 'utf8').toString('base64')}`);
             requestInit = { ...init, headers: Object.fromEntries(headers.entries()) };
@@ -133,7 +130,7 @@ export function createOidcAdapter(config: StartupConfig, options: { customFetch?
                   const payload = JSON.parse(Buffer.from(payloadPart, 'base64url').toString('utf8')) as { nonce?: unknown };
                   tokenHasNonce = payload.nonce !== undefined;
                 }
-                // Telegram has no UserInfo endpoint and may omit access_token / token_type in /token responses.
+
                 if (typeof body.access_token !== 'string' || typeof body.token_type !== 'string') {
                   const normalized = {
                     ...body,
@@ -149,7 +146,7 @@ export function createOidcAdapter(config: StartupConfig, options: { customFetch?
               }
             } catch (error) {
               if (authFailureStage(error)) throw error;
-              /* let openid-client handle malformed responses */
+
             }
           }
           return response;
@@ -219,7 +216,6 @@ export interface Session extends Identity {
   csrfToken: string | null;
 }
 
-/** Each factory owns its credentials; nothing is stored or scheduled at import time. */
 export class WebAuth {
   private readonly now: () => number;
   private readonly sessions: ExpiringMap<Session>;
@@ -271,7 +267,7 @@ export class WebAuth {
     if (!this.oidc) throw new AppError('UNAVAILABLE');
     const state = callback.searchParams.get('state') ?? '';
     const attempt = this.attempts.get(state);
-    // Consume before any asynchronous exchange, even when the callback fails.
+
     this.attempts.delete(state);
     if (!attempt) failAuth('no_attempt');
     if (!binding) failAuth('no_binding');

@@ -112,7 +112,7 @@ describe('moderation repository facade lifecycle', () => {
     expect(prune.mock.results.at(-1)?.value).toBe(0);
     f.port.prune(now);
     expect(prune.mock.results.at(-1)?.value).toBe(1);
-    // The same chat under another bot identity was not touched by the global module sweep.
+
     expect(f.store.moderationPrune(101, now, -20)).toBe(1);
     expect(f.store.recordGet(group, 'receipt', 'ordinary')).toBeDefined();
   });

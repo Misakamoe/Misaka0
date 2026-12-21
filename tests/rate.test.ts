@@ -19,6 +19,16 @@ async function fixture() {
   return { ...f, json, fiat, advance: (ms: number) => { now += ms; } };
 }
 describe('rate service', () => {
+  it('refreshes different coins concurrently and shares identical requests', async () => {
+    const f = await fixture();
+    f.json.mockImplementation(async url => url.hostname !== 'api.coingecko.com' ? f.fiat() : {
+      [url.searchParams.get('ids')!]: { usd: 10, last_updated_at: start / 1000 },
+    });
+    const signal = new AbortController().signal;
+    const result = await Promise.all(['BTC', 'ETH', 'SOL', 'SOL'].map(from => f.rate.convert({ from, to: 'USD' }, signal)));
+    expect(result.map(item => item.kind)).toEqual(Array(4).fill('converted'));
+    expect(f.json.mock.calls.filter(([url]) => url.hostname === 'api.coingecko.com')).toHaveLength(3);
+  });
   it('keeps the currency catalog across crypto and price-only writes, rebuilding for changed codes', async () => {
     const f = await fixture();
     let extra = false;

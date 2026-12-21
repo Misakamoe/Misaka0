@@ -6,7 +6,7 @@ import {
   aiExtensionStatusSchema, aiSkillImportPreviewSchema, aiSkillReviewResultSchema, aiSkillSettingSchema,
   type AiExtensionScope, type AiSkillSetting,
 } from '../../../shared/schemas/ai-extensions';
-import { action, ApiError, errorCode, query } from '../api';
+import { action, ApiError, authorizedGroups, errorCode, query } from '../api';
 import { ConfirmDialog } from '../ConfirmDialog';
 import type { z } from 'zod';
 
@@ -76,8 +76,8 @@ export function SkillPanel({
         if (!parsed.success) throw new ApiError('INVALID_OUTPUT');
         if (active) { setStatus(parsed.data); setError(undefined); }
       }).catch((failure: unknown) => { if (active) setError(errorCode(failure)); });
-      void query<GroupPage>('/api/groups?page=0').then(page => {
-        if (active && Array.isArray(page.items)) setGroups(page.items);
+      void authorizedGroups().then(items => {
+        if (active) setGroups(items);
       }).catch(() => undefined);
     }
     return () => { active = false; };

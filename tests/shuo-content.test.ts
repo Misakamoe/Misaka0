@@ -72,7 +72,7 @@ describe('shuo public content', () => {
   });
 
   it.each(['markdown', 'html'] as const)('does not expose Telegram API credentials through %s', async format => {
-    // Deliberately not a valid bot credential.
+
     const target = 'https://api.telegram.org/file/bot123:NOT_A_REAL_TOKEN/photo.jpg';
     const source = format === 'markdown' ? `![photo](${target}) [api](${target})` : `<img src="${target}" alt="photo"><a href="${target}">api</a>`;
     const result = await renderShuoContent(source, format);

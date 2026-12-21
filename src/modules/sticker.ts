@@ -244,7 +244,7 @@ export class StickerService {
         const extension = originalFormat(original, file.kind);
         if (input.format === 'original') { data = original; format = extension; }
         else {
-          // Dynamic PNG conversion is a first-frame request, not an animation export.
+
           const converted = await this.converter({ data: original, kind: file.kind, format: input.format,
             media: input.delivery === 'media', width: file.width, height: file.height }, signal);
           this.check(source, input.source, signal);

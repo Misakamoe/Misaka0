@@ -127,7 +127,7 @@ export class AiMediaCache {
         }
         retained.push({ path: full, size: info.size, mtimeMs: info.mtimeMs });
         totalBytes += info.size;
-      } catch { /* File disappeared concurrently. */ }
+      } catch {}
     }
     if (totalBytes > this.maxBytes) {
       retained.sort((left, right) => left.mtimeMs - right.mtimeMs);

@@ -72,7 +72,7 @@ describe('server-owned Telegram panels', () => {
     panel.value.revision = 2;
     expect(store.get(panel.id, callback)).toBe(panel);
     expect(store.get(panel.id, callback).value.revision).toBe(2);
-    // A locale change does not transfer ownership or invalidate a message.
+
     expect(store.get(panel.id, { ...callback, language: 'zh-CN' })).toBe(panel);
   });
 

@@ -124,7 +124,7 @@ describe('RSS structured-content contract', () => {
   });
 
   it('charges list items, their own possible gaps, and one marker paragraph per image-bearing pre', () => {
-    // 99 items cost 399: list + items + paragraph children + root/item gap reservations.
+
     const items: FeedContentBlock[][] = Array.from({ length: 99 }, () => [paragraph(0, 0)]);
     const value = format({ type: 'list', offset: 0, length: 0, items });
     expect(isValidFeedContentFormat(value, '')).toBe(true);

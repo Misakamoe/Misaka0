@@ -43,6 +43,21 @@ async function fixture() {
 }
 
 describe('persistent RSS subscriptions and delivery', () => {
+  it('re-arms a dormant group feed when access is restored through an Action', async () => {
+    vi.useFakeTimers();
+    const f = await fixture();
+    await f.access.authorize(-100, 'Example', 1, 0);
+    await f.rss.add({ kind: 'group', chatId: -100 }, { url }, 'en');
+    await f.access.revoke(-100, 1, 1);
+    f.rss.start();
+    f.fetcher.mockClear();
+    f.advance(600_000);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(f.fetcher).not.toHaveBeenCalled();
+    expect(await f.executor.execute(invocation(), 'groups.authorize', { chatId: -100, revision: 2 })).toMatchObject({ status: 'succeeded' });
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.waitFor(() => expect(f.fetcher).toHaveBeenCalledOnce());
+  });
   it('validates an unchanged persisted queue without cloning or serializing it at startup', async () => {
     const f = await fixture();
     await f.rss.add(target, { url }, 'en');
@@ -657,7 +672,7 @@ describe('persistent RSS subscriptions and delivery', () => {
     const contentLinks = Array.from({ length: 64 }, (_, index) => ({ offset: index * 2, length: 1,
       url: `https://example.com/${index}/`.padEnd(28, 'x'),
     }));
-    // Fill the byte budget with 64 links to maximize pretty-print indentation overhead.
+
     contentLinks[0]!.url += 'x'.repeat(4 * 1024 - 1 - Buffer.byteLength(JSON.stringify(contentLinks)));
     const large = { ...entry(1), title: '\ufffd'.repeat(256), url: escapedUrl, image: escapedUrl,
       publishedAt: '9999-12-31T23:59:59.999Z', content: '\ufffd'.repeat(8000), contentLinks,

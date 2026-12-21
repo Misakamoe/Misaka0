@@ -34,12 +34,12 @@ describe('AiMediaCache', () => {
     const first = await cache.put('ref-a', Buffer.alloc(60, 1));
     expect(first).toBeDefined();
     expect(await cache.get('ref-a', first!.sha256)).toEqual(Buffer.alloc(60, 1));
-    // Mismatched hash rejects and deletes corrupt file.
+
     expect(await cache.get('ref-a', '0'.repeat(64))).toBeUndefined();
 
     const second = await cache.put('ref-b', Buffer.alloc(70, 2));
     expect(second).toBeDefined();
-    // Advance mtime on ref-b to make it older than ref-c, then add ref-c (70 + 70 > 120).
+
     const older = new Date(now - 10_000);
     const { readdir } = await import('node:fs/promises');
     const [bFile] = await readdir(dir);
@@ -50,7 +50,6 @@ describe('AiMediaCache', () => {
     expect(await cache.get('ref-b')).toBeUndefined();
     expect(await cache.get('ref-c', third!.sha256)).toEqual(Buffer.alloc(70, 3));
 
-    // Expire after 24h.
     now += AI_MEDIA_CACHE_TTL_MS + 10_000;
     expect(await cache.get('ref-c')).toBeUndefined();
   });
@@ -97,7 +96,7 @@ describe('AI cross-turn tmp media reuse and reasoning continuity', () => {
           return { text: 'First image generated!', toolCalls: [], usage: { inputTokens: 20, outputTokens: 10, billable: false } };
         }
         if (turnStep === 3) {
-          // Turn 2: find the generated image reference from Turn 1's assistant turn and edit it without user re-uploading!
+
           const assistantMsg = request.messages.findLast(m => m.role === 'assistant');
           const assistantText = assistantMsg?.content.filter(p => p.type === 'text').map(p => p.text).join('\n') ?? '';
           const refMatch = /"reference":"([^"]+)"/.exec(assistantText);
@@ -156,18 +155,16 @@ describe('AI cross-turn tmp media reuse and reasoning continuity', () => {
       grants: [{ id: 'g1', kind: 'private', subjectId: 1, presetId: 'chat' }],
     }), 0);
 
-    // Turn 1: upload photo once.
     const ref = await ai.capture(alice(), { fileId: 'f1', uniqueId: 'u1', kind: 'image', mimeType: 'image/png', name: 'cat.png', size: TINY_PNG.byteLength });
     const run1 = await executor.execute<{ runId: string }>(alice(), 'ai.run.start', { text: 'Edit this cat photo', attachments: [ref] });
     expect(run1.status).toBe('succeeded');
     if (run1.status !== 'succeeded') return;
     await vi.waitFor(() => expect(ai.runView(alice(), run1.data.runId).state).toBe('completed'));
-    // Downloaded from Telegram only once (initialMessages cached it to tmp/ai-media, so invokePreset reused cache!).
+
     expect(download).toHaveBeenCalledTimes(1);
     expect(presetRequests).toHaveLength(1);
     expect(presetRequests[0]).toEqual({ prompt: 'make starry sky', imageBytes: TINY_PNG.byteLength });
 
-    // Turn 2: no attachments on user message; Telegram download must NOT be called at all.
     download.mockClear();
     const run2 = await executor.execute<{ runId: string }>(alice(), 'ai.run.start', { text: 'Now make the hair blue' });
     expect(run2.status).toBe('succeeded');
@@ -178,7 +175,6 @@ describe('AI cross-turn tmp media reuse and reasoning continuity', () => {
     expect(presetRequests).toHaveLength(2);
     expect(presetRequests[1]).toEqual({ prompt: 'make hair blue', imageBytes: TINY_PNG.byteLength });
 
-    // Verify Turn 2 received Turn 1's reasoning inside <previous_reasoning> without leaking it to Telegram completed text.
     const turn2Initial = requests[2]!;
     const prevAssistant = turn2Initial.messages.findLast(m => m.role === 'assistant');
     const prevText = prevAssistant?.content.filter(p => p.type === 'text').map(p => p.text).join('\n') ?? '';
@@ -293,7 +289,7 @@ describe('web fetch image extraction and direct image download', () => {
         if (url.pathname === '/missing') return { status: 404, headers: { 'content-type': 'text/plain' }, body: Readable.from([Buffer.from('not found')]) };
         if (url.pathname === '/blocked') return { status: 403, headers: { 'content-type': 'text/html' }, body: Readable.from([Buffer.from('cloudflare block')]) };
         if (url.pathname === '/cp1252') {
-          // 0x97 is Windows-1252 em-dash '—' (invalid standalone UTF-8 byte)
+
           const buf = Buffer.concat([Buffer.from('<html><body><article><p>machines '), Buffer.from([0x97]), Buffer.from(' CPU</p></article></body></html>')]);
           return { status: 200, headers: { 'content-type': 'text/html' }, body: Readable.from([buf]) };
         }

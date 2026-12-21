@@ -1,7 +1,6 @@
 import type { InlineKeyboardMarkup, InputRichBlockButtons, InputRichBlockParagraph, MessageEntity, RichMessageButton, RichText } from 'grammy/types';
 import { AppError } from '../errors.js';
 
-// Use only on trusted command labels or UI copy, never arbitrary user text.
 export function commandEntities(text: string, offset = 0): MessageEntity[] {
   return Array.from(text.matchAll(/(^|[\s（([\u3010\u300c\u300e、，,：:·—–-])(\/[\p{L}][\p{L}\p{N}\p{M}_]{0,31}(?:@[A-Za-z][A-Za-z0-9_]{2,31})?)(?![\p{L}\p{N}_/])/gu), match => ({
     type: 'bot_command', offset: offset + match.index + match[1]!.length, length: match[2]!.length,
@@ -15,7 +14,7 @@ export function safeUrl(target: string | null | undefined): string | undefined {
   try {
     const url = new URL(target);
     if ((url.protocol === 'http:' || url.protocol === 'https:') && url.hostname && !url.username && !url.password) return target;
-  } catch { /* Invalid targets are displayed without a link. */ }
+  } catch {}
   return undefined;
 }
 
@@ -53,10 +52,6 @@ export interface DetectedRichEntity {
   node: RichText;
 }
 
-/**
- * Scan plain text for bare URLs, mailto/email addresses, @mentions, and /commands,
- * returning non-overlapping native Telegram RichText nodes.
- */
 export function scanInlineEntities(text: string): DetectedRichEntity[] {
   const results: DetectedRichEntity[] = [];
   const tokenRe = /<(https?:\/\/[^\s<>]+)>|<(mailto:[^\s<>]+)>|\bmailto:([A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)|https?:\/\/[^\s<>"]+|[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+|@[A-Za-z][A-Za-z0-9_]{2,31}|\/[\p{L}][\p{L}\p{N}\p{M}_]{0,31}(?:@[A-Za-z][A-Za-z0-9_]{2,31})?/gu;
@@ -115,7 +110,6 @@ export function scanInlineEntities(text: string): DetectedRichEntity[] {
   return results;
 }
 
-// Convert only ordinary controls. Preserve an entire special keyboard instead of changing its semantics.
 export function richButtonRows(keyboard: InlineKeyboardMarkup): RichMessageButton[][] | undefined {
   if (keyboard.force_reply !== undefined) return undefined;
   const rows: RichMessageButton[][] = [];
@@ -132,7 +126,6 @@ export function richButtonRows(keyboard: InlineKeyboardMarkup): RichMessageButto
   return rows;
 }
 
-// Compose native inline objects; dynamic text is never parsed as Markdown/HTML.
 export function panelContent(text: string, entities: readonly MessageEntity[] = [], buttonRows: readonly (readonly RichMessageButton[])[] = [], buttonRowLabels: Readonly<Record<number, RichText>> = {}) {
   const ranges = [...entities];
   let start = 0;
@@ -163,8 +156,7 @@ export function panelContent(text: string, entities: readonly MessageEntity[] = 
     cursor = entity.offset + entity.length;
   }
   if (cursor < text.length) content.push(text.slice(cursor));
-  // Telegram rebuilds command entities from text, even when explicit objects are supplied.
-  // Only trusted command UI opts in; panels containing arbitrary user text keep detection off.
+
   const blocks: [InputRichBlockParagraph, ...(InputRichBlockParagraph | InputRichBlockButtons)[]] = [
     { type: 'paragraph', text: content },
     ...buttonRows.flatMap((row, index): (InputRichBlockParagraph | InputRichBlockButtons)[] => {
@@ -173,7 +165,7 @@ export function panelContent(text: string, entities: readonly MessageEntity[] = 
       const label = buttonRowLabels[index];
       return [
         ...(label ? [{ type: 'paragraph' as const, text: label }] : []),
-        // Omitting align requests equal-width stretch; explicit alignment uses natural button widths.
+
         { type: 'buttons', buttons: [...row] },
       ];
     }),

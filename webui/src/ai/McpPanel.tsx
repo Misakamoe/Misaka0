@@ -6,7 +6,7 @@ import {
   aiExtensionStatusSchema, aiMcpDiscoveryResultSchema, aiMcpSettingSchema,
   type AiExtensionScope, type AiMcpSetting,
 } from '../../../shared/schemas/ai-extensions';
-import { action, ApiError, errorCode, query } from '../api';
+import { action, ApiError, authorizedGroups, errorCode, query } from '../api';
 import { ConfirmDialog } from '../ConfirmDialog';
 import type { z } from 'zod';
 
@@ -73,7 +73,7 @@ function parseArgsText(text: string): string[] {
   return text.split(/\r?\n/).flatMap(line => {
     const trimmed = line.trim();
     if (!trimmed) return [];
-    // If the user put one arg per line, keep spaces inside that line; otherwise split simple tokens when single-line.
+
     return text.includes('\n') ? [trimmed] : trimmed.split(/\s+/).filter(Boolean);
   });
 }
@@ -317,8 +317,8 @@ export function McpPanel({
         if (!parsed.success) throw new ApiError('INVALID_OUTPUT');
         if (active) { setStatus(parsed.data); setError(undefined); }
       }).catch((failure: unknown) => { if (active) setError(errorCode(failure)); });
-      void query<GroupPage>('/api/groups?page=0').then(page => {
-        if (active && Array.isArray(page.items)) setGroups(page.items);
+      void authorizedGroups().then(items => {
+        if (active) setGroups(items);
       }).catch(() => undefined);
     }
     return () => { active = false; };
@@ -396,7 +396,7 @@ export function McpPanel({
     sending.current = true; setBusy(true); setError(undefined); setNotice(undefined);
     try {
       const { profile, credentials } = buildProfileFromEditor(state, false);
-      // Persist credentials first so discovery can use newly entered tokens/headers/env vars.
+
       if (credentials.length > 0) {
         const next = structuredClone(settings);
         next.mcp = replaceMcp(next.mcp, profile, state.originalId);

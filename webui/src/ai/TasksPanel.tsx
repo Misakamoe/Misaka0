@@ -10,8 +10,9 @@ import {
   type AutomationTrigger,
   type AutomationView,
 } from '../../../shared/schemas/ai-automation';
-import { DEFAULT_BOT_TIME_ZONE, formatDateTime } from '../../../shared/time';
-import { action, errorCode, query } from '../api';
+import type { Confirmation } from '../../../shared/schemas';
+import { DEFAULT_BOT_TIME_ZONE, formatDateTime, isValidTimeZone } from '../../../shared/time';
+import { action, authorizedGroups, errorCode, query } from '../api';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { MiuixDateTimePicker } from '../MiuixDateTimePicker';
 import { MiuixSelect } from '../MiuixSelect';
@@ -43,24 +44,41 @@ interface TaskDraft {
   timeZone: string;
   maxRuns: string;
   expiresAt: string;
+  tools?: string[];
+  maxInputTokens?: number | null;
+  maxOutputTokens?: number | null;
+  intervalStartAt?: string | null;
 }
+
+type PendingMutation = { confirmation: Confirmation; title: string; successMsg?: string; onSuccess?: () => void };
 
 const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
 
-function toLocalDateTimeInput(iso?: string | null): string {
+function toLocalDateTimeInput(iso: string | null | undefined, timeZone: string): string {
   if (!iso) return '';
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '';
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+    timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(date).map(part => [part.type, part.value]));
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
 }
 
-function fromLocalDateTimeInput(value: string): string | null {
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  const parsed = new Date(trimmed);
-  if (Number.isNaN(parsed.getTime())) return null;
-  return parsed.toISOString();
+function fromLocalDateTimeInput(value: string, timeZone: string): string | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value.trim());
+  if (!match) return null;
+  const target = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), Number(match[4]), Number(match[5]));
+  let guess = target;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+      timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    }).formatToParts(guess).map(part => [part.type, part.value]));
+    const observed = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), Number(parts.hour), Number(parts.minute));
+    const difference = target - observed;
+    if (!difference) return new Date(guess).toISOString();
+    guess += difference;
+  }
+  return null;
 }
 
 function inheritPresetTools(settings: AiSettings): string[] {
@@ -82,7 +100,7 @@ function emptyDraft(timeZone: string): TaskDraft {
     days: [1, 2, 3, 4, 5],
     minutes: '60',
     cron: '0 9 * * 1-5',
-    onceAt: toLocalDateTimeInput(new Date(Date.now() + 3_600_000).toISOString()),
+    onceAt: toLocalDateTimeInput(new Date(Date.now() + 3_600_000).toISOString(), timeZone),
     event: 'rss.delivered',
     cooldownMinutes: '30',
     timeZone,
@@ -100,14 +118,20 @@ function draftFromView(item: AutomationView): TaskDraft {
   base.triggerKind = item.trigger.kind;
   base.timeZone = item.trigger.timeZone;
   base.maxRuns = item.maxRuns != null ? String(item.maxRuns) : '';
-  base.expiresAt = toLocalDateTimeInput(item.expiresAt);
+  base.expiresAt = toLocalDateTimeInput(item.expiresAt, item.trigger.timeZone);
+  base.tools = [...item.tools];
+  base.maxInputTokens = item.maxInputTokens;
+  base.maxOutputTokens = item.maxOutputTokens;
   if (item.trigger.kind === 'daily') base.time = item.trigger.time;
   else if (item.trigger.kind === 'weekly') {
     base.time = item.trigger.time;
     base.days = [...item.trigger.days];
-  } else if (item.trigger.kind === 'interval') base.minutes = String(item.trigger.minutes);
+  } else if (item.trigger.kind === 'interval') {
+    base.minutes = String(item.trigger.minutes);
+    base.intervalStartAt = item.trigger.startAt ?? null;
+  }
   else if (item.trigger.kind === 'cron') base.cron = item.trigger.expression;
-  else if (item.trigger.kind === 'once') base.onceAt = toLocalDateTimeInput(item.trigger.at);
+  else if (item.trigger.kind === 'once') base.onceAt = toLocalDateTimeInput(item.trigger.at, item.trigger.timeZone);
   else if (item.trigger.kind === 'event') {
     base.event = item.trigger.event;
     base.cooldownMinutes = String(item.trigger.cooldownMinutes);
@@ -128,13 +152,14 @@ export function TasksPanel({
 }) {
   const { t, i18n } = useTranslation();
   const [items, setItems] = useState<AutomationView[]>([]);
+  const [nextCursor, setNextCursor] = useState<number | null>(null);
   const [groups, setGroups] = useState<GroupItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
   const [draft, setDraft] = useState<TaskDraft | null>(null);
-  const [removing, setRemoving] = useState<AutomationView | null>(null);
+  const [pendingMutation, setPendingMutation] = useState<PendingMutation>();
   const [version, setVersion] = useState(0);
 
   useEffect(() => { onDirty(draft !== null); }, [draft, onDirty]);
@@ -143,13 +168,15 @@ export function TasksPanel({
     let active = true;
     setLoading(true);
     setError(undefined);
+    setItems([]);
     void Promise.all([
-      query<{ items: AutomationView[] }>('/api/ai/admin/automations'),
-      query<{ items?: GroupItem[] }>('/api/groups?page=0').catch(() => ({ items: [] })),
-    ]).then(([tasksRes, groupsRes]) => {
+      query<{ items: AutomationView[]; nextCursor: number | null }>('/api/ai/admin/automations?after=0'),
+      authorizedGroups().catch(() => [] as GroupItem[]),
+    ]).then(([tasksRes, groupItems]) => {
       if (!active) return;
-      setItems(tasksRes.items ?? []);
-      setGroups(groupsRes.items ?? []);
+       setItems(tasksRes.items);
+       setNextCursor(tasksRes.nextCursor);
+      setGroups(groupItems);
     }).catch((failure: unknown) => {
       if (active) setError(errorCode(failure));
     }).finally(() => {
@@ -160,6 +187,17 @@ export function TasksPanel({
 
   function reload() {
     setVersion(v => v + 1);
+  }
+
+  async function loadMore() {
+    if (nextCursor === null || busy || loading) return;
+    setLoading(true);
+    try {
+      const result = await query<{ items: AutomationView[]; nextCursor: number | null }>(`/api/ai/admin/automations?after=${nextCursor}`);
+      setItems(current => [...current, ...result.items]);
+      setNextCursor(result.nextCursor);
+    } catch (failure) { setError(errorCode(failure)); }
+    finally { setLoading(false); }
   }
 
   function formatTrigger(trigger: AutomationTrigger): string {
@@ -184,16 +222,21 @@ export function TasksPanel({
     return match[2] ? `${base} · #${match[2]}` : base;
   }
 
-  async function runMutation(path: string, method: string, body: unknown, successMsg?: string) {
+  async function runMutation(path: string, method: string, body: { id?: string; revision?: number; definition?: AutomationDefinition; target?: unknown }, successMsg?: string, onSuccess?: () => void): Promise<void> {
     if (busy || disabled) return;
     setBusy(true);
     setError(undefined);
     setNotice(undefined);
     try {
       const res = await action<unknown>(path, method, body);
-      if (res.status !== 'succeeded') throw new Error('INVALID_OUTPUT');
+      if (res.status === 'pending_confirmation') {
+        const title = body.definition?.title ?? items.find(item => item.id === body.id)?.title ?? res.confirmation.target;
+        setPendingMutation({ confirmation: res.confirmation, title, successMsg, onSuccess });
+        return;
+      }
       if (successMsg) setNotice(successMsg);
       reload();
+      onSuccess?.();
     } catch (failure) {
       setError(errorCode(failure));
     } finally {
@@ -206,6 +249,7 @@ export function TasksPanel({
     const instruction = form.instruction.trim();
     const tz = form.timeZone.trim() || timeZone;
     if (!title || !instruction) return t('ai.tasks.invalidForm');
+    if (!isValidTimeZone(tz)) return t('ai.tasks.invalidTime');
 
     let trigger: AutomationTrigger;
     if (form.triggerKind === 'daily') {
@@ -217,13 +261,13 @@ export function TasksPanel({
     } else if (form.triggerKind === 'interval') {
       const mins = Number(form.minutes);
       if (!Number.isInteger(mins) || mins < 5 || mins > 43_200) return t('ai.tasks.invalidInterval');
-      trigger = { kind: 'interval', minutes: mins, timeZone: tz };
+      trigger = { kind: 'interval', minutes: mins, timeZone: tz, ...(form.intervalStartAt ? { startAt: form.intervalStartAt } : {}) };
     } else if (form.triggerKind === 'cron') {
       const expr = form.cron.trim();
       if (!isValidCronExpression(expr)) return t('ai.tasks.invalidCron');
       trigger = { kind: 'cron', expression: expr, timeZone: tz };
     } else if (form.triggerKind === 'once') {
-      const at = fromLocalDateTimeInput(form.onceAt);
+      const at = fromLocalDateTimeInput(form.onceAt, tz);
       if (!at) return t('ai.tasks.invalidTime');
       trigger = { kind: 'once', at, timeZone: tz };
     } else {
@@ -241,7 +285,7 @@ export function TasksPanel({
 
     let expiresAt: string | null = null;
     if (form.expiresAt.trim()) {
-      const parsed = fromLocalDateTimeInput(form.expiresAt);
+      const parsed = fromLocalDateTimeInput(form.expiresAt, tz);
       if (!parsed) return t('ai.tasks.invalidTime');
       expiresAt = parsed;
     }
@@ -250,9 +294,11 @@ export function TasksPanel({
       title,
       instruction,
       trigger,
-      tools: inheritPresetTools(settings),
+      tools: form.tools ?? inheritPresetTools(settings),
       maxRuns,
       expiresAt,
+      maxInputTokens: form.maxInputTokens ?? null,
+      maxOutputTokens: form.maxOutputTokens ?? null,
     };
   }
 
@@ -265,8 +311,7 @@ export function TasksPanel({
       return;
     }
     if (draft.id !== undefined && draft.revision !== undefined) {
-      await runMutation('/api/ai/admin/automations', 'PUT', { id: draft.id, revision: draft.revision, definition: def }, t('state.saved'));
-      setDraft(null);
+      await runMutation('/api/ai/admin/automations', 'PUT', { id: draft.id, revision: draft.revision, definition: def }, t('state.saved'), () => setDraft(null));
       return;
     }
     let target: AdminAutomationTarget;
@@ -285,8 +330,7 @@ export function TasksPanel({
     } else {
       target = { kind: 'private' };
     }
-    await runMutation('/api/ai/admin/automations', 'POST', { target, definition: def }, t('state.saved'));
-    setDraft(null);
+    await runMutation('/api/ai/admin/automations', 'POST', { target, definition: def }, t('state.saved'), () => setDraft(null));
   }
 
   const targetOptions = [
@@ -449,8 +493,8 @@ export function TasksPanel({
                       {t('ai.tasks.resume')}
                     </button>
                   : null}
-              <button type="button" disabled={disabled || busy} onClick={() => setDraft(draftFromView(item))}>{t('common:actions.edit')}</button>
-              <button type="button" className="danger-text" disabled={disabled || busy} onClick={() => setRemoving(item)}>{t('common:actions.delete')}</button>
+              <button type="button" disabled={disabled || busy} onClick={() => setDraft(draftFromView(item))}>{t('ai.providers.edit')}</button>
+              <button type="button" className="danger-text" disabled={disabled || busy} onClick={() => void runMutation('/api/ai/admin/automations/delete', 'POST', { id: item.id, revision: item.revision })}>{t('common:actions.delete')}</button>
             </div>
           </div>
           <p style={{ margin: '0 0 10px', whiteSpace: 'pre-wrap' }}>{item.instruction}</p>
@@ -463,14 +507,22 @@ export function TasksPanel({
           </div>
         </article>)}
       </div>}
+    {!loading && nextCursor !== null && <button type="button" disabled={busy} onClick={() => void loadMore()}>{t('common:actions.next')}</button>}
 
-    {removing && <ConfirmDialog title={t('ai.tasks.deleteTitle')} danger confirm={t('common:actions.delete')}
-      onCancel={() => setRemoving(null)} onConfirm={() => {
-        const target = removing;
-        setRemoving(null);
-        void runMutation('/api/ai/admin/automations/delete', 'POST', { id: target.id, revision: target.revision });
-      }}>
-      <p>{t('ai.tasks.deleteHelp', { title: removing.title })}</p>
+    {pendingMutation && <ConfirmDialog title={t(pendingMutation.confirmation.actionId === 'ai.admin.automations.remove' ? 'ai.tasks.deleteTitle' : 'common:actions.confirm')}
+      danger={pendingMutation.confirmation.actionId === 'ai.admin.automations.remove'} confirm={t('common:actions.confirm')}
+      onCancel={() => setPendingMutation(undefined)} onConfirm={() => {
+        if (busy) return;
+        setBusy(true); setError(undefined);
+        void query<unknown>('/api/confirm', 'POST', { token: pendingMutation.confirmation.token }).then(() => {
+          if (pendingMutation.successMsg) setNotice(pendingMutation.successMsg);
+          pendingMutation.onSuccess?.();
+          reload();
+        }).catch(failure => setError(errorCode(failure))).finally(() => { setPendingMutation(undefined); setBusy(false); });
+      }} busy={busy}>
+      <p>{pendingMutation.confirmation.actionId === 'ai.admin.automations.remove'
+        ? t('ai.tasks.deleteHelp', { title: pendingMutation.title })
+        : `${pendingMutation.title} · ${pendingMutation.confirmation.actionId} · ${pendingMutation.confirmation.target}`}</p>
     </ConfirmDialog>}
   </section>;
 }

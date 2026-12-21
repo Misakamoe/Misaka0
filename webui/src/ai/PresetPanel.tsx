@@ -17,7 +17,6 @@ function formatTokenCount(value: number | undefined): string {
   return String(value);
 }
 
-/** Parse optional human-readable token limit like "128k", "1m", "32000", or "" (follow provider). Returns null on invalid text. */
 function parseTokenInput(raw: string, max: number): number | undefined | null {
   const trimmed = raw.trim().replace(/,/g, '');
   if (!trimmed) return undefined;
@@ -259,7 +258,12 @@ export function PresetPanel({
         </div>
         <div>
           <label htmlFor="ai-preset-provider">{t('ai.presets.provider')}</label>
-          <select id="ai-preset-provider" value={providerId} disabled={disabled} onChange={event => { setProviderId(event.target.value); setAvailableModels([]); setModelsNotice(undefined); }}>
+          <select id="ai-preset-provider" value={providerId} disabled={disabled} onChange={event => {
+            const nextProvider = settings.providers.find(provider => provider.id === event.target.value);
+            setProviderId(event.target.value);
+            if (nextProvider?.protocol !== 'google-generate-content' && nextProvider?.protocol !== 'openai-chat-completions') setInputs(current => current.filter(cap => cap !== 'audio'));
+            setAvailableModels([]); setModelsNotice(undefined);
+          }}>
             {settings.providers.map(provider => <option key={provider.id} value={provider.id}>{provider.id} ({t(`ai.protocols.${provider.protocol}`)})</option>)}
           </select>
         </div>
@@ -291,7 +295,7 @@ export function PresetPanel({
         <div>
           <label>{t('ai.presets.inputCaps')}</label>
           <div className="ai-check-row">
-            {inputCaps.map(cap => <label key={cap}><input type="checkbox" checked={inputs.includes(cap)} disabled={disabled} onChange={() => toggleCap(inputs, cap, setInputs)} />{t(`ai.presets.caps.${cap}`)}</label>)}
+            {inputCaps.map(cap => <label key={cap}><input type="checkbox" checked={inputs.includes(cap)} disabled={disabled || cap === 'audio' && !inputs.includes(cap) && chosenProvider?.protocol !== 'google-generate-content' && chosenProvider?.protocol !== 'openai-chat-completions'} onChange={() => toggleCap(inputs, cap, setInputs)} />{t(`ai.presets.caps.${cap}`)}</label>)}
           </div>
         </div>
         <div>

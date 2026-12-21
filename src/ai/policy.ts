@@ -47,7 +47,7 @@ export function aiPolicyDependencies(context: Pick<InvocationContext, 'actorId' 
   const kind = context.chat.type === 'private' ? 'private' : 'group';
   const subject = kind === 'private' ? context.actorId : context.chat.id;
   const keys = ['enabled', `denied:${context.actorId}`];
-  // Human-owned data controls remain usable after provider access is revoked.
+
   if (/^ai\.(?:conversations\.|memory\.(?:remember|update|delete|list)$)/.test(actionId)) return keys;
   keys.push('limits', `grant:${kind}:${subject}`);
   const grant = settings.grants.find(item => item.kind === kind && item.subjectId === subject);
@@ -105,7 +105,6 @@ export function selectAi(context: InvocationContext, snapshot: AiSettingsSnapsho
   return selected;
 }
 
-// Audience selection deliberately does not manufacture a human actor for group-owned policies.
 export function selectAiAudience(kind: 'private' | 'group', subject: number, snapshot: AiSettingsSnapshot,
   access: Pick<AccessService, 'isAllowed'>, now = Date.now()): AiSelection {
   const settings = snapshot.settings;

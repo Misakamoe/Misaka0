@@ -42,7 +42,7 @@ describe('local secret redaction', () => {
       const id = secretPlaceholderId(scopeKey, secret);
       expect(result.text).toContain(formatSecretPlaceholder(id));
     }
-    // Preserves surrounding non-secret URL structure & query parameter names.
+
     expect(result.text).toContain('https://sub.example.com/link?token={{SECRET:');
     expect(result.text).toContain('&flag=clash');
     expect(result.text).toContain('https://alice:{{SECRET:');
@@ -72,7 +72,7 @@ describe('local secret redaction', () => {
     expect(result.text).not.toContain(botToken);
     expect(result.text).not.toContain('QWEATHER_STARTUP_KEY_123456');
     expect(result.text).toContain('[redacted]');
-    // Only the user's new InstaBox token is captured as reversible.
+
     expect(result.entries).toHaveLength(1);
     expect(result.entries[0]?.value).toBe('ibk_user_new_token_12345');
   });

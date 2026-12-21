@@ -62,7 +62,7 @@ async function actionFixture() {
   const f = fixture();
   const core = await coreFixture({ services: { aiEnabled: true } });
   cleanups.push(core.close);
-  // Use a test namespace so production registration can be wired independently by the parent.
+
   const register: Pick<ActionExecutor, 'register'> = { register: definition => core.executor.register({ ...definition, id: `fixture.${definition.id}` }) };
   registerStickerActions(register, f.service);
   return { ...f, core, execute: (context: InvocationContext, id: string, value: unknown) => core.executor.execute(context, `fixture.sticker.${id}`, value) };
@@ -544,7 +544,7 @@ describe('sticker Action policies, deduplication and redaction', () => {
     for (const context of [invocation({ source: 'http' }), invocation({ chat: { id: -1, type: 'group' } }), { ...user() }]) {
       expect(await f.execute(context, 'convert', input(source))).toMatchObject({ status: 'rejected', error: { code: 'FORBIDDEN' } });
     }
-    // AI is now an admitted source, but the service still refuses an unbound run.
+
     expect(await f.execute(invocation({ source: 'ai' }), 'convert', input(source)))
       .toMatchObject({ status: 'failed', error: { code: 'FORBIDDEN' } });
     for (const raw of [{ ...input(source), actorId: 2 }, { ...input(source), chatId: 2 }, { ...input(source), fileId: 'file_static' },

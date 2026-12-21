@@ -7,7 +7,6 @@ import { validateAiFile } from '../ai/artifacts.js';
 import { AppError, throwIfAborted } from '../errors.js';
 import { telegramSignal } from './effects.js';
 
-// Shared transport only. The ordinary AI adapter retains its own modality selector and validation.
 export async function downloadTelegramAiFile(bot: Bot, token: string, file: AiCapturedFile, signal: AbortSignal,
   options: { fetch?: typeof fetch; getFile?: (id: string, signal: AbortSignal) => Promise<File>;
     validate: (file: AiCapturedFile, bytes: Uint8Array) => void; maxBytes?: number }): Promise<Uint8Array> {

@@ -7,6 +7,7 @@ import { formatDateTime, resolveBotTimeZone } from '../shared/time.js';
 export const LOG_BUFFER_CAPACITY = 500;
 const MAX_LINE_BYTES = 1024;
 const MAX_PERSIST_BYTES = 256 * 1024;
+const MAX_EXPORT_BYTES = 220 * 1024;
 const CURRENT_LOG_FILE = 'runtime.ndjson';
 const PREVIOUS_LOG_FILE = 'runtime.prev.ndjson';
 const ALLOWED_FIELDS = new Set([
@@ -124,7 +125,16 @@ export class LogBuffer {
       const line = `${JSON.stringify(entry)}\n`;
       const bytes = Buffer.byteLength(line, 'utf8');
       if (this.persistBytes + bytes > MAX_PERSIST_BYTES) {
-        const compacted = this.entries.map(item => `${JSON.stringify(item)}\n`).join('');
+        const keep: string[] = [];
+        let size = 0;
+        for (let i = this.entries.length - 1; i >= 0; i--) {
+          const candidate = `${JSON.stringify(this.entries[i]!)}\n`;
+          const candidateBytes = Buffer.byteLength(candidate, 'utf8');
+          if (size + candidateBytes > MAX_PERSIST_BYTES * 0.8) break;
+          keep.push(candidate);
+          size += candidateBytes;
+        }
+        const compacted = keep.reverse().join('');
         const tmpPath = `${this.persistPath}.tmp`;
         writeFileSync(tmpPath, compacted, { mode: 0o600 });
         renameSync(tmpPath, this.persistPath);
@@ -133,9 +143,7 @@ export class LogBuffer {
         appendFileSync(this.persistPath, line, { mode: 0o600 });
         this.persistBytes += bytes;
       }
-    } catch {
-      // Never let log persistence errors disrupt runtime execution.
-    }
+    } catch {}
   }
 
   record(raw: Record<string, unknown>): void {
@@ -210,19 +218,32 @@ export class LogBuffer {
     if (filter?.limit && matched.length > filter.limit) {
       matched = matched.slice(-filter.limit);
     }
-    const lines = matched.map(entry => {
+    let lines = matched.map(entry => {
       const stamp = formatDateTime(entry.time, 'en-CA', zone, { dateStyle: 'short', timeStyle: 'medium' });
       const body = Object.entries(entry.fields)
         .map(([key, value]) => `${key}=${String(value)}`)
         .join(' ');
       const line = `[${stamp} ${zone}] [${entry.level}]${body ? ` ${body}` : ''}`;
-      return Buffer.byteLength(line) > MAX_LINE_BYTES ? `${line.slice(0, 512)}...` : line;
+      if (Buffer.byteLength(line) <= MAX_LINE_BYTES) return line;
+      const prefix = Buffer.from(line).subarray(0, MAX_LINE_BYTES - 3).toString('utf8').replace(/\uFFFD$/, '');
+      return `${prefix}...`;
     });
+    let exportBytes = 0;
+    const kept: string[] = [];
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const line = lines[i]!;
+      const lineBytes = Buffer.byteLength(JSON.stringify(line));
+      if (exportBytes + lineBytes > MAX_EXPORT_BYTES) break;
+      kept.push(line);
+      exportBytes += lineBytes;
+    }
+    const exportedCount = kept.length;
+    if (kept.length < lines.length) lines = ['...(older log lines omitted by export byte limit)', ...kept.reverse()];
     const hasFilter = Boolean(filter && (filter.level && filter.level !== 'all' || filter.component || filter.event || filter.source === 'previous'));
     return {
       generatedAt: new Date().toISOString(),
       botTimeZone: zone,
-      count: matched.length,
+      count: exportedCount,
       capacity: this.capacity,
       content: lines.length ? `${lines.join('\n')}\n` : hasFilter ? '(no matching logs)\n' : '(no logs yet)\n',
     };

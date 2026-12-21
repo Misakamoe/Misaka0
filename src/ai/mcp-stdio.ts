@@ -43,9 +43,10 @@ export async function withCommandStdio<T>(
   const failAll = (error: Error) => {
     if (closed) return;
     closed = true;
-    controller.abort();
-    for (const waiter of pending.values()) waiter.reject(error);
+    const waiters = [...pending.values()];
     pending.clear();
+    for (const waiter of waiters) waiter.reject(error);
+    controller.abort();
   };
 
   child.on('error', () => failAll(new ExtensionError('EXTENSION_UNAVAILABLE')));
@@ -74,7 +75,7 @@ export async function withCommandStdio<T>(
       try {
         parsed = JSON.parse(line);
       } catch {
-        continue; // Ignore non-JSON log lines written to stdout during startup.
+        continue;
       }
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
       const obj = parsed as Record<string, unknown>;
@@ -140,12 +141,12 @@ export async function withCommandStdio<T>(
   } finally {
     options.signal.removeEventListener('abort', abort);
     failAll(new ExtensionError('EXTENSION_CANCELLED'));
-    try { child.stdin?.end(); } catch { /* ignore */ }
+    try { child.stdin?.end(); } catch {}
     if (child.exitCode === null && !child.killed) {
-      try { child.kill('SIGTERM'); } catch { /* ignore */ }
+      try { child.kill('SIGTERM'); } catch {}
       const killer = setTimeout(() => {
         if (child.exitCode === null) {
-          try { child.kill('SIGKILL'); } catch { /* ignore */ }
+          try { child.kill('SIGKILL'); } catch {}
         }
       }, 1000);
       killer.unref();

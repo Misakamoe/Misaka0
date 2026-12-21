@@ -113,5 +113,7 @@ export const adminAutomationCreateSchema = z.strictObject({
   definition: automationDefinitionSchema,
 });
 export const adminAutomationListSchema = z.strictObject({
-  items: z.array(automationViewSchema),
+  items: z.array(automationViewSchema).max(8),
+  nextCursor: z.number().int().nonnegative().nullable(),
 });
+export const adminAutomationListInputSchema = z.strictObject({ after: z.number().int().nonnegative().default(0) });

@@ -1,7 +1,20 @@
 import { request } from 'node:https';
+import type { IncomingMessage } from 'node:http';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import { AppError } from '../errors.js';
-import { publicAddress, resolveFeedAddresses, resolvePublicAddresses } from '../network.js';
+import { NetworkError, publicAddress, readBody, resolveFeedAddresses, resolvePublicAddresses } from '../network.js';
+
+export async function readProviderResponse(response: IncomingMessage, signal: AbortSignal, maxBytes: number) {
+  const status = response.statusCode ?? 0;
+  const headers = response.headers;
+  try {
+    const body = await readBody({ body: response, headers, status }, signal, maxBytes, maxBytes * 2);
+    return { status, headers, body };
+  } catch (error) {
+    if (error instanceof NetworkError && error.code === 'TOO_LARGE') throw new AppError('CAPACITY');
+    throw new AppError('UNAVAILABLE');
+  }
+}
 
 export type ProviderErrorCode = 'NOT_CONFIGURED' | 'AUTH' | 'QUOTA' | 'NETWORK' | 'TIMEOUT' | 'INVALID_RESPONSE' | 'NOT_FOUND';
 export class ProviderError extends Error {
@@ -16,7 +29,7 @@ export function createProviderJson(hosts: readonly string[]): ProviderJson {
     const signal = AbortSignal.any([caller, AbortSignal.timeout(12_000)]);
     try {
       let addresses = await resolveFeedAddresses(url.hostname, signal);
-      // These are fixed provider origins, not user feed URLs; bypass fake A/AAAA answers without connecting to them.
+
       if (addresses.some(address => !publicAddress(address.address))) addresses = await resolvePublicAddresses(url.hostname, signal);
       if (!addresses.length || addresses.some(address => !publicAddress(address.address))) throw new ProviderError('NETWORK');
       return await new Promise<unknown>((resolve, reject) => {

@@ -55,7 +55,7 @@ function inspectPhotoInput(data: Buffer): { source: Buffer; format: PhotoFormat;
         else if (type === 'ispe' && container === 'ipco') {
           if (end - start !== 12 || data.readUInt32BE(start) !== 0) throw new Error('RSS_PHOTO_INVALID');
           const current = admit('avif', data.readUInt32BE(start + 4), data.readUInt32BE(start + 8));
-          // Bound every coded tile/auxiliary extent, not only the primary image's dimensions.
+
           if (!dimensions || current.width * current.height > dimensions.width * dimensions.height) dimensions = current;
         }
         offset = end;
@@ -82,7 +82,7 @@ function inspectPhotoInput(data: Buffer): { source: Buffer; format: PhotoFormat;
   const webp = data.toString('latin1', 0, 4) === 'RIFF' && data.toString('latin1', 8, 12) === 'WEBP';
   if (!png && !webp || webp && data.readUInt32LE(4) + 8 !== data.length) throw new Error('RSS_PHOTO_INVALID');
   let dimensions: { width: number; height: number } | undefined;
-  // Some decoders expose only the first frame, so reject animation at the container boundary too.
+
   for (let offset = png ? 8 : 12; offset < data.length;) {
     if (offset + 8 > data.length) throw new Error('RSS_PHOTO_INVALID');
     const length = png ? data.readUInt32BE(offset) : data.readUInt32LE(offset + 4);
@@ -135,7 +135,7 @@ function svgPhotoInput(data: Buffer): { source: Buffer; width: number; height: n
   let depth = 0; let nodes = 0; let roots = 0; let ignoredDepth = 0;
   let width = 0; let height = 0;
   let seen = new Set<string>();
-  // Canonicalize a small SVG subset; no stylesheets, embedded images or recursive references reach the decoder.
+
   const parser = new Parser({
     onopentagname() { seen = new Set(); },
     onattribute(name) {
@@ -227,13 +227,13 @@ export function createRssPhotoPreparer(fetcher: RssPhotoFetcher = fetchRssPhoto,
     signal.addEventListener('abort', abort, { once: true });
     let reclaimBytes = 0;
     try {
-      // No race: even a misbehaving injected fetcher must drain before its lease is released.
+
       const source = await fetcher(url, controller.signal, maxBytes);
       if (Buffer.isBuffer(source)) reclaimBytes = source.length;
       if (controller.signal.aborted) throw new Error('RSS_PHOTO_ABORTED');
       if (!Buffer.isBuffer(source) || !source.length || source.length > maxBytes) throw new Error('RSS_PHOTO_INVALID');
       const admitted = inspectPhotoInput(source);
-      // Re-admit synchronously before native work; this estimate is not an OS memory cap.
+
       const workingBytes = Math.max(64 * 1024 * 1024,
         32 * 1024 * 1024 + admitted.width * admitted.height * (admitted.format === 'avif' ? 32 : admitted.format === 'svg' ? 16 : 8)
         + source.length + admitted.source.length);

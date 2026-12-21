@@ -71,7 +71,7 @@ function resolvePackageVersion(): string {
     try {
       const parsed = JSON.parse(readFileSync(new URL(relative, import.meta.url), 'utf8')) as { version?: unknown };
       if (typeof parsed.version === 'string' && parsed.version.trim()) return parsed.version.trim();
-    } catch { /* try next candidate path */ }
+    } catch {}
   }
   return '0.0.0';
 }
@@ -79,7 +79,6 @@ const APP_VERSION = resolvePackageVersion();
 
 const trustedContexts = new WeakSet<object>();
 
-// This constructor belongs to trusted adapters, not to the public shared package.
 export function createInvocation(input: InvocationInput): InvocationContext {
   if (!userIdSchema.safeParse(input.actorId).success || !userIdSchema.safeParse(input.botId).success
     || !localeSchema.safeParse(input.language).success || !['telegram', 'http', 'ai'].includes(input.source)
@@ -224,6 +223,11 @@ function canonical(value: unknown, depth = 0, budget = { nodes: 0, bytes: 0 }): 
   throw new AppError('INVALID_OUTPUT');
 }
 
+export function actionData<T>(result: ActionResult<T>): T {
+  if (result.status !== 'succeeded') throw new AppError(result.status === 'pending_confirmation' ? 'CONFIRMATION_REQUIRED' : result.error.code);
+  return result.data;
+}
+
 export class ActionExecutor {
   private readonly registry = new Map<string, AnyAction>();
   private readonly toolSchemas = new Map<string, { inputSchema: Record<string, unknown>; outputSchema: Record<string, unknown> }>();
@@ -296,9 +300,9 @@ export class ActionExecutor {
       const existing = this.executions.get(key);
       if (existing) {
         if (existing.fingerprint !== fingerprint) throw new AppError('CONFLICT');
-        const result = await existing.promise;
-        return (result.status === 'succeeded' ? { ...result, replayed: true }
-          : result.status === 'pending_confirmation' ? structuredClone(result) : result) as ActionResult<T>;
+        const result = structuredClone(await existing.promise);
+        if (result.status === 'succeeded') result.replayed = true;
+        return result as ActionResult<T>;
       }
       const reservedBytes = MAX_ACTION_BYTES + Buffer.byteLength(canonicalInput) + Buffer.byteLength(key) + 256;
       const reserve = this.capacity > 16 && this.byteCapacity >= 4 * MAX_ACTION_BYTES && !CONTROL_ACTIONS.has(id);
@@ -316,7 +320,7 @@ export class ActionExecutor {
       try {
         const result = await promise;
         finalBytes += Buffer.byteLength(canonical(result)) + Buffer.byteLength(key);
-        return (result.status === 'pending_confirmation' ? structuredClone(result) : result) as ActionResult<T>;
+        return structuredClone(result) as ActionResult<T>;
       } finally {
         this.retainedBytes -= record.bytes - finalBytes;
         record.bytes = finalBytes;
@@ -374,7 +378,7 @@ export class ActionExecutor {
     if (context.source !== 'http' || context.chat.type !== 'private' || context.chat.id !== context.actorId
       || !this.services.access.isAdmin(context.actorId)) throw new AppError('FORBIDDEN');
     const items: AiToolCatalog['items'] = [];
-    // Configuration metadata is not runtime discovery: never evaluate an entry's policy or callbacks here.
+
     for (const action of this.registry.values()) {
       if (action.aiVisible !== true || !action.sources.includes('ai')) continue;
       if (items.length >= 256) throw new AppError('CAPACITY');
@@ -436,7 +440,6 @@ export class ActionExecutor {
       confirmationSource: authenticated.source === 'ai' ? authenticated.confirmationSource : authenticated.source }), id, input);
   }
 
-  // Only trusted module orchestration calls this; no Action/HTTP/model parameter can mint the authority.
   async executePolicy(id: string, signal: AbortSignal): Promise<ModerationReceipt> {
     if (this.closed) throw new AppError('CANCELLED');
     if (!this.services.moderation || !/^[A-Za-z0-9_.:-]{1,128}$/.test(id)) throw new AppError('FORBIDDEN');
@@ -553,8 +556,7 @@ export class ActionExecutor {
     if (context.source === 'ai' && this.services.ai && !context.aiRunId) throw new AppError('FORBIDDEN');
     if (action.permission === 'group_admin' || action.permission === 'chat_manager' && context.chat.type !== 'private' && !this.services.access.isAdmin(context.actorId)) {
       if (context.chat.type === 'private') throw new AppError('FORBIDDEN');
-      // Verified Telegram channel_post updates come exclusively from channel admins with post rights;
-      // the adapter binds actorId=botId (never a superadmin) when Telegram omits `from`.
+
       const verifiedChannelAdminPost = action.permission === 'chat_manager'
         && context.chat.type === 'channel'
         && context.source === 'telegram'
@@ -659,7 +661,7 @@ export class ActionExecutor {
         ? this.policyContext(this.policyAuthorities.get(original)!, controller.signal, deadline)
         : createInvocation({ ...original, signal: controller.signal, deadline });
       this.targetPolicy(action, context, input);
-      // Await real completion after cancellation; never race away from side effects.
+
       begun = true;
       const output = await action.execute(input, context);
       throwIfAborted(controller.signal);
@@ -680,7 +682,7 @@ export class ActionExecutor {
       this.controllers.delete(controller);
     }
     this.audit(original, action.id, result, this.now() - started);
-    try { if (original.source !== 'policy') this.services.onResult?.(original, action.id, result); } catch { /* Observers cannot retry or change an already completed Action. */ }
+    try { if (original.source !== 'policy') this.services.onResult?.(original, action.id, result); } catch {}
     return result;
   }
 
@@ -714,7 +716,7 @@ export class ActionExecutor {
     if (next === Infinity) return;
     this.expiryTimer = setTimeout(() => {
       this.expiryTimer = undefined;
-      // Recheck the injected clock; elapsed timer time alone does not expire entries.
+
       this.prune();
     }, Math.max(1, Math.min(2_147_483_647, next - this.now())));
     this.expiryTimer.unref();
@@ -761,6 +763,7 @@ export class ActionExecutor {
         const group = await this.services.effects.describeGroup(input.chatId, context.signal);
         if (!group.present) throw new AppError('FORBIDDEN');
         const change = await this.services.access.authorize(input.chatId, group.title, context.actorId, input.revision, context.signal, input.groupRevision, group.chatType);
+        if (change.changed) this.services.rss.refreshSchedule();
         const notificationSent = change.changed && await this.services.effects.notifyGroup(input.chatId, 'authorized', this.services.configuration.settings().effective.defaultLanguage, context.signal);
         return { chatId: input.chatId, ...change, notificationSent, left: false };
       },
@@ -779,6 +782,7 @@ export class ActionExecutor {
       effect: 'destructive', target: input => ({ kind: 'chat', id: input.chatId }),
       execute: async (input, context) => {
         const change = await this.services.access.revoke(input.chatId, context.actorId, input.revision, context.signal, input.groupRevision);
+        if (change.changed) this.services.rss.refreshSchedule();
         let moderationFailed = false;
         const invalidation = change.changed && this.services.moderation
           ? this.services.moderation.invalidateGroup(input.chatId).catch(() => { moderationFailed = true; }) : Promise.resolve();

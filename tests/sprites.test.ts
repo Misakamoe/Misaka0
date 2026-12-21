@@ -52,7 +52,6 @@ describe('SpritesService', () => {
       hasToken: false,
     });
 
-    // Cannot enable without spriteName and token
     await expect(service.updateConfig({
       revision: 0,
       enabled: true,
@@ -61,7 +60,6 @@ describe('SpritesService', () => {
       requireConfirmation: false,
     })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
 
-    // Save valid config with token
     const saved = await service.updateConfig({
       revision: 0,
       enabled: true,
@@ -80,7 +78,6 @@ describe('SpritesService', () => {
     });
     expect(service.requiresConfirmation()).toBe(false);
 
-    // Stale revision rejected
     await expect(service.updateConfig({
       revision: 0,
       enabled: false,
@@ -89,7 +86,6 @@ describe('SpritesService', () => {
       requireConfirmation: false,
     })).rejects.toMatchObject({ code: 'CONFLICT' });
 
-    // Disable and clear token
     const cleared = await service.updateConfig({
       revision: 1,
       enabled: false,
@@ -170,7 +166,6 @@ describe('SpritesService', () => {
       stream: false,
     });
 
-    // NDJSON stream with exec_timeout error
     execResponseBody = [
       JSON.stringify({ type: 'exec_status', status: 'running' }),
       JSON.stringify({ type: 'stdout', data: 'partial output' }),
@@ -184,7 +179,6 @@ describe('SpritesService', () => {
     });
     expect(timedOut.stderr).toContain('Command timed out');
 
-    // argv + env forwarding and UTF-8 / JSON-byte-budget clipping (stays below adaptive 24 KiB minimum tool envelope)
     execResponseBody = JSON.stringify({
       type: 'exec',
       exit_status: 0,
@@ -240,11 +234,9 @@ describe('SpritesService', () => {
       token: 'fm2_token',
     });
 
-    // Private superadmin runs without approval when requireConfirmation is false
     const direct = await core.executor.execute(invocation({ source: 'ai' }), 'sprites.exec', { command: 'uname -a' });
     expect(direct.status).toBe('succeeded');
 
-    // Accepts argv + env; rejects both command & argv, neither, or invalid env key
     const directArgv = await core.executor.execute(invocation({ source: 'ai' }), 'sprites.exec', {
       argv: ['uname', '-a'],
       env: { MY_VAR: '1' },
@@ -257,13 +249,11 @@ describe('SpritesService', () => {
     expect(await core.executor.execute(invocation({ source: 'ai' }), 'sprites.exec', { command: 'id', env: { 'BAD-KEY': '1' } }))
       .toMatchObject({ status: 'rejected', error: { code: 'INVALID_INPUT' } });
 
-    // Non-admin and group calls are rejected
     expect(await core.executor.execute(invocation({ source: 'ai', actorId: 99, chat: { id: 99, type: 'private' } }), 'sprites.exec', { command: 'id' }))
       .toMatchObject({ status: 'rejected', error: { code: 'FORBIDDEN' } });
     expect(await core.executor.execute(invocation({ source: 'ai', chat: { id: -1001, type: 'group' } }), 'sprites.exec', { command: 'id' }))
       .toMatchObject({ status: 'rejected', error: { code: 'FORBIDDEN' } });
 
-    // Enabling requireConfirmation triggers pending_confirmation even in private superadmin chat
     await service.updateConfig({
       revision: 1,
       enabled: true,
@@ -277,7 +267,6 @@ describe('SpritesService', () => {
     const confirmed = await core.executor.confirm(invocation(), gated.confirmation.token);
     expect(confirmed.status).toBe('succeeded');
 
-    // AI tool catalog contains sprites.exec & sprites.status under sandbox group with all 4 locales translated
     const catalog = core.executor.listAiToolCatalog(invocation({ source: 'http' }));
     const spriteTools = catalog.items.filter(item => item.id.startsWith('sprites.'));
     expect(spriteTools.map(item => ({ id: item.id, group: item.group }))).toEqual([

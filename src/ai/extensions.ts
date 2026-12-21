@@ -22,7 +22,7 @@ export interface AgentExtensionDependencies {
   upsertSkill?: (context: InvocationContext, skill: AiSkillSetting) => boolean;
   removeSkill?: (context: InvocationContext, id: string, scope: AiExtensionScope) => boolean;
   now?: () => number;
-  /** Offline tests can replace DNS/socket I/O, never the application security boundary. */
+
   network?: AiTransportDependencies;
 }
 
@@ -105,7 +105,6 @@ function errorForAction(error: unknown): AppError {
   return new AppError('UNAVAILABLE');
 }
 
-/** Action handlers are the only execution entrypoints; identities/grants stay trusted. */
 export function createAgentExtensions(options: AgentExtensionDependencies) {
   const bundles = new SkillBundleStore(options.dataDir);
   const running = new Set<Promise<unknown>>();

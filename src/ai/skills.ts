@@ -7,7 +7,6 @@ import { isMap, isPair, isScalar, parseDocument } from 'yaml';
 import { z } from 'zod';
 import { aiExtensionScopeSchema, aiSkillInstallSchema, type AiExtensionScope } from '../../shared/schemas/ai-extensions.js';
 
-/** Trusted adapter values, never fields accepted from model tool arguments. */
 export interface ExtensionScope { ownerId: string; audience: string }
 export interface SkillFile { path: string; sha256: string }
 export interface InstalledSkill {
@@ -31,7 +30,7 @@ export interface SkillDocument {
 export interface LoadedSkill extends SkillDocument {
   id: string;
   reviewedDigest: string;
-  /** Catalog policy ceiling only. The Action executor still authorizes every call. */
+
   approvedTools: readonly string[];
 }
 
@@ -62,7 +61,6 @@ function relativePath(path: string): void {
     || path.split('/').length > 6) throw new ExtensionError('INVALID_EXTENSION');
 }
 
-/** Canonical bounded JSON also used for MCP review digests. No custom prototypes. */
 export function extensionJson(value: unknown, maxBytes = maxBundleBytes): string {
   let nodes = 0;
   let bytes = 0;
@@ -163,7 +161,6 @@ const installedManifestSchema = aiSkillInstallSchema.omit({ files: true }).exten
   files: z.array(z.strictObject({ path: aiSkillInstallSchema.shape.files.element.shape.path, sha256: z.string().regex(hashPattern) })).min(1).max(16),
 });
 
-/** Explicit, bounded on-disk catalog. Failed installs reserve capacity, never reset data. */
 export class SkillBundleStore {
   private root?: Promise<FileHandle>;
   private busy = false;
@@ -235,7 +232,7 @@ export class SkillBundleStore {
       try {
         lock = await open(`/proc/self/fd/${directory.fd}/install.lock`, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
       } catch (error) {
-        // A crash leaves the reservation and lock for explicit repair, never auto-reset.
+
         if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new ExtensionError('EXTENSION_LIMIT');
         throw error;
       }
@@ -340,7 +337,6 @@ export class SkillBundleStore {
   }
 }
 
-/** Publishing is a separate, human-admin Action; computing a digest grants nothing. */
 export function skillReviewDigest(entry: Omit<InstalledSkill, 'reviewedDigest'>): string {
   if (!namePattern.test(entry.id) || entry.id.length > 64 || typeof entry.enabled !== 'boolean') {
     throw new ExtensionError('INVALID_EXTENSION');
@@ -375,7 +371,6 @@ function assertPlainYamlScalar(node: unknown): string {
   throw new ExtensionError('INVALID_EXTENSION');
 }
 
-/** Parses standard Skill fields, scalar/block strings and a flat metadata map via yaml. */
 export function parseSkillDocument(text: string): SkillDocument {
   if (Buffer.byteLength(text) > maxFileBytes || text.includes('\0')) throw new ExtensionError('EXTENSION_LIMIT');
   const lines = text.replaceAll('\r\n', '\n').split('\n');
@@ -451,7 +446,6 @@ export class SkillService {
     return entry;
   }
 
-  /** Metadata is parsed from reviewed bytes, not an untrusted directory scan. */
   async list(scope: ExtensionScope): Promise<Pick<LoadedSkill, 'id' | 'description' | 'reviewedDigest'>[]> {
     const catalog = this.options.catalog();
     if (catalog.length > 128) throw new ExtensionError('EXTENSION_LIMIT');
@@ -490,8 +484,7 @@ export class SkillService {
     let total = 0;
     let result: Uint8Array | undefined;
     try {
-      // Anchor each open to a held directory fd. Path lstat + open alone permits an
-      // ancestor symlink swap between the check and read. Never follow such links.
+
       for (const file of entry.files) {
         const full = join(root, entry.path, file.path);
         const parts = full.split('/').filter(Boolean);

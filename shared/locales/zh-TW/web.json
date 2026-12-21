@@ -968,7 +968,8 @@
       "states": {
         "active": "執行中",
         "paused": "已暫停",
-        "completed": "已完成"
+        "completed": "已完成",
+        "unknown": "傳送結果不明"
       },
       "wd0": "週日",
       "wd1": "週一",

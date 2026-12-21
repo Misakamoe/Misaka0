@@ -46,7 +46,6 @@ export const commands = [
   { name: 'aiconfig', admin: true, private: true },
 ] as const;
 
-// Display priority for Telegram command menus (most frequently used first, settings/help last).
 const menuPriority: readonly string[] = [
   'ai', 'emby', 'sauce', 'remind', 'weather', 'rate', 'rss',
   'shuo', 'subconv', 'report', 'mod', 'relay', 'webui', 'stats',
@@ -74,7 +73,7 @@ export function suggestCommands(name: string, admin: boolean, privateChat: boole
         for (let column = 1; column <= target.length; column++) {
           distance[row]![column] = Math.min(distance[row - 1]![column]! + 1, distance[row]![column - 1]! + 1,
             distance[row - 1]![column - 1]! + (input[row - 1] === target[column - 1] ? 0 : 1));
-          // Count adjacent swaps as one typo, including hlep -> help.
+
           if (row > 1 && column > 1 && input[row - 1] === target[column - 2] && input[row - 2] === target[column - 1]) {
             distance[row]![column] = Math.min(distance[row]![column]!, distance[row - 2]![column - 2]! + 1);
           }

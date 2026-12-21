@@ -116,7 +116,7 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
         if (typeof data.delta === 'string' && data.delta) { streamedReasoning = true; await output.appendReasoning(data.delta); }
         return;
       }
-      // These events are represented losslessly by the terminal native output records.
+
       if (['response.created', 'response.queued', 'response.in_progress', 'response.output_item.done', 'response.content_part.added', 'response.content_part.done',
         'response.output_text.done', 'response.output_text.annotation.added', 'response.refusal.done', 'response.function_call_arguments.done',
         'ping', 'keepalive'].includes(type)
@@ -178,7 +178,7 @@ async function generateChat(context: ProtocolContext, request: GenerationRequest
       const delta = choice.delta === undefined || choice.delta === null ? {} : object(choice.delta);
       const finishReason = choice.finish_reason === undefined || choice.finish_reason === null || choice.finish_reason === '' ? undefined : string(choice.finish_reason);
       if (finish) {
-        // Relays (e.g. New-API / One-API) emit a trailing usage chunk with an empty choice delta after finish_reason.
+
         const hasPayload = Object.entries(delta).some(([key, value]) => {
           if (key === 'role' && (value === undefined || value === null || value === '' || value === 'assistant')) return false;
           return value !== undefined && value !== null && value !== '' && !(Array.isArray(value) && value.length === 0);

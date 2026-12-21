@@ -1,4 +1,4 @@
-/* Controls (Miuix 3D Tactile Button, Recessed TextField, Glass Select, Checkbox) */
+
 button, .button {
   border: 1px solid var(--control-line);
   border-radius: 4px 12px 4px 12px;
@@ -161,7 +161,7 @@ input[aria-invalid='true'], .has-error input, .has-error select {
   background-color: var(--surface);
 }
 
-/* Miuix Sci-Fi Optical Toggle Switch (applied to checkboxes) */
+
 input[type='checkbox'] {
   appearance: none;
   -webkit-appearance: none;
@@ -240,7 +240,7 @@ input[type='checkbox']:focus-visible {
   outline: none;
 }
 
-/* Miuix OverlayDropdownPopup (Custom Select) */
+
 .miuix-select {
   position: relative;
   display: inline-block;

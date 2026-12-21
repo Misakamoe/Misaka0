@@ -385,7 +385,7 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
       const next = { ...item, title: titleCut.text, snippet: snippetCut.text, summary: summaryCut.text, content: contentCut.text };
       const citation = output.citations.find(value => value.id === item.citationId);
       const candidate = { ...result, truncated, results: [...result.results, next], citations: [...result.citations, ...(citation ? [{ ...citation, title: citation.title.slice(0, 128) }] : [])] };
-      // Stay safely inside the adaptive tool-result envelope (minimum 24 KiB on constrained tier).
+
       for (const field of ['content', 'summary', 'snippet'] as const) {
         if (!next[field] || Buffer.byteLength(JSON.stringify(candidate)) <= maxProjectedBytes) continue;
         const original = next[field];

@@ -3,7 +3,6 @@ import { groupIdSchema, revisionSchema } from './index.js';
 
 export const rssIdSchema = z.string().regex(/^[a-f0-9]{12}$/);
 export const rssErrorSchema = z.enum(['UNSAFE_URL', 'BLOCKED', 'HTTP_ERROR', 'INVALID_FEED', 'TOO_LARGE', 'TIMEOUT', 'NETWORK']);
-export type FeedErrorCode = z.infer<typeof rssErrorSchema>;
 export const RSS_MAX_KEYWORDS = 20;
 export const RSS_MAX_KEYWORD_LENGTH = 64;
 const rssKeywordSchema = z.string().regex(/^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]*$/u).trim().min(1).max(RSS_MAX_KEYWORD_LENGTH);

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
-  adminAutomationCreateSchema, adminAutomationListSchema, aiModuleEvents,
+  adminAutomationCreateSchema, adminAutomationListInputSchema, adminAutomationListSchema, aiModuleEvents,
   automationCreateSchema, automationDefinitionSchema, automationMutationSchema,
   automationUpdateSchema, automationViewSchema,
   type AdminAutomationTarget, type AiModuleEvent, type AutomationDefinition, type AutomationView,
@@ -55,7 +55,7 @@ export interface AiAutomationsOptions {
   select: (context: InvocationContext) => AiSelection;
   isMember: (chatId: number, userId: number, signal: AbortSignal) => Promise<boolean>;
   run: (context: InvocationContext, input: { text: string; attachments: [] }, automation: AiAutomationRun, signal: AbortSignal) => Promise<'completed' | 'unknown'>;
-  /** Stop and drain the root run associated with this automation ID, not a model-supplied run ID. */
+
   stopRun: (automationId: string, scope: AiScope) => Promise<void>;
   now?: () => number;
   onError?: () => void;
@@ -82,6 +82,7 @@ export class AiAutomations {
   #started = false;
   #closed = false;
   #failed = false;
+  #lastPruneAt = 0;
 
   constructor(options: AiAutomationsOptions) { this.#options = options; }
   private get store(): AiStore { return this.#options.store; }
@@ -187,7 +188,6 @@ export class AiAutomations {
       },
     });
 
-    // Superadmin HTTP Actions for WebUI Automations management console
     const adminCommon = {
       scopes: ['private'],
       sources: ['http'],
@@ -198,10 +198,10 @@ export class AiAutomations {
     executor.register({
       ...adminCommon,
       id: 'ai.admin.automations.list',
-      input: z.strictObject({}),
+      input: adminAutomationListInputSchema,
       output: adminAutomationListSchema,
       effect: 'read',
-      execute: () => ({ items: this.listAllAdmin() }),
+      execute: input => this.adminPage(input.after),
     });
     executor.register({
       ...adminCommon,
@@ -366,7 +366,7 @@ export class AiAutomations {
 
   private async fresh(context: InvocationContext, definition: AutomationDefinition, job?: Job): Promise<AiSelection> {
     this.checkSelection(context, definition, job);
-    // Configured superadmins are not a substitute for current group membership.
+
     if (context.chat.type !== 'private' && !await this.#options.isMember(context.chat.id, context.actorId, context.signal)) throw new AppError('FORBIDDEN');
     throwIfAborted(context.signal);
     return this.checkSelection(context, definition, job);
@@ -474,18 +474,9 @@ export class AiAutomations {
     return this.queueManualRun(aiScope(context), record, job, selection);
   }
 
-  private listAllAdmin(): AutomationView[] {
-    const items: AutomationView[] = [];
-    let after = 0;
-    for (;;) {
-      const page = this.store.recordScanScheduled('automation', { after, limit: 50 });
-      for (const entry of page.items) {
-        try { items.push(this.view(entry.scope, entry.record, true)); } catch { /* skip corrupt */ }
-      }
-      if (page.nextCursor === null) break;
-      after = page.nextCursor;
-    }
-    return items;
+  private adminPage(after: number): { items: AutomationView[]; nextCursor: number | null } {
+    const page = this.store.recordScanScheduled('automation', { after, limit: 8 });
+    return { items: page.items.map(entry => this.view(entry.scope, entry.record, true)), nextCursor: page.nextCursor };
   }
 
   private targetContext(adminContext: InvocationContext, target: AdminAutomationTarget): InvocationContext {
@@ -518,6 +509,10 @@ export class AiAutomations {
     };
     const revoked = this.write(scope, record, next, 'paused');
     await this.cancel(id, scope);
+    if (record.state === 'paused' || record.state === 'unknown') {
+      this.changed();
+      return this.view(scope, revoked, true);
+    }
     next.nextAt = nextAt;
     const activated = this.write(scope, revoked, next, 'active');
     this.changed();
@@ -624,7 +619,12 @@ export class AiAutomations {
   changed(): void {
     if (this.#timer) clearTimeout(this.#timer);
     this.#timer = undefined;
+    const now = this.now();
     if (!this.#started || this.#closed || this.#failed || this.#running) return;
+    if (now - this.#lastPruneAt >= 3_600_000) {
+      try { this.store.pruneStaleRecords(); } catch { this.#options.onError?.(); }
+      this.#lastPruneAt = now;
+    }
     const times = [
       this.store.recordNearestDue('automation', 'active'),
       this.store.recordNearestDue('outbox', 'automation-event'),
@@ -696,7 +696,7 @@ export class AiAutomations {
     const job = this.job(scope, record);
     if (job.generation !== req.generation) return;
     const preservePaused = record.state === 'paused';
-    await this.occurrence(scope, record, occurrenceId(record.id, `manual:${manualRecord.id}`), req.requestedAt, false, preservePaused);
+    await this.occurrence(scope, record, occurrenceId(record.id, `manual:${manualRecord.id}`), req.requestedAt, false, preservePaused, true);
   }
 
   private async event(scope: AiScope, eventRecord: AiRecord): Promise<void> {
@@ -736,12 +736,17 @@ export class AiAutomations {
     });
   }
 
-  private async occurrence(scope: AiScope, record: AiRecord, id: string, dueAt: number, missed: boolean, preservePaused: boolean): Promise<void> {
+  private async occurrence(scope: AiScope, record: AiRecord, id: string, dueAt: number, missed: boolean, preservePaused: boolean, preserveNext = false): Promise<void> {
     const job = this.job(scope, record);
     let ledger: AiRecord;
     try {
       ledger = this.store.recordCreate(scope, 'outbox', id, { payload: { version: 1, automationId: record.id, generation: job.generation, dueAt }, state: 'automation-claimed' });
     } catch (error) {
+      if (error instanceof AppError && error.code === 'CAPACITY') {
+        this.write(scope, record, { ...job, nextAt: null }, 'paused');
+        this.#options.onError?.();
+        return;
+      }
       if (!(error instanceof AppError) || error.code !== 'CONFLICT') throw error;
       this.write(scope, record, { ...job, nextAt: null }, 'unknown');
       return;
@@ -749,11 +754,11 @@ export class AiAutomations {
     const working = this.write(scope, record, { ...job, occurrenceId: id, lastRunAt: missed ? job.lastRunAt : this.now() }, 'working');
     const active: Active = { id: record.id, scope, occurrenceId: id, controller: new AbortController(), promise: Promise.resolve() };
     this.#active = active;
-    active.promise = this.perform(active, working, ledger, missed, preservePaused);
+    active.promise = this.perform(active, working, ledger, missed, preservePaused, preserveNext);
     try { await active.promise; } finally { if (this.#active === active) this.#active = undefined; }
   }
 
-  private async perform(active: Active, record: AiRecord, ledger: AiRecord, missed: boolean, preservePaused: boolean): Promise<void> {
+  private async perform(active: Active, record: AiRecord, ledger: AiRecord, missed: boolean, preservePaused: boolean, preserveNext: boolean): Promise<void> {
     const job = this.job(active.scope, record);
     let outcome: 'completed' | 'skipped' | 'paused' | 'unknown' = missed ? 'skipped' : 'paused';
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -784,7 +789,7 @@ export class AiAutomations {
         }, active.controller.signal);
         outcome = result === 'completed' && !active.controller.signal.aborted ? 'completed' : 'unknown';
       }
-    } catch { /* Admission failures pause; any attempted run with an uncertain outcome stays frozen. */ }
+    } catch {}
     finally {
       if (timer) clearTimeout(timer);
       this.store.recordPut(active.scope, 'outbox', { id: ledger.id, expectedRevision: ledger.revision, payload: ledger.payload, state: `automation-${outcome}` });
@@ -792,7 +797,8 @@ export class AiAutomations {
       if (current && current.revision === record.revision) {
         const completedRuns = job.completedRuns + (outcome === 'completed' ? 1 : 0);
         const expires = expiresMs(job.definition);
-        const next = preservePaused ? null : nextAutomationTime(job.definition.trigger, this.now());
+        const next = preservePaused ? null : preserveNext && job.nextAt !== null && job.nextAt > this.now()
+          ? job.nextAt : nextAutomationTime(job.definition.trigger, this.now());
         const nextAt = next !== null && (expires === null || next < expires) ? next : null;
         const reachedMax = job.definition.maxRuns != null && completedRuns >= job.definition.maxRuns;
         const expiredNow = expires !== null && expires <= this.now();
@@ -816,7 +822,7 @@ export class AiAutomations {
         const current = this.store.recordGet(active.scope, 'automation', active.id);
         if (current?.state === 'working') this.write(active.scope, current, { ...this.job(active.scope, current), nextAt: null }, 'unknown');
       } catch { failed = true; }
-      // The closed flag has already revoked authority, including if disk writes failed.
+
       try { await this.cancel(active.id, active.scope); } catch { failed = true; }
     }
     await this.#running;

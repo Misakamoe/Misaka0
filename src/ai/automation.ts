@@ -1,5 +1,6 @@
 import { parseCronField, type AutomationDefinition, type AutomationTrigger } from '../../shared/schemas/ai-automation.js';
 import { AppError } from '../errors.js';
+import { nextWallTime } from '../../shared/time.js';
 
 const WEEKDAY_MAP: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
 
@@ -39,7 +40,6 @@ function isRepeatedWallTime(format: Intl.DateTimeFormat, at: number, day: string
   return false;
 }
 
-// Daily, weekly, and cron schedules skip missing DST wall times and use the first repeated wall time only.
 export function nextAutomationTime(trigger: AutomationTrigger, after: number): number | null {
   if (trigger.kind === 'event') return null;
   if (trigger.kind === 'once') {
@@ -53,23 +53,12 @@ export function nextAutomationTime(trigger: AutomationTrigger, after: number): n
     return start > after ? start : start + (Math.floor((after - start) / interval) + 1) * interval;
   }
   if (trigger.kind === 'daily' || trigger.kind === 'weekly') {
-    const format = zonedPartsFormatter(trigger.timeZone);
-    const previous = readZoned(format, after);
-    const allowedDays = trigger.kind === 'weekly' ? new Set(trigger.days) : null;
-    const maxHorizonMs = (trigger.kind === 'weekly' ? 8 : 3) * 24 * 60 * 60_000;
-    // Timezone offsets need not be whole hours; minute steps also handle half-hour DST.
-    for (let at = Math.floor(after / 60_000) * 60_000 + 60_000, end = at + maxHorizonMs; at < end; at += 60_000) {
-      const candidate = readZoned(format, at);
-      if (allowedDays && !allowedDays.has(candidate.weekday)) continue;
-      if (candidate.time !== trigger.time) continue;
-      if (candidate.day === previous.day && previous.time >= trigger.time) continue;
-      if (isRepeatedWallTime(format, at, candidate.day, candidate.time)) continue;
-      return at;
-    }
+    const at = nextWallTime(after, trigger.timeZone, trigger.time,
+      weekday => trigger.kind === 'daily' || trigger.days.includes(weekday), trigger.kind === 'weekly' ? 15 : 4);
+    if (at !== null) return at;
     throw new AppError('INVALID_INPUT');
   }
 
-  // Standard 5-field cron: min hour dom mon dow
   const fields = trigger.expression.trim().split(/\s+/);
   if (fields.length !== 5) throw new AppError('INVALID_INPUT');
   const minutes = parseCronField(fields[0]!, 0, 59);

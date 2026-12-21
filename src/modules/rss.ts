@@ -66,7 +66,7 @@ const queueSchema = z.strictObject({
     z.strictObject({ kind: z.literal('entry-ref'), entryId: entrySchema.shape.id }),
   ]),
   state: z.enum(['queued', 'sending', 'uncertain']), nextAttemptAt: z.number().nonnegative(),
-  // Count acknowledged pages only; a sending or uncertain page has not advanced this cursor.
+
   page: z.number().int().min(0).max(Math.ceil(FEED_MAX_IMAGES / RSS_IMAGES_PER_MESSAGE) - 1).optional(),
 });
 const documentSchema = z.strictObject({
@@ -106,7 +106,7 @@ function sameTarget(left: RssTarget, right: RssTarget): boolean {
 }
 function matchesFilters(entry: FeedEntry, filters?: RssKeywordFilters): boolean {
   if (!filters || !filters.include.length && !filters.exclude.length) return true;
-  // These are bounded visible strings, not URLs/metadata or a joined title/body search field.
+
   const title = entry.title.normalize('NFKC').toLowerCase();
   const content = entry.content.normalize('NFKC').toLowerCase();
   const matches = (keyword: string) => {
@@ -124,7 +124,7 @@ function boundedEntry(entry: FeedEntry): z.infer<typeof entrySchema> {
     ...(entry.imagePositions ? { imagePositions: entry.imagePositions.filter(position => position.offset <= prefix.length) } : {}),
     ...(entry.contentFormat ? { contentFormat: clipFeedContentFormat(entry.contentFormat, entry.content, entry.imagePositions ?? [], prefix.length) } : {}),
   });
-  // Budget new compact JSON metadata only; existing queued entries still load unchanged.
+
   let linkBytes = 2;
   if (bounded.contentLinks) bounded.contentLinks = bounded.contentLinks.filter(span => {
     const bytes = Buffer.byteLength(JSON.stringify(span)) + 1;
@@ -173,7 +173,7 @@ export class RssService {
   }
   async initialize(): Promise<void> {
     await this.file.load({ schema_version: 1, revision: 0, sources: [], subscriptions: [], queue: [], lastSent: {}, nextSendAt: 0 });
-    // A process crash after sending cannot safely be retried without Telegram idempotency keys.
+
     await this.file.update(state => {
       for (const job of state.queue) if (job.state === 'sending') {
         job.state = 'uncertain';
@@ -257,7 +257,7 @@ export class RssService {
         this.assertTarget(target);
         const source = state.sources.find(source => source.id === sourceId);
         if (source) {
-          // Flush discoveries for existing subscribers before adding a new subscriber's baseline.
+
           if (!this.acceptFeed(state, source, response, true)) throw new AppError('CAPACITY');
         } else {
           state.sources.push({ id: sourceId, url, title: response.feed!.title, seen: response.feed!.entries.map(entry => entry.id).slice(0, 300),
@@ -341,7 +341,7 @@ export class RssService {
     }
     for (const subscription of subscriptions) state.queue.push({ id: randomBytes(12).toString('hex'), subscriptionId: subscription.id,
       payload: stored, state: 'queued', nextAttemptAt: this.now(), ...(stored.kind === 'entry-ref' ? { page: 0 } : {}) });
-    // Match JsonDocument's pretty JSON format, reserving space for source bookkeeping and delivery progress.
+
     if (jsonDocumentByteLength(state) > JSON_DOCUMENT_MAX_BYTES - RSS_DOCUMENT_HEADROOM) {
       state.queue.splice(previousLength);
       collectEntries(state);
@@ -362,7 +362,7 @@ export class RssService {
     if (adding && !complete) return false;
     source.seen = [...new Set([...accepted.reverse(), ...source.seen])].slice(0, 300);
     if (response.feed) source.title = response.feed.title;
-    // Do not cache a partial batch: a 304 would hide entries still waiting for queue capacity.
+
     source.etag = complete ? response.etag ?? (response.notModified ? source.etag : undefined) : undefined;
     source.lastModified = complete ? response.lastModified ?? (response.notModified ? source.lastModified : undefined) : undefined;
     source.totalChecks += 1; source.failures = 0; source.lastError = null;
@@ -376,6 +376,7 @@ export class RssService {
     if (this.closed) throw new AppError('CANCELLED');
     this.started = true; this.arm();
   }
+  refreshSchedule(): void { this.arm(); }
   private due(): { kind: 'delivery' | 'source'; id: string; at: number } | undefined {
     const state = this.snapshot();
     let next: { kind: 'delivery' | 'source'; id: string; at: number } | undefined;

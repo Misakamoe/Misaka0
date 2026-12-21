@@ -28,11 +28,9 @@ function sanitizeSchemaNode(value: unknown): unknown {
   const out: Record<string, unknown> = {};
   const isInteger = node.type === 'integer';
   for (const [key, entry] of Object.entries(node)) {
-    // Strip meta-schema and keywords rejected by xAI/Grok, Gemini, and OpenAI-compatible gateways.
+
     if (key === '$schema' || key === 'propertyNames') continue;
-    // Many providers compile regex patterns with RE2/Rust/Python engines that reject Unicode property
-    // escapes (\p{...}/\P{...}), lookarounds, backreferences, or overly long date-time regexes.
-    // Local Zod validation in ActionExecutor still enforces every exact pattern on execution.
+
     if (key === 'pattern' && typeof entry === 'string' && (/\\[pP]\{/.test(entry) || /\(\?[<=!]/.test(entry) || /\\[1-9]/.test(entry) || entry.length > 128)) {
       continue;
     }
@@ -132,12 +130,12 @@ export class OutputCollector {
     }
     if (this.artifacts.length) {
       if (this.calls.length) throw new AiProtocolError('UNSUPPORTED');
-      // Native generated media may not have a replayable file handle. This is terminal output, not a stripped prefix.
+
       return { text: this.text, toolCalls: [], usage, artifacts: this.artifacts, ...(this.context.files.length ? { cleanup: this.context.files } : {}) };
     }
     try { boundedJson(continuation, this.context.limits.continuationBytes); }
     catch (error) {
-      // A complete text answer needs no replay buffer. Pending tool calls must retain theirs intact.
+
       if (this.calls.length || !(error instanceof AiProtocolError) || error.code !== 'TOO_LARGE') throw error;
       return { text: this.text, toolCalls: [], usage, ...(this.context.files.length ? { cleanup: this.context.files } : {}) };
     }

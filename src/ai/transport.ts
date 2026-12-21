@@ -57,7 +57,7 @@ export function protocolLimits(overrides: Partial<ProtocolLimits> = {}): Protoco
   }
   return result;
 }
-// Reject before stringify: a trusted adapter can still accidentally hand us an oversized tree.
+
 export function boundedJson(value: unknown, maxBytes: number): string {
   let nodes = 0; let size = 0;
   const seen = new Set<object>();
@@ -94,17 +94,13 @@ export interface SseEvent { event: string; data: string }
 export async function* parseSse(chunks: AsyncIterable<Uint8Array>, limits: Pick<ProtocolLimits, 'responseBytes' | 'eventBytes' | 'events'>): AsyncGenerator<SseEvent> {
   const decoder = new TextDecoder('utf-8', { fatal: true });
   const queue: SseEvent[] = [];
-  let bytes = 0; let eventBytes = 0; let count = 0; let trailingNonEmpty = false; let sawContentSinceDispatch = false;
+  let bytes = 0; let eventBytes = 0; let count = 0; let lineBuffer = '';
+  let previousCR = false;
   const parser = createParser({
     onEvent(ev) {
       if (++count > limits.events) throw new AiProtocolError('TOO_LARGE');
       if (Buffer.byteLength(ev.data) + Buffer.byteLength(ev.event ?? '') > limits.eventBytes) throw new AiProtocolError('TOO_LARGE');
       queue.push({ event: ev.event || 'message', data: ev.data });
-      eventBytes = 0;
-      sawContentSinceDispatch = false;
-    },
-    onComment() {
-      // Comments do not open an event; reset eventBytes if only comments were seen.
     },
   });
   try {
@@ -113,27 +109,24 @@ export async function* parseSse(chunks: AsyncIterable<Uint8Array>, limits: Pick<
       if (bytes > limits.responseBytes) throw new AiProtocolError('TOO_LARGE');
       const decoded = decoder.decode(chunk, { stream: true });
       if (!decoded) continue;
-      eventBytes += Buffer.byteLength(decoded);
-      if (decoded.trim().length > 0) {
-        const nonCommentLines = decoded.split(/\r\n|\r|\n/).filter(l => l.length > 0 && !l.startsWith(':'));
-        if (nonCommentLines.length > 0) sawContentSinceDispatch = true;
+      lineBuffer += previousCR && decoded.startsWith('\n') ? decoded.slice(1) : decoded;
+      previousCR = decoded.endsWith('\r');
+      for (;;) {
+        const newline = lineBuffer.search(/[\r\n]/);
+        if (newline < 0) break;
+        const separator = lineBuffer.startsWith('\r\n', newline) ? 2 : 1;
+        const line = lineBuffer.slice(0, newline);
+        lineBuffer = lineBuffer.slice(newline + separator);
+        const size = Buffer.byteLength(line);
+        if (!line) eventBytes = 0;
+        else if (!line.startsWith(':')) eventBytes += size + 1;
+        if (eventBytes > limits.eventBytes || size > limits.eventBytes) throw new AiProtocolError('TOO_LARGE');
       }
-      trailingNonEmpty = !/(?:\r\n|\r|\n)$/.test(decoded);
       parser.feed(decoded);
-      if (eventBytes > limits.eventBytes) throw new AiProtocolError('TOO_LARGE');
+      if (eventBytes + Buffer.byteLength(lineBuffer) > limits.eventBytes) throw new AiProtocolError('TOO_LARGE');
       while (queue.length) yield queue.shift()!;
     }
-    const tail = decoder.decode();
-    if (tail) {
-      eventBytes += Buffer.byteLength(tail);
-      if (eventBytes > limits.eventBytes) throw new AiProtocolError('TOO_LARGE');
-      trailingNonEmpty = true;
-      sawContentSinceDispatch = true;
-      parser.feed(tail);
-      while (queue.length) yield queue.shift()!;
-    }
-    // A truncated event is not a completed provider response, even if its JSON happens to parse.
-    if (trailingNonEmpty || sawContentSinceDispatch) throw new AiProtocolError('INCOMPLETE');
+    if (decoder.decode() || lineBuffer || eventBytes) throw new AiProtocolError('INCOMPLETE');
   } catch (error) {
     if (error instanceof AiProtocolError) throw error;
     throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', 'sse_parse');
@@ -325,7 +318,7 @@ export function createAiTransport(dependencies: AiTransportDependencies = {}): A
         }
         break;
       }
-      // No redirects, including same-origin redirects carrying credentials.
+
       if (!(input.mcp ? [200, 202, 204] : fileRequest ? [200, 201, 204] : [200]).includes(response.status)) {
         let errorTag: string | undefined;
         try {
@@ -346,7 +339,7 @@ export function createAiTransport(dependencies: AiTransportDependencies = {}): A
             const safeTag = tag.replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 48);
             if (safeTag) errorTag = `http_${response.status}:${safeTag}`;
           }
-        } catch { /* ignore non-JSON or truncated error bodies */ }
+        } catch {}
         const errCode = response.status === 401 || response.status === 403 ? 'AUTH'
           : response.status === 402 || response.status === 429 ? 'QUOTA' : 'NETWORK';
         dependencies.onDiagnostic?.({

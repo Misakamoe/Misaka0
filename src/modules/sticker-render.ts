@@ -59,7 +59,7 @@ function lottie(data: Buffer) {
     if (depth > 16) return invalid();
     for (const shape of list) {
       if (!object(shape) || typeof shape.ty !== 'string' || !shapeTypes.has(shape.ty) || ++shapes > 2048) return invalid();
-      // Repeaters and unbounded procedural geometry are excluded from the supported vector subset.
+
       if (shape.ty === 'sr' && (!object(shape.pt) || shape.pt.a !== 0 || typeof shape.pt.k !== 'number' || shape.pt.k < 2 || shape.pt.k > 128)) return invalid();
       if (['gf', 'gs'].includes(shape.ty) && (!object(shape.g) || !Number.isInteger(shape.g.p) || Number(shape.g.p) < 1 || Number(shape.g.p) > 32)) return invalid();
       if (shape.ty === 'gr') {
@@ -96,14 +96,14 @@ function lottie(data: Buffer) {
         checkShapes(layer.shapes, 0);
       } else if (layer.ty === 0) {
         if (typeof layer.refId !== 'string' || path.has(layer.refId) || !assets.has(layer.refId)) return invalid();
-        // Record coverage for the unused-asset pass, but still expand and count every instance.
+
         traversedAssets.add(layer.refId);
         checkLayers(assets.get(layer.refId)!, new Set([...path, layer.refId]));
       }
     }
   }
   checkLayers(json.layers, new Set());
-  // Start unused graphs at their roots, independent of declaration order. Remaining components may be cyclic.
+
   const referencedAssets = new Set<string>();
   for (const list of assets.values()) for (const layer of list) {
     if (object(layer) && layer.ty === 0 && typeof layer.refId === 'string') referencedAssets.add(layer.refId);
@@ -134,8 +134,6 @@ function staticFormat(data: Buffer): 'png' | 'webp' | 'jpeg' {
   return png ? 'png' : 'webp';
 }
 
-// Encode independent full canvases. Each frame gets its own palette: equal dimensions
-// do not imply equal colours. Disposal-to-background prevents transparent ghosting.
 export async function encodeGif(frames: AsyncIterable<{ pixels: Uint8Array; delay: number }>, width: number, height: number, maxBytes: number, effort = 2): Promise<Buffer> {
   const chunks: Buffer[] = [];
   let bytes = 0;
@@ -160,9 +158,7 @@ export async function encodeGif(frames: AsyncIterable<{ pixels: Uint8Array; dela
     }
     const image = sharp(pixels, { raw: { width, height, channels: 4 }, limitInputPixels: 262144 });
     let frame: Buffer;
-    // Explicit quality reduction: at most 128 colours/frame, no dithering, GIF's
-    // binary alpha. Reserve an unused transparent index even on opaque frames so
-    // disposal-to-background can clear them before the next transparent canvas.
+
     try { frame = await image.gif({ colours: 128, dither: 0, effort }).toBuffer(); }
     finally { image.destroy(); }
     if (frame.toString('ascii', 0, 3) !== 'GIF' || frame.readUInt16LE(6) !== width || frame.readUInt16LE(8) !== height) return invalid();
@@ -188,8 +184,7 @@ export async function encodeGif(frames: AsyncIterable<{ pixels: Uint8Array; dela
     }
     if (!palette || frame.at(-1) !== 59) return invalid();
     if (!transparency) {
-      // libvips may pad the colour table to 256 even for 128-colour output.
-      // Find a genuinely unused index by walking LZW, never guessing from RGBs.
+
       const used = new Uint8Array(256);
       const prefix = new Uint16Array(4096);
       const suffix = new Uint8Array(4096);
@@ -265,7 +260,7 @@ export async function convert(job: RenderJob, videoFrames?: AsyncIterable<Uint8A
       const ratio = Math.min(width / animation.width, height / animation.height, 1);
       width = Math.max(1, Math.round(animation.width * ratio));
       height = Math.max(1, Math.round(animation.height * ratio));
-      // Only an in-memory URL is allowed, including if the renderer changes its asset-loading behavior.
+
       const fetchLocal = globalThis.fetch;
       globalThis.fetch = (input, init) => {
         const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
@@ -332,7 +327,7 @@ export async function convert(job: RenderJob, videoFrames?: AsyncIterable<Uint8A
     image.timeout({ seconds: 12 }).toColourspace('srgb');
     if (request.format === 'jpg' || request.media && request.format !== 'gif') image.flatten({ background: '#ffffff' });
     if (request.media && request.format !== 'gif') {
-      // Resolve orientation/resizing first; padding must not stretch the content or guess its dimensions.
+
       const content = await image.raw().toBuffer({ resolveWithObject: true });
       image.destroy();
       const { width: contentWidth, height: contentHeight, channels } = content.info;

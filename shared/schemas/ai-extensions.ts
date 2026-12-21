@@ -16,7 +16,6 @@ const approvedEndpoint = (value: { endpoint: string; allowedOrigins: string[] })
   try { return value.allowedOrigins[0] === new URL(value.endpoint).origin; } catch { return false; }
 };
 
-/** Administrator target configuration, never an invocation identity claim. */
 export const aiExtensionScopeSchema = z.strictObject({
   botId: positive, ownerId: positive,
   audience: z.discriminatedUnion('kind', [

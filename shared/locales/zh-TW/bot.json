@@ -201,7 +201,8 @@
     "state": {
       "active": "運行中",
       "paused": "已暫停",
-      "completed": "已完成"
+      "completed": "已完成",
+      "unknown": "傳送結果不明"
     }
   },
   "ai": {
@@ -423,12 +424,14 @@
     "stale": "即時取得失敗，目前為快取匯率",
     "QUERY": "範例：/rate 100 JPY TWD",
     "AMOUNT": "金額格式有誤，請輸入正數（支援萬/k）",
-    "CURRENCY": "未識別幣別，範例：/rate 100 日圓 新台幣"
+    "CURRENCY": "未識別幣別，範例：/rate 100 日圓 新台幣",
+    "ambiguous": "幣別名稱有歧義，請改用 ISO 幣別代碼，例如 JPY、TWD 或 BTC。"
   },
   "weather": {
     "title": "天氣",
     "choose": "找到多個符合地點，請選擇：",
     "notFound": "找不到該地點，可補充縣市後重試",
+    "noResults": "找不到該地點，請補充城市或地區名稱後重試。",
     "input": "傳送城市名（如「台北信義」）或定位，/cancel 取消",
     "privacy": "僅在點擊「設為預設」時儲存常用地點，可隨時清除",
     "privateDefault": "預設地點僅限私聊，群聊請附帶地名",

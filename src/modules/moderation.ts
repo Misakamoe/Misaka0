@@ -30,7 +30,7 @@ export interface ModerationOptions {
   runPolicy: (id: string, signal: AbortSignal) => Promise<ModerationReceipt>;
   now?: () => number; onError?: (error: unknown) => void;
 }
-// Only an API refusal or validated pre-dispatch rejection is definite, never a transport failure.
+
 export class ModerationEffectError extends Error {
   constructor(readonly code: 'NOT_FOUND' | 'FORBIDDEN' | 'INVALID_INPUT' | 'RATE_LIMITED', readonly retryAfterMs?: number) {
     super(code);
@@ -99,7 +99,7 @@ export class ModerationService {
       for (const digest of state.digests) if (digest.phase === 'queued') digest.incomplete = true;
       for (const digest of state.digests) if (state.claims.some(claim => claim.reference === digest.id && claim.phase === 'unknown')) digest.phase = 'unknown';
       for (const challenge of state.challenges) if (challenge.phase === 'sending' || challenge.phase === 'answered') challenge.phase = 'unknown';
-      // Telegram cannot enumerate all pins: restart never upgrades an old lease to safely deletable.
+
       for (const lease of state.leases) if (lease.phase === 'owned') lease.phase = 'uncertain';
       for (const claim of state.claims) if (claim.kind === 'cleanup' && claim.phase === 'ready') {
         claim.phase = 'skipped'; claim.result = this.receipt(claim, 'skipped', 'RECOVERY_UNCERTAIN');
@@ -256,7 +256,7 @@ export class ModerationService {
       if (previous.revision !== revision) throw new AppError('CONFLICT');
       const scopedActor = { ...actor, signal };
       await this.human(scopedActor, this.rights(previous.settings, settings));
-      // Disabling features must remain possible after bot rights are lost.
+
       const enabling = settings.listening && !previous.settings.listening || settings.rules.enabled && !previous.settings.rules.enabled
         || settings.reports.enabled && !previous.settings.reports.enabled || settings.verification.enabled && !previous.settings.verification.enabled
         || settings.digest.enabled && !previous.settings.digest.enabled;
@@ -708,7 +708,7 @@ export class ModerationService {
           if (retryAt < claim.expiresAt) {
             await this.file.update(state => {
               const current = state.claims.find(item => item.id === id)!;
-              // A retry gets a fresh one-shot claim so executor invocation dedupe cannot replay the prior refusal.
+
               current.phase = 'skipped'; current.result = this.receipt(current, 'skipped', 'RATE_LIMITED');
               this.newClaim(state, this.group(current.chatId, state)!, { ...current, id: opaque(), phase: 'ready', result: undefined,
                 attempts: current.attempts + 1, retryAt });
@@ -726,7 +726,7 @@ export class ModerationService {
           this.error(storageError); return { ...this.receipt(claim, 'unknown', 'OUTCOME_UNKNOWN'), ...(deleted ? { deleted: true } : {}) };
         }
       }
-      // Content retention and presentation follow the durable outcome; neither can revise it.
+
       if (claim.kind === 'digest' && receipt.result === 'done') {
         const digest = this.file.snapshot().digests.find(item => item.id === claim.reference);
         if (digest?.result) this.cleanupContent(claim.chatId, digest.result);
@@ -734,8 +734,7 @@ export class ModerationService {
       if (claim.kind === 'approve' || claim.kind === 'decline') await this.challengeFeedback(claim.reference!, signal);
       return receipt;
     };
-    // Notification claims have an atomic ready->applying transition and no member mutation.
-    // They may be invoked while that group's member lock is held (for example the burst notice).
+
     if (['challenge', 'challenge_edit', 'notice', 'report_status'].includes(original.kind)) {
       const promise = work(linked);
       control.promise = promise;
@@ -815,7 +814,7 @@ export class ModerationService {
     const expiresAt = Math.min(message.date + 2 * DAY, this.now() + 2 * DAY);
     if (expiresAt <= this.now()) return undefined;
     if (this.sourceVersions.size >= MAX_SOURCE_VERSIONS) {
-      // Do not evict a known edit and then mistake stale evidence for an unseen message.
+
       if (edited) this.sourceOverflow.set(message.chatId, Math.max(this.sourceOverflow.get(message.chatId) ?? 0, expiresAt));
       return undefined;
     }
@@ -890,7 +889,7 @@ export class ModerationService {
       if (bytes > 60_000) {
         await this.file.update(state => { this.group(message.chatId, state)!.incomplete = true; }, { signal }); return;
       }
-      // Reserve capacity before put: the encrypted repository rejects a write over its global ceiling.
+
       const records = this.file.snapshot().groups.flatMap(group => this.options.ai.list(group.chatId, 'capture')
         .filter(item => group.chatId !== message.chatId || item.id !== record.id)
         .map(item => ({ chatId: group.chatId, record: item, bytes: size(item) })))
@@ -920,7 +919,7 @@ export class ModerationService {
   async edited(raw: ModerationMessage): Promise<void> {
     this.live(); if (!this.acceptsEdits(raw.chatId)) return;
     const message = this.message(raw); const version = hashValue(message);
-    // Publish metadata synchronously, before waiting for the storage lock or an in-flight admission.
+
     if (this.group(message.chatId)?.settings.reports.enabled) this.sourceVersion(message, version, true);
     return this.concurrent(undefined, async signal => {
       await this.file.update(state => {
@@ -932,7 +931,7 @@ export class ModerationService {
       for (const report of this.file.snapshot().reports) if (report.chatId === message.chatId && report.messageId === message.messageId && report.phase === 'skipped') {
         this.jobs.get(report.id)?.controller.abort(); this.options.ai.remove(report.chatId, report.id);
       }
-      // Frozen snapshots are immutable; an observed source edit invalidates queued/in-flight windows containing it.
+
       for (const digest of this.file.snapshot().digests.filter(item => item.chatId === message.chatId && !finalPhases.has(item.phase))) {
         const snapshot = digest.snapshot && this.options.ai.get(message.chatId, digest.snapshot);
         const parsed = snapshot && z.strictObject({ messages: z.array(messageSchema), collected: z.number(), incomplete: z.boolean(), start: z.number(), end: z.number() }).safeParse(snapshot.payload);
@@ -982,7 +981,7 @@ export class ModerationService {
       if (bot.id !== this.options.botId || !bot.bot || !bot.present || !['creator', 'administrator'].includes(bot.status)) {
         await this.invalidateGroup(input.chatId); return;
       }
-      // Losing pin/invite/delete rights must not switch off unrelated listening or AI features.
+
       await this.file.update(state => {
         this.group(input.chatId, state)!.incomplete = true;
         for (const claim of state.claims) if (claim.chatId === input.chatId && !finalPhases.has(claim.phase)
@@ -1015,7 +1014,7 @@ export class ModerationService {
       await this.invalidateGroup(oldId);
       await this.file.update(state => {
         const old = this.group(oldId, state); if (!old) return false;
-        // Preserve old history and message bindings. New scope has no inherited AI grant or active policy.
+
         const next = this.ensureGroup(state, newId); next.paused = true; next.incomplete = true;
         if (next.revision === 0) {
           next.settings = structuredClone(old.settings); next.settings.listening = false;
@@ -1032,7 +1031,7 @@ export class ModerationService {
     if (!Number.isSafeInteger(destination.chatId) || destination.chatId === 0 || !Number.isSafeInteger(destination.messageId)
       || destination.messageId <= 0 || !Number.isFinite(expiresAt) || expiresAt > this.now() + 47 * HOUR
       || destination.chatId < 0 && destination.chatId !== groupId) throw new AppError('INVALID_INPUT');
-    // Trusted adapter-only hook for an acknowledged module send, never an Action input.
+
     await this.file.update(state => {
       if (!this.options.allowed(groupId)) throw new AppError('FORBIDDEN');
       this.ensureGroup(state, groupId);
@@ -1111,7 +1110,7 @@ export class ModerationService {
         || !Number.isInteger(input.choice) || input.choice < 0 || input.choice > 3 || challenge.phase !== 'delivered'
         || challenge.expiresAt <= this.now() || challenge.revision !== group.policies.verification || challenge.accessRevision !== this.options.accessRevision(challenge.chatId)
         || !group.settings.verification.enabled || group.paused || !this.options.allowed(challenge.chatId)) return 'expired' as const;
-      // An authenticated callback reconciles a delivered recovery record; timers alone never do.
+
       this.observedRequests.add(challenge.id);
       let accepted = false;
       await this.file.update(state => {
@@ -1383,7 +1382,7 @@ export class ModerationService {
   private pump(): void {
     if (this.closed || !this.started) return;
     const state = this.file.snapshot();
-    // Unlike frozen digests, a mutable reported message cannot be reconciled from disk alone after downtime.
+
     const queued = [...state.reports.filter(item => item.phase === 'queued' && this.observedReports.has(item.id)).map(item => ({ id: item.id, groupId: item.chatId, at: item.submittedAt!, kind: 'report' as const })),
       ...state.digests.filter(item => item.phase === 'queued').map(item => ({ id: item.id, groupId: item.chatId, at: item.end, kind: 'digest' as const }))]
       .sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
@@ -1399,7 +1398,7 @@ export class ModerationService {
 
   private async scheduleDigest(group: Group): Promise<void> {
     if (!group.settings.listening || !group.settings.digest.enabled) return;
-    // At most the latest missed daily window is eligible; no per-day catch-up backlog.
+
     let previous = this.nextCutoff(group, this.now() - 4 * DAY); let end = this.nextCutoff(group, previous);
     for (let i = 0; i < 4; i++) {
       const next = this.nextCutoff(group, end); if (next > this.now()) break;
@@ -1408,7 +1407,7 @@ export class ModerationService {
     if (end > this.now()) return;
     const start = Math.max(group.lastCutoff, previous);
     let fingerprint: string | undefined;
-    try { if (this.options.ai.available(group.chatId)) fingerprint = this.aiFingerprint(group.chatId); } catch { /* Advance once with missing coverage, never spin on unavailable AI. */ }
+    try { if (this.options.ai.available(group.chatId)) fingerprint = this.aiFingerprint(group.chatId); } catch {}
     await this.file.update(state => {
       const current = this.group(group.chatId, state)!;
       if (current.revision !== group.revision || current.nextCutoff > this.now()) return false;
@@ -1445,7 +1444,7 @@ export class ModerationService {
         .sort((a, b) => a.date - b.date || (a.threadId ?? 0) - (b.threadId ?? 0) || a.messageId - b.messageId);
       if (!messages.length) { await this.file.update(state => { state.digests.find(item => item.id === id)!.phase = 'skipped'; }); return; }
       const budget = this.options.ai.inputBudget(digest.chatId);
-      // Round-robin time/topic strata select whole messages, not just the most recent tail.
+
       const strata = new Map<string, ModerationMessage[]>();
       for (const message of messages) {
         const key = `${message.threadId ?? 0}:${Math.min(3, Math.floor((message.date - digest.start) * 4 / (digest.end - digest.start)))}`;

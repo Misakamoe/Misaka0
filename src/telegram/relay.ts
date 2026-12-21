@@ -102,7 +102,7 @@ export function createRelayTelegramAdapter(bot: Bot, deps: Dependencies) {
     try { await call(() => bot.api.editMessageText(panel.binding.chatId, panel.messageId!, {
       skip_entity_detection: true, blocks: [{ type: 'paragraph', text: translator(panel.binding.language)('bot:relay.expired') },
         { type: 'buttons', buttons: [homeButton(panel.value.owner, panel.binding.language)] }],
-    }, {}, signal)); } catch { /* Closed controls do not regain mutation authority after a failed edit. */ }
+    }, {}, signal)); } catch {}
   } });
   async function execute<T>(ctx: Context, id: string, input: unknown, phase = id): Promise<T> {
     const result = await deps.executor.execute<T>(context(ctx, phase), id, input);
@@ -120,7 +120,7 @@ export function createRelayTelegramAdapter(bot: Bot, deps: Dependencies) {
     if (stopped || signal.aborted || safe.code === 'CANCELLED') return;
     const t = translator(context(ctx).language);
     try { await tell(ctx, safe.code === 'OUTCOME_UNKNOWN' ? t('bot:relay.deliveryUnknown') : t(`common:errors.${safe.code}`)); }
-    catch { /* No retries or raw Telegram diagnostics after a failed delivery. */ }
+    catch {}
   }
   async function ownerInbox(ctx: Context): Promise<boolean> {
     if (!deps.access.isAdmin(ctx.from!.id)) return false;
@@ -284,7 +284,7 @@ export function createRelayTelegramAdapter(bot: Bot, deps: Dependencies) {
       const allowed = eligible(ctx) && message(ctx)?.from?.id === ctx.me.id;
       try { await call(() => bot.api.answerCallbackQuery(ctx.callbackQuery!.id, allowed ? {} : {
         text: translator(deps.configuration.resolveLanguage(ctx.from!.id, ctx.from!.language_code))('common:errors.FORBIDDEN'), show_alert: true,
-      }, signal)); } catch { /* The scoped handler still validates every operation. */ }
+      }, signal)); } catch {}
       return allowed;
     },
     suspend(ctx: Context): void { if (eligible(ctx)) deps.relay!.suspend(context(ctx)); },
@@ -369,7 +369,7 @@ export function createRelayTelegramAdapter(bot: Bot, deps: Dependencies) {
       }
       if (!supported(input)) { await tell(ctx, translator(invocation.language)('bot:relay.unsupported')); return true; }
       const source = capture(ctx, replyTo);
-      // Return to the per-chat update lane so /cancel can abort and drain this operation.
+
       const task = execute(ctx, 'relay.send', { source }).then(() => undefined).catch(error => failure(ctx, error));
       tasks.add(task); void task.finally(() => tasks.delete(task)).catch(() => undefined);
       return true;

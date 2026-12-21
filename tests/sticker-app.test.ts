@@ -85,7 +85,7 @@ describe('production sticker application wiring', () => {
   it('converts static, TGS and WEBM through default lazy service and real Actions without qualification overrides', async () => {
     const f = await fixture();
     const sources = { static: await f.capture('static'), animated: await f.capture('animated'), video: await f.capture('video') };
-    // Application work shares its own lane, not the standalone library lane.
+
     expect(defaultResourcePolicy.heavyBytes).toBeUndefined();
     const libraryLane = defaultResourcePolicy.tryAcquire('heavy')!;
     try {

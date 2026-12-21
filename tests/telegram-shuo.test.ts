@@ -319,7 +319,7 @@ describe('native shuo Telegram management', () => {
     await f.click('publish', existing); await f.click('confirm', existing); await f.drain();
     expect(f.write).toHaveBeenCalledTimes(1); expect(f.remote()[0]!.content).toContain('keep this draft');
     clear.mockClear(); await f.adapter.stop();
-    // stop visits only the two delivered panels, never the forty failed openings.
+
     expect(clear).toHaveBeenCalledTimes(2);
     expect(f.sessions.get(f.key)?.aliasInput).toEqual(alias);
   });

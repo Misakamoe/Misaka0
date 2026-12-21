@@ -39,7 +39,6 @@ export const groupSchema = z.strictObject({
   authorizedAt: z.iso.datetime(),
   present: z.boolean(),
 });
-export type AuthorizedGroup = z.infer<typeof groupSchema>;
 export const groupPageInputSchema = z.strictObject({ page: z.number().int().min(0).max(100_000).default(0) });
 export const groupPageSchema = z.strictObject({
   items: z.array(groupSchema.extend({ groupRevision: revisionSchema })).max(10),

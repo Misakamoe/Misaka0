@@ -141,7 +141,6 @@ export type AiProvider = z.infer<typeof aiProviderSchema>;
 export type AiPreset = z.infer<typeof aiPresetSchema>;
 export type AiBudget = z.infer<typeof aiBudgetSchema>;
 export type AiGrant = z.infer<typeof aiGrantSchema>;
-export type AiLimits = z.infer<typeof aiLimitsSchema>;
 export type AiEnvVar = NonNullable<z.infer<typeof aiSettingsSchema>['envVars']>[number];
 export type AiSettings = z.infer<typeof aiSettingsSchema>;
 export const aiOutputTextLimits = Object.freeze({ characters: 30_720, bytes: 60_000 });
@@ -177,7 +176,6 @@ export function aiDefaults(): AiSettings {
   } };
 }
 
-// This is an internal adapter contract, never an Action input or identity claim.
 export const aiScopeSchema = z.strictObject({ botId: positiveId, chatId: z.number().int().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER),
   threadId: positiveId.optional(), ownerId: positiveId.optional(),
 }).refine(value => value.chatId > 0 ? value.ownerId === value.chatId : value.chatId < 0 && value.ownerId === undefined, { message: 'INVALID_INPUT' });
@@ -234,8 +232,7 @@ export const aiArtifactMetadataSchema = z.strictObject({ filename: z.string().mi
   bytes: integer, sha256: z.string().regex(/^[a-f0-9]{64}$/), storageRef: id, expiresAt: timestamp.optional(),
   actorId: positiveId.optional(), kind: z.enum(['image', 'audio', 'document', 'sticker']).optional(),
 });
-export type AiArtifactMetadata = z.infer<typeof aiArtifactMetadataSchema>;
-// Trusted pre-download capture only; this is not an administration DTO or a verified file.
+
 const capturedText = (max: number) => z.string().min(1).max(max).refine(value => value.length <= max && !/\p{Cc}/u.test(value));
 export const aiCapturedArtifactSchema = z.strictObject({
   transport: z.literal('telegram'), actorId: positiveId, expires: positiveId,
@@ -246,7 +243,6 @@ export const aiCapturedArtifactSchema = z.strictObject({
 });
 export type AiCapturedArtifact = z.infer<typeof aiCapturedArtifactSchema>;
 export const aiArtifactPayloadSchema = z.union([aiArtifactMetadataSchema, aiCapturedArtifactSchema]);
-export type AiArtifactPayload = z.infer<typeof aiArtifactPayloadSchema>;
 export const aiCredentialStateSchema = z.strictObject({ ref: aiCredentialRefSchema, hasValue: z.boolean(), source: z.enum(['environment', 'vault']) });
 export type AiCredentialState = z.infer<typeof aiCredentialStateSchema>;
 export const aiCredentialValueSchema = z.string().min(1).max(16_384)

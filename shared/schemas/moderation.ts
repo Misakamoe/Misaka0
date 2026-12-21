@@ -39,7 +39,6 @@ export const moderationSnapshotSchema = z.strictObject({
 export type ModerationSnapshot = z.infer<typeof moderationSnapshotSchema>;
 
 export const moderationOperationSchema = z.enum(['warn', 'unwarn', 'mute', 'unmute', 'kick', 'ban', 'unban', 'pin', 'unpin']);
-export type ModerationOperation = z.infer<typeof moderationOperationSchema>;
 export const moderationMemberInputSchema = z.strictObject({
   operation: moderationOperationSchema, userId: id.optional(), messageId: id.optional(),
   warningId: key.optional(), seconds: z.number().int().min(60, 'INVALID_INPUT').max(365 * 86_400, 'INVALID_INPUT').optional(),

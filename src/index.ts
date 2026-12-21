@@ -35,7 +35,7 @@ async function main(): Promise<void> {
 }
 
 void main().catch(error => {
-  // Never print raw framework errors, URLs, environment, or exception inputs.
+
   const logger = pino({ level: 'error', base: undefined });
   logger.error({ event: 'startup_failed', code: error instanceof ConfigurationError ? 'CONFIG_INVALID' : error instanceof AppError ? error.code : 'UNAVAILABLE',
     ...(error instanceof ConfigurationError ? { fields: error.fields } : {}) });

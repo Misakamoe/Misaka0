@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type { ActionResult, Confirmation, Locale } from '../../shared/schemas/index.js';
 import { moderationMemberInputSchema, moderationSettingsSchema, type ModerationMemberInput,
   type ModerationReceipt, type ModerationReportTicket, type ModerationSettings, type ModerationSnapshot, type ModerationWarning } from '../../shared/schemas/moderation.js';
-import { createInvocation, type ActionExecutor, type InvocationContext } from '../actions.js';
+import { actionData as data, createInvocation, type ActionExecutor, type InvocationContext } from '../actions.js';
 import type { AccessService } from '../access.js';
 import type { ConfigurationService } from '../configuration.js';
 import { AppError, safeError } from '../errors.js';
@@ -26,10 +26,6 @@ type ModPanel = Panel<View>;
 const prefix = 'mk:md:';
 const challengePrefix = 'mk:mv:';
 
-function data<T>(result: ActionResult<T>): T {
-  if (result.status !== 'succeeded') throw new AppError(result.status === 'pending_confirmation' ? 'CONFIRMATION_REQUIRED' : result.error.code);
-  return result.data;
-}
 function number(value: string): number {
   if (!/^[1-9]\d{0,15}$/.test(value)) throw new AppError('INVALID_INPUT');
   const parsed = Number(value);
@@ -311,7 +307,7 @@ export function createModerationAdapter(bot: Bot, options: {
       } catch (error) { code = safeError(error).code; }
       const t = translator(ctx.from ? language(ctx) : 'en');
       try { await telegramCall(health, signal, () => bot.api.answerCallbackQuery(ctx.callbackQuery!.id,
-        { text: code === 'CONFLICT' ? t('bot:panels.updated') : code ? t(`common:errors.${code}`) : undefined }, telegramSignal(signal))); } catch { /* Processing still observes the adapter shutdown signal. */ }
+        { text: code === 'CONFLICT' ? t('bot:panels.updated') : code ? t(`common:errors.${code}`) : undefined }, telegramSignal(signal))); } catch {}
       return !code;
     },
     async callback(ctx: Context): Promise<void> {

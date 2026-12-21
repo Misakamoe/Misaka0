@@ -27,7 +27,7 @@ function decodedUrl(value: string): string | undefined {
       if (next === value) return value;
       value = next;
     }
-  } catch { /* Malformed or excessive escaping is not a public URL. */ }
+  } catch {}
 }
 
 function secretUrl(value: string): boolean {
@@ -62,7 +62,6 @@ function attribute(tag: string, name: string, value: unknown): string | undefine
   else if ((tag === 'td' || tag === 'th') && name === 'align' && /^(?:left|center|right)$/.test(value)) return value;
 }
 
-/** Shared structural boundary for public HTML and the native, non-media Telegram preview. */
 export function parseShuoHtml(source: string): { html: string; text: string; sanitized: boolean; nodes: ShuoNode[] } {
   if (typeof source !== 'string' || !source.isWellFormed()) throw new AppError('INVALID_INPUT');
   if (Buffer.byteLength(source) > MAX_HTML) throw new AppError('CAPACITY');
@@ -166,7 +165,7 @@ export async function renderShuoContent(source: string, format: ShuoFormat): Pro
       const options = {
         disableAutoLink: true, disableFrontmatter: true, evalUnserializableExpressions: false,
         optimizeForStreaming: false, tagfilter: false, forceBlock: true, wrapper: null,
-        // Retain removed HTML attributes in the AST so the caller receives an accurate warning.
+
         overrides: Object.fromEntries([...allowed].map(tag => [tag, tag])),
         sanitizer: (value: string) => {
           const safe = publicUrl(value);
@@ -196,7 +195,7 @@ export async function renderShuoContent(source: string, format: ShuoFormat): Pro
       };
       inspect(ast, 1);
       html = astToHTML(ast, { ...options, renderRule(next, node, renderChildren) {
-        // Heading IDs are compiler metadata, not public attributes or sanitization warnings.
+
         if (node.type === RuleType.heading) return `<h${node.level}>${renderChildren(node.children)}</h${node.level}>`;
         if (node.type === RuleType.gfmTask) return node.completed ? '[x] ' : '[ ] ';
         const result = next();

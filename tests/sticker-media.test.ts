@@ -58,7 +58,7 @@ function precompositionAnimation(rootInstances = 2, references = 8, shapePairs =
   return {
     ...animation(),
     layers: Array.from({ length: rootInstances }, (_, i) => reference(i + 1, 'branch')),
-    // Child-first order also exercises unused-graph root selection independent of asset order.
+
     assets: [
       { id: 'leaf', layers: [leaf] },
       { id: 'branch', layers: Array.from({ length: references }, (_, i) => reference(i + 1, 'leaf')) },
@@ -68,7 +68,6 @@ function precompositionAnimation(rootInstances = 2, references = 8, shapePairs =
 const tgs = (value: unknown = animation()) => gzipSync(JSON.stringify(value));
 const pixel = (data: Buffer, width: number, x: number, y: number) => [...data.subarray((y * width + x) * 4, (y * width + x) * 4 + 4)];
 
-// Local, generated VP9 WebM; no credentials, fixtures from external sources, or filesystem output.
 async function webm(options: { fps?: number; count?: number; width?: number; height?: number; alpha?: boolean; texture?: boolean } = {}) {
   const { fps = 2, count = 2, width = 32, height = 32, alpha = true, texture = false } = options;
   const frames = Buffer.alloc(width * height * 4 * count);
@@ -123,7 +122,7 @@ describe('static sticker conversion', () => {
       const raw = await sharp(result.data).ensureAlpha().raw().toBuffer();
       const color = pixel(raw, 16, 4, 4);
       expect(color[3]).toBe(128);
-      // libvips premultiply/resize/unpremultiply can round a colour channel by one.
+
       for (const [index, expected] of [255, 128, 64].entries()) expect(Math.abs(color[index]! - expected)).toBeLessThanOrEqual(1);
     }
   });
@@ -251,7 +250,7 @@ describe('offline vector TGS rendering', () => {
   }, 75_000);
 
   it.each(['png', 'gif'] as const)('renders valid repeated precompositions as %s without counting asset declarations again', async format => {
-    // Root expansion: 2 * 8 * (48 * 2) = 1536 shapes; root plus asset declarations = 2400.
+
     const result = await convertSticker(request(tgs(precompositionAnimation()), { kind: 'animated', format }), signal());
     const raw = await sharp(result.data, { animated: true }).ensureAlpha().raw().toBuffer();
     expect(pixel(raw, 32, 8, 8)).toEqual([255, 0, 0, 255]);
@@ -264,7 +263,7 @@ describe('offline vector TGS rendering', () => {
   });
 
   it('still counts every real precomposition instance against the shape budget', async () => {
-    // The same small declarations now expand to 3 * 8 * 96 = 2304 shapes, beyond 2048.
+
     for (const format of ['png', 'gif'] as const) {
       await expect(convertSticker(request(tgs(precompositionAnimation(3)), { kind: 'animated', format }), signal()))
         .rejects.toMatchObject({ code: 'INVALID_INPUT' });
@@ -272,7 +271,7 @@ describe('offline vector TGS rendering', () => {
   });
 
   it('validates unused precomposition graphs from their roots without extra child top-level counts', async () => {
-    // Visible root: 4 shapes; unused branch: 3 * 576 = 1728. Counting its child again exceeds 2048.
+
     const unused = precompositionAnimation(0, 3, 288);
     const data = tgs({ ...unused, layers: animation().layers });
     const result = await convertSticker(request(data, { kind: 'animated' }), signal());

@@ -169,7 +169,6 @@ describe('SauceService', () => {
     expect(failed.warnings).toEqual(['iqdb_unavailable']);
     expect(failed.cached).toBe(false);
 
-    // Retry must not hit cache after an empty failure, and must follow 307 set-cookie.
     const retried = await service.searchByBytes(ctx, FAKE_PNG, 'image/png', { engine: 'iqdb' });
     expect(retried.cached).toBe(false);
     expect(retried.warnings).toEqual([]);

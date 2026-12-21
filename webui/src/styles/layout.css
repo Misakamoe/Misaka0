@@ -1,4 +1,4 @@
-/* Miuix SmallTitle + Tech HUD Accent */
+
 .eyebrow {
   display: inline-flex;
   align-items: center;
@@ -19,7 +19,7 @@
   box-shadow: 0 0 8px var(--railgun-orange-soft);
 }
 
-/* Brand & Iconic Misaka Tactical Goggle Mark */
+
 .brand {
   display: flex;
   align-items: center;
@@ -62,7 +62,7 @@
   padding: max(env(safe-area-inset-top), var(--tg-inset-top)) max(env(safe-area-inset-right), var(--tg-inset-right)) max(env(safe-area-inset-bottom), var(--tg-inset-bottom)) max(env(safe-area-inset-left), var(--tg-inset-left));
 }
 
-/* Miuix Glass NavigationRail (Desktop Sidebar) */
+
 .sidebar {
   grid-column: 1;
   grid-row: 1 / -1;
@@ -134,7 +134,7 @@ nav button[aria-current='page'] .nav-icon { opacity: 1; }
   color: var(--muted);
 }
 
-/* Miuix GlassTopAppBar */
+
 .topbar {
   grid-column: 2;
   grid-row: 1;
@@ -182,7 +182,7 @@ nav button[aria-current='page'] .nav-icon { opacity: 1; }
 .danger-glyph { color: var(--muted); font-weight: 600; opacity: .78; transition: color .16s ease, opacity .16s ease; }
 button:hover .danger-glyph { color: var(--danger); opacity: 1; }
 
-/* Miuix 3D Frosted Glass Cards & Preference Tables */
+
 .surface-card,
 .table-scroll,
 .bento-card,
@@ -244,7 +244,7 @@ th p { margin-bottom: 0; }
 }
 .table-scroll table { min-width: 580px; }
 
-/* Badges */
+
 .state-badge {
   display: inline-flex;
   align-items: center;

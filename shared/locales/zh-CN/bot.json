@@ -201,7 +201,8 @@
     "state": {
       "active": "运行中",
       "paused": "已暂停",
-      "completed": "已完成"
+      "completed": "已完成",
+      "unknown": "投递结果未知"
     }
   },
   "ai": {
@@ -423,12 +424,14 @@
     "stale": "实时获取失败，当前为缓存汇率",
     "QUERY": "示例：/rate 100 JPY CNY",
     "AMOUNT": "金额格式有误，请输入正数（支持万/k）",
-    "CURRENCY": "未识别币种，示例：/rate 100 日元 人民币"
+    "CURRENCY": "未识别币种，示例：/rate 100 日元 人民币",
+    "ambiguous": "币种名称有歧义，请改用 ISO 币种代码，例如 JPY、CNY 或 BTC。"
   },
   "weather": {
     "title": "天气",
     "choose": "找到多个匹配地点，请选择：",
     "notFound": "未找到该地点，可补充省市后重试",
+    "noResults": "未找到该地点，请补充城市或地区名称后重试。",
     "input": "发送城市名（如“北京海淀”）或定位，/cancel 取消",
     "privacy": "仅在点击“设为默认”时保存常用地点，可随时清除",
     "privateDefault": "默认地点仅限私聊，群聊请附带地名",

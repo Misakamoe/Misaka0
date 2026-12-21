@@ -29,7 +29,7 @@ function Loading({ error, retry }: { error?: string; retry(): void }) {
 }
 
 const SEVEN_SEG_MAP: Record<string, readonly boolean[]> = {
-  // [a(top), b(tr), c(br), d(bot), e(bl), f(tl), g(mid)]
+
   '0': [true, true, true, true, true, true, false],
   '1': [false, true, true, false, false, false, false],
   '2': [true, true, false, true, true, false, true],
@@ -42,13 +42,13 @@ const SEVEN_SEG_MAP: Record<string, readonly boolean[]> = {
   '9': [true, true, true, true, false, true, true],
 };
 const SEVEN_SEG_PATHS = [
-  'M 5 3 L 23 3 L 20 7 L 8 7 Z',           // a: top
-  'M 24 4 L 24 21 L 20 18 L 20 8 Z',       // b: top-right
-  'M 24 25 L 24 42 L 20 38 L 20 28 Z',     // c: bottom-right
-  'M 5 43 L 23 43 L 20 39 L 8 39 Z',       // d: bottom
-  'M 4 25 L 8 28 L 8 38 L 4 42 Z',         // e: bottom-left
-  'M 4 4 L 8 8 L 8 18 L 4 21 Z',           // f: top-left
-  'M 6 23 L 9 20.5 L 19 20.5 L 22 23 L 19 25.5 L 9 25.5 Z', // g: middle
+  'M 5 3 L 23 3 L 20 7 L 8 7 Z',
+  'M 24 4 L 24 21 L 20 18 L 20 8 Z',
+  'M 24 25 L 24 42 L 20 38 L 20 28 Z',
+  'M 5 43 L 23 43 L 20 39 L 8 39 Z',
+  'M 4 25 L 8 28 L 8 38 L 4 42 Z',
+  'M 4 4 L 8 8 L 8 18 L 4 21 Z',
+  'M 6 23 L 9 20.5 L 19 20.5 L 22 23 L 19 25.5 L 9 25.5 Z',
 ] as const;
 
 function SevenSegmentClock({ hours, minutes, seconds, label }: { hours: number; minutes: number; seconds: number; label: string }) {
@@ -159,7 +159,7 @@ function createRailgunPaths() {
 }
 
 function RailgunArc({ totalTokens, active }: { totalTokens: number; active: boolean }) {
-  // 24-hour token scale: < 200k ice-blue -> 200k..999k amber gold -> >= 1M railgun orange-red
+
   const tier = totalTokens >= 1_000_000 ? 'overdrive' : totalTokens >= 200_000 ? 'high' : 'low';
   const [paths, setPaths] = useState(createRailgunPaths);
   return <div className={`railgun-track railgun-${tier}${active ? ' active' : ''}`} aria-hidden="true">

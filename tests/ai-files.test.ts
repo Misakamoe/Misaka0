@@ -510,7 +510,7 @@ describe('trusted Anthropic media rehydration', () => {
     expect(first.continuation!.files![0]).toMatchObject({ sha256, kind: 'image', mimeType: 'image/png', bytes: 100 });
     const persisted = JSON.parse(JSON.stringify(first.continuation)) as NativeContinuation;
     const prefix = structuredClone(persisted.records);
-    // The root may resolve an admitted parent's original capture after its new-use capability expires.
+
     const capture = { content: original, newUseExpiresAt: Date.now() - 1 };
     const rehydrateMedia = vi.fn(async (digest: string, currentSignal: AbortSignal) => {
       expect(digest).toBe(sha256); expect(currentSignal.aborted).toBe(false); expect(capture.newUseExpiresAt).toBeLessThan(Date.now());

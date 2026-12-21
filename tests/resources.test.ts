@@ -62,7 +62,6 @@ describe('shared resource admission', () => {
       await vi.advanceTimersByTimeAsync(30);
       expect(gc).toHaveBeenCalledTimes(1);
 
-      // Cooldown prevents immediate second Full GC, then triggers once cooldown elapses.
       now += 500;
       expect(reclaimer.request(constrained.memoryReclaimThresholdBytes)).toBe(true);
       await vi.advanceTimersByTimeAsync(1_000);
@@ -101,6 +100,15 @@ describe('shared resource admission', () => {
     expect(exported.content).not.toContain('sk-1234567890abcdef');
     expect(exported.content).toContain('[REDACTED]');
     expect(exported.content).toContain('event=provider_error');
+  });
+
+  it('bounds log export and compaction by UTF-8 bytes while preserving recent records', () => {
+    const buffer = new LogBuffer(500);
+    for (let i = 0; i < 500; i++) buffer.record({ event: 'sample', detail: `record-${i}-` + '\u6587'.repeat(200) });
+    const exported = buffer.exportText('UTC');
+    expect(Buffer.byteLength(exported.content)).toBeLessThanOrEqual(220 * 1024 + 128);
+    expect(exported.content).toContain('record-499');
+    expect(exported.content).toContain('older log lines omitted');
   });
 
   it('filters buffered logs by level, component, event, and limit while preserving method/attempt/delayMs', () => {
@@ -142,7 +150,6 @@ describe('shared resource admission', () => {
       expect(stored).toContain('crash_before_restart');
       expect(stored).not.toContain('topsecret123456');
 
-      // Simulate process restart
       const second = new LogBuffer(20);
       second.attachPersistence(dir);
       second.record({ time: Date.parse('2026-12-16T13:37:57.000Z'), level: 30, event: 'application_ready', component: 'core' });

@@ -8,8 +8,6 @@ export interface StickerZipFile { path: string; size: number }
 const MAX_ARCHIVE = 21 * 1024 * 1024;
 const MAX_ORIGINALS = 20 * 1024 * 1024;
 
-// Only the configured new-core namespace is touched. In particular, /tmp may be
-// RAM-backed; refusing tmpfs is intentional, not a fallback to another directory.
 export async function withStickerZip<T>(directory: string | undefined, entries: AsyncIterable<{ name: string; data: Buffer }>, signal: AbortSignal,
   consume: (file: StickerZipFile) => Promise<T>): Promise<T> {
   if (!directory || !isAbsolute(directory)) throw new AppError('UNAVAILABLE');

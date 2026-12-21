@@ -44,6 +44,7 @@ import { createEmbyTelegramAdapter } from './emby.js';
 import type { EmbyService } from '../modules/emby.js';
 import { createSauceTelegramAdapter } from './sauce.js';
 import type { SauceService } from '../modules/sauce.js';
+import type { RssService } from '../modules/rss.js';
 
 export { createTelegramEffects } from './effects.js';
 export { SessionStore, sessionKey } from './session.js';
@@ -61,6 +62,7 @@ export interface TelegramDependencies {
   remind?: RemindService;
   emby?: EmbyService;
   sauce?: SauceService;
+  rss?: RssService;
   health: ApiHealth & { recordUpdate(): void };
   logger?: { warn(obj: Record<string, unknown>): void };
   signal: AbortSignal;
@@ -340,7 +342,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
           message_thread_id: panel.binding.threadId, reply_markup: replyMarkup,
           ...(replyTo === undefined ? {} : { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } }),
         }, signal));
-        // Opening sends are tracked by the update handler. Never await attach inside render's queue.
+
         await panels.attach(panel, message.message_id);
         panel.value.signature = signature;
       } catch (error) { await panels.close(panel, 'expired'); throw error; }
@@ -794,7 +796,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       const zone = resolveBotTimeZone(process.env.TZ);
       const at = (time: number | null) => time === null ? t('bot:rss.never') : formatDateTime(time, language, zone, { dateStyle: 'short', timeStyle: 'short' });
       const url = plainValue(selected.url, 2048);
-      // Locate the URL slot, not a matching URL that may also occur in the feed title.
+
       const detail = t('bot:rss.detail', { title: plainValue(selected.title), id: selected.id, url: '\0', status: status(selected), notification: sound(selected) });
       const urlOffset = detail.indexOf('\0');
       if (urlOffset < 0) throw new AppError('INVALID_OUTPUT');
@@ -994,7 +996,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
   async function rssCommand(ctx: Context, argument: string): Promise<void> {
     const parts = argument.trim().split(/\s+/).filter(Boolean);
     const message = supportedMessage(ctx);
-    // Allow private superadmins to manage RSS for an authorized group/channel via `/rss -100xxx <op> ...`.
+
     let targetChatId: number | undefined;
     if (message?.chat.type === 'private' && access.isAdmin(ctx.from!.id) && parts[0] && /^-[1-9]\d*$/.test(parts[0])) {
       const parsed = Number(parts[0]);
@@ -1311,7 +1313,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     if (panel.value.kind !== 'weather') throw new AppError('FORBIDDEN');
     if (panel.binding.userId !== ctx.from!.id) {
       if (supportedMessage(ctx)!.chat.type === 'private' || !panel.value.result || !['wcurrent', 'wforecast'].includes(operation)) throw new AppError('FORBIDDEN');
-      // Public group weather can be read by another member, but never edit the original user's panel or defaults.
+
       await showWeather(ctx, { location: panel.value.result.location }, operation === 'wcurrent' ? 'current' : 'forecast', panel.value.days);
       return;
     }
@@ -1395,7 +1397,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     if (result.replayed) return;
     let panel: CorePanel | undefined;
     try {
-      // Each source keeps its own controls; a second sticker must not invalidate the first one's output choices.
+
       panel = panels.create(binding(ctx), { kind: 'sticker', language: context.language, generation: 0,
         info: result.data, delivery: 'media', busy: false, uncertain: false }, Date.parse(result.data.expiresAt));
       await renderSticker(panel, undefined, sourceMessageId);
@@ -1415,7 +1417,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
   function openStickerPack(ctx: Context, name: string, sourceMessageId: number): void {
     const opening = { key: sessionKey(ctx)!, controller: new AbortController() };
     stickerOpenings.add(opening);
-    // Pack lookup is network work too; do not make /cancel wait behind getStickerSet.
+
     trackStickerTask(showSticker(ctx, { kind: 'pack', name }, sourceMessageId, opening.controller.signal)
       .catch(async error => {
         if (!signal.aborted && !opening.controller.signal.aborted) await send(ctx, stickerError(languageOf(ctx), safeError(error).code));
@@ -1438,7 +1440,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
   async function stickerCallback(ctx: Context, panel: CorePanel, operation: string, argument?: string): Promise<void> {
     if (panel.value.kind !== 'sticker' || supportedMessage(ctx)!.chat.type !== 'private') throw new AppError('FORBIDDEN');
     if (operation === 'stcancel') {
-      // Release before awaiting anything, including when conversion is still behind its progress edit.
+
       stickers.release(invocation(ctx), panel.value.info.source);
       await executor.execute(invocation(ctx), 'sticker.cancel', { source: panel.value.info.source });
       await panels.close(panel, 'cancelled'); return;
@@ -1457,13 +1459,13 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     panel.value.busy = true;
     delete panel.value.terminalNotice;
     refreshGeneration(panel);
-    // Do not hold the per-conversation queue during conversion: /cancel must be able to abort a running worker/upload.
+
     const task = (async () => {
       try { await renderSticker(panel, translator(panel.value.language)('bot:sticker.processing')); }
       catch { if (signal.aborted) return; }
       try { panels.get(panel.id, { ...panel.binding, messageId: panel.messageId! }); }
       catch { return; }
-      // Cosmetic progress must not spend the conversion's Action deadline.
+
       const context = createInvocation({ ...invocation(ctx), deadline: Date.now() + STICKER_CONVERT_TIMEOUT_MS });
       const result = await executor.execute<StickerResult>(context, 'sticker.convert', input);
       if (panel.value.kind !== 'sticker') return;
@@ -1475,7 +1477,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         ? t('bot:sticker.sent', { format: result.data.format.toUpperCase(), delivery: t(`bot:sticker.deliveries.${result.data.delivery}`), size: Math.ceil(result.data.bytes / 1024) })
         : stickerError(context.language, 'error' in result ? result.error.code : 'INVALID_OUTPUT');
       panel.value.terminalNotice = notice;
-      // A closed panel is a successful no-op, not an edit failure. Never re-upload to repair a receipt.
+
       try { await renderSticker(panel); }
       catch {
         if (signal.aborted) return;
@@ -1596,7 +1598,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       revision: panel.value.snapshot.revision, ...(settings ? { settings } : {}),
     });
     if (result.status !== 'succeeded') {
-      // A stale snapshot is never silently upgraded before applying the original intent.
+
       await panels.close(panel, 'expired'); await resultData(ctx, result); return false;
     }
     try { panels.get(panel.id, { ...panel.binding, messageId: panel.messageId! }); }
@@ -1794,7 +1796,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         sessions.delete(sessionKey(ctx));
         const aiCancelled = ai.cancel(ctx);
         for (const opening of stickerOpenings) if (opening.key === sessionKey(ctx)) opening.controller.abort();
-        // Retire sources before waiting for UI edits or an active conversion's cleanup.
+
         const closed = panels.closeOwned(sessionKey(ctx)!, 'cancelled', panel => {
           if (panel.value.kind === 'sticker') stickers.release(invocation(ctx), panel.value.info.source);
           return panel.value.kind !== 'approval';
@@ -1815,7 +1817,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
           }, signal));
         } catch (error) {
           if (safeError(error).code !== 'UNAVAILABLE') throw error;
-          // Fall back to plain text if Telegram rejects a rich-message block (e.g. date_time formatting).
+
           const plain = (rich.blocks ?? []).map(block => {
             const flatten = (node: RichText): string => typeof node === 'string' ? node
               : Array.isArray(node) ? node.map(flatten).join('')
@@ -1873,7 +1875,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     const reopen = reopenCallback(ctx.callbackQuery?.data ?? '');
     if (reopen) {
       if (reopen.userId !== ctx.from!.id || message.from?.id !== ctx.me.id) throw new AppError('FORBIDDEN');
-      // A fresh read entry: never restore old form data, mutation arguments or approval.
+
       await handleCommand(ctx, reopenCommands[reopen.route], '');
       return;
     }
@@ -1897,7 +1899,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     if (panel.value.kind === 'weather') { await weatherCallback(ctx, panel, parsed.operation, parsed.argument); return; }
     if (panel.value.kind === 'sticker') { await stickerCallback(ctx, panel, parsed.operation, parsed.argument); return; }
     if (panel.value.kind === 'subconv') { await subconvCallback(ctx, panel, parsed.operation, parsed.argument); return; }
-    // Administrative data and personal preferences remain private.
+
     if (message.chat.type !== 'private') return;
     if (panel.value.kind === 'settings' && parsed.operation === 'lang') {
       const result = await executor.execute<Preference>(invocation(ctx), 'preferences.set', { language: parsed.argument });
@@ -1924,7 +1926,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       if ('error' in result && result.error.code === 'CANCELLED') throw new AppError('CANCELLED');
       const text = result.status === 'succeeded' ? mutationText(ctx, approval.actionId, result.data)
         : t(`common:errors.${'error' in result ? result.error.code : 'INVALID_OUTPUT'}`);
-      // The consumed operation is never restored; only a fresh management view can open.
+
       await edit(() => bot.api.editMessageText(message.chat.id, message.message_id, panelContent(text, [], [[reopenButton('g', ctx.from!.id, languageOf(ctx))]]), {
         reply_markup: { inline_keyboard: [] },
       }, signal));
@@ -1972,6 +1974,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       isMember: memberPresent(event.new_chat_member), wasMember: memberPresent(event.old_chat_member),
       updateId: ctx.update.update_id, at: new Date(event.date * 1_000).toISOString(),
     }, signal);
+    if (result.changed) deps.rss?.refreshSchedule();
     if (result.kind === 'authorized' && result.changed) {
       await bestEffort(() => call(() => bot.api.sendMessage(event.chat.id,
         translator(configuration.settings().effective.defaultLanguage)('bot:groups.authorized'), {}, signal)));
@@ -2132,7 +2135,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         const reopen = reopenCallback(ctx.callbackQuery.data ?? '');
         const message = supportedMessage(ctx);
         let language: Locale = 'en';
-        try { language = configuration.resolveLanguage(ctx.callbackQuery.from.id, ctx.callbackQuery.from.language_code); } catch { /* A broken preference must not leave a callback unacknowledged. */ }
+        try { language = configuration.resolveLanguage(ctx.callbackQuery.from.id, ctx.callbackQuery.from.language_code); } catch {}
         const t = translator(language);
         let code: string | undefined;
         let panel: CorePanel | undefined;
@@ -2171,7 +2174,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         if (code) {
           if (code === 'CONFLICT' && panel?.value.kind === 'sticker' && !panel.value.busy && panel.value.terminalNotice !== undefined
             && message?.chat.type === 'private' && message.chat.id === ctx.from!.id) {
-            // A failed repair must not replay conversion or send another fallback receipt.
+
             await renderSticker(panel).catch(() => undefined);
           }
           if (code === 'CONFLICT' && panel?.value.kind === 'subconv' && message?.chat.type === 'private' && message.chat.id === ctx.from!.id) {
@@ -2184,16 +2187,16 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       }
       if (stopped) return;
       throwIfAborted(signal);
-      // External writes can hold the update lane; interrupt them before joining it.
+
       const interruption = supportedMessage(ctx)?.chat.type === 'private' && commandOf(ctx, name => executor.resolveAlias(name))?.name === 'cancel'
         && !ai.ownsAlbum(ctx) && !relay.ownsAlbum(ctx) ? bestEffort(async () => { await Promise.all([relay.cancel(ctx), shuo?.cancel(ctx), remind?.cancel(ctx)]); }) : undefined;
-      // Join immediately to preserve update order, but never finish before interruption cleanup.
+
       try { await next(); } finally { await interruption; }
     })();
     inFlight.add(work);
     try { await work; } finally { inFlight.delete(work); }
   });
-  // Install the exact exported resolver before any session lookup or mutation.
+
   bot.use(sequentialize(sessionKey));
   bot.use(async ctx => {
     if (ctx.update.my_chat_member) { await handleMembership(ctx); await moderation.events(ctx); return; }
@@ -2207,7 +2210,8 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       && (serviceMessage.migrate_to_chat_id || serviceMessage.migrate_from_chat_id)) {
       const oldId = serviceMessage.migrate_from_chat_id ?? serviceMessage.chat.id;
       const newId = serviceMessage.migrate_to_chat_id ?? serviceMessage.chat.id;
-      await access.migrate(oldId, newId, ctx.update.update_id, signal);
+      const changed = await access.migrate(oldId, newId, ctx.update.update_id, signal);
+      if (changed) deps.rss?.refreshSchedule();
       await moderation.migrate(oldId, newId);
       return;
     }
@@ -2239,7 +2243,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       const modLiteral = message.forward_origin || message.external_reply
         || (message.entities ?? message.caption_entities)?.some(entity => entity.offset === 0 && ['code', 'pre'].includes(entity.type));
       const modInput = modReply !== undefined && Object.values(modWaiting ?? {}).some(input => input?.promptMessageId === modReply);
-      // Observe before consumer-specific returns, but never archive owned form/control input.
+
       if (!command && !(modContent?.startsWith('/') && !modLiteral) && !modInput && !(modWaiting && !message.reply_to_message)
         && message.reply_to_message?.from?.id !== ctx.me.id
         && !(modReply !== undefined && panels.hasMessage(ctx.me.id, message.chat.id, modReply)) && !moderation.ownsReply(ctx)
@@ -2263,7 +2267,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       if (content?.startsWith('/') && !literal) {
         ai.suspendInput(ctx);
         relay.suspend(ctx);
-        // Commands explicitly addressed to a different bot are never ours.
+
         if (/^\/[^\s@]+@[a-z0-9_]+/i.test(content)) return;
         await send(ctx, translator(languageOf(ctx))('bot:unknownCommand'));
         return;
@@ -2294,7 +2298,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         return;
       }
       if (ai.ownsReply(ctx)) { await ai.input(ctx); return; }
-      // Unaddressed values stay with pending forms even when default relay routing was resumed.
+
       if (waiting && !message.reply_to_message) { suppressAlbum(ctx); return; }
       if (await relay.input(ctx)) return;
       if (message.reply_to_message || message.external_reply) {
@@ -2307,7 +2311,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         else { suppressAlbum(ctx); if (deps.ai) await ai.blockedReply(ctx); }
         return;
       }
-      // Unsupported attachments and unaddressed values stay with their forms, never a later consumer.
+
       if (waiting) { suppressAlbum(ctx); return; }
       if (message.chat.type === 'private' && (message.sticker || message.text && stickerSetName(message.text, false))) {
         await stickerCommand(ctx, message.sticker ? '' : message.text!);
@@ -2335,8 +2339,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         for (const actorId of config.adminIds) {
           const preference = configuration.getPreference(actorId);
           const resolved = preference.language === 'auto' ? language : preference.resolvedLanguage;
-          // An admin may not have opened the private chat yet. A missing chat
-          // must not prevent the public command menu or the bot from starting.
+
           await bestEffort(() => call(() => bot.api.setMyCommands(menuCommands(resolved, true, true), {
             scope: { type: 'chat', chat_id: actorId }, ...(languageCode ? { language_code: languageCode } : {}),
           }, signal)));

@@ -3,14 +3,13 @@ import { assertExtensionScope, ExtensionError, extensionDigest, extensionJson, t
 import type { AiTransport, AiTransportDependencies } from './transport.js';
 
 export interface LocalStdioPort {
-  /** One outstanding NDJSON request; total session input/output remains bounded. */
+
   request(message: unknown): Promise<unknown>;
-  /** NDJSON notification with no response. */
+
   notify(message: unknown): Promise<void>;
   readonly signal: AbortSignal;
 }
 
-/** Implemented only by the trusted pinned transport adapter, never global fetch. */
 export interface ExtensionHttpRequest {
   url: string;
   approvedOrigin: string;
@@ -47,7 +46,6 @@ export type ExtensionSseTransport = (request: ExtensionSseRequest, onEvent: (eve
 
 const FORBIDDEN_CUSTOM_HEADERS = new Set(['host', 'content-length', 'transfer-encoding', 'connection', 'cookie', 'content-type', 'accept-encoding']);
 
-/** Production networking always uses the shared DNS/TLS-pinned, redirect-denying client. */
 export function createPinnedTransport(options: {
   credential: (reference: string, request: ExtensionHttpRequest | ExtensionSseRequest) => string;
   authorize: (request: ExtensionHttpRequest | ExtensionSseRequest) => void;
@@ -169,7 +167,7 @@ export interface ReviewedMcpProfile {
   credentialRef?: string;
   headers?: Readonly<Record<string, string>>;
   timeoutMs?: number;
-  /** One credential profile is never implicitly shared across actors or audiences. */
+
   scope: ExtensionScope;
   approvedTools: readonly string[];
   reviewedDigest?: string;
@@ -183,7 +181,7 @@ export interface ReviewedStdioMcpProfile {
   scope: ExtensionScope;
   approvedTools: readonly string[];
   reviewedDigest?: string;
-  /** Pins the reviewed bundle or command config, scope, limits and runner policy. */
+
   policyBinding: string;
 }
 type McpProfile = ReviewedMcpProfile | ReviewedStdioMcpProfile;
@@ -191,7 +189,7 @@ export interface McpTool { name: string; description?: string; inputSchema: Reco
 export interface McpDiscovery {
   digest: string;
   tools: McpTool[];
-  /** Admin review data only, never system instructions or automatic tool policy. */
+
   review: { initialized: Record<string, unknown>; tools: Record<string, unknown>[]; listingMetadata: Record<string, unknown>[] };
 }
 export interface McpResult {
@@ -213,7 +211,6 @@ function object(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-/** Only a bounded, non-executable schema subset; no regex, refs, codegen or fetch. */
 function validateSchema(value: unknown, depth = 0): asserts value is Record<string, unknown> {
   const schema = object(value);
   if (depth > 8 || Buffer.byteLength(extensionJson(schema)) > 16 * 1024) throw new ExtensionError('EXTENSION_LIMIT');
@@ -300,7 +297,6 @@ interface ResourceRecord {
   expiresAt: number;
 }
 
-/** Demand-only connections, one operation at a time, no long-lived client or SDK. */
 export class McpService {
   private active = false;
   private readonly resources = new Map<string, ResourceRecord>();
@@ -349,7 +345,7 @@ export class McpService {
       let result: unknown;
       try { result = await rpc('tools/call', { name, arguments: argumentsSnapshot }); }
       catch { throw new ExtensionError('OUTCOME_UNKNOWN'); }
-      // Revocation after dispatch means the result cannot be disclosed or retried.
+
       try { this.unchanged(profile, scope); }
       catch { throw new ExtensionError('OUTCOME_UNKNOWN'); }
       try {
@@ -424,6 +420,7 @@ export class McpService {
               reject: err => { controller.signal.removeEventListener('abort', onAbort); reject(err); },
             });
           });
+          void waiter?.catch(() => undefined);
           const postRes = await this.options.transport({
             url: ssePostUrl, approvedOrigin: profile.approvedOrigin, credentialRef: profile.credentialRef, scope: { ...scope },
             method: 'POST',
@@ -433,13 +430,11 @@ export class McpService {
             body, maxRequestBytes, maxResponseBytes, timeoutMs, signal: controller.signal,
           });
           if (postRes.status < 200 || postRes.status >= 300) {
-            ssePending.delete(requestId);
             throw new ExtensionError('EXTENSION_UNAVAILABLE');
           }
           if (notification) return undefined;
-          // Some SSE servers return JSON-RPC directly on 200; others deliver on the SSE stream after 202.
+
           if (postRes.status === 200 && postRes.body && typeof postRes.body === 'object' && Object.hasOwn(postRes.body, 'jsonrpc')) {
-            ssePending.delete(requestId);
             response = postRes;
           } else {
             const sseBody = await waiter;
@@ -453,9 +448,11 @@ export class McpService {
           body, maxRequestBytes, maxResponseBytes, timeoutMs, signal: controller.signal,
         });
       } catch (err) {
-        ssePending.delete(requestId);
-        if (err instanceof ExtensionError && err.code === 'EXTENSION_CANCELLED') throw err;
+        if (err instanceof ExtensionError && (err.code === 'EXTENSION_CANCELLED' || err.code === 'EXTENSION_LIMIT')) throw err;
         throw new ExtensionError('EXTENSION_UNAVAILABLE');
+      } finally {
+        ssePending.get(requestId)?.resolve(undefined);
+        ssePending.delete(requestId);
       }
       controller.signal.throwIfAborted();
       this.unchanged(profile, scope);
@@ -499,7 +496,7 @@ export class McpService {
         cursor = listing.nextCursor;
         cursors.add(cursor);
       }
-      // Full upstream metadata, including annotations, is reviewed, never authority.
+
       const digest = extensionDigest({ profile: profile.transport === 'http'
         ? { url: profile.url, approvedOrigin: profile.approvedOrigin, credentialRef: profile.credentialRef ?? null, scope: profile.scope, approvedTools: [...profile.approvedTools].sort(), policyBinding: profile.policyBinding ?? null }
         : profile.transport === 'sse'
@@ -554,7 +551,7 @@ export class McpService {
                 }
               }
             }
-          } catch { /* ignore malformed SSE keepalive/event */ }
+          } catch {}
         }
       }).then(() => {
         ready.reject(new ExtensionError('EXTENSION_UNAVAILABLE'));
@@ -586,7 +583,7 @@ export class McpService {
       signal.removeEventListener('abort', abort);
       controller.abort();
       if (sessionId && profile.transport === 'http') {
-        // Closing a session sends no user payload, even when the operation was cancelled.
+
         const cleanup = new AbortController();
         const cleanupTimer = setTimeout(() => cleanup.abort(), 2000);
         cleanupTimer.unref();
@@ -595,7 +592,7 @@ export class McpService {
             scope: { ...scope }, method: 'DELETE', headers: { ...(customHeaders ?? {}), 'mcp-session-id': sessionId, 'mcp-protocol-version': protocolVersion },
             ...(customHeaders ? { allowCustomHeaders: true } : {}),
             maxRequestBytes, maxResponseBytes: 1024, signal: cleanup.signal });
-        } catch { /* No automatic replay, reconnect, or cleanup credential fallback. */ }
+        } catch {}
         finally { clearTimeout(cleanupTimer); }
       }
       this.active = false;

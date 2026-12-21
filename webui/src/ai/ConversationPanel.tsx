@@ -41,7 +41,7 @@ function renderToolTurn(content: string, emptyText: string) {
         {partial && <div className="help" style={{ marginTop: 4, whiteSpace: 'pre-wrap' }}>{partial}</div>}
       </div>;
     }
-  } catch { /* fallback to raw content */ }
+  } catch {}
   return <div className="ai-turn-body">{content || emptyText}</div>;
 }
 

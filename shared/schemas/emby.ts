@@ -73,7 +73,6 @@ export const embySearchInputSchema = z.strictObject({
   limit: z.number().int().min(1).max(10).default(5),
   sendPoster: z.boolean().default(true),
 });
-export type EmbySearchInput = z.infer<typeof embySearchInputSchema>;
 
 export const embySearchResultSchema = z.strictObject({
   keyword: z.string().max(128),
@@ -86,7 +85,6 @@ export const embyRecommendInputSchema = z.strictObject({
   limit: z.number().int().min(1).max(10).default(5),
   sendPoster: z.boolean().default(true),
 });
-export type EmbyRecommendInput = z.infer<typeof embyRecommendInputSchema>;
 
 export const embyRecommendResultSchema = z.strictObject({
   movies: z.array(embyPublicMediaItemSchema).max(20),

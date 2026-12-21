@@ -140,7 +140,7 @@ export function createEmbyTelegramAdapter(bot: Bot, deps: {
     if (!item.posterUrl) return undefined;
     const poster = await deps.emby.fetchPoster(item.posterUrl, deps.signal);
     if (poster) return new InputFile(poster.bytes, poster.name);
-    // Fallback to public HTTPS poster URL (e.g. TMDB) if direct host download failed and it is not a cookie-gated same-origin proxy.
+
     const cfgBase = deps.emby.config().baseUrl;
     if (item.posterUrl.startsWith('https://') && (!cfgBase || !item.posterUrl.startsWith(cfgBase))) {
       return item.posterUrl;
@@ -205,7 +205,7 @@ export function createEmbyTelegramAdapter(bot: Bot, deps: {
         const sent = await bot.api.sendRichMessage(panel.chatId, buildRichContent(t, panel, photo), opts, telegramSignal(deps.signal));
         panel.messageId = sent.message_id;
         return;
-      } catch { /* fallback to text-only rich card */ }
+      } catch {}
     }
     const sent = await bot.api.sendRichMessage(panel.chatId, buildRichContent(t, panel), opts, telegramSignal(deps.signal));
     panel.messageId = sent.message_id;
@@ -220,11 +220,11 @@ export function createEmbyTelegramAdapter(bot: Bot, deps: {
       try {
         await bot.api.editMessageText(panel.chatId, panel.messageId, buildRichContent(t, panel, photo), {}, telegramSignal(deps.signal));
         return;
-      } catch { /* fallback to text-only rich card */ }
+      } catch {}
     }
     try {
       await bot.api.editMessageText(panel.chatId, panel.messageId, buildRichContent(t, panel), {}, telegramSignal(deps.signal));
-    } catch { /* ignore unchanged message error */ }
+    } catch {}
   }
 
   async function command(ctx: Context, name: string, argument: string): Promise<boolean> {

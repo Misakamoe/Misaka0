@@ -54,7 +54,7 @@ export async function createWebServer(deps: WebDependencies): Promise<FastifyIns
   deps.signal?.addEventListener('abort', stop, { once: true });
   app.decorateRequest('invocationSignal');
   app.decorateRequest('invocationDeadline', 0);
-  // Socket closure alone does not drain async handlers whose clients disconnected.
+
   app.addHook('onRoute', route => {
     const handler = route.handler;
     route.handler = function (request, reply) {
@@ -108,7 +108,7 @@ export async function createWebServer(deps: WebDependencies): Promise<FastifyIns
     await app.register(cookie);
     await app.register(helmet, {
       contentSecurityPolicy: { directives: {
-        // RJSF/AJV compiles only server-registered schemas. Inline scripts stay blocked.
+
         defaultSrc: ["'self'"], scriptSrc: ["'self'", 'https://telegram.org', "'unsafe-eval'"],
         styleSrc: ["'self'", "'unsafe-inline'"], imgSrc: ["'self'", 'data:'],
         connectSrc: ["'self'"], fontSrc: ["'self'"], objectSrc: ["'none'"],

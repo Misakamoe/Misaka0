@@ -8,8 +8,6 @@ import { menuCommands, menuLanguages } from './commands.js';
 
 export interface ApiHealth { recordApiError(code: string): void }
 
-// grammY's Node declarations still use the abort-controller shim. Its runtime
-// accepts the native signal; keep the same object and cancellation lifetime.
 export function telegramSignal(signal: AbortSignal): AbortSignal & NonNullable<Parameters<Bot['api']['getMe']>[0]> {
   return signal as AbortSignal & NonNullable<Parameters<Bot['api']['getMe']>[0]>;
 }

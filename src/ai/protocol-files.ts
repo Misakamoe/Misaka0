@@ -6,16 +6,19 @@ import { AiFileCleanupError, inlineImageTransport, providerBasePath, type AiProv
 import { AiProtocolError, boundedJson, type AiRequest } from './transport.js';
 import { object, string } from './protocol-common.js';
 
-// Files are upstream workspace/project scoped. Only signed, run-bound server references may reuse or delete them.
 const leaseMs = 3_600_000;
 const googleRetentionMs = 48 * 3_600_000;
 const imageMimes = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
 const audioMimes = ['audio/wav', 'audio/mpeg', 'audio/mp3', 'audio/ogg', 'audio/flac', 'audio/aac'];
+function acceptsAudio(protocol: ProviderProfile['protocol'], mime: string): boolean {
+  return protocol === 'google-generate-content' && audioMimes.includes(mime)
+    || protocol === 'openai-chat-completions' && ['audio/wav', 'audio/mpeg', 'audio/mp3'].includes(mime);
+}
 function validInlineRef(protocol: ProviderProfile['protocol'], ref: ProviderFileReference): boolean {
   if (ref.providerExpiresAt !== null || ref.expiresAt > Date.now() + leaseMs) return false;
   if (ref.kind === 'image') return imageMimes.includes(ref.mimeType);
   if (ref.kind === 'file') return ref.mimeType === 'application/pdf';
-  if (ref.kind === 'audio') return protocol === 'google-generate-content' && audioMimes.includes(ref.mimeType);
+  if (ref.kind === 'audio') return acceptsAudio(protocol, ref.mimeType);
   return false;
 }
 type FileContext = Pick<ProtocolContext, 'profile' | 'fileScope'> & Partial<Pick<ProtocolContext, 'transport'>>;
@@ -91,6 +94,15 @@ function inspectMedia(context: ProtocolContext, records: Record<string, unknown>
     if (inlineImageTransport(context.profile)) {
       const protocol = context.profile.protocol;
       if (protocol === 'openai-chat-completions') {
+        if (item.type === 'input_audio') {
+          const audio = object(item.input_audio);
+          const data = audio.data;
+          const ref = typeof data === 'string' && data.startsWith('misaka-inline:') ? ids.get(data.slice('misaka-inline:'.length)) : undefined;
+          if (!user || !ref || ref.storage !== 'inline' || ref.kind !== 'audio' || audio.format !== (ref.mimeType === 'audio/wav' ? 'wav' : 'mp3')
+            || Object.keys(item).some(key => !['type', 'input_audio'].includes(key))
+            || Object.keys(audio).some(key => !['format', 'data'].includes(key))) throw new AiProtocolError('CONTINUATION_MISMATCH', undefined, false);
+          used(ref); inline?.(item, ref); return;
+        }
         if (item.type === 'image_url') {
           const source = item.image_url && typeof item.image_url === 'object' && !Array.isArray(item.image_url) ? object(item.image_url) : {};
           const url = source.url;
@@ -174,7 +186,7 @@ function inspectMedia(context: ProtocolContext, records: Record<string, unknown>
       used(ref);
     }
   };
-  // Inspect native media positions, not arbitrary tool-result JSON with coincidentally named keys.
+
   for (const record of records) {
     block(record);
     if (inlineImageTransport(context.profile) && (record.role === 'tool' || record.type === 'function_call_output')) {
@@ -200,7 +212,7 @@ function restoredBytes(ref: ProviderFileReference, restored: PreparedContent): U
     || restored.type === 'text' || restored.type !== ref.kind || restored.mimeType !== ref.mimeType
     || !(restored.bytes instanceof Uint8Array) || restored.bytes.buffer instanceof SharedArrayBuffer || restored.bytes.byteLength !== ref.bytes
     || restored.filename !== undefined && !/^[A-Za-z0-9._ -]{1,128}$/.test(restored.filename)) throw new AiProtocolError('CONTINUATION_MISMATCH', undefined, false);
-  // Copy before hashing; later caller mutations cannot alter the admitted content.
+
   const bytes = Uint8Array.from(restored.bytes);
   if (createHash('sha256').update(bytes).digest('hex') !== ref.sha256) throw new AiProtocolError('CONTINUATION_MISMATCH', undefined, false);
   return bytes;
@@ -208,7 +220,7 @@ function restoredBytes(ref: ProviderFileReference, restored: PreparedContent): U
 export async function rehydrateFiles(context: ProtocolContext, request: GenerationRequest, options: GenerationOptions, reservedBytes: number,
   resolve: AiProviderDependencies['rehydrateMedia']): Promise<void> {
   if (!context.files.length || context.profile.protocol !== 'anthropic-messages' && !inlineImageTransport(context.profile)) return;
-  // Validate the whole batch before any callback or new upload. A matching digest alone is not authority.
+
   check(context, context.files, true);
   if (!resolve || context.files.some(ref => !ref.sha256 || !ref.kind)) throw new AiProtocolError('UNSUPPORTED', undefined, false);
   if (!inlineImageTransport(context.profile) && context.profile.protocol === 'anthropic-messages' && context.profile.anthropicVersion !== undefined && context.profile.anthropicVersion !== '2026-10-21') throw new AiProtocolError('UNSUPPORTED', undefined, false);
@@ -221,7 +233,7 @@ export async function rehydrateFiles(context: ProtocolContext, request: Generati
     if (!ref.kind || !context.profile.capabilities.input.includes(ref.kind)
       || ref.kind === 'image' && !imageMimes.includes(ref.mimeType)
       || ref.kind === 'file' && !['application/pdf', 'text/plain'].includes(ref.mimeType)
-      || ref.kind === 'audio' && !(context.profile.protocol === 'google-generate-content' && audioMimes.includes(ref.mimeType))) throw new AiProtocolError('UNSUPPORTED', undefined, false);
+      || ref.kind === 'audio' && !acceptsAudio(context.profile.protocol, ref.mimeType)) throw new AiProtocolError('UNSUPPORTED', undefined, false);
     total += Math.max(1, occurrences.get(ref.id) ?? 0) * (Math.ceil(ref.bytes / 3) * 4 + 4096);
   }
   if (total > context.limits.requestBytes) throw new AiProtocolError('TOO_LARGE', undefined, false);
@@ -252,12 +264,13 @@ export function materializeInlineImages(context: ProtocolContext, records: Recor
   }
   const wire = structuredClone(records);
   const positions = new Map<Record<string, unknown>, ProviderFileReference>();
-  // Validate before rewriting: structuredClone deliberately preserves aliased native blocks.
+
   inspectMedia(context, wire, context.files, (item, ref) => { positions.set(item, ref); });
   for (const [item, ref] of positions) {
     const payload = encoded.get(ref.id)!;
     if (context.profile.protocol === 'openai-chat-completions') {
       if (ref.kind === 'image') item.image_url = { url: payload.dataUri };
+      else if (ref.kind === 'audio') item.input_audio = { ...object(item.input_audio), data: payload.raw };
       else if (ref.kind === 'file') item.file = { ...object(item.file), file_data: payload.dataUri };
     } else if (context.profile.protocol === 'openai-responses') {
       if (ref.kind === 'image') item.image_url = payload.dataUri;
@@ -272,7 +285,7 @@ export function materializeInlineImages(context: ProtocolContext, records: Recor
 }
 export async function releaseFiles(context: ProtocolContext, refs: readonly ProviderFileReference[], signal: AbortSignal): Promise<void> {
   if (!refs.length) return;
-  // Validate the entire batch before deleting anything. No raw model/file IDs enter this operation.
+
   check(context, refs, false);
   const remaining: ProviderFileReference[] = [];
   for (const ref of refs) {
@@ -295,7 +308,7 @@ export async function prepareFiles(context: ProtocolContext, request: Generation
     if (part.type === 'text') continue;
     const allowed = part.type === 'image' && imageMimes.includes(part.mimeType)
       || part.type === 'file' && part.mimeType === 'application/pdf'
-      || context.profile.protocol === 'google-generate-content' && part.type === 'audio' && audioMimes.includes(part.mimeType);
+      || part.type === 'audio' && acceptsAudio(context.profile.protocol, part.mimeType);
     if (message.role !== 'user' || !allowed || !context.profile.capabilities.input.includes(part.type)) throw new AiProtocolError('UNSUPPORTED', undefined, false);
     if (!(part.bytes instanceof Uint8Array) || part.bytes.buffer instanceof SharedArrayBuffer || !part.bytes.byteLength || part.bytes.byteLength > MAX_AI_UPLOAD_BYTES) throw new AiProtocolError('TOO_LARGE', undefined, false);
   }
@@ -314,7 +327,8 @@ export async function prepareFiles(context: ProtocolContext, request: Generation
       if (context.profile.protocol === 'openai-chat-completions') {
         context.media.set(part, part.type === 'image'
           ? { type: 'image_url', image_url: { url: `misaka-inline:${ref.id}` } }
-          : { type: 'file', file: { filename, file_data: `misaka-inline:${ref.id}` } });
+          : part.type === 'audio' ? { type: 'input_audio', input_audio: { data: `misaka-inline:${ref.id}`, format: part.mimeType === 'audio/wav' ? 'wav' : 'mp3' } }
+            : { type: 'file', file: { filename, file_data: `misaka-inline:${ref.id}` } });
       } else if (context.profile.protocol === 'openai-responses') {
         context.media.set(part, part.type === 'image'
           ? { type: 'input_image', image_url: `misaka-inline:${ref.id}`, detail: 'auto' }
@@ -329,7 +343,7 @@ export async function prepareFiles(context: ProtocolContext, request: Generation
       }
     } else if (context.profile.protocol === 'google-generate-content') {
       const id = `files/misaka-${randomBytes(12).toString('hex')}`;
-      // This client-chosen name is known even if upload initiation/finalization has an ambiguous outcome.
+
       ref = reference(context, id, part, null);
       await options.onUploadStart?.();
       options.signal.throwIfAborted();

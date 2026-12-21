@@ -112,7 +112,6 @@ function extractMath(text: string): { source: string; sentinel: string; entries:
 
     const c = text[i]!;
 
-    // Block math: $$ ... $$
     if (c === '$' && text[i + 1] === '$' && !isEscaped(text, i)) {
       let closeIdx = -1;
       for (let j = i + 2; j < text.length - 1; j++) {
@@ -132,7 +131,6 @@ function extractMath(text: string): { source: string; sentinel: string; entries:
       }
     }
 
-    // Math: \[ ... \] (standalone line(s) => block math; inline => inline math when content looks like LaTeX/math)
     if (c === '\\' && text[i + 1] === '[' && !isEscaped(text, i)) {
       const prevNl = text.lastIndexOf('\n', i - 1);
       const beforeOnLine = text.slice(prevNl + 1, i);
@@ -169,7 +167,6 @@ function extractMath(text: string): { source: string; sentinel: string; entries:
       }
     }
 
-    // Inline math: \( ... \)
     if (c === '\\' && text[i + 1] === '(' && !isEscaped(text, i)) {
       let closeIdx = -1;
       for (let j = i + 2; j < text.length - 1; j++) {
@@ -190,7 +187,6 @@ function extractMath(text: string): { source: string; sentinel: string; entries:
       }
     }
 
-    // Inline math: $ ... $ (single line, no leading/trailing space, closing $ not followed by digit)
     if (c === '$' && text[i + 1] !== '$' && !isEscaped(text, i)) {
       const next = text[i + 1];
       if (next && next !== ' ' && next !== '\t' && next !== '\n' && next !== '\r') {
@@ -269,7 +265,6 @@ function extractRichBlockTags(text: string): { source: string; sentinel: string;
         continue;
       }
 
-      // <details [open]><summary>...</summary>...</details>
       const detailsOpen = /^<details(\s+open)?\s*>/i.exec(trimmed);
       if (detailsOpen) {
         const isOpen = Boolean(detailsOpen[1]);
@@ -297,7 +292,6 @@ function extractRichBlockTags(text: string): { source: string; sentinel: string;
         }
       }
 
-      // <aside>...</aside> -> pullquote
       const asideOpen = /^<aside\s*>/i.exec(trimmed);
       if (asideOpen) {
         let collected = trimmed.slice(asideOpen[0].length);
@@ -322,7 +316,6 @@ function extractRichBlockTags(text: string): { source: string; sentinel: string;
         }
       }
 
-      // <footer>...</footer> -> footer
       const footerOpen = /^<footer\s*>/i.exec(trimmed);
       if (footerOpen) {
         let collected = trimmed.slice(footerOpen[0].length);
@@ -344,7 +337,6 @@ function extractRichBlockTags(text: string): { source: string; sentinel: string;
         }
       }
 
-      // <blockquote expandable>...</blockquote>
       const expQuoteOpen = /^<blockquote\s+expandable\s*>/i.exec(trimmed);
       if (expQuoteOpen) {
         let collected = trimmed.slice(expQuoteOpen[0].length);
@@ -369,7 +361,6 @@ function extractRichBlockTags(text: string): { source: string; sentinel: string;
         }
       }
 
-      // Telegram Markdown **> Collapsible summary
       if (/^[ \t]{0,3}\*\*>/.test(line)) {
         const summary = stripUnmatchedTrailingBold(line.replace(/^[ \t]{0,3}\*\*>[ \t]?/, '')).trim();
         i++;
@@ -383,7 +374,7 @@ function extractRichBlockTags(text: string): { source: string; sentinel: string;
             bodyLines[bodyLines.length - 1] = stripUnmatchedTrailingBold(bodyLines.at(-1)!.slice(0, -2));
           }
         } else {
-          // Support compact **> Title followed directly by body lines without repeating '>' prefixes.
+
           let innerFence: { ch: string; len: number } | undefined;
           while (i < lines.length) {
             const cur = lines[i]!;
@@ -524,7 +515,7 @@ function extractFootnotes(text: string): {
   }
 
   if (!refs.length) {
-    // Only unused definitions were present; keep original text untouched so nothing disappears.
+
     return { source: text, sentinel: '', refs: [], definitions: new Map() };
   }
   return { source: out, sentinel, refs, definitions };
@@ -571,7 +562,6 @@ function extractInlineSyntax(text: string): { source: string; sentinel: string; 
 
     const c = text[i]!;
 
-    // Explicit safe inline rich HTML tags: <u>, <ins>, <mark>, <sub>, <sup>, <tg-spoiler>
     if (c === '<' && !isEscaped(text, i)) {
       const openMatch = /^<(u|ins|mark|sub|sup|tg-spoiler)>/i.exec(text.slice(i, i + 16));
       if (openMatch) {
@@ -594,7 +584,6 @@ function extractInlineSyntax(text: string): { source: string; sentinel: string; 
       }
     }
 
-    // __underline__ (not inside identifiers like foo__bar__baz)
     if (c === '_' && text[i + 1] === '_' && text[i + 2] !== '_' && !isEscaped(text, i)) {
       const before = i > 0 ? text[i - 1]! : '';
       if (!/[A-Za-z0-9_]/.test(before)) {
@@ -658,7 +647,6 @@ function parseTelegramTimeTarget(target: string | null): { unix_time: number; da
   } catch { return; }
 }
 
-// Only AI-model output belongs here; panels and RSS have separate rendering policies.
 export function aiAnswerContent(text: string, onFallback?: (reason: string) => void): AnswerContent {
   if (typeof text !== 'string') throw new AppError('INVALID_OUTPUT');
   if (text.length > aiOutputTextLimits.characters || Buffer.byteLength(JSON.stringify(text)) > aiOutputTextLimits.bytes) {

@@ -948,7 +948,7 @@ describe('RSS rich formatting integration', () => {
     const body = '<p>Before <a href="/before">link</a><img src="/body.jpg"></p>' + table.repeat(8) +
       '<p>After <a href="/after#part">link</a> <a href="javascript:alert(1)">example.com</a><img src="/after.jpg"></p>';
     const extra = '<title>Aggregate</title><media:thumbnail url="/meta.gif"/><summary><![CDATA[Alternate<img src="/alternate.gif">]]></summary>';
-    // p/span preserves the old table-row text projection, without requesting any rich formatting.
+
     const legacyBody = body.replaceAll(/<\/?table>/g, '').replaceAll('<tr>', '<p>').replaceAll('</tr>', '</p>')
       .replaceAll('<td>', '<span>').replaceAll('</td>', '</span>');
     const legacy = parseFeed(wrap(legacyBody, extra), url).entries[0]!;

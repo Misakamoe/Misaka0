@@ -22,7 +22,7 @@ function getLinkify(): LinkifyIt {
 function isGifMime(type: string | undefined): boolean { return type?.split(';', 1)[0]?.trim().toLowerCase() === 'image/gif'; }
 export function findFeedLinks(content: string, anchors: readonly { offset: number; length: number; url?: string }[] = []): FeedLink[] {
   const links: FeedLink[] = anchors.filter((span): span is FeedLink => span.url !== undefined).slice(0, FEED_MAX_LINKS);
-  // Preserve UTF-16 offsets while separating prose from URLs. Keep international Latin domains intact.
+
   const masked = content.replace(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Extended_Pictographic}\p{Emoji_Presentation}\u3000-\u303f\uff00-\uffef]/gu, character => ' '.repeat(character.length));
   const uriTokens = [...content.matchAll(/(?:[a-z][a-z0-9+.-]*:)?\/\/[^\s<>"`\u2018-\u201f\u3000-\u303f\uff00-\uffef]+/gi)];
   for (const match of getLinkify().match(masked) ?? []) {
@@ -30,7 +30,7 @@ export function findFeedLinks(content: string, anchors: readonly { offset: numbe
     const after = content.slice(match.lastIndex);
     if (!['http:', 'https:', '', '//'].includes(match.schema)
       || anchors.some(span => match.index < span.offset + span.length && match.lastIndex > span.offset)
-      // Never turn a suffix of an unsupported authority, or a prematurely stopped match, into another destination.
+
       || uriTokens.some(token => match.index > token.index && match.index < token.index + token[0].length)
       || match.schema === '' && /[a-z\d._%@/\\-]/i.test(content.charAt(match.index - 1))
       || !after.startsWith('---') && /^[a-z\d%_@+\-=/#&:\\]/i.test(after) || /^\.[a-z\d-]/i.test(after)) continue;
@@ -73,7 +73,7 @@ function htmlContent(html: string, length: number, baseUrl?: string, onImage?: (
       if (ignored) return;
       if (attributes.src && onImage) {
         const gif = isGifMime(attributes.type) || isGifImageUrl(contentLinkUrl(attributes.src, baseUrl) ?? '');
-        // Offsets precede pending whitespace; collecting media must never alter text or anchor spans.
+
         if (name === 'img' || gif && (name === 'video' || name === 'source')) onImage(attributes.src, full ? undefined : content.length, gif, name === 'img');
       }
       if (name === 'a') anchor = { url: baseUrl !== undefined && attributes.href !== undefined ? contentLinkUrl(attributes.href, baseUrl) : undefined };
@@ -111,7 +111,7 @@ export function parseFeed(xml: string, baseUrl: string): ParsedFeed {
     let tags = 0;
     const parsed = object(new XMLParser({
       ignoreAttributes: false, removeNSPrefix: true, parseTagValue: false, parseAttributeValue: false,
-      // Atom XHTML wraps its body in div; retain mixed text/link order until the HTML sanitizer.
+
       stopNodes: ['*.div'],
       maxNestedTags: 48, processEntities: { enabled: true, maxExpansionDepth: 4, maxEntityCount: 64, maxTotalExpansions: 10_000, maxExpandedLength: FEED_MAX_BYTES },
       updateTag(name) { if (++tags > 20_000) throw new Error(); return name; },
@@ -132,7 +132,7 @@ export function parseFeed(xml: string, baseUrl: string): ParsedFeed {
       const alternate = links.find(link => object(link)['@_href'] && (!object(link)['@_rel'] || object(link)['@_rel'] === 'alternate'));
       const link = text(object(alternate)['@_href']) || text(links.find(link => typeof link === 'string'));
       let url: string | undefined;
-      try { if (link) url = normalizeFeedUrl(new URL(link, baseUrl).href); } catch { /* Ignore unsafe article links without fetching them. */ }
+      try { if (link) url = normalizeFeedUrl(new URL(link, baseUrl).href); } catch {}
       const images: string[] = []; const imageIndices = new Map<string, number>(); let imageBytes = 2;
       const animations = new Set<number>();
       const identityImages = new Set<string>();
@@ -153,7 +153,7 @@ export function parseFeed(xml: string, baseUrl: string): ParsedFeed {
         return index;
       };
       const collectMedia = (container: Record<string, unknown>) => {
-        // Keep the existing metadata priority, then descend into content and group containers.
+
         for (const key of ['thumbnail', 'content', 'enclosure', 'link', 'group']) {
           for (const child of array(container[key]).map(object)) {
             const candidate = text(child['@_url'] ?? child['@_href'] ?? child['@_src']);
@@ -177,7 +177,7 @@ export function parseFeed(xml: string, baseUrl: string): ParsedFeed {
       });
       const legacyPositions = positions.map(position => ({ ...position, offset: Math.min(position.offset, legacy.content.length) }))
         .filter(({ offset }) => !(/[\uD800-\uDBFF]/.test(legacy.content.charAt(offset - 1)) && /[\uDC00-\uDFFF]/.test(legacy.content.charAt(offset))));
-      // Alternate descriptions can contain additional images, but must not change the chosen text or its links.
+
       for (const body of new Set(bodies)) if (body !== rawContent && body.trim()) htmlContent(body, 0, url ?? baseUrl, bodyImage);
       const formatted = parseFormattedContent(rawContent, {
         limit: 12_000, resolveLink: value => contentLinkUrl(value, url ?? baseUrl), findLinks: findFeedLinks,
@@ -188,7 +188,7 @@ export function parseFeed(xml: string, baseUrl: string): ParsedFeed {
       const imagePositions = formatted?.imagePositions ?? legacyPositions;
       const identity = text(item.guid ?? item.id) || url;
       if (!title && !legacy.content && !identity && !images.length) continue;
-      // Formatting must not change legacy 12k text hashes or the original-image-only fallback.
+
       const rawId = identity || (title || legacy.content ? `${title}\n${legacy.content}` : JSON.stringify(identityImages.size ? [...identityImages] : images));
       const id = createHash('sha256').update(rawId).digest('hex');
       if (seen.has(id)) continue;
@@ -286,7 +286,7 @@ export function createRssPhotoFetcher(options: {
           return (options.transport ?? transport)(url, { addresses, headers, signal });
         }).then(response => {
           received = response;
-          // An injected or delayed transport may finish after cancellation; never leave its body open.
+
           if (signal.aborted) { response.body.destroy(); throw new FeedFetchError('TIMEOUT'); }
           return response;
         });
@@ -301,7 +301,7 @@ export function createRssPhotoFetcher(options: {
           if (Number(response.headers['content-length']) > maxBytes) throw new FeedFetchError('TOO_LARGE');
           const mime = (response.headers['content-type'] ?? '').split(';', 1)[0]!.trim().toLowerCase();
           if (!['', 'image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/svg+xml', 'application/octet-stream', 'binary/octet-stream', 'application/binary'].includes(mime)) throw new FeedFetchError('INVALID_FEED');
-          // Batch callers account returned bytes; forbid a differently sized compressed transfer.
+
           const encoding = response.headers['content-encoding']?.trim().toLowerCase();
           if (encoding && encoding !== 'identity') throw new FeedFetchError('INVALID_FEED');
           return await readBody(response, signal, maxBytes);

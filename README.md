@@ -31,13 +31,13 @@
 新建部署目录并创建 `.env`：
 
 ```env
-# 必填：从 @BotFather 获取的 Bot Token
+# 必填：从 https://t.me/BotFather 获取 Bot Token
 MISAKA_BOT_TOKEN=123456789:your-bot-token
 
-# 必填：超级管理员 Telegram 数字 ID（多个用英文逗号分隔，可通过 @userinfobot 获取）
+# 必填：管理员数字 ID，多个用英文逗号分隔：https://t.me/userinfobot
 MISAKA_ADMIN_IDS=123456789
 
-# 可选：启用 Web 管理后台（推荐，用于可视化配置 AI 与各模块）
+# 可选：Web 管理后台需 HTTPS，参见 https://core.telegram.org/bots/webapps
 MISAKA_WEB_ENABLED=true
 MISAKA_PUBLIC_BASE_URL=https://bot.example.com
 ```
@@ -84,7 +84,7 @@ docker compose up -d
 # 查看日志
 docker compose logs -f
 
-# 日常更新镜像
+# 更新镜像
 docker compose pull && docker compose up -d
 ```
 

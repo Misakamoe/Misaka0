@@ -23,7 +23,7 @@ function uploadedPhotos(blocks: RichBlocks, photos: ReadonlyMap<string, Buffer>)
       const repaired = uploadedPhotos(block.blocks, photos);
       return repaired.length > 1 ? [{ ...block, blocks: repaired }] : repaired;
     }
-    // Never carry a failed remote reference or an unrepaired animation into the upload retry.
+
     return [];
   });
 }
@@ -56,7 +56,7 @@ function positionedText(content: string, links: readonly FeedLink[], positions: 
       || /[\uD800-\uDBFF]/.test(content.charAt(at - 1)) && /[\uDC00-\uDFFF]/.test(content.charAt(at))) throw new RssDeliveryError('REJECTED');
     if (at > offset) parts.push(contentText(content, links, offset, at));
     if (at === previous || at > 0 && !/\s/.test(content.charAt(at - 1))) parts.push(' ');
-    // A marker is its own link, even when the image occurred inside an article hyperlink.
+
     parts.push({ type: 'url', text: label(position.imageIndex), url: images[position.imageIndex]! });
     if (positions[index + 1]?.offset !== at && at < content.length && !/\s/.test(content.charAt(at))) parts.push(' ');
     offset = at; previous = at;
@@ -126,7 +126,7 @@ function formattedBody(entry: FeedEntry, links: readonly FeedLink[], images: rea
       case 'pre': {
         literals.push(block);
         const result: RichBlocks = block.length ? [{ type: 'pre', text: content.slice(block.offset, end), ...(block.language ? { language: block.language } : {}) }] : [];
-        // Real image elements inside preformatted HTML stay outside the literal code block.
+
         if (block.images?.length) result.push({ type: 'paragraph', text: block.images.flatMap((occurrence, index) => index ? [' ', image(occurrence)] : [image(occurrence)]) });
         return result;
       }
@@ -211,7 +211,7 @@ export function createRssSender(bot: Bot, options: Partial<ApiHealth> & { resour
         } else body.push({ type: 'paragraph', text: positionedText(entry.content, links, entry.imagePositions ?? [], images, index => label(index, true)) });
         bodyLength += entry.imagePositions?.reduce((length, position) => length + label(position.imageIndex, true).length + 2, 0) ?? 0;
       }
-      // Missing metadata means an old queue entry, not proof that its images were attachments.
+
       if (entry.imagePositions !== undefined) {
         const located = new Set(entry.imagePositions.map(position => position.imageIndex));
         const attached: RichText[] = [t('bot:rss.attachedImages')];
@@ -264,7 +264,7 @@ export function createRssSender(bot: Bot, options: Partial<ApiHealth> & { resour
           for (const image of staticPhotos) {
             if (repairSignal.aborted || sourceRemaining <= 0) break;
             const allowance = Math.min(RSS_PHOTO_MAX_REPAIR_BYTES, sourceRemaining);
-            // Reserve the preparer's 8 MiB cap; failures keep it so unknown partial bytes cannot bypass 40 MiB.
+
             sourceRemaining -= allowance;
             try {
               const prepared = await prepare(image, repairSignal, allowance);
@@ -286,7 +286,7 @@ export function createRssSender(bot: Bot, options: Partial<ApiHealth> & { resour
             }
           }
         }
-        // Every preceding delivery was definitely rejected. Keep originals if repair is unavailable or also rejected.
+
         signal.throwIfAborted();
         await deliver(false);
       }

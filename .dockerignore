@@ -1,4 +1,3 @@
-# Build context allowlist. No legacy, runtime state, credentials or repository metadata.
 **
 !package.json
 !package-lock.json
@@ -17,7 +16,6 @@
 !webui/src/
 !webui/src/**
 
-# Explicit exclusions also apply inside allowed source directories.
 **/node_modules/
 **/dist/
 **/.env

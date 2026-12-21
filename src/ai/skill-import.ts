@@ -45,9 +45,7 @@ export function normalizeImportedSkillMarkdown(rawText: string, fallbackName?: s
   try {
     const parsed = parseSkillDocument(normalized);
     return { text: normalized, parsed };
-  } catch {
-    // Tolerantly normalize third-party SKILL.md (e.g. OpenMinis/MinisSkills with `version:` or uppercase names).
-  }
+  } catch {}
 
   const lines = normalized.split('\n');
   let body = normalized;
@@ -148,7 +146,6 @@ export async function unpackSkillFile(filename: string, bytes: Uint8Array, sourc
     }
     if (!rawItems.length) throw new ExtensionError('INVALID_EXTENSION');
 
-    // Strip a single common wrapper directory (e.g. `my-skill/SKILL.md` -> `SKILL.md`).
     const firstSegment = rawItems[0]!.path.split('/')[0]!;
     const hasCommonRoot = rawItems.every(item => item.path.startsWith(`${firstSegment}/`));
     const stripped = hasCommonRoot
@@ -169,7 +166,7 @@ export async function unpackSkillFile(filename: string, bytes: Uint8Array, sourc
       try {
         text = decoder.decode(item.data);
       } catch {
-        continue; // Skip binary assets inside skill archives.
+        continue;
       }
       if (text.includes('\0')) continue;
       totalBytes += Buffer.byteLength(text);
@@ -220,7 +217,7 @@ interface GitHubSkillTarget {
 function parseGitHubSkillUrl(url: URL): GitHubSkillTarget | undefined {
   if (url.hostname.toLowerCase() !== 'github.com') return undefined;
   const parts = url.pathname.split('/').filter(Boolean);
-  // /<owner>/<repo>/(blob|tree)/<branch>/<...path>
+
   if (parts.length < 4) return undefined;
   const [owner, repo, kind, branch, ...rest] = parts;
   if (!owner || !repo || !branch || (kind !== 'blob' && kind !== 'tree')) return undefined;
@@ -279,7 +276,6 @@ export async function fetchSkillFromUrl(rawUrl: string, signal: AbortSignal, net
     const files: { path: string; text: string }[] = [{ path: 'SKILL.md', text: normalized.text }];
     let totalBytes = Buffer.byteLength(normalized.text);
 
-    // Best-effort fetch sibling files in the GitHub skill folder (e.g. references/, scripts/).
     try {
       const apiUrl = new URL(gh.apiDirUrl);
       const listingRes = await transport.request({
@@ -304,14 +300,10 @@ export async function fetchSkillFromUrl(rawUrl: string, signal: AbortSignal, net
             if (totalBytes + size > MAX_BUNDLE_BYTES) continue;
             files.push({ path: entry.name, text });
             totalBytes += size;
-          } catch {
-            // Skip unreadable/binary sibling files.
-          }
+          } catch {}
         }
       }
-    } catch {
-      // GitHub API rate-limited or unreachable: SKILL.md alone is still valid.
-    }
+    } catch {}
 
     return aiSkillImportPreviewSchema.parse({
       id: normalized.parsed.name,

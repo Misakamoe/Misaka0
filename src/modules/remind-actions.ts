@@ -26,7 +26,6 @@ export function registerRemindActions(executor: Pick<ActionExecutor, 'register'>
 
   executor.register({
     ...common,
-    sources: ['telegram', 'http', 'ai'],
     id: 'remind.list',
     input: remindListInputSchema,
     output: remindListSchema,

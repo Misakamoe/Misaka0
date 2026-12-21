@@ -11,7 +11,7 @@ let originalTerm: NodeJS.SignalsListener[];
 const cleanups: (() => void)[] = [];
 
 async function settle(): Promise<void> {
-  // The entrypoint intentionally does not export its top-level main promise.
+
   for (let index = 0; index < 12; index++) await Promise.resolve();
 }
 

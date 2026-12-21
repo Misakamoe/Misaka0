@@ -49,7 +49,7 @@ export class AiModeration {
 
   port(): ModerationAiPort {
     const scope = (chatId: number): AiScope => {
-      // Cleanup retains module ownership after revocation, not permission to create new content.
+
       this.deps.assertGroup(chatId);
       return { botId: this.deps.botId, chatId };
     };
@@ -110,7 +110,7 @@ export class AiModeration {
     if (input.photo && (Object.keys(input.photo).some(key => !['bytes', 'mimeType'].includes(key))
       || !(input.photo.bytes instanceof Uint8Array) || input.photo.bytes.buffer instanceof SharedArrayBuffer
       || input.photo.bytes.byteLength > 1_048_576 || input.photo.mimeType !== 'image/jpeg')) throw new AppError('INVALID_INPUT');
-    // A task identity is group-wide: changing the topic cannot admit the same paid work again.
+
     const scope: AiScope = { botId: input.botId, chatId: input.chatId };
     const id = `moderation:${hash(input.id)}`;
     const key = `${JSON.stringify(scope)}:${id}`;
@@ -198,7 +198,7 @@ export class AiModeration {
     const cleanupId = `cleanup:${id}`;
     const createdAt = this.deps.now();
     const saveFiles = (references: readonly ProviderFileReference[], pendingUpload = false) => {
-      // Inline references carry no provider-side upload; neither image bytes nor base64 are persisted.
+
       const parsed = z.array(aiModerationFileSchema).max(8).safeParse([...new Map(references.filter(ref => ref.storage !== 'inline').map(ref => [ref.id, ref])).values()]);
       if (!parsed.success) throw new AppError('INVALID_OUTPUT');
       files = parsed.data;

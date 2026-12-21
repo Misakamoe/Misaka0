@@ -1,5 +1,5 @@
 :root {
-  /* 御坂ゼロ × Academy City Holographic Terminal (Dark-Only: Deep Obsidian + Multi-Tone Terminal Blue + Ultra-Transparent Glass) */
+
   font-family: Inter, "MiSans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   color-scheme: dark;
   --bg: #02050b;
@@ -54,7 +54,7 @@
   --tg-inset-left: 0px;
   --tg-inset-right: 0px;
 
-  /* Academy City top-down map & optical screen tokens (Clear Map + Ultra-Transparent Screen) */
+
   --map-base: #02050b;
   --map-water: rgba(1, 5, 12, .94);
   --map-water-edge: rgba(74, 156, 214, .30);

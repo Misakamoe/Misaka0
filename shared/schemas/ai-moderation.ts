@@ -26,7 +26,6 @@ export const aiModerationCleanupSchema = z.strictObject({ version: z.literal(1),
   pendingUpload: z.boolean().optional(), attempts: integer.max(16).optional(), retryAt: integer.optional() });
 export type AiModerationCleanup = z.infer<typeof aiModerationCleanupSchema>;
 
-// Module payloads have their own domain contracts; this encrypted envelope is not an Action DTO.
 const content = { version: z.literal(1), id, createdAt: integer, expiresAt: integer, payload: aiJsonValueSchema };
 export const aiModerationContentSchema = z.discriminatedUnion('purpose', [
   z.strictObject({ ...content, purpose: z.literal('capture') }),

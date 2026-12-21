@@ -11,9 +11,8 @@ import { z } from 'zod';
 import { MAX_AI_SEARCH_RESULTS, type AiSearchEngine } from '../../shared/schemas/ai.js';
 import { abortable, networkGet, NetworkError, normalizePublicUrl, publicAddress, readBody, resolveFeedAddresses, type NetworkTransport } from '../network.js';
 import { AiProtocolError, createAiTransport, type AiTransport } from './transport.js';
+import { detectImageMimeStrict } from './file-formats.js';
 
-// Official contract checked 2026-11-11: https://api-docs.deepseek.com/zh-cn/guides/search/
-// Intentionally excludes ori_question and localization (IP). No raw prompt forwarding.
 export const deepSeekSearchInputSchema = z.strictObject({
   query: z.string().min(1).max(256).refine(value => [...value].length <= 128 && value.trim().length > 0 && !/[\p{Cc}\p{Cf}]/u.test(value)),
   count: z.number().int().min(1).max(MAX_AI_SEARCH_RESULTS).default(5), needContent: z.boolean().default(false),
@@ -39,7 +38,7 @@ export interface RetrievalResult {
   trust: 'untrusted'; citations: RetrievalCitation[]; truncated: boolean; usage: RetrievalUsage;
   results: { citationId: string; title: string; url: string; snippet: string; summary: string; content: string; images?: string[] }[];
   media?: RetrievalMediaSummary;
-  /** Internal raw bytes from direct image fetch; consumed and stripped by AiService before returning to tools. */
+
   fetchedMedia?: FetchedMediaPayload;
 }
 export interface WebRetrieval {
@@ -88,7 +87,6 @@ function stripTags(html: string): string {
   return decodeHTML(html.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
 }
 
-// Lightweight fallback extractor used only when HTML exceeds MAX_DEFUDDLE_HTML_BYTES or Defuddle fails.
 export function extractHtmlText(html: string): { title: string; content: string } {
   const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
   const title = titleMatch ? stripTags(titleMatch[1]!) : '';
@@ -172,7 +170,7 @@ function unwrapYahooUrl(raw: string): string {
   const decoded = decodeHTML(raw).trim();
   const ru = /\/RU=([^/]+)\//i.exec(decoded);
   if (ru) {
-    try { return decodeURIComponent(ru[1]!); } catch { /* fall through */ }
+    try { return decodeURIComponent(ru[1]!); } catch {}
   }
   return decoded;
 }
@@ -203,11 +201,10 @@ const NOISE_QUERY_TOKENS = new Set([
   'the', 'and', 'for', 'with', 'from', 'this', 'that', 'what', 'how', 'new', 'news',
 ]);
 
-/** Reject unrelated anti-bot filler pages on datacenter IPs. */
 export function hasQueryRelevance(query: string, items: readonly RawItem[]): boolean {
   if (!items.length) return false;
   const normalized = query.toLowerCase();
-  // Enforce site:<host> constraint when explicitly requested in query.
+
   const siteMatch = /\bsite:([a-z0-9.-]+)/i.exec(normalized);
   if (siteMatch) {
     const requiredHost = siteMatch[1]!.toLowerCase();
@@ -310,7 +307,7 @@ async function safeHttpGet(
         try { nextHref = new URL(response.headers.location, parsed).href; } catch { throw new AiProtocolError('UNSAFE_URL', undefined, false); }
         const checked = safeUrl(nextHref);
         if (!checked) throw new AiProtocolError('UNSAFE_URL', undefined, false);
-        // Strip custom/authenticated headers before following any cross-origin redirect.
+
         if (new URL(checked).origin !== initialOrigin) customHeaders = undefined;
         current = checked;
         if ([301, 302, 303].includes(response.status)) {
@@ -351,17 +348,6 @@ async function safeHttpGet(
   }
 }
 
-function detectImageMime(bytes: Buffer): 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif' | undefined {
-  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
-    && bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a) return 'image/png';
-  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
-  if (bytes.length >= 12 && bytes.subarray(0, 4).toString('ascii') === 'RIFF'
-    && bytes.subarray(8, 12).toString('ascii') === 'WEBP') return 'image/webp';
-  if (bytes.length >= 6 && (bytes.subarray(0, 6).toString('ascii') === 'GIF87a'
-    || bytes.subarray(0, 6).toString('ascii') === 'GIF89a')) return 'image/gif';
-  return undefined;
-}
-
 function stripTrackingParams(rawUrl: string): string {
   try {
     const parsed = new URL(rawUrl);
@@ -389,7 +375,7 @@ function imageDedupeKey(rawUrl: string): string {
         parsed.searchParams.delete(key);
       }
     }
-    // Normalize Wikimedia thumbnail paths, light/dark variants, retina suffixes, and build hashes.
+
     let pathname = parsed.pathname;
     const wikiThumb = /^(\/wikipedia\/[^/]+)\/thumb\/([^/]+\/[^/]+\/[^/]+)\/[^/]+$/i.exec(pathname);
     if (wikiThumb) {
@@ -410,7 +396,7 @@ function isNonContentImageUrl(url: string): boolean {
     const hostname = parsed.hostname.toLowerCase();
     const pathname = parsed.pathname.toLowerCase();
     const file = pathname.split('/').pop() ?? '';
-    // Drop social-card generators and image badge proxies (e.g. opengraph.githubassets.com, pypi-camo.*).
+
     if (/(?:^|[.-])(?:opengraph|camo)(?:[.-]|$)/.test(hostname)) return true;
     if (/(?:^|\/)(?:social[_-]?previews?|icons?|avatars?|favicons?)(?:\/|$)/.test(pathname)) return true;
     if (/[!/](?:[1-5]?\d)x(?:[1-5]?\d)[a-z]?(?:\/|$)/.test(pathname)) return true;
@@ -461,7 +447,7 @@ export function extractHtmlImages(html: string, baseUrl: string): string[] {
     if (isTinyOrDecorativeImgTag(match[0])) continue;
     push(match[1]);
   }
-  // Fall back to OpenGraph / Twitter cover cards only when article images did not fill the slots.
+
   if (images.length < 8) {
     for (const match of html.matchAll(/<meta\b[^>]*\b(?:property|name)=["'](?:og:image|og:image:secure_url|twitter:image)["'][^>]*\bcontent=["']([^"']+)["'][^>]*>/gi)) {
       push(match[1]);
@@ -480,7 +466,7 @@ function imageFileName(finalUrl: string, mimeType: string): string {
     const safe = base.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 96);
     if (safe && /\.[A-Za-z0-9]{2,5}$/.test(safe)) return safe;
     if (safe) return `${safe}.${ext}`;
-  } catch { /* fallback below */ }
+  } catch {}
   return `fetched-image.${ext}`;
 }
 
@@ -492,12 +478,12 @@ function decodeTextBody(body: Buffer, headerCharset?: string): string {
       ?? /content\s*=\s*["'][^"']*charset\s*=\s*([A-Za-z0-9._-]+)/i.exec(head)?.[1]?.toLowerCase();
   }
   if (encoding && encoding !== 'utf-8' && encoding !== 'utf8') {
-    try { return new TextDecoder(encoding, { fatal: false }).decode(body); } catch { /* fall through to utf-8 */ }
+    try { return new TextDecoder(encoding, { fatal: false }).decode(body); } catch {}
   }
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(body);
   } catch {
-    // Legacy Latin-1 / CP1252 pages without explicit charset (e.g. paulgraham.com) fail strict UTF-8 on em-dash/quotes.
+
     try { return new TextDecoder('windows-1252', { fatal: false }).decode(body); } catch {
       return new TextDecoder('utf-8', { fatal: false }).decode(body);
     }
@@ -561,7 +547,7 @@ function ensureWorker(): ChildProcessByStdio<Writable, Readable, null> | undefin
         workerPending.delete(msg.id);
         entry.resolve(msg);
       }
-    } catch { /* ignore malformed lines */ }
+    } catch {}
   });
   proc.once('exit', () => {
     if (workerProc === proc) resetWorker('worker_exited');
@@ -669,7 +655,7 @@ async function fetchPublicPage(
     },
   });
   const detectedImage = contentType.startsWith('image/') || contentType === 'application/octet-stream'
-    ? detectImageMime(body) : undefined;
+    ? detectImageMimeStrict(body) : undefined;
   if (detectedImage) {
     const name = imageFileName(finalUrl, detectedImage);
     const summary = `Fetched image ${name} (${detectedImage}, ${body.byteLength} bytes).`;
@@ -731,7 +717,7 @@ export function createDeepSeekRetrieval(settings: {
           ...(error instanceof AiProtocolError && error.detail ? { detail: error.detail } : {}),
         });
       }
-      // DeepSeek bills only successful result-bearing retrievals, not confirmed HTTP failures.
+
       if (error instanceof AiProtocolError && error.status !== undefined && error.status !== 200) throw new AiProtocolError(error.code, error.status, false, error.detail);
       throw error;
     }
@@ -748,7 +734,7 @@ export function createDeepSeekRetrieval(settings: {
     async fetch(input, { signal: caller }) {
       const parsed = deepSeekFetchInputSchema.safeParse(input);
       if (!parsed.success) throw new AiProtocolError('INVALID_INPUT', undefined, false);
-      // Never forward caller-supplied/secret headers through DeepSeek's hosted proxy; fetch directly instead.
+
       if (parsed.data.headers && Object.keys(parsed.data.headers).length > 0) {
         return fetchPublicPage(parsed.data, 'deepseek', { signal: caller, lookup: settings.lookup });
       }
@@ -917,7 +903,6 @@ export function createWebRetrieval(settings: {
           }
         };
 
-        // Race each wave in parallel so a blackholed/slow DuckDuckGo host never starves Bing/Yahoo/Wiki.
         const raceWave = async (wave: SearchAttempt[]): Promise<RawItem[]> => {
           if (!wave.length || signal.aborted) return [];
           const controller = new AbortController();
@@ -971,7 +956,7 @@ export function createWebRetrieval(settings: {
             } catch (error) {
               if (!signal.aborted) {
                 let host = 'unknown';
-                try { host = new URL(item.url).hostname; } catch { /* ignore */ }
+                try { host = new URL(item.url).hostname; } catch {}
                 const status = error instanceof AiProtocolError ? error.status : undefined;
                 settings.onDiagnostic?.({
                   engine: settings.engine,
@@ -991,7 +976,7 @@ export function createWebRetrieval(settings: {
       const reportSearchError = (stage: string, origin: string, error: unknown): never => {
         if (!signal.aborted) {
           let host = 'unknown';
-          try { host = new URL(origin).hostname; } catch { /* ignore */ }
+          try { host = new URL(origin).hostname; } catch {}
           const status = error instanceof AiProtocolError ? error.status : undefined;
           settings.onDiagnostic?.({
             engine: settings.engine,
@@ -1077,7 +1062,6 @@ export function createWebRetrieval(settings: {
         return project('serper', 'search', items, items.length > 0);
       }
 
-      // exa: always request contents.highlights (free, recommended by Exa docs) so results include relevant excerpts.
       const { origin, basePath } = endpointParts(settings.baseUrl ?? '', 'https://api.exa.ai', '');
       const raw = await transport.post({
         origin, path: `${basePath}/search`, headers: { 'x-api-key': apiKey },

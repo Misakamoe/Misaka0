@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { aiMemoryNameSchema, aiMemoryPageSchema, aiMemorySchema, type AiMemory, type AiMemoryScope, type AiSettings } from '../../../shared/schemas/ai';
 import { DEFAULT_BOT_TIME_ZONE, formatDateTime } from '../../../shared/time';
@@ -17,6 +17,7 @@ export function MemorySection({
   const { t, i18n } = useTranslation();
   const [scope, setScope] = useState<AiMemoryScope>('global');
   const [items, setItems] = useState<AiMemory[]>([]);
+  const [nextCursor, setNextCursor] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [mutating, setMutating] = useState(false);
   const [error, setError] = useState<string>();
@@ -25,25 +26,40 @@ export function MemorySection({
   const [name, setName] = useState('');
   const [text, setText] = useState('');
   const [deleting, setDeleting] = useState<AiMemory>();
+  const loadGeneration = useRef(0);
 
   useEffect(() => { onDirty(editing !== null); }, [editing, onDirty]);
 
-  const load = useCallback(async (targetScope: AiMemoryScope) => {
+  const load = useCallback(async (targetScope: AiMemoryScope, after = 0) => {
+    const generation = ++loadGeneration.current;
     setLoading(true);
     setError(undefined);
+    if (after === 0) setItems([]);
     try {
-      const raw = await query<unknown>(`/api/ai/admin/memories?scope=${targetScope}&limit=50`);
+      const raw = await query<unknown>(`/api/ai/admin/memories?scope=${targetScope}&after=${after}&limit=50`);
       const parsed = aiMemoryPageSchema.safeParse(raw);
       if (!parsed.success) throw new ApiError('INVALID_OUTPUT');
-      setItems(parsed.data.items);
+      if (generation === loadGeneration.current) {
+        setItems(current => after === 0 ? parsed.data.items : [...current, ...parsed.data.items]);
+        setNextCursor(parsed.data.nextCursor);
+      }
     } catch (failure) {
-      setError(errorCode(failure));
+      if (generation === loadGeneration.current) setError(errorCode(failure));
     } finally {
-      setLoading(false);
+      if (generation === loadGeneration.current) setLoading(false);
     }
   }, []);
 
-  useEffect(() => { void load(scope); }, [scope, load]);
+  async function loadMore() {
+    if (nextCursor === null || loading || mutating) return;
+    await load(scope, nextCursor);
+  }
+
+  useEffect(() => {
+    setNextCursor(null); setEditing(null); setName(''); setText(''); setDeleting(undefined);
+    void load(scope);
+    return () => { loadGeneration.current++; };
+  }, [scope, load]);
 
   function startNew() {
     setEditing('new');
@@ -85,7 +101,7 @@ export function MemorySection({
       const parsed = aiMemorySchema.safeParse(raw);
       if (!parsed.success) throw new ApiError('INVALID_OUTPUT');
       setItems(current => editing === 'new'
-        ? [...current, parsed.data]
+        ? [parsed.data, ...current]
         : current.map(item => item.id === parsed.data.id ? parsed.data : item));
       setEditing(null);
       setNotice(t('ai.memory.saved'));
@@ -123,7 +139,7 @@ export function MemorySection({
   return <section aria-labelledby="ai-memory-heading">
     <div className="section-tools">
       <h2 id="ai-memory-heading">{t('ai.memory.title')}</h2>
-      {editing === null && <button type="button" className="primary" disabled={locked} onClick={startNew}>
+      {editing === null && <button type="button" className="primary" disabled={locked || loading} onClick={startNew}>
         {t('ai.memory.add')}
       </button>}
     </div>
@@ -198,6 +214,7 @@ export function MemorySection({
           </div>
         </article>)}
       </div>}
+    {!loading && nextCursor !== null && <button type="button" disabled={locked} onClick={() => void loadMore()}>{t('common:actions.next')}</button>}
 
     {deleting && <ConfirmDialog title={t('ai.memory.deleteTitle')} danger busy={mutating}
       confirm={t('common:actions.delete')} onCancel={() => setDeleting(undefined)} onConfirm={() => void confirmDelete()}>

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AiGrant, AiSettings } from '../../../shared/schemas/ai';
-import { errorCode, query } from '../api';
+import { authorizedGroups, errorCode, query } from '../api';
 
 interface GroupOption { id: number; title?: string; chatType?: 'group' | 'supergroup' | 'channel' }
 interface SubjectLabel { name?: string; username?: string }
@@ -44,14 +44,9 @@ export function GrantPanel({
     let active = true;
     void (async () => {
       try {
-        const list: GroupOption[] = [];
-        for (let page = 0; page < 50; page++) {
-          const data = await query<{ items: GroupOption[]; pageSize: number; total: number }>(`/api/groups?page=${page}`);
-          list.push(...data.items);
-          if ((page + 1) * data.pageSize >= data.total || !data.items.length) break;
-        }
+        const list = await authorizedGroups();
         if (active) setGroups(list);
-      } catch { /* Optional helper list. */ }
+      } catch {}
     })();
     return () => { active = false; };
   }, []);
@@ -71,7 +66,7 @@ export function GrantPanel({
     let active = true;
     void query<{ labels: Record<string, SubjectLabel> }>(`/api/ai/admin/subjects?ids=${encodeURIComponent(subjectIdsKey)}`)
       .then(result => { if (active) setLabels(result.labels ?? {}); })
-      .catch(() => { /* Optional enrichment; fall back to local titles/IDs. */ });
+      .catch(() => {   });
     return () => { active = false; };
   }, [subjectIdsKey]);
 

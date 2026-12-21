@@ -16,7 +16,6 @@ FROM node:24.22.2-bookworm-slim AS dependencies
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY webui/package.json webui/package.json
-# Remove dev roots so type-only peers are omittable; retain optional native codecs.
 RUN --mount=type=cache,target=/root/.npm \
     npm pkg delete devDependencies && npm ci --omit=dev --omit=peer --workspaces=false --ignore-scripts
 

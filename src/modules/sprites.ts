@@ -198,7 +198,7 @@ function parseNdjsonEvents(raw: string): Record<string, unknown>[] {
     if (single && typeof single === 'object' && !Array.isArray(single)) {
       return [single as Record<string, unknown>];
     }
-  } catch { /* fall through to NDJSON lines */ }
+  } catch {}
   for (const line of trimmed.split(/\r?\n/)) {
     const entry = line.trim();
     if (!entry) continue;
@@ -207,7 +207,7 @@ function parseNdjsonEvents(raw: string): Record<string, unknown>[] {
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
         events.push(parsed as Record<string, unknown>);
       }
-    } catch { /* skip malformed trailing line */ }
+    } catch {}
   }
   return events;
 }
@@ -360,7 +360,7 @@ export class SpritesService {
     if (wakeRes.status === 401 || wakeRes.status === 403) throw new AppError('FORBIDDEN');
     if (wakeRes.status === 404) throw new AppError('NOT_FOUND');
     if (wakeRes.status === 429) throw new AppError('CAPACITY');
-    // Manual stop/suspend: wake refuses with 409; fall back to /start and poll operation.
+
     if (wakeRes.status !== 409) throw new AppError('UNAVAILABLE');
     const startUrl = new URL(`${base}/v1/machines/${encodeURIComponent(machineRef)}/start`);
     const startRes = await this.transport({

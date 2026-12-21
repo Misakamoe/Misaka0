@@ -61,7 +61,6 @@ export interface AiAdapterDependencies {
   fetch?: typeof fetch;
 }
 
-// Controls, parameters and server notices remain literal, separate from model answer formatting.
 function rich(text: string, buttons: RichMessageButton[][] = []): StructuredMessage {
   if (typeof text !== 'string' || text.length > maxText) throw new AppError('INVALID_OUTPUT');
   return { blocks: [{ type: 'paragraph', text }, ...buttons.map(row => ({ type: 'buttons' as const, buttons: row }))], skip_entity_detection: true };
@@ -96,7 +95,7 @@ function choiceContent(panelId: string, generation: number, choice: ChoiceState,
   return {
     blocks: [
       ...choice.promptBlocks,
-      // Omit align so buttons stretch equally across the full message width like all other panels.
+
       ...rows.map(buttons => ({ type: 'buttons' as const, buttons })),
     ],
     skip_entity_detection: true,
@@ -458,16 +457,16 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     let rows: RichMessageButton[][] = [];
     let fresh: Panel<Controls> | undefined;
     if (panel.value.reopen && reason !== 'replaced') {
-      // Keep only a read-only route and display text, never executable old parameters or approval tokens.
+
       try {
         fresh = panels.create(panel.binding, { items: [panel.value.reopen], receipt: text, proposal: panel.value.proposal });
         await panels.attach(fresh, panel.messageId);
         rows = buttons(fresh);
-      } catch { /* Keep the receipt even if there is no room for another navigation panel. */ }
+      } catch {}
     }
     const edit = () => api(s => bot.api.editMessageText(panel.binding.chatId, panel.messageId!,
       panel.value.proposal ? controlContent(panel, text, rows) : panelContent(text, [], rows), { reply_markup: { inline_keyboard: [] } }, s)).then(() => undefined);
-    // Retrying an edit of this exact message cannot duplicate a mutation or delivery.
+
     const render = () => edit().catch(error => safeError(error).code === 'FORBIDDEN' ? undefined : edit());
     if (fresh) await panels.render(fresh, render);
     else await render();
@@ -525,36 +524,17 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     if (panel) {
       const active = await panels.render(panel, async () => { panel.value.receipt = text; panel.value.reopen = reopen; });
       if (active) { await panels.close(panel, 'used'); return; }
-      // An operation can finish after its UI expires or is cancelled. Report it, but do not revive controls.
+
     } else if (reopen) {
       try { fresh = panels.create(binding(ctx), { items: [reopen], receipt: text }); }
-      catch { /* Navigation capacity must not hide an operation's receipt. */ }
+      catch {}
     }
-    // Delivery failure must not turn a committed operation into a failure or trigger a second receipt send.
+
     await send(ctx, text, [], undefined, fresh ? { panel: fresh } : undefined).catch(() => undefined);
   }
 
-  function flattenBlocksToParagraphs(blocks: StructuredMessage['blocks']): string[] {
-    const lines: string[] = [];
-    const readText = (value: unknown): string => {
-      if (typeof value === 'string') return value;
-      if (Array.isArray(value)) return value.map(readText).join('');
-      if (value && typeof value === 'object' && 'text' in value) return readText((value as { text: unknown }).text);
-      return '';
-    };
-    const walk = (items: readonly unknown[]): void => {
-      for (const item of items) {
-        if (!item || typeof item !== 'object') continue;
-        const block = item as Record<string, unknown>;
-        if (typeof block.text === 'string' || Array.isArray(block.text) || (block.text && typeof block.text === 'object')) {
-          const text = readText(block.text).trim();
-          if (text) lines.push(text);
-        }
-        if (Array.isArray(block.blocks)) walk(block.blocks);
-      }
-    };
-    walk(blocks);
-    return lines;
+  function plainText(content: StructuredMessage): string {
+    return extractRichBlocks(content.blocks as RichBlock[]) || '...';
   }
 
   async function send(ctx: InvocationContext, text: string | StructuredMessage, items: Control[] = [], expiresAt?: number,
@@ -574,7 +554,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
         message = await api(s => bot.api.sendRichMessage(ctx.chat.id, content, sendOpts, s), ctx.signal, true, false, !prepared?.panel);
       } catch (error) {
         if (typeof text === 'string' || !(error instanceof AppError) || error.code !== 'UNAVAILABLE') throw error;
-        const plain = flattenBlocksToParagraphs(text.blocks).join('\n\n').slice(0, 3800) || '...';
+        const plain = plainText(text).slice(0, 3800);
         const fallbackContent = rich(plain, rows);
         if (panel?.value.proposal) panel.value.proposal = { blocks: [{ type: 'paragraph', text: plain }] };
         message = await api(s => bot.api.sendRichMessage(ctx.chat.id, fallbackContent, sendOpts, s), ctx.signal, true, false, false);
@@ -586,7 +566,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
 
   async function proposal(ctx: InvocationContext, confirmation: Confirmation, input: unknown, items: Control[], run?: Run): Promise<void> {
     checkTarget(ctx);
-    // Write-only credential updates belong exclusively to the HTTP adapter.
+
     if (ctx.source !== 'telegram' || confirmation.actionId === 'ai.admin.secret.update') throw new AppError('FORBIDDEN');
     const expiresAt = Date.parse(confirmation.expiresAt);
     if (!Number.isSafeInteger(expiresAt) || expiresAt <= Date.now()) throw new AppError('CONFIRMATION_EXPIRED');
@@ -678,7 +658,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       } catch (error) {
         entry.failed = safeError(error).code;
         if (run && entry.failed === 'OUTCOME_UNKNOWN') run.uncertain = true;
-        // Retain the token tombstone, but never leave a usable control after incomplete delivery.
+
         panel.value.items = [];
         panel.messageId = undefined;
         await panels.close(panel, 'cancelled');
@@ -753,7 +733,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     const hasVisibleOutput = Boolean(visibleOutput.trim());
     let content: StructuredMessage;
     if (run.target.chat.type === 'private') {
-      // Native RichBlockThinking renders Telegram's shimmering status header above streaming content (draft-only).
+
       const blocks: StructuredMessage['blocks'] = [{ type: 'thinking', text: `💭 ${thinkingLabel}` }];
       if (hasVisibleOutput) {
         const rendered = await answer(visibleOutput, deps.logger);
@@ -844,7 +824,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       } else {
         chunks.push(rich(t('bot:ai.emptyReply')));
       }
-      // A truncated fence or other model markup must not absorb the trusted failure notice.
+
       if (notice) chunks[chunks.length - 1]!.blocks.push({ type: 'paragraph', text: notice });
       const cleanupApproved = async () => {
         if (notice || !run.approvedMessages?.length) return;
@@ -853,47 +833,44 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
           await bot.api.deleteMessage(target.chat.id, msgId, telegramSignal(signal)).catch(() => undefined);
         }
       };
-      if (target.chat.type === 'private') {
-        const sentIds: number[] = [];
-        for (const chunk of chunks) {
-          const message = await track(api(s => bot.api.sendRichMessage(target.chat.id, chunk, {
-            message_thread_id: target.chat.threadId, protect_content: false,
-          }, s), run.signal, true));
-          sentIds.push(message.message_id);
+      const deliverChunk = async <T>(chunk: StructuredMessage, deliver: (content: StructuredMessage) => Promise<T>) => {
+        try { return await deliver(chunk); }
+        catch (error) {
+          if (!(error instanceof AppError) || error.code !== 'UNAVAILABLE' || !chunk.blocks.some(block => block.type !== 'paragraph')) throw error;
+          return deliver(rich(plainText(chunk)));
         }
-        await cleanupApproved();
-        return sentIds.length > 1 ? sentIds : sentIds[0];
-      }
+      };
       const sentIds: number[] = [];
-      const replyOpts = run.triggerMessageId === undefined
+      const privateChat = target.chat.type === 'private';
+      const replyOpts = privateChat || run.triggerMessageId === undefined
         ? {}
         : { reply_parameters: { message_id: run.triggerMessageId, allow_sending_without_reply: true } };
-      const relocateToBottom = run.messageId === undefined || Boolean(run.supersededByNewerMessage) || chunks.length > 1;
+      const relocateToBottom = privateChat || run.messageId === undefined || Boolean(run.supersededByNewerMessage) || chunks.length > 1;
       if (relocateToBottom) {
         const stalePlaceholderId = run.messageId;
         for (const [index, chunk] of chunks.entries()) {
-          const message = await track(api(s => bot.api.sendRichMessage(target.chat.id, chunk, {
+          const message = await deliverChunk(chunk, content => track(api(s => bot.api.sendRichMessage(target.chat.id, content, {
             message_thread_id: target.chat.threadId,
             protect_content: false,
             ...(index === 0 ? replyOpts : {}),
-          }, s), run.signal, true));
+          }, s), run.signal, true)));
           sentIds.push(message.message_id);
-          observeChatActivity(target.chat.id, target.chat.threadId, message.message_id);
+          if (!privateChat) observeChatActivity(target.chat.id, target.chat.threadId, message.message_id);
         }
         await cleanupApproved();
-        // Do not let the expiry hook edit or overwrite the relocated/deleted placeholder.
+
         run.panel.messageId = undefined;
         if (stalePlaceholderId !== undefined) {
           await bot.api.deleteMessage(target.chat.id, stalePlaceholderId, telegramSignal(signal)).catch(() => undefined);
         }
         return sentIds.length > 1 ? sentIds : sentIds[0];
       }
-      await track(api(s => bot.api.editMessageText(target.chat.id, run.messageId!, chunks[0]!, {
+      await deliverChunk(chunks[0]!, content => track(api(s => bot.api.editMessageText(target.chat.id, run.messageId!, content, {
         reply_markup: { inline_keyboard: [] },
-      }, s), run.signal, true));
+      }, s), run.signal, true)));
       sentIds.push(run.messageId!);
       await cleanupApproved();
-      // Do not let the expiry hook overwrite the completed answer.
+
       run.panel.messageId = undefined;
       return sentIds[0];
     } catch (error) { run.uncertain = safeError(error).code === 'OUTCOME_UNKNOWN'; throw error; }
@@ -961,7 +938,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       if (!run || run.finalizing) return;
       if (text.length > aiTotalOutputTextLimits.characters || Buffer.byteLength(JSON.stringify(text)) > aiTotalOutputTextLimits.bytes) throw new AppError('AI_OUTPUT_LIMIT');
       if (!text.trim()) return;
-      // Load on first output; parsing stays coalesced with the actual preview updates.
+
       await (answerRenderer ??= import('./ai-rich.js'));
       if (!live(target, turnSignal) || run.finalizing) return;
       run.text = text; run.hasOutput = true; run.toolStatusActive = false;
@@ -1020,7 +997,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     async retire(target) {
       const run = runs.get(target.runId);
       if (!run) return;
-      // Retirement must also work after revocation, but never for another owner's run.
+
       if (scopeKey(run.target) !== scopeKey(target) || run.target.conversationId !== target.conversationId) throw new AppError('FORBIDDEN');
       await retire(run);
     },
@@ -1125,13 +1102,12 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       if (albumKey && albums.has(albumKey)) albums.get(albumKey)!.invalid = true;
       await send(invocation, t('bot:ai.unsupported')); return true;
     }
-    // Include same-chat replied/quoted message text (including rich_message blocks and the bot's own messages)
-    // and supported media (e.g. photo/document/audio/sticker) in AI context.
+
     const sameScopeReply = reply && reply.chat.id === message.chat.id && messageTopicId(reply) === messageTopicId(message)
       ? reply : undefined;
     let replyFile: AiCapturedFile | undefined;
     if (sameScopeReply) {
-      try { replyFile = captureFile(sameScopeReply); } catch { /* Ignore unsupported media on a replied message when text is present. */ }
+      try { replyFile = captureFile(sameScopeReply); } catch {}
     }
     const explicitQuote = message.quote?.text?.trim() ?? '';
     const replyRawText = explicitQuote || (sameScopeReply ? extractReplyText(sameScopeReply) : '');
@@ -1611,7 +1587,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       run.controller.abort(); draining.push(retire(run));
     }
     draining.push(panels.closeOwned(scopeKey(invocation), 'cancelled', panel => !runId || panel.value.runId === runId));
-    // Abort real run work before waiting for preview transports to finish their cleanup.
+
     const stopped = deps.ai ? Boolean(await execute(invocation, 'ai.run.stop', runId ? { runId } : {})) : true;
     await Promise.allSettled(draining);
     return stopped;
@@ -1660,7 +1636,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     async stoppedGeneration(ctx: Context): Promise<boolean> {
       const event = ctx.update.stopped_message_generation;
       if (!event) return false;
-      // This update has no `from`. Only the stored initiating actor may stop the bound draft.
+
       const run = [...runs.values()].find(item => item.target.botId === ctx.me.id && item.target.chat.type === 'private'
         && item.target.chat.id === event.chat.id && item.target.chat.threadId === event.message_thread_id && item.draftId === event.draft_id);
       if (run) await cancel(createInvocation({ actorId: run.target.actorId, botId: run.target.botId, chat: run.target.chat,
@@ -1723,7 +1699,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
           return true;
         }
         if (!readAction(control.action) || control.confirmation) {
-          // Claim before acknowledgement and consume before execution. Old generations never become usable again.
+
           panel.value.items = [];
           panel.value.generation = (panel.value.generation ?? 0) + 1;
           if (control.action === 'ai.run.stop') {

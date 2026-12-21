@@ -287,11 +287,11 @@ describe('system membership and migration', () => {
 
   it('preserves grant identity through migration, handles leaving, and never resurrects revoked permissions', async () => {
     const f = await fixture();
-    await f.access.membership({ ...joinEvent, actorId: 1 });
+    await f.access.authorize(-100, 'Example', 1, 0, undefined, undefined, 'group');
     const original = f.access.snapshot().groups['-100'];
     expect(await f.access.migrate(-100, -200, 20)).toBe(true);
     expect(f.access.isAllowed(-100)).toBe(false);
-    expect(f.access.snapshot().groups['-200']).toEqual({ ...original, id: -200 });
+    expect(f.access.snapshot().groups['-200']).toEqual({ ...original, id: -200, chatType: 'supergroup' });
     await f.access.membership({ ...joinEvent, isMember: false, wasMember: true, updateId: 21 });
     expect(f.access.isAllowed(-200)).toBe(true);
     await f.access.revoke(-200, 1, f.access.snapshot().revision);

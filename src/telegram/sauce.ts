@@ -215,7 +215,7 @@ export function createSauceTelegramAdapter(bot: Bot, deps: {
           try {
             await bot.api.sendRichMessage(chat.id, buildResultRichContent(t, result, new InputFile(preview.bytes, preview.name)), sendOpts, telegramSignal(deps.signal));
             return true;
-          } catch { /* fall through to text-only rich card */ }
+          } catch {}
         }
       }
 

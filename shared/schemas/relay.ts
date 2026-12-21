@@ -39,14 +39,11 @@ export const relayCancelResultSchema = z.boolean();
 
 export type RelaySettingsInput = z.infer<typeof relaySettingsInputSchema>;
 export type RelaySettings = z.infer<typeof relaySettingsSchema>;
-export type RelayStatus = z.infer<typeof relayStatusSchema>;
 export type RelayMutationInput = z.infer<typeof relayMutationInputSchema>;
 export type RelayContact = z.infer<typeof relayContactSchema>;
 export type RelayOwnerContact = z.infer<typeof relayOwnerContactSchema>;
 export type RelayContactStatus = z.infer<typeof relayContactStatusSchema>;
 export type RelayContactList = z.infer<typeof relayContactListSchema>;
 export type RelayHistoryInput = z.infer<typeof relayHistoryInputSchema>;
-export type RelayMessageEntry = z.infer<typeof relayMessageSchema>;
 export type RelayHistory = z.infer<typeof relayHistorySchema>;
 export type RelaySendResult = z.infer<typeof relaySendResultSchema>;
-export type RelayCancelResult = z.infer<typeof relayCancelResultSchema>;

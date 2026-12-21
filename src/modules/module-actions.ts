@@ -40,7 +40,7 @@ export function registerAliasActions(executor: Pick<ActionExecutor, 'register'>,
 export function registerRssActions(executor: Pick<ActionExecutor, 'register'>, service: RssService, access?: Pick<AccessService, 'isAdmin' | 'isAllowed' | 'chatType'>): void {
   const modelSubscription = rssSubscriptionSchema.omit({ url: true }).extend({ sourceRedacted: z.literal(true) });
   const project = (value: z.infer<typeof rssSubscriptionSchema>) => {
-    // Feed URLs may contain access tokens. Management uses scoped IDs instead.
+
     const { url, ...metadata } = value; void url;
     return { ...metadata, sourceRedacted: true as const };
   };

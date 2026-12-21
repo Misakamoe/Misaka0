@@ -123,7 +123,6 @@ function rowMaxBytes(kind: string, id?: string): number {
   return 65_536;
 }
 
-// Reject non-JSON values, cycles and excessive depth before stringify or recursive Zod parsing.
 function serialize(value: unknown, maxBytes = 65_536): string {
   const seen = new Set<object>();
   const pending: { value: unknown; depth: number }[] = [{ value, depth: 0 }];
@@ -271,9 +270,9 @@ export class AiStore implements AiCredentialBackend {
     if (this.#cipher.open(meta.key_check, this.#databaseId, 'key-check') !== 'misaka-ai-key-check') throw new AppError('STORAGE_ERROR');
     if (this.#db.prepare('PRAGMA quick_check').get()?.quick_check !== 'ok') throw new AppError('STORAGE_ERROR');
     this.getSettings();
-    // Authenticate disk rows one at a time via AEAD tag + AAD without allocating full Zod graphs at startup.
+
     for (const row of this.#db.prepare('SELECT * FROM entries ORDER BY sequence').iterate()) this.verifyRow(row);
-    // Additive namespace/usage support only. Never rewrite old rows or their authenticated ciphertext.
+
     if (version === 1) this.#db.exec('BEGIN IMMEDIATE; PRAGMA user_version=2; COMMIT;');
     this.#db.exec('PRAGMA locking_mode=EXCLUSIVE; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA secure_delete=ON; PRAGMA wal_autocheckpoint=128; PRAGMA journal_size_limit=1048576;');
     this.setPageLimit(this.getSettings().settings.limits.maxStorageBytes);
@@ -422,9 +421,20 @@ export class AiStore implements AiCredentialBackend {
       ${parent ? 'AND parent=?' : ''} ${state ? 'AND state=?' : ''} ${dueBefore ? "AND due_at<>'' AND due_at<=?" : ''}
       ${idPrefix ? 'AND id>=? AND id<?' : ''} ORDER BY sequence LIMIT ?`)
       .all(scope, kind, after, ...(parent ? [parent] : []), ...(state ? [state] : []), ...(dueBefore ? [dueBefore] : []), ...(idPrefix ? [idPrefix, `${idPrefix}\x7f`] : []), limit + 1);
-    const more = rows.length > limit;
-    const selected = rows.slice(0, limit).map(row => parse(rowSchema, row, 'STORAGE_ERROR'));
-    return { items: selected.map(row => this.decode(row) as T), nextCursor: more ? selected.at(-1)!.sequence : null };
+    const items: T[] = [];
+    let bytes = 0;
+    let cursor = after;
+    for (const raw of rows.slice(0, limit)) {
+      const row = parse(rowSchema, raw, 'STORAGE_ERROR');
+      const item = this.decode(row) as T;
+      if (kind === 'memory') {
+        bytes += Buffer.byteLength(JSON.stringify(item)) + 1;
+        if (bytes > 240 * 1024) break;
+      }
+      items.push(item);
+      cursor = row.sequence;
+    }
+    return { items, nextCursor: rows.length > items.length ? cursor : null };
   }
 
   private count(scope: string, kind: string, parent = ''): number {
@@ -459,7 +469,6 @@ export class AiStore implements AiCredentialBackend {
     return result;
   }
 
-  // Durable epochs retain revocation history even if an administrator restores identical settings.
   private bumpPolicy(key: string): void {
     const id = createHash('sha256').update(key).digest('hex');
     const row = this.getRow('policy:instance', 'receipt', id);
@@ -499,7 +508,7 @@ export class AiStore implements AiCredentialBackend {
       if (current.settings.enabled || current.settings.providers.length || current.settings.presets.length || current.settings.grants.length) throw new AppError('CONFLICT');
       const suffix = randomUUID(); const providerId = `personal-${suffix}`; const presetId = `text-${suffix}`;
       const ref = `vault:personal-${suffix}`;
-      // An orphan secret is never replaced, even if a generated reference collides.
+
       if (this.getRow(this.credentialScope('instance'), 'credential', ref)) throw new AppError('CONFLICT');
       const settings = parse(aiSettingsSchema, { ...current.settings, enabled: true,
         providers: [{ id: providerId, enabled: true, protocol: valid.protocol, baseUrl: valid.baseUrl,
@@ -734,7 +743,6 @@ export class AiStore implements AiCredentialBackend {
     return { items: selected.map(row => this.decode(row) as AiRun), nextCursor: rows.length > limit ? selected.at(-1)!.sequence : null };
   }
 
-  // Trusted lifecycle recovery only. Never register these scans as public/admin Actions.
   runScanPending(input: AiPageInput = {}): AiPage<AiScopedRun> {
     const { after, limit } = parse(aiPageInputSchema, input);
     const rows = this.statement("SELECT * FROM entries WHERE kind='run' AND sequence>? AND state IN ('queued','running','waiting-approval','unknown') ORDER BY sequence LIMIT ?")
@@ -796,7 +804,6 @@ export class AiStore implements AiCredentialBackend {
     return this.deleteRow(scopeKey(scope), kind, id, expectedRevision);
   }
 
-  // Scheduler scans return each stored audience; callers must freshly authorize it before work.
   recordScanScheduled(kind: 'automation' | 'outbox', input: AiRecordListInput = {}): AiPage<AiScopedRecord> {
     parse(z.enum(['automation', 'outbox']), kind);
     const valid = parse(aiPageInputSchema.extend({ state: z.string().regex(/^[A-Za-z][A-Za-z0-9_.-]{0,63}$/).optional(), dueBefore: z.iso.datetime().optional() }), input);
@@ -864,7 +871,7 @@ export class AiStore implements AiCredentialBackend {
         || Number(global.bytes) - (row?.amount ?? 0) + bytes > 48 * 1024 * 1024) throw new AppError('CAPACITY');
       if (record.purpose === 'capture') {
         const all = this.statement("SELECT coalesce(sum(amount),0) AS bytes FROM entries WHERE kind='moderation' AND state='capture'").get()!;
-        // Domain capture admission/eviction enforces its tighter per-group limits.
+
         if (Number(all.bytes) - (row?.amount ?? 0) + bytes > 32 * 1024 * 1024) throw new AppError('CAPACITY');
       }
       const fields = { state: record.purpose, due_at: new Date(record.expiresAt).toISOString(), amount: bytes };
@@ -904,7 +911,6 @@ export class AiStore implements AiCredentialBackend {
       });
   }
 
-  // Called only after acknowledged deletion/absence or authenticated provider expiry, never by raw-content purges.
   moderationCleanupRemove(scope: AiScope, id: string): void {
     if (this.moderationGet(scope, id)?.purpose !== 'cleanup') return;
     this.deleteRow(this.moderationScope(scope), 'moderation', id);
@@ -912,7 +918,7 @@ export class AiStore implements AiCredentialBackend {
 
   moderationPrune(botId: number, now: number, chatId?: number): number {
     parse(number.min(1), botId); parse(number, now);
-    // No future cutoff may shorten a source's promised live retention.
+
     const cutoff = new Date(Math.min(now, this.#now())).toISOString();
     const key = chatId === undefined ? undefined : this.moderationScope({ botId, chatId });
     return this.transaction(() => Number(this.statement(`DELETE FROM entries WHERE sequence IN (SELECT sequence FROM entries WHERE kind='moderation' AND state<>'cleanup' AND ${key ? 'scope=?' : 'scope LIKE ?'} AND due_at<=? ORDER BY due_at LIMIT 500)`)
@@ -1034,7 +1040,7 @@ export class AiStore implements AiCredentialBackend {
       } else {
         this.statement('DELETE FROM entries WHERE scope=? AND kind=? AND id=?').run(key, 'credential', id);
       }
-      // Even identical replacements and absent deletes invalidate the previous authority.
+
       const result = this.statement('UPDATE settings SET revision=?,ciphertext=? WHERE id=1 AND revision=?')
         .run(next, this.#cipher.seal(serialize(current.settings, 262_144), this.#databaseId, `settings:${next}`), revision);
       if (result.changes !== 1) throw new AppError('CONFLICT');
@@ -1103,7 +1109,7 @@ export class AiStore implements AiCredentialBackend {
       const row = parse(rowSchema, raw, 'STORAGE_ERROR');
       const scope = storedScope(row.scope);
       if (scope.botId !== botId) continue;
-      // Never expose another user's private conversations to an administrator.
+
       if (scope.ownerId !== undefined && scope.ownerId !== actorId) continue;
       const scopeKind: 'private' | 'group' = scope.ownerId !== undefined ? 'private' : 'group';
       if (kind !== 'all' && scopeKind !== kind) continue;
@@ -1138,7 +1144,7 @@ export class AiStore implements AiCredentialBackend {
         + "AND r.state IN ('queued','running','waiting-approval','unknown'))",
       ).run();
       const outboxes = this.statement(
-        "DELETE FROM entries WHERE kind='outbox' AND id LIKE 'delivery:%' AND state='delivered' AND updated_at<?",
+        "DELETE FROM entries WHERE kind='outbox' AND updated_at<? AND state IN ('sent','automation-completed','automation-skipped','automation-paused')",
       ).run(cutoff);
       return Number(prefixes.changes ?? 0) + Number(outboxes.changes ?? 0);
     });
@@ -1177,7 +1183,7 @@ export class AiStore implements AiCredentialBackend {
     let inputTokens = 0;
     let outputTokens = 0;
     const countedIds = new Set<string>();
-    // Count settled usage rows first so deleting conversations/runs never erases 24-hour token totals.
+
     for (const row of this.statement("SELECT * FROM entries WHERE kind='usage' AND state='settled' AND created_at>=? ORDER BY sequence DESC").iterate(since)) {
       try {
         const usage = this.decode(row as Row) as AiUsageReservation;
@@ -1190,7 +1196,7 @@ export class AiStore implements AiCredentialBackend {
           inputTokens += usage.actual.inputTokens;
           outputTokens += usage.actual.outputTokens;
         }
-      } catch { /* ignore corrupted/legacy rows in summary */ }
+      } catch {}
     }
     for (const row of this.statement("SELECT * FROM entries WHERE kind='run' AND created_at>=? ORDER BY sequence DESC").iterate(since)) {
       try {
@@ -1205,7 +1211,7 @@ export class AiStore implements AiCredentialBackend {
           if (typeof inp === 'number' && Number.isSafeInteger(inp) && inp > 0) inputTokens += inp;
           if (typeof out === 'number' && Number.isSafeInteger(out) && out > 0) outputTokens += out;
         }
-      } catch { /* ignore corrupted/legacy rows in summary */ }
+      } catch {}
     }
     for (const row of this.statement("SELECT id FROM entries WHERE kind='task' AND created_at>=?").iterate(since)) {
       const id = (row as { id?: unknown }).id;

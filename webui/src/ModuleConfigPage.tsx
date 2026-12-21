@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NumberInput } from './NumberInput';
 import { supportedLocales, type Confirmation, type GroupPage, type Locale } from '../../shared/schemas';
@@ -17,7 +17,7 @@ import type { RemindList, RemindSchedule, RemindView } from '../../shared/schema
 import type { EmbyConfigView, EmbyTestResult } from '../../shared/schemas/emby';
 import type { SauceConfigView, SauceEngineMode } from '../../shared/schemas/sauce';
 import type { WeatherLocation, WeatherProviderConfig } from '../../shared/schemas/weather';
-import { action, ApiError, errorCode, query } from './api';
+import { action, ApiError, authorizedGroups, errorCode, query } from './api';
 import { ConfirmDialog } from './ConfirmDialog';
 import { MiuixDateTimePicker } from './MiuixDateTimePicker';
 import { MiuixSelect } from './MiuixSelect';
@@ -180,14 +180,9 @@ function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
     let active = true;
     void (async () => {
       try {
-        const list: GroupPage['items'] = [];
-        for (let p = 0; p < 50; p++) {
-          const res = await query<GroupPage>(`/api/groups?page=${p}`);
-          list.push(...res.items);
-          if ((p + 1) * res.pageSize >= res.total || !res.items.length) break;
-        }
+        const list = await authorizedGroups();
         if (active) setGroups(list);
-      } catch { /* Optional authorized groups list. */ }
+      } catch {}
     })();
     return () => { active = false; };
   }, []);
@@ -652,9 +647,9 @@ function RelayConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
           </tr>)}</tbody>
         </table></div>
         <div className="pagination">
-          <button type="button" disabled={history.page + 1 >= history.totalPages} onClick={() => setHistoryPage(value => value + 1)}>{t('common:actions.previous')}</button>
+          <button type="button" disabled={history.page === 0} onClick={() => setHistoryPage(value => Math.max(0, value - 1))}>{t('common:actions.previous')}</button>
           <span>{t('groups.page', { page: history.page + 1, pages: history.totalPages })}</span>
-          <button type="button" disabled={history.page === 0} onClick={() => setHistoryPage(value => Math.max(0, value - 1))}>{t('common:actions.next')}</button>
+          <button type="button" disabled={history.page + 1 >= history.totalPages} onClick={() => setHistoryPage(value => value + 1)}>{t('common:actions.next')}</button>
         </div>
       </> : <p className="help">{t('moduleConfig.relay.noHistory')}</p>) : !historyError && <p className="loading" role="status">{t('state.loading')}</p>}
     </section>}
@@ -671,30 +666,41 @@ function ModerationConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   const [blockedText, setBlockedText] = useState('');
   const [allowedText, setAllowedText] = useState('');
   const [exemptText, setExemptText] = useState('');
+  const [loadingGroup, setLoadingGroup] = useState(false);
+  const [pendingGroup, setPendingGroup] = useState<number>();
+  const groupRequest = useRef(0);
   const { busy, error, errorFields, saved, setError, setSaved, run } = useActionState();
 
   const loadGroups = useCallback(async () => {
     setError(undefined);
     try {
-      const page = await query<GroupPage>('/api/groups?page=0');
-      setGroups(page.items);
-      if (page.items[0] && chatId === undefined) setChatId(page.items[0].id);
+      const items = await authorizedGroups();
+      setGroups(items);
+      setChatId(current => current ?? items[0]?.id);
     } catch (failure) { setError(errorCode(failure)); }
-  }, [chatId, setError]);
+  }, [setError]);
   useEffect(() => { void loadGroups(); onDirty(false); }, [loadGroups, onDirty]);
 
   const loadGroup = useCallback(async (targetId: number) => {
-    setError(undefined); setSaved(false);
+    const request = ++groupRequest.current;
+    setError(undefined); setSaved(false); setLoadingGroup(true);
     try {
       const value = await query<ModerationSnapshot>(`/api/moderation/${targetId}/settings`);
+      if (value.chatId !== targetId) throw new ApiError('INVALID_OUTPUT');
+      if (request !== groupRequest.current) return;
       setSnapshot(value); setDraft(structuredClone(value.settings));
       setKeywordsText(value.settings.rules.keywordGroups.map(group => group.join(', ')).join('\n'));
       setBlockedText(value.settings.rules.blockedDomains.join(', '));
       setAllowedText(value.settings.rules.allowedDomains.join(', '));
       setExemptText(value.settings.rules.exemptUserIds.join(', '));
-    } catch (failure) { setError(errorCode(failure)); }
+    } catch (failure) { if (request === groupRequest.current) setError(errorCode(failure)); }
+    finally { if (request === groupRequest.current) setLoadingGroup(false); }
   }, [setError, setSaved]);
-  useEffect(() => { if (chatId !== undefined) void loadGroup(chatId); }, [chatId, loadGroup]);
+  useEffect(() => {
+    if (chatId === undefined) return;
+    void loadGroup(chatId);
+    return () => { groupRequest.current++; };
+  }, [chatId, loadGroup]);
 
   const candidate: ModerationSettings | undefined = draft ? {
     ...draft,
@@ -711,7 +717,7 @@ function ModerationConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
 
   const save = (event: React.FormEvent) => {
     event.preventDefault();
-    if (!snapshot || !candidate || chatId === undefined || busy) return;
+    if (!snapshot || !candidate || snapshot.chatId !== chatId || chatId === undefined || busy || loadingGroup) return;
     void run(async () => {
       const next = await query<ModerationSnapshot>(`/api/moderation/${chatId}/settings`, 'PUT', { revision: snapshot.revision, settings: candidate });
       setSnapshot(next); setDraft(structuredClone(next.settings));
@@ -719,12 +725,18 @@ function ModerationConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   };
 
   const resumeGroup = () => {
-    if (!snapshot || chatId === undefined || busy) return;
+    if (!snapshot || snapshot.chatId !== chatId || chatId === undefined || busy || loadingGroup) return;
     void run(async () => {
       const next = await query<ModerationSnapshot>(`/api/moderation/${chatId}/resume`, 'POST', { revision: snapshot.revision });
       setSnapshot(next); setDraft(structuredClone(next.settings));
     });
   };
+
+  function switchGroup(id: number) {
+    groupRequest.current++;
+    setPendingGroup(undefined);
+    setSnapshot(undefined); setDraft(undefined); setError(undefined); setChatId(id);
+  }
 
   if (!groups) return <LoadingGate error={error} onRetry={() => void loadGroups()} />;
   if (!groups.length) return <section className="ai-panel"><h2>{t('modules.moderationName')}</h2><p className="help">{t('moduleConfig.moderation.noGroups')}</p></section>;
@@ -733,11 +745,16 @@ function ModerationConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
     <PanelHeader title={t('modules.moderationName')} description={t('modules.moderationDescription')} error={error} errorFields={errorFields} saved={saved} />
     <div style={{ marginBottom: 16 }}>
       <label htmlFor="mod-group-select">{t('moduleConfig.moderation.group')}</label>
-      <select id="mod-group-select" value={chatId ?? ''} disabled={busy} onChange={event => setChatId(Number(event.target.value))}>
+      <select id="mod-group-select" value={chatId ?? ''} disabled={busy} onChange={event => {
+        const id = Number(event.target.value);
+        if (dirty) setPendingGroup(id); else switchGroup(id);
+      }}>
         {groups.map(group => <option key={group.id} value={group.id}>{group.title || group.id} ({group.id})</option>)}
       </select>
     </div>
-    {snapshot && draft && <form noValidate onSubmit={save}>
+    {pendingGroup !== undefined && <ConfirmDialog title={t('state.leaveTitle')} danger confirm={t('state.discard')}
+      onCancel={() => setPendingGroup(undefined)} onConfirm={() => switchGroup(pendingGroup)}><p>{t('state.leaveHelp')}</p></ConfirmDialog>}
+    {loadingGroup ? <p className="loading" role="status">{t('state.loading')}</p> : snapshot && draft && <form noValidate onSubmit={save}>
       {snapshot.paused && <p className="notice error">{t('moduleConfig.moderation.paused')} <button type="button" disabled={busy} onClick={resumeGroup}>{t('moduleConfig.moderation.resume')}</button></p>}
       <div className="ai-form-grid">
         <div className="ai-check-row full">
@@ -781,7 +798,7 @@ function ModerationConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
         <div><label htmlFor="mod-allowed">{t('moduleConfig.moderation.allowedDomains')}</label><input id="mod-allowed" value={allowedText} disabled={busy} placeholder="github.com" onChange={event => setAllowedText(event.target.value)} /></div>
         <div className="full"><label htmlFor="mod-exempt">{t('moduleConfig.moderation.exemptUsers')}</label><input id="mod-exempt" value={exemptText} disabled={busy} placeholder="123456, 789012" onChange={event => setExemptText(event.target.value)} /></div>
       </div>
-      <SaveFooter dirty={dirty} busy={busy} />
+      <SaveFooter dirty={dirty} busy={busy || loadingGroup} />
     </form>}
   </section>;
 }
@@ -970,9 +987,11 @@ function RemindConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
       <tbody>{data.items.map(item => <tr key={item.id}>
         <th scope="row">{item.text}</th>
         <td><span className="help">{scheduleText(item)}</span></td>
-        <td><span className="help">{item.nextAt ? formatDateTime(item.nextAt, i18n.language, DEFAULT_BOT_TIME_ZONE) : t(`moduleConfig.remind.states.${item.state}`)}</span></td>
+        <td><span className="help">{item.nextAt ? formatDateTime(item.nextAt, i18n.language,
+          item.schedule.kind === 'daily' || item.schedule.kind === 'weekly' ? item.schedule.timeZone : DEFAULT_BOT_TIME_ZONE, { showZone: true })
+          : t(`moduleConfig.remind.states.${item.state}`)}</span></td>
         <td><div className="ai-pill-row">
-          {item.state !== 'completed' && <button type="button" disabled={busy} onClick={() => toggleItem(item)}>{t(item.state === 'active' ? 'moduleConfig.rss.pause' : 'moduleConfig.rss.resume')}</button>}
+          {item.state !== 'completed' && !(item.state === 'unknown' && item.schedule.kind === 'once') && <button type="button" disabled={busy} onClick={() => toggleItem(item)}>{t(item.state === 'active' ? 'moduleConfig.rss.pause' : 'moduleConfig.rss.resume')}</button>}
           <button type="button" className="danger-text" disabled={busy} onClick={() => requestDelete(item)}>{t('common:actions.delete')}</button>
         </div></td>
       </tr>)}</tbody>
@@ -1005,7 +1024,7 @@ function EmbyConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
     try {
       const [cfg, groupPage] = await Promise.all([
         query<EmbyConfigView>('/api/emby/config'),
-        query<GroupPage>('/api/groups?page=0').catch(() => undefined),
+        authorizedGroups().catch(() => undefined),
       ]);
       setConfig(cfg);
       setEnabled(cfg.enabled);
@@ -1015,7 +1034,7 @@ function EmbyConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
       setClearPassword(false);
       setAllowAllGroups(cfg.allowAllAuthorizedGroups);
       setAllowedGroupIds(cfg.allowedGroupIds);
-      if (groupPage) setGroups(groupPage.items);
+      if (groupPage) setGroups(groupPage);
     } catch (err) { setError(errorCode(err)); }
   }, [setError]);
 

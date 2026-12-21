@@ -201,7 +201,8 @@
     "state": {
       "active": "稼働中",
       "paused": "一時停止",
-      "completed": "完了"
+      "completed": "完了",
+      "unknown": "配信結果を確認できません"
     }
   },
   "ai": {
@@ -423,12 +424,14 @@
     "stale": "最新レート取得失敗のためキャッシュを表示中です",
     "QUERY": "例：/rate 100 USD JPY",
     "AMOUNT": "正の数値を入力してください",
-    "CURRENCY": "通貨を認識できません。例：/rate 100 USD JPY"
+    "CURRENCY": "通貨を認識できません。例：/rate 100 USD JPY",
+    "ambiguous": "通貨名が複数の通貨に一致します。JPY、USD、BTC などの ISO 通貨コードを指定してください。"
   },
   "weather": {
     "title": "天気",
     "choose": "複数候補が見つかりました：",
     "notFound": "地域が見つかりません。都道府県名などを補ってください",
+    "noResults": "該当する場所が見つかりません。都市名や地域名を補って再試行してください。",
     "input": "都市名または位置情報を送信（/cancel で取消）",
     "privacy": "「既定に設定」を押した場合のみ保存されます",
     "privateDefault": "既定の地域は DM 専用です。グループでは地名を付けてください",

@@ -48,6 +48,14 @@ describe('bounded SSE decoding', () => {
     await expect(collect(parseSse(Readable.from(chunks('data: {}\n\n')), { ...DEFAULT_PROTOCOL_LIMITS, responseBytes: 4 }))).rejects.toMatchObject({ code: 'TOO_LARGE' });
     await expect(collect(parseSse(Readable.from(chunks('data: 1\n\ndata: 2\n\n')), { ...DEFAULT_PROTOCOL_LIMITS, events: 1 }))).rejects.toMatchObject({ code: 'TOO_LARGE' });
   });
+  it.each(['\n', '\r\n', '\r'])('rejects an incomplete event at any chunk boundary with %j separators', async separator => {
+    const input = ['data: ok', '', 'data: partial', ''].join(separator);
+    await expect(collect(parseSse(Readable.from([Buffer.from(input)]), DEFAULT_PROTOCOL_LIMITS))).rejects.toMatchObject({ code: 'INCOMPLETE' });
+    for (let split = 1; split < input.length; split++) {
+      await expect(collect(parseSse(Readable.from([Buffer.from(input.slice(0, split)), Buffer.from(input.slice(split))]), DEFAULT_PROTOCOL_LIMITS)))
+        .rejects.toMatchObject({ code: 'INCOMPLETE' });
+    }
+  });
 });
 
 describe('credentialed AI transport policy', () => {
@@ -352,7 +360,7 @@ describe('native provider protocols', () => {
     expect(result.usage).toMatchObject({ inputTokens: 9, outputTokens: 8, totalTokens: 17, billable: true });
     expect(onText).toHaveBeenCalledExactlyOnceWith('你好', expect.any(AbortSignal));
     expect(onReasoning).toHaveBeenCalledExactlyOnceWith('step 1', expect.any(AbortSignal));
-    // Reject non-empty payload emitted after finish_reason.
+
     const badWire = event({ choices: [{ index: 0, delta: { content: 'ok' }, finish_reason: 'stop' }] })
       + event({ choices: [{ index: 0, delta: { content: 'extra' } }] })
       + 'data: [DONE]\n\n';
@@ -396,7 +404,6 @@ describe('native provider protocols', () => {
       messages: [{ role: 'user', content: [{ type: 'text', text: 'Read PDF' }, { type: 'file', mimeType: 'application/pdf', bytes: pdfBytes, filename: 'doc.pdf' }] }],
     };
 
-    // 1. OpenAI Chat Completions inline PDF
     const chatMock = mockTransport(event({ choices: [{ index: 0, delta: { content: 'PDF OK' }, finish_reason: 'stop' }] }) + 'data: [DONE]\n\n');
     const chatRes = await createAiProvider({ ...profile('openai-chat-completions'), capabilities: { input: ['text', 'file'], output: ['text'] } },
       { transport: chatMock.transport, fileScope: 'chat-pdf-scope' }).generate(pdfReq, { signal: signal() });
@@ -409,7 +416,6 @@ describe('native provider protocols', () => {
       ],
     }]);
 
-    // 2. OpenAI Responses custom relay inline PDF
     const respMock = mockTransport(openaiText('Resp PDF OK'));
     const respRes = await createAiProvider({ ...profile('openai-responses'), origin: 'https://relay.example.com', capabilities: { input: ['text', 'file'], output: ['text'] } },
       { transport: respMock.transport, fileScope: 'resp-pdf-scope' }).generate(pdfReq, { signal: signal() });
@@ -422,7 +428,6 @@ describe('native provider protocols', () => {
       ],
     }]);
 
-    // 3. Anthropic Messages custom relay inline PDF (even with 2023-06-01 version)
     const anthMock = mockTransport(anthropic('message_start', { message: { usage: { input_tokens: 10 } } })
       + anthropic('content_block_start', { index: 0, content_block: { type: 'text', text: '' } })
       + anthropic('content_block_delta', { index: 0, delta: { type: 'text_delta', text: 'Claude PDF OK' } })
@@ -440,7 +445,6 @@ describe('native provider protocols', () => {
       ],
     }]);
 
-    // 4. Google Gemini custom relay inline PDF
     const gemMock = mockTransport(event({ candidates: [{ content: { parts: [{ text: 'Gemini PDF OK' }] }, finishReason: 'STOP' }] }));
     const gemRes = await createAiProvider({ ...profile('google-generate-content'), origin: 'https://relay.example.com', capabilities: { input: ['text', 'file'], output: ['text'] } },
       { transport: gemMock.transport, fileScope: 'gem-pdf-scope' }).generate(pdfReq, { signal: signal() });

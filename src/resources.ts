@@ -112,7 +112,6 @@ interface Waiter {
 
 const MAX_QUEUE_LENGTH = 32;
 
-// Serialize heavy work with FIFO queuing to avoid unnecessary busy rejections while keeping peaks bounded.
 export class ResourcePolicy {
   private readonly active = new Map<ResourceKind, number>();
   private readonly queues = new Map<ResourceKind, Waiter[]>();
@@ -210,13 +209,13 @@ export class MemoryReclaimer {
     if (this.scheduled) return true;
     const now = (this.options.now ?? Date.now)();
     const wait = Math.max(0, profile.memoryReclaimCooldownMs - (now - this.lastReclaimAt));
-    // Defer past the current call frame so transient Buffers/strings become unreachable before GC runs.
+
     const delay = Math.max(wait, 25);
     this.scheduled = setTimeout(() => {
       this.scheduled = undefined;
       this.pendingBytes = 0;
       this.lastReclaimAt = (this.options.now ?? Date.now)();
-      try { gc(); } catch { /* Best-effort reclamation never breaks request handling. */ }
+      try { gc(); } catch {}
     }, delay);
     this.scheduled.unref();
     return true;

@@ -12,7 +12,6 @@ interface Dependencies {
   active(scope: AiScope, id: string): boolean;
 }
 
-// One bounded worker/timer, never a new inference or a Telegram operation. Backoff survives restarts.
 export class ModerationCleanup {
   private timer?: ReturnType<typeof setTimeout>;
   private work?: Promise<void>;
@@ -83,7 +82,7 @@ export class ModerationCleanup {
     if (!Number.isFinite(next)) return;
     this.timer = setTimeout(() => {
       this.timer = undefined;
-      void this.recover().catch(() => { /* Storage failures stop this worker; retained metadata is never discarded. */ });
+      void this.recover().catch(() => {   });
     }, Math.max(1000, Math.min(3_600_000, next - this.deps.now())));
     this.timer.unref();
   }
@@ -100,14 +99,14 @@ export class ModerationCleanup {
       if (scope.botId !== this.deps.botId || scope.chatId >= 0 || scope.ownerId !== undefined || scope.threadId !== undefined
         || !record.id.startsWith('cleanup:moderation:') || payload.fileScope !== `${JSON.stringify(scope)}:${record.id.slice(8)}`) throw new AppError('FORBIDDEN');
       if (!payload.files.length) throw new AppError('OUTCOME_UNKNOWN');
-      // Resolve credentials only after the current configuration still matches the persisted destination.
+
       const profile = this.deps.profile(payload);
       createAiProvider(profile, { fileScope: payload.fileScope });
       validateProviderFileReferences(profile, payload.fileScope, payload.files);
       remaining = payload.files.filter(ref => ref.providerExpiresAt === null || ref.providerExpiresAt > this.deps.now());
       for (const ref of [...remaining]) {
         signal.throwIfAborted();
-        // A settings/credential change during one DELETE cannot authorize the next one.
+
         const current = this.deps.profile(payload);
         const native = createAiProvider(current, { fileScope: payload.fileScope });
         validateProviderFileReferences(current, payload.fileScope, remaining);
@@ -119,7 +118,7 @@ export class ModerationCleanup {
       store.moderationCleanupRemove(scope, record.id);
       return;
     } catch {
-      // No raw error, credential, image or model result enters the recovery record.
+
       const attempts = Math.min(16, (payload.attempts ?? 0) + 1);
       store.moderationPut(scope, { ...record, payload: { ...payload, files: remaining, attempts,
         retryAt: this.deps.now() + Math.min(3_600_000, 60_000 * 2 ** Math.min(attempts - 1, 6)) } });

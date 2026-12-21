@@ -63,7 +63,7 @@ export function EnvVarPanel({
     try {
       await onSave({ ...settings, envVars: nextList }, secret ? [{ operation: 'replace', ref, value: secret }] : undefined);
       setDraft(null);
-    } catch { /* parent displays error */ }
+    } catch {}
   }
 
   const needle = search.trim().toLowerCase();

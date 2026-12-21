@@ -1,8 +1,8 @@
-/* ==========================================================================
-   Academy City Holographic Terminal Layer (Terminal Blue + Ultra-Transparent Glass)
-   ========================================================================== */
 
-/* Full-bleed live realistic Academy City top-down map backdrop */
+
+
+
+
 .city-map-backdrop {
   position: fixed;
   inset: 0;
@@ -87,7 +87,7 @@
   100% { opacity: 0; transform: scale(4.2); }
 }
 
-/* Soft Tactical Amber Reticle Cursor (desktop fine pointer only) */
+
 .em-cursor {
   position: fixed;
   top: 0;
@@ -176,7 +176,7 @@
   .em-cursor, .map-scan-wave, .highway-pulse, .node-ripple { display: none; }
 }
 
-/* Ultra-Transparent Asymmetric Luminous Optical Screen Cards (Full Preview v8 Spec) */
+
 .surface-card,
 .table-scroll,
 .bento-card,
@@ -243,7 +243,7 @@ details {
   transition: border-color .22s ease, box-shadow .24s ease, transform .22s cubic-bezier(.22, 1, .36, 1);
 }
 
-/* Cursor-reactive dual-tone luminous glass border rim */
+
 .surface-card::before,
 .bento-card::before,
 .module-card::before,
@@ -278,7 +278,7 @@ details::before {
   z-index: 3;
 }
 
-/* Cursor-revealed hidden holographic coordinate grid inside transparent glass */
+
 .surface-card::after,
 .bento-card::after,
 .module-card::after,
@@ -327,7 +327,7 @@ details[open] {
   overflow: visible;
 }
 
-/* Terminal Section Eyebrow & Hero Card Header Strip (Preview v8) */
+
 .term-eyebrow {
   display: inline-flex;
   align-items: center;
@@ -392,7 +392,7 @@ details[open] {
   }
 }
 
-/* Sci-Fi Miuix Controls: Buttons, Inputs, Selectors, Accordions, Switches, Bars */
+
 :where(button:not(.text-button):not(nav button):not([role='tab']):not(.ai-tool-group-trigger):not(.miuix-select-option):not(.miuix-cal-day), .button) {
   border: 1px solid var(--control-line);
   border-radius: 4px 12px 4px 12px;
@@ -466,7 +466,7 @@ textarea:focus,
   box-shadow: 0 0 0 2px var(--accent-soft), 0 0 14px var(--accent-soft);
 }
 
-/* Miuix OverlayDropdownPopup & DateTimePopover (High-Legibility Frosted Glass) */
+
 .miuix-select-menu,
 .miuix-dt-popover {
   border-radius: 4px 14px 4px 14px;
@@ -485,7 +485,7 @@ textarea:focus,
   box-shadow: inset 0 0 0 1px var(--glass-border);
 }
 
-/* Miuix Partial Switch State (Terminal Blue optical midpoint) */
+
 .ai-tool-group-switch[data-partial='true'] {
   background: linear-gradient(135deg, rgba(62, 168, 255, .30), rgba(104, 232, 255, .24));
   border-color: var(--accent-hi);
@@ -496,7 +496,7 @@ textarea:focus,
   background: radial-gradient(circle at 40% 35%, #ffffff 0%, #c8e8ff 75%, #6ec0ff 100%);
 }
 
-/* Miuix Sidebar, Topbar, Tabs, Badges & FABs */
+
 .sidebar {
   background: var(--glass-bg);
   border-right: 1px solid var(--glass-border);
@@ -519,7 +519,7 @@ nav button[aria-current='page'] {
   box-shadow: inset 0 0 0 1px var(--glass-border), 0 0 14px var(--accent-soft);
 }
 
-/* Telemetry Spec Cards (Compact 2-column layout with full holographic card effects) */
+
 .telemetry-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -537,7 +537,7 @@ nav button[aria-current='page'] {
   background: linear-gradient(90deg, rgba(82, 238, 152, .11) 0%, transparent 72%);
 }
 
-/* Unified Terminal Header Strip across all WebUI cards */
+
 .bento-tile > .bento-label:first-child {
   position: relative;
   z-index: 1;

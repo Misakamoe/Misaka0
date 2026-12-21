@@ -2,12 +2,10 @@ import type { Context } from 'grammy';
 import { AppError } from '../errors.js';
 import { detectHardwareProfile } from '../resources.js';
 
-/** Ordinary reply threads are not forum topics and must not change a session's scope. */
 export function messageTopicId(message: { is_topic_message?: boolean; message_thread_id?: number }): number | undefined {
   return message.is_topic_message ? message.message_thread_id : undefined;
 }
 
-/** Only supported human messages have session state or a serialization key. */
 export function sessionKey(ctx: Context): string | undefined {
   const message = ctx.update.message ?? ctx.update.callback_query?.message;
   const actor = ctx.update.callback_query?.from ?? ctx.update.message?.from;
@@ -22,7 +20,7 @@ export type ShuoInputField = 'source' | 'tags' | 'repository' | 'branch' | 'path
 export type RemindInputField = 'text' | 'time' | 'interval';
 
 export interface SessionData {
-  // Missing promptMessageId reserves input without admitting a value until its prompt is ready.
+
   aliasInput?: { panelId: string; messageId: number; promptMessageId?: number; command: string; revision: number };
   rssInput?: { panelId: string; messageId: number; promptMessageId?: number;
     filter?: { field: 'include' | 'exclude'; id: string; revision: number } };

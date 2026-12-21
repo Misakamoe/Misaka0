@@ -260,9 +260,9 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
     },
   });
   ai.attachExecutor(executor);
-  const telegram = createTelegramAdapter(bot, { config, executor, access, configuration, stickers, relay, moderation, shuo, remind, emby, sauce, ai, health: metrics, logger, signal: shutdown.signal });
+  const telegram = createTelegramAdapter(bot, { config, executor, access, configuration, stickers, relay, moderation, shuo, remind, emby, sauce, rss, ai, health: metrics, logger, signal: shutdown.signal });
   const completion = Promise.withResolvers<void>();
-  // Consumers may attach after start; an early startup failure must not be unhandled.
+
   void completion.promise.catch(() => undefined);
 
   async function poll(args: Parameters<Bot['api']['getUpdates']>[0], signal?: Parameters<Bot['api']['getUpdates']>[1]): Promise<Update[]> {
@@ -284,7 +284,7 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
           const wait = error instanceof GrammyError && error.error_code === 429
             ? Math.max(250, (error.parameters.retry_after ?? 1) * 1000) : backoff;
           if (!retryable || Date.now() + wait > deadline) throw new AppError('UNAVAILABLE');
-          // Only getUpdates is retried, with real cancellable backoff. Handlers are never replayed.
+
           await delay(wait, undefined, { signal: request.signal });
           backoff = Math.min(backoff * 2, 5_000);
         }
@@ -326,12 +326,12 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
       const cancel = setTimeout(() => shutdown.abort(), options.shutdownGraceMs ?? 5_000);
       if (!ready) shutdown.abort();
       try {
-        // runner.stop() does not account for all sink tasks; track and drain them ourselves.
+
         const stoppedRunner = Promise.resolve().then(() => runner?.stop());
         const stoppedWeb = Promise.resolve().then(() => web?.close());
         const stoppedRss = rss.stop();
         const stoppedModeration = moderation.stop();
-        // Moderation still needs its encrypted repository while aborting/draining evidence jobs.
+
         const stoppedAi = stoppedModeration.then(() => ai.stop(false), async error => { await ai.stop(false); throw error; });
         const results = await Promise.allSettled([stoppedRunner, stoppedWeb, stoppedRss, rate.stop(), weather.stop(), stickers.stop(), stoppedModeration, stoppedAi, subconv.stop(), relay.stop(), shuo.stop(), remind.stop(), statusMetrics.stop(), ...inFlight]);
         if (!failure && (results.slice(0, 13).some(result => result.status === 'rejected')

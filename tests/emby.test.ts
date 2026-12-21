@@ -123,13 +123,12 @@ describe('EmbyService', () => {
     const rawFile = await readFile(join(dir, 'emby.json'), 'utf8');
     expect(rawFile).not.toContain('super-secret-password');
 
-    // Unauthorized group is blocked; allowed group is permitted
     expect(service.isChatAllowed(makeContext({ actorId: 2002, chatId: -100888, type: 'supergroup' }))).toBe(false);
     expect(service.isChatAllowed(makeContext({ actorId: 2002, chatId: -100123, type: 'supergroup' }))).toBe(true);
 
     const groupCtx = makeContext({ actorId: 2002, chatId: -100123, type: 'supergroup' });
     const search = await service.search(groupCtx, '沙丘', 5);
-    expect(loginCount).toBe(2); // initial login + relogin after 401
+    expect(loginCount).toBe(2);
     expect(search.items).toHaveLength(1);
     expect(search.items[0]!.posterUrl).toBe('https://invite-emby.example.com/api/image?url=https%3A%2F%2Fimg9.doubanio.com%2Fview%2Fphoto%2Fdune.jpg');
 

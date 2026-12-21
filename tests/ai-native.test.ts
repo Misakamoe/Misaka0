@@ -300,7 +300,7 @@ describe('private subscription handle delivery', () => {
       await f.subconv.update(human(context), privateSettings(), 0);
       for (let item = 0; item < 8; item++) {
         const source = `https://example.com/${'x'.repeat(7900)}?i=${item}`;
-        // A raw url override keeps final generated output bounded while retaining the original explicit input.
+
         f.subconv.generate(human(context), { revision: 1, source, customParams: [
           { name: 'url', value: rawSource }, ...Array.from({ length: 4 }, (_, i) => ({ name: `private${i}`, value: 'y'.repeat(1900) })),
         ] });

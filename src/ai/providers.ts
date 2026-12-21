@@ -5,29 +5,29 @@ import { AiProtocolError, approvedHttpsOrigin, boundedJson, createAiTransport, p
 
 export type ProviderProtocol = 'openai-responses' | 'anthropic-messages' | 'google-generate-content' | 'openai-chat-completions';
 export type Modality = 'text' | 'image' | 'audio' | 'file';
-// Only trusted capture adapters construct these. No filesystem paths, fetchable URLs or Telegram URLs.
+
 export type PreparedContent = { type: 'text'; text: string } | {
   type: 'image' | 'audio' | 'file'; mimeType: string; bytes: Uint8Array; filename?: string;
 };
 export interface ProviderProfile {
   protocol: ProviderProtocol; origin: string; model: string; apiKey: string;
-  /** Endpoint directory, including its API version. Root/omitted uses the protocol default. */
+
   basePath?: string;
   capabilities: { input: readonly Modality[]; output: readonly Modality[] };
   limits?: Partial<ProtocolLimits>;
-  /** Explicit native API version; defaults to the version checked against current docs. */
+
   anthropicVersion?: string;
-  /** Required for Fable; configuring the model alone does not authorize its 30-day retention. */
+
   retention?: 'standard' | 'fable-30-days-approved';
-  /** Only an explicitly approved OpenAI image-generation tool may be sent upstream. */
+
   imageGeneration?: { model: string; outputFormat: 'png' | 'jpeg' | 'webp' };
-  /** Google speech output needs an administrator-selected voice, never a live endpoint. */
+
   audioVoice?: string;
-  /** Compatible chat defaults to max_tokens; newer OpenAI chat models can explicitly select the alternate field. */
+
   chatTokenLimit?: 'max_tokens' | 'max_completion_tokens';
-  /** Optional reasoning / thinking effort level. */
+
   reasoningEffort?: 'low' | 'medium' | 'high' | 'xhigh';
-  /** Optional admin-configured custom HTTP request headers. */
+
   headers?: Record<string, string>;
 }
 export interface ProviderTool { name: string; description: string; inputSchema: Record<string, unknown> }
@@ -35,7 +35,7 @@ export interface ProviderToolCall { id: string; name: string; arguments: Record<
 export interface ProviderToolResult { id: string; name: string; result: unknown }
 export interface NativeContinuation {
   version: 1; protocol: ProviderProtocol; origin: string; model: string; binding: string; basePath?: string;
-  /** Native records include private reasoning/signatures. Persist encrypted; never render to users. */
+
   records: Record<string, unknown>[];
   pending: { id: string; name: string }[];
   files?: ProviderFileReference[];
@@ -43,9 +43,9 @@ export interface NativeContinuation {
 export interface ProviderFileReference {
   version: 1; protocol: ProviderProtocol; origin: string; basePath: string; id: string; mimeType: string; bytes: number;
   expiresAt: number; providerExpiresAt: number | null; scope: string; signature: string;
-  /** Present on new uploads and covered by the MAC. Legacy references without these cannot be rehydrated. */
+
   kind?: Exclude<Modality, 'text'>; sha256?: string;
-  /** Locally leased image bytes, never an uploaded provider file or a fetchable URL. */
+
   storage?: 'inline';
 }
 export class AiFileCleanupError extends AiProtocolError {
@@ -53,14 +53,14 @@ export class AiFileCleanupError extends AiProtocolError {
 }
 export interface GenerationRequest {
   system?: string;
-  /** Initial history, or NEW messages only when using continuation. The native prefix is immutable. */
+
   messages: { role: 'user' | 'assistant'; content: PreparedContent[] }[];
   tools?: ProviderTool[]; toolResults?: ProviderToolResult[]; continuation?: NativeContinuation; maxOutputTokens?: number;
-  /** Keep the immutable tool catalog but prohibit further calls once the run allowance is spent. */
+
   toolChoice?: 'none';
-  /** Remaining input-token allowance for this full inference, not a delta or price. Media defaults to 32768 when omitted. */
+
   maxInputTokens?: number;
-  /** Stable opaque prompt-cache routing key (conversation/preset hash) for providers supporting prefix caching. */
+
   cacheKey?: string;
 }
 export interface GenerationUsage { inputTokens?: number; outputTokens?: number; totalTokens?: number; cachedInputTokens?: number; billable: boolean | 'unknown' }
@@ -69,11 +69,11 @@ export interface GenerationResult { text: string; toolCalls: ProviderToolCall[];
 export interface GenerationOptions {
   signal: AbortSignal; onText?: (delta: string, signal: AbortSignal) => void | Promise<void>;
   onReasoning?: (delta: string, signal: AbortSignal) => void | Promise<void>;
-  /** Internal stateless-policy guard, repeated after uploads/counting immediately before inference. */
+
   assertAuthorized?: () => void | Promise<void>;
-  /** Awaited write-ahead admission immediately before a real file upload, after local preflight. */
+
   onUploadStart?: () => void | Promise<void>;
-  /** Trusted checkpoint hook. Never send these signed references to a model or user. */
+
   onFiles?: (files: readonly ProviderFileReference[]) => void | Promise<void>;
 }
 export interface AiProvider {
@@ -88,14 +88,14 @@ export interface ProtocolContext {
 export interface AiProviderDependencies {
   transport?: AiTransport; fileScope?: string;
   onDiagnostic?: AiTransportDependencies['onDiagnostic'];
-  /** Resolve exact original bytes from this admitted run only, never a model-supplied path or URL. */
+
   rehydrateMedia?: (sha256: string, signal: AbortSignal) => Promise<PreparedContent>;
 }
 
 export function createAiProvider(input: ProviderProfile, dependencies: AiProviderDependencies = {}): AiProvider {
   keys(input, ['protocol', 'origin', 'basePath', 'model', 'apiKey', 'capabilities', 'limits', 'anthropicVersion', 'retention', 'imageGeneration', 'audioVoice', 'chatTokenLimit', 'reasoningEffort', 'headers']);
   keys(input.capabilities, ['input', 'output']);
-  // Snapshot the reviewed settings so mutation during a stream cannot change the credential destination.
+
   const profile = structuredClone(input);
   profile.origin = approvedHttpsOrigin(profile.origin);
   profile.basePath = providerBasePath(profile.protocol, profile.basePath);
@@ -155,13 +155,10 @@ export function createAiProvider(input: ProviderProfile, dependencies: AiProvide
             || profile.protocol === 'anthropic-messages' && part.type === 'audio'
             || profile.protocol === 'google-generate-content' && part.mimeType === 'image/gif'
             || !inline && profile.protocol === 'anthropic-messages' && profile.anthropicVersion !== undefined && profile.anthropicVersion !== '2026-10-21'
-            || profile.protocol === 'openai-chat-completions' && (
-              part.type === 'file' && part.mimeType !== 'application/pdf'
-              || part.type === 'audio' && !['audio/wav', 'audio/mpeg', 'audio/mp3'].includes(part.mimeType)
-            )) throw new AiProtocolError('UNSUPPORTED', undefined, false);
+            || profile.protocol === 'openai-chat-completions' && part.type === 'file' && part.mimeType !== 'application/pdf') throw new AiProtocolError('UNSUPPORTED', undefined, false);
           if (inline && part.type !== 'image'
             && !(part.type === 'file' && part.mimeType === 'application/pdf')
-            && !(profile.protocol === 'google-generate-content' && part.type === 'audio')) {
+            && part.type !== 'audio') {
             throw new AiProtocolError('UNSUPPORTED', undefined, false);
           }
           if (!fileScope || !inline && !transport.request) throw new AiProtocolError('UNSUPPORTED', undefined, false);
@@ -198,15 +195,15 @@ export function createAiProvider(input: ProviderProfile, dependencies: AiProvide
     bytes += Buffer.byteLength(boundedJson({ system: request.system ?? '', tools: request.tools ?? [], results, continuation: continuation ?? null }, limits.requestBytes));
     if (bytes > limits.requestBytes) throw new AiProtocolError('TOO_LARGE', undefined, false);
     const compact = request.messages.map(message => ({ role: message.role, content: message.content.map(part => part.type === 'text' ? part : { reference: 'x'.repeat(1536) }) }));
-    // Admission reserves space for a small response before any upload or billable inference.
+
     boundedJson({ records: [...continuation?.records ?? [], ...compact], files: continuation?.files ?? [], reserved: 'x'.repeat(2048) }, limits.continuationBytes);
-    // A callback or caller mutation during Count Tokens must not change the later inference payload/budget.
+
     request = structuredClone(request);
     const context = contextFor(binding);
     if (mediaCount + (continuation?.files?.length ?? 0) > 8) throw new AiProtocolError('TOO_LARGE', undefined, false);
     const files = mediaCount || continuation ? await import('./protocol-files.js') : undefined;
     if (files) files.validateContinuation(context, request.continuation);
-    // No provider SDKs or protocol execution code enters the idle application graph.
+
     const adapter = profile.protocol === 'anthropic-messages' ? await import('./protocol-anthropic.js')
       : profile.protocol === 'google-generate-content' ? await import('./protocol-google.js') : await import('./protocol-openai.js');
     const deadline = new AbortController();
@@ -262,7 +259,7 @@ export function createAiProvider(input: ProviderProfile, dependencies: AiProvide
     } catch (error) {
       const code = options.signal.aborted ? 'CANCELLED' : deadline.signal.aborted ? 'TIMEOUT' : error instanceof AiProtocolError ? error.code : 'NETWORK';
       if (!deadline.signal.aborted) deadline.abort();
-      // false means no inference was dispatched, not a claim about file-storage or count-API prices.
+
       const billable = trackedContext.inferenceStarted ? 'unknown' : false;
       if (files && trackedContext.files.length > retained) {
         try { await files.releaseFiles(trackedContext, trackedContext.files.slice(retained), AbortSignal.timeout(5000)); }

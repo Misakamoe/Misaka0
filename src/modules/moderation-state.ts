@@ -112,7 +112,6 @@ export function matchesRules(message: ModerationMessage, rules: Group['settings'
   return false;
 }
 
-// No author metadata, attributed links, handles, known identifiers or direct quotes enter a digest projection.
 export function digestText(message: ModerationMessage): string {
   let text = message.text;
   for (const identifier of [...message.identifiers, String(message.userId)].filter(Boolean).sort((a, b) => b.length - a.length)) {

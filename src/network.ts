@@ -35,7 +35,7 @@ export type NetworkTransport = (url: URL, options: NetworkRequestOptions) => Pro
 export const networkGet: NetworkTransport = (url, options) => new Promise((resolve, reject) => {
   const request = (url.protocol === 'https:' ? httpsRequest : httpRequest)(url, {
     method: options.method ?? 'GET', agent: false, headers: options.headers,
-    // Pin every answer so fallback between IPv4/IPv6 never performs another DNS lookup.
+
     lookup: (_hostname, settings, callback) => settings.all
       ? callback(null, options.addresses) : callback(null, options.addresses[0]!.address, options.addresses[0]!.family),
   }, response => resolve({ status: response.statusCode ?? 0, headers: response.headers, body: response }));
@@ -54,7 +54,7 @@ export async function abortable<T>(promise: Promise<T>, signal: AbortSignal): Pr
     void promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
   });
 }
-export async function readBody(response: NetworkResponse, signal: AbortSignal, maxBytes = 2 * 1024 * 1024): Promise<Buffer> {
+export async function readBody(response: NetworkResponse, signal: AbortSignal, maxBytes = 2 * 1024 * 1024, maxCompressed = maxBytes): Promise<Buffer> {
   const encoding = response.headers['content-encoding']?.toLowerCase().trim();
   if (encoding && !['gzip', 'deflate', 'br', 'identity'].includes(encoding)) { response.body.destroy(); throw new NetworkError('INVALID_FEED'); }
   const decoder = encoding === 'gzip' ? createGunzip() : encoding === 'deflate' ? createInflate() : encoding === 'br' ? createBrotliDecompress() : undefined;
@@ -62,7 +62,7 @@ export async function readBody(response: NetworkResponse, signal: AbortSignal, m
   const destroy = (error: Error) => { response.body.destroy(error); decoder?.destroy(error); };
   const abort = () => destroy(new NetworkError('TIMEOUT'));
   let compressed = 0;
-  response.body.on('data', (chunk: Buffer) => { compressed += chunk.length; if (compressed > maxBytes) destroy(new NetworkError('TOO_LARGE')); });
+  response.body.on('data', (chunk: Buffer) => { compressed += chunk.length; if (compressed > maxCompressed) destroy(new NetworkError('TOO_LARGE')); });
   response.body.on('error', error => decoder?.destroy(error));
   signal.addEventListener('abort', abort, { once: true });
   if (decoder) response.body.pipe(decoder);
@@ -97,7 +97,7 @@ export async function resolveFeedAddresses(hostname: string, signal: AbortSignal
   const fake = (address: string) => isIP(address) === 4 && /^198\.(18|19)\./.test(address);
   const resolved = !addresses.some(address => fake(address.address)) || addresses.some(address => !publicAddress(address.address) && !fake(address.address))
     ? addresses
-    // TUN fake-IP DNS never grants access to reserved networks. Use pinned public TLS instead.
+
     : await resolvePublicAddresses(hostname, signal, query);
   if (useCache && resolved.length > 0 && resolved.every(address => publicAddress(address.address))) {
     if (publicDnsCache.size >= DNS_CACHE_MAX) publicDnsCache.delete(publicDnsCache.keys().next().value!);

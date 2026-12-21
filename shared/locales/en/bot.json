@@ -201,7 +201,8 @@
     "state": {
       "active": "Active",
       "paused": "Paused",
-      "completed": "Done"
+      "completed": "Done",
+      "unknown": "Delivery outcome unknown"
     }
   },
   "ai": {
@@ -423,12 +424,14 @@
     "stale": "Live fetch failed; showing cached rate.",
     "QUERY": "Example: /rate 100 JPY USD",
     "AMOUNT": "Invalid amount; enter a positive number.",
-    "CURRENCY": "Unknown currency. Example: /rate 100 JPY USD"
+    "CURRENCY": "Unknown currency. Example: /rate 100 JPY USD",
+    "ambiguous": "Currency name is ambiguous. Use an ISO currency code such as JPY, USD, or BTC."
   },
   "weather": {
     "title": "Weather",
     "choose": "Multiple matches found; pick one:",
     "notFound": "Location not found; try adding region or country.",
+    "noResults": "No matching location. Add a city or region and try again.",
     "input": "Send a city name or location. /cancel to stop.",
     "privacy": "Only saved if you tap Set default.",
     "privateDefault": "Default location is DM-only; include a city name in groups.",

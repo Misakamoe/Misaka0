@@ -6,7 +6,7 @@ export function normalizeLocale(hint?: string): Locale | undefined {
   const [language, ...subtags] = tag.split('-');
   if (language === 'en' || language === 'ja') return language;
   if (language !== 'zh') return undefined;
-  // An explicit script takes priority over the region (for example zh-Hant-CN).
+
   if (subtags[0] === 'hant') return 'zh-TW';
   if (subtags[0] === 'hans') return 'zh-CN';
   const region = subtags.find(part => /^[a-z]{2}$/.test(part));

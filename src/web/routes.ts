@@ -45,7 +45,7 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
   app.decorateRequest('webSession', null);
   const authenticate = (request: FastifyRequest) => auth.authenticate(request.headers.authorization,
     request.headers.authorization === undefined ? cookie(request, SESSION_COOKIE) : undefined);
-  // Root-level guard also covers unsupported methods and unknown management routes.
+
   app.addHook('onRequest', async request => {
     let path: string;
     try { path = decodeURIComponent(request.url.split('?')[0] ?? ''); } catch { throw new AppError('INVALID_INPUT'); }
@@ -89,7 +89,7 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     return reply.send({ token, expiresAt: new Date(session.expiresAt).toISOString() });
   });
   app.post('/auth/logout', { config: { rateLimit } }, async (request, reply) => {
-    // Validate Origin even for expired credentials, then always clear the local cookie.
+
     origin(request, base);
     reply.clearCookie(SESSION_COOKIE, cookieOptions);
     reply.clearCookie(LOGIN_COOKIE, cookieOptions);
@@ -159,10 +159,13 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     if (typeof input.limit === 'string' && /^[1-9]\d*$/.test(input.limit)) input.limit = Number(input.limit);
     return sendResult(reply, await deps.executor.execute(context(request), 'ai.admin.memories.list', input));
   });
-  app.get('/api/ai/admin/automations', async (request, reply) =>
-    sendResult(reply, await deps.executor.execute(context(request), 'ai.admin.automations.list', {})));
+  app.get('/api/ai/admin/automations', async (request, reply) => {
+    const query = request.query as Record<string, unknown>;
+    const input = query.after === undefined ? {} : { after: typeof query.after === 'string' && /^(0|[1-9]\d*)$/.test(query.after) ? Number(query.after) : NaN };
+    return sendResult(reply, await deps.executor.execute(context(request), 'ai.admin.automations.list', input));
+  });
   app.get('/api/groups', async (request, reply) => {
-    // Only the documented query scalar is converted; duplicate/extra fields remain invalid.
+
     const query = request.query as Record<string, unknown>;
     const input = { ...query };
     if (typeof input.page === 'string' && /^(0|[1-9]\d*)$/.test(input.page)) input.page = Number(input.page);
@@ -256,7 +259,7 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     if (!input.success) return sendResult(reply, { status: 'rejected', invocationId: invocation.invocationId, error: { code: 'INVALID_INPUT' } });
     return sendResult(reply, await deps.executor.confirm(invocation, input.data.token));
   });
-  // Only the explicitly implemented module settings surface is routed here.
+
   for (const [method, path, action, shuoAction] of [
     ['GET', '/api/modules/:id/schema', 'modules.schema', 'shuo.settings.schema'],
     ['GET', '/api/modules/:id/config', 'modules.config.get', 'shuo.settings.get'],

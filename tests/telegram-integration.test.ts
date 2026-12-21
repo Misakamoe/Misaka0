@@ -19,6 +19,7 @@ import type { StickerFile, StickerTransport } from '../src/modules/sticker.js';
 import type { StickerConverter } from '../src/modules/sticker-media.js';
 import type { StickerKind } from '../shared/schemas/sticker.js';
 import { SubconvService } from '../src/modules/subconv.js';
+import { RemindService } from '../src/modules/remind.js';
 import { subconvBooleanFields, subconvDefaults, subconvPresets, subconvTargets, subconvTriStateFields } from '../shared/schemas/subconv.js';
 import { AppError } from '../src/errors.js';
 import { translator } from '../src/i18n.js';
@@ -150,11 +151,12 @@ async function fixture(rssOptions: Partial<RssOptions> = {}, groupAdmin?: (chatI
   const weather = new WeatherService(storage, providers.weather); await weather.initialize();
   const stickers = offlineStickers(providers.sticker);
   const subconv = new SubconvService(storage); await subconv.initialize();
-  const executor = new ActionExecutor({ access, configuration, effects, aliases, rss, rate, weather, stickers, subconv, groupAdmin, now: () => now,
+  const remind = new RemindService(storage, { now: () => now, transport: { deliver: async () => {} } }); await remind.initialize();
+  const executor = new ActionExecutor({ access, configuration, effects, aliases, rss, rate, weather, stickers, subconv, remind, groupAdmin, now: () => now,
     status: () => ({ uptimeSeconds: 20, updateCount: 5, authorizedGroupCount: access.count(), polling: 'running', http: 'disabled', lastApiError: null }) });
   const controller = new AbortController();
-  const adapter = createTelegramAdapter(bot, { config, access, configuration, executor, stickers, ai: providers.ai, health, signal: controller.signal });
-  cleanup.push(async () => { await adapter.stop(); await Promise.all([rss.stop(), rate.stop(), weather.stop(), stickers.stop()]); await executor.close(); await storage.close(); await rm(directory, { recursive: true, force: true }); });
+  const adapter = createTelegramAdapter(bot, { config, access, configuration, executor, stickers, remind, ai: providers.ai, health, signal: controller.signal });
+  cleanup.push(async () => { await adapter.stop(); await Promise.all([rss.stop(), rate.stop(), weather.stop(), stickers.stop(), remind.stop()]); await executor.close(); await storage.close(); await rm(directory, { recursive: true, force: true }); });
   const sent = () => calls.filter(call => call.method === 'sendMessage' || call.method === 'sendRichMessage');
   const last = (actor = 1, thread?: number): Message => {
     const result = messages.findLast(item => item.chat.id === actor && item.message_thread_id === thread);
@@ -167,7 +169,7 @@ async function fixture(rssOptions: Partial<RssOptions> = {}, groupAdmin?: (chatI
     return result;
   };
   const click = (operation: string, original = last(), actor = 1) => button(buttonData(original, operation), original, actor);
-  return { bot, adapter, storage, access, aliases, rss, rate, weather, stickers, subconv, configuration, executor, effects, calls, sent, messages, last, click, approvalFor, health, controller,
+  return { bot, adapter, storage, access, aliases, rss, rate, weather, stickers, subconv, remind, configuration, executor, effects, calls, sent, messages, last, click, approvalFor, health, controller,
     fail: (predicate: (call: Call) => boolean) => { failure = predicate; },
     delay: (operation: (call: Call) => Promise<void>) => { delayed = operation; },
     expire: () => { now += 600_001; },
@@ -175,6 +177,29 @@ async function fixture(rssOptions: Partial<RssOptions> = {}, groupAdmin?: (chatI
     setChatType: (type: typeof chatType) => { chatType = type; },
   };
 }
+
+describe('remind panel callback generations', () => {
+  it('ignores a stale quick reminder button after returning to the menu', async () => {
+    const f = await fixture();
+    await f.bot.handleUpdate(text('/remind'));
+    const panel = f.last();
+    await f.bot.handleUpdate(f.click('new', panel));
+    const oldQuick = buttonData(panel, 'qa:5');
+    await f.bot.handleUpdate(f.click('home', panel));
+    await f.bot.handleUpdate(button(oldQuick, panel));
+    expect(f.last()).toBe(panel);
+    await f.bot.handleUpdate(f.click('new', panel));
+    await f.bot.handleUpdate(f.click('qa:5', panel));
+    const oldPreset = buttonData(panel, 'pt:0');
+    await f.bot.handleUpdate(f.click('new', panel));
+    await f.bot.handleUpdate(f.click('qa:15', panel));
+    const user = createInvocation({ actorId: 1, botId: me.id, source: 'telegram', language: 'en', chat: { id: 1, type: 'private' } });
+    await f.bot.handleUpdate(button(oldPreset, panel));
+    expect(f.remind.list(user).items).toHaveLength(0);
+    await f.bot.handleUpdate(f.click('pt:1', panel));
+    expect(f.remind.list(user).items).toHaveLength(1);
+  });
+});
 
 async function aliasInput(f: Awaited<ReturnType<typeof fixture>>, thread?: number): Promise<Message> {
   await f.bot.handleUpdate(text('/alias', 1, 1, thread));
@@ -259,7 +284,7 @@ describe('private native subconv frontend', () => {
     }
     await f.bot.handleUpdate(f.click('uhome', pane, 10));
     await f.bot.handleUpdate(f.click('upresets', pane, 10));
-    // Extra presets are collapsed behind a toggle button by default
+
     expect(callbacks(pane).filter(data => /:upreset:\d$/.test(data))).toHaveLength(4);
     expect(callbacks(pane).some(data => data.endsWith(':upreextra'))).toBe(true);
     await f.bot.handleUpdate(f.click('upreextra', pane, 10));
@@ -1269,10 +1294,10 @@ describe('Telegram with real Actions and persistent services', () => {
     expect(f.calls.some(call => call.method === 'deleteMessage' && call.payload.message_id === includePrompt.message_id)).toBe(false);
     expect(pane.rich_message).toMatchObject({ skip_entity_detection: true });
     expect(richText(pane)).toContain('[a-z]+');
-    // Verify incremental delete of one keyword without copying the rest
+
     await handle(f.click('rssfilterdel:1', pane, 10));
     expect(f.rss.list(target).items[0]).toMatchObject({ revision: 2, filters: { include: ['NASA', '[a-z]+'], exclude: [] } });
-    // Verify incremental append preserves existing keywords
+
     await handle(f.click('rssfilteradd', pane, 10));
     await handle(formReply('宇宙', f.last(10, 9), 10, 10, 9));
     expect(f.rss.list(target).items[0]).toMatchObject({ revision: 3, filters: { include: ['NASA', '[a-z]+', '宇宙'], exclude: [] } });
@@ -2773,7 +2798,7 @@ describe('Telegram sticker panels with real scoped Actions', () => {
     const progress = await entered.promise;
     expect(f.convert).not.toHaveBeenCalled();
     const release = vi.spyOn(f.stickers, 'release');
-    // Telegram may display the submitted edit before its HTTP response reaches the adapter.
+
     const visibleProgress = telegramMessage(pane);
     recordContent(visibleProgress, progress.payload);
     expect(visibleProgress.rich_message).toEqual(progress.payload.rich_message);

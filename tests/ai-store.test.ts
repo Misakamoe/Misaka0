@@ -373,6 +373,30 @@ describe('encrypted SQLite store', () => {
     expect(store.recordGet(bob, 'outbox', first.id)).toBeUndefined();
   });
 
+  it('paginates large memory files within the serialized action budget without dropping records', async () => {
+    const { store } = await fixture();
+    for (let i = 0; i < 6; i++) store.globalMemoryPut({ name: `note-${i}.md`, text: '\u6587'.repeat(16000) });
+    const first = store.globalMemoryList({ limit: 50 });
+    expect(Buffer.byteLength(JSON.stringify(first))).toBeLessThan(256 * 1024);
+    expect(first.nextCursor).not.toBeNull();
+    const second = store.globalMemoryList({ after: first.nextCursor!, limit: 50 });
+    expect(new Set([...first.items, ...second.items].map(item => item.id)).size).toBe(6);
+    expect(second.nextCursor).toBeNull();
+  });
+
+  it('prunes terminal outbox records after the replay window but preserves unknown outcomes', async () => {
+    let now = Date.parse('2026-11-11T00:00:00.000Z');
+    const { store } = await fixture({ now: () => now });
+    const sent = store.recordCreate(alice, 'outbox', 'delivery:one', { payload: { runId: 'one' }, state: 'sent' });
+    const completed = store.recordCreate(alice, 'outbox', 'occurrence:one', { payload: { runId: 'one' }, state: 'automation-completed' });
+    const unknown = store.recordCreate(alice, 'outbox', 'delivery:unknown', { payload: { runId: 'unknown' }, state: 'unknown' });
+    now += 8 * 86_400_000;
+    expect(store.pruneStaleRecords()).toBe(2);
+    expect(store.recordGet(alice, 'outbox', sent.id)).toBeUndefined();
+    expect(store.recordGet(alice, 'outbox', completed.id)).toBeUndefined();
+    expect(store.recordGet(alice, 'outbox', unknown.id)?.state).toBe('unknown');
+  });
+
   it('admits only one connection and closes idempotently without retaining readable key material', async () => {
     const { store, directory } = await fixture();
     await expect(AiStore.open({ directory, masterKey })).rejects.toThrow('STORAGE_ERROR');
@@ -500,26 +524,21 @@ describe('authenticated write-only vault', () => {
     store.runUpdate(alice, run.id, { revision: running.revision, state: 'completed', continuation: { inputTokens: 1200, outputTokens: 340 } });
     store.usageSettle(alice, run.id, { inputTokens: 1200, outputTokens: 340 });
 
-    // Admin list for Alice (actorId=1) shows Alice's private and group conversations, never Bob's private conversation.
     const adminList = store.adminConversationList(100, 1);
     expect(adminList.total).toBe(2);
     expect(adminList.items.map(item => item.id).sort()).toEqual([aConv.id, gConv.id].sort());
     expect(adminList.items.some(item => item.id === bConv.id)).toBe(false);
     expect(store.adminConversationList(100, 1, { kind: 'group' }).items.map(item => item.id)).toEqual([gConv.id]);
 
-    // Before delete: 1 request, 1200 input, 340 output (not double-counted).
     expect(store.usageSummary()).toEqual({ requests: 1, inputTokens: 1200, outputTokens: 340 });
 
-    // Clear removes turns and finished runs.
     const cleared = store.conversationClear(alice, aConv.id, aConv.revision);
     expect(store.conversationHistory(alice, aConv.id).items).toEqual([]);
     expect(store.runGet(alice, run.id)).toBeUndefined();
 
-    // Delete conversation: 30-day usage summary must remain intact.
     expect(store.conversationDelete(alice, aConv.id, cleared.revision)).toBe(true);
     expect(store.usageSummary()).toEqual({ requests: 1, inputTokens: 1200, outputTokens: 340 });
 
-    // Compacting reclaims freed SQLite pages.
     const compact = store.compactStorage();
     expect(compact.freelistBytes).toBeGreaterThan(0);
     expect(compact.afterBytes).toBeLessThan(compact.beforeBytes);
@@ -531,12 +550,10 @@ describe('authenticated write-only vault', () => {
     const { store } = await fixture({ now: () => clock });
     const conv = store.conversationNew(alice, { title: 'window' });
 
-    // Run 1 at T=0
     const r1 = store.runCreate(alice, { conversationId: conv.id, actorId: 1, presetId: 'p', settingsRevision: 0, continuation: null });
     store.usageReserve(alice, { id: r1.id, actorId: 1, period: '2026-12-18', runId: r1.id, amount: { inputTokens: 1000, outputTokens: 200 } });
     store.usageSettle(alice, r1.id, { inputTokens: 400, outputTokens: 100 });
 
-    // Advance 25 hours -> Run 1 falls outside 24h window; Run 2 is inside 24h window.
     clock += 25 * 3_600_000;
     const r2 = store.runCreate(alice, { conversationId: conv.id, actorId: 1, presetId: 'p', settingsRevision: 0, continuation: null });
     store.usageReserve(alice, { id: r2.id, actorId: 1, period: '2026-12-19', runId: r2.id, amount: { inputTokens: 1000, outputTokens: 200 } });
@@ -544,7 +561,6 @@ describe('authenticated write-only vault', () => {
 
     expect(store.usageSummary()).toEqual({ requests: 1, inputTokens: 250, outputTokens: 50 });
 
-    // Multi-file global vs per-user memories
     const g1 = store.globalMemoryPut({ name: 'global.md', text: 'Global rules' });
     const g2 = store.globalMemoryPut({ name: 'style.md', text: 'Style guide' });
     expect(g1.scope).toBe('global');

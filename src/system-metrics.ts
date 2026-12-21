@@ -80,8 +80,8 @@ async function boundedRead(path: string, maxBytes: number, signal: AbortSignal):
 function hostSample(): HostSample {
   let info: ReturnType<typeof cpus> = [];
   let available: number | null = null;
-  try { info = cpus(); } catch { /* Unavailable inventory is not a one-core machine. */ }
-  try { available = availableParallelism(); } catch { /* Keep the scheduler estimate unknown when unavailable. */ }
+  try { info = cpus(); } catch {}
+  try { available = availableParallelism(); } catch {}
   let idle = 0; let total = 0;
   for (const cpu of info) { idle += cpu.times.idle; total += Object.values(cpu.times).reduce((sum, time) => sum + time, 0); }
   return { logicalCpus: info.length || null, availableCpus: available, idle, total,
@@ -176,8 +176,7 @@ export class SystemMetrics {
             const file = join(path, name);
             const text = (await safeRead(file))?.trim();
             if (text === undefined) {
-              // The cgroup filesystem root has no max files. Permission errors or
-              // hidden ancestors are not evidence of an unlimited allocation.
+
               if (!(path === location.mount && location.fileSystemRoot && missing.has(file))) allRead = false;
               continue;
             }
@@ -194,7 +193,7 @@ export class SystemMetrics {
           result.state = result.value !== null ? 'limited' : allRead ? 'unlimited' : 'unavailable';
           return result;
         };
-        // Usage and limits come from the same visible group; ancestor limits must not be paired with leaf usage.
+
         const [memoryLimit, cpuLimit, pidsLimit, swapLimit] = await Promise.all([
           selectLimit('memory.max'), selectLimit('cpu.max', true), selectLimit('pids.max'), selectLimit('memory.swap.max'),
         ]);

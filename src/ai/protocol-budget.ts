@@ -2,7 +2,6 @@ import { inlineImageTransport, type GenerationOptions, type GenerationRequest, t
 import { AiProtocolError, boundedJson } from './transport.js';
 import { base64, object } from './protocol-common.js';
 
-// These are admission counts, not usage receipts. No fee is inferred from a count response.
 export async function enforceInputBudget(context: ProtocolContext, request: GenerationRequest, body: Record<string, unknown>, options: GenerationOptions,
   compactBody = body): Promise<void> {
   const media = context.files.length > 0 || request.messages.some(message => message.content.some(part => part.type !== 'text'));
@@ -11,7 +10,7 @@ export async function enforceInputBudget(context: ProtocolContext, request: Gene
       const records = body.messages as Record<string, unknown>[];
       if (records.some(record => Array.isArray(record.content) && record.content.some(value => object(value).type !== 'text'))) throw new AiProtocolError('UNSUPPORTED', undefined, false);
     }
-    // Text-only callers use a conservative ~2.5 UTF-8 bytes/token bound without a second API request.
+
     if (request.maxInputTokens !== undefined && Math.ceil(Buffer.byteLength(boundedJson(body, context.limits.requestBytes)) / 2.5) > request.maxInputTokens) {
       throw new AiProtocolError('INPUT_LIMIT', undefined, false);
     }
@@ -20,7 +19,7 @@ export async function enforceInputBudget(context: ProtocolContext, request: Gene
   const { protocol, origin, basePath, model, apiKey } = context.profile;
   const limit = request.maxInputTokens ?? 32_768;
   const boundedMedia = () => {
-    // Bound textual context separately; compressed image bytes are not a token count.
+
     boundedJson(body, context.limits.requestBytes);
     if (Math.ceil(Buffer.byteLength(boundedJson(compactBody, context.limits.requestBytes)) / 2.5) > limit) {
       throw new AiProtocolError('INPUT_LIMIT', undefined, false);
@@ -44,11 +43,11 @@ export async function enforceInputBudget(context: ProtocolContext, request: Gene
     for (const message of messages) if (Array.isArray(message.content)) for (const value of message.content) {
       const block = object(value);
       if (block.type !== 'image' && block.type !== 'document') continue;
-      // structuredClone preserves aliases when one native part occurs more than once.
+
       if (converted.has(block)) continue;
       converted.add(block);
       const source = object(block.source); const original = originals.get(String(source.file_id));
-      // Official count guide excludes file/url sources even though the general input schema lists them.
+
       if (source.type !== 'file' || !original) throw new AiProtocolError('UNSUPPORTED', undefined, false);
       if (original.mimeType === 'text/plain') {
         try { block.source = { type: 'text', media_type: 'text/plain', data: new TextDecoder('utf-8', { fatal: true }).decode(original.bytes) }; }
@@ -58,7 +57,7 @@ export async function enforceInputBudget(context: ProtocolContext, request: Gene
     countBody = { model, messages, ...(body.tools === undefined ? {} : { tools: body.tools }), ...(body.system === undefined ? {} : { system: body.system }) };
   } else if (protocol === 'google-generate-content') {
     path = `${basePath}/models/${encodeURIComponent(model)}:countTokens`; headers = { 'x-goog-api-key': apiKey };
-    // contents alone omits system instructions and function declarations. Count the entire native request.
+
     countBody = { generateContentRequest: { ...body, model: `models/${model}` } };
   } else throw new AiProtocolError('UNSUPPORTED', undefined, false);
   boundedJson(countBody, context.limits.requestBytes);

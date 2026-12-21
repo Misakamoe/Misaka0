@@ -4,7 +4,7 @@ import {
   aiDefaults, aiInteractiveDailyRuns, MAX_AI_SEARCH_RESULTS, resolveSearchEngine,
   type AiCredentialChange, type AiCredentialState, type AiSearchEngine, type AiSettings,
 } from '../../../shared/schemas/ai';
-import { errorCode } from '../api';
+import { errorCode, validHttps } from '../api';
 import { NumberInput } from '../NumberInput';
 
 const searchEngines: readonly { id: AiSearchEngine; needsKey: boolean; optionalKey?: boolean; needsUrl?: boolean; optionalUrl?: boolean; urlPlaceholder?: string }[] = [
@@ -16,13 +16,6 @@ const searchEngines: readonly { id: AiSearchEngine; needsKey: boolean; optionalK
   { id: 'exa', needsKey: true, optionalUrl: true, urlPlaceholder: 'https://api.exa.ai' },
   { id: 'deepseek', needsKey: true },
 ];
-
-function validHttps(value: string): boolean {
-  try {
-    const parsed = new URL(value);
-    return parsed.protocol === 'https:' && !parsed.username && !parsed.password && !parsed.search && !parsed.hash && Boolean(parsed.hostname);
-  } catch { return false; }
-}
 
 export function LimitsSearchPanel({
   settings, credentials, disabled, clearSensitive, onDirty, onSave,

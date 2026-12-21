@@ -91,6 +91,25 @@ async function list(f: Fixture, context = alice(), page?: number) {
 }
 
 describe('persistent automation Actions and standing authority', () => {
+  it('pages long task definitions and keeps an edited paused task paused after HTTP confirmation', async () => {
+    const f = await fixture();
+    const admin = () => invocation({ source: 'http' });
+    const def = definition({ instruction: '\u6587'.repeat(4000) });
+    for (let i = 0; i < 9; i++) await create(f, alice(), def);
+    type Page = { items: AutomationView[]; nextCursor: number | null };
+    const page = (after = 0) => f.executor.execute<Page>(admin(), 'ai.admin.automations.list', { after }).then(data);
+    const first = await page();
+    expect(first.nextCursor).not.toBeNull();
+    const last = await page(first.nextCursor!);
+    expect(new Set([...first.items, ...last.items].map(job => job.id)).size).toBe(9);
+    expect(last.nextCursor).toBeNull();
+    const { id, revision } = first.items[0]!;
+    const paused = await confirm<AutomationView>(f, admin(), 'ai.admin.automations.pause', { id, revision });
+    const edited = await confirm<AutomationView>(f, admin(), 'ai.admin.automations.update', {
+      id, revision: paused.revision, definition: { ...def, title: 'Edited' },
+    });
+    expect(edited).toMatchObject({ state: 'paused', title: 'Edited', nextAt: null, tools: def.tools, maxInputTokens: 1000, maxOutputTokens: 200 });
+  });
   it('keeps unrelated policy edits valid across restart but never restores revoked standing authority', async () => {
     const f = await fixture();
     const job = await create(f);
@@ -283,6 +302,18 @@ describe('persistent automation Actions and standing authority', () => {
     expect((await list(f)).items[0]).toMatchObject({ state: 'completed', completedRuns: 2 });
     await vi.advanceTimersByTimeAsync(3_600_000);
     expect(f.run).toHaveBeenCalledTimes(2);
+  });
+
+  it('preserves a future interval occurrence when a task is run manually', async () => {
+    const f = await fixture();
+    const job = await create(f, alice(), definition({ trigger: { kind: 'interval', minutes: 5, timeZone: 'UTC' } }));
+    const scheduledAt = job.nextAt;
+    vi.setSystemTime(now + 60_000);
+    const queued = await f.executor.execute(alice(), 'ai.automations.run', { id: job.id, revision: job.revision });
+    expect(queued.status).toBe('succeeded');
+    f.automations.start(); await vi.advanceTimersByTimeAsync(0);
+    expect(f.run).toHaveBeenCalledOnce();
+    expect((await list(f)).items[0]?.nextAt).toBe(scheduledAt);
   });
 
   it('freezes unknown outcomes and expired jobs without deleting definitions or claims', async () => {

@@ -10,7 +10,6 @@ export function parseAiMasterKey(value: string): Buffer {
   return Buffer.from(value, 'hex');
 }
 
-// Called under the application's storage lock, before SQLite can create any files.
 export async function loadAiMasterKey(directory: string, explicit?: string): Promise<Buffer> {
   if (explicit !== undefined) return parseAiMasterKey(explicit);
   let temporary: string | undefined;
@@ -24,7 +23,7 @@ export async function loadAiMasterKey(directory: string, explicit?: string): Pro
     try { await lstat(path); }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      // Missing keys never authorize replacement of an existing or interrupted database.
+
       for (const name of ['ai.sqlite', 'ai.sqlite-wal', 'ai.sqlite-shm', 'ai.sqlite-journal']) {
         try { await lstat(join(directory, name)); throw new AppError('STORAGE_ERROR'); }
         catch (failure) { if ((failure as NodeJS.ErrnoException).code !== 'ENOENT') throw failure; }
@@ -34,7 +33,7 @@ export async function loadAiMasterKey(directory: string, explicit?: string): Pro
       const staged = join(temporary, 'key');
       const file = await open(staged, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
       try { await file.writeFile(generated); await file.sync(); } finally { await file.close(); }
-      // link is an atomic no-replace publication. A racing creator's key always wins intact.
+
       try { await link(staged, path); }
       catch (failure) { if ((failure as NodeJS.ErrnoException).code !== 'EEXIST') throw failure; }
       await rm(temporary, { recursive: true }); temporary = undefined;
@@ -95,7 +94,6 @@ export class AiCipher {
   close(): void { this.#closed = true; this.#key.fill(0); }
 }
 
-// Only the trusted provider transport receives resolve(). No public DTO includes it.
 export interface AiCredentialBackend {
   credentialGet(owner: string, ref: string): string | undefined;
   credentialPut(owner: string, ref: string, value: string): void;

@@ -28,6 +28,11 @@ describe('declarative automation scheduling', () => {
     expect(new Date(result!).toISOString()).toBe('2026-03-09T06:30:00.000Z');
   });
 
+  it('finds the next weekly occurrence when DST skips the requested local time', () => {
+    const trigger = { kind: 'weekly' as const, days: [0], time: '02:30', timeZone: 'America/New_York' };
+    expect(new Date(nextAutomationTime(trigger, Date.parse('2026-03-01T07:30:00Z'))!).toISOString()).toBe('2026-03-15T06:30:00.000Z');
+  });
+
   it('uses only the first repeated daily wall time, even after a restart inside the repeated hour', () => {
     const trigger = { kind: 'daily' as const, time: '01:30', timeZone: 'America/New_York' };
     expect(new Date(nextAutomationTime(trigger, Date.parse('2026-11-01T04:00:00Z'))!).toISOString()).toBe('2026-11-01T05:30:00.000Z');
@@ -41,9 +46,9 @@ describe('declarative automation scheduling', () => {
       trigger: { kind: 'weekly', days: [1, 3, 5], time: '09:00', timeZone: 'UTC' },
     });
     expect(weekly.tools).toEqual([]);
-    // 2026-11-11 is Wednesday 00:00Z -> same day 09:00Z
+
     expect(new Date(validateAutomation(weekly, now)!).toISOString()).toBe('2026-11-11T09:00:00.000Z');
-    // After Wednesday 09:00Z -> Friday 2026-11-13 09:00Z
+
     expect(new Date(nextAutomationTime(weekly.trigger, Date.parse('2026-11-11T09:00:00Z'))!).toISOString()).toBe('2026-11-13T09:00:00.000Z');
 
     const cron = automationDefinitionSchema.parse({

@@ -1,6 +1,5 @@
 import type { InlineKeyboardButton, Message, RichMessageButton } from 'grammy/types';
 
-// Project body text only; button labels are not part of a message's body.
 export function richText(value: unknown): string {
   if (typeof value === 'string') return value;
   if (Array.isArray(value)) return value.map(richText).join('');

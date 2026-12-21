@@ -15,7 +15,7 @@ import { JsonDocument, type JsonStorage } from '../storage.js';
 export { subconvMetadata } from './metadata.js';
 export { registerSubconvActions } from './module-actions.js';
 const fileSchema = z.strictObject({ schema_version: z.literal(1), revision: revisionSchema,
-  // Zod records omit __proto__; reject it before parsing rather than repairing saved data.
+
   users: z.unknown().refine(value => value !== null && typeof value === 'object'
     && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null)
     && !Object.hasOwn(value, '__proto__')).pipe(
@@ -23,7 +23,6 @@ const fileSchema = z.strictObject({ schema_version: z.literal(1), revision: revi
       .refine(users => Object.keys(users).length <= 10_000)),
 });
 
-// Exact sub-web 9bdeaeef tribool parsing, including its intentionally narrow false cases.
 function backendBoolean(value: string | null): boolean | null {
   if (value === 'true' || value === '1' || value !== null && Number.parseInt(value, 10) > 1) return true;
   if (value === 'false' || value === '0') return false;
@@ -162,7 +161,7 @@ export class SubconvService {
       await deliver(context, { bytes: Buffer.from(`${result.url}\n`, 'utf8'), name: 'subscription.txt', mimeType: 'text/plain' });
       if (this.closed || context.signal.aborted) throw new AppError('OUTCOME_UNKNOWN');
     } catch (error) {
-      // Delivery may already have succeeded. Never expose a transport error containing the private URL.
+
       throw new AppError(error instanceof AppError && ['FORBIDDEN', 'NOT_FOUND', 'INVALID_INPUT', 'CAPACITY', 'UNAVAILABLE'].includes(error.code)
         ? error.code : 'OUTCOME_UNKNOWN');
     }
@@ -183,7 +182,7 @@ export class SubconvService {
       && source.customParams.length === input.customParams.length && source.customParams.every((param, i) => param.name === input.customParams[i]!.name && param.value === input.customParams[i]!.value)) return;
     const bytes = 512 + 2 * (scope.length + owner.length + input.source.length)
       + input.customParams.reduce((sum, param) => sum + 96 + 2 * (param.name.length + param.value.length), 0);
-    // Source retention is optional: pressure must not break the existing human one-shot generator.
+
     if (this.#sources.size >= 128 || this.#sourceBytes + bytes > SOURCE_BYTES
       || [...this.#sources.values()].filter(source => source.owner === owner).length >= 8) return;
     let reference: string;

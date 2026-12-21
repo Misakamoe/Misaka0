@@ -35,7 +35,7 @@ function fixture(protocol: ProviderProtocol, withTools = true) {
     return { status: 200, headers: { 'content-type': 'text/event-stream' }, body: Readable.from([Buffer.from(wire)]) };
   });
   const network = createAiTransport({ request, lookup: async () => [{ address: '8.8.8.8', family: 4 }] });
-  // Compatible vision needs only POST, never a provider Files API.
+
   const transport = { post: network.post };
   const bytes = image();
   const restore = vi.fn<(digest: string, signal: AbortSignal) => Promise<PreparedContent>>(async () => ({ ...bytes, bytes: Uint8Array.from(bytes.bytes) }));
@@ -50,6 +50,22 @@ function mediaUrl(block: Record<string, unknown>, protocol: ProviderProtocol): s
   return protocol === 'openai-chat-completions' ? (block.image_url as { url: string }).url : block.image_url as string;
 }
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+it.each([['audio/wav', 'wav'], ['audio/mpeg', 'mp3']])('sends %s through Chat Completions and restores it after a tool call', async (mimeType, format) => {
+  const protocol = 'openai-chat-completions';
+  const f = fixture(protocol);
+  const audio = { type: 'audio' as const, mimeType, bytes: Buffer.alloc(256, 5) };
+  const provider = createAiProvider({ ...profile(protocol), capabilities: { input: ['text', 'audio'], output: ['text'] } },
+    { transport: f.transport, fileScope: scope, rehydrateMedia: async () => audio });
+  const first = await provider.generate(initial(audio), { signal: signal() });
+  expect(JSON.stringify(first.continuation)).not.toContain(audio.bytes.toString('base64'));
+  await provider.generate(resumed(first.continuation!), { signal: signal() });
+  for (const index of [0, 1]) {
+    expect(records(body(f.request, index), protocol).find(record => record.role === 'user')?.content).toContainEqual({
+      type: 'input_audio', input_audio: { format, data: audio.bytes.toString('base64') },
+    });
+  }
+});
 
 describe.each(['openai-chat-completions', 'openai-responses'] as const)('%s bounded compatible vision', protocol => {
   it('distinguishes requesting image generation from accepting image input', () => {

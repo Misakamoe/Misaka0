@@ -32,7 +32,6 @@ export const aiProviderTestInputSchema = z.strictObject({
   chatTokenLimit: z.enum(['max_tokens', 'max_completion_tokens']).optional(),
   headers: aiCustomHeadersSchema.optional(),
 });
-export type AiProviderTestInput = z.infer<typeof aiProviderTestInputSchema>;
 export const aiProviderTestResultSchema = z.strictObject({
   ok: z.boolean(),
   latencyMs: z.number().int().nonnegative(),
@@ -44,11 +43,9 @@ export type AiProviderTestResult = z.infer<typeof aiProviderTestResultSchema>;
 export const aiProviderModelsInputSchema = z.strictObject({
   providerId: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_.-]{0,63}$/),
 });
-export type AiProviderModelsInput = z.infer<typeof aiProviderModelsInputSchema>;
 export const aiProviderModelsResultSchema = z.strictObject({
   models: z.array(z.string().min(1).max(256)).max(500),
 });
-export type AiProviderModelsResult = z.infer<typeof aiProviderModelsResultSchema>;
 
 export const aiToolCatalogSchema = z.strictObject({
   items: z.array(z.strictObject({
@@ -70,7 +67,6 @@ export const aiAdminConversationTargetSchema = z.strictObject({
   chatId: z.number().int().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER).refine(value => value !== 0),
   threadId: positiveInt.optional(),
 });
-export type AiAdminConversationTarget = z.infer<typeof aiAdminConversationTargetSchema>;
 
 export const aiAdminConversationItemSchema = aiConversationSchema.extend({
   scope: z.strictObject({
@@ -94,7 +90,6 @@ export const aiAdminConversationListSchema = z.strictObject({
   total: nonNegInt,
   nextOffset: nonNegInt.nullable(),
 });
-export type AiAdminConversationList = z.infer<typeof aiAdminConversationListSchema>;
 
 export const aiAdminConversationHistoryInputSchema = z.strictObject({
   scope: aiAdminConversationTargetSchema,
@@ -103,7 +98,6 @@ export const aiAdminConversationHistoryInputSchema = z.strictObject({
   limit: z.number().int().min(1).max(50).optional(),
 });
 export const aiAdminConversationHistorySchema = aiTurnPageSchema;
-export type AiAdminConversationHistory = z.infer<typeof aiAdminConversationHistorySchema>;
 
 export const aiAdminConversationMutationSchema = z.strictObject({
   scope: aiAdminConversationTargetSchema,

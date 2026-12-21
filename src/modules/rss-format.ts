@@ -15,7 +15,7 @@ export interface FeedRange { offset: number; length: number }
 export interface FeedImagePosition { offset: number; imageIndex: number }
 export interface FeedTextRange extends FeedRange {
   spans?: FeedStyleSpan[];
-  /** Occurrence indexes in imagePositions, not indexes in the image manifest. */
+
   images?: number[];
 }
 export interface FeedTableCell extends FeedTextRange {
@@ -57,7 +57,6 @@ function blockSchema(depth: number): z.ZodType<FeedContentBlock> {
   ]);
 }
 
-// Reject excessive or cyclic input before Zod descends into arrays or recursive blocks.
 function boundedMetadata(value: unknown): boolean {
   let bytes = 0;
   const visit = (value: unknown, depth: number): boolean => {
@@ -109,8 +108,7 @@ export const feedContentFormatSchema: z.ZodType<FeedContentFormat> = z.unknown()
       return block.type !== 'blockquote' || visitGroup(block.blocks);
     };
     const visitGroup = (group: FeedContentBlock[]): boolean => {
-      // Reserve every possible gap/tail paragraph, including a later clipping ellipsis.
-      // The remaining 100 native blocks cover media and the message's surrounding UI.
+
       nativeBlocks += group.length + 1;
       return nativeBlocks <= FEED_FORMAT_MAX_NATIVE_BLOCKS && group.every(visit);
     };
@@ -174,7 +172,7 @@ export function clipFeedContentFormat(format: FeedContentFormat, content: string
       return children.length ? [{ ...block, length, blocks: children }] : [];
     }
     if (block.type === 'table') {
-      // Keep original empty/header cells and the retained part of the last row; never synthesize ranges for padding.
+
       const cells = block.cells.map(row => row.filter(cell => cell.offset <= end).map(clipLeaf)).filter(row => row.length);
       return cells.length ? [{ ...block, length, cells }] : [];
     }

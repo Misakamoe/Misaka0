@@ -354,6 +354,20 @@ describe('AI delivery control lane', () => {
     if (chat > 0) expect(payload.protect_content).toBe(false);
   });
 
+  it('preserves table cells and list entries when Telegram rejects a rich answer', async () => {
+    const f = fixture();
+    const signal = new AbortController().signal;
+    await f.delivery().started(target(), signal);
+    let attempts = 0;
+    f.intercept(async method => {
+      if (method === 'sendRichMessage' && ++attempts === 1) return { ok: false, error_code: 400, description: 'Bad Request: rich content' };
+    });
+    await f.delivery().completed(target(), '| Column | Value |\n| --- | --- |\n| Mercury | 42 |\n\n- First entry\n- Second entry', signal);
+    expect(attempts).toBe(2);
+    const content = richText(f.messages.at(-1)!);
+    for (const text of ['Mercury', '42', 'First entry', 'Second entry']) expect(content).toContain(text);
+  });
+
   it('coalesces rich private drafts, sends one forwardable formatted answer and suppresses late sends', async () => {
     vi.useFakeTimers(); const f = fixture(); const controller = new AbortController();
     await f.delivery().started(target(), controller.signal);
@@ -892,7 +906,7 @@ describe('AI private management and download boundary', () => {
     const text = richText(panel);
     expect(text).toContain('Weather report');
     expect(text).toContain('Once:');
-    // Clicking task button opens detail view with timezone, instruction, and Run/Pause/Delete controls
+
     f.execute.mockResolvedValueOnce(success({ items: [task], nextCursor: null }));
     await f.bot.handleUpdate(click(panel, callbacks(panel)[0]!));
     const detailText = richText(panel);
@@ -1341,7 +1355,6 @@ describe('AI management panel lifecycle', () => {
       replyTo: ownedWithPhoto.message_id,
     });
 
-    // Replying to a bot's own RichMessage (no plain .text field) extracts blocks from rich_message into [Quoted message].
     const ownedRich = update('', { actor: me.id, chat: 3, extra: { text: undefined } }).message!;
     ownedRich.from = me;
     ownedRich.rich_message = {
@@ -1383,14 +1396,13 @@ describe('AI management panel lifecycle', () => {
 
     const cbData = buttonBlock!.buttons![0]!.callback_data as string;
     const msgObj = { message_id: messageId!, date: 100, from: me, chat: { id: 3, type: 'private', first_name: 'U' }, text: 'Pick a format' } as Message;
-    // Different user clicking is rejected
+
     await f.bot.handleUpdate({
       update_id: ++sequence,
       callback_query: { id: 'cb-other', from: { id: 9, is_bot: false, first_name: 'Other' }, chat_instance: 'ci', data: cbData, message: msgObj },
     });
     expect(f.execute.mock.calls.filter(c => c[1] === 'ai.run.start')).toHaveLength(0);
 
-    // Owner clicks option 0 -> buttons disabled with ✓ on chosen option, ai.run.start triggered
     await f.bot.handleUpdate({
       update_id: ++sequence,
       callback_query: { id: 'cb-owner', from: { id: 3, is_bot: false, first_name: 'U' }, chat_instance: 'ci', data: cbData, message: msgObj },
@@ -1560,9 +1572,8 @@ describe('AI management panel lifecycle', () => {
     await f.delivery().progress(runTarget, 'Streaming **draft**', s);
     await vi.advanceTimersByTimeAsync(800);
 
-    // Activity in a different topic must not mark this topic's placeholder as superseded.
     await f.bot.handleUpdate(update('chatter in another topic', { actor: 4, chat: -100, thread: 10 }));
-    // Activity in the same topic supersedes the placeholder.
+
     await f.bot.handleUpdate(update('someone chimed in', { actor: 4, chat: -100, thread: 9 }));
 
     const finalId = await f.delivery().completed(runTarget, 'Final **answer** at bottom', s);

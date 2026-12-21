@@ -23,7 +23,7 @@ export interface AiCapturedFile {
 export type AiOutputFile = {
   name: string;
   mimeType: string;
-  /** Only trusted delivery code chooses this; private exports are always protected. */
+
   protectContent?: boolean;
 } & ({ bytes: Uint8Array; path?: never } | { path: string; bytes?: never });
 
@@ -56,7 +56,6 @@ export interface AiDelivery {
   file(target: AiDeliveryTarget, file: AiOutputFile, signal: AbortSignal): Promise<number | void>;
 }
 
-// Only the trusted Telegram adapter supplies file provenance or delivery methods.
 export interface AiTelegramPort {
   available(context: InvocationContext): boolean;
   capture(context: InvocationContext, file: AiCapturedFile): Promise<string>;

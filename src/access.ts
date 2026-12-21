@@ -85,7 +85,6 @@ export class AccessService {
     return { changed: result.changed, revision: result.snapshot.revision, groupRevision: result.snapshot.groupRevisions?.[String(chatId)] ?? 0 };
   }
 
-  // System entry: only the Telegram membership adapter calls this, never HTTP/tools.
   async membership(event: MembershipEvent, signal?: AbortSignal): Promise<{ kind: 'duplicate' | 'left' | 'authorized' | 'waiting' | 'unchanged'; chatId: number; changed: boolean; revision: number; groupRevision: number }> {
     groupIdSchema.parse(event.chatId);
     let kind: 'duplicate' | 'left' | 'authorized' | 'waiting' | 'unchanged' = 'unchanged';
@@ -118,8 +117,8 @@ export class AccessService {
     const result = await this.file.update(candidate => {
       if (candidate.migrations[String(oldId)]) return false;
       const group = candidate.groups[String(oldId)];
-      // Unknown/previously revoked groups are never resurrected by migration messages.
-      if (group && !candidate.groups[String(newId)]) candidate.groups[String(newId)] = { ...group, id: newId };
+
+      if (group && !candidate.groups[String(newId)]) candidate.groups[String(newId)] = { ...group, id: newId, ...(group.chatType === 'group' ? { chatType: 'supergroup' } : {}) };
       delete candidate.groups[String(oldId)];
       candidate.migrations[String(oldId)] = newId;
       candidate.membership[String(oldId)] = { updateId, present: false };
@@ -132,7 +131,7 @@ export class AccessService {
   }
 
   private advance(candidate: z.infer<typeof accessSchema>, chatId: number): void {
-    // Retain tombstones: revoke/regrant must not recreate an old approval dependency.
+
     const revisions = candidate.groupRevisions ??= {};
     revisions[String(chatId)] = (revisions[String(chatId)] ?? 0) + 1;
   }

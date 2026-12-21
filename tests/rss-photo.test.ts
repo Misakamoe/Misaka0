@@ -388,7 +388,7 @@ describe('RSS photo repair', () => {
         'content-type': 'image/jpeg', 'content-length': String(size),
       }, body }));
       const fetcher = createRssPhotoFetcher({ lookup: async () => [{ address: '192.0.66.108', family: 4 }], transport });
-      // Test transfer/admission boundaries independently of the synthetic JPEG padding.
+
       const fake = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), kill: vi.fn(), send: vi.fn() });
       vi.mocked(fork).mockReturnValueOnce(fake as unknown as ChildProcess);
       const task = createRssPhotoPreparer(fetcher, { resources })(url, signal());

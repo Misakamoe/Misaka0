@@ -1,5 +1,4 @@
 import { request as httpsRequest } from 'node:https';
-import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import {
   embyDocumentSchema,
   type EmbyConfigUpdateInput,
@@ -20,7 +19,7 @@ import type { InvocationContext } from '../actions.js';
 import { AppError, throwIfAborted } from '../errors.js';
 import { publicAddress, resolveFeedAddresses, resolvePublicAddresses } from '../network.js';
 import { JsonDocument, type JsonStorage } from '../storage.js';
-import { list, number, object, string } from './provider-http.js';
+import { list, number, object, readProviderResponse, string } from './provider-http.js';
 
 export interface SecretCipherPort {
   seal(plaintext: string, owner: string, purpose: string): string;
@@ -99,35 +98,7 @@ async function defaultEmbyTransport(input: {
           ...currentHeaders,
         },
         lookup: (_host, options, cb) => options.all ? cb(null, addresses) : cb(null, addresses[0]!.address, addresses[0]!.family),
-      }, response => {
-        const status = response.statusCode ?? 0;
-        const encoding = response.headers['content-encoding']?.trim().toLowerCase();
-        if (encoding && !['gzip', 'deflate', 'br', 'identity'].includes(encoding)) {
-          response.destroy();
-          reject(new AppError('UNAVAILABLE'));
-          return;
-        }
-        const decoder = encoding === 'gzip' ? createGunzip() : encoding === 'deflate' ? createInflate() : encoding === 'br' ? createBrotliDecompress() : undefined;
-        const decoded = decoder ?? response;
-        const chunks: Buffer[] = [];
-        let compressed = 0;
-        let size = 0;
-        const fail = () => { response.destroy(); decoded.destroy(); reject(new AppError('CAPACITY')); };
-        response.on('error', err => { if (decoded !== response) decoded.destroy(err); reject(err); });
-        response.on('data', (chunk: Buffer) => { compressed += chunk.length; if (compressed > maxBytes * 2) fail(); });
-        if (decoder) response.pipe(decoder);
-        decoded.on('error', reject);
-        decoded.on('data', (chunk: Buffer) => {
-          size += chunk.length;
-          if (size > maxBytes) fail();
-          else chunks.push(chunk);
-        });
-        decoded.once('end', () => {
-          const headers: Record<string, string | string[] | undefined> = {};
-          for (const [k, v] of Object.entries(response.headers)) headers[k.toLowerCase()] = v;
-          resolve({ status, headers, body: Buffer.concat(chunks, size) });
-        });
-      });
+      }, response => resolve(readProviderResponse(response, signal, maxBytes)));
       req.on('error', err => reject(input.signal.aborted ? new AppError('CANCELLED') : err));
       if (payload) req.write(payload);
       req.end();
@@ -464,7 +435,7 @@ export class EmbyService {
     try {
       const pub = object(await this.apiJson(creds, 'GET', '/api/config/public', signal));
       if (typeof pub.request_enabled === 'boolean') requestEnabled = pub.request_enabled;
-    } catch { /* optional endpoint */ }
+    } catch {}
     const userObj = object(me.user ?? me);
     return {
       ok: true,
@@ -576,7 +547,6 @@ export class EmbyService {
         if (attempt.file) return attempt.file;
       }
 
-      // Fallback: if same-origin /api/image?url=... proxy failed, try direct HTTPS fetch of the inner url (e.g. doubanio with Referer).
       if (isSameOrigin && url.pathname === '/api/image') {
         const inner = url.searchParams.get('url');
         if (inner) {
@@ -586,7 +556,7 @@ export class EmbyService {
               const fallback = await tryDownload(innerUrl, innerUrl.hostname.includes('doubanio.com') ? { referer: 'https://movie.douban.com/' } : undefined);
               if (fallback.file) return fallback.file;
             }
-          } catch { /* ignore invalid inner url */ }
+          } catch {}
         }
       }
       return undefined;

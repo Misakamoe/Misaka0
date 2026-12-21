@@ -6,7 +6,7 @@ export function normalizeAliasName(name: string): string {
 }
 
 const nameValueSchema = z.string().min(1).max(32).regex(/^[\p{L}\p{N}\p{M}_]+$/u)
-  // Zod counts code points; the alias contract bounds UTF-16 units instead.
+
   .refine(name => name.length <= 32)
   .refine(name => !/[\p{Default_Ignorable_Code_Point}\p{Extended_Pictographic}\u20e3]/u.test(name));
 const canonicalValueSchema = z.string().min(1).max(32).regex(/^[a-z0-9_]+$/)
@@ -16,7 +16,6 @@ const normalizedNameSchema = nameValueSchema.refine(name => normalizeAliasName(n
 export const aliasNameSchema = nameValueSchema.transform(normalizeAliasName).pipe(normalizedNameSchema);
 export const canonicalCommandSchema = aliasNameSchema.pipe(canonicalValueSchema);
 
-// Zod records omit __proto__ keys; reject them before parsing rather than repairing corrupt state.
 const aliasesSchema = z.unknown().refine(value => value !== null && typeof value === 'object'
   && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null)
   && !Object.hasOwn(value, '__proto__'))

@@ -1,4 +1,4 @@
-/* Status Bento Telemetry HUD */
+
 .status-bento {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -139,7 +139,7 @@
 .bento-num-danger {
   color: var(--danger);
 }
-/* Railgun T style luminous plasma lightning (3-tier: light ice-blue -> amber gold -> railgun orange-red) */
+
 .railgun-track {
   --bolt-stroke: #a8d8ff;
   --bolt-leak: #d6edff;
@@ -273,7 +273,7 @@
 }
 .resource-head h2 { margin-bottom: 0; }
 
-/* Segmented HUD Resource Gauges (||||||||||||) */
+
 .gauge-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
@@ -346,7 +346,7 @@
 }
 .settings-stack > section > .help { padding-left: 4px; }
 
-/* Module Cards Grid */
+
 .modules-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
@@ -451,7 +451,7 @@
 }
 .cell-stack code { margin-top: 0; }
 
-/* Miuix GlassFloatingActionButton Stack (Bottom-Right) */
+
 .fab-stack {
   position: fixed;
   right: max(24px, env(safe-area-inset-right), var(--tg-inset-right));
@@ -489,7 +489,7 @@
 }
 .fab-btn svg { width: 20px; height: 20px; }
 
-/* Miuix Accordion Details */
+
 details {
   margin-top: 12px;
   border: 1px solid var(--glass-border);
@@ -553,7 +553,7 @@ details > summary + * {
   margin-top: 12px;
 }
 
-/* Miuix Glass Date & Time Picker */
+
 .miuix-dt { position: relative; }
 .miuix-dt-trigger {
   width: 100%;
@@ -688,7 +688,7 @@ details > summary + * {
 .error-text { color: var(--danger); font-size: .83rem; }
 .loading { padding: 48px 0; color: var(--muted); }
 
-/* Forms & Schema Editor */
+
 .schema-editor, .preferences-form {
   max-width: 780px;
   padding: 24px 26px;
@@ -810,7 +810,7 @@ input[type='file']::file-selector-button:hover {
 .schema-editor .glyphicon-copy::before { content: '\2398'; }
 .secret-control .help { margin-bottom: 0; }
 
-/* AI Tool Picker */
+
 .schema-editor .ai-tool-picker, .ai-tool-picker {
   border: 1px solid var(--glass-outline);
   border-radius: var(--radius-md);
@@ -959,7 +959,7 @@ input[type='file']::file-selector-button:hover {
 .effective-values > div { display: grid; grid-template-columns: 1fr 1fr; padding: 11px 0; border-top: 1px solid var(--line); }
 .effective-values dd { margin: 0; font-weight: 560; }
 
-/* AI & Module Config Panels */
+
 .ai-panel { max-width: 960px; }
 .ai-panel > form { margin-bottom: 20px; }
 .ai-panel > form:last-child { margin-bottom: 0; }
@@ -981,7 +981,7 @@ input[type='file']::file-selector-button:hover {
 .ai-overview-stats strong { color: var(--text); font-weight: 640; }
 .ai-overview-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 
-/* Miuix Segmented TabRow */
+
 .ai-tabs {
   display: inline-flex;
   flex-wrap: wrap;
@@ -1074,7 +1074,7 @@ input[type='file']::file-selector-button:hover {
 .ai-test-bar > div { flex: 1; min-width: 180px; }
 .ai-test-bar input { width: 100%; }
 
-/* Miuix Glass OverlayDialog */
+
 dialog {
   border: 1px solid var(--glass-border);
   border-radius: var(--radius-lg);
@@ -1097,7 +1097,7 @@ dialog::backdrop {
 .skip-link { position: fixed; top: -100px; left: 16px; z-index: 50; background: var(--surface); color: var(--text); padding: 10px 14px; border-radius: var(--radius-sm); border: 1px solid var(--line); box-shadow: var(--shadow-md); }
 .skip-link:focus { top: 16px; }
 
-/* Login (Academy City / Railgun Telemetry Grid Backdrop + Misaka Chestnut Warmth) */
+
 .login-layout {
   position: relative;
   z-index: 1;
@@ -1138,7 +1138,7 @@ dialog::backdrop {
 .login-language label { margin-bottom: 0; }
 .login-footer { padding-top: 18px; color: var(--chestnut); text-transform: uppercase; letter-spacing: .12em; font-size: .66rem; font-weight: 560; text-align: center; }
 
-/* Responsive */
+
 @media (max-width: 1000px) {
   .app-shell { grid-template-columns: 214px minmax(0, 1fr); }
   .sidebar { padding-inline: 12px; }
@@ -1159,7 +1159,7 @@ dialog::backdrop {
     backdrop-filter: saturate(180%) blur(32px);
   }
 
-  /* Miuix Floating GlassNavigationBar on mobile (compact pill, no transform so backdrop-filter works) */
+
   .sidebar {
     position: fixed;
     top: auto;
@@ -1287,7 +1287,7 @@ dialog::backdrop {
   .form-footer { gap: 10px; flex-wrap: wrap; }
   .login-layout { padding: max(20px, env(safe-area-inset-top), var(--tg-inset-top)) max(14px, env(safe-area-inset-right), var(--tg-inset-right)) max(20px, env(safe-area-inset-bottom), var(--tg-inset-bottom)) max(14px, env(safe-area-inset-left), var(--tg-inset-left)); }
   .login-main { padding: 26px 20px; }
-  /* Miuix OverlayBottomSheet feel for mobile dialogs */
+
   dialog {
     padding: 22px 20px;
     margin: auto auto max(12px, env(safe-area-inset-bottom), var(--tg-inset-bottom));

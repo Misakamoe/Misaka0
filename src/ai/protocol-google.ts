@@ -75,7 +75,7 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
           if (part.functionCall) {
             const call = object(part.functionCall);
             if (Object.keys(call).some(key => !['id', 'name', 'args'].includes(key))) throw new AiProtocolError('UNSUPPORTED');
-            // Older Gemini responses omit IDs. A local ID is only correlation, never a fabricated provider ID.
+
             output.call(call.id ?? `local-google-${randomUUID()}`, call.name, call.args);
           } else if (part.inlineData) {
             const inline = object(part.inlineData); output.artifact(inline.mimeType, inline.data);
@@ -94,7 +94,7 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
             } else await output.appendReasoning(part.text);
           } else if (!part.thoughtSignature) throw new AiProtocolError('UNSUPPORTED');
           if (parts.length >= 1024) throw new AiProtocolError('TOO_LARGE');
-          // Never detach the thought signature from its native part or merge signed parts.
+
           parts.push(part);
         }
       }

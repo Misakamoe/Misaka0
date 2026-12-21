@@ -58,7 +58,6 @@ export const sauceSearchInputSchema = z.strictObject({
   limit: z.number().int().min(1).max(8).default(5),
   sendPreview: z.boolean().default(true),
 }).refine(value => Boolean(value.imageRef || value.imageUrl), { message: 'INVALID_INPUT' });
-export type SauceSearchInput = z.infer<typeof sauceSearchInputSchema>;
 
 export const sauceSearchResultSchema = z.strictObject({
   enginesUsed: z.array(z.enum(['tracemoe', 'saucenao', 'iqdb'])).max(3),

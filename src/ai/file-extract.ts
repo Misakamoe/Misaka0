@@ -308,7 +308,7 @@ function extractEpub(bytes: Uint8Array): string {
       const href = manifest.get(idref);
       if (!href) continue;
       let decodedHref = href;
-      try { decodedHref = decodeURIComponent(href); } catch { /* keep raw */ }
+      try { decodedHref = decodeURIComponent(href); } catch {}
       const full = `${baseDir}${decodedHref}`.replace(/^\.\//, '');
       if (entries.has(full)) orderedPaths.push(full);
     }

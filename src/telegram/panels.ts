@@ -32,7 +32,7 @@ interface Entry<T> {
 
 export class PanelStore<T> {
   private readonly entries = new Map<string, Entry<T>>();
-  // Closed panels remain attachable only while their sender still holds the object.
+
   private readonly records = new WeakMap<Panel<T>, Entry<T>>();
   private readonly pending = new Set<Promise<void>>();
   private readonly ttlMs: number;
@@ -69,7 +69,7 @@ export class PanelStore<T> {
     const now = this.now();
     this.expire(now);
     if ((expiresAt === null || expiresAt > now) && this.entries.size >= this.capacity) {
-      // Read-only views may be replaced under pressure; never evict a live form or approval.
+
       const oldest = [...this.entries.values()].find(entry => entry.panel.expiresAt === null);
       if (!oldest) throw new AppError('CAPACITY');
       this.invalidate(oldest, 'replaced');
@@ -116,7 +116,6 @@ export class PanelStore<T> {
     return entry.panel;
   }
 
-  /** Queue UI edits only; do not await attach/close from inside the operation. */
   render(panel: Panel<T>, operation: () => Promise<void>): Promise<boolean> {
     const entry = this.record(panel);
     this.expire();
@@ -189,7 +188,7 @@ export class PanelStore<T> {
       const reason = entry.reason;
       void this.enqueue(entry, async () => {
         if (this.stopped) return;
-        try { await this.onClose(entry.panel, reason); } catch { /* The hook owns API error reporting. */ }
+        try { await this.onClose(entry.panel, reason); } catch {}
       });
     }
     return entry.tail;
@@ -223,7 +222,7 @@ export class PanelStore<T> {
     this.timer = undefined;
     this.timerDeadline = deadline;
     if (deadline === undefined) return;
-    // Node clamps larger delays to 1ms; recheck distant deadlines in bounded steps.
+
     this.timer = setTimeout(() => {
       this.timer = undefined;
       this.expire();

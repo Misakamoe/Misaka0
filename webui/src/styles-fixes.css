@@ -1,4 +1,3 @@
-/* Unified toggle switch direction (label left, switch right) and compact single-toggle spacing. */
 .checkbox,
 .checkbox-label,
 .ai-tool-selection label {
@@ -26,7 +25,6 @@
   width: auto;
 }
 
-/* Status bento error identifier display (prevents overflow for long error codes like TELEGRAM_UNAVAILABLE). */
 .bento-num-code {
   font-size: clamp(1rem, 2.2vw, 1.45rem);
   line-height: 1.25;
@@ -44,7 +42,6 @@
   border-top: 1px solid var(--border-subtle, rgba(128, 128, 128, 0.2));
 }
 
-/* Keep card titles and action buttons (e.g. Delete) aligned on the same row regardless of title length. */
 .ai-card-head {
   flex-wrap: nowrap;
   align-items: center;
@@ -74,9 +71,6 @@
   }
 }
 
-/* Fullscreen Telegram Mini App & safe-area layout fix:
-   Keep .sidebar and .topbar anchored at y=0 (no top gap, no vertical jump while scrolling)
-   and absorb device safe-area + Telegram native overlay button insets inside the chrome. */
 :root {
   --tg-native-top: calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px));
   --tg-native-right: calc(var(--tg-safe-area-inset-right, 0px) + var(--tg-content-safe-area-inset-right, 0px));

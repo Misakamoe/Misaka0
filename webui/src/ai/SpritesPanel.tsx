@@ -13,21 +13,12 @@ import {
   type SpritesConfigView,
   type SpritesTestResult,
 } from '../../../shared/schemas/sprites';
-import { action, ApiError, errorCode, query } from '../api';
+import { action, ApiError, errorCode, query, validHttps } from '../api';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { MiuixSelect } from '../MiuixSelect';
 import { NumberInput } from '../NumberInput';
 
 const SPRITE_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/;
-
-function validHttps(value: string): boolean {
-  try {
-    const parsed = new URL(value);
-    return parsed.protocol === 'https:' && !parsed.username && !parsed.password && !parsed.search && !parsed.hash && Boolean(parsed.hostname);
-  } catch {
-    return false;
-  }
-}
 
 function parseConfig(value: unknown): SpritesConfigView {
   const parsed = spritesConfigViewSchema.safeParse(value);
