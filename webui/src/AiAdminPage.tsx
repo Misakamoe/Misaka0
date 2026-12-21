@@ -9,6 +9,7 @@ import { AiSetupForm } from './AiSetupForm';
 import { AiToolSelector, type AiToolPickerState } from './AiToolPicker';
 import { ConfirmDialog } from './ConfirmDialog';
 import { PageActions } from './PageActions';
+import { TransientStatus } from './TransientStatus';
 import { ProviderPanel } from './ai/ProviderPanel';
 import { PresetPanel } from './ai/PresetPanel';
 import { TasksPanel } from './ai/TasksPanel';
@@ -24,6 +25,7 @@ const SkillPanel = lazy(() => import('./ai/SkillPanel').then(module => ({ defaul
 const McpPanel = lazy(() => import('./ai/McpPanel').then(module => ({ default: module.McpPanel })));
 
 type AiTab = 'models' | 'tasks' | 'memory' | 'grants' | 'limits' | 'conversations' | 'env' | 'sprites' | 'skills' | 'mcp' | 'tools' | 'other';
+type AiNavigation = AiTab | 'provider-pane' | 'preset-pane' | 'reload' | 'manual';
 
 function unifiedPresetTools(settings: AiSettings): string[] {
   if (!settings.presets.length) return [...aiDefaultTools];
@@ -92,7 +94,8 @@ export function AiAdminPage({
   const [data, setData] = useState<AiAdminSnapshot>();
   const [version, setVersion] = useState(0);
   const [tab, setTab] = useState<AiTab>('models');
-  const [destination, setDestination] = useState<AiTab | 'reload' | 'manual'>();
+  const [modelPane, setModelPane] = useState<'providers' | 'presets'>('providers');
+  const [destination, setDestination] = useState<AiNavigation>();
   const [skipQuickSetup, setSkipQuickSetup] = useState(false);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -171,8 +174,11 @@ export function AiAdminPage({
     setToolsVersion(value => value + 1);
   }
 
-  function navigate(next: AiTab | 'reload' | 'manual', discard = false) {
-    if (next === tab || busy || pending || extensionBusy) return;
+  function navigate(next: AiNavigation, discard = false) {
+    const current = next === tab
+      || next === 'provider-pane' && tab === 'models' && modelPane === 'providers'
+      || next === 'preset-pane' && tab === 'models' && modelPane === 'presets';
+    if (current || busy || pending || extensionBusy) return;
     if (dirty && !discard) { setDestination(next); return; }
     setDestination(undefined);
     if (next === 'reload') { reload(); return; }
@@ -181,6 +187,11 @@ export function AiAdminPage({
     setPresetDirty(false);
     setSaved(false);
     setError(undefined);
+    if (next === 'provider-pane' || next === 'preset-pane') {
+      setTab('models');
+      setModelPane(next === 'provider-pane' ? 'providers' : 'presets');
+      return;
+    }
     if (next === 'manual') setSkipQuickSetup(true);
     else setTab(next);
   }
@@ -239,7 +250,7 @@ export function AiAdminPage({
       <p>{t(`common:errors.${error}`)}</p>
       {error === 'CONFLICT' && <button type="button" onClick={() => navigate('reload')}>{t('common:actions.refresh')}</button>}
     </div>}
-    {saved && <p role="status" className="notice">{t('state.saved')}</p>}
+    {saved && <TransientStatus>{t('state.saved')}</TransientStatus>}
     {!data.status.available && <p className="notice error">{t('ai.storageUnavailable')}</p>}
 
     <section className="ai-overview" aria-labelledby="ai-status">
@@ -293,12 +304,19 @@ export function AiAdminPage({
       </div>
 
       <div role={mainTab ? 'tabpanel' : 'region'} id="ai-tab-panel" aria-labelledby={mainTab ? `ai-tab-${tab}` : `ai-quick-${tab}`}>
-      {tab === 'models' && <div className="ai-stack">
-        <ProviderPanel key={`providers-${data.revision}-${version}`} settings={data.settings} credentials={data.credentials}
-          disabled={locked} clearSensitive={clearSensitive} onDirty={setProviderDirty} onSave={saveSettings} />
-        <PresetPanel key={`presets-${data.revision}-${version}`} settings={data.settings}
-          disabled={locked} onDirty={setPresetDirty} onSave={next => saveSettings(next)} />
-      </div>}
+      {tab === 'models' && <>
+        <div className="ai-model-switch" role="group" aria-label={t('ai.tabs.models')}>
+          <button id="ai-model-pane-providers" type="button" className={modelPane === 'providers' ? 'primary' : undefined} aria-pressed={modelPane === 'providers'}
+            disabled={changing} onClick={() => navigate('provider-pane')}>{t('ai.providers.title')}</button>
+          <button id="ai-model-pane-presets" type="button" className={modelPane === 'presets' ? 'primary' : undefined} aria-pressed={modelPane === 'presets'}
+            disabled={changing} onClick={() => navigate('preset-pane')}>{t('ai.presets.title')}</button>
+        </div>
+        {modelPane === 'providers'
+          ? <ProviderPanel key={`providers-${data.revision}-${version}`} settings={data.settings} credentials={data.credentials}
+            disabled={locked} clearSensitive={clearSensitive} onDirty={setProviderDirty} onSave={saveSettings} />
+          : <PresetPanel key={`presets-${data.revision}-${version}`} settings={data.settings}
+            disabled={locked} onDirty={setPresetDirty} onSave={next => saveSettings(next)} />}
+      </>}
 
       {tab === 'tasks' && <TasksPanel key={`tasks-${data.revision}-${version}`} settings={data.settings}
         disabled={locked} timeZone={timeZone} onDirty={setChildDirty} />}

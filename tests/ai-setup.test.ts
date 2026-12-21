@@ -189,6 +189,7 @@ describe('fresh personal setup transaction', () => {
     expect(snapshot.settings.providers[0]).toMatchObject({ protocol, baseUrl: input.baseUrl, allowedOrigins: ['https://provider.invalid'] });
     expect(snapshot.settings.presets[0]).toMatchObject({ inputCapabilities: ['text'], outputCapabilities: ['text'],
       tools: [...aiDefaultTools] });
+    expect(snapshot.settings.presets[0]!.tools).not.toContain('remind.snooze');
     expect(snapshot.settings.grants).toMatchObject([{ kind: 'private', subjectId: 1 }, { kind: 'group', subjectId: -100 }]);
     expect(snapshot.credentials).toMatchObject([{ source: 'vault', hasValue: true }]);
     expect(JSON.stringify(result)).not.toContain(input.apiKey); expect(JSON.stringify(f.audit.mock.calls)).not.toContain(input.apiKey);

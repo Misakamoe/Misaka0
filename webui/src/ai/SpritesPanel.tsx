@@ -17,6 +17,7 @@ import { action, ApiError, errorCode, query, validHttps } from '../api';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { MiuixSelect } from '../MiuixSelect';
 import { NumberInput } from '../NumberInput';
+import { TransientStatus } from '../TransientStatus';
 
 const SPRITE_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/;
 
@@ -224,14 +225,14 @@ export function SpritesPanel({
       <p>{t(`common:errors.${error}`)}</p>
       {error === 'CONFLICT' && <button type="button" onClick={() => setVersion(v => v + 1)}>{t('common:actions.refresh')}</button>}
     </div>}
-    {saved && <p role="status" className="notice">{t('state.saved')}</p>}
-    {testResult && <p role="status" className="notice">
+    {saved && <TransientStatus>{t('state.saved')}</TransientStatus>}
+    {testResult && <TransientStatus>
       {t('ai.sprites.testOk', {
         name: testResult.spriteName,
         status: testResult.status,
         backend: testResult.backend ? ` (${testResult.backend})` : '',
       })}
-    </p>}
+    </TransientStatus>}
 
     <form className="ai-form-card" onSubmit={e => void save(e)}>
       {formError && <p className="notice error" role="alert">{formError}</p>}

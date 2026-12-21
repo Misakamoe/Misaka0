@@ -84,6 +84,7 @@ function stripLegacySettings(raw: unknown): unknown {
       const preset = { ...(item as Record<string, unknown>) };
       delete preset.budgetMode;
       delete preset.pricing;
+      if (Array.isArray(preset.tools)) preset.tools = preset.tools.filter(tool => tool !== 'remind.snooze');
       if (preset.budget && typeof preset.budget === 'object' && !Array.isArray(preset.budget)) {
         const budget = { ...(preset.budget as Record<string, unknown>) };
         delete budget.maxCostMicros;

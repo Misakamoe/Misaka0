@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { resolveSearchEngine, type AiCredentialChange, type AiCredentialState, type AiProtocol, type AiProvider, type AiSettings } from '../../../shared/schemas/ai';
 import { aiProviderTestResultSchema, type AiProviderTestResult } from '../../../shared/schemas/ai-admin';
 import { action, errorCode } from '../api';
+import { TransientStatus } from '../TransientStatus';
 
 interface ProviderTemplate {
   key: 'openai' | 'anthropic' | 'google' | 'deepseek' | 'custom';
@@ -400,14 +401,12 @@ export function ProviderPanel({
           {testing ? t('ai.providers.testing') : t('ai.providers.testConnection')}
         </button>
       </div>
-      {testResult && <p role="status" className={testResult.ok ? 'notice' : 'notice error'} style={{ marginTop: 12, marginBottom: 0 }}>
-        {testResult.ok
-          ? t('ai.providers.testOk', { ms: testResult.latencyMs })
-          : t('ai.providers.testFailed', {
+      {testResult && (testResult.ok
+        ? <TransientStatus style={{ marginTop: 12, marginBottom: 0 }}>{t('ai.providers.testOk', { ms: testResult.latencyMs })}</TransientStatus>
+        : <p role="alert" className="notice error" style={{ marginTop: 12, marginBottom: 0 }}>{t('ai.providers.testFailed', {
             reason: t(`common:errors.${testResult.errorCode ?? 'UNAVAILABLE'}`),
             status: testResult.status ? ` (HTTP ${testResult.status})` : '',
-          })}
-      </p>}
+          })}</p>)}
 
       <div className="button-row sticky-save">
         <button type="button" disabled={disabled || testing} onClick={closeEditor}>{t('common:actions.cancel')}</button>

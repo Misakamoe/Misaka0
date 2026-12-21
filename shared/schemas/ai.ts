@@ -155,7 +155,7 @@ export const aiDefaultTools: readonly string[] = Object.freeze([
   'rate.convert', 'rate.currencies',
   'weather.query', 'weather.search', 'weather.default.get', 'weather.default.set',
   'rss.list', 'rss.get', 'rss.add', 'rss.update', 'rss.remove',
-  'remind.list', 'remind.create', 'remind.toggle', 'remind.snooze', 'remind.delete',
+   'remind.list', 'remind.create', 'remind.toggle', 'remind.delete',
   'emby.search', 'emby.recommend', 'emby.seasons', 'emby.subscribe',
   'sauce.search',
   'alias.list', 'alias.add', 'alias.remove',

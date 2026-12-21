@@ -16,6 +16,7 @@ import { action, authorizedGroups, errorCode, query } from '../api';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { MiuixDateTimePicker } from '../MiuixDateTimePicker';
 import { MiuixSelect } from '../MiuixSelect';
+import { TransientStatus } from '../TransientStatus';
 
 type TriggerKind = AutomationTrigger['kind'];
 
@@ -356,7 +357,7 @@ export function TasksPanel({
     </div>
 
     {error && <p className="notice error" role="alert">{error.startsWith('ai.') || error.includes(' ') || /[\u4e00-\u9fff]/.test(error) ? error : t(`common:errors.${error}`)}</p>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    {notice && <TransientStatus>{notice}</TransientStatus>}
 
     {draft && <form className="ai-form-card" noValidate onSubmit={e => void handleSubmit(e)}>
       <h3>{draft.id ? t('ai.tasks.editTitle') : t('ai.tasks.newTitle')}</h3>

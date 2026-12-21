@@ -340,16 +340,16 @@
 .gauge-value { font-size: .88rem; font-weight: 640; color: var(--text); overflow-wrap: anywhere; }
 .gauge-sub { font-size: .73rem; color: var(--muted); overflow-wrap: anywhere; text-align: right; }
 .settings-stack { display: grid; gap: 24px; }
-.settings-stack > section > h2 {
-  font-size: .8rem;
-  font-weight: 640;
-  color: var(--muted);
-  letter-spacing: .06em;
-  text-transform: uppercase;
-  padding-left: 4px;
-  margin-bottom: 6px;
+.settings-card-heading {
+  position: relative;
+  z-index: 1;
+  margin: -24px -26px 20px;
+  padding: 13px 26px 12px;
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(90deg, rgba(62, 168, 255, .12) 0%, transparent 74%);
 }
-.settings-stack > section > .help { padding-left: 4px; }
+.settings-card-heading h2 { margin: 0; color: var(--text); font-size: .9rem; font-weight: 640; }
+.settings-card-heading .help { margin: 5px 0 0; }
 
 
 .modules-grid {
@@ -728,7 +728,7 @@ fieldset,
 .field-label-title {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
 }
 .setting-row-icon {
   display: inline-flex;
@@ -978,6 +978,8 @@ input[type='file']::file-selector-button:hover {
 .ai-overview-stats > span { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
 .ai-overview-stats strong { color: var(--text); font-weight: 640; }
 .ai-overview-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.ai-model-switch { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+.ai-model-switch button { min-height: 38px; }
 
 
 .ai-tabs {
@@ -1043,6 +1045,7 @@ input[type='file']::file-selector-button:hover {
   box-shadow: var(--shadow-md);
   margin-bottom: 20px;
 }
+.ai-form-card > :is(h2, h3, h4):first-child { margin: 0 0 16px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
 .ai-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .ai-form-grid .full { grid-column: 1 / -1; }
 .ai-form-grid input:not([type='checkbox']), .ai-form-grid select, .ai-form-grid textarea { width: 100%; }
@@ -1271,6 +1274,7 @@ dialog::backdrop {
   .authorize-form > div { width: 100%; max-width: none; }
   .authorize-form button { margin-top: 0; width: 100%; }
   .schema-editor, .preferences-form, .ai-form-card { padding: 16px; }
+  .settings-card-heading { margin: -16px -16px 16px; padding: 11px 16px; }
   .empty-state { padding: 38px 16px; }
   .pagination { flex-wrap: wrap; }
   .pagination button { font-size: .76rem; padding-inline: 10px; }

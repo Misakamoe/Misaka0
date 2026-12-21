@@ -463,6 +463,12 @@ textarea,
   -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(6px);
 }
+select:not([multiple]) {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M5 6.1L8 3.1l3 3M5 9.9L8 12.9l3-3' stroke='%238e9e99' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 16px 16px;
+}
 input:not([type='checkbox']):focus,
 select:focus,
 textarea:focus,
@@ -472,6 +478,7 @@ textarea:focus,
   border-color: var(--accent-hi);
   box-shadow: 0 0 0 2px var(--accent-soft), 0 0 14px var(--accent-soft);
 }
+.miuix-select-trigger:has(.miuix-select-chevron) { padding-right: 10px; }
 
 
 .miuix-select-menu,

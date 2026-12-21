@@ -38,7 +38,7 @@
     "skip": "跳至主要內容"
   },
   "ai": {
-    "enable": "啟用御坂網路",
+    "enable": "啟用 AI",
     "manualSetup": "跳過精靈，手動設定",
     "protocols": {
       "openai-responses": "OpenAI Responses",

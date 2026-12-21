@@ -38,7 +38,7 @@
     "skip": "跳到主内容"
   },
   "ai": {
-    "enable": "启用御坂网络",
+    "enable": "启用 AI",
     "manualSetup": "跳过向导，手动配置",
     "protocols": {
       "openai-responses": "OpenAI Responses",

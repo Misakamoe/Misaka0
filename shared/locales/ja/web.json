@@ -38,7 +38,7 @@
     "skip": "本文へ移動"
   },
   "ai": {
-    "enable": "ミサカネットワークを有効化",
+    "enable": "AIを有効化",
     "manualSetup": "ウィザードをスキップして手動設定",
     "protocols": {
       "openai-responses": "OpenAI Responses",

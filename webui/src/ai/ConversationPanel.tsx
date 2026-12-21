@@ -7,6 +7,7 @@ import type { AiTurn } from '../../../shared/schemas/ai';
 import { DEFAULT_BOT_TIME_ZONE, formatDateTime } from '../../../shared/time';
 import { ApiError, errorCode, query } from '../api';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { TransientStatus } from '../TransientStatus';
 
 type ScopeFilter = 'all' | 'private' | 'group';
 type Modal = { kind: 'rename'; item: AiAdminConversationItem; title: string } | { kind: 'delete'; item: AiAdminConversationItem };
@@ -159,7 +160,7 @@ export function ConversationPanel({
     </div>
     <p className="help" style={{ marginBottom: 14 }}>{t('ai.conversations.privacyNote')}</p>
     {error && <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p><button type="button" onClick={() => void loadList(0, false)}>{t('common:actions.refresh')}</button></div>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    {notice && <TransientStatus>{notice}</TransientStatus>}
 
     {selected && <section className="ai-card ai-conv-viewer" aria-label={t('ai.conversations.historyTitle')}>
       <div className="ai-card-head">

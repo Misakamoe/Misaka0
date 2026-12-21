@@ -19,6 +19,7 @@ import type { SauceConfigView, SauceEngineMode } from '../../shared/schemas/sauc
 import type { WeatherLocation, WeatherProviderConfig } from '../../shared/schemas/weather';
 import { action, ApiError, authorizedGroups, errorCode, query } from './api';
 import { ConfirmDialog } from './ConfirmDialog';
+import { TransientStatus } from './TransientStatus';
 import { MiuixDateTimePicker } from './MiuixDateTimePicker';
 import { MiuixSelect } from './MiuixSelect';
 
@@ -65,7 +66,7 @@ function PanelHeader({ title, description, error, errorFields, saved }: { title:
     <h2>{title}</h2>
     <p className="help">{description}</p>
     {error && <p role="alert" className="notice error">{t(`common:errors.${error}`)}{errorFields?.length ? ` (${errorFields.join(', ')})` : ''}</p>}
-    {saved && <p role="status" className="notice">{t('state.saved')}</p>}
+    {saved && <TransientStatus>{t('state.saved')}</TransientStatus>}
   </>;
 }
 

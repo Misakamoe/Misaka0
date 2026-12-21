@@ -38,7 +38,7 @@
     "skip": "Skip to main content"
   },
   "ai": {
-    "enable": "Enable Misaka Network",
+    "enable": "Enable AI",
     "manualSetup": "Skip wizard and configure manually",
     "protocols": {
       "openai-responses": "OpenAI Responses",

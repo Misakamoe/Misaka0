@@ -311,7 +311,7 @@ describe('encrypted SQLite store', () => {
       enabled: true,
       limits: { ...aiDefaults().limits, dailyCostMicros: 500_000 },
       providers: [{ id: 'p', enabled: true, protocol: 'openai-responses', baseUrl: 'https://api.openai.com/v1', allowedOrigins: ['https://api.openai.com'], credentialRef: 'env:K' }],
-      presets: [{ id: 'p', providerId: 'p', model: 'gpt-4.1', tools: [], inputCapabilities: ['text'], outputCapabilities: ['text'],
+      presets: [{ id: 'p', providerId: 'p', model: 'gpt-4.1', tools: ['remind.snooze', 'custom.tool'], inputCapabilities: ['text'], outputCapabilities: ['text'],
         budgetMode: 'cost', pricing: { currency: 'CNY', inputMicrosPerMillion: 1000, outputMicrosPerMillion: 2000 },
         budget: { maxInputTokens: 8192, maxOutputTokens: 1024, maxToolCalls: 4, maxDurationMs: 30_000, maxCostMicros: 50_000 } }],
       search: { enabled: true, engine: 'exa', maxResults: 20, currency: 'CNY', costMicrosPerResultRequest: 5000 },
@@ -338,6 +338,7 @@ describe('encrypted SQLite store', () => {
     expect(snapshot.revision).toBe(1);
     expect(snapshot.settings.search?.maxResults).toBe(20);
     expect(snapshot.settings.presets[0]?.budget).toEqual({ maxInputTokens: 8192, maxOutputTokens: 1024, maxToolCalls: 4, maxDurationMs: 30_000 });
+    expect(snapshot.settings.presets[0]?.tools).toEqual(['custom.tool']);
     expect(reopened.usageSummary()).toEqual({ requests: 1, inputTokens: 600, outputTokens: 250 });
   });
 

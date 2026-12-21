@@ -4,6 +4,7 @@ import { aiMemoryNameSchema, aiMemoryPageSchema, aiMemorySchema, type AiMemory, 
 import { DEFAULT_BOT_TIME_ZONE, formatDateTime } from '../../../shared/time';
 import { ApiError, errorCode, query } from '../api';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { TransientStatus } from '../TransientStatus';
 
 export function MemorySection({
   settings, disabled, timeZone = DEFAULT_BOT_TIME_ZONE, onDirty, onSaveSettings,
@@ -167,7 +168,7 @@ export function MemorySection({
         : error === 'INVALID_TEXT' ? t('ai.memory.invalidText')
         : t(`common:errors.${error}`)}
     </p>}
-    {notice && <p role="status" className="notice">{notice}</p>}
+    {notice && <TransientStatus>{notice}</TransientStatus>}
 
     {editing !== null && <form className="ai-form-card" noValidate onSubmit={event => void submitEditor(event)}>
       <h3>{t(editing === 'new' ? 'ai.memory.createTitle' : 'ai.memory.editTitle')}</h3>

@@ -8,6 +8,7 @@ import {
 } from '../../../shared/schemas/ai-extensions';
 import { action, ApiError, authorizedGroups, errorCode, query } from '../api';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { TransientStatus } from '../TransientStatus';
 import type { z } from 'zod';
 
 type Transport = 'http' | 'sse' | 'stdio';
@@ -620,7 +621,7 @@ export function McpPanel({
       <p>{t(`common:errors.${error}`)}</p>
       {!status && available && <button type="button" onClick={() => setVersion(v => v + 1)}>{t('common:actions.retry')}</button>}
     </div>}
-    {notice && <p role="status" className="notice">{notice}</p>}
+    {notice && <TransientStatus>{notice}</TransientStatus>}
     {available && !status && !error && <p role="status" className="help">{t('state.loading')}</p>}
 
     {showJsonImport && <div className="ai-form-card">

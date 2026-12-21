@@ -6,6 +6,7 @@ import { DEFAULT_BOT_TIME_ZONE, formatDateTime } from '../../shared/time';
 import { action, ApiError, errorCode, query } from './api';
 import { ConfirmDialog } from './ConfirmDialog';
 import { PageActions } from './PageActions';
+import { TransientStatus } from './TransientStatus';
 import { MiuixSelect } from './MiuixSelect';
 import { telegram } from './platform';
 import { ResourceMetrics } from './ResourceMetrics';
@@ -355,7 +356,7 @@ export function GroupsPage({ onDirty, timeZone = DEFAULT_BOT_TIME_ZONE }: { onDi
   if (!data) return <Loading error={loadError} retry={refresh} />;
   return <>
     {error && <div className="notice error" role="alert"><p>{t(error === 'chatId' ? 'groups.invalidId' : `common:errors.${error}`)}</p>{error === 'CONFLICT' && <button onClick={() => { setError(undefined); refresh(); }}>{t('state.reload')}</button>}</div>}
-    {notice && <p className="notice" role="status">{t(notice)}</p>}
+    {notice && <TransientStatus delay={notice === 'groups.partial' ? 8000 : 5000}>{t(notice)}</TransientStatus>}
     <form className="authorize-form" noValidate onSubmit={(event) => {
       event.preventDefault();
       const id = Number(chatId);
@@ -443,19 +444,14 @@ export function GroupsPage({ onDirty, timeZone = DEFAULT_BOT_TIME_ZONE }: { onDi
 }
 
 export function SettingsPage({ onDirty, onSaved }: { onDirty(value: boolean): void; onSaved(preference: Preference): void }) {
-  const { t } = useTranslation();
   const [preferencesDirty, setPreferencesDirty] = useState(false);
   const [coreDirty, setCoreDirty] = useState(false);
   useEffect(() => { onDirty(preferencesDirty || coreDirty); }, [preferencesDirty, coreDirty, onDirty]);
   return <div className="settings-stack">
-    <section aria-labelledby="pref-section-title">
-      <h2 id="pref-section-title">{t('preferences.title')}</h2>
-      <p className="help">{t('preferences.description')}</p>
+    <section aria-labelledby="preferences-card-title">
       <PreferencesPage onDirty={setPreferencesDirty} onSaved={onSaved} />
     </section>
-    <section aria-labelledby="core-section-title">
-      <h2 id="core-section-title">{t('settings.title')}</h2>
-      <p className="help">{t('settings.description')}</p>
+    <section aria-labelledby="core-card-title">
       <CoreSettings onDirty={setCoreDirty} />
     </section>
   </div>;
@@ -503,10 +499,14 @@ function CoreSettings({ onDirty }: { onDirty(value: boolean): void }) {
   }
   return <>
     <form className="preferences-form" onSubmit={(event) => { void save(event); }}>
+      <div className="settings-card-heading"><h2 id="core-card-title">{t('settings.title')}</h2><p className="help">{t('settings.description')}</p></div>
       {error && <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p>{error === 'CONFLICT' && <button type="button" onClick={() => setVersion((v) => v + 1)}>{t('common:actions.refresh')}</button>}</div>}
-      {saved && <p role="status" className="notice">{t('state.saved')}</p>}
+      {saved && <TransientStatus>{t('state.saved')}</TransientStatus>}
       <div className="field-label">
         <span className="field-label-title">
+          <span className="setting-row-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><circle cx="10" cy="10" r="3" /><path d="M10 2.5v2M10 15.5v2M17.5 10h-2M4.5 10h-2m12.8-5.3-1.4 1.4m-7.8 7.8-1.4 1.4m12.1 0-1.4-1.4m-7.8-7.8L4.2 4.7" /></svg>
+          </span>
           <label htmlFor="core-default-language">{t('settings.defaultLanguage')}</label>
         </span>
       </div>
@@ -614,8 +614,9 @@ function PreferenceForm({ initial, onDirty, onSaved }: { initial: Preference; on
       setPreference(next); onDirty(false); setSaved(true); onSaved(next);
     }).catch((failure: unknown) => setError(errorCode(failure))).finally(() => setBusy(false));
   }}>
+    <div className="settings-card-heading"><h2 id="preferences-card-title">{t('preferences.title')}</h2><p className="help">{t('preferences.description')}</p></div>
     {error && <p role="alert" className="notice error">{t(`common:errors.${error}`)}</p>}
-    {saved && <p role="status" className="notice">{t(preference.menuSynced ? 'state.saved' : 'preferences.menuPending')}</p>}
+    {saved && <TransientStatus delay={8000}>{t(preference.menuSynced ? 'state.saved' : 'preferences.menuPending')}</TransientStatus>}
     <div className="field-label">
       <span className="field-label-title">
         <span className="setting-row-icon" aria-hidden="true">
