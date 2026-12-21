@@ -5,7 +5,7 @@ import { languagePreferences, supportedLocales } from '../../shared/schemas';
 import { DEFAULT_BOT_TIME_ZONE, formatDateTime } from '../../shared/time';
 import { action, ApiError, errorCode, query } from './api';
 import { ConfirmDialog } from './ConfirmDialog';
-import { FabStack } from './FabStack';
+import { PageActions } from './PageActions';
 import { MiuixSelect } from './MiuixSelect';
 import { telegram } from './platform';
 import { ResourceMetrics } from './ResourceMetrics';
@@ -319,14 +319,14 @@ export function StatusPage({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: st
       </div>}
     </section>
     <ResourceMetrics snapshot={data.resources} timeZone={resolvedZone} />
-    <FabStack>
+    <PageActions>
       <button type="button" className="fab-btn" disabled={exporting} title={t(exporting ? 'status.exportingLogs' : 'status.exportLogs')} aria-label={t(exporting ? 'status.exportingLogs' : 'status.exportLogs')} onClick={() => void exportLogs()}>
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="2.8" width="12" height="14.4" rx="2.2" /><path d="M7.2 7h5.6M7.2 10.2h5.6M7.2 13.4h3.6" /></svg>
       </button>
       <button type="button" className="fab-btn" title={t('common:actions.refresh')} aria-label={t('common:actions.refresh')} onClick={refresh}>
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M16.2 10a6.2 6.2 0 1 1-1.6-4.2" /><path d="M16.2 3.8v3.4h-3.4" /></svg>
       </button>
-    </FabStack>
+    </PageActions>
     {exportedLog && <ConfirmDialog title={exportedLog.filename} cancel={t('common:actions.close')} confirm={t(logCopied ? 'ai.extensions.copied' : 'form.copy')} onCancel={() => setExportedLog(undefined)} onConfirm={() => {
       void navigator.clipboard?.writeText(exportedLog.content).then(() => setLogCopied(true)).catch(() => {});
     }}>
@@ -368,18 +368,31 @@ export function GroupsPage({ onDirty, timeZone = DEFAULT_BOT_TIME_ZONE }: { onDi
     }}><div><label htmlFor="chat-id">{t('groups.chatId')}</label><input id="chat-id" inputMode="text" placeholder="-1001234567890" value={chatId} disabled={busy} aria-describedby="chat-id-help" aria-invalid={error === 'chatId'} onChange={(event) => { setChatId(event.target.value); onDirty(Boolean(event.target.value)); setError(undefined); }} /><p className="help" id="chat-id-help">{t('groups.chatIdHelp')}</p></div><button type="submit" className="primary" disabled={busy || !chatId}>{t(busy ? 'common:actions.saving' : 'groups.authorize')}</button></form>
     <div className="section-tools"><span className="help">{t('groups.total', { count: data.total })}</span></div>
     {data.items.length ? <div className="table-scroll group-table" tabIndex={0} role="region" aria-label={t('groups.title')}><table><thead><tr><th>{t('groups.group')}</th><th>{t('groups.authorized')}</th><th>{t('groups.presence')}</th><th>{t('groups.actions')}</th></tr></thead><tbody>
-      {data.items.map((group) => <tr key={group.id}><th scope="row"><div className="cell-stack"><span className="ai-pill-row"><span>{group.title || t('groups.unknownTitle')}</span><span className="ai-pill">{t(group.chatType === 'channel' ? 'groups.typeChannel' : 'groups.typeGroup')}</span></span><code>{group.id}</code></div></th><td><div className="cell-stack"><time dateTime={group.authorizedAt}>{date(group.authorizedAt)}</time><code>{group.authorizedBy}</code></div></td><td className="group-presence-cell"><span className={`state-badge ${group.present ? 'state-running' : ''}`}>{group.present ? t('groups.presence') : t('common:no')}</span></td><td className="group-action-cell"><div className="ai-pill-row"><button type="button" disabled={busy} onClick={() => setSendTarget({ id: group.id, title: group.title || String(group.id), text: '', silent: false })}>{t('groups.send')}</button><button className="danger-text" disabled={busy} onClick={() => { void mutate(async () => {
-        const result = await action('/api/groups/revoke', 'POST', { chatId: group.id, revision: data.revision, groupRevision: group.groupRevision });
-        if (result.status !== 'pending_confirmation') throw new ApiError('CONFIRMATION_REQUIRED');
-        setConfirmation(result.confirmation);
-      }); }}>{t('groups.revoke')}</button></div></td></tr>)}
+      {data.items.map((group) => <tr key={group.id}>
+        <th scope="row">
+          <div className="cell-stack">
+            <span className="ai-pill-row"><span>{group.title || t('groups.unknownTitle')}</span><span className="ai-pill">{t(group.chatType === 'channel' ? 'groups.typeChannel' : 'groups.typeGroup')}</span></span>
+            <code>{group.id}</code>
+          </div>
+        </th>
+        <td><div className="cell-stack"><time dateTime={group.authorizedAt}>{date(group.authorizedAt)}</time><code>{group.authorizedBy}</code></div></td>
+        <td className="group-presence-cell"><span className={`state-badge ${group.present ? 'state-running' : ''}`}>{t(group.present ? 'groups.joined' : 'groups.notJoined')}</span></td>
+        <td className="group-action-cell"><div className="group-actions">
+          <button type="button" disabled={busy} onClick={() => setSendTarget({ id: group.id, title: group.title || String(group.id), text: '', silent: false })}>{t('groups.send')}</button>
+          <button className="danger-text" disabled={busy} onClick={() => { void mutate(async () => {
+            const result = await action('/api/groups/revoke', 'POST', { chatId: group.id, revision: data.revision, groupRevision: group.groupRevision });
+            if (result.status !== 'pending_confirmation') throw new ApiError('CONFIRMATION_REQUIRED');
+            setConfirmation(result.confirmation);
+          }); }}>{t('groups.revoke')}</button>
+        </div></td>
+      </tr>)}
     </tbody></table></div> : <div className="empty-state"><span className="empty-mark" aria-hidden="true">[ ]</span><h2>{t('groups.empty')}</h2><p>{t('groups.emptyHelp')}</p></div>}
     {Math.ceil(data.total / data.pageSize) > 1 && <div className="pagination"><button disabled={page === 0 || busy} onClick={() => setPage((value) => value - 1)}>{t('common:actions.previous')}</button><span>{t('groups.page', { page: page + 1, pages: Math.max(1, Math.ceil(data.total / data.pageSize)) })}</span><button disabled={(page + 1) * data.pageSize >= data.total || busy} onClick={() => setPage((value) => value + 1)}>{t('common:actions.next')}</button></div>}
-    <FabStack>
+    <PageActions>
       <button type="button" className="fab-btn" disabled={busy} title={t('common:actions.refresh')} aria-label={t('common:actions.refresh')} onClick={refresh}>
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M16.2 10a6.2 6.2 0 1 1-1.6-4.2" /><path d="M16.2 3.8v3.4h-3.4" /></svg>
       </button>
-    </FabStack>
+    </PageActions>
     {confirmation && <ConfirmDialog title={t('groups.revokeTitle')} danger busy={busy} confirm={t('groups.revoke')} onCancel={() => { setConfirmation(undefined); setError(undefined); }} onConfirm={() => { void mutate(async () => {
       try {
         const result = await query<{ notificationSent: boolean; left: boolean }>('/api/confirm', 'POST', { token: confirmation.token });
@@ -429,7 +442,26 @@ export function GroupsPage({ onDirty, timeZone = DEFAULT_BOT_TIME_ZONE }: { onDi
   </>;
 }
 
-export function SettingsPage({ onDirty }: { onDirty(value: boolean): void }) {
+export function SettingsPage({ onDirty, onSaved }: { onDirty(value: boolean): void; onSaved(preference: Preference): void }) {
+  const { t } = useTranslation();
+  const [preferencesDirty, setPreferencesDirty] = useState(false);
+  const [coreDirty, setCoreDirty] = useState(false);
+  useEffect(() => { onDirty(preferencesDirty || coreDirty); }, [preferencesDirty, coreDirty, onDirty]);
+  return <div className="settings-stack">
+    <section aria-labelledby="pref-section-title">
+      <h2 id="pref-section-title">{t('preferences.title')}</h2>
+      <p className="help">{t('preferences.description')}</p>
+      <PreferencesPage onDirty={setPreferencesDirty} onSaved={onSaved} />
+    </section>
+    <section aria-labelledby="core-section-title">
+      <h2 id="core-section-title">{t('settings.title')}</h2>
+      <p className="help">{t('settings.description')}</p>
+      <CoreSettings onDirty={setCoreDirty} />
+    </section>
+  </div>;
+}
+
+function CoreSettings({ onDirty }: { onDirty(value: boolean): void }) {
   const { t } = useTranslation();
   const [snapshot, setSnapshot] = useState<SettingsSnapshot>();
   const [defaultLanguage, setDefaultLanguage] = useState<Locale>('zh-CN');
@@ -561,7 +593,7 @@ export function ModulesPage({ configure, restoreScrollY = 0, onScrollRestored }:
   </article>)}</div>;
 }
 
-export function PreferencesPage({ onDirty, onSaved }: { onDirty(value: boolean): void; onSaved(preference: Preference): void }) {
+function PreferencesPage({ onDirty, onSaved }: { onDirty(value: boolean): void; onSaved(preference: Preference): void }) {
   const { data, error, refresh } = useResource<Preference>('/api/preferences');
   if (!data) return <Loading error={error} retry={refresh} />;
   return <PreferenceForm initial={data} onDirty={onDirty} onSaved={onSaved} />;

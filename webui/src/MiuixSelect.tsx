@@ -61,6 +61,7 @@ export function MiuixSelect({
       if (!rootRef.current?.contains(target) && !menuRef.current?.contains(target)) setOpen(false);
     }
     function handleKey(event: KeyboardEvent) {
+      if (event.key === 'Tab') setOpen(false);
       if (event.key === 'Escape') {
         setOpen(false);
         triggerRef.current?.focus();
@@ -124,9 +125,10 @@ export function MiuixSelect({
       {options.map((option, index) => {
         const isSelected = option.value === value;
         const isActive = index === activeIndex;
-        return <li key={option.value} role="option" aria-selected={isSelected}>
+        return <li key={option.value} id={`${listId}-${index}`} role="option" aria-selected={isSelected}>
           <button
             type="button"
+            tabIndex={-1}
             className={`miuix-select-option${isSelected ? ' selected' : ''}${isActive ? ' active' : ''}`}
             onMouseEnter={() => setActiveIndex(index)}
             onClick={() => pick(option.value)}
@@ -151,6 +153,7 @@ export function MiuixSelect({
       role="combobox"
       aria-haspopup="listbox"
       aria-expanded={open}
+      aria-activedescendant={open ? `${listId}-${activeIndex}` : undefined}
       aria-controls={listId}
       aria-label={ariaLabel}
       aria-describedby={ariaDescribedBy}

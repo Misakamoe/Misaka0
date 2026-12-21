@@ -25,6 +25,41 @@ function GaugeCard({ label, ratio, value, sub }: { label: string; ratio: number 
   </div>;
 }
 
+function HostStat({ label, ratio, value, detail, tone }: { label: string; ratio: number | null; value: string; detail: string; tone: 'cpu' | 'memory' }) {
+  const clamped = ratio === null ? null : Math.max(0, Math.min(1, ratio));
+  const angle = `${Math.round((clamped ?? 0) * 360)}deg`;
+  return <div className="host-stat">
+    <div className={`host-dial host-dial-${tone}`} role={clamped === null ? 'img' : 'meter'} aria-label={`${label}: ${value}`}
+      aria-valuemin={clamped === null ? undefined : 0} aria-valuemax={clamped === null ? undefined : 100}
+      aria-valuenow={clamped === null ? undefined : Math.round(clamped * 100)}
+      style={{ background: `conic-gradient(var(${tone === 'cpu' ? '--accent-hi' : '--goggle'}) 0deg ${angle}, var(--seg-off) ${angle} 360deg)` }}>
+      <span className="mono">{clamped === null ? '--' : `${Math.round(clamped * 100)}%`}</span>
+    </div>
+    <div className="host-stat-copy">
+      <span className="host-stat-label">{label}</span>
+      <strong className="mono">{value}</strong>
+      <small>{detail}</small>
+    </div>
+  </div>;
+}
+
+function CapacityStat({ label, value, capacity, ratio }: { label: string; value: string; capacity: string; ratio: number | null }) {
+  const clamped = ratio === null ? null : Math.max(0, Math.min(1, ratio));
+  const description = `${label}: ${value} / ${capacity}`;
+  return <div className="capacity-stat">
+    <div className="capacity-stat-head">
+      <span>{label}</span>
+      <strong className="mono">{clamped === null ? capacity : `${Math.round(clamped * 100)}%`}</strong>
+    </div>
+    <div className={`capacity-track${clamped === null ? ' is-indeterminate' : ''}`} role={clamped === null ? 'img' : 'meter'}
+      aria-label={description} aria-valuemin={clamped === null ? undefined : 0} aria-valuemax={clamped === null ? undefined : 100}
+      aria-valuenow={clamped === null ? undefined : Math.round(clamped * 100)}>
+      <span style={{ width: `${Math.round((clamped ?? 0) * 100)}%` }} />
+    </div>
+    <div className="capacity-stat-foot"><span className="mono">{value}</span><span>{capacity}</span></div>
+  </div>;
+}
+
 export function ResourceMetrics({ snapshot, timeZone = DEFAULT_BOT_TIME_ZONE }: { snapshot?: SystemMetricsSnapshot; timeZone?: string }) {
   const { t, i18n } = useTranslation();
   const r = (key: string, parameters: Record<string, unknown> = {}) => t(`common:resources.${key}`, parameters);
@@ -52,6 +87,10 @@ export function ResourceMetrics({ snapshot, timeZone = DEFAULT_BOT_TIME_ZONE }: 
   const sysMemRatio = sysMemUsed !== null && system.memoryTotalBytes ? sysMemUsed / system.memoryTotalBytes : null;
   const cgMemRatio = cgroup.version === 'v2' && cgroup.memoryLimit === 'limited' && cgroup.memoryCurrentBytes !== null && cgroup.memoryLimitBytes
     ? cgroup.memoryCurrentBytes / cgroup.memoryLimitBytes : null;
+  const cgCpuRatio = cgroup.version === 'v2' && cgroup.cpuLimit === 'limited' && cgroup.cpuPercent !== null && cgroup.cpuQuotaCores
+    ? cgroup.cpuPercent / (100 * cgroup.cpuQuotaCores) : null;
+  const cgSwapRatio = cgroup.version === 'v2' && cgroup.swapLimit === 'limited' && cgroup.swapCurrentBytes !== null && cgroup.swapLimitBytes
+    ? cgroup.swapCurrentBytes / cgroup.swapLimitBytes : null;
   const cgPidRatio = cgroup.version === 'v2' && cgroup.pidsLimitState === 'limited' && cgroup.pidsCurrent !== null && cgroup.pidsLimit
     ? cgroup.pidsCurrent / cgroup.pidsLimit : null;
 
@@ -62,6 +101,7 @@ export function ResourceMetrics({ snapshot, timeZone = DEFAULT_BOT_TIME_ZONE }: 
   const cgroupPidsAvailable = cgroupActive && cgroup.pidsCurrent !== null;
   const systemCpuAvailable = system.logicalCpus !== null && !(system.cpuPercent === null && snapshot.intervalSeconds !== null);
   const systemMemoryAvailable = system.memoryAvailableBytes !== null && system.memoryTotalBytes !== null;
+  const gaugeCount = [systemCpuAvailable, systemMemoryAvailable, cgroupMemoryAvailable, cgroupPidsAvailable, true].filter(Boolean).length;
 
   const systemRows: [string, string][] = [
     ...(systemCpuAvailable ? [['cpu', cpu(system.cpuPercent)] as [string, string]] : []),
@@ -105,7 +145,7 @@ export function ResourceMetrics({ snapshot, timeZone = DEFAULT_BOT_TIME_ZONE }: 
           {snapshot.intervalSeconds !== null && ` · ${Math.round(snapshot.intervalSeconds)}s`}
         </span>
       </div>
-      <div className="gauge-grid">
+      <div className={`gauge-grid gauge-count-${gaugeCount}`}>
         {systemCpuAvailable && <GaugeCard label={`${r('system')} · ${r('cpu')}`} ratio={sysCpuRatio} value={cpu(system.cpuPercent)} sub={`${numeric(system.logicalCpus)} CPU`} />}
         {systemMemoryAvailable && <GaugeCard label={`${r('system')} · ${r('memory')}`} ratio={sysMemRatio} value={bytes(sysMemUsed)} sub={`/ ${bytes(system.memoryTotalBytes)}`} />}
         {cgroupMemoryAvailable && <GaugeCard label={`${r('cgroup')} · ${r('memory')}`} ratio={cgMemRatio} value={bytes(cgroup.memoryCurrentBytes)} sub={limit(cgroup.memoryLimit, cgroup.memoryLimitBytes)} />}
@@ -122,8 +162,24 @@ export function ResourceMetrics({ snapshot, timeZone = DEFAULT_BOT_TIME_ZONE }: 
           </div>
           {group.note && <p className="telemetry-note">{group.note}</p>}
         </header>
+        {group.key === 'system' && <div className="host-statboard">
+          {systemCpuAvailable && <HostStat label={r('cpu')} ratio={sysCpuRatio} value={cpu(system.cpuPercent)}
+            detail={`${numeric(system.logicalCpus)} CPU`} tone="cpu" />}
+          {systemMemoryAvailable && <HostStat label={r('memory')} ratio={sysMemRatio} value={bytes(sysMemUsed)}
+            detail={`/ ${bytes(system.memoryTotalBytes)}`} tone="memory" />}
+        </div>}
+        {group.key === 'cgroup' && <div className="capacity-board">
+          {cgroupCpuAvailable && <CapacityStat label={r('cpu')} value={cpu(cgroup.cpuPercent, cgroup.cpuIntervalSeconds)}
+            capacity={limit(cgroup.cpuLimit, cgroup.cpuQuotaCores, value => r('cores', { value: numeric(value) }))} ratio={cgCpuRatio} />}
+          {cgroupMemoryAvailable && <CapacityStat label={r('memory')} value={bytes(cgroup.memoryCurrentBytes)}
+            capacity={limit(cgroup.memoryLimit, cgroup.memoryLimitBytes)} ratio={cgMemRatio} />}
+          {cgroupSwapAvailable && <CapacityStat label={r('swap')} value={bytes(cgroup.swapCurrentBytes)}
+            capacity={limit(cgroup.swapLimit, cgroup.swapLimitBytes)} ratio={cgSwapRatio} />}
+          {cgroupPidsAvailable && <CapacityStat label={r('pids')} value={numeric(cgroup.pidsCurrent)}
+            capacity={limit(cgroup.pidsLimitState, cgroup.pidsLimit, numeric)} ratio={cgPidRatio} />}
+        </div>}
         <dl className="telemetry-list">
-          {group.rows.map(([key, value]) => <div className="telemetry-row" key={key}>
+          {group.rows.filter(([key]) => group.key === 'system' ? key !== 'cpu' && key !== 'memory' : !['cpu', 'memory', 'swap', 'pids'].includes(key)).map(([key, value]) => <div className="telemetry-row" key={key}>
             <dt>{r(key)}</dt><dd className="mono">{value}</dd>
           </div>)}
         </dl>

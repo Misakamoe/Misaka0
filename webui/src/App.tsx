@@ -6,9 +6,9 @@ import { DEFAULT_BOT_TIME_ZONE } from '../../shared/time';
 import { ApiError, clearSession, errorCode, establishSession, exchangeMiniApp, loginMethods, request } from './api';
 import { AcademyCityBackdrop } from './AcademyCityBackdrop';
 import { ConfirmDialog } from './ConfirmDialog';
-import { FabStack } from './FabStack';
+import { PageActions, ToolbarTarget } from './PageActions';
 import { MiuixSelect } from './MiuixSelect';
-import { GroupsPage, ModulesPage, PreferencesPage, SettingsPage, StatusPage } from './pages';
+import { GroupsPage, ModulesPage, SettingsPage, StatusPage } from './pages';
 import { telegram, useTheme } from './platform';
 import i18n from './i18n';
 
@@ -70,6 +70,7 @@ export function App() {
   const [methods, setMethods] = useState<Awaited<ReturnType<typeof loginMethods>>>();
   const [methodsError, setMethodsError] = useState<string>();
   const [page, setPage] = useState<Page>('status');
+  const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   const [moduleId, setModuleId] = useState<string>();
   const modulesScrollY = useRef(0);
   const [dirty, setDirty] = useState(false);
@@ -128,6 +129,11 @@ export function App() {
     setPage(next); setModuleId(undefined);
   }
   useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    if (page !== 'modules') modulesScrollY.current = 0;
+  }, [page]);
+
+  useEffect(() => {
     if (!telegram) return;
     const back = () => {
       if (dirty) setDestination(moduleId ? 'modules' : 'status');
@@ -152,39 +158,34 @@ export function App() {
   return <><AcademyCityBackdrop /><div className="app-shell">
     <a className="skip-link" href="#main">{t('nav.skip')}</a>
     <header className="topbar">
-      <div className="topbar-left"><span className="brand"><BrandMark />{t('common:appName')}</span><span className="tagline">{t('tagline')}</span></div>
-      <div className="topbar-right">{!telegram && <button type="button" onClick={() => setLogout(true)}>{t('common:actions.logout')}</button>}</div>
+      <div className="topbar-left"><BrandMark /><h1>{t(`nav.${page}`)}</h1></div>
+      <div className="topbar-right">
+        <div className="page-actions" ref={setToolbar} />
+        {!telegram && <button type="button" className="logout-button" title={t('common:actions.logout')} aria-label={t('common:actions.logout')} onClick={() => setLogout(true)}>
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 3H4v14h5M8 10h9m-3.5-3.5L17 10l-3.5 3.5" /></svg>
+          <span>{t('common:actions.logout')}</span>
+        </button>}
+      </div>
     </header>
     <aside className="sidebar"><div className="brand"><BrandMark />{t('common:appName')}</div><p className="sidebar-caption">{t('tagline')}</p>
       <nav aria-label={t('nav.label')}>{pages.map((item) => <button key={item} aria-current={page === item ? 'page' : undefined} onClick={() => navigate(item)}><NavIcon page={item} /><span>{t(`nav.${item}`)}</span></button>)}</nav>
       <div className="sidebar-bottom"><span className="help">{t(telegram ? 'auth.miniapp' : 'auth.browser')}</span><span className="mono">{auth.me.user.id}</span></div>
     </aside>
-    <main id="main" className="main-content" tabIndex={-1}>
+    <ToolbarTarget value={toolbar}><main id="main" className="main-content" tabIndex={-1}>
       <div className="term-eyebrow mono" aria-hidden="true">{pageHeaders[page]}</div>
       {page === 'status' && <StatusPage timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} />}
       {page === 'groups' && <GroupsPage onDirty={setDirty} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} />}
-      {page === 'settings' && <div className="settings-stack">
-        <section aria-labelledby="pref-section-title">
-          <h2 id="pref-section-title">{t('preferences.title')}</h2>
-          <p className="help" style={{ marginBottom: 12 }}>{t('preferences.description')}</p>
-          <PreferencesPage onDirty={setDirty} onSaved={(preference) => { setAuth({ state: 'authenticated', me: { ...auth.me, ...preference } }); void i18n.changeLanguage(preference.resolvedLanguage); }} />
-        </section>
-        <section aria-labelledby="core-section-title">
-          <h2 id="core-section-title">{t('settings.title')}</h2>
-          <p className="help" style={{ marginBottom: 12 }}>{t('settings.description')}</p>
-          <SettingsPage onDirty={setDirty} />
-        </section>
-      </div>}
+      {page === 'settings' && <SettingsPage onDirty={setDirty} onSaved={(preference) => { setAuth({ state: 'authenticated', me: { ...auth.me, ...preference } }); void i18n.changeLanguage(preference.resolvedLanguage); }} />}
       {page === 'ai' && <Suspense fallback={<p role="status">{t('state.loading')}</p>}><AiAdminPage onDirty={setDirty} clearSensitive={logout || destination !== undefined} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} currentUser={auth.me.user} /></Suspense>}
       {page === 'modules' && (moduleId ? <>
         <Suspense fallback={<p role="status">{t('state.loading')}</p>}><ModuleConfigPage moduleId={moduleId} onDirty={setDirty} /></Suspense>
-        <FabStack>
+        <PageActions>
           <button type="button" className="fab-btn" title={t('modules.back')} aria-label={t('modules.back')} onClick={() => navigate('modules')}>
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15.5 10h-11M9 5.5L4.5 10 9 14.5" /></svg>
           </button>
-        </FabStack>
+        </PageActions>
       </> : <ModulesPage configure={openModule} restoreScrollY={modulesScrollY.current} onScrollRestored={() => { modulesScrollY.current = 0; }} />)}
-    </main>
+    </main></ToolbarTarget>
     {destination && <ConfirmDialog title={t('state.leaveTitle')} confirm={t('state.discard')} onCancel={() => setDestination(undefined)} onConfirm={() => { setDirty(false); setPage(destination); setModuleId(undefined); setDestination(undefined); }}><p>{t('state.leaveHelp')}</p></ConfirmDialog>}
     {logout && <ConfirmDialog title={t('auth.logoutTitle')} confirm={t('common:actions.logout')} busy={busy} onCancel={() => setLogout(false)} onConfirm={() => {
       if (busy) return; setBusy(true);

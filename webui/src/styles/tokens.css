@@ -53,6 +53,14 @@
   --tg-inset-bottom: 0px;
   --tg-inset-left: 0px;
   --tg-inset-right: 0px;
+  --tg-native-top: calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px));
+  --tg-native-right: calc(var(--tg-safe-area-inset-right, 0px) + var(--tg-content-safe-area-inset-right, 0px));
+  --tg-native-bottom: calc(var(--tg-safe-area-inset-bottom, 0px) + var(--tg-content-safe-area-inset-bottom, 0px));
+  --tg-native-left: calc(var(--tg-safe-area-inset-left, 0px) + var(--tg-content-safe-area-inset-left, 0px));
+  --safe-top: max(env(safe-area-inset-top), var(--tg-inset-top), var(--tg-native-top));
+  --safe-right: max(env(safe-area-inset-right), var(--tg-inset-right), var(--tg-native-right));
+  --safe-bottom: max(env(safe-area-inset-bottom), var(--tg-inset-bottom), var(--tg-native-bottom));
+  --safe-left: max(env(safe-area-inset-left), var(--tg-inset-left), var(--tg-native-left));
 
 
   --map-base: #02050b;

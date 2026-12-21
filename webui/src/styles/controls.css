@@ -240,6 +240,19 @@ input[type='checkbox']:focus-visible {
   outline: none;
 }
 
+.checkbox,
+.checkbox-label {
+  display: inline-flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  margin: 0;
+  padding: 6px 2px;
+  cursor: pointer;
+  font-weight: 500;
+  color: var(--text);
+}
 
 .miuix-select {
   position: relative;

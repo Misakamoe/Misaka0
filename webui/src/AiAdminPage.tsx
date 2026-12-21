@@ -8,7 +8,7 @@ import { action, ApiError, errorCode, query } from './api';
 import { AiSetupForm } from './AiSetupForm';
 import { AiToolSelector, type AiToolPickerState } from './AiToolPicker';
 import { ConfirmDialog } from './ConfirmDialog';
-import { FabStack } from './FabStack';
+import { PageActions } from './PageActions';
 import { ProviderPanel } from './ai/ProviderPanel';
 import { PresetPanel } from './ai/PresetPanel';
 import { TasksPanel } from './ai/TasksPanel';
@@ -92,6 +92,7 @@ export function AiAdminPage({
   const [data, setData] = useState<AiAdminSnapshot>();
   const [version, setVersion] = useState(0);
   const [tab, setTab] = useState<AiTab>('models');
+  const [destination, setDestination] = useState<AiTab | 'reload' | 'manual'>();
   const [skipQuickSetup, setSkipQuickSetup] = useState(false);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -107,7 +108,8 @@ export function AiAdminPage({
   const [confirmDisable, setConfirmDisable] = useState(false);
   const [pending, setPending] = useState<{ confirmation: Confirmation; resolve(): void; reject(error: ApiError): void }>();
 
-  useEffect(() => { onDirty(childDirty || (tab === 'models' && (providerDirty || presetDirty))); }, [childDirty, providerDirty, presetDirty, tab, onDirty]);
+  const dirty = childDirty || providerDirty || presetDirty;
+  useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
 
   useEffect(() => {
     let active = true;
@@ -161,10 +163,26 @@ export function AiAdminPage({
   function reload() {
     setData(undefined);
     setChildDirty(false);
+    setProviderDirty(false);
+    setPresetDirty(false);
     setSaved(false);
     setError(undefined);
     setVersion(value => value + 1);
     setToolsVersion(value => value + 1);
+  }
+
+  function navigate(next: AiTab | 'reload' | 'manual', discard = false) {
+    if (next === tab || busy || pending || extensionBusy) return;
+    if (dirty && !discard) { setDestination(next); return; }
+    setDestination(undefined);
+    if (next === 'reload') { reload(); return; }
+    setChildDirty(false);
+    setProviderDirty(false);
+    setPresetDirty(false);
+    setSaved(false);
+    setError(undefined);
+    if (next === 'manual') setSkipQuickSetup(true);
+    else setTab(next);
   }
 
   async function saveSettings(next: AiSettings, credentials?: AiCredentialChange[]) {
@@ -182,7 +200,8 @@ export function AiAdminPage({
       : <p className="loading" role="status">{t('state.loading')}</p>;
   }
 
-  const locked = busy || Boolean(pending) || extensionBusy || !data.status.available;
+  const changing = busy || Boolean(pending) || extensionBusy;
+  const locked = changing || !data.status.available;
   const fresh = !skipQuickSetup && !data.settings.enabled && !data.settings.providers.length && !data.settings.presets.length && !data.settings.grants.length;
   const search = data.settings.search;
   const searchEngine = search ? resolveSearchEngine(search) : undefined;
@@ -207,11 +226,18 @@ export function AiAdminPage({
     { id: 'conversations', label: t('ai.tabs.conversations') },
     { id: 'env', label: t('ai.tabs.envVars') },
   ];
+  const mainTab = tabs.some(item => item.id === tab);
+  const shortcuts = [
+    { id: 'skills', label: t('ai.extensions.counts.skills') },
+    { id: 'mcp', label: t('ai.extensions.counts.mcp') },
+    { id: 'tools', label: t('ai.toolPicker.title') },
+    { id: 'other', label: t('ai.other.tab') },
+  ] as const;
 
   return <div className="ai-panel">
     {error && <div className="notice error" role="alert">
       <p>{t(`common:errors.${error}`)}</p>
-      {error === 'CONFLICT' && <button type="button" onClick={reload}>{t('common:actions.refresh')}</button>}
+      {error === 'CONFLICT' && <button type="button" onClick={() => navigate('reload')}>{t('common:actions.refresh')}</button>}
     </div>}
     {saved && <p role="status" className="notice">{t('state.saved')}</p>}
     {!data.status.available && <p className="notice error">{t('ai.storageUnavailable')}</p>}
@@ -231,26 +257,11 @@ export function AiAdminPage({
       </div>
       <div className="ai-overview-actions">
         {data.settings.enabled
-          ? <button type="button" className="danger-text" disabled={locked} onClick={() => setConfirmDisable(true)}>{t('ai.disable')}</button>
-          : <button type="button" className="primary" disabled={locked || !data.settings.providers.length} onClick={() => void saveSettings({ ...data.settings, enabled: true }).catch(() => {})}>{t('ai.enable')}</button>}
-        {!fresh && <>
-          <button type="button" className={tab === 'skills' ? 'primary' : undefined} aria-pressed={tab === 'skills'}
-            onClick={() => { setTab(current => current === 'skills' ? 'models' : 'skills'); setChildDirty(false); setSaved(false); }}>
-            {t('ai.extensions.counts.skills')}
-          </button>
-          <button type="button" className={tab === 'mcp' ? 'primary' : undefined} aria-pressed={tab === 'mcp'}
-            onClick={() => { setTab(current => current === 'mcp' ? 'models' : 'mcp'); setChildDirty(false); setSaved(false); }}>
-            {t('ai.extensions.counts.mcp')}
-          </button>
-          <button type="button" className={tab === 'tools' ? 'primary' : undefined} aria-pressed={tab === 'tools'}
-            onClick={() => { setTab(current => current === 'tools' ? 'models' : 'tools'); setChildDirty(false); setSaved(false); }}>
-            {t('ai.toolPicker.title')}
-          </button>
-          <button type="button" className={tab === 'other' ? 'primary' : undefined} aria-pressed={tab === 'other'}
-            onClick={() => { setTab(current => current === 'other' ? 'models' : 'other'); setChildDirty(false); setSaved(false); }}>
-            {t('ai.other.tab')}
-          </button>
-        </>}
+          ? <button type="button" className="danger-text" disabled={locked || dirty} onClick={() => setConfirmDisable(true)}>{t('ai.disable')}</button>
+          : <button type="button" className="primary" disabled={locked || dirty || !data.settings.providers.length} onClick={() => void saveSettings({ ...data.settings, enabled: true }).catch(() => {})}>{t('ai.enable')}</button>}
+        {!fresh && shortcuts.map(({ id, label }) => <button key={id} type="button" id={`ai-quick-${id}`}
+          className={tab === id ? 'primary' : undefined} aria-pressed={tab === id} disabled={changing}
+          onClick={() => navigate(tab === id ? 'models' : id)}>{label}</button>)}
       </div>
     </section>
 
@@ -258,16 +269,30 @@ export function AiAdminPage({
       <AiSetupForm key={`setup-${data.revision}-${version}`} revision={data.revision} disabled={locked} clearSensitive={clearSensitive}
         onDirty={setChildDirty} onSave={input => mutate('/api/ai/setup', 'POST', input)} />
       <p style={{ marginTop: 12 }}>
-        <button type="button" className="text-button" onClick={() => setSkipQuickSetup(true)}>{t('ai.manualSetup')}</button>
+        <button type="button" className="text-button" disabled={changing} onClick={() => navigate('manual')}>{t('ai.manualSetup')}</button>
       </p>
     </> : <>
-      <div className="ai-tabs" role="tablist" aria-label={t('ai.title')}>
-        {tabs.map(item => <button key={item.id} type="button" role="tab" aria-selected={tab === item.id}
-          onClick={() => { setTab(item.id); setChildDirty(false); setSaved(false); }}>
+      <div className="ai-tabs" role={mainTab ? 'tablist' : undefined} aria-label={t('ai.title')}>
+        {tabs.map((item, index) => <button key={item.id} id={`ai-tab-${item.id}`} type="button"
+          role={mainTab ? 'tab' : undefined} aria-selected={mainTab ? tab === item.id : undefined}
+          aria-current={!mainTab && tab === item.id ? 'page' : undefined}
+          aria-controls={mainTab ? 'ai-tab-panel' : undefined} tabIndex={!mainTab || tab === item.id ? 0 : -1} disabled={changing} onClick={() => navigate(item.id)}
+          onKeyDown={event => {
+            if (!mainTab) return;
+            const next = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: tabs.length - 1 }[event.key];
+            if (next === undefined) return;
+            event.preventDefault();
+            const buttons = event.currentTarget.parentElement?.querySelectorAll('button');
+            const target = (next + tabs.length) % tabs.length;
+            buttons?.[target]?.focus();
+            const item = tabs[target];
+            if (item) navigate(item.id);
+          }}>
           {item.label}
         </button>)}
       </div>
 
+      <div role={mainTab ? 'tabpanel' : 'region'} id="ai-tab-panel" aria-labelledby={mainTab ? `ai-tab-${tab}` : `ai-quick-${tab}`}>
       {tab === 'models' && <div className="ai-stack">
         <ProviderPanel key={`providers-${data.revision}-${version}`} settings={data.settings} credentials={data.credentials}
           disabled={locked} clearSensitive={clearSensitive} onDirty={setProviderDirty} onSave={saveSettings} />
@@ -311,8 +336,10 @@ export function AiAdminPage({
           disabled={locked} onDirty={setChildDirty} onBusy={setExtensionBusy} onReload={reload}
           onActivate={(next, credentials) => saveSettings(next, credentials)} />
       </Suspense>}
+      </div>
     </>}
 
+    {destination && <ConfirmDialog title={t('state.leaveTitle')} confirm={t('state.discard')} onCancel={() => setDestination(undefined)} onConfirm={() => navigate(destination, true)}><p>{t('state.leaveHelp')}</p></ConfirmDialog>}
     {confirmDisable && <ConfirmDialog title={t('ai.disableTitle')} danger confirm={t('ai.disable')} onCancel={() => setConfirmDisable(false)} onConfirm={() => {
       setConfirmDisable(false);
       void mutate('/api/ai/disable', 'POST', { revision: data.revision }).catch(() => {});
@@ -325,10 +352,10 @@ export function AiAdminPage({
         .catch((failure: unknown) => pending.reject(failure instanceof ApiError ? failure : new ApiError(errorCode(failure))))
         .finally(() => { setPending(undefined); setBusy(false); });
     }}><p>{t('ai.confirmHelp')}</p></ConfirmDialog>}
-    <FabStack>
-      <button type="button" className="fab-btn" disabled={busy || Boolean(pending) || extensionBusy} title={t('common:actions.refresh')} aria-label={t('common:actions.refresh')} onClick={reload}>
+    <PageActions>
+      <button type="button" className="fab-btn" disabled={changing} title={t('common:actions.refresh')} aria-label={t('common:actions.refresh')} onClick={() => navigate('reload')}>
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M16.2 10a6.2 6.2 0 1 1-1.6-4.2" /><path d="M16.2 3.8v3.4h-3.4" /></svg>
       </button>
-    </FabStack>
+    </PageActions>
   </div>;
 }
