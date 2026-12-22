@@ -320,7 +320,7 @@
         "sprites_status": "Sandbox status",
         "ai_extensions_list": "List extensions",
         "ai_files_from_sticker": "Import sticker file",
-        "ai_files_deliver": "Send cached image",
+        "ai_files_deliver": "Send file",
         "ai_ui_choices": "Send choice buttons",
         "ai_admin_inspect": "Inspect AI diagnostics",
         "ai_admin_settings_update": "Update AI settings",

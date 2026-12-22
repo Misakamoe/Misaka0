@@ -442,6 +442,31 @@ describe('AI delivery control lane', () => {
     expect(f.calls.find(call => call.method === 'sendDocument')!.payload).toMatchObject({ chat_id: 3, protect_content: true });
   });
 
+  it('supports caption and asDocument override on delivery.file and formats file status labels', async () => {
+    const f = fixture(); const signal = new AbortController().signal; const destination = target();
+    await f.delivery().started(destination, signal);
+    await f.delivery().status?.(destination, { phase: 'tool', tool: 'ai.files.deliver', detail: 'report.md' }, signal);
+    await vi.waitFor(() => expect(f.calls.at(-1)!.payload).toMatchObject({
+      rich_message: { blocks: [{ type: 'thinking', text: expect.stringContaining('Sending file: report.md') }] },
+    }));
+    await f.delivery().file(destination, {
+      bytes: Buffer.from('png bytes'), name: 'raw.png', mimeType: 'image/png', protectContent: false, caption: 'Original file', asDocument: true,
+    }, signal);
+    expect(f.calls.find(call => call.method === 'sendDocument')!.payload).toMatchObject({
+      chat_id: 3, protect_content: false, caption: 'Original file', disable_content_type_detection: true,
+    });
+    expect(f.calls.some(call => call.method === 'sendPhoto')).toBe(false);
+    await f.delivery().file(destination, {
+      bytes: Buffer.from('jpg bytes'), name: 'preview.jpg', mimeType: 'image/jpeg', protectContent: false, caption: 'Photo caption',
+    }, signal);
+    expect(f.calls.find(call => call.method === 'sendPhoto')!.payload).toMatchObject({
+      chat_id: 3, protect_content: false, caption: 'Photo caption',
+    });
+    await expect(f.delivery().file(destination, {
+      bytes: Buffer.from('x'), name: 'a.txt', mimeType: 'text/plain', caption: 'a'.repeat(1025),
+    }, signal)).rejects.toMatchObject({ code: 'INVALID_OUTPUT' });
+  });
+
   it('binds native stop without from to bot/chat/actual thread/draft and the stored initiating actor', async () => {
     const f = fixture(); const s = new AbortController().signal;
     await f.delivery().started(target(3, 7), s);

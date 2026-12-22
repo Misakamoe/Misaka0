@@ -285,6 +285,8 @@
     "statusMcp": "MCP ツールを実行中…",
     "statusSkills": "スキルを読み込み中…",
     "statusChoices": "選択肢を送信中…",
+    "statusFile": "ファイルを送信中…",
+    "statusFileDetail": "ファイル送信中：{{detail}}",
     "statusTool": "{{tool}} を実行中…",
     "memoryItem": "{{index}}. {{name}}（v{{revision}}）",
     "resume": "再開",

@@ -384,6 +384,124 @@ describe('web fetch image extraction and direct image download', () => {
     });
   });
 
+  it('creates and sends UTF-8 and base64 files via ai.files.deliver, supports >32 KiB payloads, and re-delivers cached non-image documents', async () => {
+    const core = await coreFixture();
+    cleanups.push(core.close);
+    const results: unknown[] = [];
+    const largeCsv = `id,name\n${Array.from({ length: 3000 }, (_, i) => `${i + 1},misaka-${i + 1}`).join('\n')}`;
+    expect(Buffer.byteLength(largeCsv, 'utf8')).toBeGreaterThan(32_768);
+    let step = 0;
+    let firstRef = '';
+    const provider = vi.fn((): AiProvider => ({
+      generate: async request => {
+        step++;
+        const tool = request.tools![0]!.name;
+        if (step === 1) {
+          return {
+            text: '',
+            toolCalls: [
+              { id: 'c1', name: tool, arguments: { filename: '月度报告.md', content: '# 报告\n\n测试内容', caption: '这是本月报告' } },
+              { id: 'c2', name: tool, arguments: { filename: 'chart.png', content: TINY_PNG.toString('base64'), encoding: 'base64', asDocument: true, caption: '原图文件' } },
+              { id: 'c3', name: tool, arguments: { filename: 'fake.png', content: 'not a real png', encoding: 'utf8' } },
+              { id: 'c4', name: tool, arguments: { filename: 'large.csv', content: largeCsv } },
+              { id: 'c5', name: tool, arguments: { filename: 'bad.bin', content: 'not!valid@base64', encoding: 'base64' } },
+              { id: 'c6', name: tool, arguments: { filename: '../escape.txt', content: 'nope' } },
+            ],
+            usage: { inputTokens: 20, outputTokens: 10, billable: false },
+            continuation: {
+              version: 1, protocol: 'openai-responses', origin: 'https://api.openai.com', model: 'chat-model', binding: 'b1', records: [],
+              pending: ['c1', 'c2', 'c3', 'c4', 'c5', 'c6'].map(id => ({ id, name: tool })),
+            },
+          };
+        }
+        if (step === 2) {
+          results.push(...(request.toolResults ?? []).map(item => item.result));
+          const first = request.toolResults?.[0]?.result as { status: string; data?: { reference?: string } } | undefined;
+          firstRef = first?.data?.reference ?? '';
+          return {
+            text: '',
+            toolCalls: [
+              { id: 'c7', name: tool, arguments: { reference: firstRef, filename: '报告副本.md', caption: '重发文档' } },
+            ],
+            usage: { inputTokens: 20, outputTokens: 10, billable: false },
+            continuation: {
+              version: 1, protocol: 'openai-responses', origin: 'https://api.openai.com', model: 'chat-model', binding: 'b1', records: [],
+              pending: [{ id: 'c7', name: tool }],
+            },
+          };
+        }
+        results.push(...(request.toolResults ?? []).map(item => item.result));
+        return { text: 'All files delivered.', toolCalls: [], usage: { inputTokens: 10, outputTokens: 5, billable: false } };
+      },
+    }));
+    const ai = new AiService({
+      config: { botToken: '12345:TEST_TOKEN', adminIds: [1], dataDir: core.directory, logLevel: 'silent', pollingTimeout: 1, requestTimeout: 5, dropPendingUpdates: false, web: { enabled: false, host: '127.0.0.1', port: 8080 }, ai: { secrets: { TEST_KEY: 'sk-test-123456' } } },
+      access: core.access,
+      provider,
+    });
+    const executor = new ActionExecutor({
+      access: core.access, configuration: core.configuration, aliases: core.aliases, rss: core.rss, rate: core.rate,
+      weather: core.weather, stickers: core.stickers, subconv: core.subconv, effects: core.effects, ai,
+      status: () => ({ uptimeSeconds: 1, updateCount: 0, authorizedGroupCount: 0, polling: 'running', http: 'disabled', lastApiError: null }),
+      aiPolicy: { available: ctx => ai.available(ctx), authorize: (ctx, id, eff) => ai.authorize(ctx, id, eff), approvalExempt: (ctx, id) => ai.approvalExempt(ctx, id) },
+    });
+    ai.attachExecutor(executor);
+    let msgId = 300;
+    const sentFiles: Array<{ name: string; mimeType: string; size: number; caption?: string; asDocument?: boolean; protectContent?: boolean; text?: string }> = [];
+    const delivery: AiDelivery = {
+      started: vi.fn(async () => {}),
+      status: vi.fn(async () => {}),
+      reasoning: vi.fn(async () => {}),
+      progress: vi.fn(async () => {}),
+      approval: vi.fn(async () => {}),
+      completed: vi.fn(async () => ++msgId),
+      failed: vi.fn(async () => {}),
+      file: vi.fn(async (_target, file) => {
+        if ('bytes' in file && file.bytes) {
+          sentFiles.push({
+            name: file.name,
+            mimeType: file.mimeType,
+            size: file.bytes.byteLength,
+            caption: file.caption,
+            asDocument: file.asDocument,
+            protectContent: file.protectContent,
+            text: file.mimeType.startsWith('text/') ? Buffer.from(file.bytes).toString('utf8') : undefined,
+          });
+        }
+        return ++msgId;
+      }),
+      retire: vi.fn(async () => {}),
+    };
+    ai.attachTelegram(delivery, vi.fn(async () => TINY_PNG));
+    await ai.initialize();
+    cleanups.push(() => ai.stop());
+    const user = createInvocation({ actorId: 1, botId: 12345, source: 'telegram', language: 'zh-CN', chat: { id: 1, type: 'private' } });
+    ai.data(user).updateSettings(aiSettingsSchema.parse({
+      ...aiDefaults(),
+      enabled: true,
+      providers: [{ id: 'p1', enabled: true, protocol: 'openai-responses', baseUrl: 'https://api.openai.com/v1', allowedOrigins: ['https://api.openai.com'], credentialRef: 'env:TEST_KEY' }],
+      presets: [{ id: 'chat', providerId: 'p1', model: 'chat-model', inputCapabilities: ['text', 'image', 'document'], outputCapabilities: ['text'], tools: ['ai.files.deliver'], budget: { maxInputTokens: 65536, maxOutputTokens: 2048, maxToolCalls: 10, maxDurationMs: 10000 } }],
+      grants: [{ id: 'g1', kind: 'private', subjectId: 1, presetId: 'chat' }],
+    }), 0);
+    const started = ai.startRun(user, { text: 'send me generated files', attachments: [] });
+    await vi.waitFor(() => expect(ai.runView(user, started.runId).state).toBe('completed'));
+
+    expect(sentFiles).toHaveLength(5);
+    expect(sentFiles[0]).toMatchObject({ name: '月度报告.md', mimeType: 'text/markdown', caption: '这是本月报告', protectContent: false, text: '# 报告\n\n测试内容' });
+    expect(sentFiles[1]).toMatchObject({ name: 'chart.png', mimeType: 'image/png', size: TINY_PNG.byteLength, caption: '原图文件', asDocument: true, protectContent: false });
+    expect(sentFiles[2]).toMatchObject({ name: 'fake.png', mimeType: 'image/png', asDocument: true, protectContent: false });
+    expect(sentFiles[3]).toMatchObject({ name: 'large.csv', mimeType: 'text/csv', size: Buffer.byteLength(largeCsv, 'utf8'), protectContent: false });
+    expect(sentFiles[4]).toMatchObject({ name: '报告副本.md', mimeType: 'text/markdown', caption: '重发文档', protectContent: false, text: '# 报告\n\n测试内容' });
+
+    expect(results[0]).toMatchObject({ status: 'succeeded', data: { reference: firstRef, name: '月度报告.md', mimeType: 'text/markdown', delivered: true } });
+    expect(results[1]).toMatchObject({ status: 'succeeded', data: { name: 'chart.png', mimeType: 'image/png', size: TINY_PNG.byteLength, delivered: true } });
+    expect(results[2]).toMatchObject({ status: 'succeeded', data: { name: 'fake.png', mimeType: 'image/png', delivered: true } });
+    expect(results[3]).toMatchObject({ status: 'succeeded', data: { name: 'large.csv', mimeType: 'text/csv', delivered: true } });
+    expect(results[4]).toMatchObject({ status: 'failed', error: { code: 'INVALID_INPUT' } });
+    expect(results[5]).toMatchObject({ status: 'rejected', error: { code: 'INVALID_INPUT' } });
+    expect(results[6]).toMatchObject({ status: 'succeeded', data: { reference: firstRef, name: '报告副本.md', mimeType: 'text/markdown', delivered: true } });
+  });
+
   it('races DuckDuckGo with Yahoo, skips ddg-lite after 202 rate limit, surfaces QUOTA, and reports unrecognized fields on INVALID_INPUT', async () => {
     const requested: string[] = [];
     const retrieval = createWebRetrieval({

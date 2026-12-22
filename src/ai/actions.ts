@@ -455,6 +455,22 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
     input: z.strictObject({ sourceRef: z.string().regex(/^[a-f0-9]{24}$/) }),
     output: z.strictObject({ reference: aiOpaqueIdSchema, name: z.string().max(128), mimeType: z.string().max(128), size: z.number().int().positive().max(1_048_576) }),
     execute: (input, context) => service.importSticker(context, input.sourceRef) });
+  const deliverFileInput = z.strictObject({
+    reference: aiOpaqueIdSchema.optional(),
+    filename: z.string().min(1).max(128).refine(value => {
+      const trimmed = value.trim();
+      return Boolean(trimmed) && trimmed !== '.' && trimmed !== '..' && !/[\\/]|[\p{Cc}]/u.test(trimmed);
+    }, { message: 'INVALID_INPUT' }).optional(),
+    content: z.string().min(1).max(196_608).optional(),
+    encoding: z.enum(['utf8', 'base64']).default('utf8'),
+    mimeType: z.string().min(1).max(128).regex(/^[a-z0-9][a-z0-9!#$&^_.+-]{0,62}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,62}$/i).optional(),
+    caption: z.string().max(1024).refine(value => !Array.from(value).some(c => {
+      const code = c.charCodeAt(0);
+      return (code < 32 && code !== 9 && code !== 10 && code !== 13) || code === 127;
+    }), { message: 'INVALID_INPUT' }).optional(),
+    asDocument: z.boolean().optional(),
+  }).refine(input => (input.reference !== undefined) !== (input.content !== undefined)
+    && (input.content === undefined || input.filename !== undefined), { message: 'INVALID_INPUT' });
   executor.register({
     id: 'ai.files.deliver',
     scopes: ['private', 'group'],
@@ -463,17 +479,17 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
     effect: 'read',
     timeoutMs: 30_000,
     aiVisible: true,
-    aiDescription: 'Deliver an unexpired owned cached image reference (from earlier user uploads, fetched images, or AI-generated images) directly to the current chat without regenerating or refetching it.',
-    input: z.strictObject({ reference: aiOpaqueIdSchema }),
+    aiDescription: 'Send a file directly to the current Telegram chat. Either (1) create and send a new file by passing filename + content (UTF-8 text such as Markdown/code/CSV/JSON/HTML/scripts, or base64 binary up to ~192 KiB, with optional mimeType), or (2) re-deliver an unexpired owned cached attachment by passing reference (any image, audio, or document; optional filename override). Supports optional caption (up to 1024 chars) and asDocument=true to send images/audio as uncompressed files.',
+    input: deliverFileInput,
     output: z.strictObject({
-      reference: aiOpaqueIdSchema,
+      reference: aiOpaqueIdSchema.optional(),
       name: z.string().max(128),
-      mimeType: z.string().max(64),
+      mimeType: z.string().max(128),
       size: z.number().int().positive(),
       delivered: z.boolean(),
       expiresAt: z.iso.datetime().optional(),
     }),
-    execute: (input, context) => service.deliverCachedFile(context, input.reference),
+    execute: (input, context) => service.deliverFile(context, input),
   });
   const trimAtBoundary = (value: string, maxChars: number): { text: string; cut: boolean } => {
     const chars = Array.from(value);

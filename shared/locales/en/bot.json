@@ -285,6 +285,8 @@
     "statusMcp": "Calling MCP tool…",
     "statusSkills": "Loading skill…",
     "statusChoices": "Sending options…",
+    "statusFile": "Sending file…",
+    "statusFileDetail": "Sending file: {{detail}}",
     "statusTool": "Running {{tool}}…",
     "memoryItem": "{{index}}. {{name}} (v{{revision}})",
     "resume": "Resume",

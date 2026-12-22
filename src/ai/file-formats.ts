@@ -101,6 +101,41 @@ const EXT_TO_AUDIO_MIME: Record<string, string> = {
   '.aac': 'audio/aac',
 };
 
+const EXT_TO_OUTPUT_MIME: Record<string, string> = {
+  '.txt': 'text/plain',
+  '.log': 'text/plain',
+  '.md': 'text/markdown',
+  '.markdown': 'text/markdown',
+  '.csv': 'text/csv',
+  '.tsv': 'text/tab-separated-values',
+  '.html': 'text/html',
+  '.htm': 'text/html',
+  '.css': 'text/css',
+  '.json': 'application/json',
+  '.jsonl': 'application/x-ndjson',
+  '.ndjson': 'application/x-ndjson',
+  '.xml': 'application/xml',
+  '.svg': 'image/svg+xml',
+  '.yaml': 'application/yaml',
+  '.yml': 'application/yaml',
+  '.toml': 'application/toml',
+  '.js': 'text/javascript',
+  '.mjs': 'text/javascript',
+  '.cjs': 'text/javascript',
+  '.ts': 'text/typescript',
+  '.mts': 'text/typescript',
+  '.cts': 'text/typescript',
+  '.py': 'text/x-python',
+  '.sh': 'text/x-shellscript',
+  '.bash': 'text/x-shellscript',
+  '.zsh': 'text/x-shellscript',
+  '.sql': 'application/sql',
+  '.zip': 'application/zip',
+  '.gz': 'application/gzip',
+  '.tgz': 'application/gzip',
+  '.tar': 'application/x-tar',
+};
+
 function fileExt(fileName?: string): string {
   if (!fileName) return '';
   const base = fileName.split(/[\\/]/).pop()?.toLowerCase() ?? '';
@@ -207,6 +242,36 @@ export function hasTiffSignature(bytes: Uint8Array): boolean {
     (bytes[0] === 0x49 && bytes[1] === 0x49 && bytes[2] === 0x2a && bytes[3] === 0x00)
     || (bytes[0] === 0x4d && bytes[1] === 0x4d && bytes[2] === 0x00 && bytes[3] === 0x2a)
   );
+}
+
+export function hasMp3Signature(bytes: Uint8Array): boolean {
+  if (bytes.byteLength < 3) return false;
+  return (bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33)
+    || (bytes[0] === 0xff && (bytes[1]! & 0xe0) === 0xe0);
+}
+
+export function inferOutputMime(
+  fileName: string,
+  bytes: Buffer,
+  options?: { rawMime?: string; encoding?: 'utf8' | 'base64' },
+): string {
+  const explicit = options?.rawMime ? normalizeInputMime(options.rawMime, fileName) : '';
+  if (explicit && explicit !== 'application/octet-stream') return explicit;
+  const ext = fileExt(fileName);
+  if (ext && EXT_TO_OUTPUT_MIME[ext]) return EXT_TO_OUTPUT_MIME[ext]!;
+  if (ext && EXT_TO_DOCUMENT_MIME[ext]) return EXT_TO_DOCUMENT_MIME[ext]!;
+  if (ext && EXT_TO_IMAGE_MIME[ext]) return EXT_TO_IMAGE_MIME[ext]!;
+  if (ext && EXT_TO_AUDIO_MIME[ext]) return EXT_TO_AUDIO_MIME[ext]!;
+  if (options?.encoding === 'base64') {
+    const detectedImage = detectImageMimeStrict(bytes);
+    if (detectedImage) return detectedImage;
+    if (hasPdfSignature(bytes)) return 'application/pdf';
+    if (hasZipSignature(bytes)) return 'application/zip';
+    if (hasRtfSignature(bytes)) return 'application/rtf';
+    if (hasMp3Signature(bytes)) return 'audio/mpeg';
+    return 'application/octet-stream';
+  }
+  return 'text/plain';
 }
 
 export function hasAvifSignature(bytes: Uint8Array): boolean {

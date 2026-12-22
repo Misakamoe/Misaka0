@@ -285,6 +285,8 @@
     "statusMcp": "正在呼叫 MCP 工具…",
     "statusSkills": "正在讀取技能…",
     "statusChoices": "正在傳送選項…",
+    "statusFile": "正在傳送檔案…",
+    "statusFileDetail": "正在傳送檔案：{{detail}}",
     "statusTool": "正在執行 {{tool}}…",
     "memoryItem": "{{index}}. {{name}}（v{{revision}}）",
     "resume": "恢復",

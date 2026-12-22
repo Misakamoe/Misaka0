@@ -320,7 +320,7 @@
         "sprites_status": "沙箱状态",
         "ai_extensions_list": "扩展列表",
         "ai_files_from_sticker": "导入贴纸文件",
-        "ai_files_deliver": "发送缓存图片",
+        "ai_files_deliver": "发送文件",
         "ai_ui_choices": "发送交互选择框",
         "ai_admin_inspect": "AI 自我诊断",
         "ai_admin_settings_update": "修改 AI 设置",

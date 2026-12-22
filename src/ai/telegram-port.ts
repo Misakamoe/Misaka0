@@ -25,6 +25,8 @@ export type AiOutputFile = {
   mimeType: string;
 
   protectContent?: boolean;
+  caption?: string;
+  asDocument?: boolean;
 } & ({ bytes: Uint8Array; path?: never } | { path: string; bytes?: never });
 
 export interface AiChoiceOption {

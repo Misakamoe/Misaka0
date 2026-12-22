@@ -320,7 +320,7 @@
         "sprites_status": "サンドボックス状態",
         "ai_extensions_list": "拡張一覧",
         "ai_files_from_sticker": "スタンプ取込",
-        "ai_files_deliver": "キャッシュ画像送信",
+        "ai_files_deliver": "ファイル送信",
         "ai_ui_choices": "選択肢カード送信",
         "ai_admin_inspect": "AI 自己診断",
         "ai_admin_settings_update": "AI 設定更新",

@@ -146,6 +146,7 @@ function formatRunStatus(language: Locale, status: AiRunStatus): string {
   if (tool.startsWith('ai.mcp.')) return t('bot:ai.statusMcp');
   if (tool.startsWith('ai.skills.')) return t('bot:ai.statusSkills');
   if (tool === 'ai.ui.choices') return t('bot:ai.statusChoices');
+  if (tool === 'ai.files.deliver') return detail ? t('bot:ai.statusFileDetail', { detail }) : t('bot:ai.statusFile');
   return t('bot:ai.statusTool', { tool });
 }
 
@@ -1041,13 +1042,19 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       const run = live(target, turnSignal);
       if (!run || run.finalizing || turnSignal.aborted) return;
       if (!file.bytes.byteLength || file.bytes.byteLength > maxOutputFileBytes || !file.name || file.name.length > 128
-        || Array.from(file.name).some(c => c.charCodeAt(0) < 32 || '/\\'.includes(c))) throw new AppError('INVALID_OUTPUT');
+        || Array.from(file.name).some(c => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127 || '/\\'.includes(c))) throw new AppError('INVALID_OUTPUT');
+      const caption = file.caption?.trim();
+      if (caption && caption.length > 1024) throw new AppError('INVALID_OUTPUT');
       const input = new InputFile(file.bytes, file.name);
-      const options = { message_thread_id: target.chat.threadId, protect_content: file.protectContent !== false };
+      const options = {
+        message_thread_id: target.chat.threadId,
+        protect_content: file.protectContent !== false,
+        ...(caption ? { caption } : {}),
+      };
       try {
-        const sent = await track(api<Message>(s => file.mimeType === 'image/jpeg' || file.mimeType === 'image/png'
+        const sent = await track(api<Message>(s => !file.asDocument && (file.mimeType === 'image/jpeg' || file.mimeType === 'image/png')
           ? bot.api.sendPhoto(target.chat.id, input, options, s)
-          : file.mimeType === 'audio/mpeg' ? bot.api.sendAudio(target.chat.id, input, options, s)
+          : !file.asDocument && file.mimeType === 'audio/mpeg' ? bot.api.sendAudio(target.chat.id, input, options, s)
             : bot.api.sendDocument(target.chat.id, input, { ...options, disable_content_type_detection: true }, s), run.signal, true));
         if (target.chat.type !== 'private') observeChatActivity(target.chat.id, target.chat.threadId, sent.message_id);
         return sent.message_id;

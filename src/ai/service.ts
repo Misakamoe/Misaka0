@@ -26,7 +26,7 @@ import type { AiModuleEvent } from '../../shared/schemas/ai-automation.js';
 import { AsyncMutex } from '../storage.js';
 import { AiModeration, type ModerationJob } from './moderation.js';
 import type { ModerationAiPort } from '../modules/moderation-port.js';
-import { decodeTextBuffer, detectImageMimeStrict, EXTRACTABLE_DOCUMENT_MIMES, isTextDocumentFormat, normalizeInputMime, TRANSCODABLE_IMAGE_MIMES } from './file-formats.js';
+import { decodeTextBuffer, detectImageMimeStrict, EXTRACTABLE_DOCUMENT_MIMES, hasMp3Signature, inferOutputMime, isTextDocumentFormat, normalizeInputMime, TRANSCODABLE_IMAGE_MIMES } from './file-formats.js';
 import {
   collectStartupSecrets, containsSecretPlaceholder, MAX_SCOPED_REDACTED_SECRETS,
   redactText, rehydrateValue, scrubSecretsFromValue,
@@ -140,7 +140,10 @@ function summarizeToolArgs(args: Record<string, unknown>): string | undefined {
   const keys = Object.keys(args);
   if (!keys.length) return undefined;
   try {
-    const encoded = JSON.stringify(compactJsonValue(args, 80, 0));
+    const redactedArgs = typeof args.content === 'string' && args.content.length > 80
+      ? { ...args, content: `[${args.content.length} chars]` }
+      : args;
+    const encoded = JSON.stringify(compactJsonValue(redactedArgs, 80, 0));
     return encoded && encoded !== '{}' ? clipChars(encoded, 280) : undefined;
   } catch { return undefined; }
 }
@@ -205,6 +208,21 @@ function detectImageMime(bytes: Buffer, hint?: unknown): string {
   return 'image/png';
 }
 
+function decodeBase64File(raw: string): { bytes: Buffer; dataUriMime?: string } {
+  const trimmed = raw.trim();
+  const dataUri = /^data:([a-z0-9][a-z0-9!#$&^_.+-]{0,62}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,62})(?:;[^,]*)?;base64,([\s\S]+)$/i.exec(trimmed);
+  const payload = (dataUri ? dataUri[2]! : trimmed).replace(/\s+/g, '');
+  if (!payload || payload.length % 4 === 1 || !/^[A-Za-z0-9+/]+={0,2}$/.test(payload)
+    || (payload.includes('=') && payload.length % 4 !== 0)) {
+    throw new AppError('INVALID_INPUT');
+  }
+  const bytes = Buffer.from(payload, 'base64');
+  if (!bytes.byteLength || bytes.byteLength > MAX_GENERATED_FILE_BYTES) {
+    throw new AppError('INVALID_INPUT');
+  }
+  return { bytes, ...(dataUri ? { dataUriMime: dataUri[1]!.toLowerCase() } : {}) };
+}
+
 function decodeBase64Image(raw: string): Buffer | undefined {
   const trimmed = raw.trim();
   const dataUri = /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=\s]+)$/i.exec(trimmed);
@@ -265,6 +283,7 @@ function safeToolStatusDetail(tool: string, args: Record<string, AiJsonValue>): 
     try { return clean(new URL(args.url).hostname, 48); } catch { return undefined; }
   }
   if (tool === 'ai.preset.invoke') return clean(args.presetId, 40);
+  if (tool === 'ai.files.deliver') return clean(args.filename, 48);
   if (tool === 'rate.convert') {
     const from = clean(args.from, 10);
     const to = clean(args.to, 10);
@@ -1996,27 +2015,82 @@ export class AiService implements AiTelegramPort {
     return { bytes: loaded.bytes, mimeType: loaded.mimeType, name: loaded.name };
   }
 
-  async deliverCachedFile(context: InvocationContext, reference: string): Promise<{
-    reference: string; name: string; mimeType: string; size: number; delivered: boolean; expiresAt?: string;
+  async deliverFile(context: InvocationContext, input: {
+    reference?: string;
+    filename?: string;
+    content?: string;
+    encoding?: 'utf8' | 'base64';
+    mimeType?: string;
+    caption?: string;
+    asDocument?: boolean;
+  }): Promise<{
+    reference?: string; name: string; mimeType: string; size: number; delivered: boolean; expiresAt?: string;
   }> {
     this.authorize(context, 'ai.files.deliver', 'read');
     const active = context.aiRunId ? this.activeRuns.get(context.aiRunId) : undefined;
     if (!active || context.source !== 'ai' || !this.delivery) throw new AppError('FORBIDDEN');
-    const loaded = await this.loadReadableMedia(context, reference, context.signal);
-    if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(loaded.mimeType)) throw new AppError('INVALID_INPUT');
+    const caption = input.caption?.trim() || undefined;
+    if (input.reference !== undefined) {
+      const loaded = await this.loadReadableMedia(context, input.reference, context.signal);
+      const name = input.filename?.trim() || loaded.name;
+      const bytes = Buffer.from(loaded.bytes.buffer, loaded.bytes.byteOffset, loaded.bytes.byteLength);
+      const forceDocument = input.asDocument === true
+        || ((loaded.mimeType === 'image/png' || loaded.mimeType === 'image/jpeg') && detectImageMimeStrict(bytes) !== loaded.mimeType)
+        || (loaded.mimeType === 'audio/mpeg' && !hasMp3Signature(bytes));
+      throwIfAborted(context.signal);
+      const sentId = await this.delivery.file(this.target(active), {
+        name,
+        mimeType: loaded.mimeType,
+        bytes: loaded.bytes,
+        protectContent: false,
+        ...(caption ? { caption } : {}),
+        ...(forceDocument ? { asDocument: true } : {}),
+      }, context.signal);
+      this.recordDeliveredMessage(active, sentId);
+      (active.generatedArtifacts ??= []).push(input.reference);
+      return {
+        reference: input.reference,
+        name,
+        mimeType: loaded.mimeType,
+        size: loaded.bytes.byteLength,
+        delivered: true,
+        ...(loaded.expiresAt ? { expiresAt: loaded.expiresAt } : {}),
+      };
+    }
+    if (input.content === undefined || !input.filename) throw new AppError('INVALID_INPUT');
+    const name = input.filename.trim();
+    const encoding = input.encoding ?? 'utf8';
+    const decoded = encoding === 'base64'
+      ? decodeBase64File(input.content)
+      : { bytes: Buffer.from(input.content, 'utf8'), dataUriMime: undefined };
+    const { bytes } = decoded;
+    if (!bytes.byteLength || bytes.byteLength > MAX_GENERATED_FILE_BYTES) throw new AppError('INVALID_INPUT');
+    const mimeType = inferOutputMime(name, bytes, { rawMime: input.mimeType ?? decoded.dataUriMime, encoding });
+    const detectedImage = detectImageMimeStrict(bytes);
+    const forceDocument = input.asDocument === true
+      || ((mimeType === 'image/png' || mimeType === 'image/jpeg') && detectedImage !== mimeType)
+      || (mimeType === 'audio/mpeg' && !hasMp3Signature(bytes));
     throwIfAborted(context.signal);
     const sentId = await this.delivery.file(this.target(active), {
-      name: loaded.name, mimeType: loaded.mimeType, bytes: loaded.bytes, protectContent: false,
+      name,
+      mimeType,
+      bytes,
+      protectContent: false,
+      ...(caption ? { caption } : {}),
+      ...(forceDocument ? { asDocument: true } : {}),
     }, context.signal);
     this.recordDeliveredMessage(active, sentId);
-    (active.generatedArtifacts ??= []).push(reference);
+    const kind = detectedImage && mimeType.startsWith('image/')
+      ? 'image'
+      : mimeType.startsWith('audio/') ? 'audio' : 'document';
+    const saved = await this.saveLocalArtifact(context, { name, mimeType, bytes, kind });
+    if (saved) (active.generatedArtifacts ??= []).push(saved.reference);
     return {
-      reference,
-      name: loaded.name,
-      mimeType: loaded.mimeType,
-      size: loaded.bytes.byteLength,
+      ...(saved ? { reference: saved.reference, expiresAt: saved.expiresAt } : {}),
+      name,
+      mimeType,
+      size: bytes.byteLength,
       delivered: true,
-      ...(loaded.expiresAt ? { expiresAt: loaded.expiresAt } : {}),
     };
   }
 
@@ -2072,7 +2146,8 @@ export class AiService implements AiTelegramPort {
     const storageRef = randomUUID();
     const cached = await this.getMediaCache().put(storageRef, file.bytes);
     if (!cached) return undefined;
-    const filename = file.name.replace(/[^A-Za-z0-9._ -]/g, '_').slice(0, 128) || 'artifact.bin';
+    const rawName = file.name.trim().replace(/[\\/\p{Cc}]/gu, '_').slice(0, 128);
+    const filename = !rawName || rawName === '.' || rawName === '..' ? 'artifact.bin' : rawName;
     const expiresAt = new Date(this.now() + AI_MEDIA_CACHE_TTL_MS).toISOString();
     try {
       const record = this.store.recordPut(aiScope(context), 'artifact', {
@@ -2567,6 +2642,7 @@ export class AiService implements AiTelegramPort {
         if (discoveredIds.has('sauce.search')) routingHints.push('- Reverse image search: call sauce.search for anime scenes (trace.moe), illustrations (SauceNAO), or booru (IQDB).');
         if (discoveredIds.has('emby.search')) routingHints.push('- Media portal: use emby.search / emby.recommend to browse movies/TV and check availability.');
         if (discoveredIds.has('sprites.exec')) routingHints.push('- Computation & files: use sandbox execution for non-trivial calculations, parsing, or scriptable analysis.');
+        if (discoveredIds.has('ai.files.deliver')) routingHints.push('- Sending files: use ai.files.deliver with filename + content (utf8 or base64) to send newly generated files (Markdown, code, CSV, JSON, HTML, scripts, binary), or reference to re-deliver an owned cached attachment.');
         if (discoveredIds.has('core.status') || discoveredIds.has('core.logs.export') || discoveredIds.has('ai.admin.inspect')) routingHints.push('- Self-diagnosis: inspect core.status, core.logs.export, and ai.admin.inspect when troubleshooting bot behavior or settings.');
         const toolRoutingBlock = routingHints.length ? `Tool selection guide:\n${routingHints.join('\n')}\n` : '';
         const redactionGuidance = this.isSecretRedactionEnabled(selection.snapshot.settings)
@@ -2752,7 +2828,7 @@ export class AiService implements AiTelegramPort {
             return {
               ...call,
               name,
-              arguments: json(call.arguments, 32_768) as Record<string, AiJsonValue>,
+              arguments: json(call.arguments, name === 'ai.files.deliver' ? 220_000 : 32_768) as Record<string, AiJsonValue>,
               ...(index >= allowedCount ? { skippedByLimit: true } : {}),
             };
           });
@@ -2937,7 +3013,7 @@ export class AiService implements AiTelegramPort {
       ...(selection.preset.reasoningEffort ? { reasoningEffort: selection.preset.reasoningEffort } : {}),
       capabilities: { input: selection.preset.inputCapabilities.map(value => value === 'document' ? 'file' : value), output: selection.preset.outputCapabilities },
       limits: { requestBytes: hardware.aiMaxRequestBytes, responseBytes: 4 * 1024 * 1024, textBytes: aiTotalOutputTextLimits.bytes, continuationBytes: hardware.aiMaxContinuationBytes,
-        toolArgumentsBytes: 65_536, toolCalls: 32, artifactBytes: MAX_GENERATED_FILE_BYTES, timeoutMs: Math.min(selection.preset.budget.maxDurationMs, 120_000) } };
+        toolArgumentsBytes: 220_000, toolCalls: 32, artifactBytes: MAX_GENERATED_FILE_BYTES, timeoutMs: Math.min(selection.preset.budget.maxDurationMs, 120_000) } };
   }
 
   private async releaseStoppedRun(scope: AiScope, run: AiRun): Promise<void> {
