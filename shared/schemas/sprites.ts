@@ -10,11 +10,69 @@ export const MAX_SPRITES_COMBINED_OUTPUT_BYTES = 20_000;
 export const MAX_SPRITES_ENV_VARS = 32;
 export const MAX_SPRITES_ARGV_ITEMS = 64;
 
-export const sandboxProviderSchema = z.enum(['sprites', 'instabox']);
+export const DEFAULT_SSH_PORT = 22;
+export const MAX_SSH_HOST_CHARS = 253;
+export const MAX_SSH_USERNAME_CHARS = 64;
+export const MAX_SSH_PASSWORD_CHARS = 1024;
+export const MAX_SSH_PRIVATE_KEY_CHARS = 16_384;
+export const MAX_SSH_PASSPHRASE_CHARS = 1024;
+export const MAX_SSH_PUBLIC_KEY_CHARS = 2048;
+export const MAX_SSH_FINGERPRINT_CHARS = 128;
+
+export const sandboxProviderSchema = z.enum(['sprites', 'instabox', 'ssh']);
 export type SandboxProvider = z.infer<typeof sandboxProviderSchema>;
 
+export const sshAuthTypeSchema = z.enum(['password', 'privateKey']);
+export type SshAuthType = z.infer<typeof sshAuthTypeSchema>;
+
 export function defaultSandboxApiBaseUrl(provider: SandboxProvider): string {
-  return provider === 'instabox' ? DEFAULT_INSTABOX_API_BASE_URL : DEFAULT_SPRITES_API_BASE_URL;
+  if (provider === 'instabox') return DEFAULT_INSTABOX_API_BASE_URL;
+  return DEFAULT_SPRITES_API_BASE_URL;
+}
+
+const HOSTNAME_RE = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*\.?$/;
+const IPV4_PART_RE = /^(?:0|[1-9]\d{0,2})$/;
+const SSH_USERNAME_RE = /^[a-zA-Z0-9._-]{1,64}$/;
+const SSH_FINGERPRINT_RE = /^(?:sha256:)?([A-Za-z0-9+/]{43})=?$/i;
+
+export function normalizeSshHost(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+export function isValidSshHost(raw: string): boolean {
+  const value = normalizeSshHost(raw);
+  if (!value) return true;
+  if (value.length > MAX_SSH_HOST_CHARS || /[\s/\\@'"`<>;&|$]/.test(value)) return false;
+  if (value.includes(':')) {
+    try {
+      const parsed = new URL(`http://[${value}]/`);
+      return parsed.hostname === `[${value.toLowerCase()}]` || parsed.hostname.startsWith('[');
+    } catch {
+      return false;
+    }
+  }
+  if (/^[0-9.]+$/.test(value)) {
+    const parts = value.split('.');
+    return parts.length === 4 && parts.every(part => IPV4_PART_RE.test(part) && Number(part) <= 255);
+  }
+  return HOSTNAME_RE.test(value);
+}
+
+export function normalizeSshFingerprint(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  const match = SSH_FINGERPRINT_RE.exec(trimmed);
+  if (!match?.[1]) return '';
+  return `SHA256:${match[1]}`;
+}
+
+export function isValidSshFingerprint(raw: string): boolean {
+  const trimmed = raw.trim();
+  return trimmed === '' || SSH_FINGERPRINT_RE.test(trimmed);
 }
 
 const spriteNameSchema = z.string().trim().max(64).refine(
@@ -32,6 +90,17 @@ const spritesApiBaseUrlSchema = z.string().trim().max(512).refine(value => {
   }
 }, { message: 'INVALID_INPUT' });
 
+const sshHostSchema = z.string().trim().max(MAX_SSH_HOST_CHARS + 2).refine(isValidSshHost, { message: 'INVALID_INPUT' });
+const sshPortSchema = z.number().int().min(1).max(65_535);
+const sshUsernameSchema = z.string().trim().max(MAX_SSH_USERNAME_CHARS).refine(
+  value => value === '' || SSH_USERNAME_RE.test(value),
+  { message: 'INVALID_INPUT' },
+);
+const sshFingerprintSchema = z.string().trim().max(MAX_SSH_FINGERPRINT_CHARS).refine(
+  isValidSshFingerprint,
+  { message: 'INVALID_INPUT' },
+);
+
 export const spritesConfigViewSchema = z.strictObject({
   revision: revisionSchema,
   provider: sandboxProviderSchema.default('sprites'),
@@ -41,6 +110,15 @@ export const spritesConfigViewSchema = z.strictObject({
   timeoutMs: z.number().int().min(1000).max(MAX_SPRITES_TIMEOUT_MS),
   requireConfirmation: z.boolean(),
   hasToken: z.boolean(),
+  sshHost: z.string().max(MAX_SSH_HOST_CHARS).default(''),
+  sshPort: sshPortSchema.default(DEFAULT_SSH_PORT),
+  sshUsername: z.string().max(MAX_SSH_USERNAME_CHARS).default(''),
+  sshAuthType: sshAuthTypeSchema.default('privateKey'),
+  hasSshPassword: z.boolean().default(false),
+  hasSshPrivateKey: z.boolean().default(false),
+  hasSshPassphrase: z.boolean().default(false),
+  sshPublicKey: z.string().max(MAX_SSH_PUBLIC_KEY_CHARS).default(''),
+  sshHostFingerprint: z.string().max(MAX_SSH_FINGERPRINT_CHARS).default(''),
 });
 export type SpritesConfigView = z.infer<typeof spritesConfigViewSchema>;
 
@@ -54,8 +132,24 @@ export const spritesConfigUpdateInputSchema = z.strictObject({
   requireConfirmation: z.boolean(),
   token: z.string().max(2048).optional(),
   clearToken: z.boolean().optional(),
+  sshHost: sshHostSchema.optional(),
+  sshPort: sshPortSchema.optional(),
+  sshUsername: sshUsernameSchema.optional(),
+  sshAuthType: sshAuthTypeSchema.optional(),
+  sshPassword: z.string().max(MAX_SSH_PASSWORD_CHARS).refine(value => !value.includes('\0'), { message: 'INVALID_INPUT' }).optional(),
+  clearSshPassword: z.boolean().optional(),
+  sshPrivateKey: z.string().max(MAX_SSH_PRIVATE_KEY_CHARS).refine(value => !value.includes('\0'), { message: 'INVALID_INPUT' }).optional(),
+  clearSshPrivateKey: z.boolean().optional(),
+  sshPassphrase: z.string().max(MAX_SSH_PASSPHRASE_CHARS).refine(value => !value.includes('\0'), { message: 'INVALID_INPUT' }).optional(),
+  clearSshPassphrase: z.boolean().optional(),
+  sshHostFingerprint: sshFingerprintSchema.optional(),
 });
 export type SpritesConfigUpdateInput = z.infer<typeof spritesConfigUpdateInputSchema>;
+
+export const spritesSshKeygenInputSchema = z.strictObject({
+  revision: revisionSchema,
+});
+export type SpritesSshKeygenInput = z.infer<typeof spritesSshKeygenInputSchema>;
 
 export const spritesDocumentSchema = z.strictObject({
   schema_version: z.literal(1),
@@ -67,6 +161,15 @@ export const spritesDocumentSchema = z.strictObject({
   timeoutMs: z.number().int().min(1000).max(MAX_SPRITES_TIMEOUT_MS),
   requireConfirmation: z.boolean(),
   tokenCipher: z.string().max(8192).optional(),
+  sshHost: z.string().max(MAX_SSH_HOST_CHARS).optional(),
+  sshPort: sshPortSchema.optional(),
+  sshUsername: z.string().max(MAX_SSH_USERNAME_CHARS).optional(),
+  sshAuthType: sshAuthTypeSchema.optional(),
+  sshPasswordCipher: z.string().max(8192).optional(),
+  sshPrivateKeyCipher: z.string().max(32_768).optional(),
+  sshPassphraseCipher: z.string().max(8192).optional(),
+  sshPublicKey: z.string().max(MAX_SSH_PUBLIC_KEY_CHARS).optional(),
+  sshHostFingerprint: z.string().max(MAX_SSH_FINGERPRINT_CHARS).optional(),
 });
 export type SpritesDocument = z.infer<typeof spritesDocumentSchema>;
 
@@ -76,6 +179,7 @@ export const spritesTestResultSchema = z.strictObject({
   spriteName: z.string().max(64),
   status: z.string().max(64),
   backend: z.string().max(64).optional(),
+  hostFingerprint: z.string().max(MAX_SSH_FINGERPRINT_CHARS).optional(),
 });
 export type SpritesTestResult = z.infer<typeof spritesTestResultSchema>;
 

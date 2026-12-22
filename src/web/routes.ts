@@ -224,7 +224,7 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     ['PUT', '/api/relay/settings', 'relay.settings.set'],
     ['PUT', '/api/emby/config', 'emby.config.update'], ['POST', '/api/emby/test', 'emby.test'],
     ['PUT', '/api/sauce/config', 'sauce.config.update'],
-    ['PUT', '/api/sprites/config', 'sprites.config.update'], ['POST', '/api/sprites/test', 'sprites.test'],
+    ['PUT', '/api/sprites/config', 'sprites.config.update'], ['POST', '/api/sprites/test', 'sprites.test'], ['POST', '/api/sprites/ssh/keygen', 'sprites.ssh.keygen'],
   ] as const) {
     app.route({ method, url: path, handler: async (request, reply) => sendResult(reply, await deps.executor.execute(context(request), action, request.body)) });
   }

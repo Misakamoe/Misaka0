@@ -1,11 +1,20 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { AddressInfo } from 'node:net';
+import ssh2 from 'ssh2';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resources as locales } from '../shared/locales/index.js';
 import type { SecretCipherPort } from '../src/modules/emby.js';
 import { SpritesService, type SpritesHttpRequest, type SpritesHttpTransport } from '../src/modules/sprites.js';
 import { registerSpritesActions } from '../src/modules/sprites-actions.js';
+import {
+  buildSshExecCommand,
+  formatSshFingerprint,
+  generateSshEd25519KeyPair,
+  type SshExecRequest,
+  type SshTransport,
+} from '../src/modules/sprites-ssh.js';
 import { JsonStorage } from '../src/storage.js';
 import { coreFixture, invocation } from './support/core.js';
 
@@ -23,11 +32,11 @@ const stubCipher: SecretCipherPort = {
   },
 };
 
-async function createService(transport: SpritesHttpTransport) {
+async function createService(transport: SpritesHttpTransport, sshTransport?: SshTransport) {
   const dir = await mkdtemp(join(tmpdir(), 'misaka-sprites-'));
   const storage = new JsonStorage(dir);
   await storage.initialize();
-  const service = new SpritesService({ storage, cipher: stubCipher, transport });
+  const service = new SpritesService({ storage, cipher: stubCipher, transport, sshTransport });
   await service.initialize();
   cleanups.push(async () => {
     await storage.close();
@@ -429,5 +438,310 @@ describe('SpritesService', () => {
       'GET /v1/operations/op_123',
       'POST /v1/machines/mybox/exec',
     ]);
+  });
+
+  it('supports SSH provider config, Ed25519 keygen, LAN/Tailscale hosts, command quoting, and secret redaction', async () => {
+    const sshCalls: SshExecRequest[] = [];
+    const sshTransport = vi.fn<SshTransport>(async req => {
+      sshCalls.push(req);
+      if (req.command.includes('uname -sm')) {
+        return {
+          exitCode: 0,
+          stdout: 'Darwin arm64\n',
+          stderr: '',
+          truncated: false,
+          timedOut: false,
+          hostFingerprint: 'SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU',
+        };
+      }
+      const leaked = req.auth.type === 'password' ? req.auth.password : '';
+      return {
+        exitCode: 0,
+        stdout: `ok ${leaked}\n`,
+        stderr: '',
+        truncated: false,
+        timedOut: false,
+        hostFingerprint: 'SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU',
+      };
+    });
+    const { service } = await createService(vi.fn<SpritesHttpTransport>(), sshTransport);
+
+    // Rejects enabling SSH without host/user/auth
+    await expect(service.updateConfig({
+      revision: 0,
+      provider: 'ssh',
+      enabled: true,
+      spriteName: '',
+      timeoutMs: 30_000,
+      requireConfirmation: false,
+      sshHost: '192.168.1.20',
+      sshPort: 22,
+      sshUsername: 'misaka',
+      sshAuthType: 'privateKey',
+    })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+
+    // Rejects invalid private key on save
+    await expect(service.updateConfig({
+      revision: 0,
+      provider: 'ssh',
+      enabled: false,
+      spriteName: '',
+      timeoutMs: 30_000,
+      requireConfirmation: false,
+      sshHost: '192.168.1.20',
+      sshUsername: 'misaka',
+      sshAuthType: 'privateKey',
+      sshPrivateKey: 'not-a-valid-key',
+    })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+
+    // Generates Ed25519 keypair server-side without exposing private key
+    const generated = await service.generateSshKey({ revision: 0 });
+    expect(generated.revision).toBe(1);
+    expect(generated.hasSshPrivateKey).toBe(true);
+    expect(generated.sshPublicKey).toMatch(/^ssh-ed25519 [A-Za-z0-9+/=]+ misaka0$/);
+
+    // Enables SSH with LAN IP (192.168.1.20)
+    const saved = await service.updateConfig({
+      revision: 1,
+      provider: 'ssh',
+      enabled: true,
+      spriteName: '',
+      timeoutMs: 30_000,
+      requireConfirmation: false,
+      sshHost: '192.168.1.20',
+      sshPort: 2222,
+      sshUsername: 'misaka',
+      sshAuthType: 'privateKey',
+    });
+    expect(saved).toMatchObject({
+      revision: 2,
+      provider: 'ssh',
+      enabled: true,
+      sshHost: '192.168.1.20',
+      sshPort: 2222,
+      sshUsername: 'misaka',
+      sshAuthType: 'privateKey',
+      hasSshPrivateKey: true,
+    });
+
+    const tested = await service.testConnection(new AbortController().signal);
+    expect(tested).toEqual({
+      ok: true,
+      provider: 'ssh',
+      spriteName: 'misaka@192.168.1.20',
+      status: 'connected',
+      backend: 'Darwin arm64',
+      hostFingerprint: 'SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU',
+    });
+
+    const st = await service.status(new AbortController().signal);
+    expect(st).toMatchObject({
+      provider: 'ssh',
+      enabled: true,
+      configured: true,
+      spriteName: 'misaka@192.168.1.20',
+      status: 'connected',
+      backend: 'Darwin arm64',
+    });
+
+    // Switch to Tailscale IP + password auth and verify password redaction
+    const pwSecret = 'SuperSecretSSHPass_99!';
+    await service.updateConfig({
+      revision: 2,
+      provider: 'ssh',
+      enabled: true,
+      spriteName: 'mac-mini',
+      timeoutMs: 30_000,
+      requireConfirmation: false,
+      sshHost: '100.64.0.15',
+      sshPort: 22,
+      sshUsername: 'misaka',
+      sshAuthType: 'password',
+      sshPassword: pwSecret,
+      sshHostFingerprint: 'SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU',
+    });
+
+    const execRes = await service.exec(invocation({ source: 'ai' }), {
+      argv: ['python3', '-c', "print('hi')"],
+      dir: "/tmp/it's here",
+      env: { MY_VAR: "a'b" },
+    });
+    expect(execRes).toMatchObject({
+      spriteName: 'mac-mini',
+      exitCode: 0,
+      stdout: 'ok [redacted]\n',
+      stderr: '',
+      timedOut: false,
+    });
+    const lastCall = sshCalls.at(-1)!;
+    expect(lastCall.host).toBe('100.64.0.15');
+    expect(lastCall.expectedFingerprint).toBe('SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU');
+    expect(lastCall.command).toBe(buildSshExecCommand({
+      argv: ['python3', '-c', "print('hi')"],
+      dir: "/tmp/it's here",
+      env: { MY_VAR: "a'b" },
+    }));
+  });
+
+  it('executes commands end-to-end against a real ssh2 Server with Ed25519 key, password, and fingerprint pinning', async () => {
+    const hostKeyPair = generateSshEd25519KeyPair();
+    const parsedHostKey = ssh2.utils.parseKey(hostKeyPair.privateKey);
+    if (parsedHostKey instanceof Error || Array.isArray(parsedHostKey)) {
+      throw new Error('Failed to parse generated host key');
+    }
+    const expectedHostFp = formatSshFingerprint(parsedHostKey.getPublicSSH());
+    const authState: {
+      pubKeyRaw?: Buffer;
+      parsedKey?: Exclude<ReturnType<typeof ssh2.utils.parseKey>, Error | unknown[]>;
+    } = {};
+    const expectedPassword = 'ssh-e2e-password-42';
+
+    const server = new ssh2.Server({ hostKeys: [hostKeyPair.privateKey] }, client => {
+      client.on('error', () => {});
+      client.on('authentication', ctx => {
+        if (ctx.username !== 'tester') {
+          ctx.reject();
+          return;
+        }
+        if (ctx.method === 'publickey' && authState.pubKeyRaw && ctx.key.data.equals(authState.pubKeyRaw)) {
+          if (ctx.signature && !authState.parsedKey) {
+            ctx.reject();
+            return;
+          }
+          if (ctx.signature && authState.parsedKey && !authState.parsedKey.verify(ctx.blob!, ctx.signature, ctx.hashAlgo)) {
+            ctx.reject();
+            return;
+          }
+          ctx.accept();
+          return;
+        }
+        if (ctx.method === 'password' && ctx.password === expectedPassword) {
+          ctx.accept();
+          return;
+        }
+        ctx.reject(['publickey', 'password']);
+      });
+
+      client.on('ready', () => {
+        client.on('session', accept => {
+          const session = accept();
+          session.on('exec', (acceptExec, _rejectExec, info) => {
+            const stream = acceptExec();
+            if (info.command.includes('uname -sm')) {
+              stream.write('Linux x86_64\n');
+              stream.exit(0);
+              stream.end();
+              return;
+            }
+            if (info.command.includes('echo-secret')) {
+              stream.write(`result:${expectedPassword}\n`);
+              stream.stderr.write('minor warn\n');
+              stream.exit(0);
+              stream.end();
+              return;
+            }
+            stream.write(`ran:${info.command}\n`);
+            stream.exit(0);
+            stream.end();
+          });
+        });
+      });
+    });
+
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', () => resolve());
+    });
+    cleanups.push(() => new Promise<void>(resolve => { server.close(() => resolve()); }));
+    const { port } = server.address() as AddressInfo;
+
+    const core = await coreFixture({ services: { aiEnabled: true } });
+    cleanups.push(() => core.close());
+    const service = new SpritesService({ storage: core.storage, cipher: stubCipher });
+    await service.initialize();
+    registerSpritesActions(core.executor, service);
+
+    // Non-superadmin cannot trigger ssh keygen
+    expect(await core.executor.execute(invocation({ source: 'http', actorId: 99, chat: { id: 99, type: 'private' } }), 'sprites.ssh.keygen', { revision: 0 }))
+      .toMatchObject({ status: 'rejected', error: { code: 'FORBIDDEN' } });
+
+    // Superadmin generates Ed25519 key via ActionExecutor
+    const keygenResult = await core.executor.execute(invocation({ source: 'http' }), 'sprites.ssh.keygen', { revision: 0 });
+    expect(keygenResult.status).toBe('succeeded');
+    if (keygenResult.status !== 'succeeded') throw new Error('Expected keygen success');
+    const pubKeyStr = (keygenResult.data as { sshPublicKey: string }).sshPublicKey;
+    const parsedPub = ssh2.utils.parseKey(pubKeyStr);
+    if (parsedPub instanceof Error || Array.isArray(parsedPub)) throw new Error('Expected parsed public key');
+    authState.pubKeyRaw = parsedPub.getPublicSSH();
+    authState.parsedKey = parsedPub;
+
+    await service.updateConfig({
+      revision: 1,
+      provider: 'ssh',
+      enabled: true,
+      spriteName: 'local-ssh',
+      timeoutMs: 15_000,
+      requireConfirmation: false,
+      sshHost: '127.0.0.1',
+      sshPort: port,
+      sshUsername: 'tester',
+      sshAuthType: 'privateKey',
+    });
+
+    const tested = await service.testConnection(new AbortController().signal);
+    expect(tested).toEqual({
+      ok: true,
+      provider: 'ssh',
+      spriteName: 'local-ssh',
+      status: 'connected',
+      backend: 'Linux x86_64',
+      hostFingerprint: expectedHostFp,
+    });
+
+    // Pin exact fingerprint and verify exec succeeds
+    await service.updateConfig({
+      revision: 2,
+      provider: 'ssh',
+      enabled: true,
+      spriteName: 'local-ssh',
+      timeoutMs: 15_000,
+      requireConfirmation: false,
+      sshHostFingerprint: expectedHostFp,
+    });
+    const ran = await service.exec(invocation({ source: 'ai' }), { command: 'whoami' });
+    expect(ran.exitCode).toBe(0);
+    expect(ran.stdout).toContain('whoami');
+
+    // Mismatched fingerprint must be rejected with FORBIDDEN
+    await service.updateConfig({
+      revision: 3,
+      provider: 'ssh',
+      enabled: true,
+      spriteName: 'local-ssh',
+      timeoutMs: 15_000,
+      requireConfirmation: false,
+      sshHostFingerprint: 'SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    });
+    await expect(service.testConnection(new AbortController().signal)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+    // Switch to password auth with valid fingerprint and verify redaction
+    await service.updateConfig({
+      revision: 4,
+      provider: 'ssh',
+      enabled: true,
+      spriteName: 'local-ssh',
+      timeoutMs: 15_000,
+      requireConfirmation: false,
+      sshAuthType: 'password',
+      sshPassword: expectedPassword,
+      sshHostFingerprint: expectedHostFp,
+    });
+    const pwExec = await service.exec(invocation({ source: 'ai' }), { command: 'echo-secret' });
+    expect(pwExec).toMatchObject({
+      exitCode: 0,
+      stdout: 'result:[redacted]\n',
+      stderr: 'minor warn\n',
+      timedOut: false,
+    });
   });
 });

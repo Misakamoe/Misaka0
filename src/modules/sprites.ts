@@ -4,10 +4,13 @@ import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import {
   DEFAULT_SPRITES_API_BASE_URL,
   DEFAULT_SPRITES_TIMEOUT_MS,
+  DEFAULT_SSH_PORT,
   MAX_SPRITES_COMBINED_OUTPUT_BYTES,
   MAX_SPRITES_OUTPUT_CHARS,
   MAX_SPRITES_TIMEOUT_MS,
   defaultSandboxApiBaseUrl,
+  normalizeSshFingerprint,
+  normalizeSshHost,
   spritesDocumentSchema,
   type SandboxProvider,
   type SpritesConfigUpdateInput,
@@ -15,14 +18,24 @@ import {
   type SpritesDocument,
   type SpritesExecInput,
   type SpritesExecResult,
+  type SpritesSshKeygenInput,
   type SpritesStatusResult,
   type SpritesTestResult,
+  type SshAuthType,
 } from '../../shared/schemas/sprites.js';
 import type { InvocationContext } from '../actions.js';
 import { AppError, throwIfAborted } from '../errors.js';
 import { publicAddress, resolveFeedAddresses, resolvePublicAddresses } from '../network.js';
 import { JsonDocument, type JsonStorage } from '../storage.js';
 import type { SecretCipherPort } from './emby.js';
+import {
+  buildSshExecCommand,
+  defaultSshTransport,
+  generateSshEd25519KeyPair,
+  validateAndExtractSshPublicKey,
+  type SshAuthCredentials,
+  type SshTransport,
+} from './sprites-ssh.js';
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
@@ -72,6 +85,24 @@ function normalizeBaseUrl(raw?: string, provider: SandboxProvider = 'sprites'): 
 function redactSecret(text: string, secret: string): string {
   if (!secret || !text) return text;
   return text.replaceAll(secret, '[redacted]');
+}
+
+function redactSecrets(text: string, secrets: readonly string[]): string {
+  let out = text;
+  for (const secret of secrets) {
+    if (secret && secret.length >= 3) {
+      out = out.replaceAll(secret, '[redacted]');
+    }
+  }
+  return out;
+}
+
+function sshDisplayName(doc: SpritesDocument): string {
+  if (doc.spriteName) return doc.spriteName;
+  const host = doc.sshHost ?? '';
+  const user = doc.sshUsername ?? '';
+  if (user && host) return `${user}@${host}`.slice(0, 64);
+  return (host || 'ssh').slice(0, 64);
 }
 
 function jsonEncodedBytes(text: string): number {
@@ -215,15 +246,18 @@ function parseNdjsonEvents(raw: string): Record<string, unknown>[] {
 export class SpritesService {
   private readonly doc: JsonDocument<SpritesDocument>;
   private readonly transport: SpritesHttpTransport;
+  private readonly sshTransport: SshTransport;
   private cipher?: SecretCipherPort;
 
   constructor(options: {
     storage: JsonStorage;
     transport?: SpritesHttpTransport;
+    sshTransport?: SshTransport;
     cipher?: SecretCipherPort;
   }) {
     this.doc = new JsonDocument(options.storage, 'sprites.json', spritesDocumentSchema);
     this.transport = options.transport ?? defaultSpritesTransport;
+    this.sshTransport = options.sshTransport ?? defaultSshTransport;
     this.cipher = options.cipher;
   }
 
@@ -251,6 +285,15 @@ export class SpritesService {
       timeoutMs: doc.timeoutMs,
       requireConfirmation: doc.requireConfirmation,
       hasToken: Boolean(doc.tokenCipher),
+      sshHost: doc.sshHost ?? '',
+      sshPort: doc.sshPort ?? DEFAULT_SSH_PORT,
+      sshUsername: doc.sshUsername ?? '',
+      sshAuthType: doc.sshAuthType ?? 'privateKey',
+      hasSshPassword: Boolean(doc.sshPasswordCipher),
+      hasSshPrivateKey: Boolean(doc.sshPrivateKeyCipher),
+      hasSshPassphrase: Boolean(doc.sshPassphraseCipher),
+      sshPublicKey: doc.sshPublicKey ?? '',
+      sshHostFingerprint: doc.sshHostFingerprint ?? '',
     };
   }
 
@@ -262,6 +305,18 @@ export class SpritesService {
     return this.doc.snapshot().requireConfirmation;
   }
 
+  async generateSshKey(input: SpritesSshKeygenInput): Promise<SpritesConfigView> {
+    if (!this.cipher) throw new AppError('UNAVAILABLE');
+    const pair = generateSshEd25519KeyPair();
+    const { snapshot: updated } = await this.doc.update(candidate => {
+      candidate.sshPrivateKeyCipher = this.cipher!.seal(pair.privateKey, CIPHER_OWNER, 'ssh_private_key');
+      delete candidate.sshPassphraseCipher;
+      candidate.sshPublicKey = pair.publicKey;
+      candidate.sshAuthType = 'privateKey';
+    }, { revision: input.revision });
+    return this.view(updated);
+  }
+
   async updateConfig(input: SpritesConfigUpdateInput): Promise<SpritesConfigView> {
     const current = this.doc.snapshot();
     const provider: SandboxProvider = input.provider ?? current.provider ?? 'sprites';
@@ -271,6 +326,18 @@ export class SpritesService {
     if (trimmedToken && /[^\x21-\x7e]/.test(trimmedToken)) {
       throw new AppError('INVALID_INPUT');
     }
+    const nextSshHost = input.sshHost !== undefined ? normalizeSshHost(input.sshHost) : (current.sshHost ?? '');
+    const nextSshPort = input.sshPort ?? current.sshPort ?? DEFAULT_SSH_PORT;
+    const nextSshUsername = input.sshUsername !== undefined ? input.sshUsername.trim() : (current.sshUsername ?? '');
+    const nextSshAuthType: SshAuthType = input.sshAuthType ?? current.sshAuthType ?? 'privateKey';
+    const nextSshFingerprint = input.sshHostFingerprint !== undefined
+      ? normalizeSshFingerprint(input.sshHostFingerprint)
+      : (current.sshHostFingerprint ?? '');
+
+    const rawPassword = input.sshPassword;
+    const trimmedPrivateKey = input.sshPrivateKey?.trim();
+    const rawPassphrase = input.sshPassphrase;
+
     const { snapshot: updated } = await this.doc.update(candidate => {
       if (input.clearToken) {
         delete candidate.tokenCipher;
@@ -278,15 +345,68 @@ export class SpritesService {
         if (!this.cipher) throw new AppError('UNAVAILABLE');
         candidate.tokenCipher = this.cipher.seal(trimmedToken, CIPHER_OWNER, 'api_token');
       }
-      if (input.enabled && (!spriteName || !candidate.tokenCipher)) {
-        throw new AppError('INVALID_INPUT');
+
+      if (input.clearSshPassword) {
+        delete candidate.sshPasswordCipher;
+      } else if (rawPassword && rawPassword.length > 0) {
+        if (!this.cipher) throw new AppError('UNAVAILABLE');
+        candidate.sshPasswordCipher = this.cipher.seal(rawPassword, CIPHER_OWNER, 'ssh_password');
       }
+
+      let effectivePassphrase: string | undefined;
+      if (input.clearSshPassphrase) {
+        delete candidate.sshPassphraseCipher;
+        effectivePassphrase = undefined;
+      } else if (rawPassphrase && rawPassphrase.length > 0) {
+        if (!this.cipher) throw new AppError('UNAVAILABLE');
+        candidate.sshPassphraseCipher = this.cipher.seal(rawPassphrase, CIPHER_OWNER, 'ssh_passphrase');
+        effectivePassphrase = rawPassphrase;
+      } else if (candidate.sshPassphraseCipher && this.cipher) {
+        effectivePassphrase = this.cipher.open(candidate.sshPassphraseCipher, CIPHER_OWNER, 'ssh_passphrase');
+      }
+
+      if (input.clearSshPrivateKey) {
+        delete candidate.sshPrivateKeyCipher;
+        delete candidate.sshPublicKey;
+        delete candidate.sshPassphraseCipher;
+      } else if (trimmedPrivateKey) {
+        if (!this.cipher) throw new AppError('UNAVAILABLE');
+        const publicKey = validateAndExtractSshPublicKey(trimmedPrivateKey, effectivePassphrase);
+        candidate.sshPrivateKeyCipher = this.cipher.seal(`${trimmedPrivateKey}\n`, CIPHER_OWNER, 'ssh_private_key');
+        candidate.sshPublicKey = publicKey;
+      } else if ((rawPassphrase !== undefined || input.clearSshPassphrase) && candidate.sshPrivateKeyCipher) {
+        if (!this.cipher) throw new AppError('UNAVAILABLE');
+        const existingKey = this.cipher.open(candidate.sshPrivateKeyCipher, CIPHER_OWNER, 'ssh_private_key');
+        candidate.sshPublicKey = validateAndExtractSshPublicKey(existingKey, effectivePassphrase);
+      }
+
+      if (input.enabled) {
+        if (provider === 'ssh') {
+          const hasAuth = nextSshAuthType === 'password'
+            ? Boolean(candidate.sshPasswordCipher)
+            : Boolean(candidate.sshPrivateKeyCipher);
+          if (!nextSshHost || !nextSshUsername || !hasAuth) {
+            throw new AppError('INVALID_INPUT');
+          }
+        } else if (!spriteName || !candidate.tokenCipher) {
+          throw new AppError('INVALID_INPUT');
+        }
+      }
+
       candidate.provider = provider;
       candidate.enabled = input.enabled;
       candidate.apiBaseUrl = apiBaseUrl;
       candidate.spriteName = spriteName;
       candidate.timeoutMs = input.timeoutMs;
       candidate.requireConfirmation = input.requireConfirmation;
+      if (nextSshHost) candidate.sshHost = nextSshHost;
+      else delete candidate.sshHost;
+      candidate.sshPort = nextSshPort;
+      if (nextSshUsername) candidate.sshUsername = nextSshUsername;
+      else delete candidate.sshUsername;
+      candidate.sshAuthType = nextSshAuthType;
+      if (nextSshFingerprint) candidate.sshHostFingerprint = nextSshFingerprint;
+      else delete candidate.sshHostFingerprint;
     }, { revision: input.revision });
     return this.view(updated);
   }
@@ -296,6 +416,94 @@ export class SpritesService {
     const token = this.cipher.open(doc.tokenCipher, CIPHER_OWNER, 'api_token');
     if (!token) throw new AppError('UNAVAILABLE');
     return token;
+  }
+
+  private openSshAuth(doc: SpritesDocument): { auth: SshAuthCredentials; secrets: string[] } {
+    if (!this.cipher) throw new AppError('UNAVAILABLE');
+    const authType: SshAuthType = doc.sshAuthType ?? 'privateKey';
+    if (authType === 'password') {
+      if (!doc.sshPasswordCipher) throw new AppError('UNAVAILABLE');
+      const password = this.cipher.open(doc.sshPasswordCipher, CIPHER_OWNER, 'ssh_password');
+      if (!password) throw new AppError('UNAVAILABLE');
+      return { auth: { type: 'password', password }, secrets: [password] };
+    }
+    if (!doc.sshPrivateKeyCipher) throw new AppError('UNAVAILABLE');
+    const privateKey = this.cipher.open(doc.sshPrivateKeyCipher, CIPHER_OWNER, 'ssh_private_key');
+    if (!privateKey) throw new AppError('UNAVAILABLE');
+    const passphrase = doc.sshPassphraseCipher
+      ? this.cipher.open(doc.sshPassphraseCipher, CIPHER_OWNER, 'ssh_passphrase')
+      : undefined;
+    const secrets = [privateKey.trim()];
+    if (passphrase) secrets.push(passphrase);
+    return {
+      auth: { type: 'privateKey', privateKey, ...(passphrase ? { passphrase } : {}) },
+      secrets,
+    };
+  }
+
+  private isSshConfigured(doc: SpritesDocument): boolean {
+    if (!doc.sshHost || !doc.sshUsername) return false;
+    const authType: SshAuthType = doc.sshAuthType ?? 'privateKey';
+    return authType === 'password' ? Boolean(doc.sshPasswordCipher) : Boolean(doc.sshPrivateKeyCipher);
+  }
+
+  private async probeSshHost(doc: SpritesDocument, signal: AbortSignal, timeoutMs = 15_000): Promise<{
+    status: string;
+    backend?: string;
+    hostFingerprint?: string;
+  }> {
+    if (!this.isSshConfigured(doc)) throw new AppError('UNAVAILABLE');
+    const { auth } = this.openSshAuth(doc);
+    const res = await this.sshTransport({
+      host: doc.sshHost!,
+      port: doc.sshPort ?? DEFAULT_SSH_PORT,
+      username: doc.sshUsername!,
+      auth,
+      expectedFingerprint: doc.sshHostFingerprint,
+      command: 'uname -sm 2>/dev/null || echo ssh',
+      timeoutMs,
+      maxOutputBytes: 4096,
+      signal,
+    });
+    const rawBackend = res.stdout.trim().split(/\r?\n/)[0]?.trim() || 'ssh';
+    return {
+      status: 'connected',
+      backend: rawBackend.slice(0, 64),
+      ...(res.hostFingerprint ? { hostFingerprint: res.hostFingerprint } : {}),
+    };
+  }
+
+  private async execSsh(doc: SpritesDocument, context: InvocationContext, input: SpritesExecInput): Promise<SpritesExecResult> {
+    if (!this.isSshConfigured(doc)) throw new AppError('UNAVAILABLE');
+    const { auth, secrets } = this.openSshAuth(doc);
+    const timeoutMs = Math.min(input.timeoutMs ?? doc.timeoutMs, MAX_SPRITES_TIMEOUT_MS);
+    const remoteCommand = buildSshExecCommand(input);
+    const startedAt = Date.now();
+    const res = await this.sshTransport({
+      host: doc.sshHost!,
+      port: doc.sshPort ?? DEFAULT_SSH_PORT,
+      username: doc.sshUsername!,
+      auth,
+      expectedFingerprint: doc.sshHostFingerprint,
+      command: remoteCommand,
+      timeoutMs,
+      maxOutputBytes: MAX_EXEC_OUTPUT_BYTES,
+      signal: context.signal,
+    });
+    const durationMs = Math.max(0, Date.now() - startedAt);
+    const clipped = clipExecOutput(
+      redactSecrets(res.stdout, secrets),
+      redactSecrets(res.stderr, secrets),
+    );
+    return {
+      spriteName: sshDisplayName(doc),
+      exitCode: Math.trunc(res.exitCode),
+      stdout: clipped.stdout,
+      stderr: clipped.stderr,
+      truncated: res.truncated || clipped.clipped,
+      timedOut: res.timedOut,
+      durationMs,
+    };
   }
 
   private async fetchSpriteInfo(doc: SpritesDocument, token: string, signal: AbortSignal): Promise<{ status: string; backend?: string }> {
@@ -465,8 +673,19 @@ export class SpritesService {
 
   async testConnection(signal: AbortSignal): Promise<SpritesTestResult> {
     const doc = this.doc.snapshot();
-    if (!doc.spriteName || !doc.tokenCipher) throw new AppError('UNAVAILABLE');
     const provider: SandboxProvider = doc.provider ?? 'sprites';
+    if (provider === 'ssh') {
+      const info = await this.probeSshHost(doc, signal, 15_000);
+      return {
+        ok: true,
+        provider: 'ssh',
+        spriteName: sshDisplayName(doc),
+        status: info.status,
+        ...(info.backend ? { backend: info.backend } : {}),
+        ...(info.hostFingerprint ? { hostFingerprint: info.hostFingerprint } : {}),
+      };
+    }
+    if (!doc.spriteName || !doc.tokenCipher) throw new AppError('UNAVAILABLE');
     const token = this.openToken(doc);
     const info = await this.fetchSpriteInfo(doc, token, signal);
     return { ok: true, provider, spriteName: doc.spriteName, status: info.status, ...(info.backend ? { backend: info.backend } : {}) };
@@ -475,17 +694,24 @@ export class SpritesService {
   async status(signal: AbortSignal): Promise<SpritesStatusResult> {
     const doc = this.doc.snapshot();
     const provider: SandboxProvider = doc.provider ?? 'sprites';
-    const configured = Boolean(doc.spriteName && doc.tokenCipher);
+    const configured = provider === 'ssh'
+      ? this.isSshConfigured(doc)
+      : Boolean(doc.spriteName && doc.tokenCipher);
+    const displayName = provider === 'ssh' ? sshDisplayName(doc) : doc.spriteName;
     const base: SpritesStatusResult = {
       provider,
       enabled: doc.enabled,
       configured,
-      spriteName: doc.spriteName,
+      spriteName: displayName,
       timeoutMs: doc.timeoutMs,
       requireConfirmation: doc.requireConfirmation,
     };
     if (!doc.enabled || !configured) return base;
     try {
+      if (provider === 'ssh') {
+        const info = await this.probeSshHost(doc, signal, 10_000);
+        return { ...base, status: info.status, ...(info.backend ? { backend: info.backend } : {}) };
+      }
       const token = this.openToken(doc);
       const info = await this.fetchSpriteInfo(doc, token, signal);
       return { ...base, status: info.status, ...(info.backend ? { backend: info.backend } : {}) };
@@ -496,9 +722,13 @@ export class SpritesService {
 
   async exec(context: InvocationContext, input: SpritesExecInput): Promise<SpritesExecResult> {
     const doc = this.doc.snapshot();
-    if (!doc.enabled || !doc.spriteName || !doc.tokenCipher) throw new AppError('UNAVAILABLE');
-    const token = this.openToken(doc);
     const provider: SandboxProvider = doc.provider ?? 'sprites';
+    if (!doc.enabled) throw new AppError('UNAVAILABLE');
+    if (provider === 'ssh') {
+      return this.execSsh(doc, context, input);
+    }
+    if (!doc.spriteName || !doc.tokenCipher) throw new AppError('UNAVAILABLE');
+    const token = this.openToken(doc);
     if (provider === 'instabox') {
       return this.execInstabox(doc, token, context, input);
     }

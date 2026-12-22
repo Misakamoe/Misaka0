@@ -27,6 +27,7 @@ import { RemindService } from './modules/remind.js';
 import { EmbyService, type EmbyHttpTransport } from './modules/emby.js';
 import { SauceService, type SauceHttpTransport } from './modules/sauce.js';
 import { SpritesService, type SpritesHttpTransport } from './modules/sprites.js';
+import type { SshTransport } from './modules/sprites-ssh.js';
 import { createRemindTransport } from './telegram/remind.js';
 import { createModerationEffects } from './telegram/moderation-effects.js';
 import type { StickerConverter } from './modules/sticker-media.js';
@@ -77,6 +78,7 @@ export interface ApplicationOptions {
   embyTransport?: EmbyHttpTransport;
   sauceTransport?: SauceHttpTransport;
   spritesTransport?: SpritesHttpTransport;
+  sshTransport?: SshTransport;
 }
 
 function apiCode(error: unknown): string {
@@ -244,7 +246,7 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
   const secretCipher = ai.secretCipher();
   const emby = new EmbyService(storage, { cipher: secretCipher, transport: options.embyTransport, isAdmin: id => access.isAdmin(id) });
   const sauce = new SauceService(storage, { cipher: secretCipher, transport: options.sauceTransport, isAdmin: id => access.isAdmin(id) });
-  const sprites = new SpritesService({ storage, cipher: secretCipher, transport: options.spritesTransport });
+  const sprites = new SpritesService({ storage, cipher: secretCipher, transport: options.spritesTransport, sshTransport: options.sshTransport });
   const executor: ActionExecutor = new ActionExecutor({
     access, configuration, aliases, rss, rate, weather, stickers, subconv, relay, moderation, shuo, remind, emby, sauce, sprites, ai, effects: createTelegramEffects(bot, configuration, metrics, config.adminIds), status,
     logs: filter => logBuffer.exportText(undefined, filter),
