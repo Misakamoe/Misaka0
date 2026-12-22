@@ -700,8 +700,12 @@ nav button[aria-current='page'] {
 }
 .host-ring-grid {
   display: grid;
+  flex: 1;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
+}
+.host-ring-grid:has(> :only-child) {
+  grid-template-columns: 1fr;
 }
 .host-tile {
   flex-direction: row;
@@ -768,10 +772,18 @@ nav button[aria-current='page'] {
 }
 .quota-grid {
   display: grid;
+  flex: 1;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
+.quota-grid:has(> :only-child) {
+  grid-template-columns: 1fr;
+}
+.quota-grid:has(> :nth-child(3):last-child) > :last-child {
+  grid-column: 1 / -1;
+}
 .quota-tile {
+  justify-content: center;
   gap: 7px;
   padding: 12px 13px;
 }
