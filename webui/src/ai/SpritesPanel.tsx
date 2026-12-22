@@ -48,6 +48,7 @@ export function SpritesPanel({
 }) {
   const { t } = useTranslation();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const advancedRef = useRef<HTMLDetailsElement>(null);
   const [config, setConfig] = useState<SpritesConfigView>();
   const [version, setVersion] = useState(0);
   const [provider, setProvider] = useState<SandboxProvider>('sprites');
@@ -59,6 +60,7 @@ export function SpritesPanel({
   const [token, setToken] = useState('');
   const [clearToken, setClearToken] = useState(false);
 
+  const [sshName, setSshName] = useState('');
   const [sshHost, setSshHost] = useState('');
   const [sshPort, setSshPort] = useState(DEFAULT_SSH_PORT);
   const [sshUsername, setSshUsername] = useState('');
@@ -95,6 +97,7 @@ export function SpritesPanel({
     setToken('');
     setClearToken(false);
 
+    setSshName(view.sshName);
     setSshHost(view.sshHost);
     setSshPort(view.sshPort);
     setSshUsername(view.sshUsername);
@@ -121,6 +124,8 @@ export function SpritesPanel({
     }
     setFormError(undefined);
     setTestResult(undefined);
+    setKeyGenerated(false);
+    setPubKeyCopied(false);
   }
 
   useEffect(() => {
@@ -150,16 +155,17 @@ export function SpritesPanel({
   const dirty = Boolean(config && (
     provider !== (config.provider ?? 'sprites')
     || enabled !== config.enabled
-    || spriteName.trim().toLowerCase() !== config.spriteName
     || timeoutSec * 1000 !== config.timeoutMs
     || requireConfirmation !== config.requireConfirmation
     || (!isSsh && (
-      (apiBaseUrl.trim() || defaultSandboxApiBaseUrl(provider)) !== config.apiBaseUrl
+      spriteName.trim().toLowerCase() !== config.spriteName
+      || (apiBaseUrl.trim() || defaultSandboxApiBaseUrl(provider)) !== config.apiBaseUrl
       || token.trim().length > 0
       || clearToken
     ))
     || (isSsh && (
-      normalizedHost !== config.sshHost
+      sshName.trim().toLowerCase() !== config.sshName
+      || normalizedHost !== config.sshHost
       || sshPort !== config.sshPort
       || sshUsername.trim() !== config.sshUsername
       || sshAuthType !== config.sshAuthType
@@ -187,29 +193,32 @@ export function SpritesPanel({
     setKeyGenerated(false);
     setTestResult(undefined);
 
-    const cleanName = spriteName.trim().toLowerCase();
     const timeoutMs = Math.round(timeoutSec * 1000);
 
-    if (cleanName && (!SPRITE_NAME_RE.test(cleanName) || cleanName.includes('--'))) {
-      setFormError(t('ai.sprites.invalidName'));
-      return;
-    }
     if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > MAX_SPRITES_TIMEOUT_MS) {
+      if (isSsh && advancedRef.current) advancedRef.current.open = true;
       setFormError(t('ai.sprites.invalidTimeout'));
       return;
     }
 
     if (isSsh) {
+      const cleanSshName = sshName.trim().toLowerCase();
       const cleanHost = normalizeSshHost(sshHost);
       const cleanUser = sshUsername.trim();
       const cleanPrivateKey = sshPrivateKey.trim();
       const cleanFingerprint = sshHostFingerprint.trim();
 
+      if (cleanSshName && (!SPRITE_NAME_RE.test(cleanSshName) || cleanSshName.includes('--'))) {
+        if (advancedRef.current) advancedRef.current.open = true;
+        setFormError(t('ai.sprites.invalidName'));
+        return;
+      }
       if (!isValidSshHost(sshHost)) {
         setFormError(t('ai.sprites.invalidSshHost'));
         return;
       }
       if (!Number.isSafeInteger(sshPort) || sshPort < 1 || sshPort > 65_535) {
+        if (advancedRef.current) advancedRef.current.open = true;
         setFormError(t('ai.sprites.invalidSshPort'));
         return;
       }
@@ -218,6 +227,7 @@ export function SpritesPanel({
         return;
       }
       if (!isValidSshFingerprint(cleanFingerprint)) {
+        if (advancedRef.current) advancedRef.current.open = true;
         setFormError(t('ai.sprites.invalidSshFingerprint'));
         return;
       }
@@ -235,9 +245,9 @@ export function SpritesPanel({
           revision: config.revision,
           provider: 'ssh',
           enabled,
-          spriteName: cleanName,
           timeoutMs,
           requireConfirmation,
+          sshName: cleanSshName,
           sshHost: cleanHost,
           sshPort,
           sshUsername: cleanUser,
@@ -266,10 +276,15 @@ export function SpritesPanel({
       return;
     }
 
+    const cleanName = spriteName.trim().toLowerCase();
     const cleanUrl = (apiBaseUrl.trim() || defaultSandboxApiBaseUrl(provider)).replace(/\/+$/, '');
     const cleanToken = token.trim();
     const effectiveHasToken = clearToken ? false : Boolean(cleanToken || config.hasToken);
 
+    if (cleanName && (!SPRITE_NAME_RE.test(cleanName) || cleanName.includes('--'))) {
+      setFormError(t('ai.sprites.invalidName'));
+      return;
+    }
     if (!validHttps(cleanUrl)) {
       setFormError(t('ai.sprites.invalidUrl'));
       return;
@@ -455,7 +470,10 @@ export function SpritesPanel({
     </TransientStatus>}
     {showPinFingerprint && observedFingerprint && <div className="notice" role="status">
       <p className="mono">{t('ai.sprites.sshObservedFingerprint', { fingerprint: observedFingerprint })}</p>
-      <button type="button" disabled={locked} onClick={() => setSshHostFingerprint(observedFingerprint)}>
+      <button type="button" disabled={locked} onClick={() => {
+        setSshHostFingerprint(observedFingerprint);
+        if (advancedRef.current) advancedRef.current.open = true;
+      }}>
         {t('ai.sprites.sshPinFingerprint')}
       </button>
     </div>}
@@ -514,6 +532,23 @@ export function SpritesPanel({
               placeholder={defaultSandboxApiBaseUrl(provider)} autoComplete="off" onChange={e => setApiBaseUrl(e.target.value)} />
             <p className="help">{t('ai.sprites.apiBaseUrlHelp')}</p>
           </div>
+
+          <div>
+            <label htmlFor="ai-sprites-timeout">{t('ai.sprites.timeoutSec')}</label>
+            <NumberInput id="ai-sprites-timeout" min={1} max={Math.floor(MAX_SPRITES_TIMEOUT_MS / 1000)} value={timeoutSec} disabled={locked}
+              onValueChange={value => setTimeoutSec(value)} />
+            <p className="help">{t('ai.sprites.timeoutHelp')}</p>
+          </div>
+
+          <div className="full">
+            <div className="ai-check-row">
+              <label>
+                <input type="checkbox" checked={requireConfirmation} disabled={locked} onChange={e => setRequireConfirmation(e.target.checked)} />
+                {t('ai.sprites.requireConfirmation')}
+              </label>
+            </div>
+            <p className="help">{t('ai.sprites.requireConfirmationHelp')}</p>
+          </div>
         </>}
 
         {isSsh && <>
@@ -525,22 +560,9 @@ export function SpritesPanel({
           </div>
 
           <div>
-            <label htmlFor="ai-sprites-ssh-port">{t('ai.sprites.sshPort')}</label>
-            <NumberInput id="ai-sprites-ssh-port" min={1} max={65_535} value={sshPort} disabled={locked}
-              onValueChange={value => setSshPort(value)} />
-          </div>
-
-          <div>
             <label htmlFor="ai-sprites-ssh-user">{t('ai.sprites.sshUsername')}</label>
             <input id="ai-sprites-ssh-user" className="mono" type="text" maxLength={MAX_SSH_USERNAME_CHARS} value={sshUsername} disabled={locked}
               placeholder="root" autoComplete="off" onChange={e => setSshUsername(e.target.value)} />
-          </div>
-
-          <div>
-            <label htmlFor="ai-sprites-ssh-name">{t('ai.sprites.sshName')}</label>
-            <input id="ai-sprites-ssh-name" className="mono" type="text" maxLength={64} value={spriteName} disabled={locked}
-              placeholder="my-mac" autoComplete="off" onChange={e => setSpriteName(e.target.value)} />
-            <p className="help">{t('ai.sprites.sshNameHelp')}</p>
           </div>
 
           <div className="full">
@@ -610,24 +632,42 @@ export function SpritesPanel({
                 </label>
               </div>}
             </div>
-
-            <div className="full">
-              <label htmlFor="ai-sprites-ssh-passphrase">{t('ai.sprites.sshPassphrase')}</label>
-              <input id="ai-sprites-ssh-passphrase" type="password" maxLength={MAX_SSH_PASSPHRASE_CHARS}
-                value={sshPassphrase} disabled={locked || clearSshPrivateKey || clearSshPassphrase}
-                autoComplete="new-password"
-                placeholder={t(config.hasSshPassphrase ? 'ai.sprites.sshPassphraseKeepPlaceholder' : 'ai.sprites.sshPassphrasePlaceholder')}
-                onChange={e => setSshPassphrase(e.target.value)} />
-              <p className="help">{t('ai.writeOnly')}</p>
-              {config.hasSshPassphrase && !clearSshPrivateKey && <div className="ai-check-row" style={{ marginTop: 6 }}>
-                <label>
-                  <input type="checkbox" checked={clearSshPassphrase} disabled={locked}
-                    onChange={e => { setClearSshPassphrase(e.target.checked); if (e.target.checked) setSshPassphrase(''); }} />
-                  {t('ai.sprites.clearSshPassphrase')}
-                </label>
-              </div>}
-            </div>
           </>}
+        </>}
+      </div>
+
+      {isSsh && <details ref={advancedRef} style={{ marginTop: 14 }}>
+        <summary className="help">{t('ai.sprites.sshMoreOptions')}</summary>
+        <div className="ai-form-grid" style={{ marginTop: 12 }}>
+          <div>
+            <label htmlFor="ai-sprites-ssh-port">{t('ai.sprites.sshPort')}</label>
+            <NumberInput id="ai-sprites-ssh-port" min={1} max={65_535} value={sshPort} disabled={locked}
+              onValueChange={value => setSshPort(value)} />
+          </div>
+
+          <div>
+            <label htmlFor="ai-sprites-ssh-name">{t('ai.sprites.sshName')}</label>
+            <input id="ai-sprites-ssh-name" className="mono" type="text" maxLength={64} value={sshName} disabled={locked}
+              placeholder="my-mac" autoComplete="off" onChange={e => setSshName(e.target.value)} />
+            <p className="help">{t('ai.sprites.sshNameHelp')}</p>
+          </div>
+
+          {sshAuthType === 'privateKey' && <div className="full">
+            <label htmlFor="ai-sprites-ssh-passphrase">{t('ai.sprites.sshPassphrase')}</label>
+            <input id="ai-sprites-ssh-passphrase" type="password" maxLength={MAX_SSH_PASSPHRASE_CHARS}
+              value={sshPassphrase} disabled={locked || clearSshPrivateKey || clearSshPassphrase}
+              autoComplete="new-password"
+              placeholder={t(config.hasSshPassphrase ? 'ai.sprites.sshPassphraseKeepPlaceholder' : 'ai.sprites.sshPassphrasePlaceholder')}
+              onChange={e => setSshPassphrase(e.target.value)} />
+            <p className="help">{t('ai.writeOnly')}</p>
+            {config.hasSshPassphrase && !clearSshPrivateKey && <div className="ai-check-row" style={{ marginTop: 6 }}>
+              <label>
+                <input type="checkbox" checked={clearSshPassphrase} disabled={locked}
+                  onChange={e => { setClearSshPassphrase(e.target.checked); if (e.target.checked) setSshPassphrase(''); }} />
+                {t('ai.sprites.clearSshPassphrase')}
+              </label>
+            </div>}
+          </div>}
 
           <div className="full">
             <label htmlFor="ai-sprites-ssh-fp">{t('ai.sprites.sshHostFingerprint')}</label>
@@ -635,25 +675,25 @@ export function SpritesPanel({
               placeholder="SHA256:..." autoComplete="off" onChange={e => setSshHostFingerprint(e.target.value)} />
             <p className="help">{t('ai.sprites.sshHostFingerprintHelp')}</p>
           </div>
-        </>}
 
-        <div>
-          <label htmlFor="ai-sprites-timeout">{t('ai.sprites.timeoutSec')}</label>
-          <NumberInput id="ai-sprites-timeout" min={1} max={Math.floor(MAX_SPRITES_TIMEOUT_MS / 1000)} value={timeoutSec} disabled={locked}
-            onValueChange={value => setTimeoutSec(value)} />
-          <p className="help">{t('ai.sprites.timeoutHelp')}</p>
-        </div>
-
-        <div className="full">
-          <div className="ai-check-row">
-            <label>
-              <input type="checkbox" checked={requireConfirmation} disabled={locked} onChange={e => setRequireConfirmation(e.target.checked)} />
-              {t('ai.sprites.requireConfirmation')}
-            </label>
+          <div>
+            <label htmlFor="ai-sprites-timeout">{t('ai.sprites.timeoutSec')}</label>
+            <NumberInput id="ai-sprites-timeout" min={1} max={Math.floor(MAX_SPRITES_TIMEOUT_MS / 1000)} value={timeoutSec} disabled={locked}
+              onValueChange={value => setTimeoutSec(value)} />
+            <p className="help">{t('ai.sprites.timeoutHelp')}</p>
           </div>
-          <p className="help">{t('ai.sprites.requireConfirmationHelp')}</p>
+
+          <div className="full">
+            <div className="ai-check-row">
+              <label>
+                <input type="checkbox" checked={requireConfirmation} disabled={locked} onChange={e => setRequireConfirmation(e.target.checked)} />
+                {t('ai.sprites.requireConfirmation')}
+              </label>
+            </div>
+            <p className="help">{t('ai.sprites.requireConfirmationHelp')}</p>
+          </div>
         </div>
-      </div>
+      </details>}
 
       {dirty && <div className="form-footer" data-dirty="true">
         <span className="help">{t('state.unsaved')}</span>

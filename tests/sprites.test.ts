@@ -544,13 +544,13 @@ describe('SpritesService', () => {
       backend: 'Darwin arm64',
     });
 
-    // Switch to Tailscale IP + password auth and verify password redaction
+    // Switch to Tailscale IP + password auth with separate sshName (does not touch spriteName)
     const pwSecret = 'SuperSecretSSHPass_99!';
-    await service.updateConfig({
+    const updatedSsh = await service.updateConfig({
       revision: 2,
       provider: 'ssh',
       enabled: true,
-      spriteName: 'mac-mini',
+      sshName: 'mac-mini',
       timeoutMs: 30_000,
       requireConfirmation: false,
       sshHost: '100.64.0.15',
@@ -560,6 +560,8 @@ describe('SpritesService', () => {
       sshPassword: pwSecret,
       sshHostFingerprint: 'SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU',
     });
+    expect(updatedSsh.sshName).toBe('mac-mini');
+    expect(updatedSsh.spriteName).toBe('');
 
     const execRes = await service.exec(invocation({ source: 'ai' }), {
       argv: ['python3', '-c', "print('hi')"],
@@ -679,7 +681,7 @@ describe('SpritesService', () => {
       revision: 1,
       provider: 'ssh',
       enabled: true,
-      spriteName: 'local-ssh',
+      sshName: 'local-ssh',
       timeoutMs: 15_000,
       requireConfirmation: false,
       sshHost: '127.0.0.1',
@@ -703,7 +705,7 @@ describe('SpritesService', () => {
       revision: 2,
       provider: 'ssh',
       enabled: true,
-      spriteName: 'local-ssh',
+      sshName: 'local-ssh',
       timeoutMs: 15_000,
       requireConfirmation: false,
       sshHostFingerprint: expectedHostFp,
@@ -717,7 +719,7 @@ describe('SpritesService', () => {
       revision: 3,
       provider: 'ssh',
       enabled: true,
-      spriteName: 'local-ssh',
+      sshName: 'local-ssh',
       timeoutMs: 15_000,
       requireConfirmation: false,
       sshHostFingerprint: 'SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
@@ -729,7 +731,7 @@ describe('SpritesService', () => {
       revision: 4,
       provider: 'ssh',
       enabled: true,
-      spriteName: 'local-ssh',
+      sshName: 'local-ssh',
       timeoutMs: 15_000,
       requireConfirmation: false,
       sshAuthType: 'password',

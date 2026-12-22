@@ -438,6 +438,7 @@
       "apiKeyPlaceholder": "InstaBox API キー（ibk_...）を入力",
       "sshName": "表示名（任意）",
       "sshNameHelp": "ホストの識別用ラベル。空欄時は ユーザー名@ホスト が使われます",
+      "sshMoreOptions": "詳細設定（ポート / 表示名 / パスフレーズ / ホスト指紋 / タイムアウト・確認）",
       "sshHost": "ホスト",
       "sshHostHelp": "パブリック IP、ホスト名、LAN IP（例: 192.168.1.20）、または Tailscale IP",
       "sshPort": "ポート",

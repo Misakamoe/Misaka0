@@ -438,6 +438,7 @@
       "apiKeyPlaceholder": "输入 InstaBox API Key（ibk_...）",
       "sshName": "显示名称（可选）",
       "sshNameHelp": "用于标识这台主机，留空则默认显示 用户名@主机",
+      "sshMoreOptions": "高级选项（端口 / 显示名称 / 口令 / 主机指纹 / 超时与确认）",
       "sshHost": "主机地址",
       "sshHostHelp": "公网 IP、域名、局域网 IP（如 192.168.1.20）或宿主机 Tailscale IP",
       "sshPort": "端口",

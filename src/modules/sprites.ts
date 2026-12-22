@@ -98,7 +98,7 @@ function redactSecrets(text: string, secrets: readonly string[]): string {
 }
 
 function sshDisplayName(doc: SpritesDocument): string {
-  if (doc.spriteName) return doc.spriteName;
+  if (doc.sshName) return doc.sshName;
   const host = doc.sshHost ?? '';
   const user = doc.sshUsername ?? '';
   if (user && host) return `${user}@${host}`.slice(0, 64);
@@ -285,6 +285,7 @@ export class SpritesService {
       timeoutMs: doc.timeoutMs,
       requireConfirmation: doc.requireConfirmation,
       hasToken: Boolean(doc.tokenCipher),
+      sshName: doc.sshName ?? '',
       sshHost: doc.sshHost ?? '',
       sshPort: doc.sshPort ?? DEFAULT_SSH_PORT,
       sshUsername: doc.sshUsername ?? '',
@@ -321,11 +322,12 @@ export class SpritesService {
     const current = this.doc.snapshot();
     const provider: SandboxProvider = input.provider ?? current.provider ?? 'sprites';
     const apiBaseUrl = normalizeBaseUrl(input.apiBaseUrl, provider);
-    const spriteName = input.spriteName.trim().toLowerCase();
+    const spriteName = input.spriteName !== undefined ? input.spriteName.trim().toLowerCase() : current.spriteName;
     const trimmedToken = input.token?.trim();
     if (trimmedToken && /[^\x21-\x7e]/.test(trimmedToken)) {
       throw new AppError('INVALID_INPUT');
     }
+    const nextSshName = input.sshName !== undefined ? input.sshName.trim().toLowerCase() : (current.sshName ?? '');
     const nextSshHost = input.sshHost !== undefined ? normalizeSshHost(input.sshHost) : (current.sshHost ?? '');
     const nextSshPort = input.sshPort ?? current.sshPort ?? DEFAULT_SSH_PORT;
     const nextSshUsername = input.sshUsername !== undefined ? input.sshUsername.trim() : (current.sshUsername ?? '');
@@ -399,6 +401,8 @@ export class SpritesService {
       candidate.spriteName = spriteName;
       candidate.timeoutMs = input.timeoutMs;
       candidate.requireConfirmation = input.requireConfirmation;
+      if (nextSshName) candidate.sshName = nextSshName;
+      else delete candidate.sshName;
       if (nextSshHost) candidate.sshHost = nextSshHost;
       else delete candidate.sshHost;
       candidate.sshPort = nextSshPort;
