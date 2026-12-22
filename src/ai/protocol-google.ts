@@ -9,16 +9,28 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
   const records: Record<string, unknown>[] = [...request.continuation?.records ?? []];
   const providerIds = new Set((Array.isArray(records.at(-1)?.parts) ? records.at(-1)!.parts as unknown[] : [])
     .map(part => object(part).functionCall).filter(call => call !== undefined).map(call => object(call).id).filter(id => typeof id === 'string'));
-  if (request.toolResults?.length) records.push({ role: 'user', parts: request.toolResults.map(result => ({ functionResponse: {
-    ...(providerIds.has(result.id) ? { id: result.id } : {}), name: result.name, response: { result: result.result },
-  } })) });
-  records.push(...request.messages.map(message => ({ role: message.role === 'assistant' ? 'model' : 'user',
+  const toolResultParts = request.toolResults?.length
+    ? request.toolResults.map(result => ({ functionResponse: {
+      ...(providerIds.has(result.id) ? { id: result.id } : {}), name: result.name, response: { result: result.result },
+    } }))
+    : undefined;
+  const messageRecords = request.messages.map(message => ({ role: message.role === 'assistant' ? 'model' : 'user',
     parts: message.content.map(part => {
       if (part.type === 'text') return { text: part.text };
       const reference = context.media.get(part);
       if (!reference) throw new AiProtocolError('UNSUPPORTED', undefined, false);
       return reference;
-    }) })));
+    }) }));
+  if (toolResultParts) {
+    if (messageRecords[0]?.role === 'user') {
+      records.push({ role: 'user', parts: [...toolResultParts, ...messageRecords[0].parts] });
+      records.push(...messageRecords.slice(1));
+    } else {
+      records.push({ role: 'user', parts: toolResultParts }, ...messageRecords);
+    }
+  } else {
+    records.push(...messageRecords);
+  }
   if (!records.length) throw new AiProtocolError('INVALID_INPUT', undefined, false);
   const parts: Record<string, unknown>[] = []; let completed = false;
   const modalities = context.profile.capabilities.output.filter(type => type !== 'file').map(type => type.toUpperCase());

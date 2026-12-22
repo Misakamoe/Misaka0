@@ -68,28 +68,34 @@ export const embyTestResultSchema = z.strictObject({
 });
 export type EmbyTestResult = z.infer<typeof embyTestResultSchema>;
 
+export const embyCachedPosterSchema = z.strictObject({
+  reference: z.string().regex(/^[a-zA-Z0-9._:-]{1,128}$/),
+  name: z.string().max(128),
+  mimeType: z.string().max(64),
+  size: z.number().int().positive(),
+  expiresAt: z.iso.datetime().optional(),
+});
+
 export const embySearchInputSchema = z.strictObject({
   keyword: z.string().min(1).max(128),
   limit: z.number().int().min(1).max(10).default(5),
-  sendPoster: z.boolean().default(true),
 });
 
 export const embySearchResultSchema = z.strictObject({
   keyword: z.string().max(128),
   items: z.array(embyPublicMediaItemSchema).max(20),
-  posterDelivered: z.boolean().optional(),
+  poster: embyCachedPosterSchema.optional(),
 });
 export type EmbySearchResult = z.infer<typeof embySearchResultSchema>;
 
 export const embyRecommendInputSchema = z.strictObject({
   limit: z.number().int().min(1).max(10).default(5),
-  sendPoster: z.boolean().default(true),
 });
 
 export const embyRecommendResultSchema = z.strictObject({
   movies: z.array(embyPublicMediaItemSchema).max(20),
   tvs: z.array(embyPublicMediaItemSchema).max(20),
-  posterDelivered: z.boolean().optional(),
+  poster: embyCachedPosterSchema.optional(),
 });
 export type EmbyRecommendResult = z.infer<typeof embyRecommendResultSchema>;
 

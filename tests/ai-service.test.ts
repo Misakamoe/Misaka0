@@ -90,7 +90,8 @@ async function fixture(options: { settings?: AiSettings; now?: () => number; gro
   const executor = new ActionExecutor({ ...core.services, ai, now: options.now,
     aiPolicy: { available: context => ai.available(context), authorize: (context, id, effect) => ai.authorize(context, id, effect),
       approvalExempt: (context, id) => ai.approvalExempt(context, id) },
-    aiNativeDelivery: (context, file) => ai.deliverNative(context, file), groupAdmin: options.groupAdmin });
+    aiNativeDelivery: (context, file) => ai.deliverNative(context, file),
+    aiCacheArtifact: (context, file) => ai.cacheToolArtifact(context, file), groupAdmin: options.groupAdmin });
   let message = 100;
   const delivery = { started: vi.fn<AiDelivery['started']>(async () => {}), progress: vi.fn<AiDelivery['progress']>(async () => {}),
     approval: vi.fn<AiDelivery['approval']>(async () => {}), completed: vi.fn<AiDelivery['completed']>(async () => ++message),
@@ -1324,7 +1325,8 @@ describe('search readiness, accounting and real model roundtrips', () => {
         body: Readable.from([Buffer.from(JSON.stringify({ data: [{ b64_json: jpegBytes.toString('base64') }] }))]),
       };
     });
-    const base = settings(['ai.preset.invoke']);
+    const base = settings(['ai.preset.invoke', 'ai.files.deliver']);
+    base.presets[0]!.inputCapabilities = ['text', 'image'];
     base.providers.push({
       id: 'relay',
       protocol: 'openai-chat-completions',
@@ -1345,9 +1347,32 @@ describe('search readiness, accounting and real model roundtrips', () => {
       budget: { maxInputTokens: 8192, maxOutputTokens: 2048, maxToolCalls: 0, maxDurationMs: 60_000 },
     });
     const f = await fixture({ settings: base, imageNetwork: { request, lookup } });
+    const inspectedImages: Array<{ mimeType: string; bytes: number }> = [];
+    let firstRef = '';
+    let secondRef = '';
     f.generate
       .mockImplementationOnce(async req => calls(req, [{ action: 'ai.preset.invoke', arguments: { presetId: 'I', prompt: 'draw a cat' } }]))
-      .mockImplementationOnce(async req => calls(req, [{ action: 'ai.preset.invoke', arguments: { presetId: 'I', prompt: 'draw a dog' } }]))
+      .mockImplementationOnce(async req => {
+        for (const msg of req.messages) {
+          for (const part of msg.content) {
+            if (part.type === 'image') inspectedImages.push({ mimeType: part.mimeType, bytes: part.bytes.byteLength });
+          }
+        }
+        firstRef = ((req.toolResults?.[0]?.result as { data?: { files?: Array<{ reference?: string }> } })?.data?.files?.[0]?.reference) ?? '';
+        return calls(req, [{ action: 'ai.preset.invoke', arguments: { presetId: 'I', prompt: 'draw a dog' } }]);
+      })
+      .mockImplementationOnce(async req => {
+        for (const msg of req.messages) {
+          for (const part of msg.content) {
+            if (part.type === 'image') inspectedImages.push({ mimeType: part.mimeType, bytes: part.bytes.byteLength });
+          }
+        }
+        secondRef = ((req.toolResults?.[0]?.result as { data?: { files?: Array<{ reference?: string }> } })?.data?.files?.[0]?.reference) ?? '';
+        return calls(req, [
+          { action: 'ai.files.deliver', arguments: { reference: firstRef } },
+          { action: 'ai.files.deliver', arguments: { reference: secondRef } },
+        ]);
+      })
       .mockResolvedValueOnce(final('Both images delivered.'));
     const ticket = await start(f, alice(), { text: 'generate two images' });
     await settled(f, ticket.runId);
@@ -1357,6 +1382,10 @@ describe('search readiness, accounting and real model roundtrips', () => {
     expect(callsMade[0]!.body).toEqual({ model: 'gpt-image-2.6-sunburst', prompt: 'draw a cat', n: 1, response_format: 'b64_json' });
     expect(callsMade[1]!.body).toEqual({ model: 'gpt-image-2.6-sunburst', prompt: 'draw a dog', n: 1, response_format: 'b64_json' });
     expect(callsMade[2]!.body).toEqual({ model: 'gpt-image-2.6-sunburst', prompt: 'draw a dog', n: 1 });
+    expect(inspectedImages).toEqual([
+      { mimeType: 'image/png', bytes: largePng.byteLength },
+      { mimeType: 'image/jpeg', bytes: jpegBytes.byteLength },
+    ]);
     expect(f.delivery.file).toHaveBeenCalledTimes(2);
     expect(f.delivery.file.mock.calls[0]![1]).toMatchObject({ name: 'I-1.png', mimeType: 'image/png', bytes: largePng, protectContent: false });
     expect(f.delivery.file.mock.calls[1]![1]).toMatchObject({ name: 'I-1.jpeg', mimeType: 'image/jpeg', bytes: jpegBytes, protectContent: false });
@@ -1382,7 +1411,8 @@ describe('search readiness, accounting and real model roundtrips', () => {
       expect(opts.headers.authorization).toBeUndefined();
       return { status: 200, headers: { 'content-type': 'image/png' }, body: Readable.from([pngBytes]) };
     });
-    const base = settings(['ai.preset.invoke']);
+    const base = settings(['ai.preset.invoke', 'ai.files.deliver']);
+    base.presets[0]!.inputCapabilities = ['text', 'image'];
     base.providers.push({
       id: 'relay',
       protocol: 'openai-chat-completions',
@@ -1404,6 +1434,13 @@ describe('search readiness, accounting and real model roundtrips', () => {
     const f = await fixture({ settings: base, imageNetwork: { request, lookup } });
     f.generate
       .mockImplementationOnce(async req => calls(req, [{ action: 'ai.preset.invoke', arguments: { presetId: 'N', prompt: 'red dot' } }]))
+      .mockImplementationOnce(async req => {
+        expect(f.delivery.file).not.toHaveBeenCalled();
+        const imagePart = req.messages.flatMap(m => m.content).find(part => part.type === 'image');
+        expect(imagePart).toMatchObject({ type: 'image', mimeType: 'image/png', bytes: pngBytes });
+        const fileRef = ((req.toolResults?.[0]?.result as { data?: { files?: Array<{ reference?: string }> } })?.data?.files?.[0]?.reference) ?? '';
+        return calls(req, [{ action: 'ai.files.deliver', arguments: { reference: fileRef } }]);
+      })
       .mockResolvedValueOnce(final('Done.'));
     const ticket = await start(f, alice(), { text: 'draw with nano-banana' });
     await settled(f, ticket.runId);
@@ -1467,7 +1504,8 @@ describe('search readiness, accounting and real model roundtrips', () => {
         body: Readable.from([Buffer.from(JSON.stringify({ data: [{ b64_json: editedPng.toString('base64') }] }))]),
       };
     });
-    const base = settings(['ai.preset.invoke']);
+    const base = settings(['ai.preset.invoke', 'ai.files.deliver']);
+    base.presets[0]!.inputCapabilities = ['text', 'image'];
     base.providers.push({
       id: 'relay',
       protocol: 'openai-chat-completions',
@@ -1493,6 +1531,13 @@ describe('search readiness, accounting and real model roundtrips', () => {
     });
     f.generate
       .mockImplementationOnce(async req => calls(req, [{ action: 'ai.preset.invoke', arguments: { presetId: 'I', prompt: 'watercolor style', attachments: [ref] } }]))
+      .mockImplementationOnce(async req => {
+        expect(f.delivery.file).not.toHaveBeenCalled();
+        const editedPart = req.messages.flatMap(m => m.content).find(part => part.type === 'image');
+        expect(editedPart).toMatchObject({ type: 'image', mimeType: 'image/png', bytes: editedPng });
+        const editedRef = ((req.toolResults?.[0]?.result as { data?: { files?: Array<{ reference?: string }> } })?.data?.files?.[0]?.reference) ?? '';
+        return calls(req, [{ action: 'ai.files.deliver', arguments: { reference: editedRef } }]);
+      })
       .mockResolvedValueOnce(final('Edited avatar delivered.'));
     const ticket = await start(f, alice(), { text: 'turn this photo into watercolor', attachments: [ref] });
     await settled(f, ticket.runId);

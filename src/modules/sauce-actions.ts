@@ -14,7 +14,9 @@ export function registerSauceActions(
   service: SauceService,
   options: {
     readOwnedImage?: (context: InvocationContext, reference: string, signal: AbortSignal) => Promise<{ bytes: Uint8Array; mimeType: string; name: string }>;
-    deliverNative?: (context: InvocationContext, file: { bytes: Uint8Array; name: string; mimeType: string }, signal?: AbortSignal) => Promise<void>;
+    cacheArtifact?: (context: InvocationContext, file: { bytes: Uint8Array; name: string; mimeType: string }) => Promise<{
+      reference: string; name: string; mimeType: string; size: number; expiresAt?: string;
+    } | undefined>;
   } = {},
 ): void {
   const adminConfig = { scopes: ['private'], sources: ['http', 'telegram'], permission: 'superadmin', aiVisible: false, timeoutMs: 10_000 } as const;
@@ -45,7 +47,7 @@ export function registerSauceActions(
     effect: 'read',
     timeoutMs: 50_000,
     aiVisible: true,
-    aiDescription: 'Reverse image search (anime frames via trace.moe, illustrations/posters via SauceNAO, booru via IQDB). Pass an unexpired cached imageRef from this conversation OR a public HTTPS imageUrl. Note: trace.moe scores are anime-frame fingerprint similarities and are NOT directly comparable to SauceNAO scores—for live-action photos or non-anime artwork, prioritize SauceNAO/IQDB results and treat trace.moe matches skeptically.',
+    aiDescription: 'Reverse image search (anime frames via trace.moe, illustrations/posters via SauceNAO, booru via IQDB). Pass an unexpired cached imageRef from this conversation OR a public HTTPS imageUrl. Note: trace.moe scores are anime-frame fingerprint similarities and are NOT directly comparable to SauceNAO scores—for live-action photos or non-anime artwork, prioritize SauceNAO/IQDB results and treat trace.moe matches skeptically. When called by AI, caches the top confident match preview as an owned reference (preview) and attaches it for visual inspection when supported—call ai.files.deliver with preview.reference to send it to the chat.',
     input: sauceSearchInputSchema,
     output: sauceSearchResultSchema,
     execute: async (input, context) => {
@@ -67,20 +69,17 @@ export function registerSauceActions(
         engine: input.engine,
         limit: input.limit,
       });
-      let previewDelivered: boolean | undefined;
-      if (context.source === 'ai' && input.sendPreview && options.deliverNative) {
+      let cachedPreview: { reference: string; name: string; mimeType: string; size: number; expiresAt?: string } | undefined;
+      if (context.source === 'ai' && options.cacheArtifact) {
         const bestThumb = result.matches.find(item => item.similarity >= 60 && item.thumbnailUrl)?.thumbnailUrl;
         if (bestThumb) {
           const preview = await service.fetchPreviewImage(bestThumb, context.signal);
           if (preview) {
-            try {
-              await options.deliverNative(context, preview, context.signal);
-              previewDelivered = true;
-            } catch { previewDelivered = false; }
+            try { cachedPreview = await options.cacheArtifact(context, preview); } catch { cachedPreview = undefined; }
           }
         }
       }
-      return previewDelivered !== undefined ? { ...result, previewDelivered } : result;
+      return cachedPreview ? { ...result, preview: cachedPreview } : result;
     },
   });
 }

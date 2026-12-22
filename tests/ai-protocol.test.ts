@@ -725,4 +725,70 @@ describe('independent DeepSeek retrieval', () => {
       anyOf: [{ type: 'object', properties: { kind: { type: 'string', enum: ['once'] } } }],
     });
   });
+
+  it.each(['anthropic-messages', 'google-generate-content'] as const)('merges toolResults with follow-up user image messages into a single user turn on %s', async protocol => {
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+    const firstWire = protocol === 'anthropic-messages'
+      ? anthropic('message_start', { message: {} })
+        + anthropic('content_block_start', { index: 0, content_block: { type: 'tool_use', id: 'toolu_1', name: tool.name, input: {} } })
+        + anthropic('content_block_delta', { index: 0, delta: { type: 'input_json_delta', partial_json: '{"city":"Tokyo"}' } })
+        + anthropic('content_block_stop', { index: 0 })
+        + anthropic('message_delta', { delta: { stop_reason: 'tool_use' } }) + anthropic('message_stop')
+      : event({ candidates: [{ content: { parts: [{ functionCall: { id: 'fc_1', name: tool.name, args: { city: 'Tokyo' } } }] }, finishReason: 'STOP' }] });
+    const secondWire = protocol === 'anthropic-messages'
+      ? anthropic('message_start', { message: {} })
+        + anthropic('content_block_start', { index: 0, content_block: { type: 'text', text: 'Looks good.' } })
+        + anthropic('content_block_stop', { index: 0 })
+        + anthropic('message_delta', { delta: { stop_reason: 'end_turn' } }) + anthropic('message_stop')
+      : event({ candidates: [{ content: { parts: [{ text: 'Looks good.' }] }, finishReason: 'STOP' }] });
+    let turn = 0;
+    const bodies: Record<string, unknown>[] = [];
+    const transport: AiTransport = {
+      post: async (req, opts) => {
+        bodies.push(structuredClone(req.body as Record<string, unknown>));
+        const wire = ++turn === 1 ? firstWire : secondWire;
+        for (const chunk of wire.split('\n\n').filter(Boolean)) {
+          const lines = chunk.split('\n');
+          const ev = lines.find(l => l.startsWith('event:'))?.slice(6).trim() ?? 'message';
+          const data = lines.filter(l => l.startsWith('data:')).map(l => l.slice(5).trim()).join('\n');
+          await opts.onEvent?.({ event: ev, data });
+        }
+        return {};
+      },
+    };
+    const provider = createAiProvider({
+      ...profile(protocol),
+      origin: 'https://relay.example.org',
+      capabilities: { input: ['text', 'image'], output: ['text'] },
+    }, { transport, fileScope: 'test-scope' });
+    const step1 = await provider.generate(initial, { signal: signal() });
+    expect(step1.toolCalls).toHaveLength(1);
+    const step2 = await provider.generate({
+      ...initial,
+      continuation: step1.continuation,
+      toolResults: [{ id: step1.toolCalls[0]!.id, name: tool.name, result: { ok: true } }],
+      messages: [{
+        role: 'user',
+        content: [
+          { type: 'text', text: 'Inspect this image' },
+          { type: 'image', mimeType: 'image/png', bytes: png, filename: 'gen.png' },
+        ],
+      }],
+    }, { signal: signal() });
+    expect(step2.text).toBe('Looks good.');
+    const sentRecords = (protocol === 'anthropic-messages' ? bodies[1]!.messages : bodies[1]!.contents) as Array<{ role: string; content?: unknown[]; parts?: unknown[] }>;
+    expect(sentRecords.map(r => r.role)).toEqual(protocol === 'anthropic-messages' ? ['user', 'assistant', 'user'] : ['user', 'model', 'user']);
+    const last = sentRecords.at(-1)!;
+    if (protocol === 'anthropic-messages') {
+      expect(last.content).toHaveLength(3);
+      expect(last.content![0]).toMatchObject({ type: 'tool_result', tool_use_id: 'toolu_1' });
+      expect(last.content![1]).toMatchObject({ type: 'text', text: 'Inspect this image' });
+      expect(last.content![2]).toMatchObject({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: png.toString('base64') } });
+    } else {
+      expect(last.parts).toHaveLength(3);
+      expect(last.parts![0]).toMatchObject({ functionResponse: { id: 'fc_1', name: tool.name } });
+      expect(last.parts![1]).toMatchObject({ text: 'Inspect this image' });
+      expect(last.parts![2]).toMatchObject({ inlineData: { mimeType: 'image/png', data: png.toString('base64') } });
+    }
+  });
 });

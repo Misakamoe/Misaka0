@@ -181,6 +181,9 @@ export interface ActionServices {
   aiEnabled?: boolean;
   ai?: AiService;
   aiNativeDelivery?: (context: InvocationContext, file: { bytes: Uint8Array; name: string; mimeType: string }) => Promise<void>;
+  aiCacheArtifact?: (context: InvocationContext, file: { bytes: Uint8Array; name: string; mimeType: string }) => Promise<{
+    reference: string; name: string; mimeType: string; size: number; expiresAt?: string;
+  } | undefined>;
   aiReadOwnedImage?: (context: InvocationContext, reference: string, signal: AbortSignal) => Promise<{ bytes: Uint8Array; mimeType: string; name: string }>;
   aiPolicy?: {
     available: (context: InvocationContext) => boolean;
@@ -275,10 +278,10 @@ export class ActionExecutor {
     if (services.moderation) registerModerationActions(this, services.moderation);
     if (services.shuo) registerShuoActions(this, services.shuo);
     if (services.remind) registerRemindActions(this, services.remind);
-    if (services.emby) registerEmbyActions(this, services.emby, { deliverNative: services.aiNativeDelivery });
+    if (services.emby) registerEmbyActions(this, services.emby, { cacheArtifact: services.aiCacheArtifact });
     if (services.sauce) registerSauceActions(this, services.sauce, {
       readOwnedImage: services.aiReadOwnedImage,
-      deliverNative: services.aiNativeDelivery,
+      cacheArtifact: services.aiCacheArtifact,
     });
     if (services.sprites) registerSpritesActions(this, services.sprites);
     if (services.ai) registerAiActions(this, services.ai);

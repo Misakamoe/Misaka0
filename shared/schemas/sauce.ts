@@ -51,12 +51,19 @@ export const sauceMatchSchema = z.strictObject({
 });
 export type SauceMatch = z.infer<typeof sauceMatchSchema>;
 
+export const sauceCachedPreviewSchema = z.strictObject({
+  reference: z.string().regex(/^[a-zA-Z0-9._:-]{1,128}$/),
+  name: z.string().max(128),
+  mimeType: z.string().max(64),
+  size: z.number().int().positive(),
+  expiresAt: z.iso.datetime().optional(),
+});
+
 export const sauceSearchInputSchema = z.strictObject({
   imageRef: z.string().regex(/^[a-zA-Z0-9._:-]{1,128}$/).optional(),
   imageUrl: z.string().url().max(2048).optional(),
   engine: sauceEngineModeSchema.optional(),
   limit: z.number().int().min(1).max(8).default(5),
-  sendPreview: z.boolean().default(true),
 }).refine(value => Boolean(value.imageRef || value.imageUrl), { message: 'INVALID_INPUT' });
 
 export const sauceSearchResultSchema = z.strictObject({
@@ -64,6 +71,6 @@ export const sauceSearchResultSchema = z.strictObject({
   cached: z.boolean(),
   matches: z.array(sauceMatchSchema).max(12),
   warnings: z.array(z.string().max(128)).max(6),
-  previewDelivered: z.boolean().optional(),
+  preview: sauceCachedPreviewSchema.optional(),
 });
 export type SauceSearchResult = z.infer<typeof sauceSearchResultSchema>;

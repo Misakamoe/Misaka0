@@ -161,6 +161,8 @@ describe('AI cross-turn tmp media reuse and reasoning continuity', () => {
     if (run1.status !== 'succeeded') return;
     await vi.waitFor(() => expect(ai.runView(alice(), run1.data.runId).state).toBe('completed'));
 
+    expect(requests[1]!.messages.flatMap(m => m.content).some(part => part.type === 'image' && part.bytes.byteLength === TINY_PNG.byteLength)).toBe(true);
+    expect(delivery.file).not.toHaveBeenCalled();
     expect(download).toHaveBeenCalledTimes(1);
     expect(presetRequests).toHaveLength(1);
     expect(presetRequests[0]).toEqual({ prompt: 'make starry sky', imageBytes: TINY_PNG.byteLength });
@@ -500,6 +502,86 @@ describe('web fetch image extraction and direct image download', () => {
     expect(results[4]).toMatchObject({ status: 'failed', error: { code: 'INVALID_INPUT' } });
     expect(results[5]).toMatchObject({ status: 'rejected', error: { code: 'INVALID_INPUT' } });
     expect(results[6]).toMatchObject({ status: 'succeeded', data: { reference: firstRef, name: '报告副本.md', mimeType: 'text/markdown', delivered: true } });
+  });
+
+  it('caches ai.fetch direct images for AI visual inspection without auto-delivering until ai.files.deliver is called', async () => {
+    const core = await coreFixture();
+    cleanups.push(core.close);
+    let step = 0;
+    let sawImageInStep2 = false;
+    let fetchedRef = '';
+    const provider = vi.fn((): AiProvider => ({
+      generate: async request => {
+        step++;
+        const fetchTool = request.tools!.find(t => t.description.includes('Fetch a public HTTP(S)'))!.name;
+        const deliverTool = request.tools!.find(t => t.description.includes('Send a file directly'))!.name;
+        if (step === 1) {
+          return {
+            text: '',
+            toolCalls: [{ id: 'f1', name: fetchTool, arguments: { url: 'https://example.com/pic.png' } }],
+            usage: { inputTokens: 10, outputTokens: 5, billable: false },
+            continuation: { version: 1, protocol: 'openai-responses', origin: 'https://api.openai.com', model: 'chat-model', binding: 'b1', records: [], pending: [{ id: 'f1', name: fetchTool }] },
+          };
+        }
+        if (step === 2) {
+          sawImageInStep2 = request.messages.flatMap(m => m.content).some(part => part.type === 'image' && part.mimeType === 'image/png' && part.bytes.byteLength === TINY_PNG.byteLength);
+          fetchedRef = ((request.toolResults?.[0]?.result as { data?: { media?: { reference?: string } } })?.data?.media?.reference) ?? '';
+          return {
+            text: '',
+            toolCalls: [{ id: 'd1', name: deliverTool, arguments: { reference: fetchedRef, caption: 'Checked and verified' } }],
+            usage: { inputTokens: 10, outputTokens: 5, billable: false },
+            continuation: { version: 1, protocol: 'openai-responses', origin: 'https://api.openai.com', model: 'chat-model', binding: 'b2', records: [], pending: [{ id: 'd1', name: deliverTool }] },
+          };
+        }
+        return { text: 'Verified and sent.', toolCalls: [], usage: { inputTokens: 10, outputTokens: 5, billable: false } };
+      },
+    }));
+    const ai = new AiService({
+      config: { botToken: '12345:TEST_TOKEN', adminIds: [1], dataDir: core.directory, logLevel: 'silent', pollingTimeout: 1, requestTimeout: 5, dropPendingUpdates: false, web: { enabled: false, host: '127.0.0.1', port: 8080 }, ai: { secrets: { TEST_KEY: 'sk-test-123456' } } },
+      access: core.access,
+      provider,
+      retrievalNetwork: {
+        lookup: async () => [{ address: '93.184.216.34', family: 4 }],
+        request: async () => ({ status: 200, headers: { 'content-type': 'image/png' }, body: Readable.from([TINY_PNG]) }),
+      },
+    });
+    const executor = new ActionExecutor({
+      access: core.access, configuration: core.configuration, aliases: core.aliases, rss: core.rss, rate: core.rate,
+      weather: core.weather, stickers: core.stickers, subconv: core.subconv, effects: core.effects, ai,
+      status: () => ({ uptimeSeconds: 1, updateCount: 0, authorizedGroupCount: 0, polling: 'running', http: 'disabled', lastApiError: null }),
+      aiPolicy: { available: ctx => ai.available(ctx), authorize: (ctx, id, eff) => ai.authorize(ctx, id, eff), approvalExempt: (ctx, id) => ai.approvalExempt(ctx, id) },
+    });
+    ai.attachExecutor(executor);
+    let msgId = 400;
+    const fileMock = vi.fn<AiDelivery['file']>(async () => ++msgId);
+    const delivery: AiDelivery = {
+      started: vi.fn(async () => {}),
+      reasoning: vi.fn(async () => {}),
+      progress: vi.fn(async () => {}),
+      approval: vi.fn(async () => {}),
+      completed: vi.fn(async () => ++msgId),
+      failed: vi.fn(async () => {}),
+      file: fileMock,
+      retire: vi.fn(async () => {}),
+    };
+    ai.attachTelegram(delivery, vi.fn(async () => TINY_PNG));
+    await ai.initialize();
+    cleanups.push(() => ai.stop());
+    const user = createInvocation({ actorId: 1, botId: 12345, source: 'telegram', language: 'en', chat: { id: 1, type: 'private' } });
+    ai.data(user).updateSettings(aiSettingsSchema.parse({
+      ...aiDefaults(),
+      enabled: true,
+      search: { enabled: true, engine: 'duckduckgo', maxResults: 5 },
+      providers: [{ id: 'p1', enabled: true, protocol: 'openai-responses', baseUrl: 'https://api.openai.com/v1', allowedOrigins: ['https://api.openai.com'], credentialRef: 'env:TEST_KEY' }],
+      presets: [{ id: 'chat', providerId: 'p1', model: 'chat-model', inputCapabilities: ['text', 'image'], outputCapabilities: ['text'], tools: ['ai.fetch', 'ai.files.deliver'], budget: { maxInputTokens: 65536, maxOutputTokens: 2048, maxToolCalls: 6, maxDurationMs: 10000 } }],
+      grants: [{ id: 'g1', kind: 'private', subjectId: 1, presetId: 'chat' }],
+    }), 0);
+    const started = ai.startRun(user, { text: 'fetch and inspect https://example.com/pic.png', attachments: [] });
+    await vi.waitFor(() => expect(ai.runView(user, started.runId).state).toBe('completed'));
+    expect(sawImageInStep2).toBe(true);
+    expect(fetchedRef).toBeTruthy();
+    expect(fileMock).toHaveBeenCalledTimes(1);
+    expect(fileMock.mock.calls[0]![1]).toMatchObject({ name: 'pic.png', mimeType: 'image/png', caption: 'Checked and verified', protectContent: false });
   });
 
   it('races DuckDuckGo with Yahoo, skips ddg-lite after 202 rate limit, surfaces QUOTA, and reports unrecognized fields on INVALID_INPUT', async () => {

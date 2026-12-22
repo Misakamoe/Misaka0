@@ -19,7 +19,9 @@ export function registerEmbyActions(
   executor: ActionExecutor,
   service: EmbyService,
   options: {
-    deliverNative?: (context: InvocationContext, file: { bytes: Uint8Array; name: string; mimeType: string }, signal?: AbortSignal) => Promise<void>;
+    cacheArtifact?: (context: InvocationContext, file: { bytes: Uint8Array; name: string; mimeType: string }) => Promise<{
+      reference: string; name: string; mimeType: string; size: number; expiresAt?: string;
+    } | undefined>;
   } = {},
 ): void {
   const adminConfig = { scopes: ['private'], sources: ['http', 'telegram'], permission: 'superadmin', aiVisible: false, timeoutMs: 10_000 } as const;
@@ -60,23 +62,20 @@ export function registerEmbyActions(
     timeoutMs: 25_000,
     input: embySearchInputSchema,
     output: embySearchResultSchema,
-    aiDescription: 'Search movies and TV shows on the configured Emby request portal. Returns title, year, type, rating, posterUrl, and status: "not_in_library" means NOT in Emby yet and CAN be requested via emby.subscribe; "in_library" means already in Emby; "requested" means already queued; "partial" means some TV seasons are missing (check emby.seasons). When called by AI with sendPoster=true (default), automatically delivers the top match poster image to the chat.',
+    aiDescription: 'Search movies and TV shows on the configured Emby request portal. Returns title, year, type, rating, posterUrl, and status: "not_in_library" means NOT in Emby yet and CAN be requested via emby.subscribe; "in_library" means already in Emby; "requested" means already queued; "partial" means some TV seasons are missing (check emby.seasons). When called by AI, caches the top match poster as an owned reference (poster) and attaches it for visual inspection when supported—call ai.files.deliver with poster.reference to send it to the chat.',
     execute: async (input, context) => {
       const result = await service.search(context, input.keyword, input.limit);
-      let posterDelivered: boolean | undefined;
-      if (context.source === 'ai' && input.sendPoster && options.deliverNative) {
+      let cachedPoster: { reference: string; name: string; mimeType: string; size: number; expiresAt?: string } | undefined;
+      if (context.source === 'ai' && options.cacheArtifact) {
         const posterUrl = result.items.find(item => item.posterUrl)?.posterUrl;
         if (posterUrl) {
           const poster = await service.fetchPoster(posterUrl, context.signal);
           if (poster) {
-            try {
-              await options.deliverNative(context, poster, context.signal);
-              posterDelivered = true;
-            } catch { posterDelivered = false; }
+            try { cachedPoster = await options.cacheArtifact(context, poster); } catch { cachedPoster = undefined; }
           }
         }
       }
-      return posterDelivered !== undefined ? { ...result, posterDelivered } : result;
+      return cachedPoster ? { ...result, poster: cachedPoster } : result;
     },
   });
 
@@ -87,23 +86,20 @@ export function registerEmbyActions(
     timeoutMs: 25_000,
     input: embyRecommendInputSchema,
     output: embyRecommendResultSchema,
-    aiDescription: 'Fetch currently popular/recommended movies and TV series from the Emby request portal, including posterUrl and status ("not_in_library" = not yet in Emby, can request; "in_library" = already in Emby; "requested" = already queued; "partial" = missing some seasons). When called by AI with sendPoster=true (default), automatically delivers the lead poster image to the chat.',
+    aiDescription: 'Fetch currently popular/recommended movies and TV series from the Emby request portal, including posterUrl and status ("not_in_library" = not yet in Emby, can request; "in_library" = already in Emby; "requested" = already queued; "partial" = missing some seasons). When called by AI, caches the lead poster as an owned reference (poster) and attaches it for visual inspection when supported—call ai.files.deliver with poster.reference to send it to the chat.',
     execute: async (input, context) => {
       const result = await service.recommend(context, input.limit);
-      let posterDelivered: boolean | undefined;
-      if (context.source === 'ai' && input.sendPoster && options.deliverNative) {
+      let cachedPoster: { reference: string; name: string; mimeType: string; size: number; expiresAt?: string } | undefined;
+      if (context.source === 'ai' && options.cacheArtifact) {
         const posterUrl = result.movies.find(item => item.posterUrl)?.posterUrl ?? result.tvs.find(item => item.posterUrl)?.posterUrl;
         if (posterUrl) {
           const poster = await service.fetchPoster(posterUrl, context.signal);
           if (poster) {
-            try {
-              await options.deliverNative(context, poster, context.signal);
-              posterDelivered = true;
-            } catch { posterDelivered = false; }
+            try { cachedPoster = await options.cacheArtifact(context, poster); } catch { cachedPoster = undefined; }
           }
         }
       }
-      return posterDelivered !== undefined ? { ...result, posterDelivered } : result;
+      return cachedPoster ? { ...result, poster: cachedPoster } : result;
     },
   });
 

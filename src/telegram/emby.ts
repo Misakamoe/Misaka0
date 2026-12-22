@@ -238,7 +238,7 @@ export function createEmbyTelegramAdapter(bot: Bot, deps: {
     const keyword = argument.trim();
     let items: EmbyPublicMediaItem[];
     if (!keyword || keyword.toLowerCase() === 'hot' || keyword === '推荐') {
-      const res = await deps.executor.execute<EmbyRecommendResult>(inv, 'emby.recommend', { limit: 6, sendPoster: false });
+      const res = await deps.executor.execute<EmbyRecommendResult>(inv, 'emby.recommend', { limit: 6 });
       if (res.status !== 'succeeded') {
         const msgKey = res.status === 'failed' && res.error.code === 'FORBIDDEN' ? 'bot:emby.forbidden'
           : res.status === 'failed' && res.error.code === 'NOT_FOUND' ? 'bot:emby.notConfigured' : 'bot:emby.failed';
@@ -247,7 +247,7 @@ export function createEmbyTelegramAdapter(bot: Bot, deps: {
       }
       items = [...res.data.movies, ...res.data.tvs];
     } else {
-      const res = await deps.executor.execute<EmbySearchResult>(inv, 'emby.search', { keyword, limit: 8, sendPoster: false });
+      const res = await deps.executor.execute<EmbySearchResult>(inv, 'emby.search', { keyword, limit: 8 });
       if (res.status !== 'succeeded') {
         const msgKey = res.status === 'failed' && res.error.code === 'FORBIDDEN' ? 'bot:emby.forbidden'
           : res.status === 'failed' && res.error.code === 'NOT_FOUND' ? 'bot:emby.notConfigured' : 'bot:emby.failed';

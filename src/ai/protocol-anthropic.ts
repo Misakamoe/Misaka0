@@ -12,8 +12,20 @@ function content(part: PreparedContent, context: ProtocolContext): Record<string
 export async function generate(context: ProtocolContext, request: GenerationRequest, options: GenerationOptions): Promise<GenerationResult> {
   const output = new OutputCollector(context, options, new Set(request.tools?.map(tool => tool.name)));
   const records: Record<string, unknown>[] = [...request.continuation?.records ?? []];
-  if (request.toolResults?.length) records.push({ role: 'user', content: request.toolResults.map(result => ({ type: 'tool_result', tool_use_id: result.id, content: JSON.stringify(result.result) })) });
-  records.push(...request.messages.map(message => ({ role: message.role, content: message.content.map(part => content(part, context)) })));
+  const toolResultBlocks = request.toolResults?.length
+    ? request.toolResults.map(result => ({ type: 'tool_result', tool_use_id: result.id, content: JSON.stringify(result.result) }))
+    : undefined;
+  const messageRecords = request.messages.map(message => ({ role: message.role, content: message.content.map(part => content(part, context)) }));
+  if (toolResultBlocks) {
+    if (messageRecords[0]?.role === 'user') {
+      records.push({ role: 'user', content: [...toolResultBlocks, ...messageRecords[0].content] });
+      records.push(...messageRecords.slice(1));
+    } else {
+      records.push({ role: 'user', content: toolResultBlocks }, ...messageRecords);
+    }
+  } else {
+    records.push(...messageRecords);
+  }
 
   if (!records.length || records.at(-1)?.role !== 'user') throw new AiProtocolError('UNSUPPORTED', undefined, false);
   const blocks = new Map<number, { value: Record<string, unknown>; args: string; bytes: number; stopped: boolean }>();

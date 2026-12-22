@@ -25,7 +25,6 @@ export const fetchHeadersSchema = z.record(
 
 export const deepSeekFetchInputSchema = z.strictObject({
   url: z.string().min(1).max(2048),
-  sendToChat: z.boolean().default(false),
   headers: fetchHeadersSchema.optional(),
 });
 export type DeepSeekSearchInput = z.input<typeof deepSeekSearchInputSchema>;
@@ -33,7 +32,7 @@ export type DeepSeekFetchInput = z.input<typeof deepSeekFetchInputSchema>;
 export interface RetrievalCitation { id: string; url: string; title: string }
 export interface RetrievalUsage { billable: boolean; requests: 1; provider: AiSearchEngine; operation: 'search' | 'fetch' }
 export interface FetchedMediaPayload { name: string; mimeType: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif'; bytes: Buffer }
-export interface RetrievalMediaSummary { reference?: string; name: string; mimeType: string; size: number; delivered: boolean; expiresAt?: string }
+export interface RetrievalMediaSummary { reference?: string; name: string; mimeType: string; size: number; expiresAt?: string }
 export interface RetrievalResult {
   trust: 'untrusted'; citations: RetrievalCitation[]; truncated: boolean; usage: RetrievalUsage;
   results: { citationId: string; title: string; url: string; snippet: string; summary: string; content: string; images?: string[] }[];
