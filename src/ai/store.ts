@@ -93,6 +93,9 @@ function stripLegacySettings(raw: unknown): unknown {
       return preset;
     });
   }
+  if (Array.isArray(copy.grants)) {
+    copy.grants = copy.grants.filter(item => !(item && typeof item === 'object' && !Array.isArray(item) && (item as Record<string, unknown>).kind === 'group'));
+  }
   if (copy.search && typeof copy.search === 'object' && !Array.isArray(copy.search)) {
     const search = { ...(copy.search as Record<string, unknown>) };
     delete search.currency;
@@ -518,8 +521,7 @@ export class AiStore implements AiCredentialBackend {
           inputCapabilities: ['text'], outputCapabilities: ['text'],
           budget: aiInteractiveBudget() }],
         defaultPresetId: presetId,
-        grants: [{ id: `owner-${suffix}`, kind: 'private', subjectId: ownerId },
-          ...valid.groupIds.map((subjectId, index) => ({ id: `group-${index}-${suffix}`, kind: 'group', subjectId }))],
+        grants: [{ id: `owner-${suffix}`, kind: 'private', subjectId: ownerId }],
         search: current.settings.search ?? { enabled: true, engine: 'duckduckgo', maxResults: 5 },
         limits: { ...current.settings.limits, dailyRuns: current.settings.limits.dailyRuns ?? aiInteractiveDailyRuns },
       });

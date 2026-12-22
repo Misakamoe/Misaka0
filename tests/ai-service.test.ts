@@ -44,8 +44,7 @@ function settings(tools = ['core.info']): AiSettings {
     presets: [{ id: 'fixed', providerId: 'mock', model: 'mock-model', tools,
       inputCapabilities: ['text', 'image', 'audio', 'document'], outputCapabilities: ['text'],
       budget: { maxInputTokens: 32768, maxOutputTokens: 1024, maxToolCalls: 4, maxDurationMs: 10000 } }],
-    grants: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(subjectId => ({ id: `user${subjectId}`, kind: 'private', subjectId, presetId: 'fixed' }))
-      .concat([{ id: 'group100', kind: 'group', subjectId: -100, presetId: 'fixed' }]),
+    grants: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(subjectId => ({ id: `user${subjectId}`, kind: 'private', subjectId, presetId: 'fixed' })),
   });
 }
 

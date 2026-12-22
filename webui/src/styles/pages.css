@@ -906,10 +906,9 @@ input[type='file']::file-selector-button:hover {
   padding-top: 18px;
   margin-top: 24px;
 }
-.form-footer[data-dirty='true'],
-.button-row.sticky-save {
+.form-footer[data-dirty='true'] {
   position: sticky;
-  bottom: max(14px, env(safe-area-inset-bottom), var(--tg-inset-bottom));
+  bottom: max(14px, var(--safe-bottom));
   z-index: 15;
   margin-top: 20px;
   padding: 12px 18px;
@@ -1105,7 +1104,7 @@ dialog::backdrop {
 @media (max-width: 1000px) {
   .app-shell { grid-template-columns: calc(214px + var(--safe-left)) minmax(0, 1fr); }
   .sidebar { padding: calc(22px + var(--safe-top)) 12px calc(20px + var(--safe-bottom)) calc(12px + var(--safe-left)); }
-  .main-content { padding: 26px calc(24px + var(--safe-right)) calc(60px + var(--safe-bottom)) 24px; }
+  .main-content { padding: 26px calc(24px + var(--safe-right)) calc(28px + var(--safe-bottom)) 24px; }
   .topbar { padding: calc(12px + var(--safe-top)) calc(24px + var(--safe-right)) 12px 24px; }
 }
 
@@ -1171,11 +1170,10 @@ dialog::backdrop {
     color: var(--accent-hi);
   }
   .nav-icon { width: 18px; height: 18px; }
-  .main-content { padding: 18px calc(14px + var(--safe-right)) calc(122px + var(--safe-bottom)) calc(14px + var(--safe-left)); }
-  .form-footer[data-dirty='true'],
-  .button-row.sticky-save {
+  .main-content { padding: 18px calc(14px + var(--safe-right)) calc(82px + var(--safe-bottom)) calc(14px + var(--safe-left)); }
+  .form-footer[data-dirty='true'] {
     position: sticky;
-    bottom: calc(76px + max(env(safe-area-inset-bottom), var(--tg-inset-bottom)));
+    bottom: calc(76px + var(--safe-bottom));
     z-index: 25;
     width: 100%;
     max-width: 340px;
@@ -1189,8 +1187,7 @@ dialog::backdrop {
     backdrop-filter: blur(20px) saturate(165%);
     box-shadow: var(--scr-shadow-hover);
   }
-  .form-footer[data-dirty='true'] button,
-  .button-row.sticky-save button {
+  .form-footer[data-dirty='true'] button {
     min-height: 34px;
     padding: 6px 14px;
     font-size: .82rem;
@@ -1264,7 +1261,7 @@ dialog::backdrop {
 
 @media (max-width: 800px) and (max-height: 479px) {
   .sidebar nav button { min-height: 38px; padding-block: 4px; }
-  .form-footer[data-dirty='true'], .button-row.sticky-save { position: static; }
+  .form-footer[data-dirty='true'] { position: static; }
 }
 
 @keyframes miuix-rise {

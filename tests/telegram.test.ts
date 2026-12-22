@@ -369,6 +369,118 @@ describe('offline Telegram admission and commands', () => {
     expect(serialized).not.toContain('Placeholder');
   });
 
+  it('recognizes anonymous admin and channel-sender commands, shows sender_chat ID on /id, and reveals real user ID via callback', async () => {
+    const f = fixture();
+    const anonAdminId = message('/id', { chat: -100, user: 1087968824, bot: true });
+    anonAdminId.message!.sender_chat = { id: -100, type: 'supergroup', title: 'Group -100' };
+    anonAdminId.message!.author_signature = 'Chief Admin';
+    await f.bot.handleUpdate(anonAdminId);
+    const anonResponse = f.last(-100);
+    const anonSerialized = JSON.stringify(anonResponse.rich_message);
+    expect(richText(anonResponse)).toContain('Group -100');
+    expect(richText(anonResponse)).toContain('Chief Admin');
+    expect(anonSerialized).toContain('"type":"code","text":"-100"');
+    expect(anonSerialized).not.toContain('1087968824');
+    expect(anonSerialized).toContain('"callback_data":"mk:id:reveal"');
+
+    // Tapping reveal button shows clicker's real user ID privately via show_alert
+    await f.bot.handleUpdate({
+      update_id: ++sequence,
+      callback_query: {
+        id: 'reveal-cb',
+        from: { id: 4242, is_bot: false, first_name: 'Alice', last_name: 'Real', username: 'alice_real', language_code: 'en' },
+        chat_instance: 'ci',
+        message: telegramMessage(anonResponse),
+        data: 'mk:id:reveal',
+      },
+    } as Update);
+    const answerCall = f.calls.find(call => call.method === 'answerCallbackQuery' && call.payload.callback_query_id === 'reveal-cb');
+    expect(answerCall?.payload).toMatchObject({ show_alert: true });
+    expect(String(answerCall?.payload.text)).toContain('4242');
+    expect(String(answerCall?.payload.text)).toContain('@alice_real');
+
+    // Channel sender in authorized group: /id shows channel ID (not 136817688), and /help works
+    const channelId = message('/id', { chat: -100, user: 136817688, bot: true });
+    channelId.message!.sender_chat = { id: -100777, type: 'channel', title: 'News Channel', username: 'news_ch' };
+    await f.bot.handleUpdate(channelId);
+    const chResponse = f.last(-100);
+    expect(JSON.stringify(chResponse.rich_message)).toContain('"type":"code","text":"-100777"');
+    expect(JSON.stringify(chResponse.rich_message)).not.toContain('136817688');
+
+    // Anonymous admin passes anonymousSender.isGroupAdmin = true into executor, never treated as superadmin
+    const anonRss = message('/rss', { chat: -100, user: 1087968824, bot: true });
+    anonRss.message!.sender_chat = { id: -100, type: 'supergroup', title: 'Group -100' };
+    await f.bot.handleUpdate(anonRss);
+    expect(f.execute).toHaveBeenCalledWith(expect.objectContaining({
+      actorId: 1087968824,
+      anonymousSender: { chatId: -100, chatType: 'supergroup', isGroupAdmin: true },
+    }), 'rss.list', { page: 0 });
+  });
+
+  it('supports RichText /id and interactive /rss panels in channels while ignoring weather/rate', async () => {
+    const f = fixture();
+    const channelChat = { id: -100888, type: 'channel' as const, title: 'News Channel', username: 'news_ch' };
+    const channelPost = (text: string, reply_to_message?: Message): Update => ({
+      update_id: ++sequence,
+      channel_post: {
+        message_id: ++sequence, date: 100, chat: channelChat, sender_chat: channelChat, text,
+        ...(reply_to_message ? { reply_to_message: { ...reply_to_message, reply_to_message: undefined } } : {}),
+      },
+    } as Update);
+
+    // /id works in unauthorized channels with RichText code block
+    await f.bot.handleUpdate(channelPost('/id'));
+    const idReply = f.last(-100888);
+    expect(richText(idReply)).toContain('News Channel');
+    expect(JSON.stringify(idReply.rich_message)).toContain('"type":"code","text":"-100888"');
+
+    // Authorize channel: /weather, /forecast, /rate are ignored
+    f.allowed.add(-100888);
+    const beforeCalls = f.calls.length;
+    for (const cmd of ['/weather Tokyo', '/forecast Tokyo', '/rate 100 USD CNY']) {
+      await f.bot.handleUpdate(channelPost(cmd));
+    }
+    expect(f.calls).toHaveLength(beforeCalls);
+    expect(f.execute).not.toHaveBeenCalled();
+
+    // /rss opens interactive RichText panel with add button
+    f.execute.mockImplementation(async (_ctx, id, input) => {
+      if (id === 'rss.list') return { status: 'succeeded', invocationId: 'test', data: { page: 0, total: 0, items: [] } };
+      if (id === 'rss.recommendations') return { status: 'succeeded', invocationId: 'test', data: { items: [{ title: 'Tech Feed', url: 'https://feed.example/rss' }] } };
+      if (id === 'rss.add') return { status: 'succeeded', invocationId: 'test', data: { id: 'feed1', changed: true, input } };
+      return { status: 'succeeded', invocationId: 'test', data: {} };
+    });
+    await f.bot.handleUpdate(channelPost('/rss'));
+    const rssPanel = f.last(-100888);
+    const addCb = callbacks(rssPanel).find(cb => cb.endsWith(':rssadd'));
+    expect(addCb).toBeDefined();
+
+    // Clicking + Add button on channel post (from omitted on channel message, human admin in callback_query.from)
+    const channelPanelMsg = { ...telegramMessage(rssPanel), chat: channelChat, from: undefined, sender_chat: channelChat };
+    await f.bot.handleUpdate({
+      update_id: ++sequence,
+      callback_query: {
+        id: 'ch-add-cb',
+        from: { id: 1, is_bot: false, first_name: 'Admin', language_code: 'en' },
+        chat_instance: 'ci',
+        message: channelPanelMsg,
+        data: addCb,
+      },
+    } as Update);
+    expect(f.execute).toHaveBeenCalledWith(expect.objectContaining({ actorId: 1, chat: { id: -100888, type: 'channel' } }), 'rss.recommendations', {});
+
+    // Posting feed URL in the channel consumes pending channel rssInput and calls rss.add
+    await f.bot.handleUpdate(channelPost('https://example.com/feed.xml My Feed'));
+    expect(f.execute).toHaveBeenCalledWith(expect.objectContaining({ actorId: me.id, chat: { id: -100888, type: 'channel' } }),
+      'rss.add', { url: 'https://example.com/feed.xml', title: 'My Feed' });
+
+    // Private superadmin /rss -100888 also opens an interactive panel targeting that channel
+    await f.bot.handleUpdate(message('/rss -100888'));
+    const privatePanel = f.last(1);
+    expect(richText(privatePanel)).toContain('-100888');
+    expect(callbacks(privatePanel).some(cb => cb.endsWith(':rssadd'))).toBe(true);
+  });
+
   it('reports the actual forwarding sender rather than inferring the original author', async () => {
     const f = fixture(); const update = message('/id');
     update.message!.reply_to_message = { ...message('forwarded').message!,

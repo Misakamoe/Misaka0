@@ -507,7 +507,7 @@ function CoreSettings({ onDirty }: { onDirty(value: boolean): void }) {
         onChange={(next) => { const locale = next as Locale; setDefaultLanguage(locale); onDirty(locale !== snapshot.saved.defaultLanguage); setSaved(false); }} />
       <p className="help" id="core-default-language-help">{t('settings.defaultLanguageHelp')}</p>
       <div className="form-footer" data-dirty={dirty ? 'true' : undefined}>
-        <span className="help">{t(dirty ? 'state.dirty' : 'state.unchanged')}</span>
+        <span className="help">{dirty ? t('state.unsaved') : ''}</span>
         <div className="ai-pill-row">
           {dirty && <button type="button" disabled={busy} onClick={() => { setDefaultLanguage(snapshot.saved.defaultLanguage); onDirty(false); setSaved(false); setError(undefined); }}>{t('common:actions.cancel')}</button>}
           <button className="primary" disabled={busy || !dirty}>{t(busy ? 'common:actions.saving' : 'common:actions.save')}</button>
@@ -612,7 +612,7 @@ function PreferenceForm({ initial, onDirty, onSaved }: { initial: Preference; on
     <MiuixSelect id="language-preference" value={language} disabled={busy} ariaLabel={t('preferences.language')} ariaDescribedBy="language-help" options={languagePreferences.map((value) => ({ value, label: t(`common:languages.${value}`) }))} onChange={(next) => { const nextLang = next as LanguagePreference; setLanguage(nextLang); onDirty(nextLang !== preference.language); setSaved(false); }} />
     <p className="help" id="language-help">{t('preferences.languageHelp')}</p>
     <div className="form-footer" data-dirty={dirty ? 'true' : undefined}>
-      <span className="help">{t(dirty ? 'state.dirty' : 'state.unchanged')}</span>
+      <span className="help">{dirty ? t('state.unsaved') : ''}</span>
       <div className="ai-pill-row">
         {dirty && <button type="button" disabled={busy} onClick={() => { setLanguage(preference.language); onDirty(false); setSaved(false); setError(undefined); }}>{t('common:actions.cancel')}</button>}
         <button className="primary" disabled={busy || (!dirty && preference.menuSynced)}>{t(busy ? 'common:actions.saving' : 'common:actions.save')}</button>

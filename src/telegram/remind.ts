@@ -10,7 +10,7 @@ import { translator } from '../i18n.js';
 import type { RemindTransport } from '../modules/remind.js';
 import { telegramCall, telegramSignal } from './effects.js';
 import { PanelStore, type Panel, type PanelBinding } from './panels.js';
-import { messageTopicId, sessionKey, type RemindInputField, type SessionStore } from './session.js';
+import { anonymousSenderOf, effectiveActorId, isAnonymousActorId, messageTopicId, sessionKey, type RemindInputField, type SessionStore } from './session.js';
 
 type Screen = 'list' | 'new' | 'once_day' | 'time' | 'weekly_days' | 'interval' | 'text';
 interface Draft { kind: 'once' | 'daily' | 'weekly' | 'interval'; dayOffset?: number; time?: string; weekdays?: number[]; minutes?: number; afterMinutes?: number }
@@ -136,22 +136,25 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
   }
 
   function invocation(ctx: Context): InvocationContext {
-    const actor = ctx.callbackQuery?.from ?? ctx.message?.from;
+    const actorId = effectiveActorId(ctx);
     const message = ctx.callbackQuery?.message ?? ctx.message;
-    if (!actor || !message || !['private', 'group', 'supergroup'].includes(message.chat.type)) throw new AppError('FORBIDDEN');
+    if (!actorId || !message || !['private', 'group', 'supergroup'].includes(message.chat.type)) throw new AppError('FORBIDDEN');
     const threadId = messageTopicId(message);
+    const anon = anonymousSenderOf(ctx);
     return createInvocation({
-      actorId: actor.id, botId: ctx.me.id, source: 'telegram', language: language(ctx), languageHint: actor.language_code,
+      actorId, botId: ctx.me.id, source: 'telegram', language: language(ctx),
+      ...(anon ? {} : { languageHint: (ctx.callbackQuery?.from ?? ctx.message?.from)?.language_code }),
+      ...(anon ? { anonymousSender: { chatId: anon.chatId, chatType: anon.chatType, isGroupAdmin: anon.isGroupAdmin } } : {}),
       chat: { id: message.chat.id, type: message.chat.type as 'private' | 'group' | 'supergroup', ...(threadId === undefined ? {} : { threadId }) }, signal,
     });
   }
 
   function binding(ctx: Context): PanelBinding {
-    const actor = ctx.callbackQuery?.from ?? ctx.message?.from;
+    const actorId = effectiveActorId(ctx);
     const message = ctx.callbackQuery?.message ?? ctx.message;
     const key = sessionKey(ctx);
-    if (!actor || !message || !key) throw new AppError('FORBIDDEN');
-    return { key, botId: ctx.me.id, chatId: message.chat.id, userId: actor.id, threadId: messageTopicId(message), language: language(ctx) };
+    if (!actorId || !message || !key) throw new AppError('FORBIDDEN');
+    return { key, botId: ctx.me.id, chatId: message.chat.id, userId: actorId, threadId: messageTopicId(message), language: language(ctx) };
   }
 
   function clearInput(panel: RemindPanel): void {
@@ -410,7 +413,7 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
     const [, panelId, generation, op, ...args] = raw.split(':');
     if (!panelId || !op) return;
     let panel: RemindPanel;
-    try { panel = panels.get(panelId, { ...binding(ctx), messageId: message.message_id }); } catch { return; }
+    try { panel = panels.get(panelId, { ...binding(ctx), messageId: message.message_id }, (_value, owner) => message.chat.type !== 'private' && deps.access.isAllowed(message.chat.id) && isAnonymousActorId(owner.userId)); } catch { return; }
     if (String(panel.value.generation) !== generation || !buildContent(panel).blocks?.some(block =>
       block.type === 'buttons' && block.buttons.some(button => 'callback_data' in button && button.callback_data === raw))) return;
     const inv = invocation(ctx);

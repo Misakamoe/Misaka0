@@ -16,7 +16,7 @@ import { telegramCall, telegramSignal, type ApiHealth } from './effects.js';
 import { moderationReceiptText } from './moderation-effects.js';
 import { PanelStore, type Panel, type PanelBinding } from './panels.js';
 import { panelContent, richButtonRows } from './rich.js';
-import { messageTopicId } from './session.js';
+import { anonymousSenderOf, effectiveActorId, isAnonymousActorId, messageTopicId, sessionKey } from './session.js';
 
 const names = new Set(['mod', 'report', 'warn', 'warnings', 'unwarn', 'mute', 'unmute', 'kick', 'ban', 'unban', 'pin', 'unpin']);
 const switches = ['listening', 'rules', 'verification', 'reports', 'digest', 'cleanup'] as const;
@@ -87,20 +87,30 @@ export function createModerationAdapter(bot: Bot, options: {
     } catch (error) { if (signal.aborted) throw error; }
   } });
 
-  function language(ctx: Context): Locale { return configuration.resolveLanguage(ctx.from!.id, ctx.from?.language_code); }
+  function language(ctx: Context): Locale {
+    const anon = anonymousSenderOf(ctx);
+    const actorId = effectiveActorId(ctx);
+    if (!actorId || anon) return configuration.settings().effective.defaultLanguage;
+    return configuration.resolveLanguage(actorId, ctx.from?.language_code);
+  }
   function context(ctx: Context, phase = 'operation'): InvocationContext {
     const message = ctx.callbackQuery?.message ?? ctx.message;
-    if (!service || stopped || !ctx.from || ctx.from.is_bot || !message || message.chat.type !== 'supergroup'
+    const anon = anonymousSenderOf(ctx);
+    const actorId = effectiveActorId(ctx);
+    if (!service || stopped || !actorId || (!anon && ctx.from?.is_bot) || !message || message.chat.type !== 'supergroup'
       || !access.isAllowed(message.chat.id)) throw new AppError('FORBIDDEN');
-    return createInvocation({ actorId: ctx.from.id, botId: ctx.me.id, source: 'telegram',
+    return createInvocation({ actorId, botId: ctx.me.id, source: 'telegram',
       chat: { id: message.chat.id, type: 'supergroup', ...(messageTopicId(message) === undefined ? {} : { threadId: messageTopicId(message) }) },
+      ...(anon ? { anonymousSender: { chatId: anon.chatId, chatType: anon.chatType, isGroupAdmin: anon.isGroupAdmin } } : {}),
       language: language(ctx), signal, invocationId: `telegram:${ctx.me.id}:${ctx.update.update_id}:mod:${phase}` });
   }
   function binding(ctx: Context): PanelBinding & { messageId: number } {
     const msg = ctx.callbackQuery?.message ?? ctx.message;
-    if (!msg || !('date' in msg) || !ctx.from) throw new AppError('FORBIDDEN');
-    return { key: `${ctx.me.id}:${msg.chat.id}:${ctx.from.id}:${messageTopicId(msg) ?? 0}`, botId: ctx.me.id,
-      chatId: msg.chat.id, userId: ctx.from.id, language: language(ctx), messageId: msg.message_id,
+    const actorId = effectiveActorId(ctx);
+    const key = sessionKey(ctx);
+    if (!msg || !('date' in msg) || !actorId || !key) throw new AppError('FORBIDDEN');
+    return { key, botId: ctx.me.id,
+      chatId: msg.chat.id, userId: actorId, language: language(ctx), messageId: msg.message_id,
       ...(messageTopicId(msg) === undefined ? {} : { threadId: messageTopicId(msg) }) };
   }
   async function send(ctx: Context, text: string, temporary = true): Promise<void> {
@@ -298,7 +308,7 @@ export function createModerationAdapter(bot: Bot, options: {
         } else {
           const match = /^mk:md:([a-f0-9]{24}):(\d{1,6}):([a-z]+)$/.exec(value);
           if (!match) throw new AppError('FORBIDDEN');
-          const panel = panels.get(match[1]!, binding(ctx));
+          const panel = panels.get(match[1]!, binding(ctx), (_value, owner) => isAnonymousActorId(owner.userId));
           if (!access.isAllowed(panel.binding.chatId)) throw new AppError('FORBIDDEN');
           if (panel.value.generation !== Number(match[2])) throw new AppError('CONFLICT');
           const operation = match[3]!;
@@ -323,7 +333,7 @@ export function createModerationAdapter(bot: Bot, options: {
         }
         const match = /^mk:md:([a-f0-9]{24}):(\d{1,6}):([a-z]+)$/.exec(value);
         if (!match) throw new AppError('FORBIDDEN');
-        const panel = panels.get(match[1]!, binding(ctx));
+        const panel = panels.get(match[1]!, binding(ctx), (_value, owner) => isAnonymousActorId(owner.userId));
         if (panel.value.generation !== Number(match[2])) throw new AppError('CONFLICT');
         const operation = match[3]!;
         const actor = context(ctx);
@@ -356,8 +366,8 @@ export function createModerationAdapter(bot: Bot, options: {
     },
     async command(ctx: Context, name: string, argument: string): Promise<boolean> {
       if (!names.has(name)) return false;
-      const t = translator(ctx.from ? language(ctx) : 'en');
-      if (!ctx.from || !ctx.chat || ctx.chat.type !== 'supergroup') { await send(ctx, t('bot:moderation.groupOnly')); return true; }
+      const t = translator(effectiveActorId(ctx) ? language(ctx) : 'en');
+      if (!effectiveActorId(ctx) || !ctx.chat || ctx.chat.type !== 'supergroup') { await send(ctx, t('bot:moderation.groupOnly')); return true; }
       if (!service) { await send(ctx, t('common:errors.UNAVAILABLE')); return true; }
       try {
         if (name === 'mod') await settingsCommand(ctx, argument);
@@ -372,7 +382,10 @@ export function createModerationAdapter(bot: Bot, options: {
           if (ticket.state !== 'queued') await send(ctx, t(ticket.state === 'duplicate' ? 'bot:moderation.reportStates.duplicate' : 'bot:moderation.reportStates.uncertain'));
         } else if (name === 'warnings') {
           const reply = ctx.message?.reply_to_message;
-          const userId = argument.trim() ? number(argument.trim()) : reply?.from && !reply.from.is_bot && !reply.sender_chat ? reply.from.id : ctx.from.id;
+          const anon = anonymousSenderOf(ctx);
+          const userId = argument.trim() ? number(argument.trim())
+            : reply?.from && !reply.from.is_bot && !reply.sender_chat ? reply.from.id
+              : anon ? (() => { throw new AppError('INVALID_INPUT'); })() : effectiveActorId(ctx)!;
           const warnings = data(await executor.execute<{ items: ModerationWarning[] }>(context(ctx), 'moderation.warnings.list', { userId }));
           await send(ctx, `${t('bot:moderation.warningsTitle')}\n${t('bot:moderation.memberId', { id: userId })}\n${warnings.items.length
             ? warnings.items.map(item => t('bot:moderation.warning', { id: item.id, reason: item.reason, created: item.createdAt, expires: item.expiresAt })).join('\n\n')

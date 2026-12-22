@@ -54,7 +54,7 @@ async function fixture() {
     providers: [{ id: 'mock', protocol: 'openai-responses', baseUrl: 'https://example.invalid/v1', allowedOrigins: ['https://example.invalid'], credentialRef: 'env:MOCK', enabled: true }],
     presets: [{ id: 'fixed', providerId: 'mock', model: 'mock', tools: ['fixture.write', 'fixture.other'], inputCapabilities: ['text'], outputCapabilities: ['text'],
       budget: { maxInputTokens: 2000, maxOutputTokens: 400, maxToolCalls: 4, maxDurationMs: 600_000 } }],
-    grants: [{ id: 'private3', kind: 'private', subjectId: 3, presetId: 'fixed' }, { id: 'group100', kind: 'group', subjectId: -100, presetId: 'fixed' }],
+    grants: [{ id: 'private3', kind: 'private', subjectId: 3, presetId: 'fixed' }],
   }), 0);
   const f = { core, store, executor: undefined as unknown as ActionExecutor, automations: undefined as unknown as AiAutomations,
     run: vi.fn<AiAutomationsOptions['run']>(async () => 'completed'),
@@ -159,7 +159,7 @@ describe('persistent automation Actions and standing authority', () => {
     expect((await list(f, group(3, 8))).items).toEqual([]);
     const record = f.store.recordGet(aiScope(context), 'automation', created.id)!;
     expect(record.payload).toMatchObject({ version: 1, actor: { actorId: 3, botId: 12345, language: 'en', chat: { id: -100, threadId: 7 } },
-      grantId: 'group100', policyRevision: 1, presetId: 'fixed' });
+      grantId: 'group_100', policyRevision: 1, presetId: 'fixed' });
     expect(JSON.stringify(record.payload)).not.toContain(pending.confirmation.token);
     expect(JSON.stringify(f.store.safeStatus())).not.toContain('PRIVATE_AUTOMATION');
     await f.restart();

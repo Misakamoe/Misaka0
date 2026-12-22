@@ -219,6 +219,38 @@ describe('shared Action execution and trusted context', () => {
     token(await f.executor.prepare(invocation(), 'groups.authorize', { chatId: -100, revision: 0 }));
     expect(await f.executor.prepare(invocation(), 'groups.authorize', { chatId: -200, revision: 0 })).toMatchObject({ error: { code: 'CAPACITY' } });
   });
+
+  it('grants group_admin/chat_manager to anonymous group admins, denies channel senders, and never elevates to superadmin', async () => {
+    const groupAdmin = vi.fn(async () => false);
+    const f = await fixture({ services: { groupAdmin } });
+    await f.access.authorize(-100, 'Group', 1, 0);
+    f.executor.register({
+      id: 'test.group_admin', input: z.strictObject({}), output: z.boolean(),
+      permission: 'group_admin', scopes: ['group'], sources: ['telegram'],
+      effect: 'read', aiVisible: false, timeoutMs: 1000, execute: () => true,
+    });
+    const anonAdmin = invocation({
+      actorId: 1087968824,
+      chat: { id: -100, type: 'supergroup' },
+      anonymousSender: { chatId: -100, chatType: 'supergroup', isGroupAdmin: true },
+    });
+    const channelSender = invocation({
+      actorId: 136817688,
+      chat: { id: -100, type: 'supergroup' },
+      anonymousSender: { chatId: -100999, chatType: 'channel', isGroupAdmin: false },
+    });
+    // Even if actorId happened to match a configured superadmin ID, anonymousSender blocks superadmin elevation
+    const anonSpoofAdminId = invocation({
+      actorId: 1,
+      chat: { id: -100, type: 'supergroup' },
+      anonymousSender: { chatId: -100, chatType: 'supergroup', isGroupAdmin: true },
+    });
+
+    expect(await f.executor.execute(anonAdmin, 'test.group_admin', {})).toMatchObject({ status: 'succeeded', data: true });
+    expect(await f.executor.execute(channelSender, 'test.group_admin', {})).toMatchObject({ status: 'rejected', error: { code: 'FORBIDDEN' } });
+    expect(await f.executor.execute(anonSpoofAdminId, 'groups.list', { page: 0 })).toMatchObject({ status: 'rejected', error: { code: 'FORBIDDEN' } });
+    expect(groupAdmin).not.toHaveBeenCalled();
+  });
 });
 
 describe('authoritative AI tool catalog', () => {

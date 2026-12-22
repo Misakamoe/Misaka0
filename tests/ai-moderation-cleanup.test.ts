@@ -166,7 +166,7 @@ describe('persisted provider cleanup recovery', () => {
       presets: [{ id: 'group', providerId: 'mock', model: 'mock-model', system: '', tools: [],
         inputCapabilities: ['text', 'image'] as ['text', 'image'], outputCapabilities: ['text'] as ['text'],
         budget: { maxInputTokens: 16_384, maxOutputTokens: 1000, maxToolCalls: 0, maxDurationMs: 30_000 } }],
-      grants: [{ id: 'group', kind: 'group' as const, subjectId: -20, presetId: 'group' }],
+      grants: [],
     };
     f.store.updateSettings(settings, 1); f.store.close();
     const inputId = 'interrupted-upload';

@@ -1,4 +1,4 @@
-import type { AiGrant, AiPreset, AiProvider, AiScope, AiSettings, AiSettingsSnapshot } from '../../shared/schemas/ai.js';
+import type { AiPreset, AiProvider, AiScope, AiSettings, AiSettingsSnapshot } from '../../shared/schemas/ai.js';
 import type { AiExtensionScope } from '../../shared/schemas/ai-extensions.js';
 import type { AccessService } from '../access.js';
 import type { InvocationContext } from '../actions.js';
@@ -13,15 +13,23 @@ export function aiScopeId(scope: AiScope): string {
   return `${scope.botId}:${scope.chatId}:${scope.threadId ?? 0}:${scope.ownerId ?? 0}`;
 }
 
+export interface AiResolvedGrant {
+  id: string;
+  kind: 'private' | 'group';
+  subjectId: number;
+  presetId?: string;
+  expiresAt?: string;
+}
+
 export interface AiSelection {
   snapshot: AiSettingsSnapshot;
-  grant: AiGrant;
+  grant: AiResolvedGrant;
   preset: AiPreset;
   provider: AiProvider;
   policyKey?: string;
 }
 
-export function resolveGrantPreset(settings: AiSettings, grant?: AiGrant): AiPreset | undefined {
+export function resolveGrantPreset(settings: AiSettings, grant?: AiResolvedGrant): AiPreset | undefined {
   if (grant?.presetId) return settings.presets.find(item => item.id === grant.presetId);
   if (settings.defaultPresetId) {
     const primary = settings.presets.find(item => item.id === settings.defaultPresetId);
@@ -49,8 +57,11 @@ export function aiPolicyDependencies(context: Pick<InvocationContext, 'actorId' 
   const keys = ['enabled', `denied:${context.actorId}`];
 
   if (/^ai\.(?:conversations\.|memory\.(?:remember|update|delete|list)$)/.test(actionId)) return keys;
-  keys.push('limits', `grant:${kind}:${subject}`);
-  const grant = settings.grants.find(item => item.kind === kind && item.subjectId === subject);
+  keys.push('limits');
+  const grant = kind === 'private'
+    ? settings.grants.find(item => item.kind === 'private' && item.subjectId === subject)
+    : undefined;
+  if (kind === 'private') keys.push(`grant:private:${subject}`);
   if (!grant?.presetId) keys.push('defaultPresetId');
   const preset = resolveGrantPreset(settings, grant);
   const provider = settings.providers.find(item => item.id === preset?.providerId);
@@ -110,8 +121,14 @@ export function selectAiAudience(kind: 'private' | 'group', subject: number, sna
   const settings = snapshot.settings;
   if (!settings.enabled) throw new AppError('AI_DISABLED');
   if (!Number.isSafeInteger(subject) || (kind === 'group' ? subject >= 0 || !access.isAllowed(subject) : subject <= 0)) throw new AppError('FORBIDDEN');
-  const grant = settings.grants.find(item => item.kind === kind && item.subjectId === subject);
-  if (!grant || grant.expiresAt && Date.parse(grant.expiresAt) <= now) throw new AppError('FORBIDDEN');
+  let grant: AiResolvedGrant;
+  if (kind === 'group') {
+    grant = { id: `group_${Math.abs(subject)}`, kind: 'group', subjectId: subject };
+  } else {
+    const explicit = settings.grants.find(item => item.kind === 'private' && item.subjectId === subject);
+    if (!explicit || explicit.expiresAt && Date.parse(explicit.expiresAt) <= now) throw new AppError('FORBIDDEN');
+    grant = explicit;
+  }
   const preset = resolveGrantPreset(settings, grant);
   const provider = preset && settings.providers.find(item => item.id === preset.providerId && item.enabled);
   if (!preset || !provider) throw new AppError('UNAVAILABLE');

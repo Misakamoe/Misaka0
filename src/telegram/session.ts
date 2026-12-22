@@ -1,17 +1,79 @@
 import type { Context } from 'grammy';
+import type { Message } from 'grammy/types';
 import { AppError } from '../errors.js';
 import { detectHardwareProfile } from '../resources.js';
+
+export const ANONYMOUS_ADMIN_BOT_ID = 1087968824;
+export const CHANNEL_SENDER_BOT_ID = 136817688;
+
+export interface AnonymousSender {
+  chatId: number;
+  chatType: 'group' | 'supergroup' | 'channel';
+  isGroupAdmin: boolean;
+  actorId: number;
+  title?: string;
+}
+
+export function isAnonymousActorId(id: number | undefined): boolean {
+  return id === ANONYMOUS_ADMIN_BOT_ID || id === CHANNEL_SENDER_BOT_ID;
+}
+
+export function anonymousSender(message: Message | undefined): AnonymousSender | undefined {
+  if (!message || message.date === 0 || !['group', 'supergroup'].includes(message.chat.type)) return undefined;
+  if (message.business_connection_id || message.sender_business_bot || message.guest_query_id || message.is_automatic_forward) return undefined;
+  const sender = message.sender_chat;
+  if (!sender || !Number.isSafeInteger(sender.id) || sender.id >= 0) return undefined;
+  if (!['group', 'supergroup', 'channel'].includes(sender.type)) return undefined;
+  const from = message.from;
+  if (from && from.is_bot && !isAnonymousActorId(from.id)) return undefined;
+  const isGroupAdmin = sender.id === message.chat.id;
+  return {
+    chatId: sender.id,
+    chatType: sender.type as 'group' | 'supergroup' | 'channel',
+    isGroupAdmin,
+    actorId: isGroupAdmin ? ANONYMOUS_ADMIN_BOT_ID : CHANNEL_SENDER_BOT_ID,
+    title: 'title' in sender ? sender.title : undefined,
+  };
+}
+
+export function anonymousSenderOf(ctx: Context): AnonymousSender | undefined {
+  if (ctx.update.callback_query) return undefined;
+  return anonymousSender(ctx.update.message);
+}
+
+export function effectiveActorId(ctx: Context): number | undefined {
+  if (ctx.update.callback_query) return ctx.update.callback_query.from.id;
+  const anon = anonymousSender(ctx.update.message);
+  if (anon) return anon.actorId;
+  return ctx.update.message?.from?.id;
+}
 
 export function messageTopicId(message: { is_topic_message?: boolean; message_thread_id?: number }): number | undefined {
   return message.is_topic_message ? message.message_thread_id : undefined;
 }
 
+export function channelSessionKey(botId: number, chatId: number): string {
+  return `${botId}:${chatId}:channel`;
+}
+
 export function sessionKey(ctx: Context): string | undefined {
-  const message = ctx.update.message ?? ctx.update.callback_query?.message;
-  const actor = ctx.update.callback_query?.from ?? ctx.update.message?.from;
-  if (!message || message.date === 0 || !actor || actor.is_bot || !Number.isSafeInteger(actor.id) || actor.id <= 0 || message.sender_chat
-    || message.business_connection_id || message.sender_business_bot || message.guest_query_id || message.is_automatic_forward
+  if (ctx.update.callback_query) {
+    const message = ctx.update.callback_query.message;
+    const actor = ctx.update.callback_query.from;
+    if (!message || message.date === 0 || !actor || actor.is_bot || !Number.isSafeInteger(actor.id) || actor.id <= 0
+      || (message.sender_chat && (message.chat.type !== 'channel' || message.sender_chat.id !== message.chat.id))
+      || message.business_connection_id || message.sender_business_bot || message.guest_query_id || message.is_automatic_forward
+      || !['private', 'group', 'supergroup', 'channel'].includes(message.chat.type)) return undefined;
+    return `${ctx.me.id}:${message.chat.id}:${actor.id}:${messageTopicId(message) ?? 0}`;
+  }
+  const message = ctx.update.message;
+  if (!message || message.date === 0 || message.business_connection_id || message.sender_business_bot
+    || message.guest_query_id || message.is_automatic_forward
     || !['private', 'group', 'supergroup'].includes(message.chat.type)) return undefined;
+  const anon = anonymousSender(message);
+  if (anon) return `${ctx.me.id}:${message.chat.id}:chat:${anon.chatId}:${messageTopicId(message) ?? 0}`;
+  const actor = message.from;
+  if (!actor || actor.is_bot || !Number.isSafeInteger(actor.id) || actor.id <= 0 || message.sender_chat) return undefined;
   return `${ctx.me.id}:${message.chat.id}:${actor.id}:${messageTopicId(message) ?? 0}`;
 }
 

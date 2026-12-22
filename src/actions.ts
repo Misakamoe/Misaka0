@@ -42,11 +42,17 @@ import type { SpritesService } from './modules/sprites.js';
 import { registerSpritesActions } from './modules/sprites-actions.js';
 
 export type InvocationSource = 'telegram' | 'http' | 'ai' | 'policy';
+export interface InvocationAnonymousSender {
+  chatId: number;
+  chatType: 'group' | 'supergroup' | 'channel';
+  isGroupAdmin: boolean;
+}
 export interface InvocationInput {
   actorId: number;
   source: InvocationSource;
   botId: number;
   chat: { id: number; type: 'private' | 'group' | 'supergroup' | 'channel'; threadId?: number };
+  anonymousSender?: InvocationAnonymousSender;
   language: Locale;
   languageHint?: string;
   confirmationSource?: 'telegram' | 'http';
@@ -60,6 +66,7 @@ export interface InvocationInput {
 }
 export interface InvocationContext extends Readonly<InvocationInput> {
   readonly chat: Readonly<InvocationInput['chat']>;
+  readonly anonymousSender?: Readonly<InvocationAnonymousSender>;
   readonly invocationId: string;
   readonly signal: AbortSignal;
   readonly deadline: number;
@@ -89,10 +96,18 @@ export function createInvocation(input: InvocationInput): InvocationContext {
     || input.invocationId !== undefined && !/^[A-Za-z0-9_.:-]{1,128}$/.test(input.invocationId)
     || input.deadline !== undefined && !Number.isFinite(input.deadline)
     || [input.aiRunId, input.aiGrantId, input.automationId].some(value => value !== undefined && !/^[A-Za-z0-9_.:-]{1,128}$/.test(value))
-    || input.aiSettingsRevision !== undefined && (!Number.isSafeInteger(input.aiSettingsRevision) || input.aiSettingsRevision < 0)) throw new AppError('FORBIDDEN');
+    || input.aiSettingsRevision !== undefined && (!Number.isSafeInteger(input.aiSettingsRevision) || input.aiSettingsRevision < 0)
+    || input.anonymousSender !== undefined && (
+      !['group', 'supergroup'].includes(input.chat.type)
+      || !Number.isSafeInteger(input.anonymousSender.chatId) || input.anonymousSender.chatId >= 0
+      || !['group', 'supergroup', 'channel'].includes(input.anonymousSender.chatType)
+      || typeof input.anonymousSender.isGroupAdmin !== 'boolean'
+      || (input.anonymousSender.isGroupAdmin && input.anonymousSender.chatId !== input.chat.id)
+    )) throw new AppError('FORBIDDEN');
   const context: InvocationContext = Object.freeze({
     ...input,
     chat: Object.freeze({ ...input.chat }),
+    ...(input.anonymousSender ? { anonymousSender: Object.freeze({ ...input.anonymousSender }) } : {}),
     invocationId: input.invocationId ?? randomUUID(),
     signal: input.signal ?? new AbortController().signal,
     deadline: input.deadline ?? Date.now() + 60_000,
@@ -414,10 +429,12 @@ export class ActionExecutor {
     for (const action of this.registry.values()) {
       try {
         this.basePolicy(action, aiContext);
-        if (action.permission === 'group_admin' || action.permission === 'chat_manager' && context.chat.type !== 'private' && !this.services.access.isAdmin(context.actorId)) {
+        if (action.permission === 'group_admin' || action.permission === 'chat_manager' && context.chat.type !== 'private' && !this.isSuperadmin(context)) {
           if (!groupAdminChecked) {
             groupAdminChecked = true;
-            groupAdminAllowed = Boolean(this.services.groupAdmin && await this.services.groupAdmin(context.chat.id, context.actorId, context.signal));
+            groupAdminAllowed = context.anonymousSender
+              ? context.anonymousSender.isGroupAdmin && context.anonymousSender.chatId === context.chat.id
+              : Boolean(this.services.groupAdmin && await this.services.groupAdmin(context.chat.id, context.actorId, context.signal));
           }
           if (!groupAdminAllowed) continue;
         }
@@ -512,6 +529,10 @@ export class ActionExecutor {
     return result.data;
   }
 
+  private isSuperadmin(context: InvocationContext): boolean {
+    return !context.anonymousSender && this.services.access.isAdmin(context.actorId);
+  }
+
   private basePolicy(action: AnyAction, context: InvocationContext): void {
     this.assertContext(context);
     if (context.source === 'policy') {
@@ -525,11 +546,11 @@ export class ActionExecutor {
     if (!action.sources.includes(context.source) || context.source === 'ai' && !action.aiVisible) throw new AppError('FORBIDDEN');
     const scope = context.chat.type === 'private' ? 'private' : 'group';
     if (!action.scopes.includes(scope)) throw new AppError('FORBIDDEN');
-    if (action.permission === 'superadmin' && !this.services.access.isAdmin(context.actorId)) throw new AppError('FORBIDDEN');
+    if (action.permission === 'superadmin' && !this.isSuperadmin(context)) throw new AppError('FORBIDDEN');
     if (context.source === 'ai') this.services.aiPolicy?.authorize(context, action.id, action.effect);
     if (scope === 'group' && !this.services.access.isAllowed(context.chat.id)
       && !['ai.run.stop', 'ai.run.status'].includes(action.id)
-      && !(action.id === 'groups.authorize' && this.services.access.isAdmin(context.actorId) && context.source === 'telegram')) throw new AppError('FORBIDDEN');
+      && !(action.id === 'groups.authorize' && this.isSuperadmin(context) && context.source === 'telegram')) throw new AppError('FORBIDDEN');
   }
 
   private targetPolicy(action: AnyAction, context: InvocationContext, input: unknown): void {
@@ -538,7 +559,7 @@ export class ActionExecutor {
     if (context.chat.type !== 'private' && action.id === 'groups.authorize' && target?.id !== context.chat.id) throw new AppError('FORBIDDEN');
     if (target?.kind === 'user' && target.id !== context.actorId && action.permission !== 'superadmin') throw new AppError('FORBIDDEN');
     const adminCrossChat = action.permission === 'chat_manager' && context.chat.type === 'private'
-      && this.services.access.isAdmin(context.actorId) && target?.kind === 'chat' && this.services.access.isAllowed(target.id);
+      && this.isSuperadmin(context) && target?.kind === 'chat' && this.services.access.isAllowed(target.id);
     if (target?.kind === 'chat' && action.permission !== 'superadmin' && !adminCrossChat
       && (target.id !== context.chat.id || !this.services.access.isAllowed(target.id))) throw new AppError('FORBIDDEN');
   }
@@ -554,14 +575,19 @@ export class ActionExecutor {
       return;
     }
     if (context.source === 'ai' && this.services.ai && !context.aiRunId) throw new AppError('FORBIDDEN');
-    if (action.permission === 'group_admin' || action.permission === 'chat_manager' && context.chat.type !== 'private' && !this.services.access.isAdmin(context.actorId)) {
+    if (action.permission === 'group_admin' || action.permission === 'chat_manager' && context.chat.type !== 'private' && !this.isSuperadmin(context)) {
       if (context.chat.type === 'private') throw new AppError('FORBIDDEN');
 
       const verifiedChannelAdminPost = action.permission === 'chat_manager'
         && context.chat.type === 'channel'
         && context.source === 'telegram'
         && context.actorId === context.botId;
-      if (!verifiedChannelAdminPost) {
+      const verifiedAnonymousGroupAdmin = Boolean(
+        context.anonymousSender?.isGroupAdmin
+        && context.anonymousSender.chatId === context.chat.id,
+      );
+      if (!verifiedChannelAdminPost && !verifiedAnonymousGroupAdmin) {
+        if (context.anonymousSender) throw new AppError('FORBIDDEN');
         if (!this.services.groupAdmin) throw new AppError('FORBIDDEN');
         let allowed = false;
         try { allowed = await this.services.groupAdmin(context.chat.id, context.actorId, context.signal); }

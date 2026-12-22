@@ -314,6 +314,7 @@ describe('encrypted SQLite store', () => {
       presets: [{ id: 'p', providerId: 'p', model: 'gpt-4.1', tools: ['remind.snooze', 'custom.tool'], inputCapabilities: ['text'], outputCapabilities: ['text'],
         budgetMode: 'cost', pricing: { currency: 'CNY', inputMicrosPerMillion: 1000, outputMicrosPerMillion: 2000 },
         budget: { maxInputTokens: 8192, maxOutputTokens: 1024, maxToolCalls: 4, maxDurationMs: 30_000, maxCostMicros: 50_000 } }],
+      grants: [{ id: 'owner1', kind: 'private', subjectId: 1 }, { id: 'legacy-group', kind: 'group', subjectId: -100 }],
       search: { enabled: true, engine: 'exa', maxResults: 20, currency: 'CNY', costMicrosPerResultRequest: 5000 },
     };
     db.prepare('UPDATE settings SET revision=1,ciphertext=? WHERE id=1')
@@ -339,6 +340,7 @@ describe('encrypted SQLite store', () => {
     expect(snapshot.settings.search?.maxResults).toBe(20);
     expect(snapshot.settings.presets[0]?.budget).toEqual({ maxInputTokens: 8192, maxOutputTokens: 1024, maxToolCalls: 4, maxDurationMs: 30_000 });
     expect(snapshot.settings.presets[0]?.tools).toEqual(['custom.tool']);
+    expect(snapshot.settings.grants).toEqual([{ id: 'owner1', kind: 'private', subjectId: 1 }]);
     expect(reopened.usageSummary()).toEqual({ requests: 1, inputTokens: 600, outputTokens: 250 });
   });
 

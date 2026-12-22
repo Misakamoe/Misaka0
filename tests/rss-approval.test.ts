@@ -195,7 +195,7 @@ describe('RSS approval service forwarding', () => {
         allowedOrigins: ['https://provider.invalid'], credentialRef: 'env:MOCK_PROVIDER' }],
       presets: [{ id: 'fixed', providerId: 'mock', model: 'mock-model', tools: ['rss.update'], inputCapabilities: ['text'], outputCapabilities: ['text'],
         budget: { maxInputTokens: 32768, maxOutputTokens: 1024, maxToolCalls: 4, maxDurationMs: 10000 } }],
-      grants: [{ id: 'group100', kind: 'group', subjectId: -100, presetId: 'fixed' }],
+      grants: [],
     }), 0);
     expect((await executor.discoverTools(actor)).map(tool => tool.id)).toEqual(['rss.update']);
     const executeTool = executor.executeTool.bind(executor);

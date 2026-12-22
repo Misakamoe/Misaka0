@@ -186,9 +186,12 @@ export function MemorySection({
           <p className="help">{t('ai.memory.charCount', { count: text.length, max: 16_384 })}</p>
         </div>
       </div>
-      <div className="button-row sticky-save">
-        <button type="button" disabled={locked} onClick={() => { setEditing(null); setError(undefined); }}>{t('common:actions.cancel')}</button>
-        <button type="submit" className="primary" disabled={locked}>{t('common:actions.save')}</button>
+      <div className="form-footer" data-dirty="true">
+        <span className="help">{t('state.unsaved')}</span>
+        <div className="ai-pill-row">
+          <button type="button" disabled={locked} onClick={() => { setEditing(null); setError(undefined); }}>{t('common:actions.cancel')}</button>
+          <button type="submit" className="primary" disabled={locked}>{t('common:actions.save')}</button>
+        </div>
       </div>
     </form>}
 

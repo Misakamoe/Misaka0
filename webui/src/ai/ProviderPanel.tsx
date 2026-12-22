@@ -411,9 +411,12 @@ export function ProviderPanel({
             status: testResult.status ? ` (HTTP ${testResult.status})` : '',
           })}</p>)}
 
-      <div className="button-row sticky-save">
-        <button type="button" disabled={disabled || testing} onClick={closeEditor}>{t('common:actions.cancel')}</button>
-        <button type="submit" className="primary" disabled={disabled || testing}>{t('common:actions.save')}</button>
+      <div className="form-footer" data-dirty="true">
+        <span className="help">{t('state.unsaved')}</span>
+        <div className="ai-pill-row">
+          <button type="button" disabled={disabled || testing} onClick={closeEditor}>{t('common:actions.cancel')}</button>
+          <button type="submit" className="primary" disabled={disabled || testing}>{t('common:actions.save')}</button>
+        </div>
       </div>
     </form>}
 

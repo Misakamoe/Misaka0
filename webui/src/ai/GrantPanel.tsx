@@ -1,14 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AiGrant, AiSettings } from '../../../shared/schemas/ai';
-import { authorizedGroups, errorCode, query } from '../api';
-import { MiuixSelect } from '../MiuixSelect';
+import { errorCode, query } from '../api';
 
-interface GroupOption { id: number; title?: string; chatType?: 'group' | 'supergroup' | 'channel' }
 interface SubjectLabel { name?: string; username?: string }
 
-function uniqueGrantId(kind: 'private' | 'group', subjectId: number, existing: readonly AiGrant[]): string {
-  const base = `${kind}_${Math.abs(subjectId)}`;
+function uniqueGrantId(subjectId: number, existing: readonly AiGrant[]): string {
+  const base = `private_${Math.abs(subjectId)}`;
   if (!existing.some(item => item.id === base)) return base;
   for (let i = 2; i <= 99; i++) {
     const candidate = `${base}_${i}`;
@@ -34,26 +32,13 @@ export function GrantPanel({
   onSave(next: AiSettings): Promise<void>;
 }) {
   const { t } = useTranslation();
-  const [groups, setGroups] = useState<GroupOption[]>([]);
   const [labels, setLabels] = useState<Record<string, SubjectLabel>>({});
-  const [kind, setKind] = useState<'private' | 'group'>('private');
   const [subjectId, setSubjectId] = useState('');
   const [deniedInput, setDeniedInput] = useState('');
   const [formError, setFormError] = useState<string>();
 
-  useEffect(() => {
-    let active = true;
-    void (async () => {
-      try {
-        const list = await authorizedGroups();
-        if (active) setGroups(list);
-      } catch {}
-    })();
-    return () => { active = false; };
-  }, []);
-
   const visibleGrants = useMemo(
-    () => settings.grants.filter(grant => !(grant.kind === 'private' && currentUser && grant.subjectId === currentUser.id)),
+    () => settings.grants.filter(grant => !(currentUser && grant.subjectId === currentUser.id)),
     [settings.grants, currentUser],
   );
 
@@ -67,16 +52,13 @@ export function GrantPanel({
     let active = true;
     void query<{ labels: Record<string, SubjectLabel> }>(`/api/ai/admin/subjects?ids=${encodeURIComponent(subjectIdsKey)}`)
       .then(result => { if (active) setLabels(result.labels ?? {}); })
-      .catch(() => {   });
+      .catch(() => {});
     return () => { active = false; };
   }, [subjectIdsKey]);
-
-  const groupMap = useMemo(() => new Map(groups.map(group => [group.id, group])), [groups]);
 
   function displayLabel(id: number): string {
     const resolved = formatSubject(labels[String(id)]);
     if (resolved) return resolved;
-    if (id < 0) return groupMap.get(id)?.title || '';
     if (currentUser && currentUser.id === id) return currentUser.name;
     return '';
   }
@@ -85,15 +67,15 @@ export function GrantPanel({
     event.preventDefault();
     setFormError(undefined);
     const parsedId = Number(subjectId.trim());
-    if (!Number.isSafeInteger(parsedId) || (kind === 'private' ? parsedId <= 0 : parsedId >= 0)) {
-      setFormError(t('ai.grants.invalidSubject'));
+    if (!Number.isSafeInteger(parsedId) || parsedId <= 0) {
+      setFormError(t('ai.grants.invalidUser'));
       return;
     }
-    if (settings.grants.some(grant => grant.kind === kind && grant.subjectId === parsedId)) {
+    if (settings.grants.some(grant => grant.subjectId === parsedId)) {
       setFormError(t('ai.grants.duplicate'));
       return;
     }
-    const grant: AiGrant = { id: uniqueGrantId(kind, parsedId, settings.grants), kind, subjectId: parsedId };
+    const grant: AiGrant = { id: uniqueGrantId(parsedId, settings.grants), kind: 'private', subjectId: parsedId };
     try {
       await onSave({ ...settings, grants: [...settings.grants, grant] });
       setSubjectId('');
@@ -129,27 +111,15 @@ export function GrantPanel({
 
   return <section aria-labelledby="ai-grants-heading">
     <h2 id="ai-grants-heading">{t('ai.grants.title')}</h2>
+    <p className="help" style={{ marginBottom: 14 }}>{t('ai.grants.groupFollowHelp')}</p>
     {formError && <p role="alert" className="notice error">{formError}</p>}
 
     <form className="ai-form-card" noValidate onSubmit={event => void addGrant(event)}>
       <div className="ai-form-grid">
-        <div>
-          <label htmlFor="ai-grant-kind">{t('ai.grants.kind')}</label>
-          <MiuixSelect id="ai-grant-kind" value={kind} disabled={disabled}
-            options={[
-              { value: 'private', label: t('ai.grants.private') },
-              { value: 'group', label: t('ai.grants.group') },
-            ]}
-            onChange={value => { setKind(value as 'private' | 'group'); setSubjectId(''); }} />
-        </div>
-        <div>
-          <label htmlFor="ai-grant-subject">{t(kind === 'private' ? 'ai.grants.userId' : 'ai.grants.groupId')}</label>
-          {kind === 'group' && groups.length > 0 ? <MiuixSelect id="ai-grant-subject" value={subjectId} disabled={disabled}
-            options={[
-              { value: '', label: t('ai.grants.pickGroup') },
-              ...groups.map(group => ({ value: String(group.id), label: group.title ? `${group.title} (${group.id})` : String(group.id) })),
-            ]}
-            onChange={setSubjectId} /> : <input id="ai-grant-subject" inputMode="numeric" value={subjectId} disabled={disabled} placeholder={kind === 'private' ? '123456789' : '-1001234567890'} onChange={event => setSubjectId(event.target.value)} />}
+        <div className="full">
+          <label htmlFor="ai-grant-subject">{t('ai.grants.userId')}</label>
+          <input id="ai-grant-subject" inputMode="numeric" value={subjectId} disabled={disabled}
+            placeholder="123456789" onChange={event => setSubjectId(event.target.value)} />
         </div>
       </div>
       <div className="button-row">
@@ -163,7 +133,7 @@ export function GrantPanel({
         return <article key={grant.id} className="ai-card">
           <div className="ai-card-head">
             <div className="ai-card-title">
-              <span className="ai-pill">{t(`ai.grants.${grant.kind}`)}</span>
+              <span className="ai-pill">{t('ai.grants.private')}</span>
               {name ? <>
                 <strong>{name}</strong>
                 <span className="ai-pill"><code>{grant.subjectId}</code></span>

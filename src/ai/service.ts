@@ -618,7 +618,7 @@ export class AiService implements AiTelegramPort {
         if (!selected.preset.inputCapabilities.includes('text')) throw new AppError('AI_INPUT_DISABLED');
         if (!selected.preset.outputCapabilities.includes('text')) throw new AppError('AI_OUTPUT_UNSUPPORTED');
         if (!this.vault?.state('instance', selected.provider.credentialRef).hasValue) throw new AppError('AI_PROVIDER_AUTH');
-        const keys = ['enabled', 'limits', `grant:group:${chatId}`, `preset:${selected.preset.id}`,
+        const keys = ['enabled', 'limits', 'defaultPresetId', `preset:${selected.preset.id}`,
           `provider:${selected.provider.id}`, `credential:${selected.provider.credentialRef}`,
           ...(reporterId === undefined ? [] : [`denied:${reporterId}`])];
         const policyKey = createHash('sha256').update(JSON.stringify([data.policyPartsKey(keys), this.options.access.groupRevision?.(chatId) ?? null])).digest('hex');
@@ -847,7 +847,6 @@ export class AiService implements AiTelegramPort {
     const valid = aiPersonalSetupSchema.safeParse(input);
     if (!valid.success) throw new AppError('INVALID_INPUT');
     if (this.configuring) throw new AppError('CONFLICT');
-    if (valid.data.groupIds.some(id => !this.options.access.isAllowed(id))) throw new AppError('FORBIDDEN');
     this.data(context).personalSetup(valid.data, context.actorId);
     return this.admin(context);
   }

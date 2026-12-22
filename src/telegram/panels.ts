@@ -101,14 +101,14 @@ export class PanelStore<T> {
     if (entry.reason) await this.cleanup(entry);
   }
 
-  get(id: string, binding: PanelBinding & { messageId: number }, allowOtherOwner?: (value: T) => boolean): Panel<T> {
+  get(id: string, binding: PanelBinding & { messageId: number }, allowOtherOwner?: (value: T, owner: Readonly<PanelBinding>) => boolean): Panel<T> {
     this.expire();
     const entry = this.entries.get(id);
     if (this.stopped || !entry) throw new AppError('CONFIRMATION_EXPIRED');
     const owner = entry.panel.binding;
     if (owner.botId !== binding.botId || owner.chatId !== binding.chatId || (owner.threadId ?? 0) !== (binding.threadId ?? 0)
       || entry.messageId === undefined || entry.messageId !== binding.messageId) throw new AppError('FORBIDDEN');
-    if (owner.userId === binding.userId ? owner.key !== binding.key : !allowOtherOwner?.(entry.panel.value)) throw new AppError('FORBIDDEN');
+    if (owner.userId === binding.userId ? owner.key !== binding.key : !allowOtherOwner?.(entry.panel.value, owner)) throw new AppError('FORBIDDEN');
     if (entry.panel.expiresAt === null) {
       this.entries.delete(id);
       this.entries.set(id, entry);

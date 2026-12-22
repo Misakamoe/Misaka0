@@ -7,7 +7,7 @@ import { AppError, throwIfAborted } from '../errors.js';
 import { translator } from '../i18n.js';
 import type { SauceService } from '../modules/sauce.js';
 import { telegramSignal } from './effects.js';
-import { sessionKey } from './session.js';
+import { anonymousSenderOf, effectiveActorId, sessionKey } from './session.js';
 
 type RichContent = Parameters<Bot['api']['sendRichMessage']>[1];
 type RichBlocks = RichContent['blocks'];
@@ -163,12 +163,13 @@ export function createSauceTelegramAdapter(bot: Bot, deps: {
     if (name !== 'sauce') return false;
     const key = sessionKey(ctx);
     const chat = ctx.chat;
-    const from = ctx.from;
-    if (!key || !chat || !from || (chat.type !== 'private' && chat.type !== 'group' && chat.type !== 'supergroup')) {
+    const actorId = effectiveActorId(ctx);
+    if (!key || !chat || !actorId || (chat.type !== 'private' && chat.type !== 'group' && chat.type !== 'supergroup')) {
       return true;
     }
-    const language = chat.type === 'private'
-      ? deps.configuration.resolveLanguage(from.id, from.language_code)
+    const anon = anonymousSenderOf(ctx);
+    const language = chat.type === 'private' && !anon
+      ? deps.configuration.resolveLanguage(actorId, ctx.from?.language_code)
       : deps.configuration.settings().effective.defaultLanguage;
     const t = translator(language);
     const threadId = ctx.message?.is_topic_message ? ctx.message.message_thread_id : undefined;
@@ -179,12 +180,13 @@ export function createSauceTelegramAdapter(bot: Bot, deps: {
     };
 
     const inv = createInvocation({
-      actorId: from.id,
+      actorId,
       source: 'telegram',
       botId: bot.botInfo.id,
       chat: { id: chat.id, type: chat.type, ...(threadId ? { threadId } : {}) },
+      ...(anon ? { anonymousSender: { chatId: anon.chatId, chatType: anon.chatType, isGroupAdmin: anon.isGroupAdmin } } : {}),
       language,
-      languageHint: from.language_code,
+      ...(anon ? {} : { languageHint: ctx.from?.language_code }),
       signal: deps.signal,
     });
 

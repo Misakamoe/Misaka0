@@ -73,8 +73,11 @@ function PanelHeader({ title, description, error, errorFields, saved }: { title:
 function SaveFooter({ dirty, busy, left }: { dirty: boolean; busy: boolean; left?: ReactNode }) {
   const { t } = useTranslation();
   return <div className="form-footer" data-dirty={dirty ? 'true' : undefined}>
-    {left ?? <span className="help">{dirty ? t('state.unsaved') : ''}</span>}
-    <button type="submit" className="primary" disabled={busy || !dirty}>{t('common:actions.save')}</button>
+    <span className="help">{dirty ? t('state.unsaved') : ''}</span>
+    <div className="ai-pill-row">
+      {left}
+      <button type="submit" className="primary" disabled={busy || !dirty}>{t('common:actions.save')}</button>
+    </div>
   </div>;
 }
 
@@ -375,10 +378,10 @@ function RateConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
           placeholder={config.coinGeckoConfigured ? t('moduleConfig.providerKeepPlaceholder') : 'CoinGecko Demo API Key'}
           help={t('moduleConfig.rate.coinGeckoKeyHelp')} onChange={v => { setCoinGeckoInput(v); setSaved(false); }} />
       </div>
-      <SaveFooter dirty={dirty} busy={busy} left={<div className="button-row">
+      <SaveFooter dirty={dirty} busy={busy} left={<>
         {config.exchangeRateSource === 'saved' && <button type="button" className="danger-text" disabled={busy} onClick={() => clearSaved('exchangeRate')}>{t('moduleConfig.providerClearSaved')} (ExchangeRate)</button>}
         {config.coinGeckoSource === 'saved' && <button type="button" className="danger-text" disabled={busy} onClick={() => clearSaved('coinGecko')}>{t('moduleConfig.providerClearSaved')} (CoinGecko)</button>}
-      </div>} />
+      </>} />
     </form>
   </section>;
 }

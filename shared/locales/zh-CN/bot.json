@@ -394,10 +394,12 @@
     "channel": "频道",
     "userId": "用户 ID：",
     "senderChatId": "发送方 ID：",
+    "signature": "署名：",
     "chatId": "聊天 ID：",
     "threadId": "话题 ID：",
     "unavailable": "无",
     "anonymous": "匿名群/频道消息，无个人 ID",
+    "revealButton": "查看我的真实 ID",
     "missing": "无法获取发送方信息"
   },
   "provider": {

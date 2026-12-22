@@ -64,9 +64,9 @@ export const aiPresetSchema = z.strictObject({
   callableDescription: z.string().max(512).optional(),
 });
 export const aiGrantSchema = z.strictObject({
-  id: name, kind: z.enum(['private', 'group']), subjectId: z.number().int().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER),
+  id: name, kind: z.literal('private'), subjectId: positiveId,
   presetId: name.optional(), expiresAt: timestamp.optional(),
-}).refine(value => value.kind === 'private' ? value.subjectId > 0 : value.subjectId < 0, { message: 'INVALID_INPUT' });
+});
 export const aiBusyPolicySchema = z.enum(['queue', 'interject']);
 export type AiBusyPolicy = z.infer<typeof aiBusyPolicySchema>;
 export const aiLimitsSchema = z.strictObject({

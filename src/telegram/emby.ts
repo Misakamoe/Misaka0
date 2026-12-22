@@ -14,7 +14,7 @@ import type { ConfigurationService } from '../configuration.js';
 import { translator } from '../i18n.js';
 import type { EmbyService } from '../modules/emby.js';
 import { telegramSignal } from './effects.js';
-import { sessionKey } from './session.js';
+import { anonymousSenderOf, effectiveActorId, sessionKey } from './session.js';
 
 type RichContent = Parameters<Bot['api']['sendRichMessage']>[1];
 type RichBlocks = RichContent['blocks'];
@@ -68,19 +68,21 @@ export function createEmbyTelegramAdapter(bot: Bot, deps: {
   function invocationOf(ctx: Context) {
     const key = sessionKey(ctx);
     const chat = ctx.chat;
-    const from = ctx.from;
-    if (!key || !chat || !from || (chat.type !== 'private' && chat.type !== 'group' && chat.type !== 'supergroup')) {
+    const actorId = effectiveActorId(ctx);
+    if (!key || !chat || !actorId || (chat.type !== 'private' && chat.type !== 'group' && chat.type !== 'supergroup')) {
       return undefined;
     }
     const msg = ctx.message ?? ctx.callbackQuery?.message;
     const threadId = msg && 'is_topic_message' in msg && msg.is_topic_message ? msg.message_thread_id : undefined;
+    const anon = anonymousSenderOf(ctx);
     return createInvocation({
-      actorId: from.id,
+      actorId,
       source: 'telegram',
       botId: bot.botInfo.id,
       chat: { id: chat.id, type: chat.type, ...(threadId ? { threadId } : {}) },
+      ...(anon ? { anonymousSender: { chatId: anon.chatId, chatType: anon.chatType, isGroupAdmin: anon.isGroupAdmin } } : {}),
       language: languageOf(ctx),
-      languageHint: from.language_code,
+      ...(anon ? {} : { languageHint: ctx.from?.language_code }),
       signal: deps.signal,
     });
   }

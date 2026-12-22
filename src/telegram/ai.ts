@@ -20,7 +20,7 @@ import { translator } from '../i18n.js';
 import { detectHardwareProfile } from '../resources.js';
 import { plainValue, telegramSignal, type ApiHealth } from './effects.js';
 import { PanelStore, type Panel } from './panels.js';
-import { messageTopicId, sessionKey } from './session.js';
+import { anonymousSenderOf, effectiveActorId, isAnonymousActorId, messageTopicId, sessionKey } from './session.js';
 import { panelContent } from './rich.js';
 import { downloadTelegramAiFile } from './ai-photo.js';
 
@@ -397,12 +397,18 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     cacheTimer = setTimeout(pruneCaches, Math.min(2_147_483_647, Math.max(0, Math.min(...deadlines) - now)));
     cacheTimer.unref();
   }
-  const language = (ctx: Context) => deps.configuration.resolveLanguage(ctx.from!.id, ctx.from?.language_code);
+  const language = (ctx: Context) => {
+    const anon = anonymousSenderOf(ctx);
+    return deps.configuration.resolveLanguage(effectiveActorId(ctx)!, anon ? undefined : ctx.from?.language_code);
+  };
   const context = (ctx: Context, phase = ''): InvocationContext => {
     const message = ctx.update.message ?? ctx.update.callback_query?.message;
-    if (!message || !sessionKey(ctx)) throw new AppError('FORBIDDEN');
-    return createInvocation({ actorId: ctx.from!.id, botId: ctx.me.id, source: 'telegram', language: language(ctx),
+    const actorId = effectiveActorId(ctx);
+    if (!message || !actorId || !sessionKey(ctx)) throw new AppError('FORBIDDEN');
+    const anon = anonymousSenderOf(ctx);
+    return createInvocation({ actorId, botId: ctx.me.id, source: 'telegram', language: language(ctx),
       chat: { id: message.chat.id, type: message.chat.type as InvocationContext['chat']['type'], threadId: messageTopicId(message) },
+      ...(anon ? { anonymousSender: { chatId: anon.chatId, chatType: anon.chatType, isGroupAdmin: anon.isGroupAdmin } } : {}),
       signal, invocationId: `telegram:${ctx.me.id}:${ctx.update.update_id}:ai${phase}` });
   };
   const scopeKey = (target: Pick<AiDeliveryTarget, 'botId' | 'actorId' | 'chat'>) =>
@@ -1485,7 +1491,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     const replyTo = ctx.message?.message_id;
     const replySend = (text: string) => send(invocation, text, [], undefined, replyTo === undefined ? undefined : { replyTo, allowMissingReply: true });
     if (['memory', 'aiconfig'].includes(name) && invocation.chat.type !== 'private') { await replySend(t('bot:privateOnly')); return true; }
-    if (name === 'aiconfig' && !deps.access.isAdmin(invocation.actorId)) { await replySend(t('common:errors.FORBIDDEN')); return true; }
+    if (name === 'aiconfig' && (anonymousSenderOf(ctx) || !deps.access.isAdmin(invocation.actorId))) { await replySend(t('common:errors.FORBIDDEN')); return true; }
     const parts = argument.trim().split(/\s+/).filter(Boolean);
     const operation = parts[0];
     const id = parts[1];
@@ -1604,7 +1610,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     command, input, context, observeChatActivity,
     suspendInput(ctx: Context): void {
       const message = ctx.update.message ?? ctx.callbackQuery?.message;
-      if (message && sessionKey(ctx) && (message.chat.type !== 'private' || message.chat.id === ctx.from?.id)) suspendInput(context(ctx));
+      if (message && sessionKey(ctx) && message.chat.type !== 'channel' && (message.chat.type !== 'private' || message.chat.id === ctx.from?.id)) suspendInput(context(ctx));
     },
     ownsAlbum(ctx: Context): boolean {
       const id = ctx.update.message?.media_group_id;
@@ -1655,7 +1661,10 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
         const match = /^mk:ai:([a-f0-9]{24}):(\d{1,10}):(\d{1,2})$/.exec(ctx.callbackQuery.data);
         const message = ctx.callbackQuery.message;
         if (!match || !message || message.from?.id !== ctx.me.id) throw new AppError('CONFIRMATION_EXPIRED');
-        panel = panels.get(match[1]!, { ...binding(invocation), messageId: message.message_id });
+        const allowAnonymous = (value: Controls, owner: { userId: number }) => invocation!.chat.type !== 'private'
+          && deps.access.isAllowed(invocation!.chat.id) && isAnonymousActorId(owner.userId)
+          && (Boolean(value.choice) || value.items.every(item => !item.confirmation));
+        panel = panels.get(match[1]!, { ...binding(invocation), messageId: message.message_id }, allowAnonymous);
         if (panel.value.signal?.aborted) throw new AppError('CONFIRMATION_EXPIRED');
         if ((panel.value.generation ?? 0) !== Number(match[2])) throw new AppError('CONFIRMATION_EXPIRED');
         control = panel.value.items[Number(match[3])];
@@ -1670,7 +1679,10 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       }, s), signal, false, true).catch(() => undefined);
       if (code || !claimed || !panel || !control || !invocation) return true;
       try {
-        panels.get(panel.id, { ...binding(invocation), messageId: ctx.callbackQuery.message!.message_id });
+        const allowAnonymous = (value: Controls, owner: { userId: number }) => invocation!.chat.type !== 'private'
+          && deps.access.isAllowed(invocation!.chat.id) && isAnonymousActorId(owner.userId)
+          && (Boolean(value.choice) || value.items.every(item => !item.confirmation));
+        panels.get(panel.id, { ...binding(invocation), messageId: ctx.callbackQuery.message!.message_id }, allowAnonymous);
         if (panel.value.signal?.aborted || !panel.value.items.includes(control)) return true;
         if (panel.value.choice) {
           const optionIndex = panel.value.items.indexOf(control);
@@ -1711,7 +1723,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
            const active = await panels.render(panel, () => api(s => bot.api.editMessageText(invocation!.chat.id, panel!.messageId!,
              controlContent(panel!, translator(invocation!.language)('bot:ai.busy')), { reply_markup: { inline_keyboard: [] } }, s)).then(() => undefined));
           if (!active) return true;
-          panels.get(panel.id, { ...binding(invocation), messageId: panel.messageId! });
+          panels.get(panel.id, { ...binding(invocation), messageId: panel.messageId! }, allowAnonymous);
           if (panel.value.signal?.aborted) return true;
           panel.value.executing = true;
         }

@@ -6,7 +6,7 @@ export const aiPersonalSetupSchema = z.strictObject({
   revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), protocol: aiProtocolSchema,
   baseUrl: aiEndpointSchema, model: aiPresetSchema.shape.model, apiKey: aiCredentialValueSchema.refine(value => value.trim().length > 0),
   groupIds: z.array(z.number().int().min(-Number.MAX_SAFE_INTEGER).max(-1)).max(999)
-    .refine(values => new Set(values).size === values.length),
+    .refine(values => new Set(values).size === values.length).optional().default([]),
 });
 export type AiPersonalSetup = z.infer<typeof aiPersonalSetupSchema>;
 

@@ -173,7 +173,7 @@ nav button[aria-current='page'] .nav-icon { opacity: 1; }
   grid-row: 2;
   width: 100%;
   max-width: 1120px;
-  padding: 32px calc(36px + var(--safe-right)) calc(96px + var(--safe-bottom)) 36px;
+  padding: 32px calc(36px + var(--safe-right)) calc(36px + var(--safe-bottom)) 36px;
   margin: 0 auto;
 }
 .field-label-row {

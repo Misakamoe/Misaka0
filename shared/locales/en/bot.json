@@ -394,10 +394,12 @@
     "channel": "Channel",
     "userId": "User ID: ",
     "senderChatId": "Sender ID: ",
+    "signature": "Signature: ",
     "chatId": "Chat ID: ",
     "threadId": "Topic ID: ",
     "unavailable": "None",
     "anonymous": "Anonymous group/channel message; no user ID.",
+    "revealButton": "Reveal My Real ID",
     "missing": "Sender unavailable."
   },
   "provider": {

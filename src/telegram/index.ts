@@ -26,7 +26,7 @@ import { commands, helpMarkdown, menuCommands, menuLanguages, suggestCommands, v
 import { bestEffort, plainValue, telegramCall, telegramSignal, type ApiHealth } from './effects.js';
 import { PanelStore, type Panel, type PanelBinding } from './panels.js';
 import { pageBounds, pageSelectionKeyboard, paginate, paginationKeyboard, type PageBounds } from './pagination.js';
-import { SessionStore, messageTopicId, sessionKey, type SubconvInputField } from './session.js';
+import { SessionStore, anonymousSenderOf, channelSessionKey, effectiveActorId, isAnonymousActorId, messageTopicId, sessionKey, type SubconvInputField } from './session.js';
 import { commandEntities, panelContent, richButtonRows } from './rich.js';
 import { stickerSetName, telegramStickerFile } from './sticker.js';
 import type { AiTelegramPort } from '../ai/telegram-port.js';
@@ -82,7 +82,7 @@ type PanelValue = { language: Locale; generation: number; signature?: string; la
   | { kind: 'groups'; page: number; revision: number; groups: { id: number; groupRevision: number }[] }
   | { kind: 'approval'; confirmation: Confirmation }
   | { kind: 'alias'; view: 'main' | 'add' | 'remove' | 'input'; page: number; revision: number; targets: string[]; removals: { command: string; alias: string }[] }
-  | { kind: 'rss'; view: 'list' | 'item' | 'filter' | 'input'; page: number; items: RssSubscriptionView[]; selected?: RssSubscriptionView; filterField?: 'include' | 'exclude'; recommendations?: { title: string; url: string }[] }
+  | { kind: 'rss'; view: 'list' | 'item' | 'filter' | 'input'; page: number; items: RssSubscriptionView[]; selected?: RssSubscriptionView; filterField?: 'include' | 'exclude'; recommendations?: { title: string; url: string }[]; targetChatId?: number }
   | { kind: 'rate'; view: 'result' | 'currencies'; page: number; result?: RateResult }
   | { kind: 'weather'; view: 'input' | 'locations' | 'result'; mode: 'current' | 'forecast'; days: number; locations: WeatherLocation[]; result?: WeatherResult; defaultRevision?: number }
   | { kind: 'sticker'; info: StickerView; delivery: StickerDelivery; busy: boolean; uncertain: boolean; terminalNotice?: string }
@@ -196,6 +196,12 @@ function supportedMessage(ctx: Context): Message | undefined {
   return sessionKey(ctx) ? ctx.update.message ?? ctx.update.callback_query?.message : undefined;
 }
 
+function botAuthored(message: Message, botId: number): boolean {
+  return message.chat.type === 'channel'
+    ? (message.from === undefined || message.from.id === botId)
+    : message.from?.id === botId;
+}
+
 function mentionsBot(ctx: Context): boolean {
   const message = ctx.update.message;
   const text = message?.text ?? message?.caption ?? '';
@@ -213,7 +219,13 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
   const inFlight = new Set<Promise<void>>();
   const stickerOpenings = new Set<{ key: string; controller: AbortController }>();
   let stopped = false;
-  const languageOf = (ctx: Context) => configuration.resolveLanguage(ctx.from!.id, ctx.from?.language_code);
+  const languageOf = (ctx: Context) => {
+    if (ctx.update.channel_post) return configuration.settings().effective.defaultLanguage;
+    const anon = anonymousSenderOf(ctx);
+    return anon ? configuration.settings().effective.defaultLanguage : configuration.resolveLanguage(effectiveActorId(ctx)!, ctx.from?.language_code);
+  };
+  const isSuperadmin = (ctx: Context) => !ctx.update.channel_post && !anonymousSenderOf(ctx) && access.isAdmin(effectiveActorId(ctx)!);
+  const activeMessage = (ctx: Context): Message | undefined => supportedMessage(ctx) ?? ctx.update.channel_post;
   const call = <T>(operation: () => Promise<T>) => telegramCall(health, signal, operation);
   const ai = createAiTelegramAdapter(bot, { ai: deps.ai, executor, access, configuration, health, logger: deps.logger, signal, token: config.botToken });
   const relay = createRelayTelegramAdapter(bot, { relay: deps.relay, executor, access, configuration, health, signal });
@@ -267,8 +279,17 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
   } });
 
   function binding(ctx: Context): PanelBinding {
+    const post = ctx.update.channel_post;
+    if (post) {
+      return { key: channelSessionKey(ctx.me.id, post.chat.id), botId: ctx.me.id, chatId: post.chat.id, userId: ctx.me.id,
+        language: languageOf(ctx) };
+    }
     const message = supportedMessage(ctx)!;
-    return { key: sessionKey(ctx)!, botId: ctx.me.id, chatId: message.chat.id, userId: ctx.from!.id,
+    if (message.chat.type === 'channel') {
+      return { key: channelSessionKey(ctx.me.id, message.chat.id), botId: ctx.me.id, chatId: message.chat.id, userId: ctx.me.id,
+        language: languageOf(ctx) };
+    }
+    return { key: sessionKey(ctx)!, botId: ctx.me.id, chatId: message.chat.id, userId: effectiveActorId(ctx)!,
       threadId: messageTopicId(message), language: languageOf(ctx) };
   }
 
@@ -276,9 +297,14 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     const message = supportedMessage(ctx)!;
     const shareWeather = message.chat.type !== 'private' && access.isAllowed(message.chat.id)
       && (operation === 'wcurrent' || operation === 'wforecast');
-    return panels.get(id, { ...binding(ctx), messageId: message.message_id }, shareWeather
-      ? value => value.kind === 'weather' && value.view === 'result' && value.result !== undefined && value.defaultRevision === undefined
-      : undefined);
+    return panels.get(id, { ...binding(ctx), messageId: message.message_id }, (value, owner) => {
+      if (shareWeather && value.kind === 'weather' && value.view === 'result' && value.result !== undefined && value.defaultRevision === undefined) return true;
+      if (message.chat.type === 'channel' && access.isAllowed(message.chat.id) && owner.userId === ctx.me.id && value.kind === 'rss') return true;
+      if (message.chat.type !== 'private' && message.chat.type !== 'channel' && access.isAllowed(message.chat.id) && isAnonymousActorId(owner.userId)) {
+        return ['commands', 'rss', 'rate', 'weather'].includes(value.kind);
+      }
+      return false;
+    });
   }
 
   function callbackData(panel: CorePanel, operation: string): string {
@@ -377,17 +403,18 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
 
   async function expireUnknown(ctx: Context): Promise<void> {
     const message = supportedMessage(ctx);
-    if (!message || message.from?.id !== ctx.me.id || panels.hasMessage(ctx.me.id, message.chat.id, message.message_id)) return;
+    if (!message || !botAuthored(message, ctx.me.id) || panels.hasMessage(ctx.me.id, message.chat.id, message.message_id)) return;
     const controls = [...(message.reply_markup?.inline_keyboard.flat() ?? []),
       ...(message.rich_message?.blocks.flatMap(block => block.type === 'buttons' ? block.buttons : []) ?? [])];
     const buttons = controls.flatMap(button => 'callback_data' in button ? [button.callback_data] : []);
     if (!buttons.length) return;
     const closed = buttons.map(reopenCallback).find(Boolean);
-    if (closed && closed.userId !== ctx.from!.id) return;
+    if (closed && closed.userId !== ctx.from!.id && !(message.chat.type === 'channel' && closed.userId === ctx.me.id)) return;
     const recorded = closed?.route ?? buttons.map(panelCallback).find(Boolean)?.route as ReopenRoute | undefined;
     const legacy = buttons.join(' ');
     const route = recorded ?? (/subconv|mk:ui:u:/.test(legacy) ? 'u' : /(?:^|:)(?:lang|corelang):/.test(legacy) ? 's'
       : /(?:^|:)(?:revoke|confirm|groups):/.test(legacy) ? 'g' : /alias/.test(legacy) ? 'a' : 'c');
+    if (message.chat.type === 'channel' && route !== 'r') return;
     if (route === 'u' && (message.chat.type !== 'private' || message.chat.id !== ctx.from!.id)) return;
     if (route === 'k' || route === 'u') {
       const language = languageOf(ctx);
@@ -403,20 +430,31 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       : 'text' in text ? plain(text.text) : text.type === 'button' ? plain(text.button.text) : '';
     const text = message.rich_message?.blocks.filter(block => block.type === 'paragraph').map(block => plain(block.text)).join('\n\n')
       || message.text || translator(languageOf(ctx))('bot:expired');
-    const rich = panelContent(text, [], [[reopenButton(route, ctx.from!.id, languageOf(ctx))]]);
+    const rich = panelContent(text, [], [[reopenButton(route, message.chat.type === 'channel' ? ctx.me.id : ctx.from!.id, languageOf(ctx))]]);
     await bestEffort(() => edit(() => bot.api.editMessageText(message.chat.id, message.message_id, rich, {
       reply_markup: { inline_keyboard: [] },
     }, signal)));
   }
 
   function invocation(ctx: Context, phase = '') {
+    const post = ctx.update.channel_post;
+    if (post) {
+      return createInvocation({
+        actorId: ctx.me.id, source: 'telegram', botId: ctx.me.id,
+        chat: { id: post.chat.id, type: 'channel' },
+        language: languageOf(ctx),
+        invocationId: `telegram:${ctx.me.id}:${ctx.update.update_id}${phase ? `:${phase}` : ''}`, signal,
+      });
+    }
     const message = supportedMessage(ctx)!;
-    const type = message.chat.type as 'private' | 'group' | 'supergroup';
-    const topic = messageTopicId(message);
+    const type = message.chat.type as 'private' | 'group' | 'supergroup' | 'channel';
+    const topic = type === 'channel' ? undefined : messageTopicId(message);
+    const anon = anonymousSenderOf(ctx);
     return createInvocation({
-      actorId: ctx.from!.id, source: 'telegram', botId: ctx.me.id,
+      actorId: effectiveActorId(ctx)!, source: 'telegram', botId: ctx.me.id,
       chat: { id: message.chat.id, type, ...(topic === undefined ? {} : { threadId: topic }) },
-      language: languageOf(ctx), languageHint: ctx.from?.language_code,
+      ...(anon ? { anonymousSender: { chatId: anon.chatId, chatType: anon.chatType, isGroupAdmin: anon.isGroupAdmin } } : {}),
+      language: languageOf(ctx), ...(anon ? {} : { languageHint: ctx.from?.language_code }),
       invocationId: `telegram:${ctx.me.id}:${ctx.update.update_id}${phase ? `:${phase}` : ''}`, signal,
     });
   }
@@ -433,19 +471,20 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
   }
 
   async function send(ctx: Context, text: string, keyboard?: InlineKeyboard | ReplyKeyboardRemove, entities?: MessageEntity[]): Promise<number | undefined> {
-    const message = supportedMessage(ctx);
+    const message = activeMessage(ctx);
     if (!message) return;
+    const topic = message.chat.type === 'channel' ? undefined : messageTopicId(message);
     if (text.length > 4096) { text = translator(languageOf(ctx))('bot:outputTooLong'); entities = undefined; }
     if (keyboard) {
       const rows = 'inline_keyboard' in keyboard ? richButtonRows(keyboard) : undefined;
       const sent = await call(() => bot.api.sendRichMessage(message.chat.id, panelContent(text, entities, rows), {
-        message_thread_id: messageTopicId(message), reply_markup: rows === undefined ? keyboard : { inline_keyboard: [] },
+        message_thread_id: topic, reply_markup: rows === undefined ? keyboard : { inline_keyboard: [] },
         reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true },
       }, signal));
       return sent?.message_id;
     }
     const sent = await call(() => bot.api.sendMessage(message.chat.id, text, {
-      message_thread_id: messageTopicId(message),
+      message_thread_id: topic,
       entities,
       reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true },
     }, signal));
@@ -453,7 +492,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
   }
 
   async function sendError(ctx: Context, code: string): Promise<void> {
-    const message = supportedMessage(ctx);
+    const message = activeMessage(ctx);
     const id = await send(ctx, translator(languageOf(ctx))(code === 'CONFIRMATION_EXPIRED' ? 'bot:expired' : `common:errors.${code}`));
     if (message) scheduleDelete(message.chat.id, id);
   }
@@ -470,13 +509,19 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
   }
 
   async function inputPrompt(ctx: Context, panel: CorePanel, _text: string): Promise<number> {
-    if (supportedMessage(ctx)!.chat.type === 'private') {
+    const msg = activeMessage(ctx)!;
+    if (msg.chat.type === 'private' || msg.chat.type === 'channel') {
       panels.get(panel.id, { ...binding(ctx), messageId: panel.messageId! });
       return panel.messageId!;
     }
     const cue = translator(languageOf(ctx))('bot:awaitingReply');
     const rich = panelContent(cue, commandEntities(cue));
-    rich.blocks.unshift({ type: 'paragraph', text: { type: 'text_mention', user: ctx.from!, text: plainValue(ctx.from!.first_name, 64) } });
+    const anon = anonymousSenderOf(ctx);
+    if (anon) {
+      if (anon.title) rich.blocks.unshift({ type: 'paragraph', text: plainValue(anon.title, 64) });
+    } else {
+      rich.blocks.unshift({ type: 'paragraph', text: { type: 'text_mention', user: ctx.from!, text: plainValue(ctx.from!.first_name, 64) } });
+    }
     const prompt = await call(() => bot.api.sendRichMessage(panel.binding.chatId, rich, {
       message_thread_id: panel.binding.threadId, reply_markup: { force_reply: true, selective: true },
     }, signal));
@@ -535,7 +580,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     const message = supportedMessage(ctx)!;
     const language = languageOf(ctx);
     const t = translator(language);
-    const page = paginate(visibleCommands(access.isAdmin(ctx.from!.id), message.chat.type === 'private'), requestedPage, 10);
+    const page = paginate(visibleCommands(isSuperadmin(ctx), message.chat.type === 'private'), requestedPage, 10);
     const panel = current ?? await createPanel(ctx, { kind: 'commands', language, generation: 0, page: page.page });
     if (panel.value.kind !== 'commands') throw new AppError('FORBIDDEN');
     if (current) refreshGeneration(panel);
@@ -765,8 +810,16 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     return field ? t(`bot:rss.errors.${field.slice(4)}`) : t(`common:errors.${result.error.code}`);
   }
 
-  async function showRss(ctx: Context, page = 0, current?: CorePanel, notice?: string, selectedId?: string, selection?: { window?: number }): Promise<void> {
-    const result = await executor.execute<RssList>(invocation(ctx, 'rss-view'), 'rss.list', { page });
+  function rssSessionKey(ctx: Context): string | undefined {
+    const msg = activeMessage(ctx);
+    if (msg?.chat.type === 'channel') return channelSessionKey(ctx.me.id, msg.chat.id);
+    return sessionKey(ctx);
+  }
+
+  async function showRss(ctx: Context, page = 0, current?: CorePanel, notice?: string, selectedId?: string, selection?: { window?: number }, targetChatId?: number): Promise<void> {
+    const effectiveTarget = targetChatId ?? (current?.value.kind === 'rss' ? current.value.targetChatId : undefined);
+    const targetInput = effectiveTarget !== undefined ? { chatId: effectiveTarget } : {};
+    const result = await executor.execute<RssList>(invocation(ctx, 'rss-view'), 'rss.list', { page, ...targetInput });
     if (result.status !== 'succeeded') {
       if (current) await panels.close(current, 'expired');
       await resultData(ctx, result); return;
@@ -776,20 +829,22 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     const t = translator(language);
     let selected: RssSubscriptionView | undefined;
     if (selectedId) {
-      const detail = await executor.execute<RssSubscriptionView>(invocation(ctx, 'rss-detail'), 'rss.get', { id: selectedId });
+      const detail = await executor.execute<RssSubscriptionView>(invocation(ctx, 'rss-detail'), 'rss.get', { id: selectedId, ...targetInput });
       if (detail.status === 'succeeded') selected = detail.data;
       else notice = rssNotice(ctx, detail);
     }
-    sessions.clearInput(sessionKey(ctx), 'rssInput');
-    const panel = current ?? await createPanel(ctx, { kind: 'rss', language, generation: 0, view: 'list', page: snapshot.page, items: [] });
+    sessions.clearInput(rssSessionKey(ctx), 'rssInput');
+    const panel = current ?? await createPanel(ctx, { kind: 'rss', language, generation: 0, view: 'list', page: snapshot.page, items: [], ...(effectiveTarget !== undefined ? { targetChatId: effectiveTarget } : {}) });
     if (panel.value.kind !== 'rss') throw new AppError('FORBIDDEN');
     if (current) refreshGeneration(panel);
-    Object.assign(panel.value, { language, view: selected ? 'item' : 'list', page: snapshot.page, selected, items: selection ? [] : snapshot.items });
+    Object.assign(panel.value, { language, view: selected ? 'item' : 'list', page: snapshot.page, selected, items: selection ? [] : snapshot.items, targetChatId: effectiveTarget });
     const bounds = pageBounds(snapshot.total, snapshot.page, 5);
     if (selection) { await displayPanel(panel, pageSelection(panel, bounds, selection.window)); return; }
     const keyboard = new InlineKeyboard();
     const entities: MessageEntity[] = [];
-    let text = t('bot:rss.title', { count: snapshot.total });
+    let text = effectiveTarget !== undefined
+      ? `${t('bot:rss.title', { count: snapshot.total })} (${effectiveTarget})`
+      : t('bot:rss.title', { count: snapshot.total });
     const status = (item: RssSubscriptionView) => t(item.paused ? 'bot:rss.paused' : 'bot:rss.active');
     const sound = (item: RssSubscriptionView) => t(item.silent ? 'bot:rss.silent' : 'bot:rss.normal');
     if (selected) {
@@ -828,12 +883,13 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       keyboard.add(...navigation(panel, bounds).inline_keyboard.flat());
     }
     if (notice) text += '\n\n' + notice;
-    await displayPanel(panel, { text, keyboard, entities }, supportedMessage(ctx)!.message_id);
+    await displayPanel(panel, { text, keyboard, entities }, activeMessage(ctx)!.message_id);
   }
 
   async function showRssFilter(ctx: Context, panel: CorePanel, field: 'include' | 'exclude', notice?: string): Promise<void> {
     if (panel.value.kind !== 'rss' || !panel.value.selected) throw new AppError('FORBIDDEN');
-    const current = await executor.execute<RssSubscriptionView>(invocation(ctx, 'rss-filter-view'), 'rss.get', { id: panel.value.selected.id });
+    const targetInput = panel.value.targetChatId !== undefined ? { chatId: panel.value.targetChatId } : {};
+    const current = await executor.execute<RssSubscriptionView>(invocation(ctx, 'rss-filter-view'), 'rss.get', { id: panel.value.selected.id, ...targetInput });
     if (current.status !== 'succeeded') { await panels.close(panel, 'expired'); await resultData(ctx, current); return; }
     const selected = current.data;
     const t = translator(languageOf(ctx));
@@ -865,6 +921,8 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
 
   async function rssCallback(ctx: Context, panel: CorePanel, operation: string, argument?: string): Promise<void> {
     if (panel.value.kind !== 'rss') throw new AppError('FORBIDDEN');
+    const targetInput = panel.value.targetChatId !== undefined ? { chatId: panel.value.targetChatId } : {};
+    const key = rssSessionKey(ctx);
     if (operation === 'rsshome') { await showRss(ctx, panel.value.page, panel); return; }
     if (operation === 'page' || operation === 'pick') {
       await showRss(ctx, operation === 'page' ? Number(argument) : panel.value.page, panel, undefined, undefined,
@@ -876,10 +934,10 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       await showRss(ctx, panel.value.page, panel, undefined, item.id); return;
     }
     if (operation === 'rssadd') {
-      const allowed = await executor.execute(invocation(ctx, 'rss-input'), 'rss.list', { page: 0 });
+      const allowed = await executor.execute(invocation(ctx, 'rss-input'), 'rss.list', { page: 0, ...targetInput });
       if (allowed.status !== 'succeeded') { await panels.close(panel, 'expired'); await resultData(ctx, allowed); return; }
       if (panel.messageId === undefined) throw new AppError('FORBIDDEN');
-      const recRes = await executor.execute<{ items: { title: string; url: string }[] }>(invocation(ctx, 'rss-rec'), 'rss.recommendations', {});
+      const recRes = await executor.execute<{ items: { title: string; url: string }[] }>(invocation(ctx, 'rss-rec'), 'rss.recommendations', { ...targetInput });
       const recs = recRes.status === 'succeeded' ? recRes.data.items : [];
       refreshGeneration(panel);
       panel.value.view = 'input'; panel.value.items = []; panel.value.selected = undefined; panel.value.filterField = undefined; panel.value.recommendations = recs; panel.value.language = languageOf(ctx);
@@ -893,26 +951,26 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       kb.text(t('common:actions.cancel'), callbackData(panel, 'rsshome'));
       await displayPanel(panel, { text, entities: commandEntities(baseText), keyboard: kb });
       const promptMessageId = await inputPrompt(ctx, panel, baseText);
-      sessions.setInput(sessionKey(ctx), 'rssInput', { panelId: panel.id, messageId: panel.messageId!, promptMessageId });
+      sessions.setInput(key, 'rssInput', { panelId: panel.id, messageId: panel.messageId!, promptMessageId });
       return;
     }
     if (operation === 'rssrec') {
       const rec = panel.value.recommendations?.[Number(argument)];
       if (!rec) throw new AppError('FORBIDDEN');
-      const rssPending = sessions.get(sessionKey(ctx))?.rssInput;
-      sessions.clearInput(sessionKey(ctx), 'rssInput', panel.id);
+      const rssPending = sessions.get(key)?.rssInput;
+      sessions.clearInput(key, 'rssInput', panel.id);
       if (rssPending?.promptMessageId !== undefined && rssPending.promptMessageId !== rssPending.messageId) {
         const cueId = rssPending.promptMessageId;
         void bestEffort(() => bot.api.deleteMessage(panel.binding.chatId, cueId));
       }
-      const result = await executor.execute<{ id: string; changed: boolean }>(invocation(ctx, 'rss-rec-add'), 'rss.add', { url: rec.url });
+      const result = await executor.execute<{ id: string; changed: boolean }>(invocation(ctx, 'rss-rec-add'), 'rss.add', { url: rec.url, ...targetInput });
       await showRss(ctx, 0, panel, rssNotice(ctx, result, 'added'), result.status === 'succeeded' ? result.data.id : undefined);
       return;
     }
     const selected = panel.value.selected;
     if (!selected) throw new AppError('FORBIDDEN');
     if (operation === 'rssdetail') {
-      sessions.clearInput(sessionKey(ctx), 'rssInput', panel.id);
+      sessions.clearInput(key, 'rssInput', panel.id);
       await showRss(ctx, panel.value.page, panel, undefined, selected.id);
       return;
     }
@@ -934,7 +992,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
           .text(t('common:actions.cancel'), callbackData(panel, 'rssdetail')),
       });
       const promptMessageId = await inputPrompt(ctx, panel, text);
-      sessions.setInput(sessionKey(ctx), 'rssInput', { panelId: panel.id, messageId: panel.messageId!, promptMessageId,
+      sessions.setInput(key, 'rssInput', { panelId: panel.id, messageId: panel.messageId!, promptMessageId,
         filter: { field, id: selected.id, revision: selected.revision } });
       return;
     }
@@ -946,20 +1004,20 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       if (index < 0 || index >= existing.length) throw new AppError('CONFLICT');
       const updated = existing.filter((_, idx) => idx !== index);
       const filters = { include: selected.filters?.include ?? [], exclude: selected.filters?.exclude ?? [], [field]: updated };
-      const result = await executor.execute(invocation(ctx), 'rss.update', { id: selected.id, revision: selected.revision, filters });
+      const result = await executor.execute(invocation(ctx), 'rss.update', { id: selected.id, revision: selected.revision, filters, ...targetInput });
       await showRssFilter(ctx, panel, field, rssNotice(ctx, result));
       return;
     }
     if (operation === 'rssclearfield') {
-      const field = panel.value.filterField ?? sessions.get(sessionKey(ctx))?.rssInput?.filter?.field;
+      const field = panel.value.filterField ?? sessions.get(key)?.rssInput?.filter?.field;
       if (!field) throw new AppError('FORBIDDEN');
-      sessions.clearInput(sessionKey(ctx), 'rssInput', panel.id);
+      sessions.clearInput(key, 'rssInput', panel.id);
       const filters = { include: selected.filters?.include ?? [], exclude: selected.filters?.exclude ?? [], [field]: [] };
-      const result = await executor.execute(invocation(ctx), 'rss.update', { id: selected.id, revision: selected.revision, filters });
+      const result = await executor.execute(invocation(ctx), 'rss.update', { id: selected.id, revision: selected.revision, filters, ...targetInput });
       await showRssFilter(ctx, panel, field, rssNotice(ctx, result));
       return;
     }
-    const input = { id: selected.id, revision: selected.revision,
+    const input = { id: selected.id, revision: selected.revision, ...targetInput,
       ...(operation === 'rsssilent' ? { silent: !selected.silent } : operation === 'rsspause' ? { paused: !selected.paused }
         : operation === 'rssfilterclear' ? { filters: null } : {}) };
     const result = await executor.execute(invocation(ctx), operation === 'rssremove' ? 'rss.remove' : 'rss.update', input);
@@ -967,38 +1025,47 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
   }
 
   async function rssInput(ctx: Context): Promise<boolean> {
-    const pending = sessions.get(sessionKey(ctx))?.rssInput;
-    if (!pending || !ctx.message?.text || pending.promptMessageId === undefined || !inputReply(ctx, pending.promptMessageId)) return false;
-    sessions.clearInput(sessionKey(ctx), 'rssInput', pending.panelId);
+    const key = rssSessionKey(ctx);
+    const pending = sessions.get(key)?.rssInput;
+    const post = ctx.update.channel_post;
+    const text = post ? post.text : ctx.message?.text;
+    if (!pending || !text || pending.promptMessageId === undefined) return false;
+    if (post) {
+      if (post.forward_origin || post.external_reply) return false;
+      const reply = post.reply_to_message;
+      if (reply && (reply.chat.id !== post.chat.id || reply.message_id !== pending.promptMessageId)) return false;
+    } else if (!inputReply(ctx, pending.promptMessageId)) return false;
+    sessions.clearInput(key, 'rssInput', pending.panelId);
     let panel: CorePanel;
     try { panel = panels.get(pending.panelId, { ...binding(ctx), messageId: pending.messageId }); }
-    catch { await send(ctx, translator(languageOf(ctx))('bot:expired'), closedKeyboard('r', ctx.from!.id, languageOf(ctx))); return true; }
+    catch { await send(ctx, translator(languageOf(ctx))('bot:expired'), closedKeyboard('r', post ? ctx.me.id : effectiveActorId(ctx)!, languageOf(ctx))); return true; }
     if (panel.value.kind !== 'rss' || panel.value.view !== 'input') return true;
+    const targetInput = panel.value.targetChatId !== undefined ? { chatId: panel.value.targetChatId } : {};
     if (pending.filter) {
       const selected = panel.value.selected;
       if (!selected || selected.id !== pending.filter.id || selected.revision !== pending.filter.revision) throw new AppError('CONFLICT');
       const existing = selected.filters?.[pending.filter.field] ?? [];
-      const incoming = ctx.message.text.split(/\r\n?|\n/).map(word => word.trim()).filter(Boolean);
+      const incoming = text.split(/\r\n?|\n/).map(word => word.trim()).filter(Boolean);
       const merged = [...existing];
       for (const word of incoming) if (!merged.includes(word)) merged.push(word);
       const filters = { include: selected.filters?.include ?? [], exclude: selected.filters?.exclude ?? [],
         [pending.filter.field]: merged };
-      const result = await executor.execute(invocation(ctx), 'rss.update', { id: selected.id, revision: pending.filter.revision, filters });
+      const result = await executor.execute(invocation(ctx), 'rss.update', { id: selected.id, revision: pending.filter.revision, filters, ...targetInput });
       await showRssFilter(ctx, panel, pending.filter.field, rssNotice(ctx, result));
       return true;
     }
-    const [url, ...title] = ctx.message.text.trim().split(/\s+/);
-    const result = await executor.execute(invocation(ctx), 'rss.add', { url, ...(title.length ? { title: title.join(' ') } : {}) });
+    const [url, ...title] = text.trim().split(/\s+/);
+    const result = await executor.execute(invocation(ctx), 'rss.add', { url, ...(title.length ? { title: title.join(' ') } : {}), ...targetInput });
     await showRss(ctx, 0, panel, rssNotice(ctx, result, 'added'));
     return true;
   }
 
   async function rssCommand(ctx: Context, argument: string): Promise<void> {
     const parts = argument.trim().split(/\s+/).filter(Boolean);
-    const message = supportedMessage(ctx);
+    const message = activeMessage(ctx);
 
     let targetChatId: number | undefined;
-    if (message?.chat.type === 'private' && access.isAdmin(ctx.from!.id) && parts[0] && /^-[1-9]\d*$/.test(parts[0])) {
+    if (message?.chat.type === 'private' && isSuperadmin(ctx) && parts[0] && /^-[1-9]\d*$/.test(parts[0])) {
       const parsed = Number(parts[0]);
       if (Number.isSafeInteger(parsed) && parsed < 0) {
         targetChatId = parsed;
@@ -1007,55 +1074,27 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     }
     const targetInput = targetChatId !== undefined ? { chatId: targetChatId } : {};
     const operation = parts[0]?.toLowerCase();
-    if (targetChatId !== undefined) {
-      const t = translator(languageOf(ctx));
-      if (!parts.length || operation === 'list' && parts.length === 1) {
-        const res = await executor.execute<RssList>(invocation(ctx, 'rss-target-list'), 'rss.list', { page: 0, ...targetInput });
-        const list = await resultData(ctx, res);
-        if (!list) return;
-        const lines = list.items.length
-          ? list.items.map((item, idx) => `${idx + 1}. ${plainValue(item.title)} (${item.id})${item.paused ? ` [${t('bot:rss.paused')}]` : ''}`)
-          : [t('bot:rss.empty')];
-        await send(ctx, `${t('bot:rss.title', { count: list.total })} (${targetChatId})\n\n${lines.join('\n')}`);
-        return;
-      }
-      if (operation === 'add' && parts.length >= 2) {
-        const result = await executor.execute(invocation(ctx), 'rss.add', { url: parts[1], ...(parts.length > 2 ? { title: parts.slice(2).join(' ') } : {}), ...targetInput });
-        await send(ctx, rssNotice(ctx, result, 'added')); return;
-      }
-      if (['remove', 'mute', 'pause'].includes(operation ?? '') && rssIdSchema.safeParse(parts[1]).success
-        && (operation === 'remove' ? parts.length === 2 : parts.length === 3 && ['on', 'off'].includes(parts[2]!))) {
-        const current = await resultData(ctx, await executor.execute<RssSubscriptionView>(invocation(ctx, 'rss-before'), 'rss.get', { id: parts[1], ...targetInput }));
-        if (!current) return;
-        const result = await executor.execute(invocation(ctx), operation === 'remove' ? 'rss.remove' : 'rss.update', {
-          id: current.id, revision: current.revision, ...targetInput,
-          ...(operation === 'mute' ? { silent: parts[2] === 'on' } : operation === 'pause' ? { paused: parts[2] === 'on' } : {}),
-        });
-        await send(ctx, rssNotice(ctx, result, operation === 'remove' ? 'removed' : 'saved')); return;
-      }
-      await send(ctx, t('bot:rss.usage')); return;
-    }
-    if (!parts.length || operation === 'list' && parts.length === 1) { await showRss(ctx); return; }
+    if (!parts.length || operation === 'list' && parts.length === 1) { await showRss(ctx, 0, undefined, undefined, undefined, undefined, targetChatId); return; }
     if (operation === 'add' && parts.length >= 2) {
-      const result = await executor.execute(invocation(ctx), 'rss.add', { url: parts[1], ...(parts.length > 2 ? { title: parts.slice(2).join(' ') } : {}) });
-      await showRss(ctx, 0, undefined, rssNotice(ctx, result, 'added')); return;
+      const result = await executor.execute(invocation(ctx), 'rss.add', { url: parts[1], ...(parts.length > 2 ? { title: parts.slice(2).join(' ') } : {}), ...targetInput });
+      await showRss(ctx, 0, undefined, rssNotice(ctx, result, 'added'), undefined, undefined, targetChatId); return;
     }
     if (operation === 'filter' && rssIdSchema.safeParse(parts[1]).success
       && (parts.length === 2 || parts.length === 3 && parts[2] === 'clear')) {
-      if (parts.length === 2) { await showRss(ctx, 0, undefined, undefined, parts[1]); return; }
-      const current = await resultData(ctx, await executor.execute<RssSubscriptionView>(invocation(ctx, 'rss-filter-before'), 'rss.get', { id: parts[1] }));
+      if (parts.length === 2) { await showRss(ctx, 0, undefined, undefined, parts[1], undefined, targetChatId); return; }
+      const current = await resultData(ctx, await executor.execute<RssSubscriptionView>(invocation(ctx, 'rss-filter-before'), 'rss.get', { id: parts[1], ...targetInput }));
       if (!current) return;
-      const result = await executor.execute(invocation(ctx), 'rss.update', { id: current.id, revision: current.revision, filters: null });
-      await showRss(ctx, 0, undefined, rssNotice(ctx, result), current.id); return;
+      const result = await executor.execute(invocation(ctx), 'rss.update', { id: current.id, revision: current.revision, filters: null, ...targetInput });
+      await showRss(ctx, 0, undefined, rssNotice(ctx, result), current.id, undefined, targetChatId); return;
     }
     if (['remove', 'mute', 'pause'].includes(operation ?? '') && rssIdSchema.safeParse(parts[1]).success
       && (operation === 'remove' ? parts.length === 2 : parts.length === 3 && ['on', 'off'].includes(parts[2]!))) {
-      const current = await resultData(ctx, await executor.execute<RssSubscriptionView>(invocation(ctx, 'rss-before'), 'rss.get', { id: parts[1] }));
+      const current = await resultData(ctx, await executor.execute<RssSubscriptionView>(invocation(ctx, 'rss-before'), 'rss.get', { id: parts[1], ...targetInput }));
       if (!current) return;
       const result = await executor.execute(invocation(ctx), operation === 'remove' ? 'rss.remove' : 'rss.update', {
-        id: current.id, revision: current.revision, ...(operation === 'mute' ? { silent: parts[2] === 'on' } : operation === 'pause' ? { paused: parts[2] === 'on' } : {}),
+        id: current.id, revision: current.revision, ...targetInput, ...(operation === 'mute' ? { silent: parts[2] === 'on' } : operation === 'pause' ? { paused: parts[2] === 'on' } : {}),
       });
-      await showRss(ctx, 0, undefined, rssNotice(ctx, result, operation === 'remove' ? 'removed' : 'saved')); return;
+      await showRss(ctx, 0, undefined, rssNotice(ctx, result, operation === 'remove' ? 'removed' : 'saved'), undefined, undefined, targetChatId); return;
     }
     await send(ctx, translator(languageOf(ctx))('bot:rss.usage'));
   }
@@ -1164,7 +1203,12 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     const text = `${t('bot:weather.title')}\n\n${notice ?? t('bot:weather.input')}\n\n${t('bot:weather.privacy')}`;
     if (!current && supportedMessage(ctx)!.chat.type !== 'private') {
       const rich = panelContent(text, commandEntities(text));
-      rich.blocks.unshift({ type: 'paragraph', text: { type: 'text_mention', user: ctx.from!, text: plainValue(ctx.from!.first_name, 64) } });
+      const anon = anonymousSenderOf(ctx);
+      if (anon) {
+        if (anon.title) rich.blocks.unshift({ type: 'paragraph', text: plainValue(anon.title, 64) });
+      } else {
+        rich.blocks.unshift({ type: 'paragraph', text: { type: 'text_mention', user: ctx.from!, text: plainValue(ctx.from!.first_name, 64) } });
+      }
       const sent = await call(() => bot.api.sendRichMessage(panel.binding.chatId, rich, {
         message_thread_id: panel.binding.threadId,
         reply_parameters: { message_id: supportedMessage(ctx)!.message_id, allow_sending_without_reply: true },
@@ -1717,7 +1761,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     if (await moderation.command(ctx, name, argument)) return;
     const t = translator(languageOf(ctx));
     const message = supportedMessage(ctx)!;
-    const admin = access.isAdmin(ctx.from!.id);
+    const admin = isSuperadmin(ctx);
     const privateChat = message.chat.type === 'private';
     const metadata = commands.find(command => command.name === name);
     if (!metadata) {
@@ -1757,8 +1801,9 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       case 'id': {
         const reply = message.reply_to_message;
         if (reply && reply.chat.id !== message.chat.id) throw new AppError('INVALID_INPUT');
-        const sender = reply?.sender_chat;
-        const user = sender ? undefined : reply ? reply.from : ctx.from;
+        const target = reply ?? message;
+        const sender = target.sender_chat;
+        const user = sender ? undefined : target.from;
         const content: RichText[] = [];
         const pushLine = (...parts: RichText[]) => {
           if (content.length) content.push('\n');
@@ -1775,6 +1820,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
           const uname = 'username' in sender && sender.username ? plainValue(sender.username, 64) : undefined;
           row('username', uname ? { type: 'mention', text: `@${uname}`, username: uname } : t('bot:idInfo.unavailable'));
           id('senderChatId', sender.id);
+          if (target.author_signature) row('signature', plainValue(target.author_signature, 128));
           pushLine(t('bot:idInfo.anonymous'));
         } else if (user) {
           row('name', plainValue([user.first_name, user.last_name].filter(Boolean).join(' '), 128));
@@ -1786,7 +1832,11 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         id('chatId', message.chat.id);
         const topicId = messageTopicId(message);
         if (topicId !== undefined) id('threadId', topicId);
-        await call(() => bot.api.sendRichMessage(message.chat.id, { blocks: [{ type: 'paragraph', text: content }], skip_entity_detection: true }, {
+        const blocks: InputRichMessage['blocks'] = [{ type: 'paragraph', text: content }];
+        if (!reply && sender) {
+          blocks.push({ type: 'buttons', buttons: [{ text: t('bot:idInfo.revealButton'), callback_data: 'mk:id:reveal' }] });
+        }
+        await call(() => bot.api.sendRichMessage(message.chat.id, { blocks, skip_entity_detection: true }, {
           message_thread_id: topicId, reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true },
         }, signal));
         return;
@@ -1874,8 +1924,11 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     const message = supportedMessage(ctx)!;
     const reopen = reopenCallback(ctx.callbackQuery?.data ?? '');
     if (reopen) {
-      if (reopen.userId !== ctx.from!.id || message.from?.id !== ctx.me.id) throw new AppError('FORBIDDEN');
+      const anonymousReopen = message.chat.type !== 'private' && message.chat.type !== 'channel' && access.isAllowed(message.chat.id) && isAnonymousActorId(reopen.userId);
+      const channelReopen = message.chat.type === 'channel' && access.isAllowed(message.chat.id) && reopen.route === 'r' && reopen.userId === ctx.me.id;
+      if ((reopen.userId !== ctx.from!.id && !anonymousReopen && !channelReopen) || !botAuthored(message, ctx.me.id)) throw new AppError('FORBIDDEN');
 
+      if (channelReopen) { await showRss(ctx); return; }
       await handleCommand(ctx, reopenCommands[reopen.route], '');
       return;
     }
@@ -2007,112 +2060,48 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
 
   async function handleChannelPost(ctx: Context): Promise<void> {
     const post = ctx.update.channel_post;
-    if (!post || post.chat.type !== 'channel' || post.is_automatic_forward) return;
+    if (!post || post.chat.type !== 'channel' || post.is_automatic_forward
+      || post.business_connection_id || post.sender_business_bot || post.guest_query_id) return;
     const command = parseCommand(ctx, post, name => executor.resolveAlias(name));
-    if (!command) return;
     const language = configuration.settings().effective.defaultLanguage;
     const t = translator(language);
-    const replyChannel = (text: string) => bestEffort(() => call(() => bot.api.sendMessage(post.chat.id, text, {
-      reply_parameters: { message_id: post.message_id, allow_sending_without_reply: true },
-    }, signal)));
-    if (command.name === 'id') {
-      const title = 'title' in post.chat && post.chat.title ? plainValue(post.chat.title) : '';
-      const lines = [
-        ...(title ? [`${t('bot:idInfo.name')}${title}`] : []),
-        `${t('bot:idInfo.type')}${t('bot:idInfo.channel')}`,
-        `${t('bot:idInfo.chatId')}${post.chat.id}`,
-      ];
-      await replyChannel(lines.join('\n'));
+    if (command?.name === 'id') {
+      const content: RichText[] = [];
+      const pushLine = (...parts: RichText[]) => {
+        if (content.length) content.push('\n');
+        content.push(...parts);
+      };
+      const title = 'title' in post.chat && post.chat.title ? plainValue(post.chat.title, 128) : '';
+      if (title) pushLine(t('bot:idInfo.name'), title);
+      pushLine(t('bot:idInfo.type'), t('bot:idInfo.channel'));
+      const uname = 'username' in post.chat && post.chat.username ? plainValue(post.chat.username, 64) : undefined;
+      pushLine(t('bot:idInfo.username'), uname ? { type: 'mention', text: `@${uname}`, username: uname } : t('bot:idInfo.unavailable'));
+      pushLine(t('bot:idInfo.chatId'), { type: 'code', text: String(post.chat.id) });
+      await bestEffort(() => call(() => bot.api.sendRichMessage(post.chat.id, {
+        blocks: [{ type: 'paragraph', text: content }], skip_entity_detection: true,
+      }, {
+        reply_parameters: { message_id: post.message_id, allow_sending_without_reply: true },
+      }, signal)));
       return;
     }
     if (!access.isAllowed(post.chat.id)) return;
-    const channelCtx = (phase = '') => createInvocation({
-      actorId: post.from && !post.from.is_bot && Number.isSafeInteger(post.from.id) && post.from.id > 0 ? post.from.id : ctx.me.id,
-      source: 'telegram',
-      botId: ctx.me.id,
-      chat: { id: post.chat.id, type: 'channel' },
-      language,
-      invocationId: `telegram:${ctx.me.id}:${ctx.update.update_id}${phase ? `:${phase}` : ''}`,
-      signal,
-    });
-    if (command.name === 'rss') {
-      const parts = command.argument.trim().split(/\s+/).filter(Boolean);
-      const op = parts[0]?.toLowerCase();
-      const formatError = (res: ActionResult) => {
-        if (res.status === 'succeeded') return '';
-        if (!('error' in res)) return t('common:errors.INVALID_OUTPUT');
-        const field = res.error.fields?.find(item => item.startsWith('rss.'));
-        return field ? t(`bot:rss.errors.${field.slice(4)}`) : t(`common:errors.${res.error.code}`);
-      };
-      if (!parts.length || op === 'list' && parts.length === 1) {
-        const res = await executor.execute<RssList>(channelCtx('rss-list'), 'rss.list', { page: 0 });
-        if (res.status !== 'succeeded') { await replyChannel(formatError(res)); return; }
-        const lines = res.data.items.length
-          ? res.data.items.map((item, idx) => `${idx + 1}. ${plainValue(item.title)} (${item.id})${item.paused ? ` [${t('bot:rss.paused')}]` : ''}`)
-          : [t('bot:rss.empty')];
-        await replyChannel(`${t('bot:rss.title', { count: res.data.total })}\n\n${lines.join('\n')}`);
+    try {
+      if (command?.name === 'cancel') {
+        const key = channelSessionKey(ctx.me.id, post.chat.id);
+        sessions.delete(key);
+        await panels.closeOwned(key, 'cancelled');
+        const cancelledId = await send(ctx, t('bot:cancelled'));
+        scheduleDelete(post.chat.id, cancelledId);
         return;
       }
-      if (op === 'add' && parts.length >= 2) {
-        const res = await executor.execute(channelCtx('rss-add'), 'rss.add', { url: parts[1], ...(parts.length > 2 ? { title: parts.slice(2).join(' ') } : {}) });
-        await replyChannel(res.status === 'succeeded' ? t('bot:rss.added') : formatError(res));
+      if (command?.name === 'rss') {
+        await rssCommand(ctx, command.argument);
         return;
       }
-      if (['remove', 'mute', 'pause'].includes(op ?? '') && rssIdSchema.safeParse(parts[1]).success
-        && (op === 'remove' ? parts.length === 2 : parts.length === 3 && ['on', 'off'].includes(parts[2]!))) {
-        const current = await executor.execute<RssSubscriptionView>(channelCtx('rss-before'), 'rss.get', { id: parts[1] });
-        if (current.status !== 'succeeded') { await replyChannel(formatError(current)); return; }
-        const res = await executor.execute(channelCtx('rss-mut'), op === 'remove' ? 'rss.remove' : 'rss.update', {
-          id: current.data.id, revision: current.data.revision,
-          ...(op === 'mute' ? { silent: parts[2] === 'on' } : op === 'pause' ? { paused: parts[2] === 'on' } : {}),
-        });
-        await replyChannel(res.status === 'succeeded' ? t(op === 'remove' ? 'bot:rss.removed' : 'bot:rss.saved') : formatError(res));
-        return;
-      }
-      await replyChannel(t('bot:rss.usage'));
-      return;
-    }
-    if (command.name === 'rate' && command.argument) {
-      const res = await executor.execute<RateResult>(channelCtx('rate'), 'rate.convert', { query: command.argument });
-      if (res.status !== 'succeeded') {
-        await replyChannel('error' in res ? t(`common:errors.${res.error.code}`) : t('common:errors.INVALID_OUTPUT'));
-        return;
-      }
-      const d = res.data;
-      if (d.kind === 'converted') {
-        await replyChannel(`${d.amount} ${d.from.code} = ${d.result} ${d.to.code}`);
-      } else {
-        await replyChannel(t('bot:rate.ambiguous'));
-      }
-      return;
-    }
-    if ((command.name === 'weather' || command.name === 'forecast') && command.argument) {
-      const mode = command.name === 'forecast' ? 'forecast' : 'current';
-      const search = await executor.execute<{ locations: WeatherLocation[] }>(channelCtx('wsearch'), 'weather.search', { query: command.argument });
-      if (search.status !== 'succeeded' || !search.data.locations.length) {
-        await replyChannel(t('bot:weather.noResults'));
-        return;
-      }
-      const loc = search.data.locations[0]!;
-      const weather = await executor.execute<WeatherResult>(channelCtx('wquery'), 'weather.query', { location: loc, mode, days: mode === 'forecast' ? 3 : 1 });
-      if (weather.status !== 'succeeded') {
-        await replyChannel('error' in weather ? t(`common:errors.${weather.error.code}`) : t('common:errors.INVALID_OUTPUT'));
-        return;
-      }
-      const d = weather.data;
-      const lines = [plainValue(d.location.label, 128)];
-      if (d.temperature !== null) {
-        const parts = [d.description, `${d.temperature}°C`];
-        if (d.feelsLike !== null) parts.push(`${t('bot:weather.feelsLike', { value: d.feelsLike })}`);
-        if (d.humidity !== null) parts.push(`${t('bot:weather.humidity', { value: d.humidity })}`);
-        lines.push(parts.filter(Boolean).join(' · '));
-      }
-      if (mode === 'forecast' && d.days.length) {
-        for (const day of d.days.slice(0, 3)) {
-          lines.push(`${day.date}: ${day.description || ''} ${day.min ?? '-'}°C ~ ${day.max ?? '-'}°C`);
-        }
-      }
-      await replyChannel(lines.filter(Boolean).join('\n'));
+      if (!command && await rssInput(ctx)) return;
+    } catch (error) {
+      if (signal.aborted) throw error;
+      await bestEffort(() => sendError(ctx, safeError(error).code));
     }
   }
 
@@ -2131,6 +2120,28 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       if (emby?.isCallback(ctx)) { await next(); return; }
       if (await ai.callback(ctx)) return;
       if (ctx.callbackQuery) {
+        if (ctx.callbackQuery.data === 'mk:id:reveal') {
+          const message = supportedMessage(ctx);
+          const user = ctx.callbackQuery.from;
+          let language: Locale = 'en';
+          try { language = configuration.resolveLanguage(user.id, user.language_code); } catch {}
+          const t = translator(language);
+          if (!message || message.from?.id !== ctx.me.id || message.chat.type !== 'private' && !access.isAllowed(message.chat.id)) {
+            await bestEffort(() => call(() => bot.api.answerCallbackQuery(ctx.callbackQuery!.id, { text: t('common:errors.FORBIDDEN') }, signal)));
+            return;
+          }
+          const fullName = plainValue([user.first_name, user.last_name].filter(Boolean).join(' '), 64);
+          const lines = [
+            ...(fullName ? [`${t('bot:idInfo.name')}${fullName}`] : []),
+            ...(user.username ? [`${t('bot:idInfo.username')}@${plainValue(user.username, 64)}`] : []),
+            `${t('bot:idInfo.userId')}${user.id}`,
+          ];
+          await bestEffort(() => call(() => bot.api.answerCallbackQuery(ctx.callbackQuery!.id, {
+            text: lines.join('\n').slice(0, 200),
+            show_alert: true,
+          }, signal)));
+          return;
+        }
         const parsed = panelCallback(ctx.callbackQuery.data ?? '');
         const reopen = reopenCallback(ctx.callbackQuery.data ?? '');
         const message = supportedMessage(ctx);
@@ -2143,17 +2154,23 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         try {
           if (!message) throw new AppError('CONFIRMATION_EXPIRED');
           if (reopen) {
-            if (message.from?.id !== ctx.me.id || reopen.userId !== ctx.from!.id) throw new AppError('FORBIDDEN');
+            const anonymousReopen = message.chat.type !== 'private' && message.chat.type !== 'channel' && access.isAllowed(message.chat.id) && isAnonymousActorId(reopen.userId);
+            const channelReopen = message.chat.type === 'channel' && access.isAllowed(message.chat.id) && reopen.route === 'r' && reopen.userId === ctx.me.id;
+            if (!botAuthored(message, ctx.me.id) || reopen.userId !== ctx.from!.id && !anonymousReopen && !channelReopen) throw new AppError('FORBIDDEN');
             const target = commands.find(command => command.name === reopenCommands[reopen.route])!;
             if (target.admin && !access.isAdmin(ctx.from!.id) || target.private && message.chat.type !== 'private'
+              || message.chat.type === 'channel' && reopen.route !== 'r'
               || message.chat.type !== 'private' && !access.isAllowed(message.chat.id) && !access.isAdmin(ctx.from!.id)) throw new AppError('FORBIDDEN');
           } else {
             if (!parsed) throw new AppError('CONFIRMATION_EXPIRED');
             panel = callbackPanel(ctx, parsed.id, parsed.operation);
-            if (message.from?.id !== ctx.me.id || panelRoute(panel) !== parsed.route) throw new AppError('FORBIDDEN');
+            if (!botAuthored(message, ctx.me.id) || panelRoute(panel) !== parsed.route) throw new AppError('FORBIDDEN');
             if (panel.value.generation !== parsed.generation) throw new AppError('CONFLICT');
             if (!operationAllowed(panel, parsed.operation)) throw new AppError('FORBIDDEN');
-            if (message.chat.type !== 'private' && (!access.isAllowed(message.chat.id) || !['commands', 'rss', 'rate', 'weather'].includes(panel.value.kind))) {
+            if (message.chat.type === 'channel' && (!access.isAllowed(message.chat.id) || panel.value.kind !== 'rss')) {
+              invalidated = true; throw new AppError('FORBIDDEN');
+            }
+            if (message.chat.type !== 'private' && message.chat.type !== 'channel' && (!access.isAllowed(message.chat.id) || !['commands', 'rss', 'rate', 'weather'].includes(panel.value.kind))) {
               invalidated = true; throw new AppError('FORBIDDEN');
             }
             if ((panel.value.kind === 'groups' || panel.value.kind === 'approval' || panel.value.kind === 'alias' || parsed.operation === 'corelang')
@@ -2222,8 +2239,8 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       const command = commandOf(ctx, name => executor.resolveAlias(name));
       const reopen = reopenCallback(ctx.callbackQuery?.data ?? '');
       if (message.chat.type !== 'private' && !access.isAllowed(message.chat.id)
-        && !(command?.name === 'addgroup' && access.isAdmin(ctx.from!.id))) {
-        if (access.isAdmin(ctx.from!.id) && ((!ctx.callbackQuery && (command || mentionsBot(ctx))) || reopen)) {
+        && !(command?.name === 'addgroup' && isSuperadmin(ctx))) {
+        if (isSuperadmin(ctx) && ((!ctx.callbackQuery && (command || mentionsBot(ctx))) || reopen)) {
           await send(ctx, translator(languageOf(ctx))('bot:groups.adminGuide', { username: ctx.me.username }));
         }
         return;

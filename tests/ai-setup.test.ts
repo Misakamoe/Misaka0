@@ -181,7 +181,7 @@ describe('fresh personal setup transaction', () => {
     expect(delivery.completed).toHaveBeenCalledWith(expect.anything(), reply, expect.any(AbortSignal));
   });
 
-  it.each(aiProtocolSchema.options)('stores %s, owner and allowlisted groups in one encrypted revision', async protocol => {
+  it.each(aiProtocolSchema.options)('stores %s and owner grant in one encrypted revision while groups follow global authorization', async protocol => {
     const f = await fixture(); await f.access.authorize(-100, 'test group', 1, 0);
     const result = await f.executor.execute(admin(), 'ai.admin.setup', { ...input, protocol, groupIds: [-100] });
     expect(result).toMatchObject({ status: 'succeeded', data: { revision: 1, settings: { enabled: true, limits: { dailyRuns: aiInteractiveDailyRuns } } } });
@@ -190,7 +190,9 @@ describe('fresh personal setup transaction', () => {
     expect(snapshot.settings.presets[0]).toMatchObject({ inputCapabilities: ['text'], outputCapabilities: ['text'],
       tools: [...aiDefaultTools] });
     expect(snapshot.settings.presets[0]!.tools).not.toContain('remind.snooze');
-    expect(snapshot.settings.grants).toMatchObject([{ kind: 'private', subjectId: 1 }, { kind: 'group', subjectId: -100 }]);
+    expect(snapshot.settings.grants).toMatchObject([{ kind: 'private', subjectId: 1 }]);
+    expect(f.ai.available(invocation({ actorId: 3, chat: { id: -100, type: 'supergroup' } }))).toBe(true);
+    expect(f.ai.available(invocation({ actorId: 3, chat: { id: -200, type: 'supergroup' } }))).toBe(false);
     expect(snapshot.credentials).toMatchObject([{ source: 'vault', hasValue: true }]);
     expect(JSON.stringify(result)).not.toContain(input.apiKey); expect(JSON.stringify(f.audit.mock.calls)).not.toContain(input.apiKey);
     expect(f.provider).not.toHaveBeenCalled();
@@ -210,15 +212,12 @@ describe('fresh personal setup transaction', () => {
     }
   });
 
-  it('requires an HTTP private superadmin and current group allowlisting', async () => {
+  it('requires an HTTP private superadmin', async () => {
     const f = await fixture();
     for (const context of [invocation(), invocation({ source: 'http', actorId: 3, chat: { id: 3, type: 'private' } }),
       invocation({ source: 'ai' }), invocation({ source: 'http', chat: { id: -100, type: 'supergroup' } })]) {
       expect(await f.executor.execute(context, 'ai.admin.setup', input)).toHaveProperty('error');
     }
-    expect(await f.executor.execute(admin(), 'ai.admin.setup', { ...input, groupIds: [-100] })).toMatchObject({ error: { code: 'FORBIDDEN' } });
-    await f.access.authorize(-100, 'test', 1, 0); await f.access.revoke(-100, 1, f.access.snapshot().revision);
-    expect(await f.executor.execute(admin(), 'ai.admin.setup', { ...input, groupIds: [-100] })).toMatchObject({ error: { code: 'FORBIDDEN' } });
     expect(f.store.getSettings()).toEqual({ revision: 0, settings: aiDefaults() });
   });
 

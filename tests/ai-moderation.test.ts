@@ -25,7 +25,7 @@ function settings(): AiSettings {
     presets: [{ id: 'group', providerId: 'mock', model: 'mock-model', tools: ['ai.memory.read'], system: 'DO_NOT_INCLUDE_PERSONA',
       inputCapabilities: ['text', 'image'], outputCapabilities: ['text'],
       budget: { maxInputTokens: 16_384, maxOutputTokens: 1000, maxToolCalls: 8, maxDurationMs: 30_000 } }],
-    grants: [{ id: 'group-20', kind: 'group', subjectId: -20, presetId: 'group' }, { id: 'admin', kind: 'private', subjectId: 1, presetId: 'group' }],
+    grants: [{ id: 'admin', kind: 'private', subjectId: 1, presetId: 'group' }],
   });
 }
 async function fixture(configured = settings(), now?: () => number) {
@@ -74,7 +74,7 @@ describe('moderation repository facade lifecycle', () => {
     expect(() => port.list(-20)).toThrow('CANCELLED');
   });
 
-  it.each(['group', 'grant', 'ai'] as const)('can purge module content after %s revocation without restoring capture or inference', async revoked => {
+  it.each(['group', 'provider', 'ai'] as const)('can purge module content after %s revocation without restoring capture or inference', async revoked => {
     let now = Date.now(); const f = await fixture(settings(), () => now);
     const group = { botId: 100, chatId: -20 };
     const otherBot = { botId: 101, chatId: -20 };
@@ -87,7 +87,7 @@ describe('moderation repository facade lifecycle', () => {
     if (revoked === 'group') f.access.allowed = false;
     else {
       const configured = settings();
-      if (revoked === 'grant') configured.grants = [];
+      if (revoked === 'provider') configured.providers[0]!.enabled = false;
       else configured.enabled = false;
       f.store.updateSettings(configured, 1);
     }

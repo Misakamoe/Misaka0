@@ -394,10 +394,12 @@
     "channel": "チャンネル",
     "userId": "ユーザー ID：",
     "senderChatId": "送信元 ID：",
+    "signature": "署名：",
     "chatId": "チャット ID：",
     "threadId": "トピック ID：",
     "unavailable": "なし",
     "anonymous": "匿名グループ/チャンネルのため個人 ID はありません",
+    "revealButton": "自分の実際の ID を表示",
     "missing": "送信者情報を取得できません"
   },
   "provider": {

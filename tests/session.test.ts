@@ -103,12 +103,27 @@ describe('bounded on-demand Telegram sessions', () => {
     expect(() => sessions.setInput('b', 'rssInput', { panelId: 'other', messageId: 3 })).toThrow('CANCELLED');
   });
 
-  it('excludes edited, anonymous, bot, business, inaccessible and inline updates', () => {
+  it('assigns isolated session keys for anonymous group admins and channel senders', () => {
+    const base = context(-100, 7, 9).message!;
+    const anonAdmin = new Context({ update_id: 1, message: {
+      ...base, from: { id: 1087968824, is_bot: true, first_name: 'Group' }, sender_chat: base.chat,
+    } } as Update, bot.api, me);
+    const channelSender = new Context({ update_id: 2, message: {
+      ...base, from: { id: 136817688, is_bot: true, first_name: 'Channel' },
+      sender_chat: { id: -100555, type: 'channel', title: 'News' },
+    } } as Update, bot.api, me);
+    expect(sessionKey(anonAdmin)).toBe('12345:-100:chat:-100:9');
+    expect(sessionKey(channelSender)).toBe('12345:-100:chat:-100555:9');
+  });
+
+  it('excludes edited, auto-forward, spoofed-bot, private sender_chat, bot, business, inaccessible and inline updates', () => {
     const base = context().message!;
     const updates = [
       { edited_message: base },
       { business_message: base },
-      { message: { ...base, sender_chat: base.chat } },
+      { message: { ...base, sender_chat: { id: -100555, type: 'channel', title: 'Linked' }, is_automatic_forward: true } },
+      { message: { ...base, from: { id: 999999, is_bot: true, first_name: 'OtherBot' }, sender_chat: base.chat } },
+      { message: { ...base, chat: { id: 7, type: 'private', first_name: 'User' }, sender_chat: { id: -100, type: 'supergroup', title: 'Group' } } },
       { message: { ...base, from: { ...base.from, is_bot: true } } },
       { message: { ...base, business_connection_id: 'business' } },
       { message: { ...base, guest_query_id: 'guest' } },

@@ -394,10 +394,12 @@
     "channel": "頻道",
     "userId": "使用者 ID：",
     "senderChatId": "傳送方 ID：",
+    "signature": "署名：",
     "chatId": "聊天 ID：",
     "threadId": "話題 ID：",
     "unavailable": "無",
     "anonymous": "匿名群/頻道訊息，無個人 ID",
+    "revealButton": "查看我的真實 ID",
     "missing": "無法取得傳送方資訊"
   },
   "provider": {
