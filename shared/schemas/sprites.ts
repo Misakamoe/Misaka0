@@ -101,6 +101,20 @@ const sshFingerprintSchema = z.string().trim().max(MAX_SSH_FINGERPRINT_CHARS).re
   { message: 'INVALID_INPUT' },
 );
 
+export const cloudSandboxProfileViewSchema = z.strictObject({
+  name: z.string().max(64).default(''),
+  apiBaseUrl: z.string().max(512).default(''),
+  hasToken: z.boolean().default(false),
+});
+export type CloudSandboxProfileView = z.infer<typeof cloudSandboxProfileViewSchema>;
+
+const cloudSandboxProfileDocumentSchema = z.strictObject({
+  name: z.string().max(64).default(''),
+  apiBaseUrl: z.string().max(512).default(''),
+  tokenCipher: z.string().max(8192).optional(),
+});
+export type CloudSandboxProfileDocument = z.infer<typeof cloudSandboxProfileDocumentSchema>;
+
 export const spritesConfigViewSchema = z.strictObject({
   revision: revisionSchema,
   provider: sandboxProviderSchema.default('sprites'),
@@ -110,6 +124,16 @@ export const spritesConfigViewSchema = z.strictObject({
   timeoutMs: z.number().int().min(1000).max(MAX_SPRITES_TIMEOUT_MS),
   requireConfirmation: z.boolean(),
   hasToken: z.boolean(),
+  spritesProfile: cloudSandboxProfileViewSchema.default({
+    name: '',
+    apiBaseUrl: DEFAULT_SPRITES_API_BASE_URL,
+    hasToken: false,
+  }),
+  instaboxProfile: cloudSandboxProfileViewSchema.default({
+    name: '',
+    apiBaseUrl: DEFAULT_INSTABOX_API_BASE_URL,
+    hasToken: false,
+  }),
   sshName: z.string().max(64).default(''),
   sshHost: z.string().max(MAX_SSH_HOST_CHARS).default(''),
   sshPort: sshPortSchema.default(DEFAULT_SSH_PORT),
@@ -163,6 +187,8 @@ export const spritesDocumentSchema = z.strictObject({
   timeoutMs: z.number().int().min(1000).max(MAX_SPRITES_TIMEOUT_MS),
   requireConfirmation: z.boolean(),
   tokenCipher: z.string().max(8192).optional(),
+  spritesProfile: cloudSandboxProfileDocumentSchema.optional(),
+  instaboxProfile: cloudSandboxProfileDocumentSchema.optional(),
   sshName: z.string().max(64).optional(),
   sshHost: z.string().max(MAX_SSH_HOST_CHARS).optional(),
   sshPort: sshPortSchema.optional(),

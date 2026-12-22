@@ -97,6 +97,48 @@ describe('SpritesService', () => {
       requireConfirmation: false,
     })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
 
+    // Saving InstaBox and SSH preserves Fly Sprites name, URL and encrypted token independently
+    const savedInsta = await service.updateConfig({
+      revision: 1,
+      provider: 'instabox',
+      enabled: true,
+      spriteName: 'mybox',
+      timeoutMs: 45_000,
+      requireConfirmation: false,
+      token: 'ibk_secret_token',
+    });
+    expect(savedInsta.spritesProfile).toEqual({
+      name: 'misaka-box',
+      apiBaseUrl: 'https://api.sprites.dev',
+      hasToken: true,
+    });
+    expect(savedInsta.instaboxProfile).toEqual({
+      name: 'mybox',
+      apiBaseUrl: 'https://api.instabox.sh',
+      hasToken: true,
+    });
+
+    const switchedBack = await service.updateConfig({
+      revision: 2,
+      provider: 'sprites',
+      enabled: true,
+      timeoutMs: 45_000,
+      requireConfirmation: false,
+    });
+    expect(switchedBack).toMatchObject({
+      revision: 3,
+      provider: 'sprites',
+      enabled: true,
+      spriteName: 'misaka-box',
+      apiBaseUrl: 'https://api.sprites.dev',
+      hasToken: true,
+      instaboxProfile: {
+        name: 'mybox',
+        apiBaseUrl: 'https://api.instabox.sh',
+        hasToken: true,
+      },
+    });
+
     await expect(service.updateConfig({
       revision: 0,
       enabled: false,
@@ -106,7 +148,7 @@ describe('SpritesService', () => {
     })).rejects.toMatchObject({ code: 'CONFLICT' });
 
     const cleared = await service.updateConfig({
-      revision: 1,
+      revision: 3,
       enabled: false,
       spriteName: 'misaka-box',
       timeoutMs: 30_000,
@@ -114,11 +156,12 @@ describe('SpritesService', () => {
       clearToken: true,
     });
     expect(cleared).toMatchObject({
-      revision: 2,
+      revision: 4,
       enabled: false,
       hasToken: false,
       requireConfirmation: true,
     });
+    expect(cleared.instaboxProfile.hasToken).toBe(true);
     expect(service.requiresConfirmation()).toBe(true);
   });
 
