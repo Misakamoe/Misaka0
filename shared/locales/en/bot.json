@@ -265,6 +265,8 @@
     "statusGenerating": "Writing reply…",
     "statusSearch": "Searching Bank (web)…",
     "statusSearchDetail": "Searching: {{detail}}",
+    "statusHistory": "Searching past conversations…",
+    "statusHistoryDetail": "Searching history: {{detail}}",
     "statusFetch": "Reading page…",
     "statusFetchDetail": "Reading: {{detail}}",
     "statusPreset": "Calling model preset…",

@@ -265,6 +265,8 @@
     "statusGenerating": "正在整理回覆…",
     "statusSearch": "正在檢索書庫…",
     "statusSearchDetail": "正在檢索書庫：{{detail}}",
+    "statusHistory": "正在檢索歷史會話…",
+    "statusHistoryDetail": "正在檢索歷史會話：{{detail}}",
     "statusFetch": "正在讀取網頁…",
     "statusFetchDetail": "正在讀取：{{detail}}",
     "statusPreset": "正在呼叫模型預設…",

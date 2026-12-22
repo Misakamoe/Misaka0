@@ -265,6 +265,8 @@
     "statusGenerating": "回答を作成中…",
     "statusSearch": "書庫（バンク）を検索中…",
     "statusSearchDetail": "書庫を検索中：{{detail}}",
+    "statusHistory": "過去の会話を検索中…",
+    "statusHistoryDetail": "過去の会話を検索中：{{detail}}",
     "statusFetch": "ページを読み込み中…",
     "statusFetchDetail": "読み込み中：{{detail}}",
     "statusPreset": "プリセットを呼び出し中…",

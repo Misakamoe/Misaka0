@@ -40,7 +40,9 @@ export function resolveGrantPreset(settings: AiSettings, grant?: AiResolvedGrant
 
 export function aiPolicyParts(settings: AiSettings): Map<string, unknown> {
   const parts = new Map<string, unknown>([['enabled', settings.enabled], ['defaultPresetId', settings.defaultPresetId ?? null], ['limits', settings.limits],
-    ['search', settings.search ?? null], ['memory', settings.memory ?? null], ['privacy', settings.privacy ?? null]]);
+    ['search', settings.search ?? null], ['memory', settings.memory ?? null], ['privacy', settings.privacy ?? null],
+    ['conversationsMode', settings.conversations?.mode ?? 'rolling'],
+    ['crossSessionTools', Boolean(settings.conversations?.crossSessionTools)]]);
   for (const id of settings.deniedUserIds) parts.set(`denied:${id}`, true);
   for (const grant of settings.grants) parts.set(`grant:${grant.kind}:${grant.subjectId}`, grant);
   for (const [kind, values] of [['provider', settings.providers], ['preset', settings.presets], ['skill', settings.skills ?? []],
@@ -81,6 +83,7 @@ export function aiPolicyDependencies(context: Pick<InvocationContext, 'actorId' 
     }
   }
   if (tools.some(tool => tool.startsWith('ai.memory.'))) keys.push('memory');
+  if (tools.some(tool => tool.startsWith('ai.history.'))) keys.push('crossSessionTools');
   if (tools.some(tool => tool.startsWith('ai.skills.'))) {
     for (const skill of settings.skills ?? []) if (skill.scopes.some(matches)) keys.push(`skill:${skill.id}`);
   }

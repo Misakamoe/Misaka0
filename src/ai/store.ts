@@ -62,6 +62,68 @@ export type AiRecordListInput = AiPageInput & { state?: string; dueBefore?: stri
 export type AiRecordCreateInput = Omit<z.input<typeof aiRecordPutInputSchema>, 'id' | 'expectedRevision'>;
 export interface AiScopedRun { scope: AiScope; run: AiRun }
 export interface AiScopedRecord { scope: AiScope; record: AiRecord }
+export interface AiHistoryTarget { botId: number; chatId: number; ownerId?: number }
+export interface AiHistoryConversationItem extends AiConversation {
+  threadId?: number;
+  turns: number;
+  lastActivityAt: string;
+}
+export interface AiHistorySearchMatch {
+  conversationId: string;
+  conversationTitle: string;
+  threadId?: number;
+  turnId?: string;
+  sequence?: number;
+  role?: 'user' | 'assistant';
+  actorId?: number;
+  createdAt: string;
+  snippet: string;
+}
+
+function validateHistoryTarget(target: AiHistoryTarget): AiHistoryTarget {
+  parse(number.min(1), target.botId);
+  if (!Number.isSafeInteger(target.chatId) || target.chatId === 0) throw new AppError('FORBIDDEN');
+  if (target.chatId > 0) {
+    if (target.ownerId !== target.chatId) throw new AppError('FORBIDDEN');
+    return { botId: target.botId, chatId: target.chatId, ownerId: target.ownerId };
+  }
+  if (target.ownerId !== undefined) throw new AppError('FORBIDDEN');
+  return { botId: target.botId, chatId: target.chatId };
+}
+
+function matchesHistoryTarget(scope: AiScope, target: AiHistoryTarget): boolean {
+  return scope.botId === target.botId
+    && scope.chatId === target.chatId
+    && (target.ownerId !== undefined ? scope.ownerId === target.ownerId : scope.ownerId === undefined);
+}
+
+function buildSearchSnippet(raw: string, needle: string, terms: readonly string[], maxChars = 400): string {
+  const normalized = raw.replace(/\s+/g, ' ').trim();
+  if (!normalized) return '';
+  const lower = normalized.toLocaleLowerCase();
+  let matchIndex = lower.indexOf(needle);
+  let matchLen = needle.length;
+  if (matchIndex < 0) {
+    for (const term of terms) {
+      const idx = lower.indexOf(term);
+      if (idx >= 0 && (matchIndex < 0 || idx < matchIndex)) {
+        matchIndex = idx;
+        matchLen = term.length;
+      }
+    }
+  }
+  const chars = Array.from(normalized);
+  if (chars.length <= maxChars) return normalized;
+  if (matchIndex < 0) return `${chars.slice(0, maxChars - 1).join('').trimEnd()}…`;
+  const charIndex = Array.from(normalized.slice(0, matchIndex)).length;
+  const charMatchLen = Math.max(1, Array.from(normalized.slice(matchIndex, matchIndex + matchLen)).length);
+  const start = Math.max(0, charIndex - 120);
+  const end = Math.min(chars.length, Math.max(start + maxChars, charIndex + charMatchLen + 200));
+  const clampedEnd = Math.min(chars.length, start + maxChars);
+  const sliceEnd = Math.min(end, clampedEnd);
+  const body = chars.slice(start, sliceEnd).join('').trim();
+  return `${start > 0 ? '…' : ''}${body}${sliceEnd < chars.length ? '…' : ''}`;
+}
 
 function parse<T>(schema: z.ZodType<T>, value: unknown, code: 'INVALID_INPUT' | 'STORAGE_ERROR' = 'INVALID_INPUT'): T {
   const result = schema.safeParse(value);
@@ -606,6 +668,190 @@ export class AiStore implements AiCredentialBackend {
     const conversation = this.conversationGet(scope, id);
     if (!conversation) throw new AppError('NOT_FOUND');
     return { conversation, ...this.conversationHistory(scope, id, input) };
+  }
+
+  scopedConversationList(
+    target: AiHistoryTarget,
+    options: { offset?: number; limit?: number } = {},
+  ): { items: AiHistoryConversationItem[]; total: number; nextOffset: number | null } {
+    const valid = validateHistoryTarget(target);
+    const offset = Math.max(0, parse(number, options.offset ?? 0));
+    const limit = Math.min(30, Math.max(1, parse(number.min(1).max(30), options.limit ?? 15)));
+    const likePrefix = `[${valid.botId},${valid.chatId},%`;
+    const stats = new Map<string, { turns: number; lastTurnAt?: string }>();
+    for (const raw of this.statement(
+      "SELECT scope, parent, count(*) AS turns, max(created_at) AS last_turn_at FROM entries WHERE kind='turn' AND scope LIKE ? GROUP BY scope, parent",
+    ).iterate(likePrefix)) {
+      const entry = raw as { scope: string; parent: string; turns: number; last_turn_at: string | null };
+      stats.set(`${entry.scope}:${entry.parent}`, {
+        turns: Number(entry.turns ?? 0),
+        ...(typeof entry.last_turn_at === 'string' && entry.last_turn_at ? { lastTurnAt: entry.last_turn_at } : {}),
+      });
+    }
+    const matched: AiHistoryConversationItem[] = [];
+    for (const raw of this.statement("SELECT * FROM entries WHERE kind='conversation' AND scope LIKE ? ORDER BY updated_at DESC, sequence DESC").iterate(likePrefix)) {
+      const row = parse(rowSchema, raw, 'STORAGE_ERROR');
+      const scope = storedScope(row.scope);
+      if (!matchesHistoryTarget(scope, valid)) continue;
+      const conversation = this.decode(row) as AiConversation;
+      const stat = stats.get(`${row.scope}:${row.id}`);
+      const lastActivityAt = stat?.lastTurnAt && stat.lastTurnAt > conversation.updatedAt ? stat.lastTurnAt : conversation.updatedAt;
+      matched.push({
+        ...conversation,
+        ...(scope.threadId !== undefined ? { threadId: scope.threadId } : {}),
+        turns: stat?.turns ?? 0,
+        lastActivityAt,
+      });
+    }
+    matched.sort((left, right) => right.lastActivityAt.localeCompare(left.lastActivityAt) || right.sequence - left.sequence);
+    const items = matched.slice(offset, offset + limit);
+    const nextOffset = offset + items.length < matched.length ? offset + items.length : null;
+    return { items, total: matched.length, nextOffset };
+  }
+
+  scopedConversationGet(target: AiHistoryTarget, conversationId: string): { scope: AiScope; conversation: AiConversation } | undefined {
+    const valid = validateHistoryTarget(target);
+    parse(identifier, conversationId);
+    const likePrefix = `[${valid.botId},${valid.chatId},%`;
+    for (const raw of this.statement("SELECT * FROM entries WHERE kind='conversation' AND id=? AND scope LIKE ?").iterate(conversationId, likePrefix)) {
+      const row = parse(rowSchema, raw, 'STORAGE_ERROR');
+      const scope = storedScope(row.scope);
+      if (!matchesHistoryTarget(scope, valid)) continue;
+      return { scope, conversation: this.decode(row) as AiConversation };
+    }
+    return undefined;
+  }
+
+  scopedConversationTurns(
+    scope: AiScope,
+    conversationId: string,
+    options: { afterSequence?: number; beforeSequence?: number; limit?: number; order?: 'latest' | 'oldest' } = {},
+  ): { turns: AiTurn[]; hasMore: boolean } {
+    const key = scopeKey(scope);
+    parse(identifier, conversationId);
+    this.requiredRow(key, 'conversation', conversationId);
+    const limit = parse(number.min(1).max(40), options.limit ?? 20);
+    const afterSeq = options.afterSequence !== undefined ? parse(number, options.afterSequence) : undefined;
+    const beforeSeq = options.beforeSequence !== undefined ? parse(number.min(1), options.beforeSequence) : undefined;
+    const descending = afterSeq === undefined && (beforeSeq !== undefined || (options.order ?? 'latest') === 'latest');
+    const sql = afterSeq !== undefined
+      ? "SELECT * FROM entries WHERE scope=? AND kind='turn' AND parent=? AND sequence>? ORDER BY sequence ASC LIMIT 2500"
+      : beforeSeq !== undefined
+        ? "SELECT * FROM entries WHERE scope=? AND kind='turn' AND parent=? AND sequence<? ORDER BY sequence DESC LIMIT 2500"
+        : descending
+          ? "SELECT * FROM entries WHERE scope=? AND kind='turn' AND parent=? ORDER BY sequence DESC LIMIT 2500"
+          : "SELECT * FROM entries WHERE scope=? AND kind='turn' AND parent=? ORDER BY sequence ASC LIMIT 2500";
+    const rows = afterSeq !== undefined
+      ? this.statement(sql).all(key, conversationId, afterSeq)
+      : beforeSeq !== undefined
+        ? this.statement(sql).all(key, conversationId, beforeSeq)
+        : this.statement(sql).all(key, conversationId);
+    const turns: AiTurn[] = [];
+    let hasMore = false;
+    for (const raw of rows) {
+      const turn = this.decode(parse(rowSchema, raw, 'STORAGE_ERROR')) as AiTurn;
+      if (turn.role !== 'user' && turn.role !== 'assistant') continue;
+      if (turns.length >= limit) {
+        hasMore = true;
+        break;
+      }
+      turns.push(turn);
+    }
+    if (descending) turns.reverse();
+    return { turns, hasMore };
+  }
+
+  scopedConversationSearch(
+    target: AiHistoryTarget,
+    options: { query: string; conversationId?: string; limit?: number },
+  ): { matches: AiHistorySearchMatch[]; truncated: boolean } {
+    const valid = validateHistoryTarget(target);
+    const rawQuery = options.query.trim();
+    if (!rawQuery || rawQuery.length > 200) throw new AppError('INVALID_INPUT');
+    const limit = parse(number.min(1).max(20), options.limit ?? 10);
+    if (options.conversationId !== undefined) parse(identifier, options.conversationId);
+    const needle = rawQuery.toLocaleLowerCase();
+    const terms = needle.split(/\s+/).filter(Boolean).slice(0, 8);
+    const matchesText = (text: string): boolean => {
+      const lower = text.toLocaleLowerCase();
+      if (lower.includes(needle)) return true;
+      return terms.length > 1 && terms.every(term => lower.includes(term));
+    };
+
+    const likePrefix = `[${valid.botId},${valid.chatId},%`;
+    const convMap = new Map<string, { conversation: AiConversation; scope: AiScope }>();
+    const convRows = options.conversationId !== undefined
+      ? this.statement("SELECT * FROM entries WHERE kind='conversation' AND id=? AND scope LIKE ? ORDER BY updated_at DESC, sequence DESC").all(options.conversationId, likePrefix)
+      : this.statement("SELECT * FROM entries WHERE kind='conversation' AND scope LIKE ? ORDER BY updated_at DESC, sequence DESC").all(likePrefix);
+    for (const raw of convRows) {
+      const row = parse(rowSchema, raw, 'STORAGE_ERROR');
+      const scope = storedScope(row.scope);
+      if (!matchesHistoryTarget(scope, valid)) continue;
+      convMap.set(`${row.scope}:${row.id}`, { conversation: this.decode(row) as AiConversation, scope });
+    }
+    if (options.conversationId !== undefined && convMap.size === 0) throw new AppError('NOT_FOUND');
+
+    const matches: AiHistorySearchMatch[] = [];
+    const matchedConversations = new Set<string>();
+    let truncated = false;
+    let scannedTurns = 0;
+    let scannedBytes = 0;
+    const MAX_SCAN_TURNS = 5_000;
+    const MAX_SCAN_BYTES = 15 * 1024 * 1024;
+    const turnIterator = options.conversationId !== undefined
+      ? this.statement("SELECT * FROM entries WHERE kind='turn' AND parent=? AND scope LIKE ? ORDER BY sequence DESC").iterate(options.conversationId, likePrefix)
+      : this.statement("SELECT * FROM entries WHERE kind='turn' AND scope LIKE ? ORDER BY sequence DESC").iterate(likePrefix);
+
+    for (const raw of turnIterator) {
+      const row = parse(rowSchema, raw, 'STORAGE_ERROR');
+      const entry = convMap.get(`${row.scope}:${row.parent}`);
+      if (!entry) continue;
+      scannedTurns++;
+      if (scannedTurns > MAX_SCAN_TURNS || scannedBytes > MAX_SCAN_BYTES) {
+        truncated = true;
+        break;
+      }
+      const turn = this.decode(row) as AiTurn;
+      scannedBytes += Buffer.byteLength(turn.content);
+      if (turn.role !== 'user' && turn.role !== 'assistant') continue;
+      if (!matchesText(turn.content)) continue;
+      if (matches.length >= limit) {
+        truncated = true;
+        break;
+      }
+      matchedConversations.add(`${row.scope}:${row.parent}`);
+      matches.push({
+        conversationId: entry.conversation.id,
+        conversationTitle: entry.conversation.title,
+        ...(entry.scope.threadId !== undefined ? { threadId: entry.scope.threadId } : {}),
+        turnId: turn.id,
+        sequence: turn.sequence,
+        role: turn.role,
+        actorId: turn.actorId,
+        createdAt: turn.createdAt,
+        snippet: buildSearchSnippet(turn.content, needle, terms),
+      });
+    }
+
+    if (matches.length < limit) {
+      for (const [key, entry] of convMap.entries()) {
+        if (matchedConversations.has(key)) continue;
+        if (!entry.conversation.title || !matchesText(entry.conversation.title)) continue;
+        if (matches.length >= limit) {
+          truncated = true;
+          break;
+        }
+        matches.push({
+          conversationId: entry.conversation.id,
+          conversationTitle: entry.conversation.title,
+          ...(entry.scope.threadId !== undefined ? { threadId: entry.scope.threadId } : {}),
+          createdAt: entry.conversation.updatedAt,
+          snippet: entry.conversation.title,
+        });
+      }
+    }
+
+    return { matches, truncated };
   }
 
   turnAppend(scope: AiScope, conversationId: string, turns: AiTurnInput[]): AiTurn[] {

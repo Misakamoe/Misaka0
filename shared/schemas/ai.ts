@@ -69,6 +69,11 @@ export const aiGrantSchema = z.strictObject({
 });
 export const aiBusyPolicySchema = z.enum(['queue', 'interject']);
 export type AiBusyPolicy = z.infer<typeof aiBusyPolicySchema>;
+export const aiSessionModeSchema = z.enum(['rolling', 'daily']);
+export type AiSessionMode = z.infer<typeof aiSessionModeSchema>;
+export const aiCrossSessionTools: readonly string[] = Object.freeze([
+  'ai.history.list', 'ai.history.search', 'ai.history.read',
+]);
 export const aiLimitsSchema = z.strictObject({
   maxConcurrentRuns: integer.min(1).max(4), maxQueuedRuns: integer.max(16),
   maxConversationsPerScope: integer.min(1).max(10_000), maxTurnsPerConversation: integer.min(1).max(100_000),
@@ -100,6 +105,10 @@ export const aiSettingsSchema = z.strictObject({
   }).optional(),
   privacy: z.strictObject({
     redactSecrets: z.boolean().default(false),
+  }).optional(),
+  conversations: z.strictObject({
+    mode: aiSessionModeSchema.default('rolling'),
+    crossSessionTools: z.boolean().default(false),
   }).optional(),
   envVars: z.array(z.strictObject({
     name: z.string().regex(/^[A-Z][A-Z0-9_]{0,63}$/),
@@ -148,6 +157,7 @@ export const aiTotalOutputTextLimits = Object.freeze({ characters: 120_000, byte
 export const aiInteractiveDailyRuns = 0;
 export const aiDefaultTools: readonly string[] = Object.freeze([
   'ai.search', 'ai.fetch', 'ai.preset.invoke', 'ai.files.deliver', 'ai.ui.choices', 'ai.extensions.list',
+  'ai.history.list', 'ai.history.search', 'ai.history.read',
   'ai.memory.read', 'ai.memory.propose', 'ai.memory.revise', 'ai.memory.forget',
   'ai.skills.list', 'ai.skills.load', 'ai.skills.save', 'ai.skills.remove',
   'ai.mcp.list', 'ai.mcp.read', 'ai.mcp.call', 'ai.mcp.resource',

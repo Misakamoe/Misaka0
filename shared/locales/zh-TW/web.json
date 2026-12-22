@@ -296,6 +296,9 @@
         "ai_fetch": "擷取網頁",
         "ai_search": "連網搜尋",
         "ai_preset_invoke": "呼叫子模型預設",
+        "ai_history_list": "列出歷史會話",
+        "ai_history_search": "搜尋歷史會話",
+        "ai_history_read": "讀取歷史會話",
         "ai_memory_forget": "刪除記憶",
         "ai_memory_propose": "記錄記憶",
         "ai_memory_read": "讀取記憶",
@@ -379,7 +382,16 @@
     },
     "other": {
       "tab": "其他",
-      "title": "其他設定"
+      "title": "其他設定",
+      "sessionMode": "會話處理方式",
+      "sessionModes": {
+        "rolling": "滾動視窗（預設）",
+        "daily": "每天自動新開（自動命名）"
+      },
+      "sessionModeHelp": "滾動視窗會持續沿用目前會話並自動截取近期上下文；每天自動新開會在跨日首則訊息時新建以當天日期（YYYY-MM-DD）命名的會話。",
+      "crossSessionTitle": "跨會話讀取與搜尋",
+      "crossSessionHelp": "預設關閉。開啟後，AI 可呼叫工具列出、搜尋並讀取歷史會話內容；私聊僅限本人會話，群聊僅限本群會話，不會跨使用者或跨群組存取。",
+      "crossSessionToggle": "允許 AI 跨會話讀取 / 搜尋歷史會話"
     },
     "title": "御坂網路 AI",
     "status": "御坂網路狀態",

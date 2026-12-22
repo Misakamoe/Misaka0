@@ -509,12 +509,12 @@ describe('HTTP adapters share the real Action executor', () => {
       return result.data;
     };
     const before = await read();
-    expect(before.items).toHaveLength(46);
+    expect(before.items).toHaveLength(49);
     await ai.initialize();
     const state = ai.admin(createInvocation({ actorId: 42, botId: 123456789, source: 'http', chat: { id: 42, type: 'private' }, language: 'en' }));
     expect(state.settings).toMatchObject({ enabled: false, presets: [], grants: [] });
     const catalog = await read();
-    expect(catalog.items).toHaveLength(62);
+    expect(catalog.items).toHaveLength(65);
     expect(catalog.items.map(item => item.id)).toEqual(catalog.items.map(item => item.id).sort());
     expect(catalog.items.map(item => item.id)).toEqual(expect.arrayContaining([
       'ai.search', 'alias.add', 'ai.mcp.call',

@@ -296,6 +296,9 @@
         "ai_fetch": "Fetch web page",
         "ai_search": "Web search",
         "ai_preset_invoke": "Invoke model preset",
+        "ai_history_list": "List past conversations",
+        "ai_history_search": "Search past conversations",
+        "ai_history_read": "Read past conversation",
         "ai_memory_forget": "Delete memory",
         "ai_memory_propose": "Save memory",
         "ai_memory_read": "Read memory",
@@ -379,7 +382,16 @@
     },
     "other": {
       "tab": "Other",
-      "title": "Other Settings"
+      "title": "Other Settings",
+      "sessionMode": "Session handling",
+      "sessionModes": {
+        "rolling": "Rolling window (default)",
+        "daily": "Auto-new daily (auto-named)"
+      },
+      "sessionModeHelp": "Rolling window keeps reusing the current conversation and trims context to recent turns; Auto-new daily creates a fresh conversation named with the date (YYYY-MM-DD) on the first message of each new day.",
+      "crossSessionTitle": "Cross-session read & search",
+      "crossSessionHelp": "Off by default. When enabled, AI can list, search, and read earlier conversations within strict isolation (only this user's private chats in DM, or only the current group in group chats).",
+      "crossSessionToggle": "Allow AI tools to read / search past conversations"
     },
     "title": "Misaka Network AI",
     "status": "Misaka Network Status",

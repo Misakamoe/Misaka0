@@ -296,6 +296,9 @@
         "ai_fetch": "Web ページ取得",
         "ai_search": "Web 検索",
         "ai_preset_invoke": "モデルプリセット呼出",
+        "ai_history_list": "過去の会話を一覧",
+        "ai_history_search": "過去の会話を検索",
+        "ai_history_read": "過去の会話を読む",
         "ai_memory_forget": "メモリ削除",
         "ai_memory_propose": "メモリ保存",
         "ai_memory_read": "メモリ読取",
@@ -379,7 +382,16 @@
     },
     "other": {
       "tab": "その他",
-      "title": "その他の設定"
+      "title": "その他の設定",
+      "sessionMode": "セッション処理方式",
+      "sessionModes": {
+        "rolling": "ローリングウィンドウ（既定）",
+        "daily": "毎日自動で新規作成（自動命名）"
+      },
+      "sessionModeHelp": "ローリングウィンドウは現在の会話を継続し直近の文脈のみ送信します。毎日自動で新規作成は日付が変わった最初のメッセージで日付（YYYY-MM-DD）名の新しい会話を作成します。",
+      "crossSessionTitle": "過去セッションの参照・検索",
+      "crossSessionHelp": "既定ではオフです。有効にすると AI が過去の会話を一覧・検索・閲覧できるようになります（個人チャットでは本人の会話のみ、グループでは当該グループの会話のみに厳密制限）。",
+      "crossSessionToggle": "AI による過去セッションの参照・検索ツールを許可"
     },
     "title": "ミサカネットワーク AI",
     "status": "ミサカネットワーク状態",

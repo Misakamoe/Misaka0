@@ -296,6 +296,9 @@
         "ai_fetch": "抓取网页",
         "ai_search": "联网搜索",
         "ai_preset_invoke": "调用子模型预设",
+        "ai_history_list": "列出历史会话",
+        "ai_history_search": "搜索历史会话",
+        "ai_history_read": "读取历史会话",
         "ai_memory_forget": "删除记忆",
         "ai_memory_propose": "记录记忆",
         "ai_memory_read": "读取记忆",
@@ -379,7 +382,16 @@
     },
     "other": {
       "tab": "其他",
-      "title": "其他设置"
+      "title": "其他设置",
+      "sessionMode": "会话处理方式",
+      "sessionModes": {
+        "rolling": "滚动窗口（默认）",
+        "daily": "每天自动新开（自动命名）"
+      },
+      "sessionModeHelp": "滚动窗口会持续复用当前会话并自动截取近期上下文；每天自动新开会在跨日首条消息时新建以当天日期（YYYY-MM-DD）命名的会话。",
+      "crossSessionTitle": "跨会话读取与搜索",
+      "crossSessionHelp": "默认关闭。开启后，AI 可调用工具列出、搜索并读取历史会话内容；私聊仅限本人会话，群聊仅限本群会话，不会跨用户或跨群组访问。",
+      "crossSessionToggle": "允许 AI 跨会话读取 / 搜索历史会话"
     },
     "title": "御坂网络 AI",
     "status": "御坂网络状态",

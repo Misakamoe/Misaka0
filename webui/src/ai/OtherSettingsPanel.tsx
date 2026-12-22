@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { AiBusyPolicy, AiSettings } from '../../../shared/schemas/ai';
+import { aiCrossSessionTools, type AiBusyPolicy, type AiSessionMode, type AiSettings } from '../../../shared/schemas/ai';
 import { errorCode } from '../api';
 import { MiuixSelect } from '../MiuixSelect';
 
@@ -13,13 +13,22 @@ export function OtherSettingsPanel({
   onSave(next: AiSettings): Promise<void>;
 }) {
   const { t } = useTranslation();
-  const [busyPolicy, setBusyPolicy] = useState<AiBusyPolicy>(settings.limits.busyPolicy ?? 'queue');
-  const [redactSecrets, setRedactSecrets] = useState(Boolean(settings.privacy?.redactSecrets));
+  const initialBusyPolicy: AiBusyPolicy = settings.limits.busyPolicy ?? 'queue';
+  const initialSessionMode: AiSessionMode = settings.conversations?.mode ?? 'rolling';
+  const initialCrossSession = Boolean(settings.conversations?.crossSessionTools);
+  const initialRedactSecrets = Boolean(settings.privacy?.redactSecrets);
+
+  const [busyPolicy, setBusyPolicy] = useState<AiBusyPolicy>(initialBusyPolicy);
+  const [sessionMode, setSessionMode] = useState<AiSessionMode>(initialSessionMode);
+  const [crossSessionTools, setCrossSessionTools] = useState(initialCrossSession);
+  const [redactSecrets, setRedactSecrets] = useState(initialRedactSecrets);
   const [formError, setFormError] = useState<string>();
 
   const dirty = Boolean(
-    busyPolicy !== (settings.limits.busyPolicy ?? 'queue')
-    || redactSecrets !== Boolean(settings.privacy?.redactSecrets),
+    busyPolicy !== initialBusyPolicy
+    || sessionMode !== initialSessionMode
+    || crossSessionTools !== initialCrossSession
+    || redactSecrets !== initialRedactSecrets,
   );
 
   useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
@@ -30,10 +39,22 @@ export function OtherSettingsPanel({
     const nextLimits = { ...settings.limits };
     if (busyPolicy === 'queue') delete nextLimits.busyPolicy;
     else nextLimits.busyPolicy = busyPolicy;
+    const nextPresets = !initialCrossSession && crossSessionTools
+      ? settings.presets.map(preset => {
+        const tools = [...preset.tools];
+        for (const toolId of aiCrossSessionTools) {
+          if (!tools.includes(toolId) && tools.length < 128) tools.push(toolId);
+        }
+        return { ...preset, tools };
+      })
+      : settings.presets;
+    const hasConversations = sessionMode !== 'rolling' || crossSessionTools || Boolean(settings.conversations);
     const next: AiSettings = {
       ...settings,
+      presets: nextPresets,
       limits: nextLimits,
       ...(redactSecrets || settings.privacy ? { privacy: { redactSecrets } } : {}),
+      ...(hasConversations ? { conversations: { mode: sessionMode, crossSessionTools } } : {}),
     };
     try {
       await onSave(next);
@@ -56,6 +77,27 @@ export function OtherSettingsPanel({
           ]}
           onChange={value => setBusyPolicy(value as AiBusyPolicy)} />
       </div>
+      <div>
+        <label htmlFor="ai-other-session-mode">{t('ai.other.sessionMode')}</label>
+        <MiuixSelect id="ai-other-session-mode" value={sessionMode} disabled={disabled}
+          options={[
+            { value: 'rolling', label: t('ai.other.sessionModes.rolling') },
+            { value: 'daily', label: t('ai.other.sessionModes.daily') },
+          ]}
+          onChange={value => setSessionMode(value as AiSessionMode)} />
+        <p className="help" style={{ marginTop: 6 }}>{t('ai.other.sessionModeHelp')}</p>
+      </div>
+    </div>
+
+    <div className="log-line" style={{ marginTop: 20 }}>
+      <h3>{t('ai.other.crossSessionTitle')}</h3>
+      <p className="help" style={{ marginBottom: 12 }}>{t('ai.other.crossSessionHelp')}</p>
+      <div className="ai-check-row">
+        <label>
+          <input type="checkbox" checked={crossSessionTools} disabled={disabled} onChange={event => setCrossSessionTools(event.target.checked)} />
+          {t('ai.other.crossSessionToggle')}
+        </label>
+      </div>
     </div>
 
     <div className="log-line" style={{ marginTop: 20 }}>
@@ -73,8 +115,10 @@ export function OtherSettingsPanel({
       <span className="help">{dirty ? t('state.unsaved') : ''}</span>
       <div className="ai-pill-row">
         {dirty && <button type="button" disabled={disabled} onClick={() => {
-          setBusyPolicy(settings.limits.busyPolicy ?? 'queue');
-          setRedactSecrets(Boolean(settings.privacy?.redactSecrets));
+          setBusyPolicy(initialBusyPolicy);
+          setSessionMode(initialSessionMode);
+          setCrossSessionTools(initialCrossSession);
+          setRedactSecrets(initialRedactSecrets);
           setFormError(undefined);
         }}>{t('common:actions.cancel')}</button>}
         <button type="submit" className="primary" disabled={disabled || !dirty}>{t('common:actions.save')}</button>

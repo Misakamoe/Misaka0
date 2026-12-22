@@ -132,6 +132,7 @@ function formatRunStatus(language: Locale, status: AiRunStatus): string {
   if (status.phase === 'generating') return t('bot:ai.statusGenerating');
   const { tool, detail } = status;
   if (tool === 'ai.search') return detail ? t('bot:ai.statusSearchDetail', { detail }) : t('bot:ai.statusSearch');
+  if (tool.startsWith('ai.history.')) return detail ? t('bot:ai.statusHistoryDetail', { detail }) : t('bot:ai.statusHistory');
   if (tool === 'ai.fetch') return detail ? t('bot:ai.statusFetchDetail', { detail }) : t('bot:ai.statusFetch');
   if (tool === 'ai.preset.invoke') return detail ? t('bot:ai.statusPresetDetail', { detail }) : t('bot:ai.statusPreset');
   if (tool === 'sprites.exec' || tool === 'sprites.status') return t('bot:ai.statusSandbox');

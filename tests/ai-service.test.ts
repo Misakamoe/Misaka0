@@ -172,9 +172,9 @@ describe('real AI service and Action executor boundary', () => {
       automation: ['ai.automations.create', 'ai.automations.list', 'ai.automations.pause', 'ai.automations.remove', 'ai.automations.resume', 'ai.automations.run', 'ai.automations.update'],
       skills: ['ai.skills.list', 'ai.skills.load', 'ai.skills.remove', 'ai.skills.save'],
       mcp: ['ai.mcp.call', 'ai.mcp.list', 'ai.mcp.read', 'ai.mcp.resource'],
-      ai: ['ai.admin.inspect', 'ai.admin.settings.update', 'ai.extensions.list', 'ai.files.deliver', 'ai.files.from_sticker', 'ai.preset.invoke', 'ai.ui.choices'],
+      ai: ['ai.admin.inspect', 'ai.admin.settings.update', 'ai.extensions.list', 'ai.files.deliver', 'ai.files.from_sticker', 'ai.history.list', 'ai.history.read', 'ai.history.search', 'ai.preset.invoke', 'ai.ui.choices'],
     });
-    expect(catalog.items).toHaveLength(62);
+    expect(catalog.items).toHaveLength(65);
     for (const locale of Object.values(locales)) for (const item of catalog.items) {
       const copy = locale.web.ai.toolPicker;
       expect(Object.hasOwn(copy.names, item.id.replaceAll('.', '_')), item.id).toBe(true);
@@ -1933,5 +1933,178 @@ describe('search readiness, accounting and real model roundtrips', () => {
     const ticket = await start(f, alice(), { text: 'Hello' });
     await settled(f, ticket.runId, alice(), 'completed');
     expect(f.delivery.completed).toHaveBeenCalledWith(expect.anything(), 'All tools loaded fine.', expect.anything());
+  });
+
+  it('defaults to rolling sessions and auto-opens date-named daily sessions when mode=daily', async () => {
+    let clock = Date.parse('2026-05-10T02:00:00.000Z'); // 2026-05-10 10:00 Asia/Shanghai
+    const f = await fixture({ now: () => clock });
+    f.generate.mockResolvedValue(final('ok'));
+
+    const day1Rolling = await start(f, alice(), { text: 'Rolling day 1' });
+    await settled(f, day1Rolling.runId, alice(), 'completed');
+    clock = Date.parse('2026-05-11T02:00:00.000Z'); // 2026-05-11 10:00 Asia/Shanghai
+    const day2Rolling = await start(f, alice(), { text: 'Rolling day 2' });
+    await settled(f, day2Rolling.runId, alice(), 'completed');
+    expect(day2Rolling.conversationId).toBe(day1Rolling.conversationId);
+
+    const snap = f.store.getSettings();
+    f.store.updateSettings({ ...snap.settings, conversations: { mode: 'daily', crossSessionTools: false } }, snap.revision);
+
+    const daily1a = await start(f, alice(), { text: 'Daily May 11 first' });
+    await settled(f, daily1a.runId, alice(), 'completed');
+    expect(daily1a.conversationId).not.toBe(day1Rolling.conversationId);
+    const convMay11 = f.store.conversationGet(aiScope(alice()), daily1a.conversationId);
+    expect(convMay11?.title).toBe('2026-05-11');
+
+    const daily1b = await start(f, alice(), { text: 'Daily May 11 second' });
+    await settled(f, daily1b.runId, alice(), 'completed');
+    expect(daily1b.conversationId).toBe(daily1a.conversationId);
+
+    // Next day: should auto-open a fresh conversation named 2026-05-12
+    clock = Date.parse('2026-05-12T01:00:00.000Z'); // 2026-05-12 09:00 Asia/Shanghai
+    const daily2 = await start(f, alice(), { text: 'Daily May 12 first' });
+    await settled(f, daily2.runId, alice(), 'completed');
+    expect(daily2.conversationId).not.toBe(daily1a.conversationId);
+    expect(f.store.conversationGet(aiScope(alice()), daily2.conversationId)?.title).toBe('2026-05-12');
+
+    // Replying to a delivered message from May 11 stays in May 11 without creating a new daily session on May 13
+    const may11MessageId = 777;
+    f.store.recordCreate(aiScope(alice()), 'receipt', `message:${may11MessageId}`, {
+      payload: { conversationId: daily1a.conversationId, runId: daily1a.runId },
+      state: 'delivered',
+    });
+    clock = Date.parse('2026-05-13T01:00:00.000Z');
+    const beforeCount = f.store.conversationList(aiScope(alice()), { limit: 50 }).items.length;
+    const replyRun = await start(f, alice(), { text: 'Follow up on May 11', replyTo: may11MessageId });
+    await settled(f, replyRun.runId, alice(), 'completed');
+    expect(replyRun.conversationId).toBe(daily1a.conversationId);
+    expect(f.store.conversationList(aiScope(alice()), { limit: 50 }).items.length).toBe(beforeCount);
+  });
+
+  it('keeps cross-session history tools off by default and enforces strict private/group isolation when enabled', async () => {
+    const historyTools = ['ai.history.list', 'ai.history.search', 'ai.history.read'];
+    const base = settings(historyTools);
+    base.presets[0]!.budget.maxToolCalls = 10;
+    const f = await fixture({ settings: base });
+    await f.access.authorize(-200, 'Group B', 1, 1);
+
+    const groupA = (threadId?: number) => invocation({
+      actorId: 3, chat: { id: -100, type: 'supergroup', ...(threadId ? { threadId } : {}) },
+    });
+    const groupB = () => invocation({
+      actorId: 3, chat: { id: -200, type: 'supergroup' },
+    });
+
+    // Seed conversations across Alice (private, id=3), Bob (private, id=4), Group A (main + topic 7), and Group B
+    const aliceOld = f.store.conversationNew(aiScope(alice()), { title: '2026-05-01' });
+    f.store.turnAppend(aiScope(alice()), aliceOld.id, [
+      { actorId: 3, role: 'user', content: 'Remember my Tokyo ramen spot Ichiran.' },
+      { actorId: 3, role: 'tool', content: JSON.stringify({ kind: 'action-receipt', runId: 'r1', action: 'ai.search', invocationId: 'i1', status: 'succeeded' }) },
+      { actorId: 3, role: 'assistant', content: 'Noted your Tokyo ramen spot.' },
+    ]);
+    const aliceCurrent = f.store.conversationNew(aiScope(alice()), { title: '2026-05-03' });
+    f.ai.selectConversation(alice(), aliceCurrent.id);
+    const bobOld = f.store.conversationNew(aiScope(bob()), { title: 'Bob secret' });
+    f.store.turnAppend(aiScope(bob()), bobOld.id, [
+      { actorId: 4, role: 'user', content: 'Bob private Tokyo ramen note.' },
+    ]);
+    const groupAMain = f.store.conversationNew(aiScope(groupA()), { title: '2026-05-02' });
+    f.store.turnAppend(aiScope(groupA()), groupAMain.id, [
+      { actorId: 3, role: 'user', content: 'Group A agreed on deploy window Friday.' },
+    ]);
+    const groupATopic = f.store.conversationNew(aiScope(groupA(7)), { title: 'Topic 7 notes' });
+    f.store.turnAppend(aiScope(groupA(7)), groupATopic.id, [
+      { actorId: 3, role: 'user', content: 'Topic 7 deploy checklist ready.' },
+    ]);
+    const groupBOld = f.store.conversationNew(aiScope(groupB()), { title: 'Group B secret' });
+    f.store.turnAppend(aiScope(groupB()), groupBOld.id, [
+      { actorId: 3, role: 'user', content: 'Group B private deploy password.' },
+    ]);
+
+    // Default OFF: tools must not be exposed to provider
+    f.generate.mockResolvedValueOnce(final('No history tools available.'));
+    const offRun = await start(f, alice(), { text: 'Search my history' });
+    await settled(f, offRun.runId, alice(), 'completed');
+    expect(f.generate.mock.calls[0]![0].tools).toEqual([]);
+
+    // Enable cross-session tools
+    const snap = f.store.getSettings();
+    f.store.updateSettings({ ...snap.settings, conversations: { mode: 'rolling', crossSessionTools: true } }, snap.revision);
+    f.generate.mockClear();
+
+    // 1) Private chat (Alice): list, search, read own history, and verify Bob & Group A are unreachable
+    let aliceResults: Record<string, unknown> = {};
+    f.generate
+      .mockImplementationOnce(async request => {
+        expect(request.tools?.length).toBe(3);
+        return calls(request, [
+          { action: 'ai.history.list', arguments: { limit: 10 } },
+          { action: 'ai.history.search', arguments: { query: 'Tokyo ramen' } },
+          { action: 'ai.history.read', arguments: { conversationId: aliceOld.id, limit: 10 } },
+          { action: 'ai.history.read', arguments: { conversationId: bobOld.id, limit: 10 } },
+          { action: 'ai.history.read', arguments: { conversationId: groupAMain.id, limit: 10 } },
+        ]);
+      })
+      .mockImplementationOnce(async request => {
+        aliceResults = Object.fromEntries((request.toolResults ?? []).map((item, idx) => [`call${idx}`, item.result]));
+        return final('Found your Tokyo ramen note.');
+      });
+    const aliceRun = await start(f, alice(), { text: 'What was my Tokyo ramen spot?' });
+    await settled(f, aliceRun.runId, alice(), 'completed');
+
+    expect(aliceResults.call0).toMatchObject({ status: 'succeeded', data: { scope: 'private' } });
+    const aliceListedIds = ((aliceResults.call0 as { data: { items: Array<{ id: string }> } }).data.items).map(i => i.id);
+    expect(aliceListedIds).toContain(aliceOld.id);
+    expect(aliceListedIds).not.toContain(bobOld.id);
+    expect(aliceListedIds).not.toContain(groupAMain.id);
+
+    expect(aliceResults.call1).toMatchObject({ status: 'succeeded', data: { scope: 'private' } });
+    const aliceMatches = (aliceResults.call1 as { data: { matches: Array<{ conversationId: string; snippet: string }> } }).data.matches;
+    expect(aliceMatches.every(m => m.conversationId !== bobOld.id && m.conversationId !== groupAMain.id)).toBe(true);
+    expect(aliceMatches.some(m => m.conversationId === aliceOld.id && m.snippet.includes('Ichiran'))).toBe(true);
+
+    // Internal role==='tool' turns must be filtered out of ai.history.read
+    expect(aliceResults.call2).toMatchObject({ status: 'succeeded', data: { scope: 'private', conversation: { id: aliceOld.id } } });
+    const aliceReadTurns = (aliceResults.call2 as { data: { turns: Array<{ role: string; content: string }> } }).data.turns;
+    expect(aliceReadTurns).toHaveLength(2);
+    expect(aliceReadTurns.map(t => t.role)).toEqual(['user', 'assistant']);
+
+    // Cross-user and cross-group read attempts must fail with NOT_FOUND
+    expect(aliceResults.call3).toMatchObject({ status: 'failed', error: { code: 'NOT_FOUND' } });
+    expect(aliceResults.call4).toMatchObject({ status: 'failed', error: { code: 'NOT_FOUND' } });
+
+    // 2) Group chat (Group A): can read/search across Group A's topics, never sees Group B or Alice private
+    f.generate.mockClear();
+    let groupResults: Record<string, unknown> = {};
+    f.generate
+      .mockImplementationOnce(async request => calls(request, [
+        { action: 'ai.history.list', arguments: { limit: 10 } },
+        { action: 'ai.history.search', arguments: { query: 'deploy' } },
+        { action: 'ai.history.read', arguments: { conversationId: groupATopic.id, limit: 10 } },
+        { action: 'ai.history.read', arguments: { conversationId: groupBOld.id, limit: 10 } },
+        { action: 'ai.history.read', arguments: { conversationId: aliceOld.id, limit: 10 } },
+      ]))
+      .mockImplementationOnce(async request => {
+        groupResults = Object.fromEntries((request.toolResults ?? []).map((item, idx) => [`call${idx}`, item.result]));
+        return final('Found Group A deploy info.');
+      });
+    const groupRun = await start(f, groupA(), { text: 'Summarize our deploy plan' });
+    await settled(f, groupRun.runId, groupA(), 'completed');
+
+    expect(groupResults.call0).toMatchObject({ status: 'succeeded', data: { scope: 'group' } });
+    const groupListedIds = ((groupResults.call0 as { data: { items: Array<{ id: string }> } }).data.items).map(i => i.id);
+    expect(groupListedIds).toContain(groupAMain.id);
+    expect(groupListedIds).toContain(groupATopic.id);
+    expect(groupListedIds).not.toContain(groupBOld.id);
+    expect(groupListedIds).not.toContain(aliceOld.id);
+
+    const groupMatches = (groupResults.call1 as { data: { matches: Array<{ conversationId: string; threadId?: number }> } }).data.matches;
+    expect(groupMatches.some(m => m.conversationId === groupAMain.id)).toBe(true);
+    expect(groupMatches.some(m => m.conversationId === groupATopic.id && m.threadId === 7)).toBe(true);
+    expect(groupMatches.every(m => m.conversationId !== groupBOld.id && m.conversationId !== aliceOld.id)).toBe(true);
+
+    expect(groupResults.call2).toMatchObject({ status: 'succeeded', data: { scope: 'group', conversation: { id: groupATopic.id, threadId: 7 } } });
+    expect(groupResults.call3).toMatchObject({ status: 'failed', error: { code: 'NOT_FOUND' } });
+    expect(groupResults.call4).toMatchObject({ status: 'failed', error: { code: 'NOT_FOUND' } });
   });
 });
