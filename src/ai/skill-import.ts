@@ -133,9 +133,18 @@ export async function unpackSkillFile(filename: string, bytes: Uint8Array, sourc
   if (isZipBytes(bytes) || /\.zip$/i.test(filename)) {
     const { unzipSync } = await import('fflate');
     let entries: Record<string, Uint8Array>;
+    let archiveFiles = 0;
+    let archiveBytes = 0;
     try {
-      entries = unzipSync(bytes);
-    } catch {
+      entries = unzipSync(bytes, { filter: file => {
+        archiveFiles += 1;
+        archiveBytes += file.originalSize;
+        if (archiveFiles > MAX_FILES || archiveBytes > MAX_BUNDLE_BYTES) throw new ExtensionError('EXTENSION_LIMIT');
+        if (file.originalSize > MAX_FILE_BYTES) throw new ExtensionError('EXTENSION_LIMIT');
+        return true;
+      } });
+    } catch (error) {
+      if (error instanceof ExtensionError) throw error;
       throw new ExtensionError('INVALID_EXTENSION');
     }
     const rawItems: { path: string; data: Uint8Array }[] = [];

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { mkdir, open, rename, unlink, type FileHandle } from 'node:fs/promises';
+import { mkdir, open, rename, rm, unlink, type FileHandle } from 'node:fs/promises';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { isMap, isPair, isScalar, parseDocument } from 'yaml';
@@ -227,6 +227,10 @@ export class SkillBundleStore {
     this.busy = true;
     let directory: FileHandle | undefined;
     let lock: FileHandle | undefined;
+    let reservationWritten = false;
+    let installed = false;
+    let bundlePath: string | undefined;
+    let index: z.infer<typeof installationIndexSchema> | undefined;
     try {
       directory = await this.directory();
       try {
@@ -236,7 +240,7 @@ export class SkillBundleStore {
         if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new ExtensionError('EXTENSION_LIMIT');
         throw error;
       }
-      const index = await this.index(directory);
+      index = await this.index(directory);
       const found = index.entries.find(item => item.digest === entry.reviewedDigest);
       if (found) {
         if (found.state !== 'installed') throw new ExtensionError('EXTENSION_UNAVAILABLE');
@@ -247,7 +251,9 @@ export class SkillBundleStore {
       if (!installationIndexSchema.safeParse({ ...index, entries: [...index.entries, reservation] }).success) throw new ExtensionError('EXTENSION_LIMIT');
       index.entries.push(reservation);
       await this.writeIndex(directory, index);
+      reservationWritten = true;
       const path = `/proc/self/fd/${directory.fd}/${entry.reviewedDigest}`;
+      bundlePath = path;
       await mkdir(path, { mode: 0o700 });
       const bundle = await childDirectory(directory, entry.reviewedDigest);
       try {
@@ -274,8 +280,18 @@ export class SkillBundleStore {
       const row = index.entries.at(-1)!;
       row.state = 'installed';
       await this.writeIndex(directory, index);
+      installed = true;
       return await this.review(input.id, entry.reviewedDigest);
     } finally {
+      if (directory && reservationWritten && !installed && index) {
+        try {
+          index.entries = index.entries.filter(item => item.digest !== entry.reviewedDigest);
+          await this.writeIndex(directory, index);
+          if (bundlePath) await rm(bundlePath, { recursive: true, force: true });
+        } catch {
+          // Preserve the original install failure and always release the lock below.
+        }
+      }
       this.busy = false;
       if (lock && directory) {
         await lock.close();

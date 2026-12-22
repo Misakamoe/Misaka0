@@ -1818,8 +1818,14 @@ export class AiService implements AiTelegramPort {
       }
       checkpoint.remainingMs = Math.min(checkpoint.remainingMs, Math.max(0, context.deadline - this.now()));
     }
-    const run = store.runCreate(scope, { conversationId: conversation.id, actorId: context.actorId, presetId: selected.preset.id,
-      settingsRevision: selected.snapshot.revision, continuation: json(checkpoint) });
+    let run: AiRun;
+    try {
+      run = store.runCreate(scope, { conversationId: conversation.id, actorId: context.actorId, presetId: selected.preset.id,
+        settingsRevision: selected.snapshot.revision, continuation: json(checkpoint) });
+    } catch (error) {
+      try { store.turnDelete(scope, turn!.id); } catch { /* preserve the admission error */ }
+      throw error;
+    }
     this.queue.push({ scope, runId: run.id }); this.kick();
     return { runId: run.id, conversationId: conversation.id };
   }

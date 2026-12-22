@@ -865,6 +865,7 @@ export class AiStore implements AiCredentialBackend {
       return valid.map(turn => this.decode(this.insert(key, 'turn', turn, { parent: conversationId })) as AiTurn);
     });
   }
+  turnDelete(scope: AiScope, id: string): boolean { return this.deleteRow(scopeKey(scope), 'turn', id); }
 
   private memoryPutInKey(key: string, input: z.input<typeof aiMemoryPutInputSchema>): AiMemory {
     const valid = parse(aiMemoryPutInputSchema, input);

@@ -413,6 +413,9 @@ export class AiAutomations {
 
   private queueManualRun(scope: AiScope, record: AiRecord, job: Job, selection: AiSelection, includeActor = false): { queued: boolean; automation: AutomationView } {
     if (record.state === 'working' || (this.#active && this.#active.id === record.id)) throw new AppError('CONFLICT');
+    const expires = expiresMs(job.definition);
+    if (record.state === 'completed' || (expires !== null && expires <= this.now())
+      || (job.definition.maxRuns != null && job.completedRuns >= job.definition.maxRuns)) throw new AppError('INVALID_INPUT');
     const refreshed: Job = {
       ...job, policyRevision: selection.snapshot.revision, policyKey: selection.policyKey, grantId: selection.grant.id, presetId: selection.preset.id,
     };

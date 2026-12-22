@@ -17,18 +17,22 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY webui/package.json webui/package.json
 RUN --mount=type=cache,target=/root/.npm \
-    npm pkg delete devDependencies && npm ci --omit=dev --omit=peer --workspaces=false --ignore-scripts
+    npm pkg delete devDependencies && npm ci --omit=dev --omit=peer --workspaces=false --ignore-scripts && \
+    find node_modules -type f \( -name '*.map' -o -name '*.d.ts' -o -name '*.d.cts' -o -name '*.d.mts' -o -name '*.md' \) -delete && \
+    find node_modules -type d \( -name test -o -name tests -o -name __tests__ \) -prune -exec rm -rf '{}' +
 
-FROM node:24.22.2-bookworm-slim AS runtime
+FROM debian:bookworm-slim AS runtime
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
-    rm -f /etc/apt/apt.conf.d/docker-clean && \
-    apt-get update && apt-get install -y --no-install-recommends ffmpeg
+    apt-get update && apt-get install -y --no-install-recommends ca-certificates ffmpeg tzdata && \
+    rm -rf /var/lib/apt/lists/*
+COPY --from=build /usr/local/bin/node /usr/local/bin/node
 ENV NODE_ENV=production \
     TZ=Asia/Shanghai \
     MALLOC_ARENA_MAX=2 \
     MALLOC_TRIM_THRESHOLD_=131072
 WORKDIR /app
+RUN groupadd --gid 1000 node && useradd --uid 1000 --gid node --shell /usr/sbin/nologin --create-home node
 COPY --from=dependencies --chown=root:root /app/node_modules ./node_modules
 COPY --chown=root:root package.json LICENSE ./
 COPY --from=build --chown=root:root /app/dist ./dist
