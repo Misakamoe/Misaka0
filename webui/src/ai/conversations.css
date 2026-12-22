@@ -14,8 +14,13 @@
   border-radius: 999px;
   background: var(--glass-bg);
   border: 1px solid var(--control-line);
-  -webkit-backdrop-filter: blur(12px) saturate(160%);
-  backdrop-filter: blur(12px) saturate(160%);
+}
+
+@media (max-width: 800px), (hover: none), (pointer: coarse) {
+  .ai-tool-picker {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 
 .ai-card-selected { border-color: var(--accent-hi); }

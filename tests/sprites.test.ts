@@ -87,6 +87,16 @@ describe('SpritesService', () => {
     });
     expect(service.requiresConfirmation()).toBe(false);
 
+    // Switching cloud provider without supplying a new token rejects enabling and does not reuse stale token
+    await expect(service.updateConfig({
+      revision: 1,
+      provider: 'instabox',
+      enabled: true,
+      spriteName: 'mybox',
+      timeoutMs: 45_000,
+      requireConfirmation: false,
+    })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+
     await expect(service.updateConfig({
       revision: 0,
       enabled: false,

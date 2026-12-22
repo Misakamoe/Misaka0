@@ -868,7 +868,7 @@ input[type='file']::file-selector-button:hover {
   border-color: var(--accent-hi);
 }
 .ai-tool-group-switch[data-partial='true']::after {
-  transform: translateX(10px);
+  left: 12px;
 }
 .ai-tool-group-body {
   padding: 4px 12px 10px;

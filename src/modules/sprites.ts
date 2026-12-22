@@ -341,11 +341,14 @@ export class SpritesService {
     const rawPassphrase = input.sshPassphrase;
 
     const { snapshot: updated } = await this.doc.update(candidate => {
+      const switchingCloudProvider = provider !== 'ssh' && (current.provider ?? 'sprites') !== 'ssh' && provider !== (current.provider ?? 'sprites');
       if (input.clearToken) {
         delete candidate.tokenCipher;
       } else if (trimmedToken) {
         if (!this.cipher) throw new AppError('UNAVAILABLE');
         candidate.tokenCipher = this.cipher.seal(trimmedToken, CIPHER_OWNER, 'api_token');
+      } else if (switchingCloudProvider) {
+        delete candidate.tokenCipher;
       }
 
       if (input.clearSshPassword) {

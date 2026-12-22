@@ -47,7 +47,11 @@ export function LimitsSearchPanel({
   const [searchMaxResults, setSearchMaxResults] = useState(settings.search?.maxResults ?? 5);
   const initialRef = settings.search?.credentialRef ?? `vault:search-${initialEngine}`;
   const [credMode, setCredMode] = useState<'vault' | 'env'>(initialRef.startsWith('env:') ? 'env' : 'vault');
-  const [credName, setCredName] = useState(initialRef.replace(/^(?:vault|env):/, '') || `search-${initialEngine}`);
+  const [credNamesByEngine, setCredNamesByEngine] = useState<Partial<Record<AiSearchEngine, string>>>(() => ({
+    [initialEngine]: initialRef.replace(/^(?:vault|env):/, '') || `search-${initialEngine}`,
+  }));
+  const credName = credNamesByEngine[searchEngine] ?? `search-${searchEngine}`;
+  const setCredName = (value: string) => setCredNamesByEngine(current => ({ ...current, [searchEngine]: value }));
   const [hasTypedKey, setHasTypedKey] = useState(false);
   const apiKeyRef = useRef<HTMLInputElement>(null);
   const [formError, setFormError] = useState<string>();
@@ -102,9 +106,8 @@ export function LimitsSearchPanel({
   function onEngineChange(nextEngine: AiSearchEngine) {
     setSearchEngine(nextEngine);
     setFormError(undefined);
-    if (credMode === 'vault' && credName.startsWith('search-')) {
-      setCredName(`search-${nextEngine}`);
-    }
+    if (apiKeyRef.current) apiKeyRef.current.value = '';
+    setHasTypedKey(false);
   }
 
   async function submit(event: React.FormEvent) {
@@ -281,10 +284,10 @@ export function LimitsSearchPanel({
           setMaxStorageMb(Math.round(settings.limits.maxStorageBytes / (1024 * 1024)));
           setSearchEnabled(Boolean(settings.search?.enabled));
           setSearchEngine(initialEngine);
-          setSearchBaseUrl(settings.search?.baseUrl ?? '');
+          setBaseUrlsByEngine(settings.search?.baseUrl ? { [initialEngine]: settings.search.baseUrl } : {});
           setSearchMaxResults(settings.search?.maxResults ?? 5);
           setCredMode(initialRef.startsWith('env:') ? 'env' : 'vault');
-          setCredName(initialRef.replace(/^(?:vault|env):/, '') || `search-${initialEngine}`);
+          setCredNamesByEngine({ [initialEngine]: initialRef.replace(/^(?:vault|env):/, '') || `search-${initialEngine}` });
           if (apiKeyRef.current) apiKeyRef.current.value = '';
           setHasTypedKey(false);
           setFormError(undefined);

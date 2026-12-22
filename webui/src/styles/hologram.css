@@ -170,7 +170,9 @@
   to { transform: rotate(360deg); }
 }
 @media (hover: none), (pointer: coarse) {
-  .em-cursor { display: none; }
+  .em-cursor,
+  .city-map-reactive,
+  .cursor-field { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .em-cursor, .map-scan-wave, .highway-pulse, .node-ripple { display: none; }
@@ -400,8 +402,6 @@
   background: var(--glass-control);
   color: var(--text);
   box-shadow: inset 0 1px 0 rgba(230, 246, 255, .20), 0 4px 14px rgba(0, 0, 0, .20);
-  -webkit-backdrop-filter: blur(8px) saturate(150%);
-  backdrop-filter: blur(8px) saturate(150%);
 }
 :where(button:not(.text-button):not(nav button):not([role='tab']):not(.ai-tool-group-trigger):not(.miuix-select-option):not(.miuix-cal-day):hover:not(:disabled), .button:hover) {
   border-color: var(--accent-hi);
@@ -454,8 +454,6 @@ textarea,
   border: 1px solid var(--control-line);
   border-radius: 4px 12px 4px 12px;
   background-color: var(--glass-control);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
 }
 input:not([type='checkbox']):focus,
 select:focus,
@@ -493,7 +491,7 @@ textarea:focus,
   box-shadow: 0 0 10px var(--accent-soft);
 }
 .ai-tool-group-switch[data-partial='true']::after {
-  transform: translateX(10px);
+  left: 12px;
   background: radial-gradient(circle at 40% 35%, #ffffff 0%, #c8e8ff 75%, #6ec0ff 100%);
 }
 
@@ -985,8 +983,71 @@ nav button[aria-current='page'] {
     border: 1px solid var(--glass-border);
     border-radius: 4px 16px 4px 16px;
     background: var(--glass-card);
-    -webkit-backdrop-filter: blur(var(--scr-blur)) saturate(150%);
-    backdrop-filter: blur(var(--scr-blur)) saturate(150%);
     box-shadow: var(--scr-shadow);
+  }
+}
+
+@media (hover: none), (pointer: coarse) {
+  .bento-card::before,
+  .module-card::before,
+  .log-line::before,
+  .authorize-form::before,
+  .empty-state::before,
+  .preferences-form::before,
+  .ai-overview::before,
+  .ai-card::before,
+  .ai-form-card::before,
+  .ai-tool-group::before,
+  .dialog-card::before,
+  .telemetry-card::before,
+  .bento-card::after,
+  .module-card::after,
+  .log-line::after,
+  .authorize-form::after,
+  .empty-state::after,
+  .preferences-form::after,
+  .ai-overview::after,
+  .ai-card::after,
+  .ai-form-card::after,
+  .ai-tool-group::after,
+  .dialog-card::after,
+  .telemetry-card::after {
+    display: none;
+  }
+}
+
+@media (max-width: 800px), (hover: none), (pointer: coarse) {
+  :root {
+    --glass-card: linear-gradient(152deg, rgba(10, 19, 34, .78) 0%, rgba(4, 9, 18, .68) 100%);
+    --glass-control: rgba(9, 20, 36, .66);
+  }
+  .bento-card,
+  .module-card,
+  .log-line,
+  .authorize-form,
+  .empty-state,
+  .preferences-form,
+  .ai-overview,
+  .ai-card,
+  .ai-form-card,
+  .ai-tool-group,
+  .login-main,
+  .telemetry-card {
+    overflow: visible;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .table-scroll {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .topbar,
+  .sidebar,
+  .miuix-select-menu,
+  .miuix-dt-popover,
+  .dialog-card,
+  .form-footer[data-dirty='true'] {
+    -webkit-backdrop-filter: blur(12px) saturate(145%);
+    backdrop-filter: blur(12px) saturate(145%);
   }
 }

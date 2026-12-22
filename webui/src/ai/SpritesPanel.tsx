@@ -2,8 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Confirmation } from '../../../shared/schemas';
 import {
-  DEFAULT_INSTABOX_API_BASE_URL,
-  DEFAULT_SPRITES_API_BASE_URL,
   DEFAULT_SPRITES_TIMEOUT_MS,
   DEFAULT_SSH_PORT,
   MAX_SPRITES_TIMEOUT_MS,
@@ -39,6 +37,8 @@ function parseConfig(value: unknown): SpritesConfigView {
   return parsed.data;
 }
 
+type CloudSandboxProvider = Exclude<SandboxProvider, 'ssh'>;
+
 export function SpritesPanel({
   disabled, clearSensitive, onDirty,
 }: {
@@ -53,11 +53,11 @@ export function SpritesPanel({
   const [version, setVersion] = useState(0);
   const [provider, setProvider] = useState<SandboxProvider>('sprites');
   const [enabled, setEnabled] = useState(false);
-  const [spriteName, setSpriteName] = useState('');
-  const [apiBaseUrl, setApiBaseUrl] = useState(DEFAULT_SPRITES_API_BASE_URL);
+  const [namesByProvider, setNamesByProvider] = useState<Partial<Record<CloudSandboxProvider, string>>>({});
+  const [urlsByProvider, setUrlsByProvider] = useState<Partial<Record<CloudSandboxProvider, string>>>({});
+  const [tokensByProvider, setTokensByProvider] = useState<Partial<Record<CloudSandboxProvider, string>>>({});
   const [timeoutSec, setTimeoutSec] = useState(Math.round(DEFAULT_SPRITES_TIMEOUT_MS / 1000));
   const [requireConfirmation, setRequireConfirmation] = useState(false);
-  const [token, setToken] = useState('');
   const [clearToken, setClearToken] = useState(false);
 
   const [sshName, setSshName] = useState('');
@@ -90,11 +90,16 @@ export function SpritesPanel({
     setConfig(view);
     setProvider(nextProvider);
     setEnabled(view.enabled);
-    setSpriteName(view.spriteName);
-    setApiBaseUrl(view.apiBaseUrl || defaultSandboxApiBaseUrl(nextProvider));
+    if (nextProvider !== 'ssh') {
+      setNamesByProvider({ [nextProvider]: view.spriteName });
+      setUrlsByProvider({ [nextProvider]: view.apiBaseUrl || defaultSandboxApiBaseUrl(nextProvider) });
+    } else {
+      setNamesByProvider({});
+      setUrlsByProvider({});
+    }
+    setTokensByProvider({});
     setTimeoutSec(Math.round(view.timeoutMs / 1000));
     setRequireConfirmation(view.requireConfirmation);
-    setToken('');
     setClearToken(false);
 
     setSshName(view.sshName);
@@ -116,12 +121,7 @@ export function SpritesPanel({
 
   function changeProvider(next: SandboxProvider) {
     setProvider(next);
-    if (next !== 'ssh') {
-      const trimmedUrl = apiBaseUrl.trim().replace(/\/+$/, '');
-      if (!trimmedUrl || trimmedUrl === DEFAULT_SPRITES_API_BASE_URL || trimmedUrl === DEFAULT_INSTABOX_API_BASE_URL) {
-        setApiBaseUrl(defaultSandboxApiBaseUrl(next));
-      }
-    }
+    setClearToken(false);
     setFormError(undefined);
     setTestResult(undefined);
     setKeyGenerated(false);
@@ -141,7 +141,7 @@ export function SpritesPanel({
 
   useEffect(() => {
     if (clearSensitive) {
-      setToken('');
+      setTokensByProvider({});
       setSshPassword('');
       setSshPrivateKey('');
       setSshPassphrase('');
@@ -149,6 +149,14 @@ export function SpritesPanel({
   }, [clearSensitive]);
 
   const isSsh = provider === 'ssh';
+  const cloudProvider: CloudSandboxProvider = provider === 'instabox' ? 'instabox' : 'sprites';
+  const spriteName = namesByProvider[cloudProvider] ?? '';
+  const setSpriteName = (value: string) => setNamesByProvider(current => ({ ...current, [cloudProvider]: value }));
+  const apiBaseUrl = urlsByProvider[cloudProvider] ?? defaultSandboxApiBaseUrl(cloudProvider);
+  const setApiBaseUrl = (value: string) => setUrlsByProvider(current => ({ ...current, [cloudProvider]: value }));
+  const token = tokensByProvider[cloudProvider] ?? '';
+  const setToken = (value: string) => setTokensByProvider(current => ({ ...current, [cloudProvider]: value }));
+  const hasSavedTokenForProvider = Boolean(config && !isSsh && (config.provider ?? 'sprites') === provider && config.hasToken);
   const normalizedHost = normalizeSshHost(sshHost);
   const normalizedFingerprint = normalizeSshFingerprint(sshHostFingerprint);
 
@@ -158,8 +166,8 @@ export function SpritesPanel({
     || timeoutSec * 1000 !== config.timeoutMs
     || requireConfirmation !== config.requireConfirmation
     || (!isSsh && (
-      spriteName.trim().toLowerCase() !== config.spriteName
-      || (apiBaseUrl.trim() || defaultSandboxApiBaseUrl(provider)) !== config.apiBaseUrl
+      spriteName.trim().toLowerCase() !== ((config.provider ?? 'sprites') === provider ? config.spriteName : '')
+      || (apiBaseUrl.trim() || defaultSandboxApiBaseUrl(provider)) !== ((config.provider ?? 'sprites') === provider ? config.apiBaseUrl : defaultSandboxApiBaseUrl(provider))
       || token.trim().length > 0
       || clearToken
     ))
@@ -279,7 +287,7 @@ export function SpritesPanel({
     const cleanName = spriteName.trim().toLowerCase();
     const cleanUrl = (apiBaseUrl.trim() || defaultSandboxApiBaseUrl(provider)).replace(/\/+$/, '');
     const cleanToken = token.trim();
-    const effectiveHasToken = clearToken ? false : Boolean(cleanToken || config.hasToken);
+    const effectiveHasToken = clearToken ? false : Boolean(cleanToken || hasSavedTokenForProvider);
 
     if (cleanName && (!SPRITE_NAME_RE.test(cleanName) || cleanName.includes('--'))) {
       setFormError(t('ai.sprites.invalidName'));
@@ -515,10 +523,10 @@ export function SpritesPanel({
             <label htmlFor="ai-sprites-token">{t(provider === 'instabox' ? 'ai.sprites.apiKey' : 'ai.sprites.token')}</label>
             <input id="ai-sprites-token" type="password" maxLength={2048} value={token} disabled={locked || clearToken}
               autoComplete="new-password"
-              placeholder={t(config.hasToken ? 'ai.sprites.tokenKeepPlaceholder' : provider === 'instabox' ? 'ai.sprites.apiKeyPlaceholder' : 'ai.sprites.tokenPlaceholder')}
+              placeholder={t(hasSavedTokenForProvider ? 'ai.sprites.tokenKeepPlaceholder' : provider === 'instabox' ? 'ai.sprites.apiKeyPlaceholder' : 'ai.sprites.tokenPlaceholder')}
               onChange={e => setToken(e.target.value)} />
             <p className="help">{t('ai.writeOnly')}</p>
-            {config.hasToken && <div className="ai-check-row" style={{ marginTop: 6 }}>
+            {hasSavedTokenForProvider && <div className="ai-check-row" style={{ marginTop: 6 }}>
               <label>
                 <input type="checkbox" checked={clearToken} disabled={locked} onChange={e => { setClearToken(e.target.checked); if (e.target.checked) setToken(''); }} />
                 {t('ai.sprites.clearToken')}

@@ -19,7 +19,7 @@ const templates: readonly ProviderTemplate[] = [
   { key: 'anthropic', protocol: 'anthropic-messages', baseUrl: 'https://api.anthropic.com/v1', defaultModel: 'claude-sonnet-4-5', suggestedId: 'anthropic' },
   { key: 'google', protocol: 'google-generate-content', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', defaultModel: 'gemini-2.5-flash', suggestedId: 'google' },
   { key: 'deepseek', protocol: 'openai-chat-completions', baseUrl: 'https://api.deepseek.com/v1', defaultModel: 'deepseek-chat', suggestedId: 'deepseek' },
-  { key: 'custom', protocol: 'openai-chat-completions', baseUrl: '', defaultModel: 'gpt-4.1-mini', suggestedId: 'custom' },
+  { key: 'custom', protocol: 'openai-chat-completions', baseUrl: '', defaultModel: '', suggestedId: 'custom' },
 ];
 
 const protocols: readonly AiProtocol[] = ['openai-responses', 'openai-chat-completions', 'anthropic-messages', 'google-generate-content'];
@@ -74,9 +74,11 @@ export function ProviderPanel({
   const [hasTypedKey, setHasTypedKey] = useState(false);
   const apiKeyRef = useRef<HTMLInputElement>(null);
   const [formError, setFormError] = useState<string>();
-  const [testModel, setTestModel] = useState('');
+  const [testModelsByProtocol, setTestModelsByProtocol] = useState<Partial<Record<AiProtocol, string>>>({});
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<AiProviderTestResult>();
+  const testModel = testModelsByProtocol[protocol] ?? '';
+  const setTestModel = (value: string) => setTestModelsByProtocol(current => ({ ...current, [protocol]: value }));
 
   useEffect(() => { onDirty(editing !== null); }, [editing, onDirty]);
   useEffect(() => {
@@ -115,7 +117,7 @@ export function ProviderPanel({
     setClearVaultKey(false);
     setHasTypedKey(false);
     setFormError(undefined);
-    setTestModel(template.defaultModel);
+    setTestModelsByProtocol({ [template.protocol]: template.defaultModel });
     setTestResult(undefined);
     if (apiKeyRef.current) apiKeyRef.current.value = '';
   }
@@ -138,7 +140,7 @@ export function ProviderPanel({
     setClearVaultKey(false);
     setHasTypedKey(false);
     setFormError(undefined);
-    setTestModel(linkedPreset?.model ?? defaultModelFor(provider.protocol));
+    setTestModelsByProtocol({ [provider.protocol]: linkedPreset?.model ?? defaultModelFor(provider.protocol) });
     setTestResult(undefined);
     if (apiKeyRef.current) apiKeyRef.current.value = '';
   }
@@ -151,7 +153,18 @@ export function ProviderPanel({
       setId(nextId);
       if (credMode === 'vault') setCredName(nextId);
     }
-    setTestModel(template.defaultModel);
+    setTestModelsByProtocol(current => ({ ...current, [template.protocol]: template.defaultModel }));
+    setTestResult(undefined);
+    setFormError(undefined);
+  }
+
+  function changeProtocol(nextProtocol: AiProtocol) {
+    setProtocol(nextProtocol);
+    setTestModelsByProtocol(current => (
+      Object.hasOwn(current, nextProtocol)
+        ? current
+        : { ...current, [nextProtocol]: defaultModelFor(nextProtocol) }
+    ));
     setTestResult(undefined);
     setFormError(undefined);
   }
@@ -342,7 +355,7 @@ export function ProviderPanel({
           <label htmlFor="ai-provider-protocol">{t('ai.fields.protocol')}</label>
           <MiuixSelect id="ai-provider-protocol" value={protocol} disabled={disabled || testing}
             options={protocols.map(item => ({ value: item, label: t(`ai.protocols.${item}`) }))}
-            onChange={value => setProtocol(value as AiProtocol)} />
+            onChange={value => changeProtocol(value as AiProtocol)} />
         </div>
         <div className="full">
           <label htmlFor="ai-provider-url">{t('ai.fields.baseUrl')}</label>
@@ -398,7 +411,7 @@ export function ProviderPanel({
       <div className="ai-test-bar">
         <div>
           <label htmlFor="ai-provider-test-model">{t('ai.providers.testModel')}</label>
-          <input id="ai-provider-test-model" value={testModel} disabled={disabled || testing} placeholder="gpt-4.1-mini" onChange={event => setTestModel(event.target.value)} />
+          <input id="ai-provider-test-model" value={testModel} disabled={disabled || testing} placeholder={defaultModelFor(protocol)} onChange={event => setTestModel(event.target.value)} />
         </div>
         <button type="button" disabled={disabled || testing} onClick={() => void runConnectionTest()}>
           {testing ? t('ai.providers.testing') : t('ai.providers.testConnection')}

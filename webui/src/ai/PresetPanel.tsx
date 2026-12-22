@@ -54,7 +54,9 @@ export function PresetPanel({
   const [editing, setEditing] = useState<'new' | string | null>(null);
   const [id, setId] = useState('');
   const [providerId, setProviderId] = useState('');
-  const [model, setModel] = useState('');
+  const [modelsByProvider, setModelsByProvider] = useState<Record<string, string>>({});
+  const model = modelsByProvider[providerId] ?? '';
+  const setModel = (value: string) => setModelsByProvider(current => ({ ...current, [providerId]: value }));
   const [system, setSystem] = useState('');
   const [inputs, setInputs] = useState<AiPreset['inputCapabilities']>(['text']);
   const [outputs, setOutputs] = useState<AiPreset['outputCapabilities']>(['text']);
@@ -79,7 +81,7 @@ export function PresetPanel({
     setEditing('new');
     setId(uniquePresetId('default', settings.presets));
     setProviderId(defaultProvider?.id ?? '');
-    setModel('');
+    setModelsByProvider({});
     setSystem('');
     setInputs(['text']);
     setOutputs(['text']);
@@ -100,7 +102,7 @@ export function PresetPanel({
     setEditing(preset.id);
     setId(preset.id);
     setProviderId(preset.providerId);
-    setModel(preset.model);
+    setModelsByProvider({ [preset.providerId]: preset.model });
     setSystem(preset.system ?? '');
     setInputs([...preset.inputCapabilities]);
     setOutputs([...preset.outputCapabilities]);
@@ -271,7 +273,9 @@ export function PresetPanel({
           <label htmlFor="ai-preset-model">{t('ai.setup.model')}</label>
           <div className="ai-test-bar" style={{ borderTop: 0, marginTop: 0, paddingTop: 0 }}>
             <div>
-              <input id="ai-preset-model" value={model} disabled={disabled} placeholder="gpt-4.1-mini" onChange={event => setModel(event.target.value)} />
+              <input id="ai-preset-model" value={model} disabled={disabled}
+                placeholder={chosenProvider?.protocol === 'anthropic-messages' ? 'claude-sonnet-4-5' : chosenProvider?.protocol === 'google-generate-content' ? 'gemini-2.5-flash' : 'gpt-4.1-mini'}
+                onChange={event => setModel(event.target.value)} />
             </div>
             <button type="button" disabled={disabled || loadingModels || !providerId} onClick={() => void fetchModels()}>
               {loadingModels ? t('ai.presets.fetchingModels') : t('ai.presets.fetchModels')}

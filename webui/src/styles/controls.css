@@ -15,8 +15,6 @@ button, .button {
   align-items: center;
   gap: 8px;
   line-height: 1.25;
-  -webkit-backdrop-filter: saturate(150%) blur(8px);
-  backdrop-filter: saturate(150%) blur(8px);
   box-shadow: inset 0 1px 0 rgba(230, 246, 255, .18), 0 4px 14px rgba(0, 0, 0, .24);
   -webkit-tap-highlight-color: transparent;
 }
@@ -162,7 +160,7 @@ input[type='checkbox']::after {
   border-radius: 50%;
   background: radial-gradient(circle at 38% 35%, #ffffff 0%, #dceeff 65%, #a8c8e8 100%);
   box-shadow: 0 1px 4px rgba(0, 0, 0, .35), inset 0 0 0 1px rgba(255, 255, 255, .85);
-  transition: transform .2s cubic-bezier(.22, 1, .36, 1), background .2s ease, box-shadow .2s ease;
+  transition: left .2s cubic-bezier(.22, 1, .36, 1), background .2s ease, box-shadow .2s ease;
 }
 input[type='checkbox']:hover:not(:disabled):not(:checked) {
   border-color: var(--accent-hi);
@@ -189,7 +187,7 @@ label[for] {
   cursor: default;
 }
 input[type='checkbox']:checked::after {
-  transform: translateX(20px);
+  left: 22px;
   background: radial-gradient(circle at 40% 35%, #ffffff 0%, #d8ffea 72%, #86f6b8 100%);
   box-shadow: 0 0 8px rgba(82, 238, 152, .65), inset 0 0 0 1px #ffffff;
 }

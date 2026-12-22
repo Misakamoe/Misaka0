@@ -20,7 +20,9 @@ export function AiSetupForm({ revision, disabled, clearSensitive, onDirty, onSav
   const [service, setService] = useState<keyof typeof services>('openai');
   const [protocol, setProtocol] = useState<AiProtocol>(services.openai.protocol);
   const [baseUrl, setBaseUrl] = useState<string>(services.openai.baseUrl);
-  const [model, setModel] = useState('');
+  const [modelsByService, setModelsByService] = useState<Partial<Record<keyof typeof services, string>>>({});
+  const model = modelsByService[service] ?? '';
+  const setModel = (value: string) => setModelsByService(current => ({ ...current, [service]: value }));
   const [secretDirty, setSecretDirty] = useState(false);
   const [invalid, setInvalid] = useState<string[]>([]);
   const secret = useRef<HTMLInputElement>(null);
@@ -74,7 +76,7 @@ export function AiSetupForm({ revision, disabled, clearSensitive, onDirty, onSav
         <div className="schema-field"><label htmlFor="ai-setup-model">{t('ai.setup.model')}</label><input id="ai-setup-model" value={model} maxLength={256} onChange={event => { setModel(event.target.value); setInvalid([]); }} /><p className="help">{t('ai.setup.modelHelp')}</p></div>
         <p className="help">{t('ai.setup.consent')}</p>
         {invalid.length > 0 && <p role="alert" className="notice error">{t('state.validation')} {invalid.map(field => t(`ai.setup.validation.${field}`, { defaultValue: t('state.fieldError') })).join(', ')}</p>}
-        <div className="button-row"><button type="button" disabled={!dirty} onClick={() => { choose('openai'); setModel(''); }}>{t('ai.setup.reset')}</button><button type="submit" className="primary" disabled={!model || !secretDirty || !baseUrl}>{t('ai.setup.save')}</button></div>
+        <div className="button-row"><button type="button" disabled={!dirty} onClick={() => { choose('openai'); setModelsByService({}); }}>{t('ai.setup.reset')}</button><button type="submit" className="primary" disabled={!model || !secretDirty || !baseUrl}>{t('ai.setup.save')}</button></div>
       </fieldset>
     </form>
   </section>;
