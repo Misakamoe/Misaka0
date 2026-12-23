@@ -21,9 +21,8 @@ import { noticeBlock } from './rich.js';
 import { anonymousSenderOf, messageTopicId, sessionKey, type AiConfigInputField, type SessionStore } from './session.js';
 
 const PROTOCOLS: readonly AiProtocol[] = ['openai-responses', 'openai-chat-completions', 'anthropic-messages', 'google-generate-content'];
-const SEARCH_ENGINES: readonly AiSearchEngine[] = ['duckduckgo', 'searxng', 'tavily', 'brave', 'serper', 'exa', 'deepseek'];
 const EFFORT_CYCLE: readonly (AiReasoningEffort | undefined)[] = [undefined, 'low', 'medium', 'high', 'xhigh'];
-const SECRET_INPUT_FIELDS = new Set<AiConfigInputField>(['wizardKey', 'providerKey', 'searchKey']);
+const SECRET_INPUT_FIELDS = new Set<AiConfigInputField>(['wizardKey', 'providerKey']);
 const DEFAULT_BASE_URLS: Readonly<Record<AiProtocol, string>> = {
   'openai-responses': 'https://api.openai.com/v1',
   'openai-chat-completions': 'https://api.openai.com/v1',
@@ -68,7 +67,7 @@ interface PresetDraft {
 }
 
 interface View {
-  screen: 'home' | 'wizard_proto' | 'wizard' | 'providers' | 'provider' | 'presets' | 'preset' | 'search' | 'env_pick';
+  screen: 'home' | 'wizard_proto' | 'wizard' | 'providers' | 'provider' | 'presets' | 'preset' | 'env_pick';
   generation: number;
   allowed: string[];
   ready: boolean;
@@ -76,7 +75,7 @@ interface View {
   wizard?: WizardDraft;
   provider?: ProviderDraft;
   preset?: PresetDraft;
-  envTarget?: 'wizard' | 'provider' | 'search';
+  envTarget?: 'wizard' | 'provider';
   notice?: string;
   field?: AiConfigInputField;
 }
@@ -252,13 +251,10 @@ export function createAiConfigTelegramAdapter(bot: Bot, deps: Dependencies) {
         button('presets', t('bot:ai.cfg.presetsBtn')),
       );
       row(
-        button('search', t('bot:ai.cfg.searchBtn')),
         snap.settings.enabled
           ? button('toggle', t('bot:ai.disable'), 'danger')
           : button('toggle', t('bot:ai.cfg.enableBtn'), unconfigured ? undefined : 'success'),
-        button('refresh', t('bot:ai.refresh')),
       );
-      blocks.push({ type: 'buttons', buttons: [{ text: t('bot:modcfg.menuBtn'), callback_data: 'mc:menu' }] });
     } else if (v.screen === 'wizard_proto') {
       blocks.push({ type: 'paragraph', text: { type: 'bold', text: t('bot:ai.cfg.wizardTitle') } });
       blocks.push({ type: 'paragraph', text: t('bot:ai.cfg.pickProtocol') });
@@ -403,43 +399,6 @@ export function createAiConfigTelegramAdapter(bot: Bot, deps: Dependencies) {
       if (m.isNew) row(button('in:presetId', t('bot:ai.cfg.editId')));
       else if (snap.settings.presets.length > 1) row(button('mdel', t('bot:ai.cfg.delete'), 'danger'));
       row(button('msave', t('bot:ai.cfg.save'), 'success'), button('presets', t('bot:panels.back')));
-    } else if (v.screen === 'search') {
-      const s = snap.settings.search ?? { enabled: false, engine: 'duckduckgo' as const, maxResults: 5 };
-      const engine = resolveSearchEngine(s);
-      const needsKey = engine !== 'duckduckgo' && engine !== 'searxng';
-      const hasKey = Boolean(s.credentialRef && credMap.get(s.credentialRef));
-      blocks.push({ type: 'paragraph', text: { type: 'bold', text: t('bot:ai.cfg.search') } });
-      blocks.push({
-        type: 'table', is_bordered: true, is_striped: true, is_compact: true,
-        cells: [
-          [cell(t('bot:ai.cfg.item'), true), cell(t('bot:statsTable.value'), true)],
-          [cell(t('bot:ai.cfg.status')), cell(onOff(s.enabled))],
-          [cell(t('bot:ai.cfg.engine')), cell(ENGINE_LABELS[engine])],
-          ...(engine === 'searxng' ? [[cell('Base URL'), cell(s.baseUrl || t('bot:ai.cfg.unset'))]] : []),
-          ...(needsKey ? [[cell(t('bot:ai.cfg.key')), cell(s.credentialRef ? `${s.credentialRef} (${hasKey ? t('bot:ai.cfg.ready') : t('bot:ai.cfg.missing')})` : t('bot:ai.cfg.unset'))]] : []),
-        ],
-      });
-      if (v.notice) blocks.push(noticeBlock(v.notice, t('bot:panels.notice')));
-      row(button('stoggle', s.enabled ? t('bot:ai.cfg.turnOff') : t('bot:ai.cfg.turnOn'), s.enabled ? 'danger' : 'success'));
-      row(
-        button('se:0', ENGINE_LABELS.duckduckgo, engine === 'duckduckgo' ? 'primary' : undefined),
-        button('se:1', ENGINE_LABELS.searxng, engine === 'searxng' ? 'primary' : undefined),
-      );
-      row(
-        button('se:2', ENGINE_LABELS.tavily, engine === 'tavily' ? 'primary' : undefined),
-        button('se:3', ENGINE_LABELS.brave, engine === 'brave' ? 'primary' : undefined),
-        button('se:4', ENGINE_LABELS.serper, engine === 'serper' ? 'primary' : undefined),
-      );
-      row(
-        button('se:5', ENGINE_LABELS.exa, engine === 'exa' ? 'primary' : undefined),
-        button('se:6', ENGINE_LABELS.deepseek, engine === 'deepseek' ? 'primary' : undefined),
-      );
-      if (engine === 'searxng') {
-        row(button('in:searchBaseUrl', t('bot:ai.cfg.editUrl'), !s.baseUrl ? 'primary' : undefined));
-      } else if (needsKey) {
-        row(button('in:searchKey', t('bot:ai.cfg.editKey'), !hasKey ? 'primary' : undefined), ...(envRefs.length ? [button('env:search', t('bot:ai.cfg.pickEnv'))] : []));
-      }
-      row(button('home', t('bot:panels.back')));
     } else if (v.screen === 'env_pick') {
       blocks.push({ type: 'paragraph', text: { type: 'bold', text: t('bot:ai.cfg.pickEnv') } });
       if (!envRefs.length) {
@@ -448,7 +407,7 @@ export function createAiConfigTelegramAdapter(bot: Bot, deps: Dependencies) {
         const btns = envRefs.map((ref, idx) => button(`ev:${idx}`, ref));
         for (let i = 0; i < btns.length; i += 2) row(...btns.slice(i, i + 2));
       }
-      const backTarget = v.envTarget === 'provider' ? 'provider' : v.envTarget === 'search' ? 'search' : 'wizard';
+      const backTarget = v.envTarget === 'provider' ? 'provider' : 'wizard';
       row(button(backTarget, t('bot:panels.back')));
     }
 
@@ -577,7 +536,7 @@ export function createAiConfigTelegramAdapter(bot: Bot, deps: Dependencies) {
     v.notice = undefined;
     try {
       if (!op.startsWith('in:')) await clearPrompt(panel);
-      if (op === 'home' || op === 'refresh') {
+      if (op === 'home') {
         await loadSnapshot(ctx, panel);
         v.screen = 'home';
         await paint(panel);
@@ -863,39 +822,9 @@ export function createAiConfigTelegramAdapter(bot: Bot, deps: Dependencies) {
         await paint(panel);
         return true;
       }
-      if (op === 'search') {
-        await loadSnapshot(ctx, panel);
-        v.screen = 'search';
-        await paint(panel);
-        return true;
-      }
-      if (op === 'stoggle') {
-        const snap = await loadSnapshot(ctx, panel);
-        const next = structuredClone(snap.settings);
-        const s = { ...(next.search ?? { enabled: false, engine: 'duckduckgo' as const, maxResults: 5 }) };
-        s.enabled = !s.enabled;
-        next.search = s;
-        await saveSettings(ctx, panel, next);
-        await paint(panel);
-        return true;
-      }
-      if (op.startsWith('se:')) {
-        const engine = SEARCH_ENGINES[Number(op.slice(3))];
-        if (!engine) return true;
-        const snap = await loadSnapshot(ctx, panel);
-        const next = structuredClone(snap.settings);
-        const s = { ...(next.search ?? { enabled: true, engine, maxResults: 5 }) };
-        s.engine = engine;
-        s.enabled = engine === 'searxng' ? Boolean(s.baseUrl) : true;
-        next.search = s;
-        await saveSettings(ctx, panel, next);
-        v.notice = engine === 'searxng' && !s.baseUrl ? t('bot:ai.cfg.prompts.searchBaseUrl') : undefined;
-        await paint(panel);
-        return true;
-      }
       if (op.startsWith('env:')) {
         const target = op.slice(4);
-        if (target === 'wizard' || target === 'provider' || target === 'search') {
+        if (target === 'wizard' || target === 'provider') {
           v.envTarget = target;
           v.screen = 'env_pick';
           await paint(panel);
@@ -914,15 +843,6 @@ export function createAiConfigTelegramAdapter(bot: Bot, deps: Dependencies) {
           v.provider.credentialRef = ref;
           v.provider.apiKey = undefined;
           v.screen = 'provider';
-        } else if (v.envTarget === 'search') {
-          const snap = await loadSnapshot(ctx, panel);
-          const next = structuredClone(snap.settings);
-          const s = { ...(next.search ?? { enabled: true, engine: 'tavily' as const, maxResults: 5 }) };
-          s.credentialRef = ref;
-          s.enabled = true;
-          next.search = s;
-          await saveSettings(ctx, panel, next);
-          v.screen = 'search';
         }
         await paint(panel);
         return true;
@@ -969,17 +889,11 @@ export function createAiConfigTelegramAdapter(bot: Bot, deps: Dependencies) {
     const v = panel.value;
     v.notice = undefined;
     try {
-      if (field === 'wizardBaseUrl' || field === 'providerBaseUrl' || field === 'searchBaseUrl') {
+      if (field === 'wizardBaseUrl' || field === 'providerBaseUrl') {
         const parsed = parseHttpsBaseUrl(text);
         if (!parsed) throw new AppError('INVALID_INPUT');
         if (field === 'wizardBaseUrl' && v.wizard) v.wizard.baseUrl = parsed.baseUrl;
         else if (field === 'providerBaseUrl' && v.provider) v.provider.baseUrl = parsed.baseUrl;
-        else if (field === 'searchBaseUrl') {
-          const snap = await loadSnapshot(ctx, panel);
-          const next = structuredClone(snap.settings);
-          next.search = { ...(next.search ?? { enabled: true, engine: 'searxng' as const, maxResults: 5 }), engine: 'searxng', baseUrl: parsed.baseUrl, enabled: true };
-          await saveSettings(ctx, panel, next);
-        }
       } else if (field === 'wizardModel' || field === 'presetModel') {
         if (!MODEL_RE.test(text)) throw new AppError('INVALID_INPUT');
         if (field === 'wizardModel' && v.wizard) v.wizard.model = text;
@@ -992,7 +906,7 @@ export function createAiConfigTelegramAdapter(bot: Bot, deps: Dependencies) {
         } else if (field === 'presetId' && v.preset) {
           v.preset.id = text;
         }
-      } else if (field === 'wizardKey' || field === 'providerKey' || field === 'searchKey') {
+      } else if (field === 'wizardKey' || field === 'providerKey') {
         if (text.length > 4096 || /\s/u.test(text)) throw new AppError('INVALID_INPUT');
         if (field === 'wizardKey' && v.wizard) {
           v.wizard.apiKey = text;
@@ -1000,15 +914,6 @@ export function createAiConfigTelegramAdapter(bot: Bot, deps: Dependencies) {
         } else if (field === 'providerKey' && v.provider) {
           v.provider.apiKey = text;
           if (!v.provider.credentialRef.startsWith('vault:')) v.provider.credentialRef = `vault:${v.provider.id}`;
-        } else if (field === 'searchKey') {
-          const snap = await loadSnapshot(ctx, panel);
-          const next = structuredClone(snap.settings);
-          const s = { ...(next.search ?? { enabled: true, engine: 'tavily' as const, maxResults: 5 }) };
-          const ref = s.credentialRef?.startsWith('vault:') ? s.credentialRef : `vault:search-${resolveSearchEngine(s)}`;
-          s.credentialRef = ref;
-          s.enabled = true;
-          next.search = s;
-          await saveSettings(ctx, panel, next, [{ operation: 'replace', ref, value: text }]);
         }
       }
       await clearPrompt(panel);

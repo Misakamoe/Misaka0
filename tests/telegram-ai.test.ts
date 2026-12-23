@@ -1122,22 +1122,23 @@ describe('AI management panel lifecycle', () => {
     const oldDelete = control(message, 'Delete');
     await f.bot.handleUpdate(click(message, control(message, 'History')));
     expect(richText(message)).toBe('user (3)\nLiteral history');
-    await f.bot.handleUpdate(click(message, control(message, 'Refresh')));
     await f.bot.handleUpdate(click(message, control(message, translator('en')('bot:panels.next'))));
     expect(f.execute.mock.calls.at(-1)![2]).toEqual({ id: conversation.id, page: 10 });
-    expect(callbacks(message)).toHaveLength(3);
+    expect(callbacks(message)).toHaveLength(2);
     await f.bot.handleUpdate(click(message, control(message, 'First')));
     expect(f.execute.mock.calls.at(-1)![2]).toEqual({ id: conversation.id, page: 0 });
     await f.bot.handleUpdate(click(message, control(message, 'Conversations')));
     expect(control(message, 'Tea')).not.toBe(oldOpen);
     await f.bot.handleUpdate(click(message, oldDelete));
     expect(f.execute.mock.calls.map(call => call[1])).toEqual(['ai.conversations.list', 'ai.conversations.list', 'ai.conversations.history',
-      'ai.conversations.history', 'ai.conversations.history', 'ai.conversations.history', 'ai.conversations.list']);
+      'ai.conversations.history', 'ai.conversations.history', 'ai.conversations.list']);
     expect(f.messages).toHaveLength(1);
   });
 
   it('keeps read and reopened controls bound to the actor, bot, chat, actual topic and message', async () => {
-    const f = fixture(); await f.bot.handleUpdate(update('/tasks', { chat: -100, thread: 7 }));
+    const f = fixture();
+    f.execute.mockResolvedValue(success({ items: [], nextCursor: 10 }));
+    await f.bot.handleUpdate(update('/tasks', { chat: -100, thread: 7 }));
     const message = f.messages.at(-1)!; const data = callbacks(message)[0]!;
     for (const forged of [click(message, data, 4), click({ ...message, message_thread_id: 8 }, data),
       click({ ...message, is_topic_message: false }, data), click({ ...message, message_id: 99999 }, data),
@@ -1186,12 +1187,13 @@ describe('AI management panel lifecycle', () => {
   });
 
   it('recovers a failed read render with only fresh navigation, not stale mutation controls', async () => {
-    const f = fixture(); f.execute.mockResolvedValue(success({ items: [conversation], nextCursor: null }));
+    const f = fixture();
+    f.execute.mockImplementation(async (_ctx, _action, input) => success({ items: [conversation], nextCursor: (input as { page?: number }).page ? null : 10 }));
     await f.bot.handleUpdate(update('/chats'));
     const message = f.messages.at(-1)!; const stale = control(message, 'Tea');
     let fail = true;
     f.intercept(async method => { if (method === 'editMessageText' && fail) { fail = false; throw new Error('lost edit response'); } });
-    await f.bot.handleUpdate(click(message, control(message, 'Refresh')));
+    await f.bot.handleUpdate(click(message, control(message, translator('en')('bot:panels.next'))));
     expect(richText(message)).toBe(translator('en')('bot:ai.operationFailed', { error: translator('en')('common:errors.UNAVAILABLE') }));
     expect(callbacks(message)).toHaveLength(1);
     await f.bot.handleUpdate(click(message, stale));
@@ -1217,10 +1219,11 @@ describe('AI management panel lifecycle', () => {
 
   it.each(['expired', 'cancelled'] as const)('never resurrects a %s manager after a slow read finishes', async reason => {
     vi.useFakeTimers(); const f = fixture(true); const adapter = f.adapter as ReturnType<typeof createAiTelegramAdapter>;
+    f.execute.mockResolvedValueOnce(success({ items: [conversation], nextCursor: 10 }));
     await adapter.command(f.context(update('/chats')), 'chats', '');
     const message = f.messages.at(-1)!; const gate = Promise.withResolvers<ActionResult>();
     f.execute.mockImplementationOnce(() => gate.promise);
-    const read = adapter.callback(f.context(click(message, control(message, 'Refresh'))));
+    const read = adapter.callback(f.context(click(message, control(message, translator('en')('bot:panels.next')))));
     await vi.advanceTimersByTimeAsync(0);
     if (reason === 'expired') await vi.advanceTimersByTimeAsync(1_800_001);
     else await adapter.cancel(f.context(update('/cancel')));
@@ -1233,10 +1236,11 @@ describe('AI management panel lifecycle', () => {
 
   it('serializes expiry cleanup after an already in-flight read edit', async () => {
     vi.useFakeTimers(); const f = fixture(true); const adapter = f.adapter as ReturnType<typeof createAiTelegramAdapter>;
+    f.execute.mockResolvedValueOnce(success({ items: [conversation], nextCursor: 10 }));
     await adapter.command(f.context(update('/chats')), 'chats', '');
     const message = f.messages.at(-1)!; const gate = Promise.withResolvers<void>(); let first = true;
     f.intercept(async method => { if (method === 'editMessageText' && first) { first = false; await gate.promise; } });
-    const read = adapter.callback(f.context(click(message, control(message, 'Refresh'))));
+    const read = adapter.callback(f.context(click(message, control(message, translator('en')('bot:panels.next')))));
     await vi.advanceTimersByTimeAsync(0);
     await vi.advanceTimersByTimeAsync(1_800_001);
     gate.resolve(); await read; await vi.advanceTimersByTimeAsync(0);
@@ -1271,8 +1275,6 @@ describe('AI management panel lifecycle', () => {
     await f.bot.handleUpdate(update(`/${command}`));
     const message = f.messages.at(-1)!;
     await f.bot.handleUpdate(click(message, control(message, translator('en')('bot:panels.next'))));
-    expect(f.execute.mock.calls.at(-1)![2]).toEqual({ page: 12 });
-    await f.bot.handleUpdate(click(message, control(message, 'Refresh')));
     expect(f.execute.mock.calls.at(-1)![2]).toEqual({ page: 12 });
     await f.bot.handleUpdate(click(message, control(message, 'First')));
     expect(f.execute.mock.calls.at(-1)![2]).toEqual({ page: 0 });
@@ -1324,10 +1326,12 @@ describe('AI management panel lifecycle', () => {
   });
 
   it.each([0, -1, Number.MAX_SAFE_INTEGER + 1])('rejects an invalid next cursor %s without exposing new controls', async nextCursor => {
-    const f = fixture(); await f.bot.handleUpdate(update('/tasks'));
+    const f = fixture();
+    f.execute.mockResolvedValueOnce(success({ items: [], nextCursor: 10 }));
+    await f.bot.handleUpdate(update('/tasks'));
     const message = f.messages.at(-1)!;
     f.execute.mockResolvedValueOnce(success({ items: [], nextCursor }));
-    await f.bot.handleUpdate(click(message, control(message, 'Refresh')));
+    await f.bot.handleUpdate(click(message, control(message, translator('en')('bot:panels.next'))));
     expect(richText(message)).toContain(translator('en')('common:errors.INVALID_OUTPUT'));
     expect(callbacks(message)).toHaveLength(1);
   });

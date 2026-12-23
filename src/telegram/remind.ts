@@ -221,7 +221,7 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
         if (list.page + 1 < list.totalPages) nav.push(btn(t('bot:panels.next'), `pg:${list.page + 1}`));
         rows.push(nav);
       }
-      rows.push([btn(t('common:actions.refresh'), 'ref'), btn(t('common:actions.close'), 'cls')]);
+      rows.push([btn(t('common:actions.close'), 'cls')]);
       addRows(rows);
     } else if (v.screen === 'new') {
       title(t('bot:remind.newTitle'));
@@ -437,7 +437,7 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
     try {
       panel.value.notice = undefined;
       if (op === 'cls') { await panels.close(panel, 'used'); return; }
-      if (op === 'home' || op === 'ref' || op === 'pg') { await refreshList(inv, panel, op === 'pg' ? Number(args[0]) : panel.value.page); return; }
+      if (op === 'home' || op === 'pg') { await refreshList(inv, panel, op === 'pg' ? Number(args[0]) : panel.value.page); return; }
       if (op === 'tg') { unwrap(await deps.executor.execute<RemindView>(inv, 'remind.toggle', { id: args[0], revision: Number(args[1]) })); await refreshList(inv, panel, panel.value.page); return; }
       if (op === 'dl') {
         const result = await deps.executor.execute(inv, 'remind.delete', { id: args[0], revision: Number(args[1]) });

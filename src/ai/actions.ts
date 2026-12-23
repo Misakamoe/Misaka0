@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { aiBrowserRunAccountIdSchema, aiBrowserRunModeSchema, aiBusyPolicySchema, aiConversationNewInputSchema, aiConversationPageSchema, aiConversationSchema, aiCredentialRefSchema, aiCredentialValueSchema, aiCrossSessionTools, aiCustomHeadersSchema, aiEndpointSchema, aiFetchHeadersSchema, aiInteractiveBudget, aiMemoryNameSchema, aiMemoryPageSchema, aiMemorySchema,
-  aiMemoryScopeSchema, aiProtocolSchema, aiReasoningEffortSchema, aiSearchEngineSchema, aiSessionModeSchema, aiTurnPageSchema, defaultPresetTools, isSpecialistPreset, MAX_AI_SEARCH_RESULTS, resolveSearchEngine, type AiCredentialChange } from '../../shared/schemas/ai.js';
+  aiMemoryScopeSchema, aiProtocolSchema, aiReasoningEffortSchema, aiRetrievalProviderSchema, aiSearchEngineSchema, aiSessionModeSchema, aiTurnPageSchema, defaultPresetTools, isSpecialistPreset, MAX_AI_SEARCH_RESULTS, resolveSearchEngine, type AiCredentialChange } from '../../shared/schemas/ai.js';
 import { aiAdminConversationHistoryInputSchema, aiAdminConversationHistorySchema, aiAdminConversationListInputSchema, aiAdminConversationListSchema,
   aiAdminConversationMutationSchema, aiAdminConversationRenameSchema, aiAdminMemoryDeleteInputSchema, aiAdminMemoryListInputSchema, aiAdminMemoryPageSchema,
   aiAdminMemorySaveInputSchema, aiAdminMemorySchema, aiAdminSecretUpdateSchema, aiAdminSettingsUpdateSchema, aiAdminSnapshotSchema,
@@ -29,7 +29,7 @@ const retrievalMedia = z.strictObject({
 const retrievalOutput = z.strictObject({ trust: z.literal('untrusted'), results: z.array(retrievalItem).max(MAX_AI_SEARCH_RESULTS),
   citations: z.array(z.strictObject({ id: z.string(), url: z.string(), title: z.string() })).max(MAX_AI_SEARCH_RESULTS), truncated: z.boolean(),
   media: retrievalMedia.optional(),
-  usage: z.strictObject({ provider: aiSearchEngineSchema, operation: z.enum(['search', 'fetch']), requests: z.literal(1), billable: z.boolean() }) });
+  usage: z.strictObject({ provider: aiRetrievalProviderSchema, operation: z.enum(['search', 'fetch']), requests: z.literal(1), billable: z.boolean() }) });
 
 const aiRuntimeHealthSchema = z.strictObject({
   initializationError: z.string().max(64).optional(),
@@ -362,8 +362,21 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
       else if (input.defaultPresetId !== undefined) next.defaultPresetId = input.defaultPresetId;
       if (input.search) {
         const search = { ...(next.search ?? { enabled: false, engine: 'duckduckgo' as const, maxResults: 5 }) };
+        const prevEngine = resolveSearchEngine(search);
         if (input.search.enabled !== undefined) search.enabled = input.search.enabled;
         if (input.search.engine !== undefined) search.engine = input.search.engine;
+        const engineName = resolveSearchEngine(search);
+        const engineChanged = engineName !== prevEngine;
+        if (engineChanged) {
+          if (input.search.baseUrl === undefined) delete search.baseUrl;
+          if (input.search.providerId === undefined && engineName !== 'deepseek') delete search.providerId;
+          if (input.search.credentialRef === undefined) {
+            if (engineName === 'duckduckgo') delete search.credentialRef;
+            else if (search.credentialRef && /^vault:search-[a-z]+$/.test(search.credentialRef) && search.credentialRef !== `vault:search-${engineName}`) {
+              delete search.credentialRef;
+            }
+          }
+        }
         if (input.search.providerId === null) delete search.providerId;
         else if (input.search.providerId !== undefined) search.providerId = input.search.providerId;
         if (input.search.maxResults !== undefined) search.maxResults = input.search.maxResults;
@@ -372,8 +385,9 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
         if (input.search.credentialRef === null) delete search.credentialRef;
         else if (input.search.credentialRef !== undefined) search.credentialRef = input.search.credentialRef;
         if (input.search.apiKey) {
-          const engineName = search.engine ?? 'duckduckgo';
-          const ref = search.credentialRef?.startsWith('vault:') ? search.credentialRef : `vault:search-${engineName}`;
+          const ownVaultRef = search.credentialRef?.startsWith('vault:')
+            && (!/^vault:search-[a-z]+$/.test(search.credentialRef) || search.credentialRef === `vault:search-${engineName}`);
+          const ref = ownVaultRef ? search.credentialRef! : `vault:search-${engineName}`;
           search.credentialRef = ref;
           queueVaultKey(ref, input.search.apiKey);
         }

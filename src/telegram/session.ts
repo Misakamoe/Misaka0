@@ -80,7 +80,7 @@ export function sessionKey(ctx: Context): string | undefined {
 export type SubconvInputField = 'source' | 'backend' | 'remoteConfig' | 'include' | 'exclude' | 'filename' | 'customParams';
 export type ShuoInputField = 'source' | 'tags';
 export type RemindInputField = 'text' | 'time' | 'interval';
-export type AiConfigInputField = 'wizardBaseUrl' | 'wizardModel' | 'wizardKey' | 'providerId' | 'providerBaseUrl' | 'providerKey' | 'presetId' | 'presetModel' | 'searchBaseUrl' | 'searchKey';
+export type AiConfigInputField = 'wizardBaseUrl' | 'wizardModel' | 'wizardKey' | 'providerId' | 'providerBaseUrl' | 'providerKey' | 'presetId' | 'presetModel';
 export type ModuleConfigInputField =
   | 'qweatherKey' | 'qweatherHost' | 'openWeatherKey'
   | 'exchangeRateKey' | 'coinGeckoKey'

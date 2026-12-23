@@ -192,8 +192,12 @@
         "enable": "Cloudflare Browser Run を有効化",
         "mode": "使用モード",
         "modes": {
-          "auto": "Auto（通常は HTTP を優先し、JS シェルやブロック時のみフォールバック）",
-          "always": "Browser Run のみ（すべての Web 取得を Cloudflare 経由で実行）"
+          "auto": "Auto（自動フォールバック）",
+          "always": "Browser Run のみ"
+        },
+        "modeHelp": {
+          "auto": "通常は高速な純 HTTP を優先し、JS シェルやブロック時のみ Cloudflare にフォールバックします",
+          "always": "すべての Web ページ取得を Cloudflare Browser Run 経由で実行します（画像直リンクを除く）"
         },
         "accountId": "Cloudflare Account ID",
         "accountIdPlaceholder": "32 文字の Cloudflare Account ID",

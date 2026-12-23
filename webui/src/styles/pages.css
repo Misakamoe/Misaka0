@@ -434,6 +434,8 @@
   padding: 20px 22px;
   border-radius: var(--radius-md);
   margin-bottom: 16px;
+  min-width: 0;
+  max-width: 100%;
 }
 .log-line h2, .log-line h3 { font-size: .92rem; font-weight: 620; margin-bottom: 8px; }
 .log-line p { font-size: .85rem; margin-bottom: 0; }
@@ -1037,6 +1039,7 @@ input[type='file']::file-selector-button:hover {
   margin-bottom: 20px;
 }
 .ai-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.ai-form-grid > * { min-width: 0; }
 .ai-form-grid .full { grid-column: 1 / -1; }
 .ai-form-grid input:not([type='checkbox']), .ai-form-grid select, .ai-form-grid textarea { width: 100%; }
 .ai-check-row {
@@ -1251,11 +1254,11 @@ dialog::backdrop {
   .bento-card { padding: 16px 18px; }
   .seg-digit { width: 22px; height: 36px; }
   .seg-clock-group { gap: 4px; }
-  .modules-grid { grid-template-columns: 1fr; }
+  .modules-grid { grid-template-columns: minmax(0, 1fr); }
   .module-card-head { flex-wrap: wrap; }
   .ai-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); width: 100%; }
   .ai-tabs button { width: 100%; padding: 7px 8px; font-size: .78rem; }
-  .ai-form-grid { grid-template-columns: 1fr; }
+  .ai-form-grid { grid-template-columns: minmax(0, 1fr); }
   .ai-overview { padding: 15px 16px; }
   .authorize-form { flex-direction: column; gap: 12px; padding: 16px; }
   .authorize-form > div { width: 100%; max-width: none; }

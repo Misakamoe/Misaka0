@@ -15,6 +15,7 @@ export class AiProtocolError extends Error {
     readonly billable: boolean | 'unknown' = 'unknown',
     readonly detail?: string,
     readonly attempt?: number,
+    readonly retryAfterMs?: number,
   ) { super(code); }
 }
 export function protocolErrorCode(error: AiProtocolError): ErrorCode {
@@ -330,9 +331,11 @@ export function createAiTransport(dependencies: AiTransportDependencies = {}): A
             errSize += Math.min(chunk.length, remaining);
           }
           const rawErr = Buffer.concat(errChunks, errSize).toString('utf8');
-          const parsedErr = JSON.parse(rawErr) as { error?: { type?: unknown; code?: unknown } };
+          const parsedErr = JSON.parse(rawErr) as { error?: { type?: unknown; code?: unknown }; errors?: Array<{ code?: unknown }> };
+          const firstCfCode = parsedErr?.errors?.[0]?.code;
           const tag = typeof parsedErr?.error?.code === 'string' ? parsedErr.error.code
-            : typeof parsedErr?.error?.type === 'string' ? parsedErr.error.type : undefined;
+            : typeof parsedErr?.error?.type === 'string' ? parsedErr.error.type
+              : typeof firstCfCode === 'number' || typeof firstCfCode === 'string' ? String(firstCfCode) : undefined;
           if (tag) {
             const safeTag = tag.replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 48);
             if (safeTag) errorTag = `http_${response.status}:${safeTag}`;
@@ -340,6 +343,7 @@ export function createAiTransport(dependencies: AiTransportDependencies = {}): A
         } catch {}
         const errCode = response.status === 401 || response.status === 403 ? 'AUTH'
           : response.status === 402 || response.status === 429 ? 'QUOTA' : 'NETWORK';
+        const retryAfterMs = response.status === 429 ? parseRetryAfterMs(response.headers['retry-after']) : undefined;
         dependencies.onDiagnostic?.({
           stage: 'failed',
           host: url.hostname,
@@ -349,7 +353,7 @@ export function createAiTransport(dependencies: AiTransportDependencies = {}): A
           attempt: attempts,
           durationMs: Date.now() - requestStartedAt,
         });
-        throw new AiProtocolError(errCode, response.status, 'unknown', errorTag, attempts);
+        throw new AiProtocolError(errCode, response.status, 'unknown', errorTag, attempts, retryAfterMs);
       }
       const encoding = response.headers['content-encoding'];
       if (encoding && encoding.trim().toLowerCase() !== 'identity') throw new AiProtocolError('UNSUPPORTED');

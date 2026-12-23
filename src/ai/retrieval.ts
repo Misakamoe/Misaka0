@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { decodeHTML } from 'entities';
 import { DomUtils, parseDocument } from 'htmlparser2';
 import { z } from 'zod';
-import { aiFetchHeadersSchema, MAX_AI_SEARCH_RESULTS, MAX_AI_UPLOAD_BYTES, type AiBrowserRunMode, type AiSearchEngine } from '../../shared/schemas/ai.js';
+import { aiFetchHeadersSchema, MAX_AI_SEARCH_RESULTS, MAX_AI_UPLOAD_BYTES, type AiBrowserRunMode, type AiRetrievalProvider, type AiSearchEngine } from '../../shared/schemas/ai.js';
 import { abortable, networkGet, NetworkError, normalizePublicUrl, publicAddress, readBody, resolveFeedAddresses, type NetworkTransport } from '../network.js';
 import { AiProtocolError, createAiTransport, type AiTransport } from './transport.js';
 import { detectImageMimeStrict } from './file-formats.js';
@@ -29,11 +29,12 @@ export interface BrowserRunConfig {
   accountId: string;
   apiToken: string;
   baseUrl?: string;
+  retryDelayMs?: number;
 }
 export type DeepSeekSearchInput = z.input<typeof deepSeekSearchInputSchema>;
 export type DeepSeekFetchInput = z.input<typeof deepSeekFetchInputSchema>;
 export interface RetrievalCitation { id: string; url: string; title: string }
-export interface RetrievalUsage { billable: boolean; requests: 1; provider: AiSearchEngine; operation: 'search' | 'fetch' }
+export interface RetrievalUsage { billable: boolean; requests: 1; provider: AiRetrievalProvider; operation: 'search' | 'fetch' }
 export interface FetchedMediaPayload { name: string; mimeType: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif'; bytes: Buffer }
 export interface RetrievalMediaSummary { reference?: string; name: string; mimeType: string; size: number; expiresAt?: string }
 export interface RetrievalResult {
@@ -57,7 +58,7 @@ function safeUrl(value: string): string | undefined {
   } catch { return; }
 }
 
-function project(provider: AiSearchEngine, operation: 'search' | 'fetch', values: RawItem[], billable: boolean): RetrievalResult {
+function project(provider: AiRetrievalProvider, operation: 'search' | 'fetch', values: RawItem[], billable: boolean): RetrievalResult {
   const result: RetrievalResult = { trust: 'untrusted', results: [], citations: [], truncated: false,
     usage: { provider, operation, requests: 1, billable } };
   let remaining = 128 * 1024;
@@ -242,7 +243,24 @@ async function resolvePublicHost(
   lookup?: (hostname: string, signal: AbortSignal) => Promise<LookupAddress[]>,
 ): Promise<LookupAddress[]> {
   const clean = hostname.replace(/^\[|\]$/g, '');
-  const addresses = isIP(clean) ? [{ address: clean, family: isIP(clean) }] : await abortable((lookup ?? resolveFeedAddresses)(clean, signal), signal);
+  let addresses: LookupAddress[];
+  try {
+    addresses = isIP(clean)
+      ? [{ address: clean, family: isIP(clean) }]
+      : await abortable((lookup ?? resolveFeedAddresses)(clean, signal), signal);
+  } catch (error) {
+    if (error instanceof AiProtocolError) throw error;
+    if (error instanceof NetworkError) {
+      if (error.code === 'UNSAFE_URL') throw new AiProtocolError('UNSAFE_URL', undefined, false);
+      if (error.code === 'TIMEOUT') throw new AiProtocolError(signal.aborted ? 'CANCELLED' : 'TIMEOUT', undefined, false);
+      throw new AiProtocolError('NETWORK', error.status, false, 'dns_failed');
+    }
+    if (signal.aborted) throw new AiProtocolError('CANCELLED', undefined, false);
+    const errCode = typeof (error as { code?: unknown })?.code === 'string'
+      ? (error as { code: string }).code.replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 48)
+      : 'dns_failed';
+    throw new AiProtocolError('NETWORK', undefined, false, errCode || 'dns_failed');
+  }
   if (!addresses.length || addresses.length > 32 || addresses.some(item => !publicAddress(item.address) || isIP(item.address) !== item.family)) {
     throw new AiProtocolError('UNSAFE_URL', undefined, false);
   }
@@ -644,7 +662,7 @@ async function extractHtmlWithDefuddle(
   };
 }
 
-type RetrievalDiagnostic = (event: { engine: AiSearchEngine; stage: string; host: string; httpStatus?: number; code: string; detail?: string }) => void;
+type RetrievalDiagnostic = (event: { engine: AiRetrievalProvider; stage: string; host: string; httpStatus?: number; code: string; detail?: string }) => void;
 
 export function needsBrowserRendering(html: string, extractedContent: string): boolean {
   if (!/<script\b/i.test(html)) return false;
@@ -687,9 +705,70 @@ const browserRunMarkdownResponseSchema = z.object({
   result: z.string().optional(),
 });
 
+const BROWSER_RUN_DEFAULT_RETRY_MS = 10_500;
+const BROWSER_RUN_MIN_RETRY_MS = 1_500;
+const BROWSER_RUN_MAX_RETRY_MS = 12_000;
+const BROWSER_RUN_RETRY_CEILING_MS = 15_000;
+
+function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.reject(new AiProtocolError('CANCELLED', undefined, false));
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const onAbort = () => { clearTimeout(timer); reject(new AiProtocolError('CANCELLED', undefined, false)); };
+    const timer = setTimeout(() => { signal.removeEventListener('abort', onAbort); resolve(); }, ms);
+    timer.unref();
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+async function runBrowserRunRequest<T>(
+  stage: 'browser_run_markdown' | 'browser_run_screenshot',
+  host: string,
+  browserRun: BrowserRunConfig,
+  signal: AbortSignal,
+  onDiagnostic: RetrievalDiagnostic | undefined,
+  execute: () => Promise<T>,
+): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await execute();
+    } catch (error) {
+      if (attempt === 0 && !signal.aborted && error instanceof AiProtocolError && error.code === 'QUOTA') {
+        const retryAfter = error.retryAfterMs;
+        if (retryAfter === undefined || retryAfter <= BROWSER_RUN_RETRY_CEILING_MS) {
+          const delayMs = browserRun.retryDelayMs !== undefined
+            ? browserRun.retryDelayMs
+            : Math.min(BROWSER_RUN_MAX_RETRY_MS, Math.max(BROWSER_RUN_MIN_RETRY_MS, retryAfter ?? BROWSER_RUN_DEFAULT_RETRY_MS));
+          onDiagnostic?.({
+            engine: 'cloudflare-browser-run',
+            stage: `${stage}_retry`,
+            host,
+            ...(error.status !== undefined ? { httpStatus: error.status } : {}),
+            code: 'QUOTA',
+            detail: `retry_after_ms=${delayMs}`,
+          });
+          await sleepAbortable(delayMs, signal);
+          continue;
+        }
+      }
+      if (!signal.aborted) {
+        const status = error instanceof AiProtocolError ? error.status : undefined;
+        onDiagnostic?.({
+          engine: 'cloudflare-browser-run',
+          stage,
+          host,
+          ...(status !== undefined ? { httpStatus: status } : {}),
+          code: error instanceof AiProtocolError ? error.code : 'NETWORK',
+          ...(error instanceof AiProtocolError && error.detail ? { detail: error.detail } : {}),
+        });
+      }
+      throw error;
+    }
+  }
+}
+
 async function fetchWithBrowserRunMarkdown(
   rawUrl: string,
-  provider: AiSearchEngine,
   browserRun: BrowserRunConfig,
   options: {
     signal: AbortSignal;
@@ -700,60 +779,43 @@ async function fetchWithBrowserRunMarkdown(
 ): Promise<RetrievalResult> {
   const url = safeUrl(rawUrl);
   if (!url) throw new AiProtocolError('UNSAFE_URL', undefined, false);
-  await resolvePublicHost(new URL(url).hostname, options.signal, options.lookup);
+  const host = new URL(url).hostname;
   const { origin, basePath } = endpointParts(browserRun.baseUrl ?? '', 'https://api.cloudflare.com', '/client/v4');
   const path = `${basePath}/accounts/${encodeURIComponent(browserRun.accountId)}/browser-run/markdown`;
   const headers = { authorization: `Bearer ${browserRun.apiToken}` };
   const body = { url, gotoOptions: { waitUntil: 'networkidle2', timeout: 25_000 } };
   const limits = { requestBytes: 16_384, responseBytes: 2 * 1024 * 1024, timeoutMs: 45_000 };
-  let value: unknown;
-  let msUsed: string | undefined;
-  try {
+  const { value, msUsed } = await runBrowserRunRequest('browser_run_markdown', host, browserRun, options.signal, options.onDiagnostic, async () => {
+    await resolvePublicHost(host, options.signal, options.lookup);
     if (options.transport.request) {
       const response = await options.transport.request({
         method: 'POST', origin, path, headers, body,
       }, { signal: options.signal, limits });
-      value = response.value;
       const rawMs = response.headers['x-browser-ms-used'];
-      msUsed = Array.isArray(rawMs) ? rawMs[0] : rawMs;
-    } else {
-      value = await options.transport.post({ origin, path, headers, body }, { signal: options.signal, limits });
+      return { value: response.value, msUsed: Array.isArray(rawMs) ? rawMs[0] : rawMs };
     }
-  } catch (error) {
-    if (!options.signal.aborted) {
-      const status = error instanceof AiProtocolError ? error.status : undefined;
-      options.onDiagnostic?.({
-        engine: provider,
-        stage: 'browser_run_markdown',
-        host: new URL(url).hostname,
-        ...(status !== undefined ? { httpStatus: status } : {}),
-        code: error instanceof AiProtocolError ? error.code : 'NETWORK',
-        ...(error instanceof AiProtocolError && error.detail ? { detail: error.detail } : {}),
-      });
-    }
-    throw error;
-  }
+    return { value: await options.transport.post({ origin, path, headers, body }, { signal: options.signal, limits }), msUsed: undefined };
+  });
   const parsed = browserRunMarkdownResponseSchema.safeParse(value);
   if (!parsed.success || !parsed.data.success || typeof parsed.data.result !== 'string') {
     throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', 'browser_run_markdown');
   }
   if (msUsed) {
     options.onDiagnostic?.({
-      engine: provider,
+      engine: 'cloudflare-browser-run',
       stage: 'browser_run_markdown',
-      host: new URL(url).hostname,
+      host,
       code: 'OK',
       detail: `browser_ms=${msUsed}`,
     });
   }
   const content = parsed.data.result.trim();
   const title = /^\s*#\s+(.+?)\s*$/m.exec(content)?.[1]?.trim() ?? '';
-  return project(provider, 'fetch', [{ url, title, snippet: '', summary: '', content }], true);
+  return project('cloudflare-browser-run', 'fetch', [{ url, title, snippet: '', summary: '', content }], true);
 }
 
 async function fetchWithBrowserRunScreenshot(
   rawUrl: string,
-  provider: AiSearchEngine,
   browserRun: BrowserRunConfig,
   options: {
     signal: AbortSignal;
@@ -764,31 +826,18 @@ async function fetchWithBrowserRunScreenshot(
 ): Promise<RetrievalResult> {
   const url = safeUrl(rawUrl);
   if (!url) throw new AiProtocolError('UNSAFE_URL', undefined, false);
-  await resolvePublicHost(new URL(url).hostname, options.signal, options.lookup);
+  const host = new URL(url).hostname;
   if (!options.transport.request) throw new AiProtocolError('UNSUPPORTED', undefined, false);
   const { origin, basePath } = endpointParts(browserRun.baseUrl ?? '', 'https://api.cloudflare.com', '/client/v4');
   const path = `${basePath}/accounts/${encodeURIComponent(browserRun.accountId)}/browser-run/screenshot`;
   const headers = { authorization: `Bearer ${browserRun.apiToken}` };
   const body = { url, viewport: { width: 1280, height: 800 }, screenshotOptions: { type: 'png' } };
-  let response: Awaited<ReturnType<NonNullable<AiTransport['request']>>>;
-  try {
-    response = await options.transport.request({
+  const response = await runBrowserRunRequest('browser_run_screenshot', host, browserRun, options.signal, options.onDiagnostic, async () => {
+    await resolvePublicHost(host, options.signal, options.lookup);
+    return options.transport.request!({
       method: 'POST', origin, path, headers, body, responseType: 'bytes',
     }, { signal: options.signal, limits: { requestBytes: 16_384, responseBytes: MAX_AI_UPLOAD_BYTES, timeoutMs: 45_000 } });
-  } catch (error) {
-    if (!options.signal.aborted) {
-      const status = error instanceof AiProtocolError ? error.status : undefined;
-      options.onDiagnostic?.({
-        engine: provider,
-        stage: 'browser_run_screenshot',
-        host: new URL(url).hostname,
-        ...(status !== undefined ? { httpStatus: status } : {}),
-        code: error instanceof AiProtocolError ? error.code : 'NETWORK',
-        ...(error instanceof AiProtocolError && error.detail ? { detail: error.detail } : {}),
-      });
-    }
-    throw error;
-  }
+  });
   const bytes = Buffer.isBuffer(response.value) ? response.value : undefined;
   const detectedImage = bytes ? detectImageMimeStrict(bytes) : undefined;
   if (!bytes || !detectedImage) {
@@ -798,16 +847,16 @@ async function fetchWithBrowserRunScreenshot(
   const msUsed = Array.isArray(rawMs) ? rawMs[0] : rawMs;
   if (msUsed) {
     options.onDiagnostic?.({
-      engine: provider,
+      engine: 'cloudflare-browser-run',
       stage: 'browser_run_screenshot',
-      host: new URL(url).hostname,
+      host,
       code: 'OK',
       detail: `browser_ms=${msUsed}`,
     });
   }
   const name = screenshotFileName(url, detectedImage);
   const summary = `Captured webpage screenshot ${name} (${detectedImage}, ${bytes.byteLength} bytes).`;
-  const projected = project(provider, 'fetch', [{ url, title: name, snippet: '', summary, content: '' }], true);
+  const projected = project('cloudflare-browser-run', 'fetch', [{ url, title: name, snippet: '', summary, content: '' }], true);
   projected.fetchedMedia = { name, mimeType: detectedImage, bytes };
   return projected;
 }
@@ -894,7 +943,7 @@ async function fetchWithBrowserRunPolicy(
 
   if (render === 'screenshot') {
     if (!browserRun) throw new AiProtocolError('UNSUPPORTED', undefined, false, 'browser_run_not_configured');
-    return fetchWithBrowserRunScreenshot(url, provider, browserRun, {
+    return fetchWithBrowserRunScreenshot(url, browserRun, {
       signal: options.signal,
       transport: options.transport,
       lookup: options.lookup,
@@ -913,7 +962,7 @@ async function fetchWithBrowserRunPolicy(
   }
 
   if (render === 'browser' || (browserRun.mode === 'always' && !isDirectImageUrl(url))) {
-    return fetchWithBrowserRunMarkdown(url, provider, browserRun, {
+    return fetchWithBrowserRunMarkdown(url, browserRun, {
       signal: options.signal,
       transport: options.transport,
       lookup: options.lookup,
@@ -943,7 +992,7 @@ async function fetchWithBrowserRunPolicy(
   }
 
   try {
-    const rendered = await fetchWithBrowserRunMarkdown(url, provider, browserRun, {
+    const rendered = await fetchWithBrowserRunMarkdown(url, browserRun, {
       signal: options.signal,
       transport: options.transport,
       lookup: options.lookup,

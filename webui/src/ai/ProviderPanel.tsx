@@ -373,7 +373,7 @@ export function ProviderPanel({
         </div>
         <div>
           <label htmlFor="ai-provider-cred-name">{t(credMode === 'vault' ? 'ai.providers.vaultName' : 'ai.providers.envName')}</label>
-          <input id="ai-provider-cred-name" value={credName} disabled={disabled || testing} placeholder={credMode === 'vault' ? 'openai' : 'OPENAI'} onChange={event => setCredName(event.target.value)} />
+          <input id="ai-provider-cred-name" value={credName} autoComplete="off" spellCheck={false} disabled={disabled || testing} placeholder={credMode === 'vault' ? 'openai' : 'OPENAI'} onChange={event => setCredName(event.target.value)} />
           <p className="help"><code>{currentCredRef}</code> {existingCred?.hasValue ? `· ${t('ai.present')}` : `· ${t('ai.absent')}`}</p>
         </div>
         {credMode === 'vault' && <div className="full">

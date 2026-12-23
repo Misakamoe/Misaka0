@@ -5,7 +5,6 @@
     "home": "返回主页",
     "new": "发布动态",
     "list": "动态列表",
-    "refresh": "刷新",
     "target": "目标：仓库 / 分支 / 路径",
     "status": "状态：{{enabled}} · Token：{{credential}}",
     "on": "已启用",
@@ -204,7 +203,7 @@
     }
   },
   "modcfg": {
-    "title": "⚙️ 模块与数据源配置",
+    "title": "⚙️ 模块配置",
     "subtitle": "选择要配置的模块：",
     "reopen": "打开模块配置",
     "expired": "模块配置面板已过期，请点击下方按钮重新打开",
@@ -285,7 +284,7 @@
       "mailDomains": "请发送允许的收件域名（逗号或空格分隔，例如 example.com, mail.example.com）：",
       "mailWebhookSecret": "请发送 Webhook HMAC 密钥（至少 16 位，发送后消息会自动删除）："
     },
-    "menuBtn": "模块与数据源配置",
+    "menuBtn": "模块配置",
     "mail": "邮箱",
     "mailDomains": "收件域名",
     "mailDefaultDomain": "默认域名",
@@ -310,7 +309,6 @@
     "approvalAccepted": "已确认，继续执行...",
     "operationFailed": "操作失败：{{error}}",
     "unknown": "结果未能确认，请先检查当前状态",
-    "refresh": "刷新",
     "firstPage": "首页",
     "proposal": "待确认参数：",
     "largeProposal": "完整参数见上方 proposed-action.json",
@@ -369,7 +367,6 @@
       "wizardTitle": "⚡ AI 快速向导",
       "providersBtn": "供应商",
       "presetsBtn": "预设",
-      "searchBtn": "联网搜索",
       "enableBtn": "启用 AI",
       "pickProtocol": "请选择 AI 服务商协议：",
       "editUrl": "Base URL",
@@ -401,9 +398,7 @@
         "providerBaseUrl": "请发送供应商 HTTPS Base URL：",
         "providerKey": "请发送供应商 API Key：",
         "presetId": "请发送预设 ID（字母开头，可含数字、下划线、连字符）：",
-        "presetModel": "请发送预设模型 ID：",
-        "searchBaseUrl": "请发送 SearXNG 的 HTTPS 地址：",
-        "searchKey": "请发送搜索引擎 API Key："
+        "presetModel": "请发送预设模型 ID："
       },
       "optionsLine": "可选{{label}}：{{values}}"
     },
@@ -485,7 +480,6 @@
     "on": "开启",
     "off": "关闭",
     "general": "默认",
-    "refresh": "刷新",
     "help": "指令说明",
     "resume": "恢复自动管理",
     "paused": "自动群管已暂停，检查后可点击恢复",
@@ -964,7 +958,6 @@
     "btnRead": "查看正文",
     "btnDelete": "删除",
     "btnBack": "返回",
-    "btnRefresh": "刷新",
     "btnPrev": "上一页",
     "btnNext": "下一页",
     "invalidPrefix": "邮箱前缀或域名无效",

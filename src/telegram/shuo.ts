@@ -193,8 +193,7 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
       row(...fieldRow);
     }
     const footerRow: RichMessageButton[] = [];
-    if (v.screen === 'home') footerRow.push(button('home', t('bot:shuo.refresh')));
-    else if (v.screen !== 'busy') footerRow.push(button('home', t('bot:shuo.home')));
+    if (v.screen !== 'home' && v.screen !== 'busy') footerRow.push(button('home', t('bot:shuo.home')));
     footerRow.push(button('cancel', t('common:actions.cancel')));
     row(...footerRow);
     return { blocks, skip_entity_detection: true };

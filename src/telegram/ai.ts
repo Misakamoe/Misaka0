@@ -1250,11 +1250,12 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       const current = input.page ?? 0;
       if (!Array.isArray(page.items) || page.items.length > 10 || !Number.isSafeInteger(current) || (current as number) < 0
         || page.nextCursor !== null && (!Number.isSafeInteger(page.nextCursor) || page.nextCursor <= (current as number))) throw new AppError('INVALID_OUTPUT');
-      return [
-        { label: t('bot:ai.refresh'), action, input: { ...input } },
-        ...(current === 0 ? [] : [{ label: t('bot:ai.firstPage'), action, input: { ...input, page: 0 }, sameRow: true }]),
-        ...(page.nextCursor === null ? [] : [{ label: t('bot:panels.next'), action, input: { ...input, page: page.nextCursor }, sameRow: true }]),
-      ];
+      const nav: Control[] = [];
+      if (current !== 0) nav.push({ label: t('bot:ai.firstPage'), action, input: { ...input, page: 0 } });
+      if (page.nextCursor !== null) {
+        nav.push({ label: t('bot:panels.next'), action, input: { ...input, page: page.nextCursor }, ...(nav.length ? { sameRow: true } : {}) });
+      }
+      return nav;
     };
     if (action === 'ai.conversations.detail') {
       const page = data as AiPage<AiConversation>;

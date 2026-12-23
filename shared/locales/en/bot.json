@@ -5,7 +5,6 @@
     "home": "Home",
     "new": "New post",
     "list": "Post list",
-    "refresh": "Refresh",
     "target": "Target: repo / branch / path",
     "status": "Status: {{enabled}} · Token: {{credential}}",
     "on": "Enabled",
@@ -204,7 +203,7 @@
     }
   },
   "modcfg": {
-    "title": "⚙️ Modules & Data Sources",
+    "title": "⚙️ Module Config",
     "subtitle": "Choose a module to configure:",
     "reopen": "Open Module Settings",
     "expired": "Module settings panel expired. Tap below to reopen.",
@@ -285,7 +284,7 @@
       "mailDomains": "Send allowed email domains (comma or space separated, e.g. example.com, mail.example.com):",
       "mailWebhookSecret": "Send the Webhook HMAC secret (at least 16 characters; your message will be deleted):"
     },
-    "menuBtn": "Modules & Data Sources",
+    "menuBtn": "Module Config",
     "mail": "Mail",
     "mailDomains": "Domains",
     "mailDefaultDomain": "Default domain",
@@ -310,7 +309,6 @@
     "approvalAccepted": "Approved, continuing...",
     "operationFailed": "Failed: {{error}}",
     "unknown": "Outcome uncertain; check current state.",
-    "refresh": "Refresh",
     "firstPage": "First",
     "proposal": "Parameters:",
     "largeProposal": "Full parameters attached as proposed-action.json.",
@@ -369,7 +367,6 @@
       "wizardTitle": "⚡ AI Quick Setup",
       "providersBtn": "Providers",
       "presetsBtn": "Presets",
-      "searchBtn": "Web Search",
       "enableBtn": "Enable AI",
       "pickProtocol": "Choose an AI provider protocol:",
       "editUrl": "Base URL",
@@ -401,9 +398,7 @@
         "providerBaseUrl": "Send the provider HTTPS Base URL:",
         "providerKey": "Send the provider API key:",
         "presetId": "Send the preset ID (letters, digits, _, ., -):",
-        "presetModel": "Send the preset model ID:",
-        "searchBaseUrl": "Send the SearXNG HTTPS Base URL:",
-        "searchKey": "Send the search API key:"
+        "presetModel": "Send the preset model ID:"
       },
       "optionsLine": "{{label}} options: {{values}}"
     },
@@ -485,7 +480,6 @@
     "on": "On",
     "off": "Off",
     "general": "Default",
-    "refresh": "Refresh",
     "help": "Commands",
     "resume": "Resume",
     "paused": "Auto-moderation is paused; tap Resume after checking.",
@@ -964,7 +958,6 @@
     "btnRead": "Read",
     "btnDelete": "Delete",
     "btnBack": "Back",
-    "btnRefresh": "Refresh",
     "btnPrev": "Prev",
     "btnNext": "Next",
     "invalidPrefix": "Invalid mailbox prefix or domain",

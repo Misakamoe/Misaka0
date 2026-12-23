@@ -203,7 +203,6 @@ export function createModuleConfigTelegramAdapter(bot: Bot, deps: Dependencies) 
       if (deps.hasShuo !== false) row3.push(button('go:shuo', t('bot:modcfg.shuo')));
       if (deps.hasSandbox !== false) row3.push(button('go:sandbox', t('bot:modcfg.sandbox')));
       if (row3.length) row(...row3);
-      blocks.push({ type: 'buttons', buttons: [{ text: t('bot:modcfg.aiEntry'), callback_data: 'ac:home' }] });
     } else if (v.screen === 'weather' && v.weather) {
       const w = v.weather;
       blocks.push({ type: 'paragraph', text: { type: 'bold', text: t('bot:modcfg.weather') } });

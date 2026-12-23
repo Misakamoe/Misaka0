@@ -37,14 +37,16 @@ export function MiuixSelect({
     const trigger = triggerRef.current;
     if (!trigger) return;
     const rect = trigger.getBoundingClientRect();
-    const menuWidth = menuRef.current?.offsetWidth || Math.max(rect.width, 72);
+    const maxViewportWidth = Math.max(120, window.innerWidth - 24);
+    const clampedMinWidth = Math.min(rect.width, maxViewportWidth);
+    const menuWidth = Math.min(menuRef.current?.offsetWidth || Math.max(clampedMinWidth, 72), maxViewportWidth);
     const menuHeight = menuRef.current?.offsetHeight || Math.min(options.length * 40 + 14, 280);
     const left = Math.max(12, Math.min(rect.left, window.innerWidth - menuWidth - 12));
     const spaceBelow = window.innerHeight - rect.bottom - 14;
     const top = spaceBelow < menuHeight && rect.top > menuHeight + 14
       ? Math.max(12, rect.top - menuHeight - 6)
       : Math.min(rect.bottom + 6, window.innerHeight - menuHeight - 12);
-    setPos({ top, left, minWidth: rect.width });
+    setPos({ top, left, minWidth: clampedMinWidth });
   }, [options.length]);
 
   useLayoutEffect(() => {

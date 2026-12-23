@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { aiDefaults, aiSettingsSchema } from '../shared/schemas/ai.js';
 import { createWebRetrieval, needsBrowserRendering } from '../src/ai/retrieval.js';
 import { AiProtocolError, type AiRequest, type AiTransport } from '../src/ai/transport.js';
-import type { NetworkTransport } from '../src/network.js';
+import { NetworkError, type NetworkTransport } from '../src/network.js';
 
 const PUBLIC_LOOKUP = async () => [{ address: '93.184.216.34', family: 4 }];
 const TINY_PNG = Buffer.from(
@@ -64,7 +64,7 @@ describe('Cloudflare Browser Run', () => {
 
     const retrieval = createWebRetrieval({
       engine: 'duckduckgo',
-      browserRun: { mode: 'auto', accountId: 'cf-account-123456', apiToken: 'cf-secret-token' },
+      browserRun: { mode: 'auto', accountId: 'cf-account-123456', apiToken: 'cf-secret-token', retryDelayMs: 0 },
       transport,
       http,
       lookup: PUBLIC_LOOKUP,
@@ -72,11 +72,13 @@ describe('Cloudflare Browser Run', () => {
 
     const staticRes = await retrieval.fetch({ url: 'https://example.com/static' }, { signal: new AbortController().signal });
     expect(staticRes.results[0]?.content).toContain('Hello static world.');
+    expect(staticRes.usage.provider).toBe('duckduckgo');
     expect(cfRequests).toHaveLength(0);
 
     const spaRes = await retrieval.fetch({ url: 'https://example.com/spa' }, { signal: new AbortController().signal });
     expect(spaRes.results[0]?.title).toBe('Rendered SPA');
     expect(spaRes.results[0]?.content).toContain('Full dynamic content loaded via JS.');
+    expect(spaRes.usage.provider).toBe('cloudflare-browser-run');
     expect(spaRes.usage.billable).toBe(true);
     expect(cfRequests).toHaveLength(1);
     expect(cfRequests[0]?.origin).toBe('https://api.cloudflare.com');
@@ -85,6 +87,7 @@ describe('Cloudflare Browser Run', () => {
 
     const blockedRes = await retrieval.fetch({ url: 'https://example.com/blocked' }, { signal: new AbortController().signal });
     expect(blockedRes.results[0]?.content).toContain('Full dynamic content loaded via JS.');
+    expect(blockedRes.usage.provider).toBe('cloudflare-browser-run');
     expect(cfRequests).toHaveLength(2);
     expect(httpCalls).toHaveLength(3);
   });
@@ -100,7 +103,7 @@ describe('Cloudflare Browser Run', () => {
     }));
     const retrieval = createWebRetrieval({
       engine: 'duckduckgo',
-      browserRun: { mode: 'auto', accountId: 'cf-account-123456', apiToken: 'cf-secret-token' },
+      browserRun: { mode: 'auto', accountId: 'cf-account-123456', apiToken: 'cf-secret-token', retryDelayMs: 0 },
       transport,
       http,
       lookup: PUBLIC_LOOKUP,
@@ -186,6 +189,7 @@ describe('Cloudflare Browser Run', () => {
     const shot = await retrieval.fetch({ url: 'https://example.com/dashboard', render: 'screenshot' }, { signal: new AbortController().signal });
     expect(shot.fetchedMedia?.mimeType).toBe('image/png');
     expect(shot.fetchedMedia?.name).toBe('screenshot-example.com.png');
+    expect(shot.usage.provider).toBe('cloudflare-browser-run');
     expect(cfRequests[0]?.path).toBe('/client/v4/accounts/cf-account-123456/browser-run/screenshot');
     expect(cfRequests[0]?.responseType).toBe('bytes');
 
@@ -216,5 +220,79 @@ describe('Cloudflare Browser Run', () => {
       browserRun: { enabled: true, mode: 'auto', accountId: 'bad!' },
     });
     expect(invalidAccount.success).toBe(false);
+  });
+
+  it('maps DNS lookup failures to AiProtocolError NETWORK with browser_run diagnostic instead of throwing raw errors', async () => {
+    const diagnostics: Array<{ engine: string; stage: string; code: string; detail?: string }> = [];
+    const transport: AiTransport = {
+      post: async () => { throw new Error('should not be called'); },
+      request: async () => { throw new Error('should not be called'); },
+    };
+    const retrieval = createWebRetrieval({
+      engine: 'exa',
+      apiKey: 'exa-key',
+      browserRun: { mode: 'always', accountId: 'cf-account-123456', apiToken: 'cf-secret-token' },
+      transport,
+      lookup: async () => { throw new NetworkError('NETWORK'); },
+      onDiagnostic: event => diagnostics.push({ engine: event.engine, stage: event.stage, code: event.code, detail: event.detail }),
+    });
+
+    await expect(retrieval.fetch({ url: 'https://status.cloudflare.com/' }, { signal: new AbortController().signal }))
+      .rejects.toMatchObject({ code: 'NETWORK', detail: 'dns_failed' });
+    expect(diagnostics).toContainEqual({
+      engine: 'cloudflare-browser-run',
+      stage: 'browser_run_markdown',
+      code: 'NETWORK',
+      detail: 'dns_failed',
+    });
+  });
+
+  it('retries once on short Cloudflare 429 rate limit and fails fast on long Retry-After', async () => {
+    let attempts = 0;
+    const diagnostics: Array<{ stage: string; code: string; detail?: string }> = [];
+    const transport: AiTransport = {
+      post: async () => { throw new Error('unexpected'); },
+      request: async () => {
+        attempts++;
+        if (attempts === 1) throw new AiProtocolError('QUOTA', 429, 'unknown', 'http_429:2001', 1, 2_000);
+        return {
+          status: 200,
+          headers: { 'x-browser-ms-used': '900' },
+          value: { success: true, result: '# Recovered\n\nSucceeded after retry.' },
+        };
+      },
+    };
+    const retrieval = createWebRetrieval({
+      engine: 'exa',
+      apiKey: 'exa-key',
+      browserRun: { mode: 'always', accountId: 'cf-account-123456', apiToken: 'cf-secret-token', retryDelayMs: 0 },
+      transport,
+      lookup: PUBLIC_LOOKUP,
+      onDiagnostic: event => diagnostics.push({ stage: event.stage, code: event.code, detail: event.detail }),
+    });
+
+    const recovered = await retrieval.fetch({ url: 'https://example.com/rate-limited' }, { signal: new AbortController().signal });
+    expect(attempts).toBe(2);
+    expect(recovered.usage.provider).toBe('cloudflare-browser-run');
+    expect(recovered.results[0]?.title).toBe('Recovered');
+    expect(diagnostics.some(item => item.stage === 'browser_run_markdown_retry' && item.code === 'QUOTA')).toBe(true);
+
+    let longAttempts = 0;
+    const longQuotaRetrieval = createWebRetrieval({
+      engine: 'exa',
+      apiKey: 'exa-key',
+      browserRun: { mode: 'always', accountId: 'cf-account-123456', apiToken: 'cf-secret-token', retryDelayMs: 0 },
+      transport: {
+        post: async () => { throw new Error('unexpected'); },
+        request: async () => {
+          longAttempts++;
+          throw new AiProtocolError('QUOTA', 429, 'unknown', 'http_429:2001', 1, 60_000);
+        },
+      },
+      lookup: PUBLIC_LOOKUP,
+    });
+    await expect(longQuotaRetrieval.fetch({ url: 'https://example.com/daily-cap' }, { signal: new AbortController().signal }))
+      .rejects.toMatchObject({ code: 'QUOTA', status: 429 });
+    expect(longAttempts).toBe(1);
   });
 });

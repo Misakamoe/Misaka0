@@ -254,18 +254,6 @@ describe('env secret injection and chat-based configuration', () => {
       const cq = { id: `cb_${id}`, from, data, message };
       return { me: bot.botInfo, from, chat: message.chat, callbackQuery: cq, update: { update_id: id, callback_query: cq } } as never;
     };
-    const findCb = (prefix: string): { data: string; messageId: number } => {
-      for (let i = calls.length - 1; i >= 0; i -= 1) {
-        const c = calls[i]!;
-        if (c.method !== 'sendRichMessage' && c.method !== 'editMessageText') continue;
-        const msgId = c.method === 'editMessageText' ? Number(c.payload.message_id) : i + 1;
-        const text = JSON.stringify(c.payload);
-        const re = new RegExp(`"callback_data":"(${prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[^"]*)"`);
-        const m = re.exec(text);
-        if (m?.[1]) return { data: m[1], messageId: msgId };
-      }
-      throw new Error(`Callback not found for prefix ${prefix}`);
-    };
     const click = async (handler: { callback: (c: never) => Promise<boolean> }, suffix: string, root: 'ac:' | 'mc:') => {
       for (let i = calls.length - 1; i >= 0; i -= 1) {
         const c = calls[i]!;
@@ -281,6 +269,10 @@ describe('env secret injection and chat-based configuration', () => {
     };
 
     await aiconfig.open(msgCtx('/settings').ctx);
+    const aiHomePayload = JSON.stringify(calls.at(-1)?.payload ?? {});
+    expect(aiHomePayload).not.toContain('mc:menu');
+    expect(aiHomePayload).not.toMatch(/:search"/);
+    expect(aiHomePayload).not.toMatch(/:refresh"/);
     await click(aiconfig, 'wizard', 'ac:');
     await click(aiconfig, 'wp:0', 'ac:');
     await click(aiconfig, 'in:wizardModel', 'ac:');
@@ -293,16 +285,9 @@ describe('env secret injection and chat-based configuration', () => {
     expect(JSON.stringify(calls)).not.toContain('sk_live_btn_secret_999');
     expect(ai.credential('vault:main')).toBe('sk_live_btn_secret_999');
 
-    await click(aiconfig, 'search', 'ac:');
-    await click(aiconfig, 'se:2', 'ac:');
-    await click(aiconfig, 'in:searchKey', 'ac:');
-    const searchKeyMsg = msgCtx('tvly_btn_secret_888');
-    expect(await aiconfig.input(searchKeyMsg.ctx)).toBe(true);
-    expect(calls.some(c => c.method === 'deleteMessage' && c.payload.message_id === searchKeyMsg.id)).toBe(true);
-    expect(ai.credential('vault:search-tavily')).toBe('tvly_btn_secret_888');
-
-    const menuBtn = findCb('mc:menu');
-    await moduleConfig.callback(cbCtx(menuBtn.data, menuBtn.messageId));
+    await moduleConfig.open(msgCtx('/settings').ctx);
+    const modMenuPayload = JSON.stringify(calls.at(-1)?.payload ?? {});
+    expect(modMenuPayload).not.toContain('ac:home');
     await click(moduleConfig, 'go:weather', 'mc:');
     await click(moduleConfig, 'in:qweatherKey', 'mc:');
     const qwMsg = msgCtx('qw_btn_secret_12345678');

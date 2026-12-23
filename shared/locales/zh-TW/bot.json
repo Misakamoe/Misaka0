@@ -5,7 +5,6 @@
     "home": "返回主頁",
     "new": "發布動態",
     "list": "動態列表",
-    "refresh": "重新整理",
     "target": "目標：倉庫 / 分支 / 路徑",
     "status": "狀態：{{enabled}} · Token：{{credential}}",
     "on": "已啟用",
@@ -204,7 +203,7 @@
     }
   },
   "modcfg": {
-    "title": "⚙️ 模組與資料源設定",
+    "title": "⚙️ 模組設定",
     "subtitle": "選擇要設定的模組：",
     "reopen": "開啟模組設定",
     "expired": "模組設定面板已過期，請點擊下方按鈕重新開啟",
@@ -285,7 +284,7 @@
       "mailDomains": "請傳送允許的收件網域（逗號或空白分隔，例如 example.com, mail.example.com）：",
       "mailWebhookSecret": "請傳送 Webhook HMAC 金鑰（至少 16 字元，傳送後訊息會自動刪除）："
     },
-    "menuBtn": "模組與資料源設定",
+    "menuBtn": "模組設定",
     "mail": "信箱",
     "mailDomains": "收件網域",
     "mailDefaultDomain": "預設網域",
@@ -310,7 +309,6 @@
     "approvalAccepted": "已確認，繼續執行...",
     "operationFailed": "操作失敗：{{error}}",
     "unknown": "結果未能確認，請先檢查目前狀態",
-    "refresh": "重新整理",
     "firstPage": "首頁",
     "proposal": "待確認參數：",
     "largeProposal": "完整參數見上方 proposed-action.json",
@@ -369,7 +367,6 @@
       "wizardTitle": "⚡ AI 快速精靈",
       "providersBtn": "供應商",
       "presetsBtn": "預設",
-      "searchBtn": "連網搜尋",
       "enableBtn": "啟用 AI",
       "pickProtocol": "請選擇 AI 服務商協定：",
       "editUrl": "Base URL",
@@ -401,9 +398,7 @@
         "providerBaseUrl": "請傳送供應商 HTTPS Base URL：",
         "providerKey": "請傳送供應商 API Key：",
         "presetId": "請傳送預設 ID（字母開頭，可含數字、底線、連字號）：",
-        "presetModel": "請傳送預設模型 ID：",
-        "searchBaseUrl": "請傳送 SearXNG 的 HTTPS 位址：",
-        "searchKey": "請傳送搜尋引擎 API Key："
+        "presetModel": "請傳送預設模型 ID："
       },
       "optionsLine": "可選{{label}}：{{values}}"
     },
@@ -485,7 +480,6 @@
     "on": "開啟",
     "off": "關閉",
     "general": "預設",
-    "refresh": "重新整理",
     "help": "指令說明",
     "resume": "恢復自動管理",
     "paused": "自動群管已暫停，檢查後可點擊恢復",
@@ -964,7 +958,6 @@
     "btnRead": "查看內容",
     "btnDelete": "刪除",
     "btnBack": "返回",
-    "btnRefresh": "重新整理",
     "btnPrev": "上一頁",
     "btnNext": "下一頁",
     "invalidPrefix": "信箱前綴或網域無效",

@@ -46,7 +46,11 @@ export function LimitsSearchPanel({
   const setSearchBaseUrl = (value: string) => setBaseUrlsByEngine(current => ({ ...current, [searchEngine]: value }));
   const [searchMaxResults, setSearchMaxResults] = useState(settings.search?.maxResults ?? 5);
   const initialRef = settings.search?.credentialRef ?? `vault:search-${initialEngine}`;
-  const [credMode, setCredMode] = useState<'vault' | 'env'>(initialRef.startsWith('env:') ? 'env' : 'vault');
+  const [credModesByEngine, setCredModesByEngine] = useState<Partial<Record<AiSearchEngine, 'vault' | 'env'>>>(() => ({
+    [initialEngine]: initialRef.startsWith('env:') ? 'env' : 'vault',
+  }));
+  const credMode: 'vault' | 'env' = credModesByEngine[searchEngine] ?? 'vault';
+  const setCredMode = (value: 'vault' | 'env') => setCredModesByEngine(current => ({ ...current, [searchEngine]: value }));
   const [credNamesByEngine, setCredNamesByEngine] = useState<Partial<Record<AiSearchEngine, string>>>(() => ({
     [initialEngine]: initialRef.replace(/^(?:vault|env):/, '') || `search-${initialEngine}`,
   }));
@@ -242,8 +246,6 @@ export function LimitsSearchPanel({
         search: {
           ...settings.search,
           enabled: false,
-          engine: searchEngine,
-          providerId: undefined,
         },
       } : {}),
       ...(browserRunEnabled ? {
@@ -341,7 +343,7 @@ export function LimitsSearchPanel({
           </div>
           <div>
             <label htmlFor="ai-search-cred-name">{t(credMode === 'vault' ? 'ai.providers.vaultName' : 'ai.providers.envName')}</label>
-            <input id="ai-search-cred-name" value={credName} disabled={disabled} onChange={event => setCredName(event.target.value)} />
+            <input id="ai-search-cred-name" key={`search-cred-${searchEngine}`} value={credName} autoComplete="off" spellCheck={false} disabled={disabled} onChange={event => setCredName(event.target.value)} />
           </div>
           {credMode === 'vault' && <div className="full">
             <label htmlFor="ai-search-apikey">{t('ai.setup.apiKey')}</label>
@@ -369,6 +371,7 @@ export function LimitsSearchPanel({
               { value: 'always', label: t('ai.limits.browserRun.modes.always') },
             ]}
             onChange={value => setBrowserRunMode(value as AiBrowserRunMode)} />
+          <p className="help">{t(`ai.limits.browserRun.modeHelp.${browserRunMode}`)}</p>
         </div>
         <div>
           <label htmlFor="ai-browser-run-account">{t('ai.limits.browserRun.accountId')}</label>
@@ -392,7 +395,7 @@ export function LimitsSearchPanel({
         </div>
         <div>
           <label htmlFor="ai-browser-run-cred-name">{t(browserRunCredMode === 'vault' ? 'ai.providers.vaultName' : 'ai.providers.envName')}</label>
-          <input id="ai-browser-run-cred-name" value={browserRunCredName} disabled={disabled} onChange={event => setBrowserRunCredName(event.target.value)} />
+          <input id="ai-browser-run-cred-name" value={browserRunCredName} autoComplete="off" spellCheck={false} disabled={disabled} onChange={event => setBrowserRunCredName(event.target.value)} />
         </div>
         {browserRunCredMode === 'vault' && <div className="full">
           <label htmlFor="ai-browser-run-token">{t('ai.limits.browserRun.apiToken')}</label>
@@ -418,7 +421,7 @@ export function LimitsSearchPanel({
           setSearchEngine(initialEngine);
           setBaseUrlsByEngine(settings.search?.baseUrl ? { [initialEngine]: settings.search.baseUrl } : {});
           setSearchMaxResults(settings.search?.maxResults ?? 5);
-          setCredMode(initialRef.startsWith('env:') ? 'env' : 'vault');
+          setCredModesByEngine({ [initialEngine]: initialRef.startsWith('env:') ? 'env' : 'vault' });
           setCredNamesByEngine({ [initialEngine]: initialRef.replace(/^(?:vault|env):/, '') || `search-${initialEngine}` });
           if (apiKeyRef.current) apiKeyRef.current.value = '';
           setHasTypedKey(false);

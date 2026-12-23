@@ -192,8 +192,12 @@
         "enable": "Enable Cloudflare Browser Run",
         "mode": "Usage mode",
         "modes": {
-          "auto": "Auto (try HTTP first, fall back on JS shells or blocks)",
-          "always": "Browser Run only (render all webpages via Cloudflare)"
+          "auto": "Auto (fallback)",
+          "always": "Browser Run only"
+        },
+        "modeHelp": {
+          "auto": "Try fast pure HTTP first, and fall back to Cloudflare on JS shells or blocks.",
+          "always": "Route all webpage fetches through Cloudflare Browser Run (direct image URLs excluded)."
         },
         "accountId": "Cloudflare Account ID",
         "accountIdPlaceholder": "32-character Cloudflare Account ID",

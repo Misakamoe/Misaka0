@@ -219,9 +219,12 @@ input[type='checkbox']:focus-visible {
 }
 .preferences-form .miuix-select,
 .schema-field .miuix-select,
-.ai-form-grid .miuix-select { display: block; width: 100%; }
+.ai-form-grid .miuix-select { display: block; width: 100%; min-width: 0; }
 .miuix-select-trigger {
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   justify-content: space-between;
   gap: 10px;
   min-height: 42px;
@@ -246,6 +249,8 @@ input[type='checkbox']:focus-visible {
   outline: none;
 }
 .miuix-select-value {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -261,7 +266,7 @@ input[type='checkbox']:focus-visible {
 }
 .miuix-select-menu {
   position: fixed;
-  max-width: min(280px, calc(100vw - 24px));
+  max-width: min(360px, calc(100vw - 24px));
   max-height: min(320px, calc(100vh - 24px));
   overflow-y: auto;
   margin: 0;
@@ -278,6 +283,7 @@ input[type='checkbox']:focus-visible {
 .miuix-select-menu li { margin: 0; padding: 0; }
 .miuix-select-option {
   width: 100%;
+  min-width: 0;
   min-height: 38px;
   padding: 8px 12px;
   justify-content: space-between;
@@ -290,6 +296,12 @@ input[type='checkbox']:focus-visible {
   font-size: .86rem;
   font-weight: 500;
   text-align: left;
+}
+.miuix-select-option > span {
+  min-width: 0;
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.35;
 }
 .miuix-select-option:hover,
 .miuix-select-option.active {

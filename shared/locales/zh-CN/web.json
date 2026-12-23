@@ -192,8 +192,12 @@
         "enable": "启用 Cloudflare Browser Run",
         "mode": "使用模式",
         "modes": {
-          "auto": "Auto（自动回退：优先纯 HTTP，遇到 JS 空壳页或拦截时再调用）",
-          "always": "仅使用 Browser Run（网页抓取统一走 Cloudflare）"
+          "auto": "Auto（自动回退）",
+          "always": "仅使用 Browser Run"
+        },
+        "modeHelp": {
+          "auto": "优先纯 HTTP 快速抓取，遇到 JS 空壳页或拦截时自动回退到 Cloudflare",
+          "always": "所有网页抓取统一走 Cloudflare Browser Run（直接图片链接除外）"
         },
         "accountId": "Cloudflare Account ID",
         "accountIdPlaceholder": "32 位 Cloudflare Account ID",

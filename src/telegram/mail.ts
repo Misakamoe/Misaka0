@@ -294,7 +294,6 @@ export function createMailTelegramAdapter(bot: Bot, deps: MailTelegramDependenci
         type: 'buttons',
         buttons: [
           btn('inbox:0', t('bot:mail.btnInbox')),
-          btn('refresh', t('bot:mail.btnRefresh')),
         ],
       });
     } else if (v.screen === 'create' && v.draft && v.config) {
@@ -381,7 +380,6 @@ export function createMailTelegramAdapter(bot: Bot, deps: MailTelegramDependenci
       const suffix = v.mailboxId ? `:${v.mailboxId}` : '';
       if (result.page > 0) nav.push(btn(`inbox:${result.page - 1}${suffix}`, t('bot:mail.btnPrev')));
       if ((result.page + 1) * result.pageSize < result.total) nav.push(btn(`inbox:${result.page + 1}${suffix}`, t('bot:mail.btnNext')));
-      nav.push(btn(`inbox:${result.page}${suffix}`, t('bot:mail.btnRefresh')));
       nav.push(btn(v.mailboxId ? `box:${v.mailboxId}` : 'back:list', t('bot:mail.btnBack')));
       row(...nav);
     } else if (v.screen === 'message' && v.message) {
@@ -570,9 +568,7 @@ export function createMailTelegramAdapter(bot: Bot, deps: MailTelegramDependenci
     try {
       if (op !== 'in:prefix') await clearPrompt(panel);
 
-      if (op === 'refresh') {
-        await loadView(ctx, panel);
-      } else if (op === 'back:list') {
+      if (op === 'back:list') {
         v.screen = 'mailboxes';
         v.mailboxId = undefined;
         v.page = 0;

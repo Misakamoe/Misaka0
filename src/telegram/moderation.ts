@@ -185,7 +185,7 @@ export function createModerationAdapter(bot: Bot, options: {
       if (enabled) keyboard.success();
       if (index % 2 === 1) keyboard.row();
     }
-    keyboard.text(t('bot:moderation.refresh'), callbackData(panel, 'refresh')).text(t('bot:moderation.help'), callbackData(panel, 'help'));
+    keyboard.text(t('bot:moderation.help'), callbackData(panel, 'help'));
     if (snapshot.paused) keyboard.row().text(t('bot:moderation.resume'), callbackData(panel, 'resume'));
     await display(panel, `${summary(snapshot, panel.binding.language)}${note ? `\n${note}` : ''}`, keyboard, old ? undefined : ctx.message?.message_id);
   }
@@ -311,7 +311,7 @@ export function createModerationAdapter(bot: Bot, options: {
           if (!access.isAllowed(panel.binding.chatId)) throw new AppError('FORBIDDEN');
           if (panel.value.generation !== Number(match[2])) throw new AppError('CONFLICT');
           const operation = match[3]!;
-          if (panel.value.confirmation ? !['confirm', 'cancel'].includes(operation) : ![...switches, 'refresh', 'help', 'resume'].includes(operation)) throw new AppError('FORBIDDEN');
+          if (panel.value.confirmation ? !['confirm', 'cancel'].includes(operation) : ![...switches, 'help', 'resume'].includes(operation)) throw new AppError('FORBIDDEN');
         }
       } catch (error) { code = safeError(error).code; }
       const t = translator(ctx.from ? language(ctx) : 'en');
@@ -348,7 +348,6 @@ export function createModerationAdapter(bot: Bot, options: {
         const fresh = data(await executor.execute<ModerationSnapshot>(actor, 'moderation.settings.get', {}));
         if (!panel.value.snapshot || fresh.revision !== panel.value.snapshot.revision) { await show(ctx, panel, translator(actor.language)('common:errors.CONFLICT')); return; }
         panel.value.generation++;
-        if (operation === 'refresh') { await show(ctx, panel); return; }
         if (operation === 'help') { await send(ctx, `${translator(actor.language)('bot:moderation.usage')}\n\n${translator(actor.language)('bot:moderation.settingsHelp')}`); await show(ctx, panel); return; }
         if (operation === 'resume') {
           await panels.close(panel, 'replaced');

@@ -5,7 +5,6 @@
     "home": "ホーム",
     "new": "新規投稿",
     "list": "投稿一覧",
-    "refresh": "更新",
     "target": "対象：リポジトリ / ブランチ / パス",
     "status": "状態：{{enabled}} · Token：{{credential}}",
     "on": "有効",
@@ -204,7 +203,7 @@
     }
   },
   "modcfg": {
-    "title": "⚙️ モジュール・データソース設定",
+    "title": "⚙️ モジュール設定",
     "subtitle": "設定するモジュールを選択してください：",
     "reopen": "モジュール設定を開く",
     "expired": "モジュール設定パネルの有効期限が切れました。下のボタンから開き直してください",
@@ -285,7 +284,7 @@
       "mailDomains": "許可するドメインを送信してください（カンマまたはスペース区切り、例：example.com, mail.example.com）：",
       "mailWebhookSecret": "Webhook HMAC シークレットを送信してください（16文字以上、送信後メッセージは自動削除されます）："
     },
-    "menuBtn": "モジュール・データソース設定",
+    "menuBtn": "モジュール設定",
     "mail": "メール",
     "mailDomains": "受信ドメイン",
     "mailDefaultDomain": "デフォルトドメイン",
@@ -310,7 +309,6 @@
     "approvalAccepted": "承認しました。続行します...",
     "operationFailed": "失敗：{{error}}",
     "unknown": "結果が未確定です。状態を確認してください",
-    "refresh": "更新",
     "firstPage": "先頭",
     "proposal": "パラメータ：",
     "largeProposal": "全パラメータは上の proposed-action.json を参照してください",
@@ -369,7 +367,6 @@
       "wizardTitle": "⚡ AI クイック設定",
       "providersBtn": "プロバイダー",
       "presetsBtn": "プリセット",
-      "searchBtn": "Web 検索",
       "enableBtn": "AI を有効化",
       "pickProtocol": "AI プロバイダーのプロトコルを選択してください：",
       "editUrl": "Base URL",
@@ -401,9 +398,7 @@
         "providerBaseUrl": "プロバイダーの HTTPS Base URL を送信してください：",
         "providerKey": "プロバイダーの API キーを送信してください：",
         "presetId": "プリセット ID を送信してください（英字始まり、英数字・_・.・-）：",
-        "presetModel": "プリセットのモデル ID を送信してください：",
-        "searchBaseUrl": "SearXNG の HTTPS URL を送信してください：",
-        "searchKey": "検索 API キーを送信してください："
+        "presetModel": "プリセットのモデル ID を送信してください："
       },
       "optionsLine": "選択可能な{{label}}：{{values}}"
     },
@@ -485,7 +480,6 @@
     "on": "オン",
     "off": "オフ",
     "general": "既定",
-    "refresh": "更新",
     "help": "コマンド一覧",
     "resume": "自動管理を再開",
     "paused": "自動管理は一時停止中です。確認後に再開してください",
@@ -964,7 +958,6 @@
     "btnRead": "本文を読む",
     "btnDelete": "削除",
     "btnBack": "戻る",
-    "btnRefresh": "更新",
     "btnPrev": "前へ",
     "btnNext": "次へ",
     "invalidPrefix": "プレフィックスまたはドメインが無効です",
