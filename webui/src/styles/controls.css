@@ -307,6 +307,7 @@ label { display: block; font-size: .84rem; font-weight: 580; margin-bottom: 7px;
 h1, h2, h3, p { margin-top: 0; }
 h1 { font-size: clamp(1.6rem, 2.8vw, 2.05rem); letter-spacing: -.03em; font-weight: 660; line-height: 1.2; }
 h2 { font-size: 1.02rem; font-weight: 620; letter-spacing: -.015em; }
+h3 { font-size: .94rem; font-weight: 620; letter-spacing: -.01em; }
 p { line-height: 1.62; }
 code, .mono {
   font-family: "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;

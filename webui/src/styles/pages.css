@@ -435,7 +435,7 @@
   border-radius: var(--radius-md);
   margin-bottom: 16px;
 }
-.log-line h2 { font-size: .92rem; margin-bottom: 8px; }
+.log-line h2, .log-line h3 { font-size: .92rem; font-weight: 620; margin-bottom: 8px; }
 .log-line p { font-size: .85rem; margin-bottom: 0; }
 
 .authorize-form {

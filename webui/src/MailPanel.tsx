@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Confirmation, ErrorCode } from '../../shared/schemas';
 import type {
@@ -38,6 +38,8 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
   const [mailboxes, setMailboxes] = useState<Mailbox[]>([]);
   const [messages, setMessages] = useState<MailMessageListResult>();
   const [selectedMailboxId, setSelectedMailboxId] = useState<string>('');
+  const selectedMailboxIdRef = useRef('');
+  selectedMailboxIdRef.current = selectedMailboxId;
   const [selectedMessage, setSelectedMessage] = useState<MailMessageDetail>();
   const [pendingDelete, setPendingDelete] = useState<PendingDelete>();
   const [busy, setBusy] = useState(false);
@@ -103,20 +105,27 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
     setMessages(msgRes);
   }, []);
 
-  const loadAll = useCallback(async () => {
+  const loadAll = useCallback(async (mailboxFilter = selectedMailboxIdRef.current) => {
     setError(undefined);
     setErrorFields(undefined);
     try {
       const cfg = await query<MailConfigView>('/api/mail/config');
       applyConfig(cfg);
-      await loadInboxData(selectedMailboxId);
+      await loadInboxData(mailboxFilter);
     } catch (failure) {
       applyError(failure);
     }
-  }, [loadInboxData, selectedMailboxId]);
+  }, [loadInboxData]);
+
+  const refresh = useCallback(() => {
+    setConfig(undefined);
+    setSelectedMessage(undefined);
+    setSaved(false);
+    void loadAll(selectedMailboxIdRef.current);
+  }, [loadAll]);
 
   useEffect(() => {
-    void loadAll();
+    void loadAll('');
   }, [loadAll]);
 
   const parsedDomains = parseDomainsText(domainsText);
@@ -284,9 +293,19 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
   }
 
   if (!config) {
-    return error
-      ? <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p><button type="button" onClick={() => void loadAll()}>{t('common:actions.retry')}</button></div>
-      : <p className="loading" role="status">{t('state.loading')}</p>;
+    return <>
+      <PageActions>
+        <button type="button" className="fab-btn" disabled title={t('common:actions.refresh')} aria-label={t('common:actions.refresh')}>
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M16.2 10a6.2 6.2 0 1 1-1.6-4.2" />
+            <path d="M16.2 3.8v3.4h-3.4" />
+          </svg>
+        </button>
+      </PageActions>
+      {error
+        ? <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p><button type="button" onClick={refresh}>{t('common:actions.retry')}</button></div>
+        : <p className="loading" role="status">{t('state.loading')}</p>}
+    </>;
   }
 
   const secretSource = config.webhookSecretSource ?? (config.hasWebhookSecret ? 'saved' : 'none');
@@ -294,7 +313,7 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
   return (
     <section className="ai-panel">
       <PageActions>
-        <button type="button" className="fab-btn" disabled={busy} title={t('common:actions.refresh')} aria-label={t('common:actions.refresh')} onClick={() => void loadAll()}>
+        <button type="button" className="fab-btn" disabled={busy} title={t('common:actions.refresh')} aria-label={t('common:actions.refresh')} onClick={refresh}>
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M16.2 10a6.2 6.2 0 1 1-1.6-4.2" />
             <path d="M16.2 3.8v3.4h-3.4" />
