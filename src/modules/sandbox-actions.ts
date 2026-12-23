@@ -28,12 +28,13 @@ export function registerSandboxActions(
     } | undefined>;
   } = {},
 ): void {
-  const adminConfig = { scopes: ['private'], sources: ['http', 'telegram'], permission: 'superadmin', aiVisible: false, timeoutMs: 20_000 } as const;
+  const adminConfig = { scopes: ['private'], sources: ['http', 'telegram', 'ai'], permission: 'superadmin', aiVisible: true, timeoutMs: 20_000 } as const;
 
   executor.register({
     ...adminConfig,
     id: 'sandbox.config.get',
     effect: 'read',
+    aiDescription: 'Inspect remote sandbox configuration (provider sprites/instabox/ssh, enabled, apiBaseUrl, sandboxName, timeoutMs, requireConfirmation, credential presence, SSH host/port/username/publicKey/fingerprint) and revision. Private superadmin only.',
     input: emptyInputSchema,
     output: sandboxConfigViewSchema,
     execute: () => service.config(),
@@ -43,6 +44,7 @@ export function registerSandboxActions(
     ...adminConfig,
     id: 'sandbox.config.update',
     effect: 'permission',
+    aiDescription: 'Update remote sandbox configuration (provider, enabled, apiBaseUrl, sandboxName, token/clearToken, timeoutMs, requireConfirmation, or SSH host/port/username/auth/credentials/fingerprint) at the current revision. Private superadmin only; requires confirmation.',
     input: sandboxConfigUpdateInputSchema,
     output: sandboxConfigViewSchema,
     execute: input => service.updateConfig(input),
@@ -52,6 +54,7 @@ export function registerSandboxActions(
     ...adminConfig,
     id: 'sandbox.test',
     effect: 'read',
+    aiDescription: 'Test connectivity against the currently configured remote sandbox (Sprites, InstaBox, or SSH). Private superadmin only.',
     input: emptyInputSchema,
     output: sandboxTestResultSchema,
     execute: (_input, context) => service.testConnection(context.signal),
@@ -61,6 +64,7 @@ export function registerSandboxActions(
     ...adminConfig,
     id: 'sandbox.ssh.keygen',
     effect: 'permission',
+    aiDescription: 'Generate a new Ed25519 SSH key pair for the remote SSH sandbox at the current revision and return the public key. Private superadmin only; requires confirmation.',
     input: sandboxSshKeygenInputSchema,
     output: sandboxConfigViewSchema,
     execute: input => service.generateSshKey(input),

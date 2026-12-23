@@ -8,6 +8,7 @@ import {
 import { AppError, throwIfAborted } from '../errors.js';
 import { JsonDocument, type JsonStorage } from '../storage.js';
 import { cancellable, createProviderJson, list, number, object, ProviderError, string, type ProviderJson } from './provider-http.js';
+import { hanToPinyin } from './weather-pinyin.js';
 
 export { weatherMetadata } from './metadata.js';
 export { registerWeatherActions } from './module-actions.js';
@@ -58,6 +59,19 @@ function timezone(value: unknown): string | undefined {
   if (typeof value !== 'string' || value.length > 64) return undefined;
   try { dateFormatter(value); return value; } catch { return undefined; }
 }
+const ADMIN_SUFFIX = /(?:特别行政区|特別行政區|自治区|自治區|新区|新區|区|區|县|縣|市|旗|省|都|府|県)$/;
+const PROVINCE_PREFIX = /^(北京|上海|天津|重庆|重慶|河北|山西|辽宁|遼寧|吉林|黑龙江|黑龍江|江苏|江蘇|浙江|安徽|福建|江西|山东|山東|河南|湖北|湖南|广东|廣東|海南|四川|贵州|貴州|云南|雲南|陕西|陝西|甘肃|甘肅|青海|台湾|台灣|臺灣|内蒙古|內蒙古|广西|廣西|西藏|宁夏|寧夏|新疆)(.{2,})$/;
+const CITY_PREFIX = /^(北京|上海|天津|重庆|重慶|广州|廣州|深圳|杭州|成都|南京|武汉|武漢|西安|长沙|長沙|苏州|蘇州|東京|大阪)(.{2,})$/;
+function stripAdminSuffix(value: string): string {
+  const stripped = value.replace(ADMIN_SUFFIX, '');
+  return stripped.length >= 2 ? stripped : value;
+}
+function normalizeMatch(value: string): string {
+  return value.normalize('NFKD').replace(/\p{Mn}/gu, '').replace(/['’]/g, '').toLowerCase().replace(ADMIN_SUFFIX, '');
+}
+function compactMatch(value: string): string {
+  return normalizeMatch(value).replace(/\s+/g, '');
+}
 function geoQuery(query: string): { name: string; adm?: string; district: boolean } {
   const value = query.replace(/[，,]/g, ' ').trim();
   const pieces = value.split(/\s+/);
@@ -65,13 +79,39 @@ function geoQuery(query: string): { name: string; adm?: string; district: boolea
   const qualified = /^(?:.+?(?:省|自治区|自治區))?(.+?(?:市|州|盟))(.+(?:区|區|县|縣|旗|市))$/.exec(value)
     ?? /^(.+?(?:都|道|府|県))(.+(?:区|區|市|町|村))$/.exec(value);
   if (qualified) return { name: qualified[2]!, adm: qualified[1]!, district: true };
-  const prefix = /^(北京|上海|天津|重庆|重慶|广州|廣州|深圳|杭州|成都|南京|武汉|武漢|西安|长沙|長沙|苏州|蘇州|東京|大阪)(.+)$/.exec(value);
-  if (prefix) return { name: prefix[2]!, adm: prefix[1]!, district: true };
+  const province = /^(.+?(?:省|自治区|自治區))(.+)$/.exec(value);
+  const splitCityOrReturn = (adm: string, rest: string) => {
+    const nested = CITY_PREFIX.exec(rest);
+    return nested ? { name: nested[2]!, adm: nested[1]!, district: true }
+      : { name: rest, adm, district: /(?:区|區|县|縣|旗)$/.test(rest) };
+  };
+  if (province && province[2]!.length >= 2) return splitCityOrReturn(province[1]!, province[2]!);
+  const cityPrefix = CITY_PREFIX.exec(value);
+  if (cityPrefix) return { name: cityPrefix[2]!, adm: cityPrefix[1]!, district: true };
+  const provincePrefix = PROVINCE_PREFIX.exec(value);
+  if (provincePrefix && !/(?:自治区|自治區|自治州|自治县|自治縣|特别行政区|特別行政區)/.test(provincePrefix[2]!)) {
+    return splitCityOrReturn(provincePrefix[1]!, provincePrefix[2]!);
+  }
   return { name: value, district: /(?:区|區|县|縣|旗)$/.test(value) };
 }
 function relevant(name: string, wanted: string): boolean {
-  const normalize = (value: string) => value.normalize('NFKC').toLowerCase().replace(/(?:特别行政区|特別行政區|新区|新區|区|區|县|縣|市|旗|省|都|府|県)$/g, '');
-  return normalize(name).includes(normalize(wanted));
+  const target = normalizeMatch(wanted);
+  return Boolean(target) && normalizeMatch(name).includes(target);
+}
+const ADM_ALIASES: Readonly<Record<string, readonly string[]>> = {
+  shaanxi: ['shanxi'],
+  xizang: ['tibet'],
+  neimenggu: ['innermongolia'],
+};
+function labelMatchesAdm(label: string, adm: string): boolean {
+  if (relevant(label, adm)) return true;
+  if (!/\p{Script=Han}/u.test(adm)) return false;
+  const admPinyin = compactMatch(hanToPinyin(stripAdminSuffix(adm)));
+  if (!admPinyin) return false;
+  const keys = [admPinyin, ...(ADM_ALIASES[admPinyin] ?? [])];
+  const labelFlat = compactMatch(label);
+  if (keys.some(key => labelFlat.includes(key))) return true;
+  return label.split(' / ').some(segment => keys.includes(compactMatch(hanToPinyin(stripAdminSuffix(segment)))));
 }
 function geoLocation(row: Record<string, unknown>, provider: string): WeatherLocation | undefined {
   const latitude = number(row.lat ?? row.latitude); const longitude = number(row.lon ?? row.longitude);
@@ -253,6 +293,73 @@ export class WeatherService {
       return await this.memo(`search:${query}:${locale}`, 3_600_000, async () => {
         const part = geoQuery(query);
         const han = /\p{Script=Han}/u.test(query);
+        const stem = han ? stripAdminSuffix(part.name) : part.name;
+        const pinyin = han ? hanToPinyin(stem) : '';
+        const pinyinKey = compactMatch(pinyin);
+        const zhRegion = (code: string) => !code || code === 'CN' || code === 'TW' || code === 'HK' || code === 'MO';
+        const hanFallbacks = han ? [...new Set([
+          ...(stem !== part.name ? [stem] : []),
+          ...(!part.district && !/[市州盟区區县縣旗]$/.test(part.name) ? [`${part.name}市`] : []),
+          ...(pinyin ? [pinyin] : []),
+        ])].filter(item => item !== part.name) : [];
+        interface GeoCandidate { location: WeatherLocation; countryCode: string; population?: number; rawName?: string }
+        const searchHanGeo = async (fetcher: (name: string) => Promise<GeoCandidate[]>, hasPopulation: boolean): Promise<WeatherLocation[]> => {
+          const rank = (entries: GeoCandidate[]) => {
+            const byId = new Map<string, GeoCandidate>();
+            for (const entry of entries) {
+              const existing = byId.get(entry.location.id);
+              if (!existing || (entry.population ?? 0) > (existing.population ?? 0)) byId.set(entry.location.id, entry);
+            }
+            const scored: { location: WeatherLocation; population: number; tier: number }[] = [];
+            for (const entry of byId.values()) {
+              if (part.adm && !labelMatchesAdm(entry.location.label, part.adm)) continue;
+              const isHanName = /\p{Script=Han}/u.test(entry.location.name);
+              const exactHan = relevant(entry.location.name, part.name);
+              const inZhRegion = zhRegion(entry.countryCode);
+              const rawLatin = entry.rawName ? compactMatch(entry.rawName) : '';
+              const displayLatin = !isHanName ? compactMatch(entry.location.name) : '';
+              const exactLatin = !isHanName && inZhRegion && Boolean(pinyinKey) && (displayLatin === pinyinKey || rawLatin === pinyinKey);
+              const hanPinyin = isHanName && !exactHan && inZhRegion && Boolean(pinyinKey)
+                && (rawLatin === pinyinKey || compactMatch(hanToPinyin(stripAdminSuffix(entry.location.name))) === pinyinKey);
+              const population = entry.population ?? 0;
+              if (hasPopulation) {
+                const major = population >= 50_000;
+                const allowedHanPinyin = hanPinyin && (major || Boolean(part.adm));
+                const allowedSeatAlias = !part.district && inZhRegion && major;
+                if (!(exactHan || exactLatin || allowedHanPinyin || allowedSeatAlias)) continue;
+                const tier = exactHan && major ? 5 : exactLatin && major ? 4 : major ? 3 : exactHan ? 1 : exactLatin ? 0.5 : 0.25;
+                scored.push({ location: entry.location, population, tier });
+              } else {
+                if (!(exactHan || exactLatin || hanPinyin)) continue;
+                scored.push({ location: entry.location, population: 0, tier: exactHan ? 3 : exactLatin ? 2 : 1 });
+              }
+            }
+            scored.sort((a, b) => (b.tier - a.tier) || (b.population - a.population));
+            const topTier = scored[0]?.tier ?? 0;
+            const minTier = hasPopulation
+              ? (topTier >= 5 ? 4 : topTier >= 3 ? 3 : topTier >= 1 ? 1 : 0)
+              : (topTier >= 2 ? 2 : 0);
+            return minTier ? scored.filter(item => item.tier >= minTier) : scored;
+          };
+          let primary: GeoCandidate[] = [];
+          let primaryError: unknown;
+          try { primary = await fetcher(part.name); }
+          catch (error) { throwIfAborted(this.abort.signal); primaryError = error; }
+          const initial = rank(primary);
+          if (!primaryError && (hasPopulation ? initial.some(item => item.tier === 5 || (part.district && item.tier >= 1)) : initial.length > 0)) {
+            return initial.slice(0, 10).map(item => item.location);
+          }
+          const extra = await Promise.allSettled(hanFallbacks.map(fetcher));
+          const merged = [...primary];
+          let anyFulfilled = !primaryError;
+          let fallbackError: unknown;
+          for (const outcome of extra) {
+            if (outcome.status === 'fulfilled') { anyFulfilled = true; merged.push(...outcome.value); }
+            else { throwIfAborted(this.abort.signal); fallbackError ??= outcome.reason; }
+          }
+          if (!anyFulfilled) throw primaryError ?? fallbackError;
+          return rank(merged).slice(0, 10).map(item => item.location);
+        };
         let last: unknown;
         if (this.effectiveQweatherHost() && this.effectiveQweatherKey()) {
           try {
@@ -260,31 +367,44 @@ export class WeatherService {
             const locations = list(data.location).map(object).filter(row => !/[区區]$/.test(part.name)
               || !/[县縣市町村]$/.test(tidy(row.name)) && tidy(row.name) !== tidy(row.adm2))
               .map(row => geoLocation(row, 'qweather')).filter((row): row is WeatherLocation => Boolean(row))
-              .filter(row => (!part.district || relevant(row.name, part.name)) && (!part.adm || relevant(row.label, part.adm)));
+              .filter(row => (!part.district || relevant(row.name, part.name)) && (!part.adm || labelMatchesAdm(row.label, part.adm)));
             if (locations.length) return { locations: locations.slice(0, 10) };
           } catch (error) { throwIfAborted(this.abort.signal); last = error; }
         }
         const openWeatherKey = this.effectiveOpenWeatherKey();
         if (openWeatherKey) {
-          try {
+          const fetchOpenWeather = async (q: string): Promise<GeoCandidate[]> => {
             const url = new URL('https://api.openweathermap.org/geo/1.0/direct');
-            url.searchParams.set('q', query); url.searchParams.set('limit', '5'); url.searchParams.set('appid', openWeatherKey);
-            const data = list(await this.fetchJson(url, this.abort.signal));
-            const locations = data.map(value => {
+            url.searchParams.set('q', q); url.searchParams.set('limit', '5'); url.searchParams.set('appid', openWeatherKey);
+            return list(await this.fetchJson(url, this.abort.signal)).map((value): GeoCandidate | undefined => {
               const row = object(value); const names = object(row.local_names);
-              return geoLocation({ ...row, name: names[locale === 'zh-CN' || locale === 'zh-TW' ? 'zh' : locale] ?? row.name }, 'openweather');
-            }).filter((row): row is WeatherLocation => Boolean(row)).filter(row => !part.district || relevant(row.name, part.name));
+              const location = geoLocation({ ...row, name: names[locale === 'zh-CN' || locale === 'zh-TW' ? 'zh' : locale] ?? row.name }, 'openweather');
+              return location ? { location, rawName: tidy(row.name), countryCode: string(row.country).toUpperCase() } : undefined;
+            }).filter((item): item is GeoCandidate => Boolean(item));
+          };
+          try {
+            const locations = han ? await searchHanGeo(fetchOpenWeather, false)
+              : (await fetchOpenWeather(query)).map(entry => entry.location).filter(row => !part.district || relevant(row.name, part.name));
             if (locations.length) return { locations };
           } catch (error) { throwIfAborted(this.abort.signal); last = error; }
         }
         if (!this.effectiveOpenMeteo()) { if (last) throw last; return { locations: [] }; }
-        try {
+        const fetchOpenMeteo = async (name: string): Promise<GeoCandidate[]> => {
           const url = new URL('https://geocoding-api.open-meteo.com/v1/search');
-          url.searchParams.set('name', part.name); url.searchParams.set('count', '10'); url.searchParams.set('language', han ? 'zh' : locale); url.searchParams.set('format', 'json');
+          url.searchParams.set('name', name); url.searchParams.set('count', '10'); url.searchParams.set('language', han ? 'zh' : locale); url.searchParams.set('format', 'json');
           const data = object(await this.fetchJson(url, this.abort.signal));
-          const locations = list(data.results).map(value => geoLocation(object(value), 'open-meteo')).filter((row): row is WeatherLocation => Boolean(row))
-            .filter(row => (!part.district || relevant(row.name, part.name)) && (!part.adm || relevant(row.label, part.adm)));
-          return { locations: locations.slice(0, 10) };
+          return list(data.results).map((value): GeoCandidate | undefined => {
+            const row = object(value);
+            const location = geoLocation(row, 'open-meteo');
+            return location ? { location, population: number(row.population) ?? 0, countryCode: string(row.country_code).toUpperCase() } : undefined;
+          }).filter((item): item is GeoCandidate => Boolean(item));
+        };
+        try {
+          const locations = han ? await searchHanGeo(fetchOpenMeteo, true)
+            : (await fetchOpenMeteo(part.name)).map(entry => entry.location)
+              .filter(row => (!part.district || relevant(row.name, part.name)) && (!part.adm || labelMatchesAdm(row.label, part.adm)))
+              .slice(0, 10);
+          return { locations };
         } catch (error) { throwIfAborted(this.abort.signal); throw last ?? error; }
       }, signal);
     } catch (error) { throwIfAborted(signal); throw this.error(error); }

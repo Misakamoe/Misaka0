@@ -296,16 +296,9 @@ export function createRelayTelegramAdapter(bot: Bot, deps: Dependencies) {
       if (name !== 'contact' && name !== 'relay') return false;
       context(ctx);
       if (name === 'relay') { if (argument) throw new AppError('INVALID_INPUT'); await show(ctx, true); return true; }
-      if (argument && !['pause', 'resume', 'end'].includes(argument)) throw new AppError('INVALID_INPUT');
       const status = await execute<RelayContactStatus>(ctx, 'relay.contact.status', {}, 'command-status');
       if (await ownerInbox(ctx)) { await show(ctx, true); return true; }
-      if (argument === 'pause') await execute(ctx, 'relay.cancel', {});
-      else if (argument === 'end' && status.contact) await execute(ctx, 'relay.contact.close', { id: status.contact.id, revision: status.contact.revision });
-      else if (argument === 'resume' && status.contact) {
-        capture(ctx);
-        await execute(ctx, 'relay.contact.resume', { id: status.contact.id, revision: status.contact.revision });
-      }
-      else if (!argument && status.available && (!status.contact || ['closed', 'declined'].includes(status.contact.status))) { await request(ctx); return true; }
+      if (status.available && (!status.contact || ['closed', 'declined'].includes(status.contact.status))) { await request(ctx); return true; }
       await show(ctx, false); return true;
     },
     async callback(ctx: Context): Promise<void> {

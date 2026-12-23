@@ -78,8 +78,17 @@ export function sessionKey(ctx: Context): string | undefined {
 }
 
 export type SubconvInputField = 'source' | 'backend' | 'remoteConfig' | 'include' | 'exclude' | 'filename' | 'customParams';
-export type ShuoInputField = 'source' | 'tags' | 'repository' | 'branch' | 'path' | 'author' | 'avatar';
+export type ShuoInputField = 'source' | 'tags';
 export type RemindInputField = 'text' | 'time' | 'interval';
+export type AiConfigInputField = 'wizardBaseUrl' | 'wizardModel' | 'wizardKey' | 'providerId' | 'providerBaseUrl' | 'providerKey' | 'presetId' | 'presetModel' | 'searchBaseUrl' | 'searchKey';
+export type ModuleConfigInputField =
+  | 'qweatherKey' | 'qweatherHost' | 'openWeatherKey'
+  | 'exchangeRateKey' | 'coinGeckoKey'
+  | 'saucenaoKey' | 'tracemoeKey'
+  | 'embyBaseUrl' | 'embyUsername' | 'embyPassword'
+  | 'shuoToken' | 'shuoRepo' | 'shuoBranch' | 'shuoPath' | 'shuoAuthor' | 'shuoAvatar'
+  | 'sandboxName' | 'sandboxApiBaseUrl' | 'sandboxToken'
+  | 'sshHost' | 'sshPort' | 'sshUsername' | 'sshPassword' | 'sshPrivateKey' | 'sshPassphrase' | 'sshFingerprint';
 
 export interface SessionData {
 
@@ -90,6 +99,8 @@ export interface SessionData {
   subconvInput?: { panelId: string; messageId: number; promptMessageId: number; field: SubconvInputField; revision: number; generation: number };
   shuoInput?: { panelId: string; messageId: number; promptMessageId?: number; field: ShuoInputField; revision: number; generation: number };
   remindInput?: { panelId: string; messageId: number; promptMessageId?: number; field: RemindInputField; generation: number };
+  aiconfigInput?: { panelId: string; messageId: number; promptMessageId?: number; field: AiConfigInputField; generation: number };
+  moduleConfigInput?: { panelId: string; messageId: number; promptMessageId?: number; field: ModuleConfigInputField; generation: number };
 }
 
 export class SessionStore {

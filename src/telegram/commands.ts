@@ -43,13 +43,12 @@ export const commands = [
   { name: 'chats', admin: false, private: false },
   { name: 'memory', admin: false, private: true },
   { name: 'tasks', admin: false, private: false },
-  { name: 'aiconfig', admin: true, private: true },
 ] as const;
 
 const menuPriority: readonly string[] = [
-  'ai', 'emby', 'sauce', 'remind', 'weather', 'rate', 'rss',
+  'ai', 'settings', 'emby', 'sauce', 'remind', 'weather', 'rate', 'rss',
   'shuo', 'subconv', 'report', 'mod', 'relay', 'webui', 'stats',
-  'settings', 'help',
+  'help',
 ];
 
 export function visibleCommands(admin: boolean, privateChat: boolean) {

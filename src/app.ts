@@ -22,7 +22,7 @@ import { SubconvService } from './modules/subconv.js';
 import { RelayService } from './modules/relay.js';
 import { ModerationService } from './modules/moderation.js';
 import { ShuoService } from './modules/shuo.js';
-import { createShuoGithubClient, type ShuoGithubClient } from './modules/shuo-github.js';
+import type { ShuoGithubClient } from './modules/shuo-github.js';
 import { RemindService } from './modules/remind.js';
 import { EmbyService, type EmbyHttpTransport } from './modules/emby.js';
 import { SauceService, type SauceHttpTransport } from './modules/sauce.js';
@@ -111,6 +111,7 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
       const member = await bot.api.getChatMember(chatId, userId, telegramSignal(signal));
       return member.status !== 'left' && member.status !== 'kicked' && (member.status !== 'restricted' || member.is_member);
     } });
+  const secretCipher = ai.secretCipher();
   const aliases = new AliasService(storage, commands.map(command => command.name));
   const rate = new RateService(storage, { key: config.providers?.exchangeRateKey, coinGeckoKey: config.providers?.coinGeckoKey, json: options.rateJson, logger });
   const weather = new WeatherService(storage, { qweatherHost: config.providers?.qweatherHost, qweatherKey: config.providers?.qweatherKey,
@@ -119,7 +120,7 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
     resources, tempDirectory: join(config.dataDir, 'tmp', 'sticker') });
   const subconv = new SubconvService(storage);
   const relay = new RelayService(storage, { transport: createRelayTransport(bot, configuration), isAdmin: id => access.isAdmin(id) });
-  const shuo = new ShuoService({ storage, github: options.shuoGithub ?? createShuoGithubClient({ token: config.shuo?.githubToken }) });
+  const shuo = new ShuoService({ storage, github: options.shuoGithub, cipher: secretCipher, envToken: config.shuo?.githubToken });
   let initialized = false;
   let ready = false;
   let stopping = false;
@@ -243,9 +244,8 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
     transport: createRemindTransport(bot, metrics),
     onError: error => { if (!stopping) logger.warn({ event: 'remind_error', code: error instanceof AppError ? error.code : 'INTERNAL_ERROR' }); },
   });
-  const secretCipher = ai.secretCipher();
-  const emby = new EmbyService(storage, { cipher: secretCipher, transport: options.embyTransport, isAdmin: id => access.isAdmin(id) });
-  const sauce = new SauceService(storage, { cipher: secretCipher, transport: options.sauceTransport, isAdmin: id => access.isAdmin(id) });
+  const emby = new EmbyService(storage, { cipher: secretCipher, envPassword: config.emby?.password, transport: options.embyTransport, isAdmin: id => access.isAdmin(id) });
+  const sauce = new SauceService(storage, { cipher: secretCipher, envSaucenaoKey: config.sauce?.saucenaoKey, envTracemoeKey: config.sauce?.tracemoeKey, transport: options.sauceTransport, isAdmin: id => access.isAdmin(id) });
   const sandbox = new SandboxService({ storage, cipher: secretCipher, transport: options.sandboxTransport, sshTransport: options.sshTransport });
   const executor: ActionExecutor = new ActionExecutor({
     access, configuration, aliases, rss, rate, weather, stickers, subconv, relay, moderation, shuo, remind, emby, sauce, sandbox, ai, effects: createTelegramEffects(bot, configuration, metrics, config.adminIds), status,

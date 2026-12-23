@@ -468,7 +468,7 @@ describe('offline Telegram admission and commands', () => {
 
     await f.bot.handleUpdate(message('/rss -100888'));
     const privatePanel = f.last(1);
-    expect(richText(privatePanel)).toContain('-100888');
+    expect(richText(privatePanel)).not.toContain('-100888');
     expect(callbacks(privatePanel).some(cb => cb.endsWith(':rssadd'))).toBe(true);
   });
 

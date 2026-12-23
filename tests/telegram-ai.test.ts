@@ -124,7 +124,7 @@ function fixture(dedicated = false) {
 describe('AI Telegram routing and owned input', () => {
   it('reserves native names and preserves aliases, commands, forms and weather priority', async () => {
     const f = fixture();
-    expect(commands.filter(item => ['ai', 'chats', 'memory', 'tasks', 'aiconfig'].includes(item.name))).toHaveLength(5);
+    expect(commands.filter(item => ['ai', 'chats', 'memory', 'tasks'].includes(item.name))).toHaveLength(4);
     await f.bot.handleUpdate(update('/hello'));
     await f.bot.handleUpdate(update('/unknown'));
     await f.bot.handleUpdate(update('/ai@other_bot hidden'));
@@ -259,8 +259,6 @@ describe('AI Telegram routing and owned input', () => {
     await f.bot.handleUpdate(update('/memory'));
     expect(f.execute.mock.calls.map(call => call[1])).toEqual(['ai.run.stop', 'ai.conversations.list', 'ai.memory.list']);
     await f.bot.handleUpdate(update('/memory', { chat: -100 }));
-    await f.bot.handleUpdate(update('/chats topic Work', { chat: -100 }));
-    await f.bot.handleUpdate(update('/aiconfig'));
     expect(f.execute).toHaveBeenCalledTimes(3);
     await f.bot.handleUpdate(update('/chats', { chat: -100 }));
     expect(f.execute).toHaveBeenLastCalledWith(expect.objectContaining({ chat: { id: -100, type: 'supergroup' } }), 'ai.conversations.list', {});
@@ -939,14 +937,15 @@ describe('AI private management and download boundary', () => {
     expect(detailText).toContain('Read local weather');
   });
 
-  it('keeps explicit memories separate from ordinary model messages and never accepts an actor parameter', async () => {
+  it('ignores trailing arguments on panel commands and opens their list panels directly', async () => {
     const f = fixture();
-    await f.bot.handleUpdate(update('/memory remember I prefer tea'));
-    await f.bot.handleUpdate(update('/memory update fact-1 2 I prefer coffee'));
-    await f.bot.handleUpdate(update('/memory delete fact-1 3'));
+    await f.bot.handleUpdate(update('/chats new Ignored'));
+    await f.bot.handleUpdate(update('/memory remember Ignored'));
+    await f.bot.handleUpdate(update('/tasks create {}'));
     expect(f.execute.mock.calls.map(call => [call[1], call[2]])).toEqual([
-      ['ai.memory.remember', { text: 'I prefer tea' }], ['ai.memory.update', { id: 'fact-1', revision: 2, text: 'I prefer coffee' }],
-      ['ai.memory.delete', { id: 'fact-1', revision: 3 }],
+      ['ai.conversations.list', {}],
+      ['ai.memory.list', {}],
+      ['ai.automations.list', {}],
     ]);
   });
 
@@ -969,37 +968,30 @@ describe('AI private management and download boundary', () => {
     expect(richText(panel)).not.toContain('SECRET_NOTES_BODY');
   });
 
-  it('creates a private native topic only when advertised and binds the new conversation to that actual thread', async () => {
-    const f = fixture();
-    await f.bot.handleUpdate(update('/chats topic Work'));
-    expect(f.calls.some(call => call.method === 'createForumTopic')).toBe(false);
-    f.bot.botInfo.has_topics_enabled = true;
-    await f.bot.handleUpdate(update('/chats topic Work'));
-    expect(f.execute).toHaveBeenCalledWith(expect.objectContaining({ actorId: 3, chat: { id: 3, type: 'private', threadId: 88 } }), 'ai.conversations.new', { title: 'Work' });
-  });
-
   it('exports only to the authenticated owner private chat, never a group or admin-selected user', async () => {
     const f = fixture();
     const directory = await mkdtemp(join(tmpdir(), 'telegram-ai-test-')); cleanups.push(() => rm(directory, { recursive: true, force: true }));
     const path = join(directory, 'conversation.json'); await writeFile(path, '{"title":"Private"}' + ' '.repeat(2 * 1024 * 1024), { mode: 0o600 });
-    f.execute.mockImplementation(async () => {
-      await f.delivery().file(target(3, undefined, 3, 'export:offline'), { path, name: 'conversation.json', mimeType: 'application/json', protectContent: false }, f.controller.signal);
-      return success({ delivered: true });
+    const conv = { id: 'conversation-1', title: 'Private', revision: 1, sequence: 1, createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z' };
+    f.execute.mockImplementation(async (_ctx, action) => {
+      if (action === 'ai.conversations.list') return success({ items: [conv], nextCursor: null });
+      if (action === 'ai.conversations.export') {
+        await f.delivery().file(target(3, undefined, 3, 'export:offline'), { path, name: 'conversation.json', mimeType: 'application/json', protectContent: false }, f.controller.signal);
+        return success({ delivered: true });
+      }
+      return success({});
     });
-    await f.bot.handleUpdate(update('/chats export conversation-1'));
+    await f.bot.handleUpdate(update('/chats'));
+    const privatePanel = f.messages.at(-1)!;
+    await f.bot.handleUpdate(click(privatePanel, control(privatePanel, 'Private')));
+    await f.bot.handleUpdate(click(privatePanel, control(privatePanel, 'Export')));
     expect(f.calls.find(call => call.method === 'sendDocument')!.payload).toMatchObject({ chat_id: 3, protect_content: true });
-    await f.bot.handleUpdate(update('/chats export conversation-1', { chat: -100, actor: 1 }));
-    expect(f.execute).toHaveBeenCalledTimes(1);
+    await f.bot.handleUpdate(update('/chats', { chat: -100, actor: 1 }));
+    const groupPanel = f.messages.at(-1)!;
+    await f.bot.handleUpdate(click(groupPanel, control(groupPanel, 'Private'), 1));
+    expect(buttonRows(groupPanel).flat().some(button => richText(button.text) === 'Export')).toBe(false);
     expect(f.calls.filter(call => call.method === 'sendDocument')).toHaveLength(1);
     await expect(f.delivery().file(target(-100, undefined, 3, 'export:foreign'), { path, name: 'conversation.json', mimeType: 'application/json' }, f.controller.signal)).rejects.toMatchObject({ code: 'FORBIDDEN' });
-  });
-
-  it('accepts explicit revision or resolves current revision automatically when renaming a conversation', async () => {
-    const f = fixture();
-    await f.bot.handleUpdate(update('/chats rename conversation-1 3 New title'));
-    expect(f.execute).toHaveBeenCalledWith(expect.objectContaining({ actorId: 3 }), 'ai.conversations.rename', { id: 'conversation-1', revision: 3, title: 'New title' });
-    await f.bot.handleUpdate(update('/chats rename conversation-1 Auto title'));
-    expect(f.execute).toHaveBeenCalledWith(expect.objectContaining({ actorId: 3 }), 'ai.conversations.list', { page: 0 });
   });
 
   it('downloads only the trusted Telegram file path with byte checks and never exports the token URL', async () => {
@@ -1041,16 +1033,33 @@ describe('AI management panel lifecycle', () => {
   const conversation = { id: 'conversation-1', title: 'Tea', revision: 7, sequence: 1,
     createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z' };
 
+  const memoryItem = { id: 'fact-1', name: 'Tea', text: 'I prefer tea', revision: 2, sequence: 1,
+    createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z' };
+  const taskItem = { id: 'task-1', title: 'Daily check', instruction: 'Check', tools: [],
+    trigger: { kind: 'once' as const, at: '2027-01-01T00:00:00Z', timeZone: 'UTC' },
+    state: 'active' as const, nextAt: '2027-01-01T00:00:00Z', completedRuns: 0, maxRuns: null, revision: 2 };
+
   it.each([
-    ['memory', 'delete fact-1 2', 'ai.memory.delete', { deleted: true }, 'ai.memory.list'],
-    ['chats', 'clear conversation-1 7', 'ai.conversations.clear', conversation, 'ai.conversations.list'],
-    ['tasks', 'remove task-1 2', 'ai.automations.remove', { removed: true }, 'ai.automations.list'],
-  ] as const)('keeps the successful %s confirmation receipt and reopens only current management state', async (command, argument, action, data, list) => {
+    ['memory', 'ai.memory.delete', { deleted: true }, 'ai.memory.list', [memoryItem]],
+    ['chats', 'ai.conversations.delete', conversation, 'ai.conversations.list', [conversation]],
+    ['tasks', 'ai.automations.remove', { removed: true }, 'ai.automations.list', [taskItem]],
+  ] as const)('keeps the successful %s confirmation receipt and reopens only current management state', async (command, action, data, list, items) => {
     vi.useFakeTimers(); const f = fixture(); const approval = confirmation(`token-${command}`, action);
-    f.execute.mockResolvedValueOnce({ status: 'pending_confirmation', invocationId: 'prepare', confirmation: approval });
+    f.execute.mockImplementation(async (_ctx, called) => {
+      if (called === list) return success({ items, nextCursor: null });
+      if (called === action) return { status: 'pending_confirmation', invocationId: 'prepare', confirmation: approval };
+      return success({});
+    });
     f.pendingDetails.mockReturnValue({ confirmation: approval, input: { id: 'owned-record', revision: 2 } });
     f.confirm.mockResolvedValueOnce(success(data));
-    await f.bot.handleUpdate(update(`/${command} ${argument}`));
+    await f.bot.handleUpdate(update(`/${command}`));
+    const panel = f.messages.at(-1)!;
+    if (command === 'memory') {
+      await f.bot.handleUpdate(click(panel, callbacks(panel)[0]!));
+    } else {
+      await f.bot.handleUpdate(click(panel, control(panel, command === 'chats' ? 'Tea' : 'Daily check')));
+      await f.bot.handleUpdate(click(panel, control(panel, 'Delete')));
+    }
     const message = f.messages.at(-1)!; const confirm = callbacks(message)[0]!;
     await f.bot.handleUpdate(click(message, confirm));
     expect(richText(message)).toContain(translator('en')('bot:ai.saved'));
@@ -1062,16 +1071,20 @@ describe('AI management panel lifecycle', () => {
     await f.bot.handleUpdate(click(message));
     expect(f.execute.mock.calls.at(-1)![1]).toBe(list);
     expect(f.execute.mock.calls.filter(call => call[1] === action)).toHaveLength(1);
-    expect(f.messages).toHaveLength(1);
     expect(callbacks(message).length).toBeGreaterThan(0);
   });
 
   it('never replaces a completed receipt with expiry feedback when its navigation ages out', async () => {
     vi.useFakeTimers(); const f = fixture();
-    await f.bot.handleUpdate(update('/memory remember tea'));
+    f.execute.mockImplementation(async (_ctx, called) => called === 'ai.conversations.list'
+      ? success({ items: [], nextCursor: null })
+      : success({ id: 'conversation-2', title: 'New chat', revision: 1 }));
+    await f.bot.handleUpdate(update('/chats'));
     const message = f.messages.at(-1)!;
+    await f.bot.handleUpdate(click(message, control(message, 'New chat')));
     await vi.advanceTimersByTimeAsync(1_800_001);
-    expect(richText(message)).toBe(translator('en')('bot:ai.saved'));
+    expect(richText(message)).toContain(translator('en')('bot:ai.saved'));
+    expect(richText(message)).not.toContain(translator('en')('bot:ai.expired'));
     expect(callbacks(message)).toHaveLength(0);
   });
 

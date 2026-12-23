@@ -285,9 +285,8 @@ export function createModerationAdapter(bot: Bot, options: {
     const base = { operation: name, userId };
     if (name === 'mute') return moderationMemberInputSchema.parse({ ...base, seconds: duration(parts.shift() ?? '10m'), ...(parts.length ? { reason: parts.join(' ') } : {}) });
     if (name === 'unwarn') {
-      const warningId = parts.shift();
       if (parts.length) throw new AppError('INVALID_INPUT');
-      return moderationMemberInputSchema.parse({ ...base, warningId });
+      return moderationMemberInputSchema.parse(base);
     }
     if (name === 'ban' && parts[0] && /^[1-9]\d*[smhd]$/.test(parts[0])) return moderationMemberInputSchema.parse({ ...base, seconds: duration(parts.shift()!), ...(parts.length ? { reason: parts.join(' ') } : {}) });
     return moderationMemberInputSchema.parse({ ...base, ...(parts.length ? { reason: parts.join(' ') } : {}) });

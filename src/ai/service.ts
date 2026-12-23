@@ -745,7 +745,8 @@ export class AiService implements AiTelegramPort {
     const parsed = aiSettingsSchema.safeParse(settings);
     if (!parsed.success) throw new AppError('INVALID_INPUT');
     if (credentials?.length) {
-      if (context.source !== 'http') throw new AppError('FORBIDDEN');
+      const allowedSource = context.source === 'http' || context.source === 'telegram' || Boolean(options.allowAi && context.source === 'ai');
+      if (!allowedSource) throw new AppError('FORBIDDEN');
       if (credentials.some(change => !change.ref.startsWith('vault:'))) throw new AppError('INVALID_INPUT');
     }
     if (parsed.data.search?.enabled) {

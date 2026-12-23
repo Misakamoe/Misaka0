@@ -11,6 +11,8 @@ export const sauceConfigViewSchema = z.strictObject({
   allowGroups: z.boolean(),
   hasSaucenaoKey: z.boolean(),
   hasTracemoeKey: z.boolean(),
+  saucenaoKeySource: z.enum(['saved', 'env', 'none']).optional(),
+  tracemoeKeySource: z.enum(['saved', 'env', 'none']).optional(),
 });
 export type SauceConfigView = z.infer<typeof sauceConfigViewSchema>;
 

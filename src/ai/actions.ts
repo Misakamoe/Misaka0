@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { aiBusyPolicySchema, aiConversationNewInputSchema, aiConversationPageSchema, aiConversationSchema, aiCrossSessionTools, aiFetchHeadersSchema, aiMemoryNameSchema, aiMemoryPageSchema, aiMemorySchema,
-  aiMemoryScopeSchema, aiSearchEngineSchema, aiSessionModeSchema, aiTurnPageSchema, MAX_AI_SEARCH_RESULTS } from '../../shared/schemas/ai.js';
+import { aiBusyPolicySchema, aiConversationNewInputSchema, aiConversationPageSchema, aiConversationSchema, aiCredentialRefSchema, aiCredentialValueSchema, aiCrossSessionTools, aiCustomHeadersSchema, aiDefaultTools, aiEndpointSchema, aiFetchHeadersSchema, aiInteractiveBudget, aiMemoryNameSchema, aiMemoryPageSchema, aiMemorySchema,
+  aiMemoryScopeSchema, aiProtocolSchema, aiReasoningEffortSchema, aiSearchEngineSchema, aiSessionModeSchema, aiTurnPageSchema, MAX_AI_SEARCH_RESULTS, type AiCredentialChange } from '../../shared/schemas/ai.js';
 import { aiAdminConversationHistoryInputSchema, aiAdminConversationHistorySchema, aiAdminConversationListInputSchema, aiAdminConversationListSchema,
   aiAdminConversationMutationSchema, aiAdminConversationRenameSchema, aiAdminMemoryDeleteInputSchema, aiAdminMemoryListInputSchema, aiAdminMemoryPageSchema,
   aiAdminMemorySaveInputSchema, aiAdminMemorySchema, aiAdminSecretUpdateSchema, aiAdminSettingsUpdateSchema, aiAdminSnapshotSchema,
@@ -45,21 +45,56 @@ const aiAdminInspectSchema = aiAdminSnapshotSchema.extend({
 const aiAdminSelfUpdateSchema = z.strictObject({
   revision: z.number().int().nonnegative(),
   enabled: z.boolean().optional(),
+  defaultPresetId: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_.-]{0,63}$/).nullable().optional(),
   search: z.strictObject({
     enabled: z.boolean().optional(),
     engine: aiSearchEngineSchema.optional(),
+    providerId: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_.-]{0,63}$/).nullable().optional(),
     maxResults: z.number().int().min(1).max(MAX_AI_SEARCH_RESULTS).optional(),
     baseUrl: z.string().max(2048).nullable().optional(),
+    credentialRef: aiCredentialRefSchema.nullable().optional(),
+    apiKey: aiCredentialValueSchema.optional(),
   }).optional(),
+  providerUpserts: z.array(z.strictObject({
+    id: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_.-]{0,63}$/),
+    protocol: aiProtocolSchema,
+    baseUrl: aiEndpointSchema,
+    enabled: z.boolean().optional(),
+    credentialRef: aiCredentialRefSchema.optional(),
+    apiKey: aiCredentialValueSchema.optional(),
+    anthropicVersion: z.iso.date().optional(),
+    headers: aiCustomHeadersSchema.optional(),
+  })).max(16).optional(),
+  providerRemoveIds: z.array(z.string().regex(/^[a-zA-Z][a-zA-Z0-9_.-]{0,63}$/)).max(16).optional(),
   providerPatches: z.array(z.strictObject({
     id: z.string().min(1).max(64),
     enabled: z.boolean().optional(),
-    baseUrl: z.string().max(2048).optional(),
+    baseUrl: aiEndpointSchema.optional(),
+    credentialRef: aiCredentialRefSchema.optional(),
+    apiKey: aiCredentialValueSchema.optional(),
   })).max(16).optional(),
+  presetUpserts: z.array(z.strictObject({
+    id: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_.-]{0,63}$/),
+    providerId: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_.-]{0,63}$/),
+    model: z.string().min(1).max(256).regex(/^[^\s\p{Cc}]+$/u),
+    system: z.string().max(16_384).nullable().optional(),
+    tools: z.array(z.string().min(2).max(64)).max(128).optional(),
+    inputCapabilities: z.array(z.enum(['text', 'image', 'audio', 'document'])).min(1).max(4).optional(),
+    outputCapabilities: z.array(z.enum(['text', 'image', 'audio', 'file'])).min(1).max(4).optional(),
+    reasoningEffort: aiReasoningEffortSchema.nullable().optional(),
+    callable: z.boolean().optional(),
+    callableDescription: z.string().max(512).nullable().optional(),
+    maxDurationMs: z.number().int().min(5_000).max(600_000).optional(),
+    maxToolCalls: z.number().int().min(0).max(64).optional(),
+    maxInputTokens: z.number().int().min(1024).max(1_048_576).nullable().optional(),
+    maxOutputTokens: z.number().int().min(256).max(128_000).nullable().optional(),
+  })).max(16).optional(),
+  presetRemoveIds: z.array(z.string().regex(/^[a-zA-Z][a-zA-Z0-9_.-]{0,63}$/)).max(16).optional(),
   presetPatches: z.array(z.strictObject({
     id: z.string().min(1).max(64),
     model: z.string().min(1).max(128).optional(),
     system: z.string().max(4096).nullable().optional(),
+    reasoningEffort: aiReasoningEffortSchema.nullable().optional(),
     callable: z.boolean().optional(),
     callableDescription: z.string().max(256).nullable().optional(),
     tools: z.array(z.string().min(2).max(64)).max(128).optional(),
@@ -180,23 +215,56 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
       return { ...snapshot, runtime, diagnostics: buildAiDiagnostics(snapshot, runtime) };
     } });
   executor.register({ ...admin, sources: ['telegram', 'http', 'ai'], aiVisible: true, id: 'ai.admin.settings.update', input: aiAdminSelfUpdateSchema, output: aiAdminSnapshotSchema, aiOutput: aiAdminSnapshotSchema, effect: 'permission',
-    aiDescription: 'Propose a targeted patch to AI settings (enabled, search, providerPatches, presetPatches, limits, privacy, conversations) using the current revision (never accepts raw API keys; private superadmin only; requires explicit confirmation).',
+    aiDescription: 'Update AI settings at the current revision: enabled, defaultPresetId, providerUpserts/providerPatches/providerRemoveIds (with credentialRef env:NAME / vault:NAME or apiKey), presetUpserts/presetPatches/presetRemoveIds, search (engine/baseUrl/credentialRef/apiKey/maxResults), limits, privacy, conversations. Private superadmin only; requires explicit confirmation; secret values are redacted in confirmation previews.',
     modelOutput: output => compactAdminSnapshot(output),
     execute: (input, context) => {
       const current = service.admin(context, { allowAi: true }).settings;
-      if (input.enabled === undefined && !input.search && !input.providerPatches?.length && !input.presetPatches?.length && !input.limits && !input.privacy && !input.conversations) {
+      if (input.enabled === undefined && input.defaultPresetId === undefined && !input.search
+        && !input.providerUpserts?.length && !input.providerRemoveIds?.length && !input.providerPatches?.length
+        && !input.presetUpserts?.length && !input.presetRemoveIds?.length && !input.presetPatches?.length
+        && !input.limits && !input.privacy && !input.conversations) {
         throw new AppError('INVALID_INPUT');
       }
       const next = structuredClone(current);
+      const credentials: AiCredentialChange[] = [];
+      const queueVaultKey = (ref: string, value: string): void => {
+        if (!ref.startsWith('vault:')) throw new AppError('INVALID_INPUT');
+        const existing = credentials.findIndex(item => item.ref === ref);
+        const change: AiCredentialChange = { operation: 'replace', ref, value };
+        if (existing >= 0) credentials[existing] = change;
+        else credentials.push(change);
+      };
       if (input.enabled !== undefined) next.enabled = input.enabled;
-      if (input.search) {
-        const search = { ...(next.search ?? { enabled: false, engine: 'duckduckgo' as const, maxResults: 5 }) };
-        if (input.search.enabled !== undefined) search.enabled = input.search.enabled;
-        if (input.search.engine !== undefined) search.engine = input.search.engine;
-        if (input.search.maxResults !== undefined) search.maxResults = input.search.maxResults;
-        if (input.search.baseUrl === null) delete search.baseUrl;
-        else if (input.search.baseUrl !== undefined) search.baseUrl = input.search.baseUrl;
-        next.search = search;
+      for (const removeId of input.providerRemoveIds ?? []) {
+        const idx = next.providers.findIndex(item => item.id === removeId);
+        if (idx >= 0) next.providers.splice(idx, 1);
+      }
+      for (const upsert of input.providerUpserts ?? []) {
+        const existing = next.providers.find(item => item.id === upsert.id);
+        const ref = upsert.credentialRef ?? existing?.credentialRef ?? `vault:${upsert.id}`;
+        const effectiveRef = upsert.apiKey && !ref.startsWith('vault:') ? `vault:${upsert.id}` : ref;
+        if (upsert.apiKey) queueVaultKey(effectiveRef, upsert.apiKey);
+        const origin = new URL(upsert.baseUrl).origin;
+        if (existing) {
+          existing.protocol = upsert.protocol;
+          existing.baseUrl = upsert.baseUrl;
+          existing.allowedOrigins = [origin];
+          existing.credentialRef = effectiveRef;
+          if (upsert.enabled !== undefined) existing.enabled = upsert.enabled;
+          if (upsert.anthropicVersion !== undefined) existing.anthropicVersion = upsert.anthropicVersion;
+          if (upsert.headers !== undefined) existing.headers = upsert.headers;
+        } else {
+          next.providers.push({
+            id: upsert.id,
+            protocol: upsert.protocol,
+            baseUrl: upsert.baseUrl,
+            allowedOrigins: [origin],
+            credentialRef: effectiveRef,
+            enabled: upsert.enabled ?? true,
+            ...(upsert.anthropicVersion ? { anthropicVersion: upsert.anthropicVersion } : {}),
+            ...(upsert.headers ? { headers: upsert.headers } : {}),
+          });
+        }
       }
       for (const patch of input.providerPatches ?? []) {
         const target = next.providers.find(item => item.id === patch.id);
@@ -206,23 +274,95 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
           target.baseUrl = patch.baseUrl;
           target.allowedOrigins = [new URL(patch.baseUrl).origin];
         }
+        if (patch.credentialRef !== undefined) target.credentialRef = patch.credentialRef;
+        if (patch.apiKey) {
+          const ref = target.credentialRef.startsWith('vault:') ? target.credentialRef : `vault:${target.id}`;
+          target.credentialRef = ref;
+          queueVaultKey(ref, patch.apiKey);
+        }
       }
-      for (const patch of input.presetPatches ?? []) {
-        const target = next.presets.find(item => item.id === patch.id);
-        if (!target) throw new AppError('NOT_FOUND');
-        if (patch.model !== undefined) target.model = patch.model;
+      for (const removeId of input.presetRemoveIds ?? []) {
+        const idx = next.presets.findIndex(item => item.id === removeId);
+        if (idx >= 0) next.presets.splice(idx, 1);
+        if (next.defaultPresetId === removeId) delete next.defaultPresetId;
+      }
+      const applyPresetPatch = (
+        target: (typeof next.presets)[number],
+        patch: {
+          system?: string | null;
+          tools?: string[];
+          reasoningEffort?: (typeof target)['reasoningEffort'] | null;
+          callable?: boolean;
+          callableDescription?: string | null;
+          maxDurationMs?: number;
+          maxToolCalls?: number;
+          maxInputTokens?: number | null;
+          maxOutputTokens?: number | null;
+        },
+      ): void => {
         if (patch.system === null) delete target.system;
         else if (patch.system !== undefined) target.system = patch.system;
+        if (patch.tools !== undefined) target.tools = patch.tools;
+        if (patch.reasoningEffort === null) delete target.reasoningEffort;
+        else if (patch.reasoningEffort !== undefined) target.reasoningEffort = patch.reasoningEffort;
         if (patch.callable !== undefined) target.callable = patch.callable;
         if (patch.callableDescription === null) delete target.callableDescription;
         else if (patch.callableDescription !== undefined) target.callableDescription = patch.callableDescription;
-        if (patch.tools !== undefined) target.tools = patch.tools;
         if (patch.maxDurationMs !== undefined) target.budget.maxDurationMs = patch.maxDurationMs;
         if (patch.maxToolCalls !== undefined) target.budget.maxToolCalls = patch.maxToolCalls;
         if (patch.maxInputTokens === null) delete target.budget.maxInputTokens;
         else if (patch.maxInputTokens !== undefined) target.budget.maxInputTokens = patch.maxInputTokens;
         if (patch.maxOutputTokens === null) delete target.budget.maxOutputTokens;
         else if (patch.maxOutputTokens !== undefined) target.budget.maxOutputTokens = patch.maxOutputTokens;
+      };
+      for (const upsert of input.presetUpserts ?? []) {
+        const existing = next.presets.find(item => item.id === upsert.id);
+        if (existing) {
+          existing.providerId = upsert.providerId;
+          existing.model = upsert.model;
+          if (upsert.inputCapabilities !== undefined) existing.inputCapabilities = upsert.inputCapabilities;
+          if (upsert.outputCapabilities !== undefined) existing.outputCapabilities = upsert.outputCapabilities;
+          applyPresetPatch(existing, upsert);
+        } else {
+          const created: (typeof next.presets)[number] = {
+            id: upsert.id,
+            providerId: upsert.providerId,
+            model: upsert.model,
+            tools: upsert.tools ?? [...aiDefaultTools],
+            inputCapabilities: upsert.inputCapabilities ?? ['text'],
+            outputCapabilities: upsert.outputCapabilities ?? ['text'],
+            budget: aiInteractiveBudget(),
+          };
+          applyPresetPatch(created, upsert);
+          next.presets.push(created);
+        }
+      }
+      for (const patch of input.presetPatches ?? []) {
+        const target = next.presets.find(item => item.id === patch.id);
+        if (!target) throw new AppError('NOT_FOUND');
+        if (patch.model !== undefined) target.model = patch.model;
+        applyPresetPatch(target, patch);
+      }
+      if (input.defaultPresetId === null) delete next.defaultPresetId;
+      else if (input.defaultPresetId !== undefined) next.defaultPresetId = input.defaultPresetId;
+      if (input.search) {
+        const search = { ...(next.search ?? { enabled: false, engine: 'duckduckgo' as const, maxResults: 5 }) };
+        if (input.search.enabled !== undefined) search.enabled = input.search.enabled;
+        if (input.search.engine !== undefined) search.engine = input.search.engine;
+        if (input.search.providerId === null) delete search.providerId;
+        else if (input.search.providerId !== undefined) search.providerId = input.search.providerId;
+        if (input.search.maxResults !== undefined) search.maxResults = input.search.maxResults;
+        if (input.search.baseUrl === null) delete search.baseUrl;
+        else if (input.search.baseUrl !== undefined) search.baseUrl = input.search.baseUrl;
+        if (input.search.credentialRef === null) delete search.credentialRef;
+        else if (input.search.credentialRef !== undefined) search.credentialRef = input.search.credentialRef;
+        if (input.search.apiKey) {
+          const engineName = search.engine ?? 'duckduckgo';
+          const ref = search.credentialRef?.startsWith('vault:') ? search.credentialRef : `vault:search-${engineName}`;
+          search.credentialRef = ref;
+          queueVaultKey(ref, input.search.apiKey);
+        }
+        next.search = search;
       }
       if (input.limits) {
         if (input.limits.maxConcurrentRuns !== undefined) next.limits.maxConcurrentRuns = input.limits.maxConcurrentRuns;
@@ -248,7 +388,7 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
           }
         }
       }
-      return service.updateSettings(context, next, input.revision, undefined, { allowAi: true });
+      return service.updateSettings(context, next, input.revision, credentials.length ? credentials : undefined, { allowAi: true });
     } });
   executor.register({ ...admin, sources: ['http'], id: 'ai.admin.tools', input: emptyInputSchema, output: aiToolCatalogSchema,
     effect: 'read', execute: (_input, context) => executor.listAiToolCatalog(context) });

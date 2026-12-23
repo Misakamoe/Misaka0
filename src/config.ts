@@ -14,6 +14,8 @@ export interface StartupConfig {
   readonly providers?: Readonly<{ exchangeRateKey?: string; coinGeckoKey?: string; openWeatherKey?: string; qweatherKey?: string; qweatherHost?: string; openMeteo?: boolean }>;
   readonly ai?: Readonly<{ masterKey?: string; redactSecrets?: boolean; secrets: Readonly<Record<string, string>> }>;
   readonly shuo?: Readonly<{ githubToken?: string }>;
+  readonly sauce?: Readonly<{ saucenaoKey?: string; tracemoeKey?: string }>;
+  readonly emby?: Readonly<{ password?: string }>;
   readonly web: Readonly<{
     enabled: boolean;
     host: string;
@@ -106,6 +108,25 @@ export async function loadConfig(options: { env?: NodeJS.ProcessEnv; cwd?: strin
   });
   const masterKey = optional('AI_MASTER_KEY', /^[a-fA-F0-9]{64}$/);
   const shuo = Object.freeze({ githubToken: optional('SHUO_GITHUB_TOKEN', /^[A-Za-z0-9_-]{16,255}$/) });
+  const optionalSecret = (name: string, maxLen: number, allowWhitespace = false): string | undefined => {
+    const raw = env[`MISAKA_${name}`];
+    if (raw === undefined) return undefined;
+    const value = allowWhitespace ? raw : raw.trim();
+    if (!value) return undefined;
+    if (value.length > maxLen || value.includes('\0')
+      || (!allowWhitespace && /[\s\p{Cc}]/u.test(value))) {
+      invalid.push(`MISAKA_${name}`);
+      return undefined;
+    }
+    return value;
+  };
+  const sauce = Object.freeze({
+    saucenaoKey: optionalSecret('SAUCENAO_API_KEY', 256),
+    tracemoeKey: optionalSecret('TRACEMOE_API_KEY', 256),
+  });
+  const emby = Object.freeze({
+    password: optionalSecret('EMBY_PASSWORD', 256, true),
+  });
   const aiSecrets: Record<string, string> = {};
   for (const [name, value] of Object.entries(env)) {
     if (!name.startsWith('MISAKA_AI_SECRET_') || !value) continue;
@@ -140,7 +161,7 @@ export async function loadConfig(options: { env?: NodeJS.ProcessEnv; cwd?: strin
   if (invalid.length) throw new ConfigurationError([...new Set(invalid)]);
   return Object.freeze({
     botToken, adminIds: Object.freeze(adminIds), dataDir,
-    logLevel: logLevel as StartupConfig['logLevel'], pollingTimeout, requestTimeout, dropPendingUpdates, providers, ai, shuo,
+    logLevel: logLevel as StartupConfig['logLevel'], pollingTimeout, requestTimeout, dropPendingUpdates, providers, ai, shuo, sauce, emby,
     web: Object.freeze({ enabled, host, port, publicBaseUrl, oidcClientId, oidcClientSecret }),
   });
 }

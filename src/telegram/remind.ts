@@ -10,6 +10,7 @@ import { translator } from '../i18n.js';
 import type { RemindTransport } from '../modules/remind.js';
 import { telegramCall, telegramSignal } from './effects.js';
 import { PanelStore, type Panel, type PanelBinding } from './panels.js';
+import { richInlineText, usageContent } from './rich.js';
 import { anonymousSenderOf, effectiveActorId, isAnonymousActorId, messageTopicId, sessionKey, type RemindInputField, type SessionStore } from './session.js';
 
 type Screen = 'list' | 'new' | 'once_day' | 'time' | 'weekly_days' | 'interval' | 'text';
@@ -199,7 +200,7 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
       title(t('bot:remind.title'));
       if (v.notice) blocks.push({ type: 'paragraph', text: v.notice });
       const list = v.list;
-      if (!list?.items.length) blocks.push({ type: 'paragraph', text: t('bot:remind.empty') });
+      if (!list?.items.length) blocks.push({ type: 'paragraph', text: richInlineText(t('bot:remind.empty')).nodes });
       else for (const item of list.items) {
         const icon = item.state === 'active' ? '•' : item.state === 'paused' ? '‖' : item.state === 'unknown' ? '!' : '✓';
         const zone = 'timeZone' in item.schedule ? item.schedule.timeZone : tz;
@@ -355,7 +356,13 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
     const replyTo = ctx.message?.message_id;
     if (!argument.trim()) { await openList(ctx); return true; }
     const quick = parseShorthand(argument, tz);
-    if (!quick) { await sendText(inv.chat.id, inv.chat.threadId, t('bot:remind.usage'), replyTo); return true; }
+    if (!quick) {
+      await call(() => bot.api.sendRichMessage(inv.chat.id, usageContent(t('bot:remind.usage')), {
+        ...threadOpt(inv.chat.threadId),
+        ...(replyTo === undefined ? {} : { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } }),
+      }, apiSignal));
+      return true;
+    }
     try {
       const created = unwrap(await deps.executor.execute<RemindView>(inv, 'remind.create', quick));
       await openList(ctx, t('bot:remind.createdNotice', { text: created.text, nextAt: created.nextAt ? formatDateTime(created.nextAt, inv.language, tz) : '' }));

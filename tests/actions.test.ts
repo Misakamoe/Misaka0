@@ -139,8 +139,9 @@ describe('shared Action execution and trusted context', () => {
       'groups.list', 'groups.state', 'groups.send', 'core.settings.get', 'core.settings.update', 'core.settings.schema',
       'telegram.bot.settings.get', 'telegram.bot.settings.update',
       'alias.list', 'alias.add', 'alias.remove',
-      'rss.list', 'rss.get', 'rss.add', 'rss.update', 'rss.remove', 'rate.convert', 'rate.currencies',
-      'weather.search', 'weather.query', 'weather.default.get', 'weather.default.set',
+      'rss.list', 'rss.get', 'rss.add', 'rss.update', 'rss.remove',
+      'rate.convert', 'rate.currencies', 'rate.provider.get', 'rate.provider.set',
+      'weather.search', 'weather.query', 'weather.default.get', 'weather.default.set', 'weather.provider.get', 'weather.provider.set',
       'sticker.sources', 'sticker.inspect', 'sticker.convert', 'sticker.cancel',
       'subconv.settings.get', 'subconv.options.set', 'subconv.sources', 'subconv.generate_owned',
     ]);

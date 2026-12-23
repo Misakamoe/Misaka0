@@ -4,7 +4,7 @@ import { sequentialize } from '@grammyjs/runner';
 import { languagePreferences, supportedLocales } from '../../shared/schemas/index.js';
 import { formatDateTime, resolveBotTimeZone } from '../../shared/time.js';
 import { aliasNameSchema, type AliasSnapshot, type AliasMutationResult } from '../../shared/schemas/alias.js';
-import { RSS_MAX_KEYWORDS, RSS_MAX_KEYWORD_LENGTH, rssIdSchema, type RssList, type RssSubscriptionView } from '../../shared/schemas/rss.js';
+import { RSS_MAX_KEYWORDS, RSS_MAX_KEYWORD_LENGTH, type RssList, type RssSubscriptionView } from '../../shared/schemas/rss.js';
 import type { RateCurrencies, RateInput, RateResult } from '../../shared/schemas/rate.js';
 import type { WeatherLocation, WeatherResult, WeatherSearchInput } from '../../shared/schemas/weather.js';
 import { STICKER_CONVERT_TIMEOUT_MS, stickerFormatSchema, type StickerDelivery, type StickerResult, type StickerView } from '../../shared/schemas/sticker.js';
@@ -27,10 +27,12 @@ import { bestEffort, plainValue, telegramCall, telegramSignal, type ApiHealth } 
 import { PanelStore, type Panel, type PanelBinding } from './panels.js';
 import { pageBounds, pageSelectionKeyboard, paginate, paginationKeyboard, type PageBounds } from './pagination.js';
 import { SessionStore, anonymousSenderOf, channelSessionKey, effectiveActorId, isAnonymousActorId, messageTopicId, sessionKey, type SubconvInputField } from './session.js';
-import { commandEntities, panelContent, richButtonRows } from './rich.js';
+import { commandEntities, panelContent, parseInlineCode, richButtonRows, usageContent } from './rich.js';
 import { stickerSetName, telegramStickerFile } from './sticker.js';
 import type { AiTelegramPort } from '../ai/telegram-port.js';
 import { createAiTelegramAdapter } from './ai.js';
+import { createAiConfigTelegramAdapter } from './aiconfig.js';
+import { createModuleConfigTelegramAdapter } from './module-config.js';
 import { createRelayTelegramAdapter } from './relay.js';
 import { createModerationAdapter } from './moderation.js';
 import type { ModerationService } from '../modules/moderation.js';
@@ -82,7 +84,7 @@ type PanelValue = { language: Locale; generation: number; signature?: string; la
   | { kind: 'groups'; page: number; revision: number; groups: { id: number; groupRevision: number }[] }
   | { kind: 'approval'; confirmation: Confirmation }
   | { kind: 'alias'; view: 'main' | 'add' | 'remove' | 'input'; page: number; revision: number; targets: string[]; removals: { command: string; alias: string }[] }
-  | { kind: 'rss'; view: 'list' | 'item' | 'filter' | 'input'; page: number; items: RssSubscriptionView[]; selected?: RssSubscriptionView; filterField?: 'include' | 'exclude'; recommendations?: { title: string; url: string }[]; targetChatId?: number }
+  | { kind: 'rss'; view: 'list' | 'item' | 'filter' | 'input'; page: number; items: RssSubscriptionView[]; selected?: RssSubscriptionView; filterField?: 'include' | 'exclude'; recommendations?: { title: string; url: string }[] }
   | { kind: 'rate'; view: 'result' | 'currencies'; page: number; result?: RateResult }
   | { kind: 'weather'; view: 'input' | 'locations' | 'result'; mode: 'current' | 'forecast'; days: number; locations: WeatherLocation[]; result?: WeatherResult; defaultRevision?: number }
   | { kind: 'sticker'; info: StickerView; delivery: StickerDelivery; busy: boolean; uncertain: boolean; terminalNotice?: string }
@@ -228,6 +230,11 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
   const activeMessage = (ctx: Context): Message | undefined => supportedMessage(ctx) ?? ctx.update.channel_post;
   const call = <T>(operation: () => Promise<T>) => telegramCall(health, signal, operation);
   const ai = createAiTelegramAdapter(bot, { ai: deps.ai, executor, access, configuration, health, logger: deps.logger, signal, token: config.botToken });
+  const aiconfig = createAiConfigTelegramAdapter(bot, { executor, access, configuration, sessions, health, signal });
+  const moduleConfig = createModuleConfigTelegramAdapter(bot, {
+    executor, access, configuration, sessions, health, signal,
+    hasEmby: Boolean(deps.emby), hasSauce: Boolean(deps.sauce), hasShuo: Boolean(deps.shuo), hasSandbox: Boolean(deps.ai),
+  });
   const relay = createRelayTelegramAdapter(bot, { relay: deps.relay, executor, access, configuration, health, signal });
   const moderation = createModerationAdapter(bot, { service: deps.moderation, executor, access, configuration, health, signal });
   const shuo = deps.shuo ? createShuoTelegramAdapter(bot, { executor, access, configuration, sessions, health, signal }) : undefined;
@@ -669,6 +676,9 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         keyboard.text(t('bot:settings.defaultLanguage', { language: t(`common:languages.${choice}`) }), callbackData(panel, `corelang:${choice}`));
         if (choice === settings.saved.defaultLanguage) keyboard.primary();
       }
+      keyboard.row()
+        .text(t('bot:modcfg.menuBtn'), 'mc:menu')
+        .text(t('bot:modcfg.aiEntry'), 'ac:home');
     }
     const title = t('bot:settings.personalTitle');
     const blocks: InputRichMessage['blocks'] = [
@@ -733,20 +743,6 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       text += `\n\n${notice}`;
     }
     await displayPanel(panel, { text, entities, keyboard }, supportedMessage(ctx)!.message_id);
-  }
-
-  async function aliasCommand(ctx: Context, argument: string): Promise<void> {
-    const parts = argument.trim().split(/\s+/).filter(Boolean);
-    if (!parts.length || parts[0] === 'list' && parts.length === 1) { await showAliases(ctx); return; }
-    const operation = parts[0]?.toLowerCase();
-    if ((operation === 'add' || operation === 'remove') && parts.length === 1) { await showAliases(ctx, operation); return; }
-    if ((operation !== 'add' && operation !== 'remove') || parts.length !== 3) { await send(ctx, translator(languageOf(ctx))('bot:alias.usage')); return; }
-    const snapshot = await resultData(ctx, await executor.execute<AliasSnapshot>(invocation(ctx, 'alias-before'), 'alias.list', {}));
-    if (!snapshot) return;
-    const result = await executor.execute<AliasMutationResult>(invocation(ctx), `alias.${operation}`, {
-      command: parts[1]!.replace(/^\//, ''), alias: parts[2]!.replace(/^\//, ''), revision: snapshot.revision,
-    });
-    await showAliases(ctx, 'main', 0, undefined, aliasNotice(ctx, result, operation));
   }
 
   async function aliasInput(ctx: Context): Promise<boolean> {
@@ -814,10 +810,8 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     return sessionKey(ctx);
   }
 
-  async function showRss(ctx: Context, page = 0, current?: CorePanel, notice?: string, selectedId?: string, selection?: { window?: number }, targetChatId?: number): Promise<void> {
-    const effectiveTarget = targetChatId ?? (current?.value.kind === 'rss' ? current.value.targetChatId : undefined);
-    const targetInput = effectiveTarget !== undefined ? { chatId: effectiveTarget } : {};
-    const result = await executor.execute<RssList>(invocation(ctx, 'rss-view'), 'rss.list', { page, ...targetInput });
+  async function showRss(ctx: Context, page = 0, current?: CorePanel, notice?: string, selectedId?: string, selection?: { window?: number }): Promise<void> {
+    const result = await executor.execute<RssList>(invocation(ctx, 'rss-view'), 'rss.list', { page });
     if (result.status !== 'succeeded') {
       if (current) await panels.close(current, 'expired');
       await resultData(ctx, result); return;
@@ -827,22 +821,20 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     const t = translator(language);
     let selected: RssSubscriptionView | undefined;
     if (selectedId) {
-      const detail = await executor.execute<RssSubscriptionView>(invocation(ctx, 'rss-detail'), 'rss.get', { id: selectedId, ...targetInput });
+      const detail = await executor.execute<RssSubscriptionView>(invocation(ctx, 'rss-detail'), 'rss.get', { id: selectedId });
       if (detail.status === 'succeeded') selected = detail.data;
       else notice = rssNotice(ctx, detail);
     }
     sessions.clearInput(rssSessionKey(ctx), 'rssInput');
-    const panel = current ?? await createPanel(ctx, { kind: 'rss', language, generation: 0, view: 'list', page: snapshot.page, items: [], ...(effectiveTarget !== undefined ? { targetChatId: effectiveTarget } : {}) });
+    const panel = current ?? await createPanel(ctx, { kind: 'rss', language, generation: 0, view: 'list', page: snapshot.page, items: [] });
     if (panel.value.kind !== 'rss') throw new AppError('FORBIDDEN');
     if (current) refreshGeneration(panel);
-    Object.assign(panel.value, { language, view: selected ? 'item' : 'list', page: snapshot.page, selected, items: selection ? [] : snapshot.items, targetChatId: effectiveTarget });
+    Object.assign(panel.value, { language, view: selected ? 'item' : 'list', page: snapshot.page, selected, items: selection ? [] : snapshot.items });
     const bounds = pageBounds(snapshot.total, snapshot.page, 5);
     if (selection) { await displayPanel(panel, pageSelection(panel, bounds, selection.window)); return; }
     const keyboard = new InlineKeyboard();
     const entities: MessageEntity[] = [];
-    let text = effectiveTarget !== undefined
-      ? `${t('bot:rss.title', { count: snapshot.total })} (${effectiveTarget})`
-      : t('bot:rss.title', { count: snapshot.total });
+    let text = t('bot:rss.title', { count: snapshot.total });
     const status = (item: RssSubscriptionView) => t(item.paused ? 'bot:rss.paused' : 'bot:rss.active');
     const sound = (item: RssSubscriptionView) => t(item.silent ? 'bot:rss.silent' : 'bot:rss.normal');
     if (selected) {
@@ -886,8 +878,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
 
   async function showRssFilter(ctx: Context, panel: CorePanel, field: 'include' | 'exclude', notice?: string): Promise<void> {
     if (panel.value.kind !== 'rss' || !panel.value.selected) throw new AppError('FORBIDDEN');
-    const targetInput = panel.value.targetChatId !== undefined ? { chatId: panel.value.targetChatId } : {};
-    const current = await executor.execute<RssSubscriptionView>(invocation(ctx, 'rss-filter-view'), 'rss.get', { id: panel.value.selected.id, ...targetInput });
+    const current = await executor.execute<RssSubscriptionView>(invocation(ctx, 'rss-filter-view'), 'rss.get', { id: panel.value.selected.id });
     if (current.status !== 'succeeded') { await panels.close(panel, 'expired'); await resultData(ctx, current); return; }
     const selected = current.data;
     const t = translator(languageOf(ctx));
@@ -919,7 +910,6 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
 
   async function rssCallback(ctx: Context, panel: CorePanel, operation: string, argument?: string): Promise<void> {
     if (panel.value.kind !== 'rss') throw new AppError('FORBIDDEN');
-    const targetInput = panel.value.targetChatId !== undefined ? { chatId: panel.value.targetChatId } : {};
     const key = rssSessionKey(ctx);
     if (operation === 'rsshome') { await showRss(ctx, panel.value.page, panel); return; }
     if (operation === 'page' || operation === 'pick') {
@@ -932,10 +922,10 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       await showRss(ctx, panel.value.page, panel, undefined, item.id); return;
     }
     if (operation === 'rssadd') {
-      const allowed = await executor.execute(invocation(ctx, 'rss-input'), 'rss.list', { page: 0, ...targetInput });
+      const allowed = await executor.execute(invocation(ctx, 'rss-input'), 'rss.list', { page: 0 });
       if (allowed.status !== 'succeeded') { await panels.close(panel, 'expired'); await resultData(ctx, allowed); return; }
       if (panel.messageId === undefined) throw new AppError('FORBIDDEN');
-      const recRes = await executor.execute<{ items: { title: string; url: string }[] }>(invocation(ctx, 'rss-rec'), 'rss.recommendations', { ...targetInput });
+      const recRes = await executor.execute<{ items: { title: string; url: string }[] }>(invocation(ctx, 'rss-rec'), 'rss.recommendations', {});
       const recs = recRes.status === 'succeeded' ? recRes.data.items : [];
       refreshGeneration(panel);
       panel.value.view = 'input'; panel.value.items = []; panel.value.selected = undefined; panel.value.filterField = undefined; panel.value.recommendations = recs; panel.value.language = languageOf(ctx);
@@ -961,7 +951,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         const cueId = rssPending.promptMessageId;
         void bestEffort(() => bot.api.deleteMessage(panel.binding.chatId, cueId));
       }
-      const result = await executor.execute<{ id: string; changed: boolean }>(invocation(ctx, 'rss-rec-add'), 'rss.add', { url: rec.url, ...targetInput });
+      const result = await executor.execute<{ id: string; changed: boolean }>(invocation(ctx, 'rss-rec-add'), 'rss.add', { url: rec.url });
       await showRss(ctx, 0, panel, rssNotice(ctx, result, 'added'), result.status === 'succeeded' ? result.data.id : undefined);
       return;
     }
@@ -1002,7 +992,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       if (index < 0 || index >= existing.length) throw new AppError('CONFLICT');
       const updated = existing.filter((_, idx) => idx !== index);
       const filters = { include: selected.filters?.include ?? [], exclude: selected.filters?.exclude ?? [], [field]: updated };
-      const result = await executor.execute(invocation(ctx), 'rss.update', { id: selected.id, revision: selected.revision, filters, ...targetInput });
+      const result = await executor.execute(invocation(ctx), 'rss.update', { id: selected.id, revision: selected.revision, filters });
       await showRssFilter(ctx, panel, field, rssNotice(ctx, result));
       return;
     }
@@ -1011,11 +1001,11 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       if (!field) throw new AppError('FORBIDDEN');
       sessions.clearInput(key, 'rssInput', panel.id);
       const filters = { include: selected.filters?.include ?? [], exclude: selected.filters?.exclude ?? [], [field]: [] };
-      const result = await executor.execute(invocation(ctx), 'rss.update', { id: selected.id, revision: selected.revision, filters, ...targetInput });
+      const result = await executor.execute(invocation(ctx), 'rss.update', { id: selected.id, revision: selected.revision, filters });
       await showRssFilter(ctx, panel, field, rssNotice(ctx, result));
       return;
     }
-    const input = { id: selected.id, revision: selected.revision, ...targetInput,
+    const input = { id: selected.id, revision: selected.revision,
       ...(operation === 'rsssilent' ? { silent: !selected.silent } : operation === 'rsspause' ? { paused: !selected.paused }
         : operation === 'rssfilterclear' ? { filters: null } : {}) };
     const result = await executor.execute(invocation(ctx), operation === 'rssremove' ? 'rss.remove' : 'rss.update', input);
@@ -1038,7 +1028,6 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     try { panel = panels.get(pending.panelId, { ...binding(ctx), messageId: pending.messageId }); }
     catch { await send(ctx, translator(languageOf(ctx))('bot:expired'), closedKeyboard('r', post ? ctx.me.id : effectiveActorId(ctx)!, languageOf(ctx))); return true; }
     if (panel.value.kind !== 'rss' || panel.value.view !== 'input') return true;
-    const targetInput = panel.value.targetChatId !== undefined ? { chatId: panel.value.targetChatId } : {};
     if (pending.filter) {
       const selected = panel.value.selected;
       if (!selected || selected.id !== pending.filter.id || selected.revision !== pending.filter.revision) throw new AppError('CONFLICT');
@@ -1048,53 +1037,14 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       for (const word of incoming) if (!merged.includes(word)) merged.push(word);
       const filters = { include: selected.filters?.include ?? [], exclude: selected.filters?.exclude ?? [],
         [pending.filter.field]: merged };
-      const result = await executor.execute(invocation(ctx), 'rss.update', { id: selected.id, revision: pending.filter.revision, filters, ...targetInput });
+      const result = await executor.execute(invocation(ctx), 'rss.update', { id: selected.id, revision: pending.filter.revision, filters });
       await showRssFilter(ctx, panel, pending.filter.field, rssNotice(ctx, result));
       return true;
     }
     const [url, ...title] = text.trim().split(/\s+/);
-    const result = await executor.execute(invocation(ctx), 'rss.add', { url, ...(title.length ? { title: title.join(' ') } : {}), ...targetInput });
+    const result = await executor.execute(invocation(ctx), 'rss.add', { url, ...(title.length ? { title: title.join(' ') } : {}) });
     await showRss(ctx, 0, panel, rssNotice(ctx, result, 'added'));
     return true;
-  }
-
-  async function rssCommand(ctx: Context, argument: string): Promise<void> {
-    const parts = argument.trim().split(/\s+/).filter(Boolean);
-    const message = activeMessage(ctx);
-
-    let targetChatId: number | undefined;
-    if (message?.chat.type === 'private' && isSuperadmin(ctx) && parts[0] && /^-[1-9]\d*$/.test(parts[0])) {
-      const parsed = Number(parts[0]);
-      if (Number.isSafeInteger(parsed) && parsed < 0) {
-        targetChatId = parsed;
-        parts.shift();
-      }
-    }
-    const targetInput = targetChatId !== undefined ? { chatId: targetChatId } : {};
-    const operation = parts[0]?.toLowerCase();
-    if (!parts.length || operation === 'list' && parts.length === 1) { await showRss(ctx, 0, undefined, undefined, undefined, undefined, targetChatId); return; }
-    if (operation === 'add' && parts.length >= 2) {
-      const result = await executor.execute(invocation(ctx), 'rss.add', { url: parts[1], ...(parts.length > 2 ? { title: parts.slice(2).join(' ') } : {}), ...targetInput });
-      await showRss(ctx, 0, undefined, rssNotice(ctx, result, 'added'), undefined, undefined, targetChatId); return;
-    }
-    if (operation === 'filter' && rssIdSchema.safeParse(parts[1]).success
-      && (parts.length === 2 || parts.length === 3 && parts[2] === 'clear')) {
-      if (parts.length === 2) { await showRss(ctx, 0, undefined, undefined, parts[1], undefined, targetChatId); return; }
-      const current = await resultData(ctx, await executor.execute<RssSubscriptionView>(invocation(ctx, 'rss-filter-before'), 'rss.get', { id: parts[1], ...targetInput }));
-      if (!current) return;
-      const result = await executor.execute(invocation(ctx), 'rss.update', { id: current.id, revision: current.revision, filters: null, ...targetInput });
-      await showRss(ctx, 0, undefined, rssNotice(ctx, result), current.id, undefined, targetChatId); return;
-    }
-    if (['remove', 'mute', 'pause'].includes(operation ?? '') && rssIdSchema.safeParse(parts[1]).success
-      && (operation === 'remove' ? parts.length === 2 : parts.length === 3 && ['on', 'off'].includes(parts[2]!))) {
-      const current = await resultData(ctx, await executor.execute<RssSubscriptionView>(invocation(ctx, 'rss-before'), 'rss.get', { id: parts[1], ...targetInput }));
-      if (!current) return;
-      const result = await executor.execute(invocation(ctx), operation === 'remove' ? 'rss.remove' : 'rss.update', {
-        id: current.id, revision: current.revision, ...targetInput, ...(operation === 'mute' ? { silent: parts[2] === 'on' } : operation === 'pause' ? { paused: parts[2] === 'on' } : {}),
-      });
-      await showRss(ctx, 0, undefined, rssNotice(ctx, result, operation === 'remove' ? 'removed' : 'saved'), undefined, undefined, targetChatId); return;
-    }
-    await send(ctx, translator(languageOf(ctx))('bot:rss.usage'));
   }
 
   async function lookupData<T>(ctx: Context, result: ActionResult<T>): Promise<T | undefined> {
@@ -1153,7 +1103,12 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       keyboard.add(...navigation(panel, values).inline_keyboard.flat()).row();
     } else text += '\n\n' + t('bot:rate.usage');
     if (!directory) keyboard.text(t('bot:rate.currencies'), callbackData(panel, 'fcurrencies'));
-    await displayPanel(panel, { text, keyboard, ...(!result && !directory ? { entities: commandEntities(text) } : {}) }, supportedMessage(ctx)!.message_id);
+    if (!result && !directory) {
+      const parsed = parseInlineCode(text);
+      await displayPanel(panel, { text: parsed.text, blocks: usageContent(text).blocks, keyboard, entities: parsed.entities }, supportedMessage(ctx)!.message_id);
+      return;
+    }
+    await displayPanel(panel, { text, keyboard }, supportedMessage(ctx)!.message_id);
   }
   async function rateCallback(ctx: Context, panel: CorePanel, operation: string, argument?: string): Promise<void> {
     if (panel.value.kind !== 'rate') throw new AppError('FORBIDDEN');
@@ -1771,7 +1726,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     }
     if (metadata.admin && !admin) { await sendError(ctx, 'FORBIDDEN'); return; }
     if (metadata.private && !privateChat) { await send(ctx, t('bot:privateOnly')); return; }
-    if (await shuo?.command(ctx, name, argument)) return;
+    if (await shuo?.command(ctx, name)) return;
     if (await remind?.command(ctx, name, argument)) return;
     if (await emby?.command(ctx, name, argument)) return;
     if (await sauce?.command(ctx, name, argument)) return;
@@ -1839,7 +1794,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         }, signal));
         return;
       }
-      case 'alias': await aliasCommand(ctx, argument); return;
+      case 'alias': await showAliases(ctx); return;
       case 'cancel': {
         sessions.delete(sessionKey(ctx));
         const aiCancelled = ai.cancel(ctx);
@@ -1849,7 +1804,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
           if (panel.value.kind === 'sticker') stickers.release(invocation(ctx), panel.value.info.source);
           return panel.value.kind !== 'approval';
         });
-        await Promise.all([closed, aiCancelled, relay.cancel(ctx), moderation.cancel(ctx), shuo?.cancel(ctx), remind?.cancel(ctx), ...(privateChat ? [executor.execute(invocation(ctx), 'sticker.cancel', {})] : [])]);
+        await Promise.all([closed, aiCancelled, aiconfig.cancel(ctx), moduleConfig.cancel(ctx), relay.cancel(ctx), moderation.cancel(ctx), shuo?.cancel(ctx), remind?.cancel(ctx), ...(privateChat ? [executor.execute(invocation(ctx), 'sticker.cancel', {})] : [])]);
         const cancelledId = await send(ctx, t('bot:cancelled'), { remove_keyboard: true, selective: true });
         scheduleDelete(message.chat.id, cancelledId);
         return;
@@ -1892,8 +1847,8 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         const chatId = privateChat ? Number(argument) : message.chat.id;
         if (privateChat && !/^-[1-9]\d*$/.test(argument) || !Number.isSafeInteger(chatId) || chatId >= 0
           || !privateChat && argument !== '' && argument !== String(chatId)) {
-          const usage = t('bot:groups.usage');
-          await send(ctx, usage, undefined, commandEntities(usage)); return;
+          const parsed = parseInlineCode(t('bot:groups.usage'));
+          await send(ctx, parsed.text, undefined, parsed.entities); return;
         }
         await mutationReceipt(ctx, 'groups.authorize', await executor.execute<GroupMutationResult>(invocation(ctx), 'groups.authorize', {
           ...access.state(chatId),
@@ -1902,7 +1857,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       }
       case 'listgroups': await showGroups(ctx, 0); return;
       case 'settings': await showSettings(ctx); return;
-      case 'rss': await rssCommand(ctx, argument); return;
+      case 'rss': await showRss(ctx); return;
       case 'rate': await showRate(ctx, argument && argument !== 'currencies' ? { query: argument } : undefined, undefined, 0, argument === 'currencies'); return;
       case 'weather': await weatherCommand(ctx, argument); return;
       case 'forecast': await weatherCommand(ctx, argument, true); return;
@@ -2093,7 +2048,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         return;
       }
       if (command?.name === 'rss') {
-        await rssCommand(ctx, command.argument);
+        await showRss(ctx);
         return;
       }
       if (!command && await rssInput(ctx)) return;
@@ -2116,6 +2071,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       if (shuo?.isCallback(ctx)) { if (await shuo.acknowledge(ctx)) await next(); return; }
       if (remind?.isCallback(ctx)) { if (await remind.acknowledge(ctx)) await next(); return; }
       if (emby?.isCallback(ctx)) { await next(); return; }
+      if (aiconfig.isCallback(ctx) || moduleConfig.isCallback(ctx)) { await next(); return; }
       if (await ai.callback(ctx)) return;
       if (ctx.callbackQuery) {
         if (ctx.callbackQuery.data === 'mk:id:reveal') {
@@ -2204,7 +2160,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       throwIfAborted(signal);
 
       const interruption = supportedMessage(ctx)?.chat.type === 'private' && commandOf(ctx, name => executor.resolveAlias(name))?.name === 'cancel'
-        && !ai.ownsAlbum(ctx) && !relay.ownsAlbum(ctx) ? bestEffort(async () => { await Promise.all([relay.cancel(ctx), shuo?.cancel(ctx), remind?.cancel(ctx)]); }) : undefined;
+        && !ai.ownsAlbum(ctx) && !relay.ownsAlbum(ctx) ? bestEffort(async () => { await Promise.all([aiconfig.cancel(ctx), moduleConfig.cancel(ctx), relay.cancel(ctx), shuo?.cancel(ctx), remind?.cancel(ctx)]); }) : undefined;
 
       try { await next(); } finally { await interruption; }
     })();
@@ -2249,6 +2205,8 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         else if (shuo?.isCallback(ctx)) await shuo.callback(ctx);
         else if (remind?.isCallback(ctx)) await remind.callback(ctx);
         else if (emby?.isCallback(ctx)) await emby.callback(ctx);
+        else if (aiconfig.isCallback(ctx)) await aiconfig.callback(ctx);
+        else if (moduleConfig.isCallback(ctx)) await moduleConfig.callback(ctx);
         else await handleCallback(ctx);
         return;
       }
@@ -2289,7 +2247,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       }
       const waiting = sessions.get(sessionKey(ctx));
       const replyId = message.reply_to_message?.message_id;
-      const inputFields = ['aliasInput', 'rssInput', 'weatherInput', 'subconvInput', 'shuoInput', 'remindInput'] as const;
+      const inputFields = ['aliasInput', 'rssInput', 'weatherInput', 'subconvInput', 'shuoInput', 'remindInput', 'aiconfigInput', 'moduleConfigInput'] as const;
       const matchedField = replyId !== undefined
         ? inputFields.find(field => waiting?.[field]?.promptMessageId === replyId)
         : inputFields
@@ -2302,7 +2260,11 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       if (matchedField && promptId !== undefined) {
         suppressAlbum(ctx);
         try {
-          const handled = matchedField === 'shuoInput' ? await shuo?.input(ctx) : matchedField === 'remindInput' ? await remind?.input(ctx) : await ({ aliasInput, rssInput, weatherInput, subconvInput }[matchedField])(ctx);
+          const handled = matchedField === 'shuoInput' ? await shuo?.input(ctx)
+            : matchedField === 'remindInput' ? await remind?.input(ctx)
+              : matchedField === 'aiconfigInput' ? await aiconfig.input(ctx)
+                : matchedField === 'moduleConfigInput' ? await moduleConfig.input(ctx)
+                  : await ({ aliasInput, rssInput, weatherInput, subconvInput }[matchedField])(ctx);
           if (!handled) await sendError(ctx, 'INVALID_INPUT');
         } finally {
           const remaining = sessions.get(sessionKey(ctx));
@@ -2368,7 +2330,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       stopped = true;
       shutdown.abort();
       sessions.stop();
-      await Promise.all([ai.stop(), relay.stop(), moderation.stop(), shuo?.stop(), remind?.stop()]);
+      await Promise.all([ai.stop(), aiconfig.stop(), moduleConfig.stop(), relay.stop(), moderation.stop(), shuo?.stop(), remind?.stop()]);
       await Promise.allSettled([...inFlight]);
       await panels.stop();
     },

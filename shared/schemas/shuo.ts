@@ -21,8 +21,15 @@ export function shuoDefaults(): ShuoSettings {
 }
 export const shuoSettingsSnapshotSchema = z.strictObject({
   revision: revisionSchema, saved: shuoSettingsSchema, effective: shuoSettingsSchema, requiresRestart: z.literal(false),
+  credentialReady: z.boolean().optional(),
+  tokenSource: z.enum(['saved', 'env', 'none']).optional(),
 });
-export const shuoSettingsUpdateSchema = z.strictObject({ revision: revisionSchema, settings: shuoSettingsSchema });
+export const shuoSettingsUpdateSchema = z.strictObject({
+  revision: revisionSchema,
+  settings: shuoSettingsSchema,
+  githubToken: z.string().max(255).optional(),
+  clearGithubToken: z.boolean().optional(),
+});
 export const shuoTargetSchema = z.strictObject({ repository: repositorySchema, branch: branchSchema, path: pathSchema });
 export const shuoTagsSchema = z.array(z.string().min(1).max(64)).max(32);
 export const shuoInputTagsSchema = z.array(z.string().min(1).max(64).regex(metadataText)).max(32);

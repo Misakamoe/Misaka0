@@ -7,6 +7,7 @@ import { AppError, throwIfAborted } from '../errors.js';
 import { translator } from '../i18n.js';
 import type { SauceService } from '../modules/sauce.js';
 import { telegramSignal } from './effects.js';
+import { richInlineText, usageContent } from './rich.js';
 import { anonymousSenderOf, effectiveActorId, sessionKey } from './session.js';
 
 type RichContent = Parameters<Bot['api']['sendRichMessage']>[1];
@@ -131,15 +132,18 @@ function buildResultRichContent(t: ReturnType<typeof translator>, result: SauceS
       blocks.push({ type: 'paragraph', text: runs });
     }
   }
+  let hasCommand = false;
   if (result.warnings.includes('saucenao_key_missing')) {
-    blocks.push({ type: 'blockquote', blocks: [{ type: 'paragraph', text: t('bot:sauce.saucenaoKeyHint') }] });
+    const hint = richInlineText(t('bot:sauce.saucenaoKeyHint'));
+    hasCommand = hint.hasCommand;
+    blocks.push({ type: 'blockquote', blocks: [{ type: 'paragraph', text: hint.nodes }] });
   }
   const lead = pickLeadMatch(result.matches);
   const topUrl = lead?.urls[0];
   if (topUrl) {
     blocks.push({ type: 'buttons', buttons: [{ text: lead.sourceName || ENGINE_LABEL[lead.engine], url: topUrl, style: 'primary' }] });
   }
-  return { blocks, skip_entity_detection: true };
+  return { blocks, skip_entity_detection: !hasCommand };
 }
 
 export function createSauceTelegramAdapter(bot: Bot, deps: {
@@ -153,10 +157,7 @@ export function createSauceTelegramAdapter(bot: Bot, deps: {
       ...(threadId ? { message_thread_id: threadId } : {}),
       ...(replyTo === undefined ? {} : { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } }),
     };
-    await bot.api.sendRichMessage(chatId, {
-      blocks: [{ type: 'paragraph', text }],
-      skip_entity_detection: true,
-    }, opts, telegramSignal(deps.signal));
+    await bot.api.sendRichMessage(chatId, usageContent(text), opts, telegramSignal(deps.signal));
   }
 
   async function command(ctx: Context, name: string, argument: string): Promise<boolean> {

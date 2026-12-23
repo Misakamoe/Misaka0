@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProviderError, type ProviderJson } from '../src/modules/provider-http.js';
 import { isWeatherIntent, parseWeatherIntent, WeatherService, WEATHER_MAX_TASKS } from '../src/modules/weather.js';
+import { hanToPinyin } from '../src/modules/weather-pinyin.js';
 import { coreFixture, invocation } from './support/core.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -138,5 +139,89 @@ describe('weather service and location privacy', () => {
     await expect(f.weather.query({ location, mode: 'current', days: 3 }, 'en', new AbortController().signal)).rejects.toMatchObject({ fields: ['provider.NOT_CONFIGURED'] });
     expect(await f.weather.search({ query: '海淀区' }, 'zh-CN', new AbortController().signal)).toEqual({ locations: [] });
     expect(json).not.toHaveBeenCalled();
+  });
+  it('converts Chinese toponyms to Open-Meteo compatible pinyin with apostrophes and overrides', () => {
+    expect(hanToPinyin('昆山')).toBe('kunshan');
+    expect(hanToPinyin('杭州')).toBe('hangzhou');
+    expect(hanToPinyin('吕梁')).toBe('luliang');
+    expect(hanToPinyin('泰安')).toBe("tai'an");
+    expect(hanToPinyin('淮安')).toBe("huai'an");
+    expect(hanToPinyin('重庆')).toBe('chongqing');
+    expect(hanToPinyin('厦门')).toBe('xiamen');
+    expect(hanToPinyin('廈門')).toBe('xiamen');
+    expect(hanToPinyin('佛山')).toBe('foshan');
+    expect(hanToPinyin('臺北')).toBe('taipei');
+  });
+  it('enhances Open-Meteo Chinese lookup across city suffixes, province prefixes, and pinyin fallbacks', async () => {
+    const db: Record<string, unknown[]> = {
+      杭州市: [],
+      杭州: [
+        { id: 1808926, name: '杭州', admin1: '浙江', admin2: '杭州市', country: '中国', latitude: 30.29, longitude: 120.16, timezone: 'Asia/Shanghai', population: 11936010 },
+        { id: 999001, name: '杭州', admin1: '四川', admin2: '甘孜藏族自治州', country: '中国', latitude: 30.1, longitude: 101.2, timezone: 'Asia/Shanghai' },
+      ],
+      厦门: [],
+      厦门市: [{ id: 1790645, name: '厦门市', admin1: '福建省', country: '中国', latitude: 24.48, longitude: 118.08, timezone: 'Asia/Shanghai', population: 4617251 }],
+      xiamen: [{ id: 1790645, name: '厦门市', admin1: '福建省', country: '中国', latitude: 24.48, longitude: 118.08, timezone: 'Asia/Shanghai', population: 4617251 }],
+      佛山: [{ id: 999002, name: '佛山', admin1: '云南', admin2: '迪庆藏族自治州', country: '中国', latitude: 28.5, longitude: 98.9, timezone: 'Asia/Shanghai' }],
+      佛山市: [{ id: 1811102, name: '佛山市', admin1: '广东', admin2: '佛山市', country: '中国', latitude: 23.02, longitude: 113.12, timezone: 'Asia/Shanghai', population: 9042509 }],
+      foshan: [{ id: 1811102, name: '佛山市', admin1: '广东', admin2: '佛山市', country: '中国', latitude: 23.02, longitude: 113.12, timezone: 'Asia/Shanghai', population: 9042509 }],
+      昆山: [{ id: 999003, name: '昆山', admin1: '福建省', admin2: '三明市', country: '中国', latitude: 26.2, longitude: 117.6, timezone: 'Asia/Shanghai' }],
+      昆山市: [],
+      kunshan: [{ id: 1804651, name: 'Kunshan', admin1: '江苏', admin2: '苏州市', country: '中国', latitude: 31.38, longitude: 120.95, timezone: 'Asia/Shanghai', population: 2092496 }],
+      萧山区: [],
+      萧山: [],
+      xiaoshan: [{ id: 1790257, name: 'Xiaoshan', admin1: '浙江', admin2: '杭州市', country: '中国', latitude: 30.17, longitude: 120.26, timezone: 'Asia/Shanghai', population: 95234 }],
+      番禺: [],
+      番禺市: [],
+      panyu: [
+        { id: 999004, name: '潘峪', admin1: '甘肃', admin2: '天水市', country: '中国', country_code: 'CN', latitude: 34.5, longitude: 105.7, timezone: 'Asia/Shanghai' },
+        { id: 999005, name: 'Panyul', admin1: '京畿道', country: '韩国', country_code: 'KR', latitude: 37.2, longitude: 126.8, timezone: 'Asia/Seoul' },
+      ],
+    };
+    const json = vi.fn<ProviderJson>(async url => ({ results: db[url.searchParams.get('name') ?? ''] ?? [] }));
+    const f = await coreFixture({ weather: { openMeteo: true, json } }); cleanup.push(f.close);
+    const signal = new AbortController().signal;
+
+    expect((await f.weather.search({ query: '杭州市' }, 'zh-CN', signal)).locations.map(item => item.label)).toEqual(['中国 / 浙江 / 杭州市 / 杭州']);
+    expect((await f.weather.search({ query: '浙江省杭州市' }, 'zh-CN', signal)).locations.map(item => item.label)).toEqual(['中国 / 浙江 / 杭州市 / 杭州']);
+    expect((await f.weather.search({ query: '浙江杭州' }, 'zh-CN', signal)).locations.map(item => item.label)).toEqual(['中国 / 浙江 / 杭州市 / 杭州']);
+    expect((await f.weather.search({ query: '厦门' }, 'zh-CN', signal)).locations.map(item => item.label)).toEqual(['中国 / 福建省 / 厦门市']);
+    expect((await f.weather.search({ query: '廈門' }, 'zh-TW', signal)).locations.map(item => item.label)).toEqual(['中国 / 福建省 / 厦门市']);
+    expect((await f.weather.search({ query: '佛山' }, 'zh-CN', signal)).locations.map(item => item.label)).toEqual(['中国 / 广东 / 佛山市']);
+    expect((await f.weather.search({ query: '昆山' }, 'zh-CN', signal)).locations.map(item => item.label)).toEqual(['中国 / 江苏 / 苏州市 / Kunshan']);
+    expect((await f.weather.search({ query: '江苏昆山' }, 'zh-CN', signal)).locations.map(item => item.label)).toEqual(['中国 / 江苏 / 苏州市 / Kunshan']);
+    expect((await f.weather.search({ query: '杭州萧山区' }, 'zh-CN', signal)).locations.map(item => item.label)).toEqual(['中国 / 浙江 / 杭州市 / Xiaoshan']);
+    expect((await f.weather.search({ query: '番禺' }, 'zh-CN', signal)).locations).toEqual([]);
+  });
+  it('enhances OpenWeather Chinese lookup with province/state filtering, pinyin fallback, and latin district names', async () => {
+    const db: Record<string, unknown[]> = {
+      杭州市: [],
+      杭州: [{ name: 'Hangzhou', local_names: { zh: '杭州市' }, lat: 30.29, lon: 120.16, country: 'CN', state: 'Zhejiang' }],
+      厦门: [],
+      厦门市: [],
+      xiamen: [{ name: 'Xiamen', local_names: { zh: '厦门市' }, lat: 24.48, lon: 118.08, country: 'CN', state: 'Fujian' }],
+      昆山: [],
+      昆山市: [],
+      kunshan: [{ name: 'Kunshan', lat: 31.38, lon: 120.95, country: 'CN', state: 'Jiangsu' }],
+      萧山区: [],
+      萧山: [],
+      xiaoshan: [{ name: 'Xiaoshan', lat: 30.17, lon: 120.26, country: 'CN', state: 'Zhejiang' }],
+      番禺: [],
+      番禺市: [],
+      panyu: [{ name: 'Panyul', lat: 37.2, lon: 126.8, country: 'KR', state: 'Gyeonggi-do' }],
+      'New York': [{ name: 'New York', lat: 40.71, lon: -74.01, country: 'US', state: 'New York' }],
+    };
+    const json = vi.fn<ProviderJson>(async url => db[url.searchParams.get('q') ?? ''] ?? []);
+    const f = await coreFixture({ weather: { openWeatherKey: 'TEST_ONLY_OWM_SECRET', openMeteo: false, json } }); cleanup.push(f.close);
+    const signal = new AbortController().signal;
+
+    expect((await f.weather.search({ query: '浙江省杭州市' }, 'zh-CN', signal)).locations.map(item => item.label)).toEqual(['CN / Zhejiang / 杭州市']);
+    expect((await f.weather.search({ query: '厦门' }, 'zh-CN', signal)).locations.map(item => item.label)).toEqual(['CN / Fujian / 厦门市']);
+    expect((await f.weather.search({ query: '廈門' }, 'zh-TW', signal)).locations.map(item => item.label)).toEqual(['CN / Fujian / 厦门市']);
+    expect((await f.weather.search({ query: '江苏昆山' }, 'zh-CN', signal)).locations.map(item => item.label)).toEqual(['CN / Jiangsu / Kunshan']);
+    expect((await f.weather.search({ query: '浙江昆山' }, 'zh-CN', signal)).locations).toEqual([]);
+    expect((await f.weather.search({ query: '浙江萧山区' }, 'zh-CN', signal)).locations.map(item => item.label)).toEqual(['CN / Zhejiang / Xiaoshan']);
+    expect((await f.weather.search({ query: '番禺' }, 'zh-CN', signal)).locations).toEqual([]);
+    expect((await f.weather.search({ query: 'New York' }, 'en', signal)).locations.map(item => item.label)).toEqual(['US / New York']);
   });
 });

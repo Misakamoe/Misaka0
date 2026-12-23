@@ -155,8 +155,14 @@ async function fixture() {
     expect(runtime.relay.status(scope(actor, thread)).contact).toMatchObject({ status: 'accepted', routingActive: true });
     return { ...requestResult, panel, receipt: last(actor, thread), contact: runtime.relay.status(scope(actor, thread)).contact! };
   };
+  const visitorAction = async (action: 'pause' | 'resume' | 'close', actor = 10, thread = 9) => {
+    await handle(text('/contact', actor, thread));
+    const panel = last(actor, thread);
+    await click(action, panel, actor);
+    return panel;
+  };
   cleanup.push(async () => { await runtime.adapter.stop(); await runtime.relay.stop(); await runtime.executor.close(); await core.close(); });
-  return { core, ai, calls, messages, incoming, health, fetcher, weatherJson, handle, dispatch, drain, last, click, enable, request, accept,
+  return { core, ai, calls, messages, incoming, health, fetcher, weatherJson, handle, dispatch, drain, last, click, enable, request, accept, visitorAction,
     get relay() { return runtime.relay; }, get executor() { return runtime.executor; }, get execute() { return runtime.execute; }, get adapter() { return runtime.adapter; },
     copies: () => calls.filter(call => call.method === 'copyMessage'), aiStarts: () => runtime.execute.mock.calls.filter(call => call[1] === 'ai.run.start'),
     before: (hook?: typeof before) => { before = hook; }, fail: (hook?: typeof failure) => { failure = hook; },
@@ -236,7 +242,7 @@ describe('real Telegram relay actions and transport', () => {
     expect(f.relay.status(scope(11)).contact?.status).toBe('blocked');
     await f.handle(callback(`rn:${blocked.contact.id}`, f.last(11), 11));
     expect(callbacks(f.last(11)).some(data => /:(accept|decline|block|resume)$/.test(data))).toBe(false);
-    await f.accept(12); await f.handle(text('/contact end', 12));
+    await f.accept(12); await f.visitorAction('close', 12);
     expect(f.relay.status(scope(12)).contact?.status).toBe('closed');
     expect(f.execute.mock.calls.map(call => call[1])).toEqual(expect.arrayContaining(['relay.contact.decline', 'relay.contact.block', 'relay.contact.close']));
   });
@@ -328,9 +334,9 @@ describe('real Telegram relay actions and transport', () => {
     const count = f.copies().length; await f.handle(text('Explicitly switched to normal input'));
     expect(f.aiStarts().at(-1)?.[2]).toEqual({ text: 'Explicitly switched to normal input' }); expect(f.copies()).toHaveLength(count);
     await f.handle(reply('Mapped relay reply while paused', accepted.receipt)); expect(f.copies()).toHaveLength(count + 1);
-    await f.handle(text('/contact resume')); expect(f.relay.status(scope()).contact?.routingActive).toBe(true);
+    await f.visitorAction('resume'); expect(f.relay.status(scope()).contact?.routingActive).toBe(true);
     await f.handle(text('Resumed relay payload')); expect(f.copies()).toHaveLength(count + 2);
-    await f.handle(text('/contact pause')); expect(f.relay.status(scope()).contact?.routingActive).toBe(false);
+    await f.visitorAction('pause'); expect(f.relay.status(scope()).contact?.routingActive).toBe(false);
     expect(f.execute.mock.calls.some(call => call[1] === 'relay.contact.resume')).toBe(true);
     expect(f.execute.mock.calls.some(call => call[1] === 'relay.cancel')).toBe(true);
   });
@@ -339,7 +345,7 @@ describe('real Telegram relay actions and transport', () => {
     const f = await fixture(); await f.enable(); await f.accept();
     await f.handle(text('/help')); const unrelated = f.last();
     for (const active of [false, true]) {
-      if (active) await f.handle(text('/contact resume'));
+      if (active) await f.visitorAction('resume');
       const before = f.copies().length; f.execute.mockClear(); f.ai.capture.mockClear();
       await f.handle(reply('never reinterpret this stale bot reply', unrelated));
       await f.handle(reply('', { ...unrelated, message_id: unrelated.message_id + 1_000_000 }, 10, 9, {
@@ -354,7 +360,7 @@ describe('real Telegram relay actions and transport', () => {
     const f = await fixture(); await f.enable(); await f.accept();
     await f.handle(text('/help')); const aiMessage = f.last();
     f.ai.isReply.mockImplementation((context, messageId) => context.actorId === 10 && messageId === aiMessage.message_id);
-    await f.handle(text('/contact resume')); f.execute.mockClear();
+    await f.visitorAction('resume'); f.execute.mockClear();
     await f.handle(reply('Continue the explicitly addressed AI conversation', aiMessage));
     expect(f.aiStarts()).toHaveLength(1);
     expect(f.aiStarts()[0]?.[2]).toEqual({ text: 'Continue the explicitly addressed AI conversation', replyTo: aiMessage.message_id });
@@ -389,7 +395,7 @@ describe('relay and simultaneous module forms', () => {
   const values = { alias: 'relay_form_alias', rss: 'https://feed.example.test/rss Private feed', weather: 'Paris', subconv: 'https://converter.example.test/sub' };
   it.each(['alias', 'rss', 'weather', 'subconv'] as const)('gives an exact %s form reply precedence even after explicit relay resume', async kind => {
     const f = await fixture(); await f.enable(); await f.accept(1); const form = await forms(f);
-    await f.handle(text('/contact resume', 1)); expect(f.relay.status(scope(1)).contact?.routingActive).toBe(true); f.execute.mockClear();
+    await f.visitorAction('resume', 1); expect(f.relay.status(scope(1)).contact?.routingActive).toBe(true); f.execute.mockClear();
     await f.handle(reply(values[kind], form.prompts[kind], 1));
     expect(f.copies()).toEqual([]); expect(f.aiStarts()).toEqual([]); expect(f.ai.capture).not.toHaveBeenCalled();
     expect(f.execute.mock.calls.map(call => call[1])).toEqual({ alias: ['alias.add', 'alias.list'], rss: ['rss.add', 'rss.list'],
@@ -417,7 +423,7 @@ describe('relay and simultaneous module forms', () => {
 describe('relay album, restart and delivery boundaries', () => {
   it('keeps bare form values and their albums private even after explicit relay resume', async () => {
     const f = await fixture(); await f.enable(); const accepted = await f.accept(1); const form = await forms(f);
-    await f.handle(text('/contact resume', 1)); f.execute.mockClear();
+    await f.visitorAction('resume', 1); f.execute.mockClear();
     await f.handle(text('https://subscription.example.test/private-token', 1));
     await f.handle(photo('Private form attachment', 1, 9, { media_group_id: 'resumed-form' }));
     await f.handle(photo('Remaining private form attachment', 1, 9, { media_group_id: 'resumed-form' }));
@@ -444,7 +450,7 @@ describe('relay album, restart and delivery boundaries', () => {
       id: accepted.contact.id, revision: accepted.contact.revision,
     })).toMatchObject({ status: 'succeeded' });
     await f.restart();
-    if (operation === 'pause') await f.handle(text('/contact pause'));
+    if (operation === 'pause') await f.handle(text('/cancel'));
     f.execute.mockClear(); await f.handle(update);
     expect(f.copies()).toHaveLength(1); expect(f.aiStarts()).toEqual([]); expect(f.ai.capture).not.toHaveBeenCalled();
   });
@@ -454,20 +460,19 @@ describe('relay album, restart and delivery boundaries', () => {
     if (kind === 'known') f.fail(call => call.method === 'copyMessage' ? 403 : undefined);
     else f.before(call => { if (call.method === 'copyMessage') throw new Error('Offline uncertain copy'); });
     const update = text('Attempted relay-only private message'); await f.handle(update);
-    f.fail(); f.before(); await f.restart(); await f.handle(text('/contact pause')); f.execute.mockClear();
+    f.fail(); f.before(); await f.restart(); await f.handle(text('/cancel')); f.execute.mockClear();
     await f.handle(update);
     expect(f.copies()).toHaveLength(1); expect(f.aiStarts()).toEqual([]); expect(f.ai.capture).not.toHaveBeenCalled();
   });
 
-  it('requires a fresh resume rather than replaying a pre-restart or stale resume command', async () => {
+  it('requires a fresh resume rather than replaying a pre-restart or stale resume button', async () => {
     const f = await fixture(); await f.enable(); await f.accept();
-    const resume = text('/contact resume'); await f.handle(resume);
+    const pausedPanel = await f.visitorAction('pause');
+    const staleResume = callback(operation(pausedPanel, 'resume'), pausedPanel);
+    await f.handle(staleResume); expect(f.relay.status(scope()).contact?.routingActive).toBe(true);
     await f.restart(); expect(f.relay.status(scope()).contact?.routingActive).toBe(false);
-    await f.handle(resume); expect(f.relay.status(scope()).contact?.routingActive).toBe(false);
-    await f.handle(text('/contact resume')); expect(f.relay.status(scope()).contact?.routingActive).toBe(true);
-    await f.handle(text('/contact pause'));
-    await f.handle(text('/contact resume', 10, 9, { date: Math.floor(Date.now() / 1000) - 301 }));
-    expect(f.relay.status(scope()).contact?.routingActive).toBe(false);
+    await f.handle(staleResume); expect(f.relay.status(scope()).contact?.routingActive).toBe(false);
+    await f.visitorAction('resume'); expect(f.relay.status(scope()).contact?.routingActive).toBe(true);
   });
 
   it.each(['request', 'accept'] as const)('lets scoped /cancel interrupt an in-flight %s notification', async operation => {
@@ -497,8 +502,9 @@ describe('relay album, restart and delivery boundaries', () => {
 
   it('does not split a relay album into AI when the visitor pauses between media items', async () => {
     const f = await fixture(); await f.enable(); await f.accept();
+    await f.handle(text('/contact')); const panel = f.last(); const pauseData = operation(panel, 'pause');
     await f.handle(photo('First relay album item', 10, 9, { media_group_id: 'relay-album' })); expect(f.copies()).toHaveLength(1);
-    await f.handle(text('/contact pause')); f.ai.available.mockClear();
+    await f.handle(callback(pauseData, panel)); f.ai.available.mockClear();
     await f.handle(photo('Remaining private relay album item', 10, 9, { media_group_id: 'relay-album' }));
     expect(f.copies()).toHaveLength(1); expect(f.aiStarts()).toEqual([]); expect(f.ai.capture).not.toHaveBeenCalled(); expect(f.ai.available).not.toHaveBeenCalled();
   });
@@ -523,7 +529,7 @@ describe('relay album, restart and delivery boundaries', () => {
     expect(f.copies()).toEqual([]); expect(f.aiStarts()).toHaveLength(1);
     expect(f.relay.status(scope()).contact).toMatchObject({ status: 'accepted', routingActive: false });
     if (transition === 'restart') {
-      await f.handle(text('/contact resume')); await f.handle(text('Explicitly resumed after restart')); expect(f.copies()).toHaveLength(1);
+      await f.visitorAction('resume'); await f.handle(text('Explicitly resumed after restart')); expect(f.copies()).toHaveLength(1);
     }
   });
 
@@ -551,9 +557,10 @@ describe('relay album, restart and delivery boundaries', () => {
     const delivering = f.dispatch(text('Cancel before resuming')); const signal = await entered.promise;
     const cancelling = f.dispatch(text('/cancel'));
     await vi.waitFor(() => expect(signal.aborted).toBe(true));
-    const resuming = f.dispatch(text('/contact resume'));
+    const reopening = f.dispatch(text('/contact'));
     await setImmediate(); release.resolve();
-    await delivering; await cancelling; await resuming; await f.drain();
+    await delivering; await cancelling; await reopening; await f.drain();
+    await f.click('resume', f.last());
     expect(f.relay.status(scope()).contact?.routingActive).toBe(true);
   });
 
@@ -565,7 +572,7 @@ describe('relay album, restart and delivery boundaries', () => {
     const index = f.execute.mock.calls.findLastIndex(call => call[1] === 'relay.send');
     expect(await f.execute.mock.results[index]!.value).toMatchObject({ status: 'failed', error: { code: kind === 'known' ? 'FORBIDDEN' : 'OUTCOME_UNKNOWN' } });
     expect(f.copies()).toHaveLength(1);
-    f.fail(); f.before(); await f.restart(); await f.handle(text('/contact resume')); await f.handle(update);
+    f.fail(); f.before(); await f.restart(); await f.visitorAction('resume'); await f.handle(update);
     expect(f.copies()).toHaveLength(1); expect(f.aiStarts()).toEqual([]);
     expect(f.relay.status(scope()).contact?.status).toBe('accepted');
   });

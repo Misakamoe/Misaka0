@@ -31,6 +31,7 @@ export const embyConfigViewSchema = z.strictObject({
   baseUrl: z.string().max(512),
   username: z.string().max(128),
   hasPassword: z.boolean(),
+  passwordSource: z.enum(['saved', 'env', 'none']).optional(),
   allowAllAuthorizedGroups: z.boolean(),
   allowedGroupIds: z.array(groupIdSchema).max(100),
 });

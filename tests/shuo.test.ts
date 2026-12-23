@@ -31,7 +31,7 @@ async function fixture(options: { content?: string; storage?: StorageOptions; no
 describe('native shuo state and publication', () => {
   it('defaults disabled with separate settings revisions and no credential persistence', async () => {
     const f = await fixture();
-    expect(f.service.settings()).toEqual({ revision: 0, saved: shuoDefaults(), effective: shuoDefaults(), requiresRestart: false });
+    expect(f.service.settings()).toEqual({ revision: 0, saved: shuoDefaults(), effective: shuoDefaults(), requiresRestart: false, credentialReady: true, tokenSource: 'env' });
     await f.enable();
     const draft = await f.service.prepare(context(), create);
     const result = await f.service.publish(context(), draft.draftId);

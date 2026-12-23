@@ -165,8 +165,8 @@ describe('real AI service and Action executor boundary', () => {
         'telegram.bot.settings.get', 'telegram.bot.settings.update',
       ],
       alias: ['alias.add', 'alias.list', 'alias.remove'],
-      rss: ['rss.add', 'rss.get', 'rss.list', 'rss.remove', 'rss.update'], rate: ['rate.convert', 'rate.currencies'],
-      weather: ['weather.default.get', 'weather.default.set', 'weather.query', 'weather.search'],
+      rss: ['rss.add', 'rss.get', 'rss.list', 'rss.remove', 'rss.update'], rate: ['rate.convert', 'rate.currencies', 'rate.provider.get', 'rate.provider.set'],
+      weather: ['weather.default.get', 'weather.default.set', 'weather.provider.get', 'weather.provider.set', 'weather.query', 'weather.search'],
       sticker: ['sticker.cancel', 'sticker.convert', 'sticker.inspect', 'sticker.sources'],
       subconv: ['subconv.generate_owned', 'subconv.options.set', 'subconv.settings.get', 'subconv.sources'],
       search: ['ai.fetch', 'ai.search'], memory: ['ai.memory.forget', 'ai.memory.propose', 'ai.memory.read', 'ai.memory.revise'],
@@ -175,7 +175,7 @@ describe('real AI service and Action executor boundary', () => {
       mcp: ['ai.mcp.call', 'ai.mcp.list', 'ai.mcp.read', 'ai.mcp.resource'],
       ai: ['ai.admin.inspect', 'ai.admin.settings.update', 'ai.extensions.list', 'ai.files.deliver', 'ai.files.from_sticker', 'ai.history.list', 'ai.history.read', 'ai.history.search', 'ai.preset.invoke', 'ai.ui.choices'],
     });
-    expect(catalog.items).toHaveLength(65);
+    expect(catalog.items).toHaveLength(69);
     for (const locale of Object.values(locales)) for (const item of catalog.items) {
       const copy = locale.web.ai.toolPicker;
       expect(Object.hasOwn(copy.names, item.id.replaceAll('.', '_')), item.id).toBe(true);

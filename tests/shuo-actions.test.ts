@@ -38,21 +38,23 @@ async function fixture() {
 }
 
 describe('shuo Action security boundaries', () => {
-  it('registers strict Draft 7 schemas, private configured-superadmin access, and no AI visibility', async () => {
+  it('registers strict Draft 7 schemas, private configured-superadmin access, and settings-only AI visibility', async () => {
     const f = await fixture();
     const definitions: ActionDefinition<unknown, unknown>[] = [];
     registerShuoActions({ register: definition => { definitions.push(definition as ActionDefinition<unknown, unknown>); } }, f.service);
     expect(definitions).toHaveLength(11);
+    const aiSettingsIds = new Set(['shuo.settings.get', 'shuo.settings.update']);
     for (const definition of definitions) {
-      expect(definition.permission).toBe('superadmin'); expect(definition.scopes).toEqual(['private']); expect(definition.aiVisible).toBe(false);
+      const isAiSettings = aiSettingsIds.has(definition.id);
+      expect(definition.permission).toBe('superadmin'); expect(definition.scopes).toEqual(['private']); expect(definition.aiVisible).toBe(isAiSettings);
       expect(z.toJSONSchema(definition.input, { target: 'draft-7', unrepresentable: 'throw' })).toMatchObject({ type: 'object', additionalProperties: false });
       expect(() => z.toJSONSchema(definition.output, { target: 'draft-7', unrepresentable: 'throw' })).not.toThrow();
-      expect(definition.sources).toEqual(definition.id.startsWith('shuo.settings.') ? ['telegram', 'http'] : ['telegram']);
+      expect(definition.sources).toEqual(isAiSettings ? ['telegram', 'http', 'ai'] : definition.id.startsWith('shuo.settings.') ? ['telegram', 'http'] : ['telegram']);
     }
     expect(definitions.find(action => action.id === 'shuo.cancel')!.effect).toBe('personal_write');
     expect(definitions.find(action => action.id === 'shuo.publish')!.effect).toBe('write');
     expect(definitions.find(action => action.id === 'shuo.acknowledge')!.effect).toBe('write');
-    expect((await f.executor.discoverTools(invocation())).some(tool => tool.id.startsWith('shuo.'))).toBe(false);
+    expect((await f.executor.discoverTools(invocation())).filter(tool => tool.id.startsWith('shuo.')).map(tool => tool.id)).toEqual(['shuo.settings.get', 'shuo.settings.update']);
   });
   it('rejects HTTP content operations, AI, groups, non-superadmins, and spoofed authority before service access', async () => {
     const f = await fixture();
@@ -82,7 +84,7 @@ describe('shuo Action security boundaries', () => {
       for (const field of descriptor.order) expect(descriptor.fields[field]!.labelKey).toBe(`web:shuo.fields.${field}`);
       expect(JSON.stringify(descriptor)).not.toMatch(/githubToken|password|secret/);
       const snapshot = data(await f.executor.execute<ShuoSettingsSnapshot>(invocation({ source }), 'shuo.settings.get', {}));
-      expect(snapshot).toEqual({ revision: 1, saved: f.settings, effective: f.settings, requiresRestart: false });
+      expect(snapshot).toEqual({ revision: 1, saved: f.settings, effective: f.settings, requiresRestart: false, credentialReady: true, tokenSource: 'env' });
       expect(await f.executor.execute(invocation({ source, actorId: 3, chat: { id: 3, type: 'private' } }), 'shuo.settings.get', {})).toMatchObject({ error: { code: 'FORBIDDEN' } });
     }
     expect(await f.executor.execute(invocation({ source: 'http' }), 'shuo.settings.update', { revision: 1, settings: { ...f.settings, githubToken: 'secret' } }))

@@ -1206,13 +1206,25 @@ describe('Telegram with real Actions and persistent services', () => {
     expect(f.weather.getDefault(10).location).toBeNull();
     expect(callbacks(pane)).toEqual(['mk:open:w:10']);
   });
+  async function addRssViaPanel(f: Awaited<ReturnType<typeof fixture>>, url: string, actor = 10, chat = actor, thread?: number, locale?: string) {
+    const open = text('/rss', actor, chat, thread);
+    if (locale) open.message!.from!.language_code = locale;
+    await f.bot.handleUpdate(open);
+    const pane = f.last(chat, thread);
+    const addClick = f.click('rssadd', pane, actor);
+    if (locale) addClick.callback_query!.from.language_code = locale;
+    await f.bot.handleUpdate(addClick);
+    const prompt = f.last(chat, thread);
+    const reply = formReply(url, prompt, actor, chat, thread);
+    if (locale) reply.message!.from!.language_code = locale;
+    await f.bot.handleUpdate(reply);
+    return pane;
+  }
+
   it.each(['zh-CN', 'zh-TW', 'en', 'ja'] as const)('renders only the RSS URL field as copyable code in %s', async locale => {
     const url = 'https://feeds.example.com/rss?a=1&b=2';
     const f = await fixture({ fetcher: async () => ({ finalUrl: url, notModified: false, feed: { title: `${url} <literal>`, entries: [] } }) });
-    const add = text(`/rss add ${url}`, 10);
-    add.message!.from!.language_code = locale;
-    await f.bot.handleUpdate(add);
-    const pane = f.last(10);
+    const pane = await addRssViaPanel(f, url, 10, 10, undefined, locale);
     const detail = f.click('rssitem:0', pane, 10);
     detail.callback_query!.from.language_code = locale;
     await f.bot.handleUpdate(detail);
@@ -1228,8 +1240,7 @@ describe('Telegram with real Actions and persistent services', () => {
   it.each(['$&', '$`', "$'", '$$'])('keeps replacement-like URL text %s literal and copyable', async value => {
     const url = `https://feeds.example.com/rss?q=${value}`;
     const f = await fixture({ fetcher: async requested => ({ finalUrl: requested, notModified: false, feed: { title: 'Feed', entries: [] } }) });
-    await f.bot.handleUpdate(text(`/rss add ${url}`, 10));
-    const pane = f.last(10);
+    const pane = await addRssViaPanel(f, url, 10);
     await f.bot.handleUpdate(f.click('rssitem:0', pane, 10));
     const saved = new URL(url).href;
     const serialized = JSON.stringify(pane.rich_message);
@@ -1276,8 +1287,7 @@ describe('Telegram with real Actions and persistent services', () => {
       const actor = update.callback_query?.from ?? update.message!.from!;
       actor.language_code = locale; await f.bot.handleUpdate(update);
     };
-    await handle(text('/rss add https://feeds.example.com/rss', 10, 10, 9));
-    const pane = f.last(10, 9);
+    const pane = await addRssViaPanel(f, 'https://feeds.example.com/rss', 10, 10, 9, locale);
     await handle(f.click('rssitem:0', pane, 10));
     await handle(f.click('rssinclude', pane, 10));
     await handle(f.click('rssfilteradd', pane, 10));
@@ -1325,12 +1335,12 @@ describe('Telegram with real Actions and persistent services', () => {
   it('shows the complete keyword list in its edit panel without detecting dynamic commands or markup', async () => {
     const f = await fixture({ fetcher: async url => ({ finalUrl: url, notModified: false, feed: { title: 'Feed', entries: [] } }) });
     const target = { kind: 'private', chatId: 10 } as const;
-    await f.bot.handleUpdate(text('/rss add https://feeds.example.com/rss', 10));
+    const pane = await addRssViaPanel(f, 'https://feeds.example.com/rss', 10);
     const entry = f.rss.list(target).items[0]!;
     const last = '/help <b>literal</b> @not_a_command';
     const include = [...Array.from({ length: 19 }, (_, index) => `keyword-${index}`), last];
     await f.rss.update(target, { id: entry.id, revision: 0, filters: { include, exclude: [] } });
-    await f.bot.handleUpdate(text(`/rss filter ${entry.id}`, 10)); const pane = f.last(10);
+    await f.bot.handleUpdate(f.click('rssitem:0', pane, 10));
     expect(richText(pane)).not.toContain(last);
     await f.bot.handleUpdate(f.click('rssinclude', pane, 10));
     for (const keyword of include) expect(richText(pane)).toContain(keyword);
@@ -1342,8 +1352,8 @@ describe('Telegram with real Actions and persistent services', () => {
   it('preserves another module input while applying RSS keywords and never parses them as feed URLs', async () => {
     const fetcher = vi.fn(async url => ({ finalUrl: url, notModified: false, feed: { title: 'Feed', entries: [] } }));
     const f = await fixture({ fetcher }); const target = { kind: 'private', chatId: 10, threadId: 9 } as const;
-    await f.bot.handleUpdate(text('/rss add https://feeds.example.com/rss', 10, 10, 9));
-    const rss = f.last(10, 9); await f.bot.handleUpdate(f.click('rssitem:0', rss, 10));
+    const rss = await addRssViaPanel(f, 'https://feeds.example.com/rss', 10, 10, 9);
+    await f.bot.handleUpdate(f.click('rssitem:0', rss, 10));
     await f.bot.handleUpdate(text('/subconv', 10, 10, 9));
     const subconv = f.last(10, 9); await f.bot.handleUpdate(f.click('uinput:0', subconv, 10));
     const subconvPrompt = f.last(10, 9); const key = `${me.id}:10:10:9`;
@@ -1369,19 +1379,19 @@ describe('Telegram with real Actions and persistent services', () => {
 
   it.each(['x'.repeat(65), Array.from({ length: 21 }, (_, index) => `word${index}`).join('\n'), 'hidden\u0000word'])('rejects invalid RSS keyword form input without saving a partial list: %j', async value => {
     const f = await fixture({ fetcher: async url => ({ finalUrl: url, notModified: false, feed: { title: 'Feed', entries: [] } }) });
-    await f.bot.handleUpdate(text('/rss add https://feeds.example.com/rss', 10)); const pane = f.last(10);
+    const pane = await addRssViaPanel(f, 'https://feeds.example.com/rss', 10);
     await f.bot.handleUpdate(f.click('rssitem:0', pane, 10)); await f.bot.handleUpdate(f.click('rssinclude', pane, 10));
     await f.bot.handleUpdate(formReply(value, f.last(10), 10));
     expect(f.rss.list({ kind: 'private', chatId: 10 }).items[0]).toMatchObject({ revision: 0 });
     expect(f.rss.list({ kind: 'private', chatId: 10 }).items[0]?.filters).toBeUndefined();
   });
 
-  it('uses current RSS revision and permissions for keyword changes and supports read/clear shortcuts', async () => {
+  it('uses current RSS revision and permissions for keyword changes and supports panel filter clearing', async () => {
     const groupAdmin = vi.fn(async () => true);
     const f = await fixture({ fetcher: async url => ({ finalUrl: url, notModified: false, feed: { title: 'Feed', entries: [] } }) }, groupAdmin);
     await f.access.authorize(-100, 'Group', 1, 0);
     const target = { kind: 'group', chatId: -100, threadId: 9 } as const;
-    await f.bot.handleUpdate(text('/rss add https://feeds.example.com/rss', 10, -100, 9)); const pane = f.last(-100, 9);
+    const pane = await addRssViaPanel(f, 'https://feeds.example.com/rss', 10, -100, 9);
     const subscription = f.rss.list(target).items[0]!;
     await f.bot.handleUpdate(f.click('rssitem:0', pane, 10)); await f.bot.handleUpdate(f.click('rssinclude', pane, 10)); await f.bot.handleUpdate(f.click('rssfilteradd', pane, 10));
     const stale = f.last(-100, 9);
@@ -1394,9 +1404,11 @@ describe('Telegram with real Actions and persistent services', () => {
     await f.bot.handleUpdate(formReply('Forbidden rule', denied, 10, -100, 9));
     expect(f.rss.get(target, subscription.id).revision).toBe(1);
     groupAdmin.mockResolvedValue(true);
-    await f.bot.handleUpdate(text(`/rss filter ${subscription.id}`, 10, -100, 9));
-    expect(richText(f.last(-100, 9))).toContain('Keep this rule');
-    await f.bot.handleUpdate(text(`/rss filter ${subscription.id} clear`, 10, -100, 9));
+    await f.bot.handleUpdate(text('/rss', 10, -100, 9));
+    const reopened = f.last(-100, 9);
+    await f.bot.handleUpdate(f.click('rssitem:0', reopened, 10));
+    expect(richText(reopened)).toContain('Keep this rule');
+    await f.bot.handleUpdate(f.click('rssfilterclear', reopened, 10));
     expect(f.rss.get(target, subscription.id).filters).toBeUndefined();
     expect(f.rss.get(target, subscription.id).revision).toBe(2);
   });
@@ -1404,7 +1416,7 @@ describe('Telegram with real Actions and persistent services', () => {
   it('does not replay an expired RSS keyword input when its panel is reopened', async () => {
     vi.useFakeTimers();
     const f = await fixture({ fetcher: async url => ({ finalUrl: url, notModified: false, feed: { title: 'Feed', entries: [] } }) });
-    await f.bot.handleUpdate(text('/rss add https://feeds.example.com/rss', 10)); const pane = f.last(10);
+    const pane = await addRssViaPanel(f, 'https://feeds.example.com/rss', 10);
     await f.bot.handleUpdate(f.click('rssitem:0', pane, 10)); await f.bot.handleUpdate(f.click('rssinclude', pane, 10));
     const prompt = f.last(10);
     await vi.advanceTimersByTimeAsync(1_800_001);
@@ -1436,8 +1448,7 @@ describe('Telegram with real Actions and persistent services', () => {
 
   it('does not let RSS controls cross users, topics or subscription revisions', async () => {
     const f = await fixture({ fetcher: async url => ({ finalUrl: url, notModified: false, feed: { title: 'Feed', entries: [] } }) });
-    await f.bot.handleUpdate(text('/rss add https://feeds.example.com/rss', 10, 10, 9));
-    const pane = f.last(10, 9);
+    const pane = await addRssViaPanel(f, 'https://feeds.example.com/rss', 10, 10, 9);
     await f.bot.handleUpdate(f.click('rssitem:0', pane, 10));
     const data = buttonData(pane, 'rssremove');
     const original = structuredClone(pane.rich_message);
@@ -1472,23 +1483,52 @@ describe('Telegram with real Actions and persistent services', () => {
 
   it('classifies browser-protected feeds without storing them or reflecting private URL parameters', async () => {
     const f = await fixture({ fetcher: async () => { throw new FeedFetchError('BLOCKED', 403); } });
-    await f.bot.handleUpdate(text('/rss add https://feeds.example.com/rss?token=PRIVATE_SECRET', 10));
-    expect(richText(f.last(10))).toContain('Site blocked access');
-    expect(richText(f.last(10))).not.toContain('PRIVATE_SECRET');
+    const pane = await addRssViaPanel(f, 'https://feeds.example.com/rss?token=PRIVATE_SECRET', 10);
+    expect(richText(pane)).toContain('Site blocked access');
+    expect(richText(pane)).not.toContain('PRIVATE_SECRET');
     expect(f.rss.snapshot().sources).toEqual([]);
     expect(f.rss.snapshot().subscriptions).toEqual([]);
   });
 
+  async function addAliasViaPanel(f: Awaited<ReturnType<typeof fixture>>, commandName: string, aliasName: string) {
+    await f.bot.handleUpdate(text('/alias'));
+    const pane = f.last();
+    await f.bot.handleUpdate(f.click('aliasadd', pane));
+    let target = buttonRows(pane).flat().find(item => richText(item.text).startsWith(`/${commandName} `) && 'callback_data' in item);
+    while (!target) {
+      const next = buttonRows(pane).flat().find(item => 'callback_data' in item && item.callback_data.includes(':page:'));
+      if (!next || !('callback_data' in next)) throw new Error(`Missing alias target /${commandName}`);
+      await f.bot.handleUpdate(button(next.callback_data, pane));
+      target = buttonRows(pane).flat().find(item => richText(item.text).startsWith(`/${commandName} `) && 'callback_data' in item);
+    }
+    await f.bot.handleUpdate(button((target as { callback_data: string }).callback_data, pane));
+    await f.bot.handleUpdate(formReply(aliasName, f.last()));
+    return pane;
+  }
+
+  async function removeAliasViaPanel(f: Awaited<ReturnType<typeof fixture>>, aliasName: string, existing?: Message) {
+    let pane = existing;
+    if (!pane) {
+      await f.bot.handleUpdate(text('/alias'));
+      pane = f.last();
+    }
+    await f.bot.handleUpdate(f.click('aliasremove', pane));
+    const target = buttonRows(pane).flat().find(item => richText(item.text).includes(`/${aliasName}`) && 'callback_data' in item);
+    if (!target || !('callback_data' in target)) throw new Error(`Missing alias removal /${aliasName}`);
+    await f.bot.handleUpdate(button(target.callback_data, pane));
+    return pane;
+  }
+
   it('uses current persisted aliases for suggestions without executing the suggested command', async () => {
     const f = await fixture();
-    await f.bot.handleUpdate(text('/alias add help manual'));
+    const pane = await addAliasViaPanel(f, 'help', 'manual');
     const before = f.aliases.snapshot();
     const execute = vi.spyOn(f.executor, 'execute');
     await f.bot.handleUpdate(text('/manula', 10));
     expect(richText(f.last(10))).toBe('Unknown command. Did you mean /help?');
     expect(f.aliases.snapshot()).toEqual(before);
     expect(execute).not.toHaveBeenCalled();
-    await f.bot.handleUpdate(text('/alias remove help manual'));
+    await removeAliasViaPanel(f, 'manual', pane);
     execute.mockClear();
     await f.bot.handleUpdate(text('/manula', 10));
     expect(richText(f.last(10))).toBe('Unknown command. Send /help for commands.');
@@ -1546,11 +1586,11 @@ describe('Telegram with real Actions and persistent services', () => {
   it('executes explicit alias add/remove through shared Actions and makes the mapping immediately dispatchable', async () => {
     const f = await fixture();
     const execute = vi.spyOn(f.executor, 'execute');
-    await f.bot.handleUpdate(text('/alias add help 新别名'));
+    const pane = await addAliasViaPanel(f, 'help', '新别名');
     expect(execute).toHaveBeenCalledWith(expect.objectContaining({ actorId: 1, source: 'telegram' }), 'alias.add',
       { command: 'help', alias: '新别名', revision: 0 });
     expect(f.aliases.resolve('新别名')).toBe('help');
-    expectNativeCommands(f.sent().at(-1)!.payload.rich_message,
+    expectNativeCommands(pane.rich_message,
       ['/help', '/帮助', '/幫助', '/ヘルプ', '/新别名', '/alias', '/别名', '/別名', '/エイリアス', '/新别名', '/help']);
     const alias = text('/新别名@offline_bot trailing argument', 10);
     delete alias.message!.entities;
@@ -1560,12 +1600,11 @@ describe('Telegram with real Actions and persistent services', () => {
     expect(richText(f.last(10))).toContain('/新别名');
     expectNativeCommands(f.sent().at(-1)!.payload.rich_message,
       ['/start', '/help', '/帮助', '/幫助', '/ヘルプ', '/新别名', '/id', '/commands', '/cancel', '/settings', '/rss', '/rate', '/weather', '/forecast']);
-    await f.bot.handleUpdate(text('/alias remove help 新别名'));
+    await removeAliasViaPanel(f, '新别名', pane);
     expect(execute).toHaveBeenCalledWith(expect.anything(), 'alias.remove', { command: 'help', alias: '新别名', revision: 1 });
     expect(f.aliases.resolve('新别名')).toBeUndefined();
     expect(f.aliases.snapshot().revision).toBe(2);
-    expectNativeCommands(f.sent().at(-1)!.payload.rich_message,
-      ['/help', '/帮助', '/幫助', '/ヘルプ', '/alias', '/别名', '/別名', '/エイリアス', '/新别名']);
+    expect(richText(pane)).toContain('/新别名');
     await f.bot.handleUpdate(text('/新别名', 10));
     expect(f.sent().at(-1)!.payload.text).toContain('Unknown command');
   });

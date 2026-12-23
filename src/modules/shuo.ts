@@ -5,14 +5,15 @@ import type { InvocationContext } from '../actions.js';
 import { AppError, throwIfAborted } from '../errors.js';
 import { publicAddress } from '../network.js';
 import { AsyncMutex, JsonDocument, type JsonStorage } from '../storage.js';
-import { parseShuoRemote, shuoBlobSha, validateShuoTarget, type ShuoGithubClient } from './shuo-github.js';
+import type { SecretCipherPort } from './emby.js';
+import { createShuoGithubClient, parseShuoRemote, shuoBlobSha, validateShuoTarget, type ShuoGithubClient } from './shuo-github.js';
 import {
   SHUO_HTML_MAX_BYTES, SHUO_REMOTE_MAX_BYTES, shuoDefaults, shuoPrepareInputSchema, shuoReceiptSchema, shuoSettingsSchema,
   shuoSettingsUpdateSchema, type ShuoGet, type ShuoList, type ShuoPost, type ShuoPrepared, type ShuoPrepareInput,
   type ShuoReceipt, type ShuoSettings, type ShuoSettingsSnapshot, type ShuoSettingsUpdate, type ShuoStatus, type ShuoTarget,
 } from '../../shared/schemas/shuo.js';
 
-export interface ShuoServiceOptions { storage: JsonStorage; github: ShuoGithubClient; now?: () => number }
+export interface ShuoServiceOptions { storage: JsonStorage; github?: ShuoGithubClient; cipher?: SecretCipherPort; envToken?: string; now?: () => number }
 
 export interface ShuoServiceApi {
   initialize(): Promise<void>;
@@ -34,6 +35,7 @@ const journalSchema = shuoReceiptSchema.extend({ scope: scopeSchema, digest: z.s
 const documentSchema = z.strictObject({
   schema_version: z.literal(1), revision: z.number().int().nonnegative(), settingsRevision: z.number().int().nonnegative(),
   settings: shuoSettingsSchema, journal: z.array(journalSchema).max(100),
+  githubTokenCipher: z.string().max(4096).optional(),
 });
 type Document = z.infer<typeof documentSchema>;
 type Scope = z.infer<typeof scopeSchema>;
@@ -57,6 +59,9 @@ function receipt(entry: z.infer<typeof journalSchema>): ShuoReceipt {
 
 export class ShuoService implements ShuoServiceApi {
   private readonly document: JsonDocument<Document>;
+  private readonly github: ShuoGithubClient;
+  private readonly cipher?: SecretCipherPort;
+  private readonly envToken?: string;
   private readonly mutex = new AsyncMutex();
   private readonly drafts = new Map<string, Draft>();
   private readonly jobs = new Set<Job>();
@@ -64,9 +69,20 @@ export class ShuoService implements ShuoServiceApi {
   private closed = false;
   private expiryTimer?: ReturnType<typeof setTimeout>;
 
-  constructor(private readonly options: ShuoServiceOptions) {
+  constructor(options: ShuoServiceOptions) {
     this.document = new JsonDocument(options.storage, 'shuo.json', documentSchema);
+    this.cipher = options.cipher;
+    this.envToken = options.envToken;
+    this.github = options.github ?? createShuoGithubClient({ token: () => this.resolveToken() });
     this.now = options.now ?? Date.now;
+  }
+  private resolveToken(): string | undefined {
+    const cipher = this.document.snapshot().githubTokenCipher;
+    if (cipher && this.cipher) {
+      try { return this.cipher.open(cipher, 'module:shuo', 'github_token') || this.envToken; }
+      catch { return this.envToken; }
+    }
+    return this.envToken;
   }
   async initialize(): Promise<void> {
     await this.document.load({ schema_version: 1, revision: 0, settingsRevision: 0, settings: shuoDefaults(), journal: [] });
@@ -74,17 +90,40 @@ export class ShuoService implements ShuoServiceApi {
   }
   settings(): ShuoSettingsSnapshot {
     const current = this.document.snapshot();
-    return { revision: current.settingsRevision, saved: structuredClone(current.settings), effective: structuredClone(current.settings), requiresRestart: false };
+    const saved = Boolean(current.githubTokenCipher);
+    const env = Boolean(this.envToken);
+    return {
+      revision: current.settingsRevision,
+      saved: structuredClone(current.settings),
+      effective: structuredClone(current.settings),
+      requiresRestart: false,
+      credentialReady: this.github.credentialReady,
+      tokenSource: saved ? 'saved' : (env || this.github.credentialReady) ? 'env' : 'none',
+    };
   }
   configure(context: InvocationContext, input: ShuoSettingsUpdate): Promise<ShuoSettingsSnapshot> {
     this.checkScope(context, true);
     const parsed = shuoSettingsUpdateSchema.safeParse(input);
     if (!parsed.success) throw new AppError('INVALID_INPUT');
-    this.validateSettings(parsed.data.settings, true);
+    const rawToken = parsed.data.githubToken?.trim();
+    if (rawToken && !/^[A-Za-z0-9_-]{16,255}$/.test(rawToken)) throw new AppError('INVALID_INPUT');
+    const willHaveCredential = parsed.data.clearGithubToken
+      ? Boolean(this.envToken)
+      : Boolean(rawToken || this.github.credentialReady);
+    this.validateSettings(parsed.data.settings, true, willHaveCredential);
     return this.run(context, signal => this.mutex.run(async () => {
       await this.document.update(candidate => {
         if (candidate.settingsRevision !== parsed.data.revision) throw new AppError('CONFLICT');
-        if (JSON.stringify(candidate.settings) === JSON.stringify(parsed.data.settings)) return false;
+        let tokenChanged = false;
+        if (parsed.data.clearGithubToken) {
+          if (candidate.githubTokenCipher !== undefined) { delete candidate.githubTokenCipher; tokenChanged = true; }
+        } else if (rawToken) {
+          if (!this.cipher) throw new AppError('UNAVAILABLE');
+          candidate.githubTokenCipher = this.cipher.seal(rawToken, 'module:shuo', 'github_token');
+          tokenChanged = true;
+        }
+        const settingsChanged = JSON.stringify(candidate.settings) !== JSON.stringify(parsed.data.settings);
+        if (!settingsChanged && !tokenChanged) return false;
         candidate.settings = parsed.data.settings;
         candidate.settingsRevision++;
       }, { signal });
@@ -95,13 +134,13 @@ export class ShuoService implements ShuoServiceApi {
   status(context: InvocationContext): ShuoStatus {
     this.checkScope(context);
     const current = this.document.snapshot(); const target = targetOf(current.settings);
-    return { revision: current.settingsRevision, enabled: current.settings.enabled, credentialReady: this.options.github.credentialReady,
+    return { revision: current.settingsRevision, enabled: current.settings.enabled, credentialReady: this.github.credentialReady,
       target, blocked: this.blocked(target), operations: current.journal.map(receipt) };
   }
   list(context: InvocationContext, page: number): Promise<ShuoList> {
     if (!Number.isSafeInteger(page) || page < 0 || page > 399) throw new AppError('INVALID_INPUT');
     return this.run(context, async signal => {
-      const target = this.target(); const remote = await this.options.github.read(target, signal);
+      const target = this.target(); const remote = await this.github.read(target, signal);
       throwIfAborted(signal);
       return { target, sha: remote.sha, page, pageSize: 5, total: remote.posts.length,
         items: remote.posts.slice(page * 5, page * 5 + 5).map((post, offset) => ({ index: page * 5 + offset, post: metadata(post), summary: post.content.slice(0, 240) })) };
@@ -109,7 +148,7 @@ export class ShuoService implements ShuoServiceApi {
   }
   get(context: InvocationContext, index: number, sha: string): Promise<ShuoGet> {
     return this.run(context, async signal => {
-      const target = this.target(); const remote = await this.options.github.read(target, signal);
+      const target = this.target(); const remote = await this.github.read(target, signal);
       throwIfAborted(signal);
       if (remote.sha !== sha) throw new AppError('CONFLICT');
       const post = Number.isSafeInteger(index) && index >= 0 ? remote.posts[index] : undefined;
@@ -126,7 +165,7 @@ export class ShuoService implements ShuoServiceApi {
       if (parsed.data.revision !== current.settingsRevision) throw new AppError('CONFLICT');
       const target = this.target();
       if (this.blocked(target)) throw new AppError('OUTCOME_UNKNOWN');
-      const remote = await this.options.github.read(target, signal);
+      const remote = await this.github.read(target, signal);
       const change = parsed.data.change;
       if (change.type !== 'create' && change.sha !== remote.sha) throw new AppError('CONFLICT');
       const original = change.type !== 'create' ? remote.posts[change.index] : undefined;
@@ -183,7 +222,7 @@ export class ShuoService implements ShuoServiceApi {
       const target = this.target();
       if (targetKey(target) !== targetKey(draft.preview.target) || digest(draft.content) !== draft.digest) throw new AppError('CONFLICT');
       if (this.blocked(target)) throw new AppError('OUTCOME_UNKNOWN');
-      const remote = await this.options.github.read(target, signal);
+      const remote = await this.github.read(target, signal);
       if (remote.sha !== draft.preview.baseSha) throw new AppError('CONFLICT');
       if (this.now() >= draft.expires) throw new AppError('CONFIRMATION_EXPIRED');
       throwIfAborted(signal);
@@ -206,7 +245,7 @@ export class ShuoService implements ShuoServiceApi {
         throw new AppError('CONFIRMATION_EXPIRED');
       }
       let acknowledged: { sha: string };
-      try { acknowledged = await this.options.github.write(target, { sha: entry.baseSha, content: draft.content, operationId: draftId }, signal); }
+      try { acknowledged = await this.github.write(target, { sha: entry.baseSha, content: draft.content, operationId: draftId }, signal); }
       catch (error) {
         if (error instanceof AppError && ['AUTH_INVALID', 'FORBIDDEN', 'NOT_FOUND', 'CONFLICT', 'RATE_LIMITED', 'INVALID_INPUT', 'CANCELLED'].includes(error.code)) {
           try { await this.setStatus(draftId, 'rejected'); } catch { throw new AppError('OUTCOME_UNKNOWN'); }
@@ -235,7 +274,7 @@ export class ShuoService implements ShuoServiceApi {
     return this.run(context, signal => this.mutex.run(async () => {
       const entry = this.operation(id);
       if (entry.status !== 'unknown') return receipt(entry);
-      const remote = await this.options.github.read(entry.target, signal);
+      const remote = await this.github.read(entry.target, signal);
 
       if (remote.sha !== entry.candidateSha || digest(`[\n${remote.entries.join(',\n')}\n]\n`) !== entry.digest) return receipt(entry);
       return this.setStatus(id, 'confirmed');
@@ -257,11 +296,11 @@ export class ShuoService implements ShuoServiceApi {
     await Promise.allSettled([...this.jobs].map(job => job.promise));
     await this.mutex.drain();
   }
-  private checkScope(context: InvocationContext, allowHttp = false): void {
-    if (context.chat.type !== 'private' || context.chat.id !== context.actorId || context.source !== 'telegram' && !(allowHttp && context.source === 'http')) throw new AppError('FORBIDDEN');
+  private checkScope(context: InvocationContext, allowConfig = false): void {
+    if (context.chat.type !== 'private' || context.chat.id !== context.actorId || context.source !== 'telegram' && !(allowConfig && (context.source === 'http' || context.source === 'ai'))) throw new AppError('FORBIDDEN');
   }
-  private run<T>(context: InvocationContext, work: (signal: AbortSignal) => Promise<T>, allowHttp = false): Promise<T> {
-    this.checkScope(context, allowHttp);
+  private run<T>(context: InvocationContext, work: (signal: AbortSignal) => Promise<T>, allowConfig = false): Promise<T> {
+    this.checkScope(context, allowConfig);
     if (this.closed) throw new AppError('CANCELLED');
     throwIfAborted(context.signal);
     const controller = new AbortController();
@@ -271,7 +310,7 @@ export class ShuoService implements ShuoServiceApi {
     job.promise = promise; this.jobs.add(job);
     return promise;
   }
-  private validateSettings(settings: ShuoSettings, requireCredential: boolean): void {
+  private validateSettings(settings: ShuoSettings, requireCredential: boolean, credentialReady = this.github.credentialReady): void {
     if (!shuoSettingsSchema.safeParse(settings).success || !settings.author.isWellFormed() || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(settings.author)) throw new AppError('INVALID_INPUT');
     if (settings.repository || settings.branch || settings.path) {
       validateShuoTarget({ repository: settings.repository || 'placeholder/repository', branch: settings.branch || 'main', path: settings.path || 'shuoshuo.json' });
@@ -298,12 +337,12 @@ export class ShuoService implements ShuoServiceApi {
     }
     if (settings.enabled) {
       validateShuoTarget(targetOf(settings));
-      if (requireCredential && !this.options.github.credentialReady) throw new AppError('UNAVAILABLE', ['shuo.credential']);
+      if (requireCredential && !credentialReady) throw new AppError('UNAVAILABLE', ['shuo.credential']);
     }
   }
   private target(): ShuoTarget {
     const settings = this.document.snapshot().settings;
-    if (!settings.enabled || !this.options.github.credentialReady) throw new AppError('UNAVAILABLE');
+    if (!settings.enabled || !this.github.credentialReady) throw new AppError('UNAVAILABLE');
     const target = targetOf(settings); validateShuoTarget(target); return target;
   }
   private blocked(target: ShuoTarget): boolean {

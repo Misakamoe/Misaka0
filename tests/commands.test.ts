@@ -14,7 +14,7 @@ describe('command spelling suggestions', () => {
     ['hlep', 'help'], ['hepl', 'help'], ['hep', 'help'], ['helpp', 'help'], ['heop', 'help'],
     ['ＨＬＥＰ', 'help'], ['weahter', 'weather'], ['commnads', 'commands'], ['commad', 'commands'],
     ['setings', 'settings'], ['alais', 'alias'], ['addgrop', 'addgroup'], ['listgruops', 'listgroups'],
-    ['chatss', 'chats'], ['memroy', 'memory'], ['taks', 'tasks'], ['aiconfg', 'aiconfig'],
+    ['chatss', 'chats'], ['memroy', 'memory'], ['taks', 'tasks'],
   ])('suggests %s -> %s for nearby spelling errors', (input, expected) => {
     expect(suggestCommands(input!, true, true, () => [])).toEqual([expected]);
   });
@@ -39,9 +39,6 @@ describe('command spelling suggestions', () => {
     expect(suggestCommands('addgrop', true, false, aliasesFor)).toEqual(['addgroup']);
     expect(suggestCommands('statss', false, true, aliasesFor)).toEqual([]);
     aliasesFor.mockClear();
-    expect(suggestCommands('aiconfg', false, true, aliasesFor)).toEqual([]);
-    expect(aliasesFor).not.toHaveBeenCalledWith('aiconfig');
-    expect(suggestCommands('aiconfg', true, false, aliasesFor)).toEqual([]);
     expect(suggestCommands('chatss', true, false, aliasesFor)).toEqual(['chats']);
     expect(suggestCommands('memroy', false, false, aliasesFor)).toEqual([]);
     expect(suggestCommands('taks', false, false, aliasesFor)).toEqual(['tasks']);

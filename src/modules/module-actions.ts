@@ -88,9 +88,11 @@ export function registerRateActions(executor: Pick<ActionExecutor, 'register'>, 
     aiDescription: 'Convert fiat or supported cryptocurrency amounts using native rates. Prefer structured { amount, from, to } (e.g. { amount: "100", from: "USD", to: "CNY" }). If using query, omit amount/from/to and pass only "<amount> <from> <to>" without connector words like "to" or "in" (which are ISO region codes). Resolve ambiguous currencies and report stale-rate status and attribution.', execute: (input, context) => service.convert(input, context.signal) });
   executor.register({ ...common, id: 'rate.currencies', input: ratePageInputSchema, output: rateCurrenciesSchema,
     aiDescription: 'List supported currencies in bounded pages for native conversion.', execute: (input, context) => service.currencies(input.page, context.signal) });
-  executor.register({ id: 'rate.provider.get', permission: 'superadmin', scopes: ['private'], sources: ['http'], aiVisible: false, timeoutMs: 15_000, effect: 'read',
+  executor.register({ id: 'rate.provider.get', permission: 'superadmin', scopes: ['private'], sources: ['http', 'telegram', 'ai'], aiVisible: true, timeoutMs: 15_000, effect: 'read',
+    aiDescription: 'Inspect exchange-rate provider configuration status (ExchangeRate-API and CoinGecko key presence/source, never raw keys) and revision. Private superadmin only.',
     input: emptyInputSchema, output: rateProviderConfigSchema, execute: () => service.getProviderConfig() });
-  executor.register({ id: 'rate.provider.set', permission: 'superadmin', scopes: ['private'], sources: ['http'], aiVisible: false, timeoutMs: 15_000, effect: 'permission',
+  executor.register({ id: 'rate.provider.set', permission: 'superadmin', scopes: ['private'], sources: ['http', 'telegram', 'ai'], aiVisible: true, timeoutMs: 15_000, effect: 'permission',
+    aiDescription: 'Update or clear ExchangeRate-API / CoinGecko API keys at the current revision (pass null to clear saved key and fall back to env). Private superadmin only; requires confirmation.',
     input: rateProviderUpdateSchema, output: rateProviderConfigSchema, execute: (input, context) => service.setProviderConfig(input, context.signal) });
 }
 
@@ -104,9 +106,11 @@ export function registerWeatherActions(executor: Pick<ActionExecutor, 'register'
     aiDescription: 'Read only the current private caller\'s personal weather default and revision. Never available in groups.', execute: (_input, context) => service.getDefault(context.actorId) });
   executor.register({ ...common, id: 'weather.default.set', permission: 'self', scopes: ['private'], effect: 'personal_write', input: weatherDefaultInputSchema, output: weatherDefaultSchema,
     aiDescription: 'Set or clear the current private caller\'s personal weather default at its current revision. Cannot change another user\'s settings.', execute: (input, context) => service.setDefault(context.actorId, input, context.signal) });
-  executor.register({ id: 'weather.provider.get', permission: 'superadmin', scopes: ['private'], sources: ['http'], aiVisible: false, timeoutMs: 15_000, effect: 'read',
+  executor.register({ id: 'weather.provider.get', permission: 'superadmin', scopes: ['private'], sources: ['http', 'telegram', 'ai'], aiVisible: true, timeoutMs: 15_000, effect: 'read',
+    aiDescription: 'Inspect weather provider configuration status (QWeather key/host, OpenWeather key, Open-Meteo toggle, never raw keys) and revision. Private superadmin only.',
     input: emptyInputSchema, output: weatherProviderConfigSchema, execute: () => service.getProviderConfig() });
-  executor.register({ id: 'weather.provider.set', permission: 'superadmin', scopes: ['private'], sources: ['http'], aiVisible: false, timeoutMs: 15_000, effect: 'permission',
+  executor.register({ id: 'weather.provider.set', permission: 'superadmin', scopes: ['private'], sources: ['http', 'telegram', 'ai'], aiVisible: true, timeoutMs: 15_000, effect: 'permission',
+    aiDescription: 'Update or clear QWeather key/host, OpenWeather key, or Open-Meteo toggle at the current revision (pass null to clear saved field and fall back to env). Private superadmin only; requires confirmation.',
     input: weatherProviderUpdateSchema, output: weatherProviderConfigSchema, execute: (input, context) => service.setProviderConfig(input, context.signal) });
 }
 

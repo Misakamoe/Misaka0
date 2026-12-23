@@ -1,8 +1,8 @@
 import { InputFile, type Bot, type Context } from 'grammy';
 import type { InputRichMessage, Message, RichMessageButton } from 'grammy/types';
 import type { Confirmation } from '../../shared/schemas/index.js';
-import { SHUO_SOURCE_MAX_CHARS, shuoSettingsSchema, shuoInputTagsSchema, type ShuoGet, type ShuoList,
-  type ShuoPrepared, type ShuoPrepareInput, type ShuoReceipt, type ShuoSettings, type ShuoSettingsSnapshot,
+import { SHUO_SOURCE_MAX_CHARS, shuoInputTagsSchema, type ShuoGet, type ShuoList,
+  type ShuoPrepared, type ShuoPrepareInput, type ShuoReceipt, type ShuoSettingsSnapshot,
   type ShuoStatus, type ShuoTarget } from '../../shared/schemas/shuo.js';
 import { actionData as data, createInvocation, type ActionExecutor, type InvocationContext } from '../actions.js';
 import type { AccessService } from '../access.js';
@@ -15,9 +15,9 @@ import { messageTopicId, sessionKey, type SessionStore, type ShuoInputField } fr
 
 type Composer = { source: string; tags: string[]; format: 'markdown' | 'html' | 'text'; index?: number; sha?: string };
 interface View {
-  screen: 'home' | 'list' | 'post' | 'compose' | 'config' | 'preview' | 'confirm' | 'receipt' | 'busy';
+  screen: 'home' | 'list' | 'post' | 'compose' | 'preview' | 'confirm' | 'receipt' | 'busy';
   generation: number; revision: number; allowed: string[]; ready: boolean;
-  status?: ShuoStatus; list?: ShuoList; entry?: ShuoGet; composer?: Composer; settings?: ShuoSettings;
+  status?: ShuoStatus; list?: ShuoList; entry?: ShuoGet; composer?: Composer;
   prepared?: ShuoPrepared; confirmation?: Confirmation; receipt?: ShuoReceipt;
   document?: boolean; field?: ShuoInputField;
   preview?: InputRichMessage['blocks'];
@@ -27,7 +27,6 @@ type Dependencies = {
   executor: ActionExecutor; access: AccessService; configuration: ConfigurationService; sessions: SessionStore;
   signal: AbortSignal; health: { recordApiError(code: string): void };
 };
-const fields = ['repository', 'branch', 'path', 'author', 'avatar'] as const;
 const formats = ['markdown', 'html', 'text'] as const;
 const ttl = 300_000;
 const targetText = (target: ShuoTarget) => `${target.repository}\n${target.branch}\n${target.path}`;
@@ -116,7 +115,7 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
     const time = (label: string, iso: string) => blocks.push({ type: 'paragraph', text: [label, ' ',
       { type: 'date_time', text: iso, unix_time: Math.floor(Date.parse(iso) / 1000), date_time_format: 'Dt' }] });
     const active = (value: boolean) => t(value ? 'bot:shuo.on' : 'bot:shuo.off');
-    const target = v.prepared?.target ?? v.entry?.target ?? v.receipt?.target ?? v.list?.target ?? v.settings ?? v.status?.target;
+    const target = v.prepared?.target ?? v.entry?.target ?? v.receipt?.target ?? v.list?.target ?? v.status?.target;
     if (v.screen === 'busy') text(t('bot:shuo.busy'));
     else if (v.screen === 'home') {
       const infoLines: string[] = [];
@@ -124,29 +123,11 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
       infoLines.push(t('bot:shuo.status', { enabled: active(v.status!.enabled), credential: active(v.status!.credentialReady) }));
       text(infoLines.join('\n'));
       if (v.status!.blocked) text(t('bot:shuo.unknown'));
-      row({ ...button('new', t('bot:shuo.new')), style: 'success' }, button('list', t('bot:shuo.list')), button('config', t('bot:shuo.config')));
+      row({ ...button('new', t('bot:shuo.new')), style: 'success' }, button('list', t('bot:shuo.list')));
       const operations = v.status!.operations.filter(item => item.status === 'unknown');
       const opButtons = operations.slice(-5).map(receipt => button(`receipt:${v.status!.operations.indexOf(receipt)}`, `${t('bot:shuo.review')} ${receipt.id.slice(0, 8)}`));
       for (let i = 0; i < opButtons.length; i += 2) row(...opButtons.slice(i, i + 2));
       if (operations.length > 5) text(t('bot:shuo.moreUnknown', { count: operations.length }));
-    } else if (v.screen === 'config' || v.confirmation?.actionId === 'shuo.settings.update') {
-      const cell = (value: string, header = false) => ({ text: value, align: 'left' as const, valign: 'top' as const, ...(header ? { is_header: true as const } : {}) });
-      blocks.push({
-        type: 'table', is_bordered: true, is_striped: true, is_compact: true,
-        cells: [
-          [cell(t('bot:shuo.config'), true), cell(t('bot:statsTable.value'), true)],
-          [cell(t('web:shuo.fields.enabled')), cell(active(v.settings!.enabled))],
-          ...fields.map(field => [cell(t(`web:shuo.fields.${field}`)), cell(v.settings![field] || t('bot:shuo.emptyValue'))]),
-        ],
-      });
-      if (!v.confirmation && !v.field) {
-        const cfgButtons = [
-          { ...button('enabled', `${t('web:shuo.fields.enabled')}: ${active(v.settings!.enabled)}`), ...(v.settings!.enabled ? { style: 'primary' as const } : {}) },
-          ...fields.map(field => button(`input:${field}`, t(`web:shuo.fields.${field}`))),
-        ];
-        for (let i = 0; i < cfgButtons.length; i += 2) row(...cfgButtons.slice(i, i + 2));
-        row({ ...button('save', t('bot:shuo.save')), style: 'success' });
-      } else if (v.confirmation) text(t('bot:shuo.confirmSettings'));
     } else if (v.screen === 'compose') {
       if (target) text(`${t('bot:shuo.target')}: ${targetText(target)}`);
       text(`${t('bot:shuo.composer', { format: t(`bot:shuo.formats.${v.composer!.format}`), count: v.composer!.source.length })}\n${t('bot:shuo.tagsValue', { tags: v.composer!.tags.join(', ') || t('bot:shuo.emptyValue') })}`);
@@ -239,14 +220,13 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
     if (cancelDraft) await execute(ctx, 'shuo.cancel', {}, `invalidate:${panel.id}:${generation}`);
     panel.value = { ...next, generation, allowed: [], ready: false };
   }
-  async function open(ctx: Context, screen: 'home' | 'list' | 'config' | 'compose', current?: ShuoPanel, page = 0): Promise<ShuoPanel> {
+  async function open(ctx: Context, screen: 'home' | 'list' | 'compose', current?: ShuoPanel, page = 0): Promise<ShuoPanel> {
     const owner = binding(ctx);
     if (jobs.has(owner.key)) throw new AppError('CONFLICT');
     if (!current) await panels.closeOwned(owner.key, 'replaced');
     const status = await execute<ShuoStatus>(ctx, 'shuo.status', {});
     const next: Omit<View, 'generation' | 'allowed' | 'ready'> = { screen, revision: status.revision };
     if (screen === 'home') next.status = status;
-    if (screen === 'config') { const snapshot = await execute<ShuoSettingsSnapshot>(ctx, 'shuo.settings.get', {}); next.settings = snapshot.saved; next.revision = snapshot.revision; }
     if (screen === 'list') next.list = await execute<ShuoList>(ctx, 'shuo.list', { page });
     if (screen === 'compose') next.composer = { source: '', format: 'markdown', tags: [] };
     const panel = current ?? panels.create(owner, { ...next, generation: 0, allowed: [], ready: false });
@@ -323,7 +303,7 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
   }
   async function prompt(ctx: Context, panel: ShuoPanel, field: ShuoInputField): Promise<void> {
     const v = panel.value;
-    await advance(ctx, panel, { screen: v.composer ? 'compose' : 'config', revision: v.revision, composer: v.composer, settings: v.settings, field });
+    await advance(ctx, panel, { screen: 'compose', revision: v.revision, composer: v.composer, field });
     const input = { panelId: panel.id, messageId: panel.messageId!, field, revision: panel.value.revision, generation: panel.value.generation };
     deps.sessions.setInput(panel.binding.key, 'shuoInput', input);
     try {
@@ -340,20 +320,15 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
   async function changeField(ctx: Context, panel: ShuoPanel, field: ShuoInputField, value: string): Promise<void> {
     const v = panel.value;
     const composer = v.composer ? structuredClone(v.composer) : undefined;
-    const settings = v.settings ? structuredClone(v.settings) : undefined;
     if (field === 'source') {
       if (!composer || !value.trim() || value.length > SHUO_SOURCE_MAX_CHARS || !value.isWellFormed()) throw new AppError('INVALID_INPUT');
       composer.source = value;
-    } else if (field === 'tags') {
+    } else {
       const tags = shuoInputTagsSchema.safeParse(value.trim() ? value.trim().split(/\s+/u) : []);
       if (!composer || !tags.success) throw new AppError('INVALID_INPUT');
       composer.tags = tags.data;
-    } else {
-      if (!settings) throw new AppError('FORBIDDEN');
-      settings[field] = value.trim();
-      if (!shuoSettingsSchema.safeParse(settings).success) throw new AppError('INVALID_INPUT');
     }
-    await advance(ctx, panel, { screen: composer ? 'compose' : 'config', revision: v.revision, composer, settings });
+    await advance(ctx, panel, { screen: 'compose', revision: v.revision, composer });
     await display(panel);
   }
   async function approval(ctx: Context, panel: ShuoPanel, actionId: string, input: unknown): Promise<void> {
@@ -381,9 +356,9 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
       let current: ShuoPanel;
       try { current = panels.get(panel.id, { ...binding(ctx), messageId: panel.messageId! }); } catch { return; }
       if (current.value.generation !== generation || current.value.screen !== 'busy') return;
-      const result = await deps.executor.confirm<ShuoReceipt | ShuoSettingsSnapshot>(
+      const result = await deps.executor.confirm<ShuoReceipt>(
         context(ctx, 'confirm', AbortSignal.any([signal, controller.signal])), confirmation.token);
-      const receipt = result.status === 'succeeded' && confirmation.actionId !== 'shuo.settings.update' ? result.data as ShuoReceipt : undefined;
+      const receipt = result.status === 'succeeded' ? result.data : undefined;
       if (!receipt && result.status !== 'succeeded') await failure(ctx, new AppError(result.status === 'pending_confirmation' ? 'CONFIRMATION_REQUIRED' : result.error.code));
       if (stopped) return;
       try { current = panels.get(panel.id, { ...panel.binding, messageId: panel.messageId! }); } catch { return; }
@@ -438,16 +413,10 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
       }, apiSignal)); } catch {}
       return allowed;
     },
-    async command(ctx: Context, name: string, argument: string): Promise<boolean> {
+    async command(ctx: Context, name: string): Promise<boolean> {
       if (name !== 'shuo') return false;
       context(ctx);
-      if (!argument || ['new', 'list', 'config'].includes(argument)) {
-        await open(ctx, argument === 'new' ? 'compose' : argument === 'list' ? 'list' : argument === 'config' ? 'config' : 'home');
-      } else {
-        if (argument.length > SHUO_SOURCE_MAX_CHARS) throw new AppError('INVALID_INPUT');
-        const panel = await open(ctx, 'compose'); panel.value.composer!.source = argument;
-        await prepare(ctx, panel);
-      }
+      await open(ctx, 'home');
       return true;
     },
     async callback(ctx: Context): Promise<void> {
@@ -470,7 +439,7 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
       }
       if (!v.allowed.includes(`${op}${arg === undefined ? '' : `:${arg}`}`)) throw new AppError('FORBIDDEN');
       if (op === 'cancel') { await cancel(ctx); return; }
-      if (op === 'home' || op === 'list' || op === 'config' || op === 'new' || op === 'page') {
+      if (op === 'home' || op === 'list' || op === 'new' || op === 'page') {
         await open(ctx, op === 'new' ? 'compose' : op === 'page' ? 'list' : op, panel, Number(arg ?? 0)); return;
       }
       const snapshot = await execute<ShuoSettingsSnapshot>(ctx, 'shuo.settings.get', {});
@@ -482,8 +451,6 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
       if (op === 'back') { await advance(ctx, panel, { ...v, field: undefined }); await display(panel); return; }
       if (op === 'format') {
         await advance(ctx, panel, { screen: 'compose', revision: v.revision, composer: { ...v.composer!, format: arg as Composer['format'] } });
-      } else if (op === 'enabled') {
-        await advance(ctx, panel, { screen: 'config', revision: v.revision, settings: { ...v.settings!, enabled: !v.settings!.enabled } });
       } else if (op === 'get') {
         const entry = await execute<ShuoGet>(ctx, 'shuo.get', { index: Number(arg), sha: v.list!.sha });
         await advance(ctx, panel, { screen: 'post', revision: v.revision, entry }); await document(panel, entry.post);
@@ -495,8 +462,7 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
       else if (op === 'publish') {
         if (Date.parse(v.prepared!.expiresAt) <= Date.now()) { await open(ctx, 'home', panel); throw new AppError('CONFIRMATION_EXPIRED'); }
         await approval(ctx, panel, 'shuo.publish', { draftId: v.prepared!.draftId }); return;
-      } else if (op === 'save') { await approval(ctx, panel, 'shuo.settings.update', { revision: v.revision, settings: v.settings }); return; }
-      else if (op === 'confirm') { await confirm(ctx, panel); return; }
+      } else if (op === 'confirm') { await confirm(ctx, panel); return; }
       else if (op === 'receipt') {
         await advance(ctx, panel, { screen: 'receipt', revision: v.revision, receipt: v.status!.operations[Number(arg)]! });
       } else if (op === 'reconcile') {

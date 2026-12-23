@@ -358,7 +358,9 @@ export class ModerationService {
         this.prune(state); this.ensureGroup(state, actor.chat.id);
         if (state.manual.length >= 4096) throw new AppError('CAPACITY');
         if (input.operation === 'unwarn') {
-          const warning = state.warnings.find(item => item.chatId === actor.chat.id && item.warning.id === input.warningId && item.warning.userId === input.userId);
+          const warning = input.warningId
+            ? state.warnings.find(item => item.chatId === actor.chat.id && item.warning.id === input.warningId && item.warning.userId === input.userId)
+            : state.warnings.findLast(item => item.chatId === actor.chat.id && item.warning.userId === input.userId && !item.warning.revoked && Date.parse(item.warning.expiresAt) > this.now());
           if (!warning || warning.warning.revoked || Date.parse(warning.warning.expiresAt) <= this.now()) throw new AppError('NOT_FOUND');
           warning.warning.revoked = true; receipt.result = 'done';
         } else if (input.operation === 'warn') {

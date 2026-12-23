@@ -20,9 +20,11 @@ export function registerShuoActions(executor: Pick<ActionExecutor, 'register'>, 
         schema: inputJsonSchema(shuoSettingsSchema), order,
         fields: Object.fromEntries(order.map(field => [field, { labelKey: `web:shuo.fields.${field}`, effect: 'immediate' as const }])) };
     } });
-  executor.register({ ...settings, id: 'shuo.settings.get', input: emptyInputSchema, output: shuoSettingsSnapshotSchema, effect: 'read',
+  executor.register({ ...settings, sources: ['telegram', 'http', 'ai'], aiVisible: true, id: 'shuo.settings.get', input: emptyInputSchema, output: shuoSettingsSnapshotSchema, effect: 'read',
+    aiDescription: 'Inspect Shuo (GitHub shuoshuo.json publisher) settings (enabled, repository, branch, path, author, avatar, credential status/source) and revision. Private superadmin only.',
     execute: () => service.settings() });
-  executor.register({ ...settings, id: 'shuo.settings.update', input: shuoSettingsUpdateSchema, output: shuoSettingsSnapshotSchema, effect: 'write',
+  executor.register({ ...settings, sources: ['telegram', 'http', 'ai'], aiVisible: true, id: 'shuo.settings.update', input: shuoSettingsUpdateSchema, output: shuoSettingsSnapshotSchema, effect: 'write',
+    aiDescription: 'Update Shuo settings and optional githubToken / clearGithubToken at the current revision. Private superadmin only; requires confirmation.',
     execute: (input, context) => service.configure(context, input) });
   executor.register({ ...common, id: 'shuo.status', input: emptyInputSchema, output: shuoStatusSchema, effect: 'read',
     execute: (_input, context) => service.status(context) });

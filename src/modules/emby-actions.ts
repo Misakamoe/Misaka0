@@ -24,13 +24,14 @@ export function registerEmbyActions(
     } | undefined>;
   } = {},
 ): void {
-  const adminConfig = { scopes: ['private'], sources: ['http', 'telegram'], permission: 'superadmin', aiVisible: false, timeoutMs: 10_000 } as const;
+  const adminConfig = { scopes: ['private'], sources: ['http', 'telegram', 'ai'], permission: 'superadmin', aiVisible: true, timeoutMs: 10_000 } as const;
   const member = { scopes: ['private', 'group'], sources: ['telegram', 'http', 'ai'], permission: 'any', aiVisible: true } as const;
 
   executor.register({
     ...adminConfig,
     id: 'emby.config.get',
     effect: 'read',
+    aiDescription: 'Inspect Emby request portal configuration (enabled, baseUrl, username, password status/source, allowed groups) and revision. Private superadmin only.',
     input: emptyInputSchema,
     output: embyConfigViewSchema,
     execute: () => service.config(),
@@ -40,6 +41,7 @@ export function registerEmbyActions(
     ...adminConfig,
     id: 'emby.config.update',
     effect: 'permission',
+    aiDescription: 'Update Emby request portal configuration (enabled, baseUrl, username, optional password/clearPassword, group permissions) at the current revision. Private superadmin only; requires confirmation.',
     input: embyConfigUpdateInputSchema,
     output: embyConfigViewSchema,
     execute: input => service.updateConfig(input),
@@ -49,6 +51,7 @@ export function registerEmbyActions(
     ...adminConfig,
     id: 'emby.test',
     effect: 'read',
+    aiDescription: 'Test connectivity and login against the configured Emby request portal. Private superadmin only.',
     timeoutMs: 20_000,
     input: emptyInputSchema,
     output: embyTestResultSchema,

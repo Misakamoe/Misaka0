@@ -331,9 +331,13 @@ describe('SandboxService', () => {
     const catalog = core.executor.listAiToolCatalog(invocation({ source: 'http' }));
     const sandboxTools = catalog.items.filter(item => item.id.startsWith('sandbox.'));
     expect(sandboxTools.map(item => ({ id: item.id, group: item.group }))).toEqual([
+      { id: 'sandbox.config.get', group: 'sandbox' },
+      { id: 'sandbox.config.update', group: 'sandbox' },
       { id: 'sandbox.download', group: 'sandbox' },
       { id: 'sandbox.exec', group: 'sandbox' },
+      { id: 'sandbox.ssh.keygen', group: 'sandbox' },
       { id: 'sandbox.status', group: 'sandbox' },
+      { id: 'sandbox.test', group: 'sandbox' },
       { id: 'sandbox.upload', group: 'sandbox' },
     ]);
     for (const locale of Object.values(locales)) {

@@ -234,6 +234,7 @@ export class EmbyService {
   private readonly doc: JsonDocument<EmbyDocument>;
   private readonly transport: EmbyHttpTransport;
   private readonly cipher?: SecretCipherPort;
+  private readonly envPassword?: string;
   private readonly isAdmin: (userId: number) => boolean;
   private cookies = new Map<string, string>();
   private cookieSessionKey = '';
@@ -242,11 +243,13 @@ export class EmbyService {
 
   constructor(storage: JsonStorage, options: {
     cipher?: SecretCipherPort;
+    envPassword?: string;
     transport?: EmbyHttpTransport;
     isAdmin: (userId: number) => boolean;
   }) {
     this.doc = new JsonDocument(storage, 'emby.json', embyDocumentSchema);
     this.cipher = options.cipher;
+    this.envPassword = options.envPassword;
     this.transport = options.transport ?? defaultEmbyTransport;
     this.isAdmin = options.isAdmin;
   }
@@ -263,13 +266,28 @@ export class EmbyService {
     });
   }
 
+  private hasEffectivePassword(doc: EmbyDocument): boolean {
+    return Boolean(doc.passwordCipher || this.envPassword);
+  }
+
+  private resolvePassword(doc: EmbyDocument): string | undefined {
+    if (doc.passwordCipher) {
+      if (!this.cipher) throw new AppError('UNAVAILABLE');
+      return this.cipher.open(doc.passwordCipher, CIPHER_OWNER, CIPHER_PURPOSE);
+    }
+    return this.envPassword;
+  }
+
   private view(doc: EmbyDocument): EmbyConfigView {
+    const saved = Boolean(doc.passwordCipher);
+    const env = Boolean(this.envPassword);
     return {
       revision: doc.revision,
       enabled: doc.enabled,
       baseUrl: doc.baseUrl,
       username: doc.username,
-      hasPassword: Boolean(doc.passwordCipher),
+      hasPassword: saved || env,
+      passwordSource: saved ? 'saved' : env ? 'env' : 'none',
       allowAllAuthorizedGroups: doc.allowAllAuthorizedGroups,
       allowedGroupIds: [...doc.allowedGroupIds],
     };
@@ -290,7 +308,7 @@ export class EmbyService {
         if (!this.cipher) throw new AppError('UNAVAILABLE');
         candidate.passwordCipher = this.cipher.seal(input.password, CIPHER_OWNER, CIPHER_PURPOSE);
       }
-      if (input.enabled && (!baseUrl || !username || !candidate.passwordCipher)) {
+      if (input.enabled && (!baseUrl || !username || !this.hasEffectivePassword(candidate))) {
         throw new AppError('INVALID_INPUT');
       }
       candidate.enabled = input.enabled;
@@ -306,7 +324,7 @@ export class EmbyService {
 
   isChatAllowed(context: InvocationContext): boolean {
     const doc = this.doc.snapshot();
-    if (!doc.enabled || !doc.baseUrl || !doc.username || !doc.passwordCipher) return false;
+    if (!doc.enabled || !doc.baseUrl || !doc.username || !this.hasEffectivePassword(doc)) return false;
     if (context.chat.type === 'private') return this.isAdmin(context.actorId);
     if (doc.allowAllAuthorizedGroups) return true;
     return doc.allowedGroupIds.includes(context.chat.id);
@@ -314,20 +332,20 @@ export class EmbyService {
 
   private assertUsable(context: InvocationContext): { baseUrl: string; username: string; password: string } {
     const doc = this.doc.snapshot();
-    if (!doc.enabled || !doc.baseUrl || !doc.username || !doc.passwordCipher) {
+    if (!doc.enabled || !doc.baseUrl || !doc.username || !this.hasEffectivePassword(doc)) {
       throw new AppError('NOT_FOUND');
     }
     if (!this.isChatAllowed(context)) throw new AppError('FORBIDDEN');
-    if (!this.cipher) throw new AppError('UNAVAILABLE');
-    const password = this.cipher.open(doc.passwordCipher, CIPHER_OWNER, CIPHER_PURPOSE);
+    const password = this.resolvePassword(doc);
+    if (!password) throw new AppError('UNAVAILABLE');
     return { baseUrl: doc.baseUrl, username: doc.username, password };
   }
 
   private assertConfiguredForAdmin(): { baseUrl: string; username: string; password: string } {
     const doc = this.doc.snapshot();
-    if (!doc.baseUrl || !doc.username || !doc.passwordCipher) throw new AppError('INVALID_INPUT');
-    if (!this.cipher) throw new AppError('UNAVAILABLE');
-    const password = this.cipher.open(doc.passwordCipher, CIPHER_OWNER, CIPHER_PURPOSE);
+    if (!doc.baseUrl || !doc.username || !this.hasEffectivePassword(doc)) throw new AppError('INVALID_INPUT');
+    const password = this.resolvePassword(doc);
+    if (!password) throw new AppError('UNAVAILABLE');
     return { baseUrl: doc.baseUrl, username: doc.username, password };
   }
 
@@ -530,8 +548,9 @@ export class EmbyService {
 
     try {
       let headers: Record<string, string> | undefined;
-      if (isSameOrigin && doc.username && doc.passwordCipher && this.cipher) {
-        const creds = { baseUrl: doc.baseUrl, username: doc.username, password: this.cipher.open(doc.passwordCipher, CIPHER_OWNER, CIPHER_PURPOSE) };
+      if (isSameOrigin && doc.username && this.hasEffectivePassword(doc) && (!doc.passwordCipher || this.cipher)) {
+        const password = this.resolvePassword(doc)!;
+        const creds = { baseUrl: doc.baseUrl, username: doc.username, password };
         await this.ensureLogin(creds, signal).catch(() => undefined);
         const cookie = this.cookieHeader();
         headers = { referer: `${doc.baseUrl}/request`, ...(cookie ? { cookie } : {}) };

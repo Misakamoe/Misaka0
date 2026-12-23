@@ -19,12 +19,13 @@ export function registerSauceActions(
     } | undefined>;
   } = {},
 ): void {
-  const adminConfig = { scopes: ['private'], sources: ['http', 'telegram'], permission: 'superadmin', aiVisible: false, timeoutMs: 10_000 } as const;
+  const adminConfig = { scopes: ['private'], sources: ['http', 'telegram', 'ai'], permission: 'superadmin', aiVisible: true, timeoutMs: 10_000 } as const;
 
   executor.register({
     ...adminConfig,
     id: 'sauce.config.get',
     effect: 'read',
+    aiDescription: 'Inspect reverse image search configuration (enabled, defaultEngine, allowGroups, SauceNAO/trace.moe key presence/source) and revision. Private superadmin only.',
     input: emptyInputSchema,
     output: sauceConfigViewSchema,
     execute: () => service.config(),
@@ -34,6 +35,7 @@ export function registerSauceActions(
     ...adminConfig,
     id: 'sauce.config.update',
     effect: 'permission',
+    aiDescription: 'Update reverse image search configuration and optional SauceNAO / trace.moe API keys at the current revision. Private superadmin only; requires confirmation.',
     input: sauceConfigUpdateInputSchema,
     output: sauceConfigViewSchema,
     execute: input => service.updateConfig(input),

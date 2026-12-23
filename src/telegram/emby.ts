@@ -14,6 +14,7 @@ import type { ConfigurationService } from '../configuration.js';
 import { translator } from '../i18n.js';
 import type { EmbyService } from '../modules/emby.js';
 import { telegramSignal } from './effects.js';
+import { usageContent } from './rich.js';
 import { anonymousSenderOf, effectiveActorId, sessionKey } from './session.js';
 
 type RichContent = Parameters<Bot['api']['sendRichMessage']>[1];
@@ -186,10 +187,7 @@ export function createEmbyTelegramAdapter(bot: Bot, deps: {
       ...(threadId ? { message_thread_id: threadId } : {}),
       ...(replyTo === undefined ? {} : { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } }),
     };
-    await bot.api.sendRichMessage(chatId, {
-      blocks: [{ type: 'paragraph', text }],
-      skip_entity_detection: true,
-    }, opts, telegramSignal(deps.signal));
+    await bot.api.sendRichMessage(chatId, usageContent(text), opts, telegramSignal(deps.signal));
   }
 
   async function renderNewPanel(ctx: Context, panel: EmbyPanelState): Promise<void> {

@@ -172,3 +172,60 @@ export function panelContent(text: string, entities: readonly MessageEntity[] = 
   ];
   return { blocks, skip_entity_detection: !entities.some(entity => entity.type === 'bot_command') };
 }
+
+export function parseInlineCode(source: string): { text: string; entities: MessageEntity[] } {
+  const entities: MessageEntity[] = [];
+  let text = '';
+  let last = 0;
+  for (const match of source.matchAll(/`([^`\n]+)`/g)) {
+    const start = match.index;
+    if (start > last) {
+      const chunk = source.slice(last, start);
+      entities.push(...commandEntities(chunk, text.length));
+      text += chunk;
+    }
+    const code = match[1]!;
+    entities.push({ type: 'code', offset: text.length, length: code.length });
+    text += code;
+    last = start + match[0].length;
+  }
+  if (last < source.length) {
+    const tail = source.slice(last);
+    entities.push(...commandEntities(tail, text.length));
+    text += tail;
+  }
+  return { text, entities };
+}
+
+export function richInlineText(source: string): { nodes: RichText[]; hasCommand: boolean } {
+  const { text, entities } = parseInlineCode(source);
+  const nodes: RichText[] = [];
+  let cursor = 0;
+  let hasCommand = false;
+  for (const entity of entities) {
+    if (entity.offset > cursor) nodes.push(text.slice(cursor, entity.offset));
+    const value = text.slice(entity.offset, entity.offset + entity.length);
+    if (entity.type === 'code') nodes.push({ type: 'code', text: value });
+    else if (entity.type === 'bot_command') {
+      hasCommand = true;
+      nodes.push({ type: 'bot_command', text: value, bot_command: value.slice(1) });
+    }
+    cursor = entity.offset + entity.length;
+  }
+  if (cursor < text.length) nodes.push(text.slice(cursor));
+  return { nodes: nodes.length ? nodes : [''], hasCommand };
+}
+
+export function usageContent(source: string): { blocks: InputRichBlockParagraph[]; skip_entity_detection: boolean } {
+  const paragraphs = source.split('\n\n').filter(Boolean);
+  let hasCommand = false;
+  const blocks: InputRichBlockParagraph[] = paragraphs.map((paragraph, index) => {
+    if (index === 0 && paragraphs.length > 1 && !paragraph.includes('\n') && !paragraph.includes('`')) {
+      return { type: 'paragraph', text: { type: 'bold', text: paragraph } };
+    }
+    const parsed = richInlineText(paragraph);
+    if (parsed.hasCommand) hasCommand = true;
+    return { type: 'paragraph', text: parsed.nodes };
+  });
+  return { blocks: blocks.length ? blocks : [{ type: 'paragraph', text: '' }], skip_entity_detection: !hasCommand };
+}

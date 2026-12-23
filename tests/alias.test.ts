@@ -444,10 +444,10 @@ describe('alias action registration', () => {
     }
   });
 
-  it('reserves all five new native AI command names without preventing aliases that target them', async () => {
+  it('reserves all native AI command names without preventing aliases that target them', async () => {
     const f = await coreFixture(); cleanups.push(f.close);
     const before = f.aliases.snapshot();
-    for (const alias of ['ai', 'chats', 'memory', 'tasks', 'aiconfig']) {
+    for (const alias of ['ai', 'chats', 'memory', 'tasks']) {
       expect(await f.executor.execute(coreInvocation(), 'alias.add', { command: 'help', alias, revision: 0 }))
         .toMatchObject({ status: 'failed', error: { code: 'CONFLICT', fields: ['alias'] } });
     }

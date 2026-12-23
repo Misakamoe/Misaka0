@@ -123,12 +123,16 @@ function responseError(response: ShuoGithubResponse): AppError | undefined {
   return undefined;
 }
 
-export function createShuoGithubClient(options: { token?: string; request?: ShuoGithubRequest }): ShuoGithubClient {
-  const token = options.token ?? '';
-  const credentialReady = Boolean(token) && token.length <= 4096 && /^[\x21-\x7e]+$/.test(token);
+export function createShuoGithubClient(options: { token?: string | (() => string | undefined); request?: ShuoGithubRequest }): ShuoGithubClient {
+  const resolveToken = (): string => {
+    const raw = typeof options.token === 'function' ? options.token() : options.token;
+    return raw ?? '';
+  };
+  const isTokenReady = (value: string): boolean => Boolean(value) && value.length <= 4096 && /^[\x21-\x7e]+$/.test(value);
   const request = options.request ?? nativeRequest;
   async function send(url: URL, method: 'GET' | 'PUT', caller: AbortSignal, body?: string): Promise<ShuoGithubResponse> {
-    if (!credentialReady) throw new AppError('UNAVAILABLE', ['shuo.credential']);
+    const token = resolveToken();
+    if (!isTokenReady(token)) throw new AppError('UNAVAILABLE', ['shuo.credential']);
     throwIfAborted(caller);
     const signal = AbortSignal.any([caller, AbortSignal.timeout(12_000)]);
     let response: ShuoGithubResponse;
@@ -159,7 +163,7 @@ export function createShuoGithubClient(options: { token?: string; request?: Shuo
     return { repo, file };
   }
   return {
-    credentialReady,
+    get credentialReady() { return isTokenReady(resolveToken()); },
     async read(target, signal) {
       const { repo, file } = urls(target);
       const metadata = object(parseJson((await send(repo, 'GET', signal)).body));

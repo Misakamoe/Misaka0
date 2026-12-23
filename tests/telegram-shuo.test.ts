@@ -122,7 +122,26 @@ async function fixture(initial = '[]') {
       click: (suffix: string, panel: Message) => bot.handleUpdate(clicked(op(panel, suffix), panel)) };
   };
   const context = (update: Update) => new Context(update, bot.api, me);
-  const command = (argument = '', update = text(`/shuo ${argument}`)) => adapter.command(context(update), 'shuo', argument);
+  const command = async (argument = '', update = text(`/shuo${argument ? ` ${argument}` : ''}`)) => {
+    await adapter.command(context(update), 'shuo');
+    if (!argument) return;
+    const actor = update.message!.from!.id;
+    const topic = update.message!.is_topic_message ? update.message!.message_thread_id : undefined;
+    const lang = update.message!.from!.language_code;
+    const clickOn = (suffix: string, panel = lastPanel()) => {
+      const cb = clicked(op(panel, suffix), panel, actor);
+      if (lang) cb.callback_query!.from.language_code = lang;
+      return adapter.callback(context(cb));
+    };
+    if (argument === 'new') { await clickOn('new'); return; }
+    if (argument === 'list') { await clickOn('list'); return; }
+    await clickOn('new');
+    await clickOn('input:source');
+    const sourceUpdate = text(argument, actor, topic, { reply_to_message: replyMessage(prompt()) });
+    if (lang) sourceUpdate.message.from!.language_code = lang;
+    await adapter.input(context(sourceUpdate));
+    await clickOn('preview');
+  };
   const click = (suffix: string, panel = lastPanel()) => adapter.callback(context(clicked(op(panel, suffix), panel)));
   const lastPanel = () => {
     const panel = messages.findLast(message => callbacks(message).some(value => /^sh:[a-f0-9]{24}:/.test(value)));
@@ -364,16 +383,12 @@ describe('native shuo Telegram management', () => {
     expect(f.remote()[0]!.content).not.toContain('<script>'); expect(f.write).toHaveBeenCalledTimes(1);
   });
 
-  it('reviews settings through executor confirmation and rejects stale setting revisions and stale input', async () => {
-    const f = await fixture(); await f.command('config'); const panel = f.lastPanel();
-    await f.click('input:author', panel); await f.reply('Offline Author'); await f.click('save', panel);
-    expect(f.service.settings().saved.author).toBe('');
-    await f.click('confirm', panel); await f.drain(); expect(f.service.settings().saved.author).toBe('Offline Author');
-    await f.command('config'); const current = f.lastPanel(); await f.click('input:branch', current); const oldPrompt = f.prompt();
+  it('rejects stale composer input after settings change externally', async () => {
+    const f = await fixture(); await f.command('new'); const current = f.lastPanel(); await f.click('input:source', current); const oldPrompt = f.prompt();
     const saved = f.service.settings();
     await f.service.configure(f.scope(), { revision: saved.revision, settings: { ...saved.saved, path: 'other.json' } });
-    await f.reply('stale-branch', oldPrompt);
-    expect(f.service.settings().saved.branch).toBe('main'); expect(f.sessions.get(f.key)?.shuoInput).toBeUndefined();
+    await f.reply('stale-source', oldPrompt);
+    expect(f.sessions.get(f.key)?.shuoInput).toBeUndefined();
     expect(f.messages.some(message => richText(message).includes('Settings changed'))).toBe(true);
     expect(f.write).not.toHaveBeenCalled();
   });
@@ -641,7 +656,8 @@ describe('native shuo Telegram management', () => {
     await router.click('rssadd', rss);
     const previous = structuredClone(router.sessions.get(f.key)?.rssInput);
     expect(previous).toBeDefined();
-    await router.handle(text('/shuo new')); const panel = f.lastPanel();
+    await router.handle(text('/shuo')); const panel = f.lastPanel();
+    await router.click('new', panel);
     await router.click('input:source', panel); const prompt = f.prompt();
     for (const update of [
       text('wrong actor', 2, 9, { reply_to_message: replyMessage(prompt) }),
@@ -667,11 +683,15 @@ describe('native shuo Telegram management', () => {
     const f = await fixture(); const router = await f.attachRouter();
     const started = deferred(); const aborted = deferred(); const release = deferred();
     cleanups.push(async () => { release.resolve(); });
+    await router.handle(text('/shuo')); const panel = f.lastPanel();
+    await router.click('new', panel);
+    await router.click('input:source', panel);
+    await router.handle(text('waiting for the repository', 1, 9, { reply_to_message: replyMessage(f.prompt()) }));
     f.read.mockImplementationOnce(async (_target, signal) => {
       started.resolve(); signal.addEventListener('abort', aborted.resolve, { once: true });
       await aborted.promise; await release.promise; throw new AppError('CANCELLED');
     });
-    const preparing = router.handle(text('/shuo waiting for the repository')).catch((error: unknown) => error);
+    const preparing = router.click('preview', panel).catch((error: unknown) => error);
     await started.promise;
     let cancelled = false;
     const cancel = router.handle(text('/cancel')).then(() => { cancelled = true; });

@@ -48,7 +48,6 @@ export const moderationMemberInputSchema = z.strictObject({
     if (value.messageId === undefined) ctx.addIssue({ code: 'custom', path: ['messageId'], message: 'Message required' });
   } else if (value.userId === undefined) ctx.addIssue({ code: 'custom', path: ['userId'], message: 'Member required' });
   if (value.operation === 'mute' && value.seconds === undefined) ctx.addIssue({ code: 'custom', path: ['seconds'], message: 'Duration required' });
-  if (value.operation === 'unwarn' && value.warningId === undefined) ctx.addIssue({ code: 'custom', path: ['warningId'], message: 'Warning required' });
   if (value.seconds !== undefined && value.operation !== 'mute' && value.operation !== 'ban') {
     ctx.addIssue({ code: 'custom', path: ['seconds'], message: 'Unexpected duration' });
   }

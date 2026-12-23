@@ -173,16 +173,22 @@ export class SauceService {
   private readonly doc: JsonDocument<SauceDocument>;
   private readonly transport: SauceHttpTransport;
   private readonly cipher?: SecretCipherPort;
+  private readonly envSaucenaoKey?: string;
+  private readonly envTracemoeKey?: string;
   private readonly isAdmin: (userId: number) => boolean;
   private readonly cache = new Map<string, { result: SauceSearchResult; expiresAt: number }>();
 
   constructor(storage: JsonStorage, options: {
     cipher?: SecretCipherPort;
+    envSaucenaoKey?: string;
+    envTracemoeKey?: string;
     transport?: SauceHttpTransport;
     isAdmin: (userId: number) => boolean;
   }) {
     this.doc = new JsonDocument(storage, 'sauce.json', sauceDocumentSchema);
     this.cipher = options.cipher;
+    this.envSaucenaoKey = options.envSaucenaoKey;
+    this.envTracemoeKey = options.envTracemoeKey;
     this.transport = options.transport ?? defaultSauceTransport;
     this.isAdmin = options.isAdmin;
   }
@@ -198,13 +204,19 @@ export class SauceService {
   }
 
   private view(doc: SauceDocument): SauceConfigView {
+    const snSaved = Boolean(doc.saucenaoKeyCipher);
+    const snEnv = Boolean(this.envSaucenaoKey);
+    const tmSaved = Boolean(doc.tracemoeKeyCipher);
+    const tmEnv = Boolean(this.envTracemoeKey);
     return {
       revision: doc.revision,
       enabled: doc.enabled,
       defaultEngine: doc.defaultEngine,
       allowGroups: doc.allowGroups,
-      hasSaucenaoKey: Boolean(doc.saucenaoKeyCipher),
-      hasTracemoeKey: Boolean(doc.tracemoeKeyCipher),
+      hasSaucenaoKey: snSaved || snEnv,
+      hasTracemoeKey: tmSaved || tmEnv,
+      saucenaoKeySource: snSaved ? 'saved' : snEnv ? 'env' : 'none',
+      tracemoeKeySource: tmSaved ? 'saved' : tmEnv ? 'env' : 'none',
     };
   }
 
@@ -240,9 +252,10 @@ export class SauceService {
   }
 
   private readKey(purpose: 'saucenao_key' | 'tracemoe_key', envelope?: string): string | undefined {
-    if (!envelope || !this.cipher) return undefined;
-    try { return this.cipher.open(envelope, CIPHER_OWNER, purpose); }
-    catch { return undefined; }
+    const envFallback = purpose === 'saucenao_key' ? this.envSaucenaoKey : this.envTracemoeKey;
+    if (!envelope || !this.cipher) return envFallback;
+    try { return this.cipher.open(envelope, CIPHER_OWNER, purpose) || envFallback; }
+    catch { return envFallback; }
   }
 
   async fetchImageFromUrl(rawUrl: string, signal: AbortSignal): Promise<{ bytes: Uint8Array; mimeType: string }> {
