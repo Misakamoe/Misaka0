@@ -99,7 +99,7 @@ async function defaultEmbyTransport(input: {
         headers: {
           accept: 'application/json, image/*;q=0.8, */*;q=0.5',
           'accept-encoding': 'gzip, deflate, br',
-          'user-agent': 'Misaka0/2.2',
+          'user-agent': 'Misaka0/3.0',
           ...(payload ? { 'content-type': 'application/json', 'content-length': String(payload.byteLength) } : {}),
           ...currentHeaders,
         },

@@ -117,7 +117,7 @@ async function defaultSauceTransport(input: SauceHttpRequest): Promise<SauceHttp
       headers: {
         accept: 'application/json, text/html;q=0.9, image/*;q=0.8, */*;q=0.5',
         'accept-encoding': 'gzip, deflate, br',
-        'user-agent': 'Misaka0/2.2',
+        'user-agent': 'Misaka0/3.0',
         ...(payload ? { 'content-length': String(payload.byteLength) } : {}),
         ...input.headers,
       },

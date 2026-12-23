@@ -61,7 +61,7 @@ describe('shared Action execution and trusted context', () => {
     expect(http).toEqual(telegram);
     expect(ai).toEqual(telegram);
     expect(ai).toEqual({ runtime: 'grammy', version: expect.stringMatching(/^\d+\.\d+\.\d+/), moduleCount: modules.length, aiAvailable: true });
-    expect((ai as { version: string }).version).toBe('2.2.0');
+    expect((ai as { version: string }).version).toBe('3.0.0');
     expect(await f.executor.executeTool(invocation(), 'rate.convert', { query: '100 USD CNY', from: 'USD', to: 'CNY' }))
       .toMatchObject({ status: 'rejected', error: { code: 'INVALID_INPUT', fields: ['query'] } });
     expect(f.effects.describeGroup).not.toHaveBeenCalled();
