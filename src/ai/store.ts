@@ -9,7 +9,7 @@ import {
   aiDefaults, aiDefaultTools, aiInteractiveBudget, aiInteractiveDailyRuns, aiJsonValueSchema, aiMemoryNameSchema, aiMemoryPutInputSchema, aiMemorySchema,
   aiPageInputSchema, aiRecordKindSchema, aiRecordPutInputSchema, aiRecordSchema, aiRunCreateInputSchema,
   aiRunSchema, aiRunUpdateInputSchema, aiSafeStatusSchema, aiScopeSchema, aiSettingsSchema,
-  aiSettingsSnapshotSchema, aiTurnInputSchema, aiTurnSchema, MAX_AI_INPUT_TOKENS, MAX_AI_OUTPUT_TOKENS,
+  aiSettingsSnapshotSchema, aiTurnInputSchema, aiTurnSchema, MAX_AI_INPUT_TOKENS, MAX_AI_OUTPUT_TOKENS, migrateLegacyToolIds,
   type AiConversation, type AiCredentialChange, type AiMemory, type AiPage, type AiPageInput, type AiRecord,
   type AiRecordKind, type AiRun, type AiSafeStatus, type AiScope, type AiSettings, type AiSettingsSnapshot,
   type AiTurn, type AiTurnInput,
@@ -146,13 +146,21 @@ function stripLegacySettings(raw: unknown): unknown {
       const preset = { ...(item as Record<string, unknown>) };
       delete preset.budgetMode;
       delete preset.pricing;
-      if (Array.isArray(preset.tools)) preset.tools = preset.tools.filter(tool => tool !== 'remind.snooze');
+      if (Array.isArray(preset.tools)) preset.tools = migrateLegacyToolIds(preset.tools);
       if (preset.budget && typeof preset.budget === 'object' && !Array.isArray(preset.budget)) {
         const budget = { ...(preset.budget as Record<string, unknown>) };
         delete budget.maxCostMicros;
         preset.budget = budget;
       }
       return preset;
+    });
+  }
+  if (Array.isArray(copy.skills)) {
+    copy.skills = copy.skills.map(item => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
+      const skill = { ...(item as Record<string, unknown>) };
+      if (Array.isArray(skill.tools)) skill.tools = migrateLegacyToolIds(skill.tools);
+      return skill;
     });
   }
   if (Array.isArray(copy.grants)) {

@@ -52,7 +52,7 @@
       "limits": "Limits & Search",
       "conversations": "Conversations",
       "envVars": "Env Vars",
-      "sprites": "Sandbox",
+      "sandbox": "Sandbox",
       "models": "Providers & Presets",
       "tasks": "Automations"
     },
@@ -316,10 +316,10 @@
         "ai_mcp_list": "List MCP",
         "ai_mcp_read": "Read MCP",
         "ai_mcp_resource": "MCP resource",
-        "sprites_exec": "Sandbox exec",
-        "sprites_status": "Sandbox status",
-        "sprites_upload": "Upload to sandbox",
-        "sprites_download": "Download from sandbox",
+        "sandbox_exec": "Sandbox exec",
+        "sandbox_status": "Sandbox status",
+        "sandbox_upload": "Upload to sandbox",
+        "sandbox_download": "Download from sandbox",
         "ai_extensions_list": "List extensions",
         "ai_files_from_sticker": "Import sticker file",
         "ai_files_deliver": "Send file",
@@ -399,7 +399,7 @@
     "status": "Misaka Network Status",
     "pendingRuns": "Active runs",
     "storageBytes": "Storage",
-    "sprites": {
+    "sandbox": {
       "title": "Remote Sandbox",
       "help": "Connect a remote Linux or macOS execution environment via Fly Sprites, InstaBox, or SSH.",
       "test": "Test",

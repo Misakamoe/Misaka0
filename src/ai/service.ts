@@ -166,7 +166,7 @@ function summarizeToolResult(tool: string, result: ActionResult): string | undef
       if (obj.media?.reference) parts.push(`media: ${obj.media.name ?? 'file'} (ref=${obj.media.reference})`);
       if (parts.length) return clipChars(parts.join('\n'), 1200);
     }
-    if (tool === 'sprites.exec' && typeof data === 'object' && !Array.isArray(data)) {
+    if (tool === 'sandbox.exec' && typeof data === 'object' && !Array.isArray(data)) {
       const obj = data as { exitCode?: unknown; stdout?: unknown; stderr?: unknown; timedOut?: unknown };
       const stdout = typeof obj.stdout === 'string' ? clipChars(obj.stdout.trim(), 700) : '';
       const stderr = typeof obj.stderr === 'string' ? clipChars(obj.stderr.trim(), 300) : '';
@@ -285,7 +285,7 @@ function safeToolStatusDetail(tool: string, args: Record<string, AiJsonValue>): 
   }
   if (tool === 'ai.preset.invoke') return clean(args.presetId, 40);
   if (tool === 'ai.files.deliver') return clean(args.filename, 48);
-  if (tool === 'sprites.upload' || tool === 'sprites.download') return clean(args.path, 48);
+  if (tool === 'sandbox.upload' || tool === 'sandbox.download') return clean(args.path, 48);
   if (tool === 'rate.convert') {
     const from = clean(args.from, 10);
     const to = clean(args.to, 10);
@@ -2740,13 +2740,13 @@ export class AiService implements AiTelegramPort {
         if (discoveredIds.has('remind.create')) routingHints.push('- Reminders: prefer remind.create for simple timed alarms (zero token cost); use ai.automations.create only when an AI run is needed.');
         if (discoveredIds.has('sauce.search')) routingHints.push('- Reverse image search: call sauce.search for anime scenes (trace.moe), illustrations (SauceNAO), or booru (IQDB).');
         if (discoveredIds.has('emby.search')) routingHints.push('- Media portal: use emby.search / emby.recommend to browse movies/TV and check availability.');
-        if (discoveredIds.has('sprites.exec') || discoveredIds.has('sprites.upload') || discoveredIds.has('sprites.download')) {
-          const transferHint = discoveredIds.has('sprites.upload') || discoveredIds.has('sprites.download')
-            ? ' Use sprites.upload to send conversation attachments (by reference) or inline files into the sandbox, and sprites.download to pull generated artifacts from the sandbox as owned references (downloaded images are shown for visual inspection; use ai.files.deliver to send files to Telegram).'
+        if (discoveredIds.has('sandbox.exec') || discoveredIds.has('sandbox.upload') || discoveredIds.has('sandbox.download')) {
+          const transferHint = discoveredIds.has('sandbox.upload') || discoveredIds.has('sandbox.download')
+            ? ' Use sandbox.upload to send conversation attachments (by reference) or inline files into the sandbox, and sandbox.download to pull generated artifacts from the sandbox as owned references (downloaded images are shown for visual inspection; use ai.files.deliver to send files to Telegram).'
             : '';
           routingHints.push(`- Computation & files: use sandbox execution for non-trivial calculations, parsing, or scriptable analysis.${transferHint}`);
         }
-        if (discoveredIds.has('ai.files.deliver')) routingHints.push('- Sending files: use ai.files.deliver with filename + content (utf8 or base64) to send newly generated files (Markdown, code, CSV, JSON, HTML, scripts, binary), or reference to send cached attachments produced by ai.preset.invoke, ai.fetch, sprites.download, emby.*, sauce.search, or earlier turns (those tools cache artifacts without sending them automatically).');
+        if (discoveredIds.has('ai.files.deliver')) routingHints.push('- Sending files: use ai.files.deliver with filename + content (utf8 or base64) to send newly generated files (Markdown, code, CSV, JSON, HTML, scripts, binary), or reference to send cached attachments produced by ai.preset.invoke, ai.fetch, sandbox.download, emby.*, sauce.search, or earlier turns (those tools cache artifacts without sending them automatically).');
         if (discoveredIds.has('core.status') || discoveredIds.has('core.logs.export') || discoveredIds.has('ai.admin.inspect')) routingHints.push('- Self-diagnosis: inspect core.status, core.logs.export, and ai.admin.inspect when troubleshooting bot behavior or settings.');
         const toolRoutingBlock = routingHints.length ? `Tool selection guide:\n${routingHints.join('\n')}\n` : '';
         const redactionGuidance = this.isSecretRedactionEnabled(selection.snapshot.settings)
@@ -2934,7 +2934,7 @@ export class AiService implements AiTelegramPort {
             return {
               ...call,
               name,
-              arguments: json(call.arguments, name === 'ai.files.deliver' || name === 'sprites.upload' ? 220_000 : 32_768) as Record<string, AiJsonValue>,
+              arguments: json(call.arguments, name === 'ai.files.deliver' || name === 'sandbox.upload' ? 220_000 : 32_768) as Record<string, AiJsonValue>,
               ...(index >= allowedCount ? { skippedByLimit: true } : {}),
             };
           });

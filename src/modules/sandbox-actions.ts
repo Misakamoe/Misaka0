@@ -1,26 +1,26 @@
 import { posix } from 'node:path';
 import { emptyInputSchema } from '../../shared/schemas/index.js';
 import {
-  spritesConfigUpdateInputSchema,
-  spritesConfigViewSchema,
-  spritesDownloadInputSchema,
-  spritesDownloadResultSchema,
-  spritesExecInputSchema,
-  spritesExecResultSchema,
-  spritesSshKeygenInputSchema,
-  spritesStatusResultSchema,
-  spritesTestResultSchema,
-  spritesUploadInputSchema,
-  spritesUploadResultSchema,
-} from '../../shared/schemas/sprites.js';
+  sandboxConfigUpdateInputSchema,
+  sandboxConfigViewSchema,
+  sandboxDownloadInputSchema,
+  sandboxDownloadResultSchema,
+  sandboxExecInputSchema,
+  sandboxExecResultSchema,
+  sandboxSshKeygenInputSchema,
+  sandboxStatusResultSchema,
+  sandboxTestResultSchema,
+  sandboxUploadInputSchema,
+  sandboxUploadResultSchema,
+} from '../../shared/schemas/sandbox.js';
 import type { ActionExecutor, InvocationContext } from '../actions.js';
 import { inferOutputMime } from '../ai/file-formats.js';
 import { AppError } from '../errors.js';
-import { decodeSandboxBase64, type SpritesService } from './sprites.js';
+import { decodeSandboxBase64, type SandboxService } from './sandbox.js';
 
-export function registerSpritesActions(
+export function registerSandboxActions(
   executor: ActionExecutor,
-  service: SpritesService,
+  service: SandboxService,
   options: {
     readOwnedFile?: (context: InvocationContext, reference: string, signal: AbortSignal) => Promise<{ bytes: Uint8Array; mimeType: string; name: string }>;
     cacheArtifact?: (context: InvocationContext, file: { bytes: Uint8Array; name: string; mimeType: string }) => Promise<{
@@ -32,42 +32,42 @@ export function registerSpritesActions(
 
   executor.register({
     ...adminConfig,
-    id: 'sprites.config.get',
+    id: 'sandbox.config.get',
     effect: 'read',
     input: emptyInputSchema,
-    output: spritesConfigViewSchema,
+    output: sandboxConfigViewSchema,
     execute: () => service.config(),
   });
 
   executor.register({
     ...adminConfig,
-    id: 'sprites.config.update',
+    id: 'sandbox.config.update',
     effect: 'permission',
-    input: spritesConfigUpdateInputSchema,
-    output: spritesConfigViewSchema,
+    input: sandboxConfigUpdateInputSchema,
+    output: sandboxConfigViewSchema,
     execute: input => service.updateConfig(input),
   });
 
   executor.register({
     ...adminConfig,
-    id: 'sprites.test',
+    id: 'sandbox.test',
     effect: 'read',
     input: emptyInputSchema,
-    output: spritesTestResultSchema,
+    output: sandboxTestResultSchema,
     execute: (_input, context) => service.testConnection(context.signal),
   });
 
   executor.register({
     ...adminConfig,
-    id: 'sprites.ssh.keygen',
+    id: 'sandbox.ssh.keygen',
     effect: 'permission',
-    input: spritesSshKeygenInputSchema,
-    output: spritesConfigViewSchema,
+    input: sandboxSshKeygenInputSchema,
+    output: sandboxConfigViewSchema,
     execute: input => service.generateSshKey(input),
   });
 
   executor.register({
-    id: 'sprites.status',
+    id: 'sandbox.status',
     scopes: ['private'],
     sources: ['http', 'telegram', 'ai'],
     permission: 'superadmin',
@@ -76,12 +76,12 @@ export function registerSpritesActions(
     aiVisible: true,
     aiDescription: 'Check whether the configured remote Linux/macOS sandbox (Fly Sprites, InstaBox, or SSH host) is enabled and inspect its current state (running, paused, stopped, warm, cold, connected). Private superadmin only.',
     input: emptyInputSchema,
-    output: spritesStatusResultSchema,
+    output: sandboxStatusResultSchema,
     execute: (_input, context) => service.status(context.signal),
   });
 
   executor.register({
-    id: 'sprites.exec',
+    id: 'sandbox.exec',
     scopes: ['private'],
     sources: ['http', 'telegram', 'ai'],
     permission: 'superadmin',
@@ -89,14 +89,14 @@ export function registerSpritesActions(
     confirmation: () => service.requiresConfirmation(),
     timeoutMs: 120_000,
     aiVisible: true,
-    aiDescription: 'Run a command inside the configured remote Linux/macOS sandbox (Fly Sprites, InstaBox, or SSH host). Pass either command (executed via login shell) or argv (direct exec without shell quoting), plus optional dir, env (KEY->VALUE map), and timeoutMs (1000..110000). Combined stdout+stderr is clipped to ~20 KB UTF-8 with truncated=true—write large data to HOME or /tmp and print a concise summary, or retrieve output files via sprites.download. Automatically wakes paused/sleeping cloud sandboxes. Private superadmin only.',
-    input: spritesExecInputSchema,
-    output: spritesExecResultSchema,
+    aiDescription: 'Run a command inside the configured remote Linux/macOS sandbox (Fly Sprites, InstaBox, or SSH host). Pass either command (executed via login shell) or argv (direct exec without shell quoting), plus optional dir, env (KEY->VALUE map), and timeoutMs (1000..110000). Combined stdout+stderr is clipped to ~20 KB UTF-8 with truncated=true—write large data to HOME or /tmp and print a concise summary, or retrieve output files via sandbox.download. Automatically wakes paused/sleeping cloud sandboxes. Private superadmin only.',
+    input: sandboxExecInputSchema,
+    output: sandboxExecResultSchema,
     execute: (input, context) => service.exec(context, input),
   });
 
   executor.register({
-    id: 'sprites.upload',
+    id: 'sandbox.upload',
     scopes: ['private'],
     sources: ['http', 'telegram', 'ai'],
     permission: 'superadmin',
@@ -105,8 +105,8 @@ export function registerSpritesActions(
     timeoutMs: 120_000,
     aiVisible: true,
     aiDescription: 'Upload a file into the configured remote sandbox (Fly Sprites, InstaBox, or SSH host) at path (up to 10 MiB). Pass either (1) reference (an unexpired owned attachment from the conversation—images, PDFs, Office docs, archives, audio, scripts, etc.) or (2) content (inline UTF-8 text or base64 binary with encoding="utf8"|"base64"). Creates missing parent directories by default (mkdirParents=true). Private superadmin only.',
-    input: spritesUploadInputSchema,
-    output: spritesUploadResultSchema,
+    input: sandboxUploadInputSchema,
+    output: sandboxUploadResultSchema,
     execute: async (input, context) => {
       let bytes: Uint8Array;
       if (input.reference !== undefined) {
@@ -129,7 +129,7 @@ export function registerSpritesActions(
   });
 
   executor.register({
-    id: 'sprites.download',
+    id: 'sandbox.download',
     scopes: ['private'],
     sources: ['ai'],
     permission: 'superadmin',
@@ -138,8 +138,8 @@ export function registerSpritesActions(
     timeoutMs: 120_000,
     aiVisible: true,
     aiDescription: 'Download a file from the configured remote sandbox (Fly Sprites, InstaBox, or SSH host) at path (up to 10 MiB) into the local owned artifact cache, returning a reference (and optional filename override). Downloaded images are attached for visual inspection when supported; call ai.files.deliver with the returned reference to send the file to the user in Telegram. Private superadmin only.',
-    input: spritesDownloadInputSchema,
-    output: spritesDownloadResultSchema,
+    input: sandboxDownloadInputSchema,
+    output: sandboxDownloadResultSchema,
     execute: async (input, context) => {
       if (!options.cacheArtifact) throw new AppError('UNAVAILABLE');
       const downloaded = await service.downloadFile(context, { path: input.path });
@@ -149,7 +149,7 @@ export function registerSpritesActions(
       const cached = await options.cacheArtifact(context, { name, mimeType, bytes: downloaded.bytes });
       if (!cached) throw new AppError('STORAGE_ERROR');
       return {
-        spriteName: downloaded.spriteName,
+        sandboxName: downloaded.sandboxName,
         path: downloaded.path,
         reference: cached.reference,
         name,

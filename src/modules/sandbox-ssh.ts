@@ -3,8 +3,8 @@ import { posix } from 'node:path';
 import ssh2, { type ConnectConfig, type ParsedKey, type SFTPWrapper } from 'ssh2';
 import {
   normalizeSshFingerprint,
-  type SpritesExecInput,
-} from '../../shared/schemas/sprites.js';
+  type SandboxExecInput,
+} from '../../shared/schemas/sandbox.js';
 import { AppError, throwIfAborted } from '../errors.js';
 
 export type SshAuthCredentials =
@@ -74,7 +74,7 @@ export function posixQuote(value: string): string {
   return `'${value.replace(/'/g, "'\\''")}'`;
 }
 
-export function buildSshExecCommand(input: Pick<SpritesExecInput, 'command' | 'argv' | 'dir' | 'env'>): string {
+export function buildSshExecCommand(input: Pick<SandboxExecInput, 'command' | 'argv' | 'dir' | 'env'>): string {
   const parts: string[] = [];
   if (input.dir) {
     parts.push(`cd -- ${posixQuote(input.dir)} || exit $?`);

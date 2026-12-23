@@ -26,8 +26,8 @@ import { createShuoGithubClient, type ShuoGithubClient } from './modules/shuo-gi
 import { RemindService } from './modules/remind.js';
 import { EmbyService, type EmbyHttpTransport } from './modules/emby.js';
 import { SauceService, type SauceHttpTransport } from './modules/sauce.js';
-import { SpritesService, type SpritesHttpTransport } from './modules/sprites.js';
-import type { SshTransport } from './modules/sprites-ssh.js';
+import { SandboxService, type SandboxHttpTransport } from './modules/sandbox.js';
+import type { SshTransport } from './modules/sandbox-ssh.js';
 import { createRemindTransport } from './telegram/remind.js';
 import { createModerationEffects } from './telegram/moderation-effects.js';
 import type { StickerConverter } from './modules/sticker-media.js';
@@ -77,7 +77,7 @@ export interface ApplicationOptions {
   shuoGithub?: ShuoGithubClient;
   embyTransport?: EmbyHttpTransport;
   sauceTransport?: SauceHttpTransport;
-  spritesTransport?: SpritesHttpTransport;
+  sandboxTransport?: SandboxHttpTransport;
   sshTransport?: SshTransport;
 }
 
@@ -246,9 +246,9 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
   const secretCipher = ai.secretCipher();
   const emby = new EmbyService(storage, { cipher: secretCipher, transport: options.embyTransport, isAdmin: id => access.isAdmin(id) });
   const sauce = new SauceService(storage, { cipher: secretCipher, transport: options.sauceTransport, isAdmin: id => access.isAdmin(id) });
-  const sprites = new SpritesService({ storage, cipher: secretCipher, transport: options.spritesTransport, sshTransport: options.sshTransport });
+  const sandbox = new SandboxService({ storage, cipher: secretCipher, transport: options.sandboxTransport, sshTransport: options.sshTransport });
   const executor: ActionExecutor = new ActionExecutor({
-    access, configuration, aliases, rss, rate, weather, stickers, subconv, relay, moderation, shuo, remind, emby, sauce, sprites, ai, effects: createTelegramEffects(bot, configuration, metrics, config.adminIds), status,
+    access, configuration, aliases, rss, rate, weather, stickers, subconv, relay, moderation, shuo, remind, emby, sauce, sandbox, ai, effects: createTelegramEffects(bot, configuration, metrics, config.adminIds), status,
     logs: filter => logBuffer.exportText(undefined, filter),
     aiPolicy: { available: context => ai.available(context), authorize: (context, id, effect) => ai.authorize(context, id, effect),
       approvalExempt: (context, id) => ai.approvalExempt(context, id) },
@@ -386,9 +386,10 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
           remind.initialize(),
           emby.initialize(),
           sauce.initialize(),
-          sprites.initialize(),
+          sandbox.initialize(),
           ai.initialize(),
         ]);
+        await sandbox.migrateLegacySecrets();
         await moderation.initialize();
         await statusMetrics.start();
         initialized = true;
@@ -445,6 +446,6 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
     return stopTask;
   }
 
-  return { start, stop, done: completion.promise, status, bot, executor, access, configuration, rss, rate, weather, relay, shuo, remind, emby, sauce, sprites, ai,
+  return { start, stop, done: completion.promise, status, bot, executor, access, configuration, rss, rate, weather, relay, shuo, remind, emby, sauce, sandbox, ai,
     get web() { return web; }, get runner() { return runner; } };
 }

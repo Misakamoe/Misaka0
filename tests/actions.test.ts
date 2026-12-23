@@ -333,7 +333,7 @@ describe('authoritative AI tool catalog', () => {
       'rate.future': 'rate', 'weather.future': 'weather', 'sticker.future': 'sticker', 'subconv.future': 'subconv',
       'ai.search': 'search', 'ai.fetch': 'search', 'ai.memory.future': 'memory', 'ai.automations.future': 'automation',
       'ai.automation.future': 'automation', 'ai.jobs.future': 'automation', 'ai.skills.future': 'skills',
-      'ai.mcp.future': 'mcp', 'sprites.future': 'sandbox',
+      'ai.mcp.future': 'mcp', 'sandbox.future': 'sandbox',
       'ai.future': 'ai', 'ai.search.future': 'ai', 'fixture.future': 'other', core: 'other', ai: 'other',
     };
     for (const id of Object.keys(groups).reverse()) {

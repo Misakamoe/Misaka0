@@ -1,21 +1,22 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import ssh2 from 'ssh2';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resources as locales } from '../shared/locales/index.js';
+import { migrateLegacyToolIds } from '../shared/schemas/ai.js';
 import { AppError } from '../src/errors.js';
 import type { SecretCipherPort } from '../src/modules/emby.js';
-import { SpritesService, type SpritesHttpRequest, type SpritesHttpTransport } from '../src/modules/sprites.js';
-import { registerSpritesActions } from '../src/modules/sprites-actions.js';
+import { SandboxService, type SandboxHttpRequest, type SandboxHttpTransport } from '../src/modules/sandbox.js';
+import { registerSandboxActions } from '../src/modules/sandbox-actions.js';
 import {
   buildSshExecCommand,
   formatSshFingerprint,
   generateSshEd25519KeyPair,
   type SshExecRequest,
   type SshTransport,
-} from '../src/modules/sprites-ssh.js';
+} from '../src/modules/sandbox-ssh.js';
 import { JsonStorage } from '../src/storage.js';
 import { coreFixture, invocation } from './support/core.js';
 
@@ -33,11 +34,11 @@ const stubCipher: SecretCipherPort = {
   },
 };
 
-async function createService(transport: SpritesHttpTransport, sshTransport?: SshTransport) {
+async function createService(transport: SandboxHttpTransport, sshTransport?: SshTransport) {
   const dir = await mkdtemp(join(tmpdir(), 'misaka-sprites-'));
   const storage = new JsonStorage(dir);
   await storage.initialize();
-  const service = new SpritesService({ storage, cipher: stubCipher, transport, sshTransport });
+  const service = new SandboxService({ storage, cipher: stubCipher, transport, sshTransport });
   await service.initialize();
   cleanups.push(async () => {
     await storage.close();
@@ -46,9 +47,9 @@ async function createService(transport: SpritesHttpTransport, sshTransport?: Ssh
   return { dir, storage, service };
 }
 
-describe('SpritesService', () => {
+describe('SandboxService', () => {
   it('validates config updates, encrypts token, enforces revision lock and supports clearing token', async () => {
-    const transport = vi.fn<SpritesHttpTransport>();
+    const transport = vi.fn<SandboxHttpTransport>();
     const { service } = await createService(transport);
 
     const initial = await service.config();
@@ -56,7 +57,7 @@ describe('SpritesService', () => {
       revision: 0,
       enabled: false,
       apiBaseUrl: 'https://api.sprites.dev',
-      spriteName: '',
+      sandboxName: '',
       timeoutMs: 30_000,
       requireConfirmation: false,
       hasToken: false,
@@ -65,7 +66,7 @@ describe('SpritesService', () => {
     await expect(service.updateConfig({
       revision: 0,
       enabled: true,
-      spriteName: 'misaka-box',
+      sandboxName: 'misaka-box',
       timeoutMs: 30_000,
       requireConfirmation: false,
     })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
@@ -73,7 +74,7 @@ describe('SpritesService', () => {
     const saved = await service.updateConfig({
       revision: 0,
       enabled: true,
-      spriteName: 'Misaka-Box',
+      sandboxName: 'Misaka-Box',
       timeoutMs: 45_000,
       requireConfirmation: false,
       token: 'fm2_secret_token_value',
@@ -81,7 +82,7 @@ describe('SpritesService', () => {
     expect(saved).toMatchObject({
       revision: 1,
       enabled: true,
-      spriteName: 'misaka-box',
+      sandboxName: 'misaka-box',
       timeoutMs: 45_000,
       requireConfirmation: false,
       hasToken: true,
@@ -93,7 +94,7 @@ describe('SpritesService', () => {
       revision: 1,
       provider: 'instabox',
       enabled: true,
-      spriteName: 'mybox',
+      sandboxName: 'mybox',
       timeoutMs: 45_000,
       requireConfirmation: false,
     })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
@@ -103,7 +104,7 @@ describe('SpritesService', () => {
       revision: 1,
       provider: 'instabox',
       enabled: true,
-      spriteName: 'mybox',
+      sandboxName: 'mybox',
       timeoutMs: 45_000,
       requireConfirmation: false,
       token: 'ibk_secret_token',
@@ -130,7 +131,7 @@ describe('SpritesService', () => {
       revision: 3,
       provider: 'sprites',
       enabled: true,
-      spriteName: 'misaka-box',
+      sandboxName: 'misaka-box',
       apiBaseUrl: 'https://api.sprites.dev',
       hasToken: true,
       instaboxProfile: {
@@ -143,7 +144,7 @@ describe('SpritesService', () => {
     await expect(service.updateConfig({
       revision: 0,
       enabled: false,
-      spriteName: 'misaka-box',
+      sandboxName: 'misaka-box',
       timeoutMs: 30_000,
       requireConfirmation: false,
     })).rejects.toMatchObject({ code: 'CONFLICT' });
@@ -151,7 +152,7 @@ describe('SpritesService', () => {
     const cleared = await service.updateConfig({
       revision: 3,
       enabled: false,
-      spriteName: 'misaka-box',
+      sandboxName: 'misaka-box',
       timeoutMs: 30_000,
       requireConfirmation: true,
       clearToken: true,
@@ -167,7 +168,7 @@ describe('SpritesService', () => {
   });
 
   it('tests connection, executes commands over Sprites 2 HTTP API, redacts tokens and handles exec_timeout', async () => {
-    const requests: SpritesHttpRequest[] = [];
+    const requests: SandboxHttpRequest[] = [];
     const secret = 'fm2_top_secret_token_123';
     let execResponseBody = JSON.stringify({
       type: 'exec',
@@ -177,7 +178,7 @@ describe('SpritesService', () => {
       truncated: false,
     });
 
-    const transport = vi.fn<SpritesHttpTransport>(async input => {
+    const transport = vi.fn<SandboxHttpTransport>(async input => {
       requests.push(input);
       if (input.method === 'GET' && input.url.pathname === '/v1/sprites/misaka-box') {
         return {
@@ -200,20 +201,20 @@ describe('SpritesService', () => {
     await service.updateConfig({
       revision: 0,
       enabled: true,
-      spriteName: 'misaka-box',
+      sandboxName: 'misaka-box',
       timeoutMs: 30_000,
       requireConfirmation: false,
       token: secret,
     });
 
     const tested = await service.testConnection(new AbortController().signal);
-    expect(tested).toEqual({ ok: true, provider: 'sprites', spriteName: 'misaka-box', status: 'warm', backend: 'sprites_2' });
+    expect(tested).toEqual({ ok: true, provider: 'sprites', sandboxName: 'misaka-box', status: 'warm', backend: 'sprites_2' });
     expect(requests[0]?.headers?.authorization).toBe(`Bearer ${secret}`);
     expect(requests[0]?.headers?.['sprites-api-version']).toBe('2026-12-01');
 
     const result = await service.exec(invocation(), { command: 'echo hello', dir: '/workspace' });
     expect(result).toMatchObject({
-      spriteName: 'misaka-box',
+      sandboxName: 'misaka-box',
       exitCode: 0,
       stdout: 'hello world [redacted]\n',
       stderr: '',
@@ -270,7 +271,7 @@ describe('SpritesService', () => {
     const core = await coreFixture({ services: { aiEnabled: true } });
     cleanups.push(() => core.close());
 
-    const transport = vi.fn<SpritesHttpTransport>(async input => {
+    const transport = vi.fn<SandboxHttpTransport>(async input => {
       if (input.method === 'POST') {
         return {
           status: 200,
@@ -284,73 +285,76 @@ describe('SpritesService', () => {
         body: Buffer.from(JSON.stringify({ name: 'misaka-box', status: 'running', backend: 'sprites_2' })),
       };
     });
-    const service = new SpritesService({ storage: core.storage, cipher: stubCipher, transport });
+    const service = new SandboxService({ storage: core.storage, cipher: stubCipher, transport });
     await service.initialize();
-    registerSpritesActions(core.executor, service);
+    registerSandboxActions(core.executor, service);
 
     await service.updateConfig({
       revision: 0,
       enabled: true,
-      spriteName: 'misaka-box',
+      sandboxName: 'misaka-box',
       timeoutMs: 30_000,
       requireConfirmation: false,
       token: 'fm2_token',
     });
 
-    const direct = await core.executor.execute(invocation({ source: 'ai' }), 'sprites.exec', { command: 'uname -a' });
+    const direct = await core.executor.execute(invocation({ source: 'ai' }), 'sandbox.exec', { command: 'uname -a' });
     expect(direct.status).toBe('succeeded');
 
-    const directArgv = await core.executor.execute(invocation({ source: 'ai' }), 'sprites.exec', {
+    const directArgv = await core.executor.execute(invocation({ source: 'ai' }), 'sandbox.exec', {
       argv: ['uname', '-a'],
       env: { MY_VAR: '1' },
     });
     expect(directArgv.status).toBe('succeeded');
-    expect(await core.executor.execute(invocation({ source: 'ai' }), 'sprites.exec', { command: 'id', argv: ['id'] }))
+    expect(await core.executor.execute(invocation({ source: 'ai' }), 'sandbox.exec', { command: 'id', argv: ['id'] }))
       .toMatchObject({ status: 'rejected', error: { code: 'INVALID_INPUT' } });
-    expect(await core.executor.execute(invocation({ source: 'ai' }), 'sprites.exec', {}))
+    expect(await core.executor.execute(invocation({ source: 'ai' }), 'sandbox.exec', {}))
       .toMatchObject({ status: 'rejected', error: { code: 'INVALID_INPUT' } });
-    expect(await core.executor.execute(invocation({ source: 'ai' }), 'sprites.exec', { command: 'id', env: { 'BAD-KEY': '1' } }))
+    expect(await core.executor.execute(invocation({ source: 'ai' }), 'sandbox.exec', { command: 'id', env: { 'BAD-KEY': '1' } }))
       .toMatchObject({ status: 'rejected', error: { code: 'INVALID_INPUT' } });
 
-    expect(await core.executor.execute(invocation({ source: 'ai', actorId: 99, chat: { id: 99, type: 'private' } }), 'sprites.exec', { command: 'id' }))
+    expect(await core.executor.execute(invocation({ source: 'ai', actorId: 99, chat: { id: 99, type: 'private' } }), 'sandbox.exec', { command: 'id' }))
       .toMatchObject({ status: 'rejected', error: { code: 'FORBIDDEN' } });
-    expect(await core.executor.execute(invocation({ source: 'ai', chat: { id: -1001, type: 'group' } }), 'sprites.exec', { command: 'id' }))
+    expect(await core.executor.execute(invocation({ source: 'ai', chat: { id: -1001, type: 'group' } }), 'sandbox.exec', { command: 'id' }))
       .toMatchObject({ status: 'rejected', error: { code: 'FORBIDDEN' } });
 
     await service.updateConfig({
       revision: 1,
       enabled: true,
-      spriteName: 'misaka-box',
+      sandboxName: 'misaka-box',
       timeoutMs: 30_000,
       requireConfirmation: true,
     });
-    const gated = await core.executor.execute(invocation({ source: 'ai' }), 'sprites.exec', { command: 'ls' });
+    const gated = await core.executor.execute(invocation({ source: 'ai' }), 'sandbox.exec', { command: 'ls' });
     expect(gated.status).toBe('pending_confirmation');
     if (gated.status !== 'pending_confirmation') throw new Error('Expected confirmation');
     const confirmed = await core.executor.confirm(invocation(), gated.confirmation.token);
     expect(confirmed.status).toBe('succeeded');
 
     const catalog = core.executor.listAiToolCatalog(invocation({ source: 'http' }));
-    const spriteTools = catalog.items.filter(item => item.id.startsWith('sprites.'));
-    expect(spriteTools.map(item => ({ id: item.id, group: item.group }))).toEqual([
-      { id: 'sprites.download', group: 'sandbox' },
-      { id: 'sprites.exec', group: 'sandbox' },
-      { id: 'sprites.status', group: 'sandbox' },
-      { id: 'sprites.upload', group: 'sandbox' },
+    const sandboxTools = catalog.items.filter(item => item.id.startsWith('sandbox.'));
+    expect(sandboxTools.map(item => ({ id: item.id, group: item.group }))).toEqual([
+      { id: 'sandbox.download', group: 'sandbox' },
+      { id: 'sandbox.exec', group: 'sandbox' },
+      { id: 'sandbox.status', group: 'sandbox' },
+      { id: 'sandbox.upload', group: 'sandbox' },
     ]);
     for (const locale of Object.values(locales)) {
-      for (const item of spriteTools) {
+      for (const item of sandboxTools) {
         expect(Object.hasOwn(locale.web.ai.toolPicker.names, item.id.replaceAll('.', '_'))).toBe(true);
         expect(Object.hasOwn(locale.web.ai.toolPicker.groups, item.group)).toBe(true);
       }
     }
+    expect(migrateLegacyToolIds(['sprites.status', 'sprites.exec', 'sandbox.exec', 'sprites.upload', 'sprites.download', 'remind.snooze'])).toEqual([
+      'sandbox.status', 'sandbox.exec', 'sandbox.upload', 'sandbox.download',
+    ]);
   });
 
   it('supports InstaBox provider: testConnection, exec with cmd/argv/cwd/envs, auto-wake on 409, and token redaction', async () => {
-    const requests: SpritesHttpRequest[] = [];
+    const requests: SandboxHttpRequest[] = [];
     const secret = 'ibk_test_secret_key_999';
     let firstExec = true;
-    const transport: SpritesHttpTransport = async req => {
+    const transport: SandboxHttpTransport = async req => {
       requests.push(req);
       if (req.method === 'GET' && req.url.pathname === '/v1/machines/mybox') {
         return {
@@ -395,7 +399,7 @@ describe('SpritesService', () => {
       revision: 0,
       provider: 'instabox',
       enabled: true,
-      spriteName: 'MyBox',
+      sandboxName: 'MyBox',
       timeoutMs: 45_000,
       requireConfirmation: false,
       token: secret,
@@ -403,7 +407,7 @@ describe('SpritesService', () => {
     expect(saved).toMatchObject({
       provider: 'instabox',
       apiBaseUrl: 'https://api.instabox.sh',
-      spriteName: 'mybox',
+      sandboxName: 'mybox',
       hasToken: true,
     });
 
@@ -411,7 +415,7 @@ describe('SpritesService', () => {
     expect(tested).toEqual({
       ok: true,
       provider: 'instabox',
-      spriteName: 'mybox',
+      sandboxName: 'mybox',
       status: 'paused',
       backend: 'agent-browser',
     });
@@ -423,7 +427,7 @@ describe('SpritesService', () => {
       env: { FOO: 'bar' },
     });
     expect(execRes).toMatchObject({
-      spriteName: 'mybox',
+      sandboxName: 'mybox',
       exitCode: 0,
       stdout: 'instabox ok [redacted]\n',
       stderr: '',
@@ -446,9 +450,10 @@ describe('SpritesService', () => {
   });
 
   it('falls back to InstaBox /start and polls operation when /wake returns 409 for manually stopped machine', async () => {
-    const requests: SpritesHttpRequest[] = [];
+    const requests: SandboxHttpRequest[] = [];
+    const machineId = 'm_abcdefghijklmnopqrstuvwxyz';
     let execAttempts = 0;
-    const transport: SpritesHttpTransport = async req => {
+    const transport: SandboxHttpTransport = async req => {
       requests.push(req);
       if (req.method === 'POST' && req.url.pathname === '/v1/machines/mybox/exec') {
         execAttempts++;
@@ -464,7 +469,10 @@ describe('SpritesService', () => {
       if (req.method === 'POST' && req.url.pathname === '/v1/machines/mybox/wake') {
         return { status: 409, headers: {}, body: Buffer.from('{"error":"manual_stop"}') };
       }
-      if (req.method === 'POST' && req.url.pathname === '/v1/machines/mybox/start') {
+      if (req.method === 'GET' && req.url.pathname === '/v1/machines/mybox') {
+        return { status: 200, headers: {}, body: Buffer.from(JSON.stringify({ id: machineId, name: 'mybox', state: 'stopped' })) };
+      }
+      if (req.method === 'POST' && req.url.pathname === `/v1/machines/${machineId}/start`) {
         expect(req.headers?.['idempotency-key']).toBeTruthy();
         return { status: 202, headers: {}, body: Buffer.from(JSON.stringify({ id: 'op_123', state: 'running' })) };
       }
@@ -479,7 +487,7 @@ describe('SpritesService', () => {
       revision: 0,
       provider: 'instabox',
       enabled: true,
-      spriteName: 'mybox',
+      sandboxName: 'mybox',
       timeoutMs: 30_000,
       requireConfirmation: false,
       token: 'ibk_key',
@@ -490,7 +498,8 @@ describe('SpritesService', () => {
     expect(requests.map(r => `${r.method} ${r.url.pathname}`)).toEqual([
       'POST /v1/machines/mybox/exec',
       'POST /v1/machines/mybox/wake',
-      'POST /v1/machines/mybox/start',
+      'GET /v1/machines/mybox',
+      `POST /v1/machines/${machineId}/start`,
       'GET /v1/operations/op_123',
       'POST /v1/machines/mybox/exec',
     ]);
@@ -520,14 +529,14 @@ describe('SpritesService', () => {
         hostFingerprint: 'SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU',
       };
     });
-    const { service } = await createService(vi.fn<SpritesHttpTransport>(), sshTransport);
+    const { service } = await createService(vi.fn<SandboxHttpTransport>(), sshTransport);
 
     // Rejects enabling SSH without host/user/auth
     await expect(service.updateConfig({
       revision: 0,
       provider: 'ssh',
       enabled: true,
-      spriteName: '',
+      sandboxName: '',
       timeoutMs: 30_000,
       requireConfirmation: false,
       sshHost: '192.168.1.20',
@@ -541,7 +550,7 @@ describe('SpritesService', () => {
       revision: 0,
       provider: 'ssh',
       enabled: false,
-      spriteName: '',
+      sandboxName: '',
       timeoutMs: 30_000,
       requireConfirmation: false,
       sshHost: '192.168.1.20',
@@ -561,7 +570,7 @@ describe('SpritesService', () => {
       revision: 1,
       provider: 'ssh',
       enabled: true,
-      spriteName: '',
+      sandboxName: '',
       timeoutMs: 30_000,
       requireConfirmation: false,
       sshHost: '192.168.1.20',
@@ -584,7 +593,7 @@ describe('SpritesService', () => {
     expect(tested).toEqual({
       ok: true,
       provider: 'ssh',
-      spriteName: 'misaka@192.168.1.20',
+      sandboxName: 'misaka@192.168.1.20',
       status: 'connected',
       backend: 'Darwin arm64',
       hostFingerprint: 'SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU',
@@ -595,12 +604,12 @@ describe('SpritesService', () => {
       provider: 'ssh',
       enabled: true,
       configured: true,
-      spriteName: 'misaka@192.168.1.20',
+      sandboxName: 'misaka@192.168.1.20',
       status: 'connected',
       backend: 'Darwin arm64',
     });
 
-    // Switch to Tailscale IP + password auth with separate sshName (does not touch spriteName)
+    // Switch to Tailscale IP + password auth with separate sshName (does not touch sandboxName)
     const pwSecret = 'SuperSecretSSHPass_99!';
     const updatedSsh = await service.updateConfig({
       revision: 2,
@@ -617,7 +626,7 @@ describe('SpritesService', () => {
       sshHostFingerprint: 'SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU',
     });
     expect(updatedSsh.sshName).toBe('mac-mini');
-    expect(updatedSsh.spriteName).toBe('');
+    expect(updatedSsh.sandboxName).toBe('');
 
     const execRes = await service.exec(invocation({ source: 'ai' }), {
       argv: ['python3', '-c', "print('hi')"],
@@ -625,7 +634,7 @@ describe('SpritesService', () => {
       env: { MY_VAR: "a'b" },
     });
     expect(execRes).toMatchObject({
-      spriteName: 'mac-mini',
+      sandboxName: 'mac-mini',
       exitCode: 0,
       stdout: 'ok [redacted]\n',
       stderr: '',
@@ -715,16 +724,16 @@ describe('SpritesService', () => {
 
     const core = await coreFixture({ services: { aiEnabled: true } });
     cleanups.push(() => core.close());
-    const service = new SpritesService({ storage: core.storage, cipher: stubCipher });
+    const service = new SandboxService({ storage: core.storage, cipher: stubCipher });
     await service.initialize();
-    registerSpritesActions(core.executor, service);
+    registerSandboxActions(core.executor, service);
 
     // Non-superadmin cannot trigger ssh keygen
-    expect(await core.executor.execute(invocation({ source: 'http', actorId: 99, chat: { id: 99, type: 'private' } }), 'sprites.ssh.keygen', { revision: 0 }))
+    expect(await core.executor.execute(invocation({ source: 'http', actorId: 99, chat: { id: 99, type: 'private' } }), 'sandbox.ssh.keygen', { revision: 0 }))
       .toMatchObject({ status: 'rejected', error: { code: 'FORBIDDEN' } });
 
     // Superadmin generates Ed25519 key via ActionExecutor
-    const keygenResult = await core.executor.execute(invocation({ source: 'http' }), 'sprites.ssh.keygen', { revision: 0 });
+    const keygenResult = await core.executor.execute(invocation({ source: 'http' }), 'sandbox.ssh.keygen', { revision: 0 });
     expect(keygenResult.status).toBe('succeeded');
     if (keygenResult.status !== 'succeeded') throw new Error('Expected keygen success');
     const pubKeyStr = (keygenResult.data as { sshPublicKey: string }).sshPublicKey;
@@ -750,7 +759,7 @@ describe('SpritesService', () => {
     expect(tested).toEqual({
       ok: true,
       provider: 'ssh',
-      spriteName: 'local-ssh',
+      sandboxName: 'local-ssh',
       status: 'connected',
       backend: 'Linux x86_64',
       hostFingerprint: expectedHostFp,
@@ -810,7 +819,7 @@ describe('SpritesService', () => {
     const httpCalls: Array<{ method: string; path: string; query: string }> = [];
     let instaboxAwake = false;
 
-    const transport: SpritesHttpTransport = async req => {
+    const transport: SandboxHttpTransport = async req => {
       httpCalls.push({ method: req.method, path: req.url.pathname, query: req.url.search });
       // Fly Sprites upload
       if (req.method === 'PUT' && req.url.pathname === '/v1/sprites/box/fs/write') {
@@ -842,12 +851,20 @@ describe('SpritesService', () => {
           body: Buffer.from(`${JSON.stringify({ type: 'exec', exit_status: 0, stdout: `OK:${data.byteLength}\n${data.toString('base64')}`, stderr: '' })}\n`),
         };
       }
-      // InstaBox wake + files
-      if (req.method === 'POST' && req.url.pathname === '/v1/machines/ibx/wake') {
+      // InstaBox: GET by name returns m_... ID; /files and /files/content strictly require m_... ID (404 on name)
+      const instaboxId = 'm_abcdefghijklmnopqrstuvwxyz';
+      if (req.method === 'GET' && req.url.pathname === '/v1/machines/ibx') {
+        return {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+          body: Buffer.from(JSON.stringify({ id: instaboxId, name: 'ibx', state: 'running', templateId: 'universal' })),
+        };
+      }
+      if (req.method === 'POST' && req.url.pathname === `/v1/machines/${instaboxId}/wake`) {
         instaboxAwake = true;
         return { status: 200, headers: { 'content-type': 'application/json' }, body: Buffer.from('{}') };
       }
-      if (req.method === 'PUT' && req.url.pathname === '/v1/machines/ibx/files') {
+      if (req.method === 'PUT' && req.url.pathname === `/v1/machines/${instaboxId}/files`) {
         if (!instaboxAwake) {
           return { status: 409, headers: { 'content-type': 'application/json' }, body: Buffer.from(JSON.stringify({ error: { code: 'machine_not_running' } })) };
         }
@@ -855,7 +872,7 @@ describe('SpritesService', () => {
         storedFiles.set(`instabox:${p}`, Buffer.from(req.body ?? Buffer.alloc(0)));
         return { status: 201, headers: { 'content-type': 'application/json' }, body: Buffer.from(JSON.stringify({ path: p })) };
       }
-      if (req.method === 'GET' && req.url.pathname === '/v1/machines/ibx/files/content') {
+      if (req.method === 'GET' && req.url.pathname === `/v1/machines/${instaboxId}/files/content`) {
         const p = req.url.searchParams.get('path') ?? '';
         const data = storedFiles.get(`instabox:${p}`);
         if (!data) return { status: 404, headers: { 'content-type': 'application/json' }, body: Buffer.from('{}') };
@@ -865,7 +882,7 @@ describe('SpritesService', () => {
     };
 
     const sshFiles = new Map<string, Buffer>();
-    const service = new SpritesService({
+    const service = new SandboxService({
       storage: core.storage,
       cipher: stubCipher,
       transport,
@@ -887,7 +904,7 @@ describe('SpritesService', () => {
 
     const cachedArtifacts = new Map<string, { name: string; mimeType: string; bytes: Uint8Array }>();
     let seq = 0;
-    registerSpritesActions(core.executor, service, {
+    registerSandboxActions(core.executor, service, {
       readOwnedFile: async (_ctx, ref) => {
         const item = cachedArtifacts.get(ref);
         if (!item) throw new AppError('NOT_FOUND');
@@ -901,56 +918,117 @@ describe('SpritesService', () => {
     });
 
     // 1) Fly Sprites: upload inline UTF-8, download single-shot, download chunked >7 MiB, missing file -> NOT_FOUND
-    await service.updateConfig({ revision: 0, provider: 'sprites', enabled: true, spriteName: 'box', token: 'tok-sprites', timeoutMs: 30_000, requireConfirmation: false });
-    const upSprites = await core.executor.execute(invocation({ source: 'ai' }), 'sprites.upload', { path: '/tmp/hello.txt', content: 'hello sandbox' });
-    expect(upSprites).toMatchObject({ status: 'succeeded', data: { spriteName: 'box', path: '/tmp/hello.txt', bytes: 13 } });
+    await service.updateConfig({ revision: 0, provider: 'sprites', enabled: true, sandboxName: 'box', token: 'tok-sprites', timeoutMs: 30_000, requireConfirmation: false });
+    const upSprites = await core.executor.execute(invocation({ source: 'ai' }), 'sandbox.upload', { path: '/tmp/hello.txt', content: 'hello sandbox' });
+    expect(upSprites).toMatchObject({ status: 'succeeded', data: { sandboxName: 'box', path: '/tmp/hello.txt', bytes: 13 } });
     expect(httpCalls.at(-1)).toEqual({ method: 'PUT', path: '/v1/sprites/box/fs/write', query: '?path=%2Ftmp%2Fhello.txt&mkdirParents=true' });
 
-    const downSprites = await core.executor.execute(invocation({ source: 'ai' }), 'sprites.download', { path: '/tmp/hello.txt' });
-    expect(downSprites).toMatchObject({ status: 'succeeded', data: { spriteName: 'box', path: '/tmp/hello.txt', name: 'hello.txt', mimeType: 'text/plain', size: 13 } });
+    const downSprites = await core.executor.execute(invocation({ source: 'ai' }), 'sandbox.download', { path: '/tmp/hello.txt' });
+    expect(downSprites).toMatchObject({ status: 'succeeded', data: { sandboxName: 'box', path: '/tmp/hello.txt', name: 'hello.txt', mimeType: 'text/plain', size: 13 } });
     expect(Buffer.from(cachedArtifacts.get('art-1')!.bytes).toString('utf8')).toBe('hello sandbox');
 
     const chunkPayload = Buffer.alloc(7_500_000, 0x41);
     storedFiles.set('sprites:/tmp/chunked.bin', chunkPayload);
-    const downChunked = await core.executor.execute(invocation({ source: 'ai' }), 'sprites.download', { path: '/tmp/chunked.bin' });
+    const downChunked = await core.executor.execute(invocation({ source: 'ai' }), 'sandbox.download', { path: '/tmp/chunked.bin' });
     expect(downChunked).toMatchObject({ status: 'succeeded', data: { size: 7_500_000, name: 'chunked.bin' } });
     expect(Buffer.compare(Buffer.from(cachedArtifacts.get('art-2')!.bytes), chunkPayload)).toBe(0);
 
-    expect(await core.executor.execute(invocation({ source: 'ai' }), 'sprites.download', { path: '/tmp/missing.bin' }))
+    expect(await core.executor.execute(invocation({ source: 'ai' }), 'sandbox.download', { path: '/tmp/missing.bin' }))
       .toMatchObject({ status: 'failed', error: { code: 'NOT_FOUND' } });
 
     // 2) InstaBox: auto-wake on 409 + relative path normalization + reference binary upload & download
-    await service.updateConfig({ revision: 1, provider: 'instabox', enabled: true, spriteName: 'ibx', token: 'ibk_test', timeoutMs: 30_000, requireConfirmation: false });
+    await service.updateConfig({ revision: 1, provider: 'instabox', enabled: true, sandboxName: 'ibx', token: 'ibk_test', timeoutMs: 30_000, requireConfirmation: false });
     const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
     cachedArtifacts.set('user-ref-1', { name: 'photo.png', mimeType: 'image/png', bytes: pngBytes });
-    const upIbx = await core.executor.execute(invocation({ source: 'ai' }), 'sprites.upload', { path: '~/in/photo.png', reference: 'user-ref-1' });
-    expect(upIbx).toMatchObject({ status: 'succeeded', data: { spriteName: 'ibx', path: '/data/home/in/photo.png', bytes: pngBytes.byteLength } });
+    const upIbx = await core.executor.execute(invocation({ source: 'ai' }), 'sandbox.upload', { path: '~/in/photo.png', reference: 'user-ref-1' });
+    expect(upIbx).toMatchObject({ status: 'succeeded', data: { sandboxName: 'ibx', path: '/data/home/in/photo.png', bytes: pngBytes.byteLength } });
     expect(instaboxAwake).toBe(true);
 
-    const downIbx = await core.executor.execute(invocation({ source: 'ai' }), 'sprites.download', { path: 'in/photo.png', filename: 'chart.png' });
-    expect(downIbx).toMatchObject({ status: 'succeeded', data: { spriteName: 'ibx', path: '/data/home/in/photo.png', name: 'chart.png', mimeType: 'image/png', size: pngBytes.byteLength } });
+    const downIbx = await core.executor.execute(invocation({ source: 'ai' }), 'sandbox.download', { path: 'in/photo.png', filename: 'chart.png' });
+    expect(downIbx).toMatchObject({ status: 'succeeded', data: { sandboxName: 'ibx', path: '/data/home/in/photo.png', name: 'chart.png', mimeType: 'image/png', size: pngBytes.byteLength } });
 
     // 3) SSH SFTP + confirmation gating + private superadmin only
     await service.updateConfig({
       revision: 2, provider: 'ssh', enabled: true, sshName: 'my-ssh', sshHost: '10.0.0.5', sshPort: 22,
       sshUsername: 'dev', sshAuthType: 'password', sshPassword: 'pw', timeoutMs: 30_000, requireConfirmation: true,
     });
-    const pendingUp = await core.executor.execute(invocation({ source: 'ai' }), 'sprites.upload', { path: '~/note.md', content: '# Hi' });
+    const pendingUp = await core.executor.execute(invocation({ source: 'ai' }), 'sandbox.upload', { path: '~/note.md', content: '# Hi' });
     expect(pendingUp.status).toBe('pending_confirmation');
     if (pendingUp.status !== 'pending_confirmation') throw new Error('Expected confirmation');
     expect(await core.executor.confirm(invocation(), pendingUp.confirmation.token))
-      .toMatchObject({ status: 'succeeded', data: { spriteName: 'my-ssh', path: '/home/dev/note.md', bytes: 4 } });
+      .toMatchObject({ status: 'succeeded', data: { sandboxName: 'my-ssh', path: '/home/dev/note.md', bytes: 4 } });
 
-    const pendingDown = await core.executor.execute(invocation({ source: 'ai' }), 'sprites.download', { path: '~/note.md' });
+    const pendingDown = await core.executor.execute(invocation({ source: 'ai' }), 'sandbox.download', { path: '~/note.md' });
     expect(pendingDown.status).toBe('pending_confirmation');
     if (pendingDown.status !== 'pending_confirmation') throw new Error('Expected confirmation');
     expect(await core.executor.confirm(invocation(), pendingDown.confirmation.token))
-      .toMatchObject({ status: 'succeeded', data: { spriteName: 'my-ssh', path: '/home/dev/note.md', name: 'note.md', mimeType: 'text/markdown', size: 4 } });
+      .toMatchObject({ status: 'succeeded', data: { sandboxName: 'my-ssh', path: '/home/dev/note.md', name: 'note.md', mimeType: 'text/markdown', size: 4 } });
 
     // Ordinary user and groups are forbidden
-    expect(await core.executor.execute(invocation({ source: 'ai', actorId: 99, chat: { id: 99, type: 'private' } }), 'sprites.upload', { path: '/tmp/a', content: 'x' }))
+    expect(await core.executor.execute(invocation({ source: 'ai', actorId: 99, chat: { id: 99, type: 'private' } }), 'sandbox.upload', { path: '/tmp/a', content: 'x' }))
       .toMatchObject({ status: 'rejected', error: { code: 'FORBIDDEN' } });
-    expect(await core.executor.execute(invocation({ source: 'ai', chat: { id: -1001, type: 'group' } }), 'sprites.download', { path: '/tmp/a' }))
+    expect(await core.executor.execute(invocation({ source: 'ai', chat: { id: -1001, type: 'group' } }), 'sandbox.download', { path: '/tmp/a' }))
       .toMatchObject({ status: 'rejected', error: { code: 'FORBIDDEN' } });
+  });
+
+  it('migrates legacy sprites.json (spriteName + module:sprites ciphers) to sandbox.json and module:sandbox seamlessly', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'misaka-sandbox-migrate-'));
+    cleanups.push(() => rm(dir, { recursive: true, force: true }));
+    const storage = new JsonStorage(dir);
+    await storage.initialize();
+
+    const legacyToken = 'ibk_legacy_secret_token';
+    const legacyDoc = {
+      schema_version: 1,
+      revision: 3,
+      provider: 'instabox',
+      enabled: true,
+      apiBaseUrl: 'https://api.instabox.sh',
+      spriteName: 'legacy-box',
+      timeoutMs: 45_000,
+      requireConfirmation: false,
+      tokenCipher: stubCipher.seal(legacyToken, 'module:sprites', 'api_token'),
+      instaboxProfile: {
+        name: 'legacy-box',
+        apiBaseUrl: 'https://api.instabox.sh',
+        tokenCipher: stubCipher.seal(legacyToken, 'module:sprites', 'api_token'),
+      },
+      sshPasswordCipher: stubCipher.seal('legacy-pw', 'module:sprites', 'ssh_password'),
+    };
+    await writeFile(join(dir, 'sprites.json'), JSON.stringify(legacyDoc, null, 2), { mode: 0o600 });
+
+    let observedApiKey = '';
+    const transport: SandboxHttpTransport = async req => {
+      observedApiKey = req.headers?.['x-api-key'] ?? '';
+      return { status: 200, headers: { 'content-type': 'application/json' }, body: Buffer.from(JSON.stringify({ state: 'running', templateId: 'universal' })) };
+    };
+    const service = new SandboxService({ storage, cipher: stubCipher, transport });
+    await service.initialize();
+
+    // Even before migrateLegacySecrets, reading & decrypting via legacy fallback works
+    expect(service.config()).toMatchObject({
+      revision: 3,
+      provider: 'instabox',
+      enabled: true,
+      sandboxName: 'legacy-box',
+      hasToken: true,
+      hasSshPassword: true,
+    });
+    const testedBefore = await service.testConnection(new AbortController().signal);
+    expect(testedBefore).toMatchObject({ ok: true, provider: 'instabox', sandboxName: 'legacy-box', status: 'running' });
+    expect(observedApiKey).toBe(legacyToken);
+
+    // migrateLegacySecrets re-seals all legacy ciphers under module:sandbox into sandbox.json
+    await service.migrateLegacySecrets();
+    const persisted = JSON.parse(await readFile(join(dir, 'sandbox.json'), 'utf8')) as Record<string, unknown>;
+    expect(persisted.sandboxName).toBe('legacy-box');
+    expect(persisted.spriteName).toBeUndefined();
+    expect(String(persisted.tokenCipher)).toContain('enc:module:sandbox:api_token:');
+    expect(String((persisted.instaboxProfile as Record<string, unknown>).tokenCipher)).toContain('enc:module:sandbox:api_token:');
+    expect(String(persisted.sshPasswordCipher)).toContain('enc:module:sandbox:ssh_password:');
+
+    // Subsequent testConnection works strictly with module:sandbox ciphers
+    const testedAfter = await service.testConnection(new AbortController().signal);
+    expect(testedAfter).toMatchObject({ ok: true, sandboxName: 'legacy-box', status: 'running' });
   });
 });

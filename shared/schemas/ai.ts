@@ -155,13 +155,33 @@ export type AiSettings = z.infer<typeof aiSettingsSchema>;
 export const aiOutputTextLimits = Object.freeze({ characters: 30_720, bytes: 60_000 });
 export const aiTotalOutputTextLimits = Object.freeze({ characters: 120_000, bytes: 240_000 });
 export const aiInteractiveDailyRuns = 0;
+const legacyToolRenames: Readonly<Record<string, string>> = Object.freeze({
+  'sprites.status': 'sandbox.status',
+  'sprites.exec': 'sandbox.exec',
+  'sprites.upload': 'sandbox.upload',
+  'sprites.download': 'sandbox.download',
+});
+export function migrateLegacyToolId(tool: string): string {
+  return legacyToolRenames[tool] ?? tool;
+}
+export function migrateLegacyToolIds(tools: readonly unknown[]): unknown[] {
+  const seen = new Set<string>();
+  const out: unknown[] = [];
+  for (const item of tools) {
+    if (typeof item !== 'string') { out.push(item); continue; }
+    if (item === 'remind.snooze') continue;
+    const mapped = migrateLegacyToolId(item);
+    if (!seen.has(mapped)) { seen.add(mapped); out.push(mapped); }
+  }
+  return out;
+}
 export const aiDefaultTools: readonly string[] = Object.freeze([
   'ai.search', 'ai.fetch', 'ai.preset.invoke', 'ai.files.deliver', 'ai.ui.choices', 'ai.extensions.list',
   'ai.history.list', 'ai.history.search', 'ai.history.read',
   'ai.memory.read', 'ai.memory.propose', 'ai.memory.revise', 'ai.memory.forget',
   'ai.skills.list', 'ai.skills.load', 'ai.skills.save', 'ai.skills.remove',
   'ai.mcp.list', 'ai.mcp.read', 'ai.mcp.call', 'ai.mcp.resource',
-  'sprites.status', 'sprites.exec', 'sprites.upload', 'sprites.download',
+  'sandbox.status', 'sandbox.exec', 'sandbox.upload', 'sandbox.download',
   'rate.convert', 'rate.currencies',
   'weather.query', 'weather.search', 'weather.default.get', 'weather.default.set',
   'rss.list', 'rss.get', 'rss.add', 'rss.update', 'rss.remove',

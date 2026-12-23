@@ -63,22 +63,47 @@ export class JsonDocument<T extends Versioned> {
 
   constructor(
     private readonly owner: JsonStorage,
-    readonly filename: 'access.json' | 'settings.json' | 'preferences.json' | 'aliases.json' | 'rss.json' | 'rates.json' | 'weather.json' | 'subconv.json' | 'relay.json' | 'moderation.json' | 'shuo.json' | 'remind.json' | 'emby.json' | 'sauce.json' | 'sprites.json',
+    readonly filename: 'access.json' | 'settings.json' | 'preferences.json' | 'aliases.json' | 'rss.json' | 'rates.json' | 'weather.json' | 'subconv.json' | 'relay.json' | 'moderation.json' | 'shuo.json' | 'remind.json' | 'emby.json' | 'sauce.json' | 'sandbox.json',
     private readonly schema: z.ZodType<T>,
   ) {}
 
-  async load(initial: T): Promise<void> {
+  async load(
+    initial: T,
+    options?: {
+      legacyFilename?: 'sprites.json';
+      migrate?: (raw: unknown) => unknown;
+    },
+  ): Promise<void> {
     await this.owner.lockFor(this.filename).run(async () => {
       const path = join(this.owner.directory, this.filename);
-      try {
-        const stat = await lstat(path);
+      const readRaw = async (target: string): Promise<unknown> => {
+        const stat = await lstat(target);
         if (!stat.isFile() || stat.isSymbolicLink() || stat.size > JSON_DOCUMENT_MAX_BYTES) throw new AppError('STORAGE_ERROR');
-        const parsed = this.schema.safeParse(JSON.parse(await readFile(path, 'utf8')));
+        return JSON.parse(await readFile(target, 'utf8'));
+      };
+      try {
+        const raw = await readRaw(path);
+        const migrated = options?.migrate ? options.migrate(raw) : raw;
+        const parsed = this.schema.safeParse(migrated);
         if (!parsed.success) throw new AppError('STORAGE_ERROR');
         await chmod(path, 0o600);
         this.value = freeze(parsed.data);
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new AppError('STORAGE_ERROR');
+        if (options?.legacyFilename) {
+          const legacyPath = join(this.owner.directory, options.legacyFilename);
+          try {
+            const raw = await readRaw(legacyPath);
+            const migrated = options.migrate ? options.migrate(raw) : raw;
+            const parsed = this.schema.safeParse(migrated);
+            if (!parsed.success) throw new AppError('STORAGE_ERROR');
+            await this.write(parsed.data);
+            this.value = freeze(parsed.data);
+            return;
+          } catch (legacyError) {
+            if ((legacyError as NodeJS.ErrnoException).code !== 'ENOENT') throw new AppError('STORAGE_ERROR');
+          }
+        }
         const data = this.schema.parse(initial);
         await this.write(data);
         this.value = freeze(data);

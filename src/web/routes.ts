@@ -132,7 +132,7 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     ['/api/relay/settings', 'relay.settings.get'],
     ['/api/emby/config', 'emby.config.get'],
     ['/api/sauce/config', 'sauce.config.get'],
-    ['/api/sprites/config', 'sprites.config.get'],
+    ['/api/sandbox/config', 'sandbox.config.get'],
   ]) {
     app.get(path!, async (request, reply) => sendResult(reply, await deps.executor.execute(context(request), action!, request.query)));
   }
@@ -224,7 +224,7 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     ['PUT', '/api/relay/settings', 'relay.settings.set'],
     ['PUT', '/api/emby/config', 'emby.config.update'], ['POST', '/api/emby/test', 'emby.test'],
     ['PUT', '/api/sauce/config', 'sauce.config.update'],
-    ['PUT', '/api/sprites/config', 'sprites.config.update'], ['POST', '/api/sprites/test', 'sprites.test'], ['POST', '/api/sprites/ssh/keygen', 'sprites.ssh.keygen'],
+    ['PUT', '/api/sandbox/config', 'sandbox.config.update'], ['POST', '/api/sandbox/test', 'sandbox.test'], ['POST', '/api/sandbox/ssh/keygen', 'sandbox.ssh.keygen'],
   ] as const) {
     app.route({ method, url: path, handler: async (request, reply) => sendResult(reply, await deps.executor.execute(context(request), action, request.body)) });
   }

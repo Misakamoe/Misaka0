@@ -52,7 +52,7 @@
       "limits": "限额与搜索",
       "conversations": "对话记录",
       "envVars": "环境变量",
-      "sprites": "远程沙箱",
+      "sandbox": "远程沙箱",
       "models": "供应商预设",
       "tasks": "自动化任务"
     },
@@ -316,10 +316,10 @@
         "ai_mcp_list": "MCP 列表",
         "ai_mcp_read": "读取 MCP",
         "ai_mcp_resource": "MCP 资源",
-        "sprites_exec": "沙箱执行命令",
-        "sprites_status": "沙箱状态",
-        "sprites_upload": "上传文件到沙箱",
-        "sprites_download": "从沙箱下载文件",
+        "sandbox_exec": "沙箱执行命令",
+        "sandbox_status": "沙箱状态",
+        "sandbox_upload": "上传文件到沙箱",
+        "sandbox_download": "从沙箱下载文件",
         "ai_extensions_list": "扩展列表",
         "ai_files_from_sticker": "导入贴纸文件",
         "ai_files_deliver": "发送文件",
@@ -399,7 +399,7 @@
     "status": "御坂网络状态",
     "pendingRuns": "运行中",
     "storageBytes": "存储占用",
-    "sprites": {
+    "sandbox": {
       "title": "远程沙箱",
       "help": "通过 Fly Sprites、InstaBox 或 SSH 接入远程 Linux / macOS 执行环境",
       "test": "测试连接",

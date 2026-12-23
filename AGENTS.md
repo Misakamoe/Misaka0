@@ -11,7 +11,7 @@ See `README.md` for deployment, environment variables, and user-facing documenta
   - `src/` — Backend runtime:
     - `actions.ts` — Unified Action executor (validation, auth, confirmation, timeouts, tool discovery).
     - `ai/` — AI service, OpenAI / Anthropic / Gemini protocols, pure-HTTP web search & fetch, encrypted SQLite store, skills & HTTP/SSE/stdio MCP extensions, automations, moderation AI.
-    - `modules/` — 12 native modules registered in `src/modules/index.ts` (`alias`, `rss`, `rate`, `weather`, `sticker`, `subconv`, `relay`, `moderation`, `shuo`, `remind`, `emby`, `sauce`) plus Fly Sprites (`sprites.ts`).
+    - `modules/` — 12 native modules registered in `src/modules/index.ts` (`alias`, `rss`, `rate`, `weather`, `sticker`, `subconv`, `relay`, `moderation`, `shuo`, `remind`, `emby`, `sauce`) plus remote sandbox (`sandbox.ts`).
     - `telegram/` — grammY adapters, RichText / streaming draft rendering, interactive panels.
     - `web/` — Fastify auth (Telegram Mini App + optional OIDC) and HTTP API routes.
   - `shared/` — Shared Zod schemas (`shared/schemas/`) and 4-language i18n bundles (`shared/locales/{zh-CN,zh-TW,en,ja}/{common,bot,web}.json`).
@@ -29,7 +29,7 @@ See `README.md` for deployment, environment variables, and user-facing documenta
   - Support native OpenAI Responses/Chat Completions, Anthropic Messages, and Google Gemini protocols plus custom HTTPS relays and headers.
   - Keep default web search pure HTTP (DuckDuckGo / Bing RSS fallback) with no Chromium/browser dependency.
   - Keep AI credentials encrypted in SQLite; never leak secrets or raw provider credentials in responses or logs.
-  - Use Fly Sprites or InstaBox (`src/modules/sprites.ts`) for remote code execution and command/HTTP/SSE MCP (`src/ai/mcp*.ts`) for external tools.
+  - Use Fly Sprites, InstaBox, or SSH (`src/modules/sandbox.ts`) for remote code execution and command/HTTP/SSE MCP (`src/ai/mcp*.ts`) for external tools.
 
 ## Locales, Telegram & WebUI
 

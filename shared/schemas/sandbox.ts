@@ -3,14 +3,14 @@ import { revisionSchema } from './index.js';
 
 export const DEFAULT_SPRITES_API_BASE_URL = 'https://api.sprites.dev';
 export const DEFAULT_INSTABOX_API_BASE_URL = 'https://api.instabox.sh';
-export const DEFAULT_SPRITES_TIMEOUT_MS = 30_000;
-export const MAX_SPRITES_TIMEOUT_MS = 110_000;
-export const MAX_SPRITES_OUTPUT_CHARS = 24_576;
-export const MAX_SPRITES_COMBINED_OUTPUT_BYTES = 20_000;
-export const MAX_SPRITES_ENV_VARS = 32;
-export const MAX_SPRITES_ARGV_ITEMS = 64;
-export const MAX_SPRITES_FILE_BYTES = 10 * 1024 * 1024;
-export const MAX_SPRITES_PATH_CHARS = 1024;
+export const DEFAULT_SANDBOX_TIMEOUT_MS = 30_000;
+export const MAX_SANDBOX_TIMEOUT_MS = 110_000;
+export const MAX_SANDBOX_OUTPUT_CHARS = 24_576;
+export const MAX_SANDBOX_COMBINED_OUTPUT_BYTES = 20_000;
+export const MAX_SANDBOX_ENV_VARS = 32;
+export const MAX_SANDBOX_ARGV_ITEMS = 64;
+export const MAX_SANDBOX_FILE_BYTES = 10 * 1024 * 1024;
+export const MAX_SANDBOX_PATH_CHARS = 1024;
 
 export const DEFAULT_SSH_PORT = 22;
 export const MAX_SSH_HOST_CHARS = 253;
@@ -48,7 +48,7 @@ export function normalizeSshHost(raw: string): string {
 export function isValidSshHost(raw: string): boolean {
   const value = normalizeSshHost(raw);
   if (!value) return true;
-  if (value.length > MAX_SSH_HOST_CHARS || /[\s/\\@'"`<>;&|$]/.test(value)) return false;
+  if (value.length > MAX_SSH_HOST_CHARS || /[\s/\\@'"`<>;|&$]/.test(value)) return false;
   if (value.includes(':')) {
     try {
       const parsed = new URL(`http://[${value}]/`);
@@ -77,12 +77,12 @@ export function isValidSshFingerprint(raw: string): boolean {
   return trimmed === '' || SSH_FINGERPRINT_RE.test(trimmed);
 }
 
-const spriteNameSchema = z.string().trim().max(64).refine(
+const sandboxNameSchema = z.string().trim().max(64).refine(
   value => value === '' || (/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/.test(value) && !value.includes('--')),
   { message: 'INVALID_INPUT' },
 );
 
-const spritesApiBaseUrlSchema = z.string().trim().max(512).refine(value => {
+const sandboxApiBaseUrlSchema = z.string().trim().max(512).refine(value => {
   if (!value) return true;
   try {
     const url = new URL(value);
@@ -117,13 +117,13 @@ const cloudSandboxProfileDocumentSchema = z.strictObject({
 });
 export type CloudSandboxProfileDocument = z.infer<typeof cloudSandboxProfileDocumentSchema>;
 
-export const spritesConfigViewSchema = z.strictObject({
+export const sandboxConfigViewSchema = z.strictObject({
   revision: revisionSchema,
   provider: sandboxProviderSchema.default('sprites'),
   enabled: z.boolean(),
   apiBaseUrl: z.string().max(512),
-  spriteName: z.string().max(64),
-  timeoutMs: z.number().int().min(1000).max(MAX_SPRITES_TIMEOUT_MS),
+  sandboxName: z.string().max(64),
+  timeoutMs: z.number().int().min(1000).max(MAX_SANDBOX_TIMEOUT_MS),
   requireConfirmation: z.boolean(),
   hasToken: z.boolean(),
   spritesProfile: cloudSandboxProfileViewSchema.default({
@@ -147,19 +147,19 @@ export const spritesConfigViewSchema = z.strictObject({
   sshPublicKey: z.string().max(MAX_SSH_PUBLIC_KEY_CHARS).default(''),
   sshHostFingerprint: z.string().max(MAX_SSH_FINGERPRINT_CHARS).default(''),
 });
-export type SpritesConfigView = z.infer<typeof spritesConfigViewSchema>;
+export type SandboxConfigView = z.infer<typeof sandboxConfigViewSchema>;
 
-export const spritesConfigUpdateInputSchema = z.strictObject({
+export const sandboxConfigUpdateInputSchema = z.strictObject({
   revision: revisionSchema,
   provider: sandboxProviderSchema.optional(),
   enabled: z.boolean(),
-  apiBaseUrl: spritesApiBaseUrlSchema.optional(),
-  spriteName: spriteNameSchema.optional(),
-  timeoutMs: z.number().int().min(1000).max(MAX_SPRITES_TIMEOUT_MS),
+  apiBaseUrl: sandboxApiBaseUrlSchema.optional(),
+  sandboxName: sandboxNameSchema.optional(),
+  timeoutMs: z.number().int().min(1000).max(MAX_SANDBOX_TIMEOUT_MS),
   requireConfirmation: z.boolean(),
   token: z.string().max(2048).optional(),
   clearToken: z.boolean().optional(),
-  sshName: spriteNameSchema.optional(),
+  sshName: sandboxNameSchema.optional(),
   sshHost: sshHostSchema.optional(),
   sshPort: sshPortSchema.optional(),
   sshUsername: sshUsernameSchema.optional(),
@@ -172,21 +172,21 @@ export const spritesConfigUpdateInputSchema = z.strictObject({
   clearSshPassphrase: z.boolean().optional(),
   sshHostFingerprint: sshFingerprintSchema.optional(),
 });
-export type SpritesConfigUpdateInput = z.infer<typeof spritesConfigUpdateInputSchema>;
+export type SandboxConfigUpdateInput = z.infer<typeof sandboxConfigUpdateInputSchema>;
 
-export const spritesSshKeygenInputSchema = z.strictObject({
+export const sandboxSshKeygenInputSchema = z.strictObject({
   revision: revisionSchema,
 });
-export type SpritesSshKeygenInput = z.infer<typeof spritesSshKeygenInputSchema>;
+export type SandboxSshKeygenInput = z.infer<typeof sandboxSshKeygenInputSchema>;
 
-export const spritesDocumentSchema = z.strictObject({
+export const sandboxDocumentSchema = z.strictObject({
   schema_version: z.literal(1),
   revision: revisionSchema,
   provider: sandboxProviderSchema.default('sprites'),
   enabled: z.boolean(),
   apiBaseUrl: z.string().max(512),
-  spriteName: z.string().max(64),
-  timeoutMs: z.number().int().min(1000).max(MAX_SPRITES_TIMEOUT_MS),
+  sandboxName: z.string().max(64),
+  timeoutMs: z.number().int().min(1000).max(MAX_SANDBOX_TIMEOUT_MS),
   requireConfirmation: z.boolean(),
   tokenCipher: z.string().max(8192).optional(),
   spritesProfile: cloudSandboxProfileDocumentSchema.optional(),
@@ -202,54 +202,54 @@ export const spritesDocumentSchema = z.strictObject({
   sshPublicKey: z.string().max(MAX_SSH_PUBLIC_KEY_CHARS).optional(),
   sshHostFingerprint: z.string().max(MAX_SSH_FINGERPRINT_CHARS).optional(),
 });
-export type SpritesDocument = z.infer<typeof spritesDocumentSchema>;
+export type SandboxDocument = z.infer<typeof sandboxDocumentSchema>;
 
-export const spritesTestResultSchema = z.strictObject({
+export const sandboxTestResultSchema = z.strictObject({
   ok: z.boolean(),
   provider: sandboxProviderSchema.optional(),
-  spriteName: z.string().max(64),
+  sandboxName: z.string().max(64),
   status: z.string().max(64),
   backend: z.string().max(64).optional(),
   hostFingerprint: z.string().max(MAX_SSH_FINGERPRINT_CHARS).optional(),
 });
-export type SpritesTestResult = z.infer<typeof spritesTestResultSchema>;
+export type SandboxTestResult = z.infer<typeof sandboxTestResultSchema>;
 
-export const spritesStatusResultSchema = z.strictObject({
+export const sandboxStatusResultSchema = z.strictObject({
   provider: sandboxProviderSchema.optional(),
   enabled: z.boolean(),
   configured: z.boolean(),
-  spriteName: z.string().max(64),
+  sandboxName: z.string().max(64),
   status: z.string().max(64).optional(),
   backend: z.string().max(64).optional(),
-  timeoutMs: z.number().int().min(1000).max(MAX_SPRITES_TIMEOUT_MS),
+  timeoutMs: z.number().int().min(1000).max(MAX_SANDBOX_TIMEOUT_MS),
   requireConfirmation: z.boolean(),
 });
-export type SpritesStatusResult = z.infer<typeof spritesStatusResultSchema>;
+export type SandboxStatusResult = z.infer<typeof sandboxStatusResultSchema>;
 
 const envKeySchema = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/, { message: 'INVALID_INPUT' });
 const envValueSchema = z.string().max(4096).refine(value => !value.includes('\0'), { message: 'INVALID_INPUT' });
 
-export const spritesExecInputSchema = z.strictObject({
+export const sandboxExecInputSchema = z.strictObject({
   command: z.string().min(1).max(16_384).refine(value => !value.includes('\0'), { message: 'INVALID_INPUT' }).optional(),
-  argv: z.array(z.string().max(4096).refine(value => !value.includes('\0'), { message: 'INVALID_INPUT' })).min(1).max(MAX_SPRITES_ARGV_ITEMS).optional(),
+  argv: z.array(z.string().max(4096).refine(value => !value.includes('\0'), { message: 'INVALID_INPUT' })).min(1).max(MAX_SANDBOX_ARGV_ITEMS).optional(),
   dir: z.string().trim().min(1).max(512).refine(value => !value.includes('\0') && !/[\r\n]/.test(value), { message: 'INVALID_INPUT' }).optional(),
-  env: z.record(envKeySchema, envValueSchema).refine(value => Object.keys(value).length <= MAX_SPRITES_ENV_VARS, { message: 'INVALID_INPUT' }).optional(),
-  timeoutMs: z.number().int().min(1000).max(MAX_SPRITES_TIMEOUT_MS).optional(),
+  env: z.record(envKeySchema, envValueSchema).refine(value => Object.keys(value).length <= MAX_SANDBOX_ENV_VARS, { message: 'INVALID_INPUT' }).optional(),
+  timeoutMs: z.number().int().min(1000).max(MAX_SANDBOX_TIMEOUT_MS).optional(),
 }).refine(value => Boolean(value.command) !== Boolean(value.argv), { message: 'INVALID_INPUT' });
-export type SpritesExecInput = z.infer<typeof spritesExecInputSchema>;
+export type SandboxExecInput = z.infer<typeof sandboxExecInputSchema>;
 
-export const spritesExecResultSchema = z.strictObject({
-  spriteName: z.string().max(64),
+export const sandboxExecResultSchema = z.strictObject({
+  sandboxName: z.string().max(64),
   exitCode: z.number().int(),
-  stdout: z.string().max(MAX_SPRITES_OUTPUT_CHARS),
-  stderr: z.string().max(MAX_SPRITES_OUTPUT_CHARS),
+  stdout: z.string().max(MAX_SANDBOX_OUTPUT_CHARS),
+  stderr: z.string().max(MAX_SANDBOX_OUTPUT_CHARS),
   truncated: z.boolean(),
   timedOut: z.boolean(),
   durationMs: z.number().int().nonnegative(),
 });
-export type SpritesExecResult = z.infer<typeof spritesExecResultSchema>;
+export type SandboxExecResult = z.infer<typeof sandboxExecResultSchema>;
 
-const sandboxPathSchema = z.string().trim().min(1).max(MAX_SPRITES_PATH_CHARS).refine(
+const sandboxPathSchema = z.string().trim().min(1).max(MAX_SANDBOX_PATH_CHARS).refine(
   value => !value.includes('\0') && !/[\r\n]/.test(value) && !value.endsWith('/'),
   { message: 'INVALID_INPUT' },
 );
@@ -258,32 +258,32 @@ const sandboxFilenameSchema = z.string().min(1).max(128).refine(value => {
   return Boolean(trimmed) && trimmed !== '.' && trimmed !== '..' && !/[\\/]|[\p{Cc}]/u.test(trimmed);
 }, { message: 'INVALID_INPUT' });
 
-export const spritesUploadInputSchema = z.strictObject({
+export const sandboxUploadInputSchema = z.strictObject({
   path: sandboxPathSchema,
   reference: z.string().regex(/^[a-zA-Z0-9._:-]{1,128}$/).optional(),
   content: z.string().min(1).max(196_608).optional(),
   encoding: z.enum(['utf8', 'base64']).default('utf8'),
   mkdirParents: z.boolean().default(true),
 }).refine(value => (value.reference !== undefined) !== (value.content !== undefined), { message: 'INVALID_INPUT' });
-export type SpritesUploadInput = z.infer<typeof spritesUploadInputSchema>;
+export type SandboxUploadInput = z.infer<typeof sandboxUploadInputSchema>;
 
-export const spritesUploadResultSchema = z.strictObject({
-  spriteName: z.string().max(64),
-  path: z.string().max(MAX_SPRITES_PATH_CHARS),
+export const sandboxUploadResultSchema = z.strictObject({
+  sandboxName: z.string().max(64),
+  path: z.string().max(MAX_SANDBOX_PATH_CHARS),
   bytes: z.number().int().positive(),
   sha256: z.string().regex(/^[a-f0-9]{64}$/),
 });
-export type SpritesUploadResult = z.infer<typeof spritesUploadResultSchema>;
+export type SandboxUploadResult = z.infer<typeof sandboxUploadResultSchema>;
 
-export const spritesDownloadInputSchema = z.strictObject({
+export const sandboxDownloadInputSchema = z.strictObject({
   path: sandboxPathSchema,
   filename: sandboxFilenameSchema.optional(),
 });
-export type SpritesDownloadInput = z.infer<typeof spritesDownloadInputSchema>;
+export type SandboxDownloadInput = z.infer<typeof sandboxDownloadInputSchema>;
 
-export const spritesDownloadResultSchema = z.strictObject({
-  spriteName: z.string().max(64),
-  path: z.string().max(MAX_SPRITES_PATH_CHARS),
+export const sandboxDownloadResultSchema = z.strictObject({
+  sandboxName: z.string().max(64),
+  path: z.string().max(MAX_SANDBOX_PATH_CHARS),
   reference: z.string().regex(/^[a-zA-Z0-9._:-]{1,128}$/),
   name: z.string().max(128),
   mimeType: z.string().max(128),
@@ -291,4 +291,4 @@ export const spritesDownloadResultSchema = z.strictObject({
   sha256: z.string().regex(/^[a-f0-9]{64}$/),
   expiresAt: z.iso.datetime().optional(),
 });
-export type SpritesDownloadResult = z.infer<typeof spritesDownloadResultSchema>;
+export type SandboxDownloadResult = z.infer<typeof sandboxDownloadResultSchema>;

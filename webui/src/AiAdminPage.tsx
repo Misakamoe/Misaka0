@@ -18,13 +18,13 @@ import { GrantPanel } from './ai/GrantPanel';
 import { LimitsSearchPanel } from './ai/LimitsSearchPanel';
 import { ConversationPanel } from './ai/ConversationPanel';
 import { EnvVarPanel } from './ai/EnvVarPanel';
-import { SpritesPanel } from './ai/SpritesPanel';
+import { SandboxPanel } from './ai/SandboxPanel';
 import { OtherSettingsPanel } from './ai/OtherSettingsPanel';
 
 const SkillPanel = lazy(() => import('./ai/SkillPanel').then(module => ({ default: module.SkillPanel })));
 const McpPanel = lazy(() => import('./ai/McpPanel').then(module => ({ default: module.McpPanel })));
 
-type AiTab = 'models' | 'tasks' | 'memory' | 'grants' | 'limits' | 'conversations' | 'env' | 'sprites' | 'skills' | 'mcp' | 'tools' | 'other';
+type AiTab = 'models' | 'tasks' | 'memory' | 'grants' | 'limits' | 'conversations' | 'env' | 'sandbox' | 'skills' | 'mcp' | 'tools' | 'other';
 type AiNavigation = AiTab | 'provider-pane' | 'preset-pane' | 'reload' | 'manual';
 
 function unifiedPresetTools(settings: AiSettings): string[] {
@@ -233,7 +233,7 @@ export function AiAdminPage({
   const tabs: { id: AiTab; label: string }[] = [
     { id: 'models', label: t('ai.tabs.models') },
     { id: 'limits', label: t('ai.tabs.limits') },
-    { id: 'sprites', label: t('ai.tabs.sprites') },
+    { id: 'sandbox', label: t('ai.tabs.sandbox') },
     { id: 'grants', label: t('ai.tabs.grants') },
     { id: 'tasks', label: t('ai.tabs.tasks') },
     { id: 'memory', label: t('ai.tabs.memory') },
@@ -344,7 +344,7 @@ export function AiAdminPage({
       {tab === 'env' && <EnvVarPanel key={`env-${data.revision}-${version}`} settings={data.settings} credentials={data.credentials}
         disabled={locked} clearSensitive={clearSensitive} onDirty={setChildDirty} onSave={saveSettings} />}
 
-      {tab === 'sprites' && <SpritesPanel key={`sprites-${version}`} disabled={locked} clearSensitive={clearSensitive} onDirty={setChildDirty} />}
+      {tab === 'sandbox' && <SandboxPanel key={`sandbox-${version}`} disabled={locked} clearSensitive={clearSensitive} onDirty={setChildDirty} />}
 
       {tab === 'skills' && <Suspense fallback={<p role="status">{t('state.loading')}</p>}>
         <SkillPanel key={`skills-${data.revision}-${version}`} settings={data.settings} available={data.status.available}

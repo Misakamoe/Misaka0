@@ -9,7 +9,7 @@ import { AI_MEDIA_CACHE_TTL_MS, AiMediaCache } from '../src/ai/media-cache.js';
 import { aiScope } from '../src/ai/policy.js';
 import type { AiProvider, GenerationRequest } from '../src/ai/providers.js';
 import { createWebRetrieval, extractHtmlImages } from '../src/ai/retrieval.js';
-import { SpritesService } from '../src/modules/sprites.js';
+import { SandboxService } from '../src/modules/sandbox.js';
 import { AiService } from '../src/ai/service.js';
 import type { AiDelivery } from '../src/ai/telegram-port.js';
 import { coreFixture } from './support/core.js';
@@ -585,11 +585,11 @@ describe('web fetch image extraction and direct image download', () => {
     expect(fileMock.mock.calls[0]![1]).toMatchObject({ name: 'pic.png', mimeType: 'image/png', caption: 'Checked and verified', protectContent: false });
   });
 
-  it('roundtrips attachments through sprites.upload -> sprites.download -> AI visual inspection -> ai.files.deliver', async () => {
+  it('roundtrips attachments through sandbox.upload -> sandbox.download -> AI visual inspection -> ai.files.deliver', async () => {
     const core = await coreFixture();
     cleanups.push(core.close);
     const sandboxFiles = new Map<string, Buffer>();
-    const sprites = new SpritesService({
+    const sandbox = new SandboxService({
       storage: core.storage,
       cipher: {
         seal: (value, owner, purpose) => `enc:${owner}:${purpose}:${Buffer.from(value, 'utf8').toString('base64')}`,
@@ -607,8 +607,8 @@ describe('web fetch image extraction and direct image download', () => {
         },
       },
     });
-    await sprites.initialize();
-    await sprites.updateConfig({
+    await sandbox.initialize();
+    await sandbox.updateConfig({
       revision: 0, provider: 'ssh', enabled: true, sshName: 'devbox', sshHost: '10.0.0.2', sshPort: 22,
       sshUsername: 'dev', sshAuthType: 'password', sshPassword: 'pw', timeoutMs: 30_000, requireConfirmation: false,
     });
@@ -659,7 +659,7 @@ describe('web fetch image extraction and direct image download', () => {
     });
     const executor = new ActionExecutor({
       access: core.access, configuration: core.configuration, aliases: core.aliases, rss: core.rss, rate: core.rate,
-      weather: core.weather, stickers: core.stickers, subconv: core.subconv, effects: core.effects, sprites, ai,
+      weather: core.weather, stickers: core.stickers, subconv: core.subconv, effects: core.effects, sandbox, ai,
       status: () => ({ uptimeSeconds: 1, updateCount: 0, authorizedGroupCount: 0, polling: 'running', http: 'disabled', lastApiError: null }),
       aiPolicy: { available: ctx => ai.available(ctx), authorize: (ctx, id, eff) => ai.authorize(ctx, id, eff), approvalExempt: (ctx, id) => ai.approvalExempt(ctx, id) },
       aiReadOwnedFile: (ctx, ref, signal) => ai.readOwnedFile(ctx, ref, signal),
@@ -686,7 +686,7 @@ describe('web fetch image extraction and direct image download', () => {
       ...aiDefaults(),
       enabled: true,
       providers: [{ id: 'p1', enabled: true, protocol: 'openai-responses', baseUrl: 'https://api.openai.com/v1', allowedOrigins: ['https://api.openai.com'], credentialRef: 'env:TEST_KEY' }],
-      presets: [{ id: 'chat', providerId: 'p1', model: 'chat-model', inputCapabilities: ['text', 'image'], outputCapabilities: ['text'], tools: ['sprites.upload', 'sprites.download', 'ai.files.deliver'], budget: { maxInputTokens: 65536, maxOutputTokens: 2048, maxToolCalls: 8, maxDurationMs: 10000 } }],
+      presets: [{ id: 'chat', providerId: 'p1', model: 'chat-model', inputCapabilities: ['text', 'image'], outputCapabilities: ['text'], tools: ['sandbox.upload', 'sandbox.download', 'ai.files.deliver'], budget: { maxInputTokens: 65536, maxOutputTokens: 2048, maxToolCalls: 8, maxDurationMs: 10000 } }],
       grants: [{ id: 'g1', kind: 'private', subjectId: 1, presetId: 'chat' }],
     }), 0);
     const ref = await ai.capture(user, { fileId: 'f-sbx', uniqueId: 'u-sbx', kind: 'image', mimeType: 'image/png', name: 'raw.png', size: TINY_PNG.byteLength });

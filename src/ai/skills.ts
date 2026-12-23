@@ -578,7 +578,7 @@ const BUILTIN_SKILL_AUTHORING_TEXT = [
   '## 4. Writing Deterministic Skill Bodies',
   'Structure `SKILL.md` with four clear, signal-dense sections:',
   '1. **When to use / Scope**: Clear trigger conditions and explicit non-triggers so the skill does not fire on unrelated chats.',
-  '2. **Workflow**: Numbered, deterministic steps referencing real Misaka0 tools when relevant (`ai.search`, `ai.fetch`, `ai.memory.*`, `ai.mcp.*`, `weather.*`, `rate.*`, `rss.*`, `sauce.*`, `emby.*`, `remind.*`, `sprites.exec`). Specify exact call order and what inputs to gather first.',
+  '2. **Workflow**: Numbered, deterministic steps referencing real Misaka0 tools when relevant (`ai.search`, `ai.fetch`, `ai.memory.*`, `ai.mcp.*`, `weather.*`, `rate.*`, `rss.*`, `sauce.*`, `emby.*`, `remind.*`, `sandbox.*`). Specify exact call order and what inputs to gather first.',
   '3. **Output format**: Exact headings, bullets, tone, length cap, and language rules.',
   '4. **Guardrails & fallbacks**: What requires user confirmation, how to handle missing data or tool errors, and when to stop instead of guessing.',
   '',
