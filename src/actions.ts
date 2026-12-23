@@ -762,8 +762,10 @@ export class ActionExecutor {
     const humanAdmin = { scopes: ['private'], sources: ['telegram', 'http'], permission: 'superadmin', aiVisible: false, timeoutMs: 30_000 } as const;
     const aiAdmin = { scopes: ['private'], sources: ['telegram', 'http', 'ai'], permission: 'superadmin', aiVisible: true, timeoutMs: 30_000 } as const;
     this.register({ ...common, id: 'core.info', input: emptyInputSchema, output: infoSchema, permission: 'any', effect: 'read', aiVisible: true,
+      aiDescription: 'Read basic bot metadata: runtime type, application version, registered module count, and AI availability.',
       execute: (_input, context) => ({ runtime: 'grammy' as const, version: APP_VERSION, moduleCount: modules.length, aiAvailable: this.aiAvailable(context) }) });
     this.register({ ...common, id: 'modules.list', input: emptyInputSchema, output: moduleListSchema, permission: 'any', effect: 'read', aiVisible: true,
+      aiDescription: 'List all registered native bot modules with their identifiers, capabilities, and metadata.',
       execute: () => modules.map(module => module.metadata) });
     this.register({ ...aiAdmin, id: 'core.status', input: emptyInputSchema, output: statusSchema, effect: 'read',
       aiDescription: 'Inspect runtime health, uptime, polling/HTTP state, recent Telegram API error code, AI usage counters, and CPU/memory resource metrics (private superadmin only).',

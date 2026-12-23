@@ -388,6 +388,11 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
               if (!preset.tools.includes(toolId) && preset.tools.length < 128) preset.tools.push(toolId);
             }
           }
+        } else if (wasCrossSession && !nextConversations.crossSessionTools) {
+          const drop = new Set(aiCrossSessionTools);
+          for (const preset of next.presets) {
+            preset.tools = preset.tools.filter(toolId => !drop.has(toolId));
+          }
         }
       }
       return service.updateSettings(context, next, input.revision, credentials.length ? credentials : undefined, { allowAi: true });

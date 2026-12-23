@@ -62,6 +62,8 @@ export interface GenerationRequest {
   maxInputTokens?: number;
 
   cacheKey?: string;
+
+  toolCatalogDigest?: string;
 }
 export interface GenerationUsage { inputTokens?: number; outputTokens?: number; totalTokens?: number; cachedInputTokens?: number; billable: boolean | 'unknown' }
 export interface GeneratedArtifact { type: 'image' | 'audio' | 'file'; mimeType: string; bytes: Uint8Array }
@@ -125,11 +127,12 @@ export function createAiProvider(input: ProviderProfile, dependencies: AiProvide
   if (rehydrateMedia !== undefined && typeof rehydrateMedia !== 'function') throw new AiProtocolError('INVALID_INPUT', undefined, false);
   const contextFor = (binding: string): ProtocolContext => ({ profile, limits, binding, transport, fileScope, files: [], media: new Map(), countMedia: new Map(), inferenceStarted: false });
   return { async generate(request, options) {
-    keys(request, ['system', 'messages', 'tools', 'toolResults', 'continuation', 'maxOutputTokens', 'maxInputTokens', 'toolChoice', 'cacheKey']);
+    keys(request, ['system', 'messages', 'tools', 'toolResults', 'continuation', 'maxOutputTokens', 'maxInputTokens', 'toolChoice', 'cacheKey', 'toolCatalogDigest']);
     if (options.signal.aborted) throw new AiProtocolError('CANCELLED', undefined, false);
     if (request.maxInputTokens !== undefined && (!Number.isSafeInteger(request.maxInputTokens) || request.maxInputTokens < 0 || request.maxInputTokens > MAX_AI_INPUT_TOKENS)
       || request.toolChoice !== undefined && request.toolChoice !== 'none'
-      || request.cacheKey !== undefined && (typeof request.cacheKey !== 'string' || !/^[A-Za-z0-9_.:-]{1,128}$/.test(request.cacheKey))) throw new AiProtocolError('INVALID_INPUT', undefined, false);
+      || request.cacheKey !== undefined && (typeof request.cacheKey !== 'string' || !/^[A-Za-z0-9_.:-]{1,128}$/.test(request.cacheKey))
+      || request.toolCatalogDigest !== undefined && (typeof request.toolCatalogDigest !== 'string' || !/^[a-f0-9]{64}$/.test(request.toolCatalogDigest))) throw new AiProtocolError('INVALID_INPUT', undefined, false);
     if (request.maxInputTokens === 0) throw new AiProtocolError('INPUT_LIMIT', undefined, false);
     if (!Array.isArray(request.messages) || request.messages.length > 128 || (request.tools?.length ?? 0) > 128
       || (request.toolResults?.length ?? 0) > limits.toolCalls) throw new AiProtocolError('TOO_LARGE', undefined, false);
@@ -178,7 +181,7 @@ export function createAiProvider(input: ProviderProfile, dependencies: AiProvide
     if (request.maxOutputTokens !== undefined && (!Number.isSafeInteger(request.maxOutputTokens) || request.maxOutputTokens < 1 || request.maxOutputTokens > MAX_AI_OUTPUT_TOKENS)) throw new AiProtocolError('INVALID_INPUT', undefined, false);
     if (profile.protocol === 'anthropic-messages' && request.messages.at(-1)?.role === 'assistant') throw new AiProtocolError('UNSUPPORTED', undefined, false);
     if (profile.capabilities.output.some(type => type !== 'text') && request.tools?.length) throw new AiProtocolError('OUTPUT_UNSUPPORTED', undefined, false);
-    const binding = createHash('sha256').update(boundedJson({ system: request.system ?? '', tools: request.tools ?? [], capabilities: profile.capabilities,
+    const binding = createHash('sha256').update(boundedJson({ system: request.system ?? '', tools: request.toolCatalogDigest ?? (request.tools ?? []), capabilities: profile.capabilities,
       imageGeneration: profile.imageGeneration ?? null, audioVoice: profile.audioVoice ?? null, retention: profile.retention ?? null, basePath: profile.basePath }, limits.requestBytes)).digest('hex');
     const continuation = request.continuation;
     if (continuation) {
@@ -186,7 +189,7 @@ export function createAiProvider(input: ProviderProfile, dependencies: AiProvide
       if (continuation.version !== 1 || continuation.origin !== profile.origin || continuation.model !== profile.model
         || continuation.protocol !== profile.protocol || continuation.binding !== binding || !Array.isArray(continuation.records)
         || providerBasePath(continuation.protocol, continuation.basePath) !== profile.basePath
-        || !Array.isArray(continuation.pending)) throw new AiProtocolError('CONTINUATION_MISMATCH', undefined, false);
+        || !Array.isArray(continuation.pending)) throw new AiProtocolError('CONTINUATION_MISMATCH', undefined, false, 'continuation_binding');
     }
     const pending = continuation?.pending ?? [];
     const results = request.toolResults ?? [];

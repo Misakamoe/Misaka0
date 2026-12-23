@@ -203,7 +203,6 @@ export const aiTotalOutputTextLimits = Object.freeze({ characters: 120_000, byte
 export const aiInteractiveDailyRuns = 0;
 export const aiDefaultTools: readonly string[] = Object.freeze([
   'ai.search', 'ai.fetch', 'ai.preset.invoke', 'ai.files.deliver', 'ai.ui.choices', 'ai.extensions.list',
-  'ai.history.list', 'ai.history.search', 'ai.history.read',
   'ai.memory.read', 'ai.memory.propose', 'ai.memory.revise', 'ai.memory.forget',
   'ai.skills.list', 'ai.skills.load', 'ai.skills.save', 'ai.skills.remove',
   'ai.mcp.list', 'ai.mcp.read', 'ai.mcp.call', 'ai.mcp.resource',

@@ -261,6 +261,53 @@ describe('fresh personal setup transaction', () => {
     expect(f.ai.credential(snapshot.settings.providers[0]!.credentialRef)).toBe(input.apiKey);
   });
 
+  it.each(['openai-responses', 'openai-chat-completions'] as const)('loads deferred tools via ai.tools.load through real createAiProvider without CONTINUATION_MISMATCH: %s', async protocol => {
+    const f = await fixture();
+    const requests: GenerationRequest[] = [];
+    const loadCall = { id: 'load-1', name: providerToolName('ai.tools.load'), arguments: { tools: ['core.status'] } };
+    const statusCall = { id: 'status-1', name: providerToolName('core.status'), arguments: {} };
+    const reply = 'Checked runtime status after loading core.status on demand.';
+    const post = vi.fn<AiTransport['post']>(async (_request, options) => {
+      const step = requests.length;
+      const emitCalls = step === 1 ? [loadCall] : step === 2 ? [statusCall] : undefined;
+      if (protocol === 'openai-responses') {
+        await options.onEvent!({ event: 'message', data: JSON.stringify({ type: 'response.completed', response: { status: 'completed', model: input.model,
+          output: emitCalls
+            ? emitCalls.map(call => ({ type: 'function_call', call_id: call.id, name: call.name, arguments: JSON.stringify(call.arguments) }))
+            : [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: reply }] }],
+        } }) });
+      } else {
+        await options.onEvent!({ event: 'message', data: JSON.stringify({ choices: [{ index: 0, delta: emitCalls
+          ? { role: 'assistant', tool_calls: emitCalls.map((call, index) => ({ index, id: call.id, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.arguments) } })) }
+          : { role: 'assistant', content: reply }, finish_reason: emitCalls ? 'tool_calls' : 'stop' }] }) });
+        await options.onEvent!({ event: 'message', data: '[DONE]' });
+      }
+    });
+    f.provider.mockImplementation(profile => {
+      const native = createAiProvider(profile, { transport: { post } });
+      return { ...native, generate: (request, options) => { requests.push(structuredClone(request)); return native.generate(request, options); } };
+    });
+    const delivery = { started: vi.fn<AiDelivery['started']>(async () => {}), progress: vi.fn<AiDelivery['progress']>(async () => {}),
+      approval: vi.fn<AiDelivery['approval']>(async () => {}), completed: vi.fn<AiDelivery['completed']>(async () => 42),
+      failed: vi.fn<AiDelivery['failed']>(async () => {}), file: vi.fn<AiDelivery['file']>(async () => {}), retire: vi.fn<AiDelivery['retire']>(async () => {}) };
+    f.ai.attachTelegram(delivery, async () => { throw new Error('No downloads'); });
+    f.ai.personalSetup(admin(), { ...input, protocol, baseUrl: 'https://api.openai.com/v1' });
+
+    const context = invocation();
+    const ticket = await f.executor.execute(context, 'ai.run.start', { text: 'Check bot runtime status.' });
+    expect(ticket.status).toBe('succeeded');
+    if (ticket.status !== 'succeeded') throw new Error('Expected admitted run');
+    const { runId } = ticket.data as { runId: string };
+    await vi.waitFor(() => expect(['queued', 'running']).not.toContain(f.ai.runView(context, runId).state), { timeout: 5000 });
+    expect(f.ai.runView(context, runId)).toMatchObject({ state: 'completed' });
+    expect(requests).toHaveLength(3);
+    expect(requests[0]!.tools!.some(tool => tool.name === providerToolName('core.status'))).toBe(false);
+    expect(requests[1]!.tools!.some(tool => tool.name === providerToolName('core.status'))).toBe(true);
+    expect(requests[1]!.tools!.length).toBe(requests[0]!.tools!.length + 1);
+    expect(delivery.failed).not.toHaveBeenCalled();
+    expect(delivery.completed).toHaveBeenCalledWith(expect.anything(), reply, expect.any(AbortSignal));
+  });
+
   it('rejects unsafe directory permissions rather than weakening key protection', async () => {
     const dir = await directory(); await chmod(dir, 0o755);
     await expect(loadAiMasterKey(dir)).rejects.toMatchObject({ code: 'STORAGE_ERROR' });

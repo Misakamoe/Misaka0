@@ -43,17 +43,23 @@ export function OtherSettingsPanel({
     if (busyPolicy === 'queue') delete nextLimits.busyPolicy;
     else nextLimits.busyPolicy = busyPolicy;
     const enableCrossSession = !initialCrossSession && crossSessionTools;
+    const disableCrossSession = initialCrossSession && !crossSessionTools;
     const enableConfigWrite = !initialAllowConfigWrite && allowConfigWrite;
-    const nextPresets = enableCrossSession || enableConfigWrite
+    const disableConfigWrite = initialAllowConfigWrite && !allowConfigWrite;
+    const dropCrossSession = disableCrossSession ? new Set(aiCrossSessionTools) : undefined;
+    const dropConfigWrite = disableConfigWrite ? new Set(aiConfigWriteTools) : undefined;
+    const nextPresets = enableCrossSession || disableCrossSession || enableConfigWrite || disableConfigWrite
       ? settings.presets.map(preset => {
-        if (isSpecialistPreset(preset) && preset.tools.length === 0) return preset;
-        const tools = [...preset.tools];
+        let tools = preset.tools.filter(toolId => !dropCrossSession?.has(toolId) && !dropConfigWrite?.has(toolId));
+        if (isSpecialistPreset(preset) && tools.length === 0) return { ...preset, tools };
         if (enableCrossSession) {
+          tools = [...tools];
           for (const toolId of aiCrossSessionTools) {
             if (!tools.includes(toolId) && tools.length < 128) tools.push(toolId);
           }
         }
         if (enableConfigWrite) {
+          tools = [...tools];
           for (const toolId of aiConfigWriteTools) {
             if (!tools.includes(toolId) && tools.length < 128) tools.push(toolId);
           }

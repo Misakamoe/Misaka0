@@ -225,7 +225,8 @@
       "configWriteSetup": "Tools marked Config write require enabling AI configuration changes in Other.",
       "badges": {
         "core": "Always loaded",
-        "configWrite": "Config write"
+        "configWrite": "Config write",
+        "gatedOff": "Off in Other"
       },
       "groups": {
         "search": "Web Search",

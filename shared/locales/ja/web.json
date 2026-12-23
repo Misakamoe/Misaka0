@@ -225,7 +225,8 @@
       "configWriteSetup": "「設定変更」マークのツールは「その他」で「AI による設定変更」を有効にすると利用できます",
       "badges": {
         "core": "常駐コア",
-        "configWrite": "設定変更"
+        "configWrite": "設定変更",
+        "gatedOff": "「その他」でオフ"
       },
       "groups": {
         "search": "Web 検索",

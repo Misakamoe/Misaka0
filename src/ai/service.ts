@@ -2809,6 +2809,9 @@ export class AiService implements AiTelegramPort {
       }
       const prefix = prefixSchema.parse(this.store!.recordGet(active.scope, 'receipt', checkpoint.prefixId)?.payload);
       const deferredSet = new Set(prefix.deferred ?? []);
+      const toolCatalogDigest = deferredSet.size
+        ? createHash('sha256').update(JSON.stringify(prefix.tools)).digest('hex')
+        : undefined;
       const prefixToolsById = new Map(prefix.tools.map(tool => [tool.id, tool]));
       const resolveActiveTools = () => {
         if (!deferredSet.size) return prefix.tools;
@@ -3008,6 +3011,7 @@ export class AiService implements AiTelegramPort {
         const hasMedia = messages.some(message => message.content.some(part => part.type !== 'text'))
           || Boolean((checkpoint.native as { files?: unknown[] } | undefined)?.files?.length);
         const request: GenerationRequest = { system: prefix.system, messages, tools, cacheKey,
+          ...(toolCatalogDigest ? { toolCatalogDigest } : {}),
           ...(remainingInput !== undefined ? { maxInputTokens: remainingInput } : hasMedia ? { maxInputTokens: MAX_AI_INPUT_TOKENS } : {}),
           ...(remainingOutput !== undefined ? { maxOutputTokens: remainingOutput } : {}),
           ...(checkpoint.native ? { continuation: checkpoint.native as unknown as NativeContinuation,

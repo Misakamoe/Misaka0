@@ -102,6 +102,7 @@ export class AiAutomations {
       id: 'ai.automations.list',
       input: pageSchema,
       output: z.strictObject({ items: z.array(automationViewSchema).max(10), nextCursor: integer.nullable() }),
+      aiDescription: 'List this user\'s scheduled AI automations in the current chat/topic with triggers, status, and revisions.',
       effect: 'read',
       execute: (input, context) => {
         this.human(context);

@@ -225,7 +225,8 @@
       "configWriteSetup": "標記為「設定修改」的工具需在「其他」中開啟「允許 AI 修改設定」後才會生效",
       "badges": {
         "core": "高頻常駐",
-        "configWrite": "設定修改"
+        "configWrite": "設定修改",
+        "gatedOff": "已在「其他」關閉"
       },
       "groups": {
         "search": "連網搜尋",
