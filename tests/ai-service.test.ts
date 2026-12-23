@@ -1711,6 +1711,7 @@ describe('search readiness, accounting and real model roundtrips', () => {
       'ai.admin.inspect', 'ai.admin.settings.update', 'core.status', 'core.logs.export',
       'telegram.bot.settings.get', 'telegram.bot.settings.update',
     ]);
+    base.tools = { allowConfigWrite: true };
     base.providers.push({
       id: 'broken',
       protocol: 'openai-chat-completions',
@@ -2131,5 +2132,95 @@ describe('search readiness, accounting and real model roundtrips', () => {
     expect(groupResults.call2).toMatchObject({ status: 'succeeded', data: { scope: 'group', conversation: { id: groupATopic.id, threadId: 7 } } });
     expect(groupResults.call3).toMatchObject({ status: 'failed', error: { code: 'NOT_FOUND' } });
     expect(groupResults.call4).toMatchObject({ status: 'failed', error: { code: 'NOT_FOUND' } });
+  });
+
+  it('blocks config-write tools by default until tools.allowConfigWrite is enabled and defaults specialist presets to empty tools', async () => {
+    const { aiConfigWriteTools, defaultPresetTools } = await import('../shared/schemas/ai.js');
+    expect(defaultPresetTools({ outputCapabilities: ['image'], callable: true })).toEqual([]);
+    expect(defaultPresetTools({ outputCapabilities: ['text', 'image'], callable: true })).toEqual([]);
+    expect(defaultPresetTools({ outputCapabilities: ['text'] })).not.toContain('ai.admin.settings.update');
+
+    const base = settings(['ai.admin.inspect', 'ai.admin.settings.update', 'core.settings.get', 'core.settings.update', 'weather.provider.get', 'weather.provider.set']);
+    base.grants.push({ id: 'g-admin', kind: 'private', subjectId: 1, presetId: base.presets[0]!.id, expiresAt: '2099-01-01T00:00:00.000Z' });
+    const f = await fixture({ settings: base });
+    const adminCtx = invocation();
+
+    const defaultDiscovered = (await f.executor.discoverTools(adminCtx)).map(tool => tool.id);
+    expect(defaultDiscovered).toContain('ai.admin.inspect');
+    expect(defaultDiscovered).toContain('core.settings.get');
+    expect(defaultDiscovered).toContain('weather.provider.get');
+    for (const id of aiConfigWriteTools) expect(defaultDiscovered).not.toContain(id);
+    expect(await f.executor.executeTool(adminCtx, 'ai.admin.settings.update', { revision: 1, enabled: false }))
+      .toMatchObject({ status: 'rejected', error: { code: 'FORBIDDEN' } });
+    expect(await f.executor.executeTool(adminCtx, 'weather.provider.set', { revision: 0, openMeteo: false }))
+      .toMatchObject({ status: 'rejected', error: { code: 'FORBIDDEN' } });
+
+    const snap = f.store.getSettings();
+    f.store.updateSettings({ ...snap.settings, tools: { allowConfigWrite: true } }, snap.revision);
+    const enabledDiscovered = (await f.executor.discoverTools(adminCtx)).map(tool => tool.id);
+    expect(enabledDiscovered).toContain('ai.admin.settings.update');
+    expect(enabledDiscovered).toContain('core.settings.update');
+    expect(enabledDiscovered).toContain('weather.provider.set');
+
+    // Preset upsert for a callable/image preset defaults to empty tools without polluting it
+    const pending = await f.executor.execute(adminCtx, 'ai.admin.settings.update', {
+      revision: f.store.getSettings().revision,
+      presetUpserts: [{ id: 'img', providerId: base.providers[0]!.id, model: 'gpt-image-1', outputCapabilities: ['image'], callable: true }],
+    });
+    expect(pending.status).toBe('succeeded');
+    expect(f.store.getSettings().settings.presets.find(p => p.id === 'img')?.tools).toEqual([]);
+  });
+
+  it('defers low-frequency tools and loads them on demand via ai.tools.load across steps and confirmation resume', async () => {
+    const { aiDefaultTools } = await import('../shared/schemas/ai.js');
+    const base = settings([...aiDefaultTools]);
+    base.grants.push({ id: 'g-admin', kind: 'private', subjectId: 1, presetId: base.presets[0]!.id, expiresAt: '2099-01-01T00:00:00.000Z' });
+    const f = await fixture({ settings: base });
+    const adminCtx = invocation();
+    const seenToolCounts: number[] = [];
+    const seenSystems: string[] = [];
+    let loadResponse: unknown;
+
+    f.generate
+      .mockImplementationOnce(async req => {
+        seenToolCounts.push(req.tools?.length ?? 0);
+        seenSystems.push(req.system ?? '');
+        // core.status and alias.list should be deferred initially, not in step 1 tools
+        const names = new Set((req.tools ?? []).map(t => t.name));
+        expect(names.has(`action_${createHash('sha256').update('core.status').digest('hex').slice(0, 56)}`)).toBe(false);
+        expect(names.has(`action_${createHash('sha256').update('alias.list').digest('hex').slice(0, 56)}`)).toBe(false);
+        expect(names.has(`action_${createHash('sha256').update('ai.tools.load').digest('hex').slice(0, 56)}`)).toBe(true);
+        return calls(req, [{ action: 'ai.tools.load', arguments: { tools: ['core.status'], query: 'alias' } }]);
+      })
+      .mockImplementationOnce(async req => {
+        seenToolCounts.push(req.tools?.length ?? 0);
+        loadResponse = req.toolResults?.[0]?.result;
+        const names = new Set((req.tools ?? []).map(t => t.name));
+        expect(names.has(`action_${createHash('sha256').update('core.status').digest('hex').slice(0, 56)}`)).toBe(true);
+        expect(names.has(`action_${createHash('sha256').update('alias.list').digest('hex').slice(0, 56)}`)).toBe(true);
+        return calls(req, [{ action: 'core.status', arguments: {} }, { action: 'alias.list', arguments: {} }]);
+      })
+      .mockImplementationOnce(async req => {
+        expect(req.toolResults?.[0]?.result).toMatchObject({ status: 'succeeded' });
+        expect(req.toolResults?.[1]?.result).toMatchObject({ status: 'succeeded' });
+        return final('Status and aliases inspected.');
+      });
+
+    const ticket = await start(f, adminCtx, { text: 'Check status and list aliases' });
+    await settled(f, ticket.runId, adminCtx, 'completed');
+
+    expect(seenSystems[0]).toContain('<deferred_tools>');
+    expect(seenSystems[0]).toContain('- core.status:');
+    expect(seenSystems[0]).toContain('- alias.list:');
+    expect(seenToolCounts[1]).toBe(seenToolCounts[0]! + 2);
+    expect(loadResponse).toMatchObject({
+      status: 'succeeded',
+      data: {
+        loaded: expect.arrayContaining([
+          expect.objectContaining({ id: 'core.status' }),
+          expect.objectContaining({ id: 'alias.list' }),
+        ]),
+      },
+    });
   });
 });

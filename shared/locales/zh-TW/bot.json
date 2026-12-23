@@ -422,6 +422,8 @@
     "statusChoices": "正在傳送選項…",
     "statusFile": "正在傳送檔案…",
     "statusFileDetail": "正在傳送檔案：{{detail}}",
+    "statusToolsLoad": "正在按需載入工具…",
+    "statusToolsLoadDetail": "正在載入工具：{{detail}}",
     "statusSandboxUpload": "正在上傳檔案到沙箱…",
     "statusSandboxUploadDetail": "正在上傳到沙箱：{{detail}}",
     "statusSandboxDownload": "正在從沙箱下載檔案…",

@@ -89,28 +89,28 @@ export function registerRateActions(executor: Pick<ActionExecutor, 'register'>, 
   executor.register({ ...common, id: 'rate.currencies', input: ratePageInputSchema, output: rateCurrenciesSchema,
     aiDescription: 'List supported currencies in bounded pages for native conversion.', execute: (input, context) => service.currencies(input.page, context.signal) });
   executor.register({ id: 'rate.provider.get', permission: 'superadmin', scopes: ['private'], sources: ['http', 'telegram', 'ai'], aiVisible: true, timeoutMs: 15_000, effect: 'read',
-    aiDescription: 'Inspect exchange-rate provider configuration status (ExchangeRate-API and CoinGecko key presence/source, never raw keys) and revision. Private superadmin only.',
+    aiDescription: 'Read-only admin config: inspect global exchange-rate API provider settings (ExchangeRate-API and CoinGecko key presence/source, never raw keys) and revision. Private superadmin only.',
     input: emptyInputSchema, output: rateProviderConfigSchema, execute: () => service.getProviderConfig() });
   executor.register({ id: 'rate.provider.set', permission: 'superadmin', scopes: ['private'], sources: ['http', 'telegram', 'ai'], aiVisible: true, timeoutMs: 15_000, effect: 'permission',
-    aiDescription: 'Update or clear ExchangeRate-API / CoinGecko API keys at the current revision (pass null to clear saved key and fall back to env). Private superadmin only; requires confirmation.',
+    aiDescription: 'Modify global exchange-rate API provider keys (ExchangeRate-API / CoinGecko; pass null to clear saved key and fall back to env) at the current revision. Private superadmin only; requires confirmation.',
     input: rateProviderUpdateSchema, output: rateProviderConfigSchema, execute: (input, context) => service.setProviderConfig(input, context.signal) });
 }
 
 export function registerWeatherActions(executor: Pick<ActionExecutor, 'register'>, service: WeatherService): void {
   const common = { permission: 'any', scopes: ['private', 'group'], sources: ['telegram', 'http', 'ai'], effect: 'read', timeoutMs: 60_000, aiVisible: true } as const;
   executor.register({ ...common, id: 'weather.search', input: weatherSearchInputSchema, output: weatherSearchSchema,
-    aiDescription: 'Search weather locations by name; resolve ambiguous results before querying weather.', execute: (input, context) => service.search(input, context.language, context.signal) });
+    aiDescription: 'Search and resolve a city or place name into weather coordinates (call this before weather.query when coordinates are unknown).', execute: (input, context) => service.search(input, context.language, context.signal) });
   executor.register({ ...common, id: 'weather.query', input: weatherQueryInputSchema, output: weatherResultSchema,
-    aiDescription: 'Get current weather or a bounded forecast for an explicit location. Group queries never use personal defaults; preserve timezone and provider attribution.', execute: (input, context) => service.query(input, context.language, context.signal) });
+    aiDescription: 'Fetch live current weather or a bounded forecast for an explicit location (call weather.search first to resolve city names). Group queries never use personal defaults; preserve timezone and provider attribution.', execute: (input, context) => service.query(input, context.language, context.signal) });
   executor.register({ ...common, id: 'weather.default.get', permission: 'self', scopes: ['private'], input: emptyInputSchema, output: weatherDefaultSchema,
-    aiDescription: 'Read only the current private caller\'s personal weather default and revision. Never available in groups.', execute: (_input, context) => service.getDefault(context.actorId) });
+    aiDescription: 'Read-only personal preference: inspect this private user\'s saved default weather city and revision (not global weather API provider settings; never available in groups).', execute: (_input, context) => service.getDefault(context.actorId) });
   executor.register({ ...common, id: 'weather.default.set', permission: 'self', scopes: ['private'], effect: 'personal_write', input: weatherDefaultInputSchema, output: weatherDefaultSchema,
-    aiDescription: 'Set or clear the current private caller\'s personal weather default at its current revision. Cannot change another user\'s settings.', execute: (input, context) => service.setDefault(context.actorId, input, context.signal) });
+    aiDescription: 'Set or clear this private user\'s personal default weather city at its current revision (not global weather API provider keys; cannot change another user\'s settings).', execute: (input, context) => service.setDefault(context.actorId, input, context.signal) });
   executor.register({ id: 'weather.provider.get', permission: 'superadmin', scopes: ['private'], sources: ['http', 'telegram', 'ai'], aiVisible: true, timeoutMs: 15_000, effect: 'read',
-    aiDescription: 'Inspect weather provider configuration status (QWeather key/host, OpenWeather key, Open-Meteo toggle, never raw keys) and revision. Private superadmin only.',
+    aiDescription: 'Read-only admin config: inspect global weather API provider settings (QWeather key/host, OpenWeather key, Open-Meteo toggle, never raw keys) and revision (not personal default city). Private superadmin only.',
     input: emptyInputSchema, output: weatherProviderConfigSchema, execute: () => service.getProviderConfig() });
   executor.register({ id: 'weather.provider.set', permission: 'superadmin', scopes: ['private'], sources: ['http', 'telegram', 'ai'], aiVisible: true, timeoutMs: 15_000, effect: 'permission',
-    aiDescription: 'Update or clear QWeather key/host, OpenWeather key, or Open-Meteo toggle at the current revision (pass null to clear saved field and fall back to env). Private superadmin only; requires confirmation.',
+    aiDescription: 'Modify global weather API provider configuration (QWeather key/host, OpenWeather key, or Open-Meteo toggle; pass null to clear saved field) at the current revision (not personal default city). Private superadmin only; requires confirmation.',
     input: weatherProviderUpdateSchema, output: weatherProviderConfigSchema, execute: (input, context) => service.setProviderConfig(input, context.signal) });
 }
 

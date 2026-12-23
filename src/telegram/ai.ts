@@ -165,6 +165,7 @@ function formatRunStatus(language: Locale, status: AiRunStatus): string {
   if (tool.startsWith('ai.skills.')) return t('bot:ai.statusSkills');
   if (tool === 'ai.ui.choices') return t('bot:ai.statusChoices');
   if (tool === 'ai.files.deliver') return detail ? t('bot:ai.statusFileDetail', { detail }) : t('bot:ai.statusFile');
+  if (tool === 'ai.tools.load') return detail ? t('bot:ai.statusToolsLoadDetail', { detail }) : t('bot:ai.statusToolsLoad');
   return t('bot:ai.statusTool', { tool });
 }
 

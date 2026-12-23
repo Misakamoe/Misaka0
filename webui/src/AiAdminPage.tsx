@@ -1,13 +1,14 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Confirmation } from '../../shared/schemas';
-import { aiDefaultTools, resolveSearchEngine, type AiCredentialChange, type AiSettings } from '../../shared/schemas/ai';
+import { aiDefaultTools, isSpecialistPreset, resolveSearchEngine, type AiCredentialChange, type AiSettings } from '../../shared/schemas/ai';
 import { aiAdminSnapshotSchema, aiToolCatalogSchema, type AiAdminSnapshot, type AiToolCatalog } from '../../shared/schemas/ai-admin';
 import { DEFAULT_BOT_TIME_ZONE } from '../../shared/time';
 import { action, ApiError, errorCode, query } from './api';
 import { AiSetupForm } from './AiSetupForm';
 import { AiToolSelector, type AiToolPickerState } from './AiToolPicker';
 import { ConfirmDialog } from './ConfirmDialog';
+import { MiuixSelect } from './MiuixSelect';
 import { PageActions } from './PageActions';
 import { TransientStatus } from './TransientStatus';
 import { ProviderPanel } from './ai/ProviderPanel';
@@ -27,9 +28,20 @@ const McpPanel = lazy(() => import('./ai/McpPanel').then(module => ({ default: m
 type AiTab = 'models' | 'tasks' | 'memory' | 'grants' | 'limits' | 'conversations' | 'env' | 'sandbox' | 'skills' | 'mcp' | 'tools' | 'other';
 type AiNavigation = AiTab | 'provider-pane' | 'preset-pane' | 'reload' | 'manual';
 
-function unifiedPresetTools(settings: AiSettings): string[] {
+const CHAT_PRESETS_TARGET = '__chat__';
+
+function chatPresets(settings: AiSettings) {
+  const regular = settings.presets.filter(preset => !isSpecialistPreset(preset));
+  return regular.length ? regular : settings.presets;
+}
+
+function targetPresetTools(settings: AiSettings, target: string): string[] {
   if (!settings.presets.length) return [...aiDefaultTools];
-  return [...new Set(settings.presets.flatMap(preset => preset.tools))];
+  if (target === CHAT_PRESETS_TARGET) {
+    return [...new Set(chatPresets(settings).flatMap(preset => preset.tools))];
+  }
+  const preset = settings.presets.find(item => item.id === target);
+  return preset ? [...preset.tools] : [];
 }
 
 function sameTools(left: readonly string[], right: readonly string[]): boolean {
@@ -48,16 +60,48 @@ function AiToolsPanel({
   onSave(next: AiSettings): Promise<void>;
 }) {
   const { t } = useTranslation();
-  const initial = unifiedPresetTools(settings);
+  const hasMultiplePresets = settings.presets.length > 1;
+  const defaultTarget = hasMultiplePresets ? CHAT_PRESETS_TARGET : (settings.presets[0]?.id ?? CHAT_PRESETS_TARGET);
+  const [target, setTarget] = useState<string>(defaultTarget);
+  const resolvedTarget = target === CHAT_PRESETS_TARGET || settings.presets.some(item => item.id === target)
+    ? target
+    : defaultTarget;
+  const initial = targetPresetTools(settings, resolvedTarget);
   const [selected, setSelected] = useState<string[]>(initial);
   const dirty = !sameTools(selected, initial);
   useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
   const noPresets = settings.presets.length === 0;
+  function changeTarget(nextTarget: string) {
+    setTarget(nextTarget);
+    setSelected(targetPresetTools(settings, nextTarget));
+  }
   return <form onSubmit={event => {
     event.preventDefault();
     if (disabled || noPresets || !dirty) return;
-    void onSave({ ...settings, presets: settings.presets.map(preset => ({ ...preset, tools: selected })) }).catch(() => {});
+    const chatIds = new Set(chatPresets(settings).map(preset => preset.id));
+    const nextPresets = settings.presets.map(preset => {
+      const applies = resolvedTarget === CHAT_PRESETS_TARGET ? chatIds.has(preset.id) : preset.id === resolvedTarget;
+      return applies ? { ...preset, tools: selected } : preset;
+    });
+    void onSave({ ...settings, presets: nextPresets }).catch(() => {});
   }}>
+    {hasMultiplePresets && <div className="ai-tool-scope">
+      <label htmlFor="ai-tools-target-preset">{t('ai.toolPicker.targetPreset')}</label>
+      <MiuixSelect
+        id="ai-tools-target-preset"
+        value={resolvedTarget}
+        disabled={disabled}
+        options={[
+          { value: CHAT_PRESETS_TARGET, label: t('ai.toolPicker.allChatPresets', { count: chatPresets(settings).length }) },
+          ...settings.presets.map(preset => ({
+            value: preset.id,
+            label: `${preset.id} (${t('ai.toolPicker.presetToolCount', { count: preset.tools.length })}${isSpecialistPreset(preset) ? ` · ${t('ai.toolPicker.specialistTag')}` : ''})`,
+          })),
+        ]}
+        onChange={changeTarget}
+      />
+      <p className="help">{t('ai.toolPicker.targetPresetHelp')}</p>
+    </div>}
     <AiToolSelector id="ai-global-tools" value={selected} onChange={setSelected} disabled={disabled || noPresets} state={tools} />
     {noPresets && <p className="help">{t('ai.presets.empty')}</p>}
     {dirty && <div className="form-footer" data-dirty="true">
@@ -328,7 +372,15 @@ export function AiAdminPage({
         disabled={locked} timeZone={timeZone} onDirty={setChildDirty} onSaveSettings={next => saveSettings(next)} />}
 
       {tab === 'tools' && <AiToolsPanel key={`tools-${data.revision}-${version}`} settings={data.settings}
-        tools={{ catalog: toolCatalog, loading: toolsLoading, error: toolsError, searchConfigured, reload: () => setToolsVersion(v => v + 1) }}
+        tools={{
+          catalog: toolCatalog,
+          loading: toolsLoading,
+          error: toolsError,
+          searchConfigured,
+          configWriteEnabled: Boolean(data.settings.tools?.allowConfigWrite),
+          crossSessionEnabled: Boolean(data.settings.conversations?.crossSessionTools),
+          reload: () => setToolsVersion(v => v + 1),
+        }}
         disabled={locked} onDirty={setChildDirty} onSave={next => saveSettings(next)} />}
 
       {tab === 'grants' && <GrantPanel key={`grants-${data.revision}-${version}`} settings={data.settings} disabled={locked} currentUser={currentUser} onSave={next => saveSettings(next)} />}

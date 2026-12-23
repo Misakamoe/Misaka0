@@ -1,4 +1,4 @@
-import type { AiPreset, AiProvider, AiScope, AiSettings, AiSettingsSnapshot } from '../../shared/schemas/ai.js';
+import { aiConfigWriteTools, type AiPreset, type AiProvider, type AiScope, type AiSettings, type AiSettingsSnapshot } from '../../shared/schemas/ai.js';
 import type { AiExtensionScope } from '../../shared/schemas/ai-extensions.js';
 import type { AccessService } from '../access.js';
 import type { InvocationContext } from '../actions.js';
@@ -38,11 +38,14 @@ export function resolveGrantPreset(settings: AiSettings, grant?: AiResolvedGrant
   return settings.presets[0];
 }
 
+const aiConfigWriteToolSet = new Set(aiConfigWriteTools);
+
 export function aiPolicyParts(settings: AiSettings): Map<string, unknown> {
   const parts = new Map<string, unknown>([['enabled', settings.enabled], ['defaultPresetId', settings.defaultPresetId ?? null], ['limits', settings.limits],
     ['search', settings.search ?? null], ['memory', settings.memory ?? null], ['privacy', settings.privacy ?? null],
     ['conversationsMode', settings.conversations?.mode ?? 'rolling'],
-    ['crossSessionTools', Boolean(settings.conversations?.crossSessionTools)]]);
+    ['crossSessionTools', Boolean(settings.conversations?.crossSessionTools)],
+    ['allowConfigWrite', Boolean(settings.tools?.allowConfigWrite)]]);
   for (const id of settings.deniedUserIds) parts.set(`denied:${id}`, true);
   for (const grant of settings.grants) parts.set(`grant:${grant.kind}:${grant.subjectId}`, grant);
   for (const [kind, values] of [['provider', settings.providers], ['preset', settings.presets], ['skill', settings.skills ?? []],
@@ -84,6 +87,7 @@ export function aiPolicyDependencies(context: Pick<InvocationContext, 'actorId' 
   }
   if (tools.some(tool => tool.startsWith('ai.memory.'))) keys.push('memory');
   if (tools.some(tool => tool.startsWith('ai.history.'))) keys.push('crossSessionTools');
+  if (tools.some(tool => aiConfigWriteToolSet.has(tool))) keys.push('allowConfigWrite');
   if (tools.some(tool => tool.startsWith('ai.skills.'))) {
     for (const skill of settings.skills ?? []) if (skill.scopes.some(matches)) keys.push(`skill:${skill.id}`);
   }

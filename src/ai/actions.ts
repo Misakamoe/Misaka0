@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { aiBusyPolicySchema, aiConversationNewInputSchema, aiConversationPageSchema, aiConversationSchema, aiCredentialRefSchema, aiCredentialValueSchema, aiCrossSessionTools, aiCustomHeadersSchema, aiDefaultTools, aiEndpointSchema, aiFetchHeadersSchema, aiInteractiveBudget, aiMemoryNameSchema, aiMemoryPageSchema, aiMemorySchema,
-  aiMemoryScopeSchema, aiProtocolSchema, aiReasoningEffortSchema, aiSearchEngineSchema, aiSessionModeSchema, aiTurnPageSchema, MAX_AI_SEARCH_RESULTS, resolveSearchEngine, type AiCredentialChange } from '../../shared/schemas/ai.js';
+import { aiBusyPolicySchema, aiConversationNewInputSchema, aiConversationPageSchema, aiConversationSchema, aiCredentialRefSchema, aiCredentialValueSchema, aiCrossSessionTools, aiCustomHeadersSchema, aiEndpointSchema, aiFetchHeadersSchema, aiInteractiveBudget, aiMemoryNameSchema, aiMemoryPageSchema, aiMemorySchema,
+  aiMemoryScopeSchema, aiProtocolSchema, aiReasoningEffortSchema, aiSearchEngineSchema, aiSessionModeSchema, aiTurnPageSchema, defaultPresetTools, isSpecialistPreset, MAX_AI_SEARCH_RESULTS, resolveSearchEngine, type AiCredentialChange } from '../../shared/schemas/ai.js';
 import { aiAdminConversationHistoryInputSchema, aiAdminConversationHistorySchema, aiAdminConversationListInputSchema, aiAdminConversationListSchema,
   aiAdminConversationMutationSchema, aiAdminConversationRenameSchema, aiAdminMemoryDeleteInputSchema, aiAdminMemoryListInputSchema, aiAdminMemoryPageSchema,
   aiAdminMemorySaveInputSchema, aiAdminMemorySchema, aiAdminSecretUpdateSchema, aiAdminSettingsUpdateSchema, aiAdminSnapshotSchema,
@@ -207,7 +207,7 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
   const admin = { scopes: ['private'], sources: ['telegram', 'http'], permission: 'superadmin', aiVisible: false, timeoutMs: 30_000 } as const;
   executor.register({ ...admin, id: 'ai.admin.get', input: emptyInputSchema, output: aiAdminSnapshotSchema, effect: 'read', execute: (_input, context) => service.admin(context) });
   executor.register({ ...admin, sources: ['telegram', 'http', 'ai'], aiVisible: true, id: 'ai.admin.inspect', input: emptyInputSchema, output: aiAdminInspectSchema, aiOutput: aiAdminInspectSchema, effect: 'read',
-    aiDescription: 'Inspect redacted AI settings, revision, provider/preset/tool/search configuration, credential presence (never raw secrets), and automated diagnostics (private superadmin only).',
+    aiDescription: 'Read-only AI subsystem diagnostics: inspect redacted AI settings, revision, provider/preset/tool/search configuration, credential presence (never raw secrets), and runtime health (distinct from core.settings.get). Private superadmin only.',
     modelOutput: output => compactAdminSnapshot(output),
     execute: (_input, context) => {
       const snapshot = service.admin(context, { allowAi: true });
@@ -215,7 +215,7 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
       return { ...snapshot, runtime, diagnostics: buildAiDiagnostics(snapshot, runtime) };
     } });
   executor.register({ ...admin, sources: ['telegram', 'http', 'ai'], aiVisible: true, id: 'ai.admin.settings.update', input: aiAdminSelfUpdateSchema, output: aiAdminSnapshotSchema, aiOutput: aiAdminSnapshotSchema, effect: 'permission',
-    aiDescription: 'Update AI settings at the current revision: enabled, defaultPresetId, providerUpserts/providerPatches/providerRemoveIds (with credentialRef env:NAME / vault:NAME or apiKey), presetUpserts/presetPatches/presetRemoveIds, search (engine/baseUrl/credentialRef/apiKey/maxResults), limits, privacy, conversations. Private superadmin only; requires explicit confirmation; secret values are redacted in confirmation previews.',
+    aiDescription: 'Modify AI subsystem settings at the current revision: enabled, defaultPresetId, providerUpserts/providerPatches/providerRemoveIds (with credentialRef env:NAME / vault:NAME or apiKey), presetUpserts/presetPatches/presetRemoveIds, search, limits, privacy, conversations (distinct from core.settings.update). Private superadmin only; requires explicit confirmation; secret values are redacted in confirmation previews.',
     modelOutput: output => compactAdminSnapshot(output),
     execute: (input, context) => {
       const current = service.admin(context, { allowAi: true }).settings;
@@ -324,13 +324,14 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
           if (upsert.outputCapabilities !== undefined) existing.outputCapabilities = upsert.outputCapabilities;
           applyPresetPatch(existing, upsert);
         } else {
+          const outputCapabilities = upsert.outputCapabilities ?? ['text'];
           const created: (typeof next.presets)[number] = {
             id: upsert.id,
             providerId: upsert.providerId,
             model: upsert.model,
-            tools: upsert.tools ?? [...aiDefaultTools],
+            tools: upsert.tools ?? defaultPresetTools({ outputCapabilities, callable: upsert.callable }),
             inputCapabilities: upsert.inputCapabilities ?? ['text'],
-            outputCapabilities: upsert.outputCapabilities ?? ['text'],
+            outputCapabilities,
             budget: aiInteractiveBudget(),
           };
           applyPresetPatch(created, upsert);
@@ -382,6 +383,7 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
         next.conversations = nextConversations;
         if (!wasCrossSession && nextConversations.crossSessionTools) {
           for (const preset of next.presets) {
+            if (isSpecialistPreset(preset) && preset.tools.length === 0) continue;
             for (const toolId of aiCrossSessionTools) {
               if (!preset.tools.includes(toolId) && preset.tools.length < 128) preset.tools.push(toolId);
             }

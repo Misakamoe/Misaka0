@@ -79,6 +79,44 @@ export type AiSessionMode = z.infer<typeof aiSessionModeSchema>;
 export const aiCrossSessionTools: readonly string[] = Object.freeze([
   'ai.history.list', 'ai.history.search', 'ai.history.read',
 ]);
+export const aiConfigWriteTools: readonly string[] = Object.freeze([
+  'ai.admin.settings.update',
+  'core.settings.update',
+  'telegram.bot.settings.update',
+  'sandbox.config.update',
+  'sandbox.ssh.keygen',
+  'weather.provider.set',
+  'rate.provider.set',
+  'emby.config.update',
+  'sauce.config.update',
+  'shuo.settings.update',
+  'relay.settings.set',
+  'alias.add',
+  'alias.remove',
+]);
+export const aiCoreTools: readonly string[] = Object.freeze([
+  'ai.search', 'ai.fetch',
+  'ai.preset.invoke', 'ai.files.deliver', 'ai.ui.choices',
+  'ai.history.list', 'ai.history.search', 'ai.history.read',
+  'ai.memory.read', 'ai.memory.propose', 'ai.memory.revise', 'ai.memory.forget',
+  'ai.skills.load', 'ai.mcp.read', 'ai.mcp.call',
+  'sandbox.exec', 'sandbox.upload', 'sandbox.download',
+  'remind.list', 'remind.create',
+  'weather.search', 'weather.query',
+  'rate.convert',
+  'emby.search',
+  'sauce.search',
+]);
+export function isSpecialistPreset(preset: Pick<AiPreset, 'outputCapabilities' | 'callable' | 'imageGeneration'>): boolean {
+  return Boolean(preset.callable || preset.imageGeneration || !preset.outputCapabilities.includes('text'));
+}
+export function defaultPresetTools(
+  preset: Pick<AiPreset, 'outputCapabilities' | 'callable' | 'imageGeneration'>,
+  fallback?: readonly string[],
+): string[] {
+  if (isSpecialistPreset(preset)) return [];
+  return [...(fallback ?? aiDefaultTools)];
+}
 export const aiLimitsSchema = z.strictObject({
   maxConcurrentRuns: integer.min(1).max(4), maxQueuedRuns: integer.max(16),
   maxConversationsPerScope: integer.min(1).max(10_000), maxTurnsPerConversation: integer.min(1).max(100_000),
@@ -114,6 +152,9 @@ export const aiSettingsSchema = z.strictObject({
   conversations: z.strictObject({
     mode: aiSessionModeSchema.default('rolling'),
     crossSessionTools: z.boolean().default(false),
+  }).optional(),
+  tools: z.strictObject({
+    allowConfigWrite: z.boolean().default(false),
   }).optional(),
   envVars: z.array(z.strictObject({
     name: z.string().regex(/^[A-Z][A-Z0-9_]{0,63}$/),
@@ -167,21 +208,21 @@ export const aiDefaultTools: readonly string[] = Object.freeze([
   'ai.skills.list', 'ai.skills.load', 'ai.skills.save', 'ai.skills.remove',
   'ai.mcp.list', 'ai.mcp.read', 'ai.mcp.call', 'ai.mcp.resource',
   'sandbox.status', 'sandbox.exec', 'sandbox.upload', 'sandbox.download',
-  'sandbox.config.get', 'sandbox.config.update', 'sandbox.test', 'sandbox.ssh.keygen',
-  'rate.convert', 'rate.currencies', 'rate.provider.get', 'rate.provider.set',
-  'weather.query', 'weather.search', 'weather.default.get', 'weather.default.set', 'weather.provider.get', 'weather.provider.set',
+  'sandbox.config.get', 'sandbox.test',
+  'rate.convert', 'rate.currencies', 'rate.provider.get',
+  'weather.query', 'weather.search', 'weather.default.get', 'weather.default.set', 'weather.provider.get',
   'rss.list', 'rss.get', 'rss.add', 'rss.update', 'rss.remove',
   'remind.list', 'remind.create', 'remind.toggle', 'remind.delete',
-  'emby.search', 'emby.recommend', 'emby.seasons', 'emby.subscribe', 'emby.config.get', 'emby.config.update', 'emby.test',
-  'sauce.search', 'sauce.config.get', 'sauce.config.update',
-  'shuo.settings.get', 'shuo.settings.update',
-  'alias.list', 'alias.add', 'alias.remove',
+  'emby.search', 'emby.recommend', 'emby.seasons', 'emby.subscribe', 'emby.config.get', 'emby.test',
+  'sauce.search', 'sauce.config.get',
+  'shuo.settings.get',
+  'alias.list',
   'ai.automations.list', 'ai.automations.create', 'ai.automations.update', 'ai.automations.pause', 'ai.automations.resume', 'ai.automations.run', 'ai.automations.remove',
   'core.info', 'modules.list',
-  'core.status', 'core.logs.export', 'core.settings.get', 'core.settings.schema', 'core.settings.update',
+  'core.status', 'core.logs.export', 'core.settings.get', 'core.settings.schema',
   'groups.list', 'groups.state',
-  'telegram.bot.settings.get', 'telegram.bot.settings.update',
-  'ai.admin.inspect', 'ai.admin.settings.update',
+  'telegram.bot.settings.get',
+  'ai.admin.inspect',
 ]);
 export function aiInteractiveBudget(): AiBudget {
   return { maxToolCalls: 24, maxDurationMs: 120_000 };

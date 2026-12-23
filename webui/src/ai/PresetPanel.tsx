@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { aiDefaultTools, aiInteractiveBudget, MAX_AI_INPUT_TOKENS, MAX_AI_OUTPUT_TOKENS, type AiPreset, type AiReasoningEffort, type AiSettings } from '../../../shared/schemas/ai';
+import { defaultPresetTools, isSpecialistPreset, aiInteractiveBudget, MAX_AI_INPUT_TOKENS, MAX_AI_OUTPUT_TOKENS, type AiPreset, type AiReasoningEffort, type AiSettings } from '../../../shared/schemas/ai';
 import { aiProviderModelsResultSchema } from '../../../shared/schemas/ai-admin';
 import { errorCode, query } from '../api';
 import { MiuixSelect } from '../MiuixSelect';
@@ -157,6 +157,7 @@ export function PresetPanel({
     if (parsedOutputTokens === null) { setFormError(t('ai.presets.invalidTokens')); return; }
     const selectedProvider = settings.providers.find(item => item.id === providerId);
     const existing = editing !== 'new' ? settings.presets.find(item => item.id === editing) : undefined;
+    const fallbackChatPreset = settings.presets.find(item => !isSpecialistPreset(item));
     const preset: AiPreset = {
       ...(existing?.retention && selectedProvider?.protocol === 'anthropic-messages' ? { retention: existing.retention } : {}),
       ...(existing?.imageGeneration && selectedProvider?.protocol === 'openai-responses' && outputs.includes('image') ? { imageGeneration: existing.imageGeneration } : {}),
@@ -165,7 +166,7 @@ export function PresetPanel({
       providerId,
       model: trimmedModel,
       ...(system.trim() ? { system: system.trim() } : {}),
-      tools: existing ? [...existing.tools] : [...(settings.presets[0]?.tools ?? aiDefaultTools)],
+      tools: existing ? [...existing.tools] : defaultPresetTools({ outputCapabilities: outputs, callable }, fallbackChatPreset?.tools),
       inputCapabilities: inputs,
       outputCapabilities: outputs,
       budget: {

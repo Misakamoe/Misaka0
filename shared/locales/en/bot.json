@@ -422,6 +422,8 @@
     "statusChoices": "Sending options…",
     "statusFile": "Sending file…",
     "statusFileDetail": "Sending file: {{detail}}",
+    "statusToolsLoad": "Loading tools on demand…",
+    "statusToolsLoadDetail": "Loading tools: {{detail}}",
     "statusSandboxUpload": "Uploading file to sandbox…",
     "statusSandboxUploadDetail": "Uploading to sandbox: {{detail}}",
     "statusSandboxDownload": "Downloading file from sandbox…",

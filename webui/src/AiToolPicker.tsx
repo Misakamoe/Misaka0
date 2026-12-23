@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ErrorCode } from '../../shared/schemas';
-import { aiDefaultTools } from '../../shared/schemas/ai';
+import { aiConfigWriteTools, aiCoreTools, aiDefaultTools } from '../../shared/schemas/ai';
 import type { AiToolCatalog } from '../../shared/schemas/ai-admin';
 
 export interface AiToolPickerState {
@@ -9,10 +9,27 @@ export interface AiToolPickerState {
   loading: boolean;
   error?: ErrorCode;
   searchConfigured: boolean;
+  configWriteEnabled?: boolean;
+  crossSessionEnabled?: boolean;
   reload(): void;
 }
 
-const groupOrder = ['search', 'emby', 'sauce', 'remind', 'rate', 'weather', 'rss', 'sticker', 'subconv', 'relay', 'memory', 'skills', 'mcp', 'sandbox', 'automation', 'alias', 'core', 'ai', 'other'];
+const groupOrder = [
+  'ai', 'search', 'memory', 'sandbox', 'skills', 'mcp',
+  'remind', 'automation', 'weather', 'rate',
+  'emby', 'sauce', 'rss', 'sticker', 'subconv',
+  'shuo', 'relay', 'alias', 'core', 'other',
+];
+const coreIndex = new Map(aiCoreTools.map((tool, index) => [tool, index]));
+const configWriteSet = new Set(aiConfigWriteTools);
+const isConfigReadTool = (toolId: string) => /(?:^|\.)(?:config|settings|provider)\.(?:get|schema)$/.test(toolId) || toolId === 'ai.admin.inspect';
+function toolRank(toolId: string): number {
+  const core = coreIndex.get(toolId);
+  if (core !== undefined) return core;
+  if (configWriteSet.has(toolId)) return 2000;
+  if (isConfigReadTool(toolId)) return 1000;
+  return 500;
+}
 
 interface AiToolSelectorProps {
   id: string;
@@ -43,7 +60,9 @@ export function AiToolSelector({ id, value, onChange, disabled, state }: AiToolS
   const known = new Set(items.map(item => item.id));
   const unknown = selected.filter(item => !known.has(item) && matches(item));
   const defaults = aiDefaultTools.filter(tool => known.size ? known.has(tool) : true).slice(0, limit);
+  const corePreset = aiCoreTools.filter(tool => known.size ? known.has(tool) : true).slice(0, limit);
   const isDefault = selected.length === defaults.length && defaults.every(tool => selected.includes(tool));
+  const isCoreOnly = selected.length === corePreset.length && corePreset.every(tool => selected.includes(tool));
   function toggle(tool: string, checked: boolean) {
     if (locked) return;
     if (!checked) onChange(selected.filter(item => item !== tool));
@@ -78,7 +97,11 @@ export function AiToolSelector({ id, value, onChange, disabled, state }: AiToolS
     <div className="ai-tool-selection">
       <label><input type="checkbox" checked={selectedOnly} onChange={event => setSelectedOnly(event.target.checked)} />{t('ai.toolPicker.selectedOnly')}</label>
       <span id={`${id}-count`} className="help" aria-live="polite">{t('ai.toolPicker.selected', { selected: selected.length, limit })}</span>
-      <button type="button" disabled={locked || Boolean(state?.loading || state?.error) || isDefault} onClick={() => onChange(defaults)}>{t('ai.toolPicker.resetDefaults')}</button>
+      <div className="ai-tool-quick-actions">
+        <button type="button" disabled={locked || Boolean(state?.loading || state?.error) || isCoreOnly} onClick={() => onChange(corePreset)}>{t('ai.toolPicker.selectCore')}</button>
+        <button type="button" disabled={locked || Boolean(state?.loading || state?.error) || isDefault} onClick={() => onChange(defaults)}>{t('ai.toolPicker.resetDefaults')}</button>
+        <button type="button" disabled={locked || selected.length === 0} onClick={() => onChange([])}>{t('ai.toolPicker.clearAll')}</button>
+      </div>
     </div>
     {selected.length >= limit && <p className="help">{t('ai.toolPicker.atLimit', { limit })}</p>}
     {state?.loading && <p role="status" className="help">{t('ai.toolPicker.loading')}</p>}
@@ -100,8 +123,11 @@ export function AiToolSelector({ id, value, onChange, disabled, state }: AiToolS
         </div>
       </section>}
       {groups.map(group => {
-        const groupItems = filtered.filter(item => item.group === group);
+        const groupItems = filtered
+          .filter(item => item.group === group)
+          .sort((left, right) => toolRank(left.id) - toolRank(right.id) || left.id.localeCompare(right.id));
         const groupIds = groupItems.map(item => item.id);
+        const hasConfigWrite = groupItems.some(item => configWriteSet.has(item.id));
         const selectedCount = groupIds.filter(toolId => selected.includes(toolId)).length;
         const allSelected = groupItems.length > 0 && selectedCount === groupItems.length;
         const partial = selectedCount > 0 && !allSelected;
@@ -129,13 +155,20 @@ export function AiToolSelector({ id, value, onChange, disabled, state }: AiToolS
           {isOpen && <div className="ai-tool-group-body">
             {group === 'search' && !state?.searchConfigured && <p className="help">{t('ai.toolPicker.searchSetup')}</p>}
             {['skills', 'mcp'].includes(group) && <p className="help">{t('ai.toolPicker.extensionSetup')}</p>}
+            {group === 'ai' && state?.crossSessionEnabled === false && <p className="help">{t('ai.toolPicker.crossSessionSetup')}</p>}
+            {hasConfigWrite && state?.configWriteEnabled === false && <p className="help">{t('ai.toolPicker.configWriteSetup')}</p>}
             {groupItems.map(item => {
               const checked = selected.includes(item.id);
+              const isCore = coreIndex.has(item.id);
+              const isConfigWrite = configWriteSet.has(item.id);
               return <label key={item.id} className="ai-tool-option" data-effect={item.effect}>
                 <input type="checkbox" aria-label={name(item.id)} aria-describedby={`${id}-${item.id}-details`} checked={checked}
                   disabled={locked || !checked && (state?.loading || Boolean(state?.error) || selected.length >= limit)} onChange={event => toggle(item.id, event.target.checked)} />
                 <span><span className="ai-tool-name">{name(item.id)}</span><span id={`${id}-${item.id}-details`} className="ai-tool-details">
-                  <code>{item.id}</code><span className="ai-tool-badges"><span>{t(`ai.toolPicker.effects.${item.effect}`)}</span>
+                  <code>{item.id}</code><span className="ai-tool-badges">
+                    {isCore && <span>{t('ai.toolPicker.badges.core')}</span>}
+                    {isConfigWrite && <span>{t('ai.toolPicker.badges.configWrite')}</span>}
+                    <span>{t(`ai.toolPicker.effects.${item.effect}`)}</span>
                     <span>{t(item.scopes.length > 1 ? 'ai.toolPicker.scopes.both' : `ai.toolPicker.scopes.${item.scopes[0]}`)}</span>
                     {item.permission !== 'any' && <span>{t(`ai.toolPicker.permissions.${item.permission}`)}</span>}
                     {item.approval !== 'none' && <span>{t(`ai.toolPicker.approvals.${item.approval}`)}</span>}

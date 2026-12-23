@@ -197,12 +197,19 @@
     },
     "toolPicker": {
       "title": "工具",
-      "help": "勾选该预设允许调用的工具",
+      "help": "勾选该预设允许调用的工具。高频核心工具默认常驻，其余低频工具会在运行时自动按需加载以节省上下文 Token。",
       "search": "搜索工具",
       "reload": "刷新列表",
       "selectedOnly": "仅看已选",
       "selected": "已选 {{selected}} / {{limit}}",
+      "selectCore": "仅选高频核心",
       "resetDefaults": "恢复默认",
+      "clearAll": "清空",
+      "targetPreset": "应用范围",
+      "targetPresetHelp": "默认仅作用于常规对话预设，不会给可调用子预设或纯出图预设注入工具；也可切换为单个预设单独调整。",
+      "allChatPresets": "全部常规对话预设（{{count}} 个）",
+      "presetToolCount": "{{count}} 个工具",
+      "specialistTag": "专用子预设",
       "loading": "加载工具列表中...",
       "loadFailed": "工具列表加载失败",
       "atLimit": "最多选择 {{limit}} 个工具",
@@ -214,6 +221,12 @@
       "noMatches": "没有匹配的工具",
       "searchSetup": "需在「限额与搜索」中启用联网搜索",
       "extensionSetup": "需先在「技能 / MCP」页完成对应配置",
+      "crossSessionSetup": "历史会话读取 / 搜索需在「其他」中开启「跨会话读取与搜索」后才会生效",
+      "configWriteSetup": "标记为「配置修改」的工具需在「其他」中开启「允许 AI 修改配置」后才会生效",
+      "badges": {
+        "core": "高频常驻",
+        "configWrite": "配置修改"
+      },
       "groups": {
         "search": "联网搜索",
         "remind": "闹钟提醒",
@@ -405,7 +418,10 @@
       "sessionModeHelp": "滚动窗口会持续复用当前会话并自动截取近期上下文；每天自动新开会在跨日首条消息时新建以当天日期（YYYY-MM-DD）命名的会话。",
       "crossSessionTitle": "跨会话读取与搜索",
       "crossSessionHelp": "默认关闭。开启后，AI 可调用工具列出、搜索并读取历史会话内容；私聊仅限本人会话，群聊仅限本群会话，不会跨用户或跨群组访问。",
-      "crossSessionToggle": "允许 AI 跨会话读取 / 搜索历史会话"
+      "crossSessionToggle": "允许 AI 跨会话读取 / 搜索历史会话",
+      "configWriteTitle": "AI 修改配置权限",
+      "configWriteHelp": "默认关闭。开启后，私聊超管会话中的 AI 才可调用配置修改类工具（AI 设置、核心设置、Bot 设置、沙箱、天气/汇率数据源、Emby、搜图、说说、中继与别名修改；高风险写入仍需人工确认）。关闭时即使预设已勾选也会自动隐藏并拦截。",
+      "configWriteToggle": "允许 AI 调用配置修改类工具"
     },
     "title": "御坂网络 AI",
     "status": "御坂网络状态",

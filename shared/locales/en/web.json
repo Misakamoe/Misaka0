@@ -197,12 +197,19 @@
     },
     "toolPicker": {
       "title": "Allowed Tools",
-      "help": "Select tools this preset can call.",
+      "help": "Select tools this preset can call. High-frequency core tools stay loaded, while remaining low-frequency tools are deferred and loaded on demand to save context tokens.",
       "search": "Search tools",
       "reload": "Reload",
       "selectedOnly": "Selected only",
       "selected": "{{selected}} / {{limit}} selected",
+      "selectCore": "Core only",
       "resetDefaults": "Reset defaults",
+      "clearAll": "Clear all",
+      "targetPreset": "Applies to",
+      "targetPresetHelp": "Defaults to regular chat presets without adding tools to callable or image-only presets. Switch to a single preset to customize it individually.",
+      "allChatPresets": "All chat presets ({{count}})",
+      "presetToolCount": "{{count}} tools",
+      "specialistTag": "Specialist",
       "loading": "Loading tools...",
       "loadFailed": "Failed to load tools.",
       "atLimit": "Maximum {{limit}} tools allowed.",
@@ -214,6 +221,12 @@
       "noMatches": "No matching tools.",
       "searchSetup": "Enable web search in Limits & Search.",
       "extensionSetup": "Configure this first in the Skills / MCP tabs",
+      "crossSessionSetup": "Past conversation history tools require enabling Cross-session read & search in Other.",
+      "configWriteSetup": "Tools marked Config write require enabling AI configuration changes in Other.",
+      "badges": {
+        "core": "Always loaded",
+        "configWrite": "Config write"
+      },
       "groups": {
         "search": "Web Search",
         "remind": "Reminders",
@@ -405,7 +418,10 @@
       "sessionModeHelp": "Rolling window keeps reusing the current conversation and trims context to recent turns; Auto-new daily creates a fresh conversation named with the date (YYYY-MM-DD) on the first message of each new day.",
       "crossSessionTitle": "Cross-session read & search",
       "crossSessionHelp": "Off by default. When enabled, AI can list, search, and read earlier conversations within strict isolation (only this user's private chats in DM, or only the current group in group chats).",
-      "crossSessionToggle": "Allow AI tools to read / search past conversations"
+      "crossSessionToggle": "Allow AI tools to read / search past conversations",
+      "configWriteTitle": "AI configuration changes",
+      "configWriteHelp": "Off by default. When enabled, private superadmin AI sessions may call configuration-writing tools (AI settings, core settings, Telegram Bot settings, sandbox, weather/rate providers, Emby, Sauce, Shuo, relay, and aliases; human confirmation still applies). When off, these tools are hidden and blocked even if selected on a preset.",
+      "configWriteToggle": "Allow AI tools to modify bot & module configuration"
     },
     "title": "Misaka Network AI",
     "status": "Misaka Network Status",

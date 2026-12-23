@@ -831,25 +831,25 @@ export class ActionExecutor {
       },
     });
     this.register({ ...aiAdmin, id: 'core.settings.get', input: emptyInputSchema, output: settingsSnapshotSchema, effect: 'read',
-      aiDescription: 'Read current saved and effective core bot settings with revision (private superadmin only).',
+      aiDescription: 'Read-only admin config: inspect saved and effective core bot settings (language, timezone, access mode) and revision (distinct from AI settings in ai.admin.inspect). Private superadmin only.',
       execute: () => this.services.configuration.settings() });
     this.register({ ...aiAdmin, id: 'core.settings.update', input: settingsUpdateSchema, output: settingsSnapshotSchema, effect: 'permission',
-      aiDescription: 'Propose an update to core bot settings using the current revision (private superadmin only; requires explicit confirmation).',
+      aiDescription: 'Modify core bot settings (language, timezone, access mode) at the current revision (distinct from AI settings in ai.admin.settings.update). Private superadmin only; requires explicit confirmation.',
       execute: (input, context) => this.services.configuration.updateSettings(input.settings, input.revision, context.signal) });
     this.register({ ...aiAdmin, id: 'core.settings.schema', input: emptyInputSchema,
       output: z.strictObject({ id: z.string(), schema_version: z.number().int(), nameKey: z.string(), descriptionKey: z.string(),
         schema: z.record(z.string(), z.unknown()), fields: z.record(z.string(), z.unknown()), order: z.array(z.string()) }),
       effect: 'read',
-      aiDescription: 'Read the JSON schema and field metadata for core bot settings (private superadmin only).',
+      aiDescription: 'Read-only metadata: inspect the JSON schema and field definitions for core bot settings (distinct from current values in core.settings.get). Private superadmin only.',
       execute: () => ({ ...coreSettingsMetadata, order: [...coreSettingsMetadata.order], schema: inputJsonSchema(coreSettingsSchema) }) });
     this.register({ ...aiAdmin, id: 'telegram.bot.settings.get', input: emptyInputSchema, output: telegramBotSettingsSchema, effect: 'read',
-      aiDescription: 'Read live Telegram Bot API 10.5 BotFullInfo settings: privacy mode (canReadAllGroupMessages), group join, inline mode, private forum topics & sidebar, guest/join-request queries, business/managed-bot flags (private superadmin only).',
+      aiDescription: 'Read-only Telegram Bot API config: inspect live Bot API 10.5 BotFullInfo settings (privacy mode, group join, inline mode, private forum topics & sidebar, guest/business flags). Private superadmin only.',
       execute: async (_input, context) => {
         if (!this.services.effects.getBotSettings) throw new AppError('UNAVAILABLE');
         return this.services.effects.getBotSettings(context.signal);
       } });
     this.register({ ...aiAdmin, id: 'telegram.bot.settings.update', input: telegramBotSettingsUpdateSchema, output: telegramBotSettingsSchema, effect: 'permission',
-      aiDescription: 'Update Telegram Bot API 10.5 bot settings via setMySettings (privacy mode, canJoinGroups, canCommunicateWithBots, hasTopicsEnabled, allowsUsersToCreateTopics, hasTopicSidebar, inline/callback modes; private superadmin only; requires explicit confirmation).',
+      aiDescription: 'Modify live Telegram Bot API 10.5 settings via setMySettings (privacy mode, canJoinGroups, canCommunicateWithBots, forum topics, inline/callback modes). Private superadmin only; requires explicit confirmation.',
       execute: async (input, context) => {
         if (!this.services.effects.updateBotSettings) throw new AppError('UNAVAILABLE');
         if (!Object.values(input).some(value => value !== undefined)) throw new AppError('INVALID_INPUT');

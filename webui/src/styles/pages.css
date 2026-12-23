@@ -790,9 +790,10 @@ input[type='file']::file-selector-button:hover {
 .ai-tool-search { display: flex; align-items: end; gap: 10px; }
 .ai-tool-search > div { flex: 1; min-width: 0; }
 .ai-tool-search button { flex-shrink: 0; }
+.ai-tool-scope { display: grid; gap: 6px; margin-bottom: 12px; }
 .ai-tool-selection { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-block: 12px; }
 .ai-tool-selection label { display: inline-flex; flex-direction: row-reverse; align-items: center; justify-content: flex-start; gap: 10px; margin: 0; padding: 6px 2px; cursor: pointer; font-size: .8rem; font-weight: 500; color: var(--text); }
-.ai-tool-selection button { margin-left: auto; }
+.ai-tool-quick-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
 .ai-tool-groups { display: grid; gap: 10px; overflow-wrap: anywhere; }
 .ai-tool-group {
   border: 1px solid var(--glass-outline);

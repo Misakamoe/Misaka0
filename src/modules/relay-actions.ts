@@ -11,10 +11,10 @@ export function registerRelayActions(executor: Pick<ActionExecutor, 'register'>,
   const common = { permission: 'self', scopes: ['private'], sources: ['telegram'], aiVisible: false, timeoutMs: 30_000 } as const;
   const owner = { ...common, permission: 'superadmin' } as const;
   executor.register({ ...owner, sources: ['telegram', 'http', 'ai'], aiVisible: true, id: 'relay.settings.get', input: emptyInputSchema, output: relaySettingsSchema, effect: 'read',
-    aiDescription: 'Read private visitor relay enabled status, owner binding state, and current revision. Available only to a configured superadministrator in a private chat.',
+    aiDescription: 'Read-only admin config: inspect private visitor relay enabled status, owner binding state, and current revision. Private superadmin only.',
     execute: (_input, context) => service.settings(context) });
   executor.register({ ...owner, sources: ['telegram', 'http', 'ai'], aiVisible: true, id: 'relay.settings.set', input: relaySettingsInputSchema, output: relaySettingsSchema, effect: 'personal_write',
-    aiDescription: 'Enable or disable private visitor relay at its current revision. Available only to a configured superadministrator in a private chat.',
+    aiDescription: 'Modify private visitor relay enabled/disabled setting at its current revision. Private superadmin only.',
     execute: (input, context) => service.configure(context, input) });
   executor.register({ ...owner, sources: ['telegram', 'http'], id: 'relay.contacts.list', input: relayListInputSchema, output: relayContactListSchema, effect: 'read',
     execute: (input, context) => service.list(context, input.page) });

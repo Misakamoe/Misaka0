@@ -422,6 +422,8 @@
     "statusChoices": "選択肢を送信中…",
     "statusFile": "ファイルを送信中…",
     "statusFileDetail": "ファイル送信中：{{detail}}",
+    "statusToolsLoad": "ツールをオンデマンド読み込み中…",
+    "statusToolsLoadDetail": "ツール読み込み中：{{detail}}",
     "statusSandboxUpload": "サンドボックスへアップロード中…",
     "statusSandboxUploadDetail": "サンドボックスへ送信中：{{detail}}",
     "statusSandboxDownload": "サンドボックスからダウンロード中…",

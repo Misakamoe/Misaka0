@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { aiPersonalSetupSchema, type AiPersonalSetup } from '../shared/schemas/ai-admin.js';
-import { aiDefaults, aiDefaultTools, aiInteractiveBudget, aiInteractiveDailyRuns, aiProtocolSchema } from '../shared/schemas/ai.js';
+import { aiCoreTools, aiDefaults, aiDefaultTools, aiInteractiveBudget, aiInteractiveDailyRuns, aiProtocolSchema } from '../shared/schemas/ai.js';
 import { ActionExecutor } from '../src/actions.js';
 import { AiService } from '../src/ai/service.js';
 import { AiStore } from '../src/ai/store.js';
@@ -166,8 +166,10 @@ describe('fresh personal setup transaction', () => {
     expect(f.store.getSettings().settings.limits.dailyRuns).toBe(aiInteractiveDailyRuns);
     expect(requests).toHaveLength(2); expect(post).toHaveBeenCalledTimes(2);
     expect(requests[0]!.system).toContain(buildMisakaSystemInstructions());
+    expect(requests[0]!.system).toContain('<deferred_tools>');
     expect(Buffer.byteLength(requests[0]!.system!)).toBeGreaterThan(2000);
-    expect(requests[0]!.tools!.map(tool => tool.name).sort()).toEqual([...aiDefaultTools].filter(id => !id.startsWith('remind.') && !id.startsWith('emby.') && !id.startsWith('sauce.') && !id.startsWith('sandbox.') && !id.startsWith('shuo.') && !id.startsWith('ai.history.') && id !== 'ai.preset.invoke').map(providerToolName).sort());
+    const expectedEager = [...aiCoreTools].filter(id => !id.startsWith('remind.') && !id.startsWith('emby.') && !id.startsWith('sauce.') && !id.startsWith('sandbox.') && !id.startsWith('shuo.') && !id.startsWith('ai.history.') && !id.startsWith('ai.mcp.') && id !== 'ai.preset.invoke');
+    expect(requests[0]!.tools!.map(tool => tool.name).sort()).toEqual([...expectedEager, 'ai.tools.load'].map(providerToolName).sort());
     expect(requests[0]!.tools!.find(tool => tool.name === providerToolName('weather.query'))!.inputSchema).toHaveProperty('properties.location.properties.latitude');
     expect(requests[1]!.system).toBe(requests[0]!.system); expect(requests[1]!.tools).toEqual(requests[0]!.tools);
     expect(requests[1]!.toolResults).toMatchObject([{ id: 'read-rate', result: { status: 'succeeded', data: { kind: 'converted', amount: '2', result: '2' } } },

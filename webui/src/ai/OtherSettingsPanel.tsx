@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { aiCrossSessionTools, type AiBusyPolicy, type AiSessionMode, type AiSettings } from '../../../shared/schemas/ai';
+import { aiConfigWriteTools, aiCrossSessionTools, isSpecialistPreset, type AiBusyPolicy, type AiSessionMode, type AiSettings } from '../../../shared/schemas/ai';
 import { errorCode } from '../api';
 import { MiuixSelect } from '../MiuixSelect';
 
@@ -16,11 +16,13 @@ export function OtherSettingsPanel({
   const initialBusyPolicy: AiBusyPolicy = settings.limits.busyPolicy ?? 'queue';
   const initialSessionMode: AiSessionMode = settings.conversations?.mode ?? 'rolling';
   const initialCrossSession = Boolean(settings.conversations?.crossSessionTools);
+  const initialAllowConfigWrite = Boolean(settings.tools?.allowConfigWrite);
   const initialRedactSecrets = Boolean(settings.privacy?.redactSecrets);
 
   const [busyPolicy, setBusyPolicy] = useState<AiBusyPolicy>(initialBusyPolicy);
   const [sessionMode, setSessionMode] = useState<AiSessionMode>(initialSessionMode);
   const [crossSessionTools, setCrossSessionTools] = useState(initialCrossSession);
+  const [allowConfigWrite, setAllowConfigWrite] = useState(initialAllowConfigWrite);
   const [redactSecrets, setRedactSecrets] = useState(initialRedactSecrets);
   const [formError, setFormError] = useState<string>();
 
@@ -28,6 +30,7 @@ export function OtherSettingsPanel({
     busyPolicy !== initialBusyPolicy
     || sessionMode !== initialSessionMode
     || crossSessionTools !== initialCrossSession
+    || allowConfigWrite !== initialAllowConfigWrite
     || redactSecrets !== initialRedactSecrets,
   );
 
@@ -39,11 +42,21 @@ export function OtherSettingsPanel({
     const nextLimits = { ...settings.limits };
     if (busyPolicy === 'queue') delete nextLimits.busyPolicy;
     else nextLimits.busyPolicy = busyPolicy;
-    const nextPresets = !initialCrossSession && crossSessionTools
+    const enableCrossSession = !initialCrossSession && crossSessionTools;
+    const enableConfigWrite = !initialAllowConfigWrite && allowConfigWrite;
+    const nextPresets = enableCrossSession || enableConfigWrite
       ? settings.presets.map(preset => {
+        if (isSpecialistPreset(preset) && preset.tools.length === 0) return preset;
         const tools = [...preset.tools];
-        for (const toolId of aiCrossSessionTools) {
-          if (!tools.includes(toolId) && tools.length < 128) tools.push(toolId);
+        if (enableCrossSession) {
+          for (const toolId of aiCrossSessionTools) {
+            if (!tools.includes(toolId) && tools.length < 128) tools.push(toolId);
+          }
+        }
+        if (enableConfigWrite) {
+          for (const toolId of aiConfigWriteTools) {
+            if (!tools.includes(toolId) && tools.length < 128) tools.push(toolId);
+          }
         }
         return { ...preset, tools };
       })
@@ -55,6 +68,7 @@ export function OtherSettingsPanel({
       limits: nextLimits,
       ...(redactSecrets || settings.privacy ? { privacy: { redactSecrets } } : {}),
       ...(hasConversations ? { conversations: { mode: sessionMode, crossSessionTools } } : {}),
+      ...(allowConfigWrite || settings.tools ? { tools: { allowConfigWrite } } : {}),
     };
     try {
       await onSave(next);
@@ -101,6 +115,17 @@ export function OtherSettingsPanel({
     </div>
 
     <div className="log-line" style={{ marginTop: 20 }}>
+      <h3>{t('ai.other.configWriteTitle')}</h3>
+      <p className="help" style={{ marginBottom: 12 }}>{t('ai.other.configWriteHelp')}</p>
+      <div className="ai-check-row">
+        <label>
+          <input type="checkbox" checked={allowConfigWrite} disabled={disabled} onChange={event => setAllowConfigWrite(event.target.checked)} />
+          {t('ai.other.configWriteToggle')}
+        </label>
+      </div>
+    </div>
+
+    <div className="log-line" style={{ marginTop: 20 }}>
       <h3>{t('ai.limits.privacyTitle')}</h3>
       <p className="help" style={{ marginBottom: 12 }}>{t('ai.limits.privacyHelp')}</p>
       <div className="ai-check-row">
@@ -118,6 +143,7 @@ export function OtherSettingsPanel({
           setBusyPolicy(initialBusyPolicy);
           setSessionMode(initialSessionMode);
           setCrossSessionTools(initialCrossSession);
+          setAllowConfigWrite(initialAllowConfigWrite);
           setRedactSecrets(initialRedactSecrets);
           setFormError(undefined);
         }}>{t('common:actions.cancel')}</button>}
