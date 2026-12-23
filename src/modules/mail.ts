@@ -2,7 +2,6 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { chmod } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { Parser } from 'htmlparser2';
 import {
   MAIL_DOMAIN_RE,
   MAIL_LOCAL_PART_RE,
@@ -121,32 +120,31 @@ export function extractEmailAddress(raw: string): string | undefined {
   return `${local}@${domain}`;
 }
 
+const BASIC_HTML_ENTITIES: Record<string, string> = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
+};
+
+function decodeHtmlEntities(input: string): string {
+  return input.replace(/&(?:#(\d+)|#x([0-9a-f]+)|([a-z]+));/gi, (match, dec?: string, hex?: string, named?: string) => {
+    if (dec) {
+      const code = Number.parseInt(dec, 10);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
+    }
+    if (hex) {
+      const code = Number.parseInt(hex, 16);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
+    }
+    return named ? (BASIC_HTML_ENTITIES[named.toLowerCase()] ?? match) : match;
+  });
+}
+
 export function htmlToPlainText(html: string): string {
-  let skipDepth = 0;
-  const parts: string[] = [];
-  const parser = new Parser({
-    onopentagname(name) {
-      const lower = name.toLowerCase();
-      if (lower === 'script' || lower === 'style' || lower === 'head') skipDepth += 1;
-      else if (['p', 'div', 'br', 'li', 'tr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr'].includes(lower)) {
-        parts.push('\n');
-      }
-    },
-    onclosetag(name) {
-      const lower = name.toLowerCase();
-      if (lower === 'script' || lower === 'style' || lower === 'head') skipDepth = Math.max(0, skipDepth - 1);
-      else if (['p', 'div', 'li', 'tr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(lower)) {
-        parts.push('\n');
-      }
-    },
-    ontext(text) {
-      if (skipDepth === 0) parts.push(text);
-    },
-  }, { decodeEntities: true });
-  parser.write(html);
-  parser.end();
-  return parts
-    .join('')
+  return decodeHtmlEntities(
+    html
+      .replace(/<(script|style|head)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
+      .replace(/<\/?(?:p|div|br|li|tr|h[1-6]|hr)\b[^>]*>/gi, '\n')
+      .replace(/<[^>]+>/g, ''),
+  )
     .replace(/\r\n?/g, '\n')
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
