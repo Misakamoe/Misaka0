@@ -1144,7 +1144,11 @@
       "notifyOff": "Notify Off",
       "delete": "Delete",
       "refresh": "Refresh",
-      "expiresAt": "Expires"
+      "expiresAt": "Expires",
+      "unread": "{{count}} unread",
+      "messageCount": "{{count}} messages",
+      "noSubject": "(No subject)",
+      "webhookWebHint": "Enable WebUI and set MISAKA_PUBLIC_BASE_URL for full HTTPS URL"
     }
   }
 }

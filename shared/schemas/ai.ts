@@ -107,7 +107,6 @@ export const aiCoreTools: readonly string[] = Object.freeze([
   'rate.convert',
   'emby.search',
   'sauce.search',
-  'mail.mailbox.list', 'mail.mailbox.create', 'mail.message.list', 'mail.message.get',
 ]);
 export function isSpecialistPreset(preset: Pick<AiPreset, 'outputCapabilities' | 'callable' | 'imageGeneration'>): boolean {
   return Boolean(preset.callable || preset.imageGeneration || !preset.outputCapabilities.includes('text'));

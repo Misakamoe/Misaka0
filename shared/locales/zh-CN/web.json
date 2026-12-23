@@ -1142,7 +1142,11 @@
       "notifyOff": "推送关",
       "delete": "删除",
       "refresh": "刷新",
-      "expiresAt": "过期"
+      "expiresAt": "过期",
+      "unread": "{{count}} 未读",
+      "messageCount": "{{count}} 封邮件",
+      "noSubject": "（无主题）",
+      "webhookWebHint": "需开启 WebUI 并配置 MISAKA_PUBLIC_BASE_URL 以生成完整 HTTPS 地址"
     }
   }
 }

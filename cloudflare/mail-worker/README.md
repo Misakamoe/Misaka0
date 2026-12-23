@@ -20,11 +20,12 @@
      - **Deploy command**：`npx wrangler deploy`
    - 点击 **Save and Deploy** 完成部署
 
-3. **填写 2 个环境变量（Secrets）**
-   - 进入刚部署好的 `misaka-mail-inbound` Worker → **Settings** → **Variables and Secrets** → **Add**：
-     - `MISAKA_MAIL_WEBHOOK_URL`（类型选 Secret 或 Text）：填入第 1 步复制的 Webhook 地址
-     - `MISAKA_MAIL_WEBHOOK_SECRET`（类型选 Secret）：填入第 1 步生成的 Webhook 密钥
+3. **填写 2 个环境变量（均选 Secret / 密钥）**
+   - 进入刚部署好的 Worker → **Settings** → **Variables and Secrets** → **Add**：
+     - `MISAKA_MAIL_WEBHOOK_URL`（类型选 **Secret / 密钥**，避免被 `wrangler deploy` 覆盖）：填入第 1 步复制的 Webhook 地址
+     - `MISAKA_MAIL_WEBHOOK_SECRET`（类型选 **Secret / 密钥**）：填入第 1 步生成的 Webhook 密钥
    - 保存生效
+   - 可选：在 **Settings → Builds → Build watch paths → Include paths** 填入 `cloudflare/mail-worker/**`，避免修改主项目代码时重复触发 Worker 构建
 
 4. **绑定 Cloudflare Email Routing**
    - 打开 Cloudflare Dashboard → 选择你的收件根域名 → **Email** → **Email Routing** → **Routing rules**

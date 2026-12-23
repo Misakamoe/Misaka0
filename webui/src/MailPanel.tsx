@@ -10,7 +10,7 @@ import type {
   MailMessageListResult,
 } from '../../shared/schemas/mail';
 import { formatDateTime } from '../../shared/time';
-import { errorCode, query } from './api';
+import { ApiError, errorCode, query } from './api';
 import { MiuixSelect } from './MiuixSelect';
 import { NumberInput } from './NumberInput';
 import { TransientStatus } from './TransientStatus';
@@ -27,15 +27,15 @@ function parseDomainsText(raw: string): string[] {
 
 export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void; timeZone: string }) {
   const { t, i18n } = useTranslation();
-  const [tab, setTab] = useState<'inbox' | 'settings'>('inbox');
+  const [tab, setTab] = useState<'settings' | 'inbox'>('settings');
   const [config, setConfig] = useState<MailConfigView>();
   const [mailboxes, setMailboxes] = useState<Mailbox[]>([]);
   const [messages, setMessages] = useState<MailMessageListResult>();
   const [selectedMailboxId, setSelectedMailboxId] = useState<string>('');
   const [selectedMessage, setSelectedMessage] = useState<MailMessageDetail>();
-  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ErrorCode>();
+  const [errorFields, setErrorFields] = useState<string[]>();
   const [saved, setSaved] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string>();
 
@@ -57,7 +57,7 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
   const [createLabel, setCreateLabel] = useState('');
   const [createTtl, setCreateTtl] = useState(60);
 
-  const locale = (i18n.resolvedLanguage ?? 'zh-CN') as 'en' | 'zh-CN' | 'zh-TW' | 'ja';
+  const locale = (i18n.resolvedLanguage ?? i18n.language ?? 'zh-CN') as 'en' | 'zh-CN' | 'zh-TW' | 'ja';
   const formatTs = (iso: string) => formatDateTime(iso, locale, timeZone);
 
   const copyText = (key: string, text: string) => {
@@ -65,6 +65,11 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
       setCopiedKey(key);
       window.setTimeout(() => setCopiedKey(current => current === key ? undefined : current), 1800);
     }).catch(() => undefined);
+  };
+
+  const applyError = (failure: unknown) => {
+    setError(failure instanceof ApiError ? failure.code : errorCode(failure));
+    setErrorFields(failure instanceof ApiError && failure.fields?.length ? failure.fields : undefined);
   };
 
   const applyConfig = (cfg: MailConfigView) => {
@@ -92,17 +97,14 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
   }, []);
 
   const loadAll = useCallback(async () => {
-    setLoading(true);
     setError(undefined);
+    setErrorFields(undefined);
     try {
       const cfg = await query<MailConfigView>('/api/mail/config');
       applyConfig(cfg);
-      if (!cfg.enabled || cfg.domains.length === 0) setTab('settings');
       await loadInboxData(selectedMailboxId);
     } catch (failure) {
-      setError(errorCode(failure));
-    } finally {
-      setLoading(false);
+      applyError(failure);
     }
   }, [loadInboxData, selectedMailboxId]);
 
@@ -130,9 +132,10 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
 
   async function saveSettings(event: FormEvent) {
     event.preventDefault();
-    if (!config) return;
+    if (!config || busy || !dirty) return;
     setBusy(true);
     setError(undefined);
+    setErrorFields(undefined);
     setSaved(false);
     try {
       const updated = await query<MailConfigView>('/api/mail/config', 'PUT', {
@@ -150,7 +153,7 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
       applyConfig(updated);
       setSaved(true);
     } catch (failure) {
-      setError(errorCode(failure));
+      applyError(failure);
     } finally {
       setBusy(false);
     }
@@ -160,6 +163,7 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
     event.preventDefault();
     setBusy(true);
     setError(undefined);
+    setErrorFields(undefined);
     try {
       await query<Mailbox>('/api/mail/mailboxes', 'POST', {
         kind: createKind,
@@ -172,7 +176,7 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
       setCreateLabel('');
       await loadInboxData(selectedMailboxId);
     } catch (failure) {
-      setError(errorCode(failure));
+      applyError(failure);
     } finally {
       setBusy(false);
     }
@@ -185,7 +189,7 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
       await query<Mailbox>('/api/mail/mailboxes', 'PUT', { id: box.id, notify: !box.notify });
       await loadInboxData(selectedMailboxId);
     } catch (failure) {
-      setError(errorCode(failure));
+      applyError(failure);
     } finally {
       setBusy(false);
     }
@@ -201,7 +205,7 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
       if (selectedMessage?.mailboxId === id) setSelectedMessage(undefined);
       await loadInboxData(nextFilter);
     } catch (failure) {
-      setError(errorCode(failure));
+      applyError(failure);
     } finally {
       setBusy(false);
     }
@@ -215,7 +219,7 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
       setSelectedMessage(detail);
       await loadInboxData(selectedMailboxId);
     } catch (failure) {
-      setError(errorCode(failure));
+      applyError(failure);
     } finally {
       setBusy(false);
     }
@@ -229,40 +233,42 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
       if (selectedMessage?.id === id) setSelectedMessage(undefined);
       await loadInboxData(selectedMailboxId);
     } catch (failure) {
-      setError(errorCode(failure));
+      applyError(failure);
     } finally {
       setBusy(false);
     }
   }
 
-  if (loading && !config) {
-    return <section className="ai-panel"><p className="muted">{t('common:loading')}</p></section>;
+  if (!config) {
+    return error
+      ? <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p><button type="button" onClick={() => void loadAll()}>{t('common:actions.retry')}</button></div>
+      : <p className="loading" role="status">{t('state.loading')}</p>;
   }
+
+  const secretSource = config.webhookSecretSource ?? (config.hasWebhookSecret ? 'saved' : 'none');
 
   return (
     <section className="ai-panel">
-      <div className="panel-header">
-        <div>
-          <h2>{t('modules.mailName')}</h2>
-          <p className="muted">{t('moduleConfig.mail.help')}</p>
-        </div>
-        <div className="button-row">
-          <button type="button" className={tab === 'inbox' ? 'primary' : 'secondary'} onClick={() => setTab('inbox')}>
-            {t('moduleConfig.mail.tabInbox')}
-          </button>
-          <button type="button" className={tab === 'settings' ? 'primary' : 'secondary'} onClick={() => setTab('settings')}>
+      <h2>{t('modules.mailName')}</h2>
+      <p className="help">{t('moduleConfig.mail.help')}</p>
+      {error && <p role="alert" className="notice error">{t(`common:errors.${error}`)}{errorFields?.length ? ` (${errorFields.join(', ')})` : ''}</p>}
+      {saved && <TransientStatus>{t('state.saved')}</TransientStatus>}
+
+      <div className="ai-pill-row" style={{ justifyContent: 'space-between', marginBottom: 16 }}>
+        <div className="ai-tabs" role="tablist" style={{ marginBottom: 0 }}>
+          <button type="button" role="tab" aria-selected={tab === 'settings'} onClick={() => setTab('settings')}>
             {t('moduleConfig.mail.tabSettings')}
           </button>
-          <button type="button" className="secondary" disabled={busy} onClick={() => void loadAll()}>
-            {t('moduleConfig.mail.refresh')}
+          <button type="button" role="tab" aria-selected={tab === 'inbox'} onClick={() => setTab('inbox')}>
+            {t('moduleConfig.mail.tabInbox')}
           </button>
         </div>
+        <button type="button" disabled={busy} onClick={() => void loadAll()}>
+          {t('moduleConfig.mail.refresh')}
+        </button>
       </div>
 
-      {error && <p className="error" role="alert">{t(`errors.${error}`, { defaultValue: error })}</p>}
-      {saved && <TransientStatus>{t('common:saved')}</TransientStatus>}
-
-      {tab === 'settings' && config && (
+      {tab === 'settings' && (
         <form noValidate onSubmit={saveSettings}>
           <div className="ai-form-grid">
             <div className="full">
@@ -310,23 +316,28 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
                 {t('moduleConfig.mail.notifyByDefault')}
               </label>
             </div>
-            {config.webhookUrl && (
-              <div className="full">
-                <label htmlFor="mail-webhook-url">{t('moduleConfig.mail.webhookUrl')}</label>
-                <div className="button-row">
-                  <input id="mail-webhook-url" type="text" readOnly value={config.webhookUrl} style={{ flex: 1 }} />
-                  <button type="button" className="secondary" onClick={() => copyText('webhookUrl', config.webhookUrl!)}>
-                    {copiedKey === 'webhookUrl' ? t('moduleConfig.mail.copied') : t('moduleConfig.mail.copy')}
-                  </button>
-                </div>
-              </div>
-            )}
             <div className="full">
-              <label htmlFor="mail-webhook-secret">{t('moduleConfig.mail.webhookSecret')}</label>
-              <div className="button-row">
+              <label htmlFor="mail-webhook-url">{t('moduleConfig.mail.webhookUrl')}</label>
+              <div className="ai-pill-row" style={{ flexWrap: 'nowrap' }}>
+                <input id="mail-webhook-url" type="text" readOnly value={config.webhookUrl ?? '/webhooks/mail/inbound'} style={{ flex: 1 }} />
+                <button type="button" onClick={() => copyText('webhookUrl', config.webhookUrl ?? '/webhooks/mail/inbound')}>
+                  {copiedKey === 'webhookUrl' ? t('moduleConfig.mail.copied') : t('moduleConfig.mail.copy')}
+                </button>
+              </div>
+              {!config.webhookUrl && <p className="help">{t('moduleConfig.mail.webhookWebHint')}</p>}
+            </div>
+            <div className="full">
+              <label className="field-label-row" htmlFor="mail-webhook-secret">
+                <span>{t('moduleConfig.mail.webhookSecret')}</span>
+                <span className={`state-badge ${secretSource === 'none' ? '' : 'state-running'}`}>
+                  {t(`moduleConfig.providerSource.${secretSource}`)}
+                </span>
+              </label>
+              <div className="ai-pill-row" style={{ flexWrap: 'nowrap' }}>
                 <input
                   id="mail-webhook-secret"
                   type="text"
+                  autoComplete="off"
                   value={webhookSecret}
                   maxLength={256}
                   disabled={busy}
@@ -334,11 +345,11 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
                   onChange={e => { setWebhookSecret(e.target.value); setClearWebhookSecret(false); setSaved(false); }}
                   style={{ flex: 1 }}
                 />
-                <button type="button" className="secondary" disabled={busy} onClick={() => { setWebhookSecret(generateHexSecret(24)); setClearWebhookSecret(false); setSaved(false); }}>
+                <button type="button" disabled={busy} onClick={() => { setWebhookSecret(generateHexSecret(24)); setClearWebhookSecret(false); setSaved(false); }}>
                   {t('moduleConfig.mail.generateSecret')}
                 </button>
                 {webhookSecret && (
-                  <button type="button" className="secondary" onClick={() => copyText('secret', webhookSecret)}>
+                  <button type="button" onClick={() => copyText('secret', webhookSecret)}>
                     {copiedKey === 'secret' ? t('moduleConfig.mail.copied') : t('moduleConfig.mail.copy')}
                   </button>
                 )}
@@ -353,14 +364,17 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
               </div>
             )}
           </div>
-          <div className="form-actions">
-            <button type="submit" className="primary" disabled={!dirty || busy}>{t('common:save')}</button>
+          <div className="form-footer" data-dirty={dirty ? 'true' : undefined}>
+            <span className="help">{dirty ? t('state.unsaved') : ''}</span>
+            <div className="ai-pill-row">
+              <button type="submit" className="primary" disabled={busy || !dirty}>{t('common:actions.save')}</button>
+            </div>
           </div>
         </form>
       )}
 
-      {tab === 'inbox' && config && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+      {tab === 'inbox' && (
+        <div style={{ display: 'grid', gap: 20 }}>
           <form noValidate onSubmit={handleCreateMailbox} className="ai-form-grid">
             <div>
               <label htmlFor="mail-create-kind">{t('moduleConfig.mail.createMailbox')}</label>
@@ -406,7 +420,7 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
               <label htmlFor="mail-create-label">{t('moduleConfig.mail.label')}</label>
               <input id="mail-create-label" type="text" value={createLabel} maxLength={64} disabled={busy} onChange={e => setCreateLabel(e.target.value)} />
             </div>
-            <div style={{ display: 'flex', alignItems: 'flex-end' }}>
+            <div className="full">
               <button type="submit" className="primary" disabled={busy || !config.enabled || config.domains.length === 0 || (createKind === 'permanent' && !createLocalPart.trim())}>
                 {t('moduleConfig.mail.create')}
               </button>
@@ -414,87 +428,81 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
           </form>
 
           <div>
-            <h3>{t('moduleConfig.mail.mailboxes')} ({mailboxes.length})</h3>
+            <div className="ai-card-head">
+              <div className="ai-card-title">
+                <h3>{t('moduleConfig.mail.mailboxes')} ({mailboxes.length})</h3>
+              </div>
+              {selectedMailboxId && (
+                <button type="button" onClick={() => { setSelectedMailboxId(''); void loadInboxData(''); }}>
+                  {t('moduleConfig.mail.allMailboxes')}
+                </button>
+              )}
+            </div>
             {mailboxes.length === 0 ? (
-              <p className="muted">{t('moduleConfig.mail.noMailboxes')}</p>
+              <p className="help">{t('moduleConfig.mail.noMailboxes')}</p>
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                <div className="button-row">
-                  <button
-                    type="button"
-                    className={selectedMailboxId === '' ? 'primary' : 'secondary'}
-                    onClick={() => { setSelectedMailboxId(''); void loadInboxData(''); }}
-                  >
-                    {t('moduleConfig.mail.allMailboxes')}
-                  </button>
-                </div>
+              <div className="ai-card-list">
                 {mailboxes.map(box => (
-                  <div
+                  <article
                     key={box.id}
-                    className="card"
-                    style={{
-                      padding: '0.75rem',
-                      display: 'flex',
-                      flexWrap: 'wrap',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: '0.5rem',
-                      borderColor: selectedMailboxId === box.id ? 'var(--accent)' : undefined,
-                    }}
+                    className="ai-card"
+                    style={{ borderColor: selectedMailboxId === box.id ? 'var(--accent)' : undefined }}
                   >
-                    <div style={{ cursor: 'pointer', flex: 1, minWidth: '180px' }} onClick={() => { setSelectedMailboxId(box.id); void loadInboxData(box.id); }}>
-                      <strong><code>{box.address}</code></strong>
-                      <div className="muted" style={{ fontSize: '0.85em' }}>
-                        {box.kind === 'permanent' ? t('moduleConfig.mail.kindPermanent') : t('moduleConfig.mail.kindTemporary')}
-                        {box.label ? ` · ${box.label}` : ''}
-                        {` · ${box.messageCount} (${box.unreadCount} unread)`}
-                        {box.expiresAt ? ` · ${t('moduleConfig.mail.expiresAt')}: ${formatTs(box.expiresAt)}` : ''}
+                    <div className="ai-card-head">
+                      <div className="ai-card-title" style={{ cursor: 'pointer' }} onClick={() => { setSelectedMailboxId(box.id); void loadInboxData(box.id); }}>
+                        <h3><code>{box.address}</code></h3>
+                        <span className="ai-pill">{box.kind === 'permanent' ? t('moduleConfig.mail.kindPermanent') : t('moduleConfig.mail.kindTemporary')}</span>
+                        {box.unreadCount > 0 && <span className="ai-pill ok">{t('moduleConfig.mail.unread', { count: box.unreadCount })}</span>}
+                      </div>
+                      <div className="ai-pill-row">
+                        <button type="button" onClick={() => copyText(`box:${box.id}`, box.address)}>
+                          {copiedKey === `box:${box.id}` ? t('moduleConfig.mail.copied') : t('moduleConfig.mail.copy')}
+                        </button>
+                        <button type="button" disabled={busy} onClick={() => void handleToggleNotify(box)}>
+                          {box.notify ? t('moduleConfig.mail.notifyOn') : t('moduleConfig.mail.notifyOff')}
+                        </button>
+                        <button type="button" className="danger-text" disabled={busy} onClick={() => void handleDeleteMailbox(box.id)}>
+                          {t('common:actions.delete')}
+                        </button>
                       </div>
                     </div>
-                    <div className="button-row">
-                      <button type="button" className="secondary" onClick={() => copyText(`box:${box.id}`, box.address)}>
-                        {copiedKey === `box:${box.id}` ? t('moduleConfig.mail.copied') : t('moduleConfig.mail.copy')}
-                      </button>
-                      <button type="button" className="secondary" disabled={busy} onClick={() => void handleToggleNotify(box)}>
-                        {box.notify ? t('moduleConfig.mail.notifyOn') : t('moduleConfig.mail.notifyOff')}
-                      </button>
-                      <button type="button" className="danger" disabled={busy} onClick={() => void handleDeleteMailbox(box.id)}>
-                        {t('moduleConfig.mail.delete')}
-                      </button>
+                    <div className="ai-card-meta">
+                      <span>{t('moduleConfig.mail.messageCount', { count: box.messageCount })}</span>
+                      {box.label && <span>{box.label}</span>}
+                      {box.expiresAt && <span>{t('moduleConfig.mail.expiresAt')}: {formatTs(box.expiresAt)}</span>}
                     </div>
-                  </div>
+                  </article>
                 ))}
               </div>
             )}
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 16, alignItems: 'start' }}>
             <div>
               <h3>{t('moduleConfig.mail.inbox')} ({messages?.total ?? 0})</h3>
               {!messages || messages.items.length === 0 ? (
-                <p className="muted">{t('moduleConfig.mail.noMessages')}</p>
+                <p className="help">{t('moduleConfig.mail.noMessages')}</p>
               ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                <div className="ai-card-list">
                   {messages.items.map(msg => (
-                    <div
+                    <article
                       key={msg.id}
-                      className="card"
-                      style={{
-                        padding: '0.75rem',
-                        cursor: 'pointer',
-                        borderColor: selectedMessage?.id === msg.id ? 'var(--accent)' : undefined,
-                      }}
+                      className="ai-card"
+                      style={{ cursor: 'pointer', borderColor: selectedMessage?.id === msg.id ? 'var(--accent)' : undefined }}
                       onClick={() => void handleOpenMessage(msg.id)}
                     >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem' }}>
-                        <strong>{msg.isRead ? '' : '• '}{msg.subject || '(No subject)'}</strong>
-                        {msg.verificationCode && <code>{msg.verificationCode}</code>}
+                      <div className="ai-card-head">
+                        <div className="ai-card-title">
+                          <h3>{msg.isRead ? '' : '• '}{msg.subject || t('moduleConfig.mail.noSubject')}</h3>
+                          {msg.verificationCode && <span className="ai-pill ok">{msg.verificationCode}</span>}
+                        </div>
                       </div>
-                      <div className="muted" style={{ fontSize: '0.85em' }}>
-                        {msg.fromName ? `${msg.fromName} <${msg.fromAddress}>` : msg.fromAddress} → {msg.mailboxAddress}
+                      <div className="ai-card-meta">
+                        <span>{msg.fromName ? `${msg.fromName} <${msg.fromAddress}>` : msg.fromAddress}</span>
+                        <span>→ {msg.mailboxAddress}</span>
+                        <span>{formatTs(msg.receivedAt)}</span>
                       </div>
-                      <div className="muted" style={{ fontSize: '0.8em' }}>{formatTs(msg.receivedAt)}</div>
-                    </div>
+                    </article>
                   ))}
                 </div>
               )}
@@ -502,37 +510,39 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
 
             <div>
               {selectedMessage ? (
-                <div className="card" style={{ padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
-                    <h3 style={{ margin: 0 }}>{selectedMessage.subject || '(No subject)'}</h3>
-                    <button type="button" className="danger" disabled={busy} onClick={() => void handleDeleteMessage(selectedMessage.id)}>
-                      {t('moduleConfig.mail.delete')}
+                <article className="ai-card">
+                  <div className="ai-card-head">
+                    <div className="ai-card-title">
+                      <h3>{selectedMessage.subject || t('moduleConfig.mail.noSubject')}</h3>
+                    </div>
+                    <button type="button" className="danger-text" disabled={busy} onClick={() => void handleDeleteMessage(selectedMessage.id)}>
+                      {t('common:actions.delete')}
                     </button>
                   </div>
-                  <div className="muted" style={{ fontSize: '0.85em' }}>
-                    <div>{t('moduleConfig.mail.from')}: {selectedMessage.fromName ? `${selectedMessage.fromName} <${selectedMessage.fromAddress}>` : selectedMessage.fromAddress}</div>
-                    <div>{t('moduleConfig.mail.to')}: <code>{selectedMessage.mailboxAddress}</code></div>
-                    <div>{t('moduleConfig.mail.receivedAt')}: {formatTs(selectedMessage.receivedAt)}</div>
+                  <div className="ai-card-meta" style={{ marginBottom: 12 }}>
+                    <span>{t('moduleConfig.mail.from')}: {selectedMessage.fromName ? `${selectedMessage.fromName} <${selectedMessage.fromAddress}>` : selectedMessage.fromAddress}</span>
+                    <span>{t('moduleConfig.mail.to')}: <code>{selectedMessage.mailboxAddress}</code></span>
+                    <span>{t('moduleConfig.mail.receivedAt')}: {formatTs(selectedMessage.receivedAt)}</span>
                   </div>
                   {selectedMessage.verificationCode && (
-                    <div className="button-row" style={{ alignItems: 'center' }}>
+                    <div className="ai-pill-row" style={{ marginBottom: 12 }}>
                       <span>{t('moduleConfig.mail.code')}: <code>{selectedMessage.verificationCode}</code></span>
-                      <button type="button" className="secondary" onClick={() => copyText('otp', selectedMessage.verificationCode!)}>
+                      <button type="button" onClick={() => copyText('otp', selectedMessage.verificationCode!)}>
                         {copiedKey === 'otp' ? t('moduleConfig.mail.copied') : t('moduleConfig.mail.copy')}
                       </button>
                     </div>
                   )}
-                  <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', margin: 0, maxHeight: '420px', overflowY: 'auto' }}>
+                  <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 1.6, fontSize: '0.9rem', maxHeight: 420, overflowY: 'auto' }}>
                     {selectedMessage.textBody || '—'}
-                  </pre>
+                  </div>
                   {selectedMessage.attachments.length > 0 && (
-                    <div className="muted" style={{ fontSize: '0.85em' }}>
+                    <p className="help" style={{ marginTop: 12 }}>
                       {t('moduleConfig.mail.attachments')}: {selectedMessage.attachments.map(a => `${a.filename} (${Math.max(1, Math.round(a.size / 1024))} KB)`).join(', ')}
-                    </div>
+                    </p>
                   )}
-                </div>
+                </article>
               ) : (
-                <p className="muted">{t('moduleConfig.mail.selectMessage')}</p>
+                <p className="help">{t('moduleConfig.mail.selectMessage')}</p>
               )}
             </div>
           </div>
