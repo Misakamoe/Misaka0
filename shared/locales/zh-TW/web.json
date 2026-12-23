@@ -186,6 +186,24 @@
         "exa": "Exa (API Key)",
         "deepseek": "DeepSeek (API Key)"
       },
+      "browserRun": {
+        "title": "Cloudflare Browser Run（雲端無頭瀏覽器）",
+        "help": "選填。透過 Cloudflare Quick Actions REST API 渲染 JS/SPA 動態網頁與網頁截圖，無需本機瀏覽器。",
+        "enable": "啟用 Cloudflare Browser Run",
+        "mode": "使用模式",
+        "modes": {
+          "auto": "Auto（自動回退：優先純 HTTP，遇到 JS 空殼頁或阻擋時再呼叫）",
+          "always": "僅使用 Browser Run（網頁抓取統一走 Cloudflare）"
+        },
+        "accountId": "Cloudflare Account ID",
+        "accountIdPlaceholder": "32 位 Cloudflare Account ID",
+        "accountIdRequired": "請填寫有效的 Cloudflare Account ID（8–64 位英數）",
+        "baseUrl": "API 網址 (HTTPS，選填)",
+        "baseUrlHelp": "留空使用官方 https://api.cloudflare.com/client/v4，也可填寫自建中轉 HTTPS 網址",
+        "apiToken": "Cloudflare API Token",
+        "tokenRequired": "請填寫 Cloudflare API Token（需具備 Browser Run - Edit 權限）",
+        "tokenHelp": "填寫具備 Browser Run - Edit 權限的 API Token，僅加密儲存在本地金鑰庫"
+      },
       "busyPolicy": "回覆中收到新訊息",
       "busyPolicies": {
         "queue": "排隊等待",

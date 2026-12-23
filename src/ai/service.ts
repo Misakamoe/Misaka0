@@ -758,10 +758,12 @@ export class AiService implements AiTelegramPort {
     const savedSearchVaultRefs = this.vault
       ? ['searxng', 'tavily', 'brave', 'serper', 'exa', 'deepseek']
         .map(engine => `vault:search-${engine}`)
+        .concat(['vault:cloudflare-browser-run'])
         .filter(ref => this.vault!.state('instance', ref).hasValue)
       : [];
     const refs = [...new Set([...snapshot.settings.providers.map(item => item.credentialRef),
       ...(snapshot.settings.search?.credentialRef ? [snapshot.settings.search.credentialRef] : []),
+      ...(snapshot.settings.browserRun?.credentialRef ? [snapshot.settings.browserRun.credentialRef] : []),
       ...savedSearchVaultRefs,
       ...(snapshot.settings.mcp ?? []).flatMap(item => [
         ...(item.credentialRef ? [item.credentialRef] : []),
@@ -798,6 +800,9 @@ export class AiService implements AiTelegramPort {
         const provider = parsed.data.providers.find(item => item.id === parsed.data.search!.providerId);
         if (!provider) throw new AppError('AI_SEARCH_UNAVAILABLE', ['search.providerId']);
       }
+    }
+    if (parsed.data.browserRun?.enabled && !parsed.data.browserRun.accountId) {
+      throw new AppError('INVALID_INPUT', ['browserRun.accountId']);
     }
     const settingsUnchanged = JSON.stringify(store.getSettings().settings) === JSON.stringify(parsed.data);
     if (settingsUnchanged && !credentials?.length) return this.admin(context, options);
@@ -972,6 +977,23 @@ export class AiService implements AiTelegramPort {
     return { search, engine, credentialRef: search.credentialRef, ...(search.baseUrl ? { baseUrl: search.baseUrl } : {}) };
   }
 
+  private browserRunConfiguration(settings: AiSettings): {
+    mode: 'auto' | 'always';
+    accountId: string;
+    apiToken: string;
+    baseUrl?: string;
+  } | undefined {
+    const cfg = settings.browserRun;
+    if (!cfg?.enabled || !cfg.accountId || !cfg.credentialRef) return undefined;
+    if (!this.vault?.state('instance', cfg.credentialRef).hasValue) return undefined;
+    return {
+      mode: cfg.mode ?? 'auto',
+      accountId: cfg.accountId,
+      apiToken: this.credential(cfg.credentialRef),
+      ...(cfg.baseUrl ? { baseUrl: cfg.baseUrl } : {}),
+    };
+  }
+
   private resolveFetchEnvHeaders(
     url: string,
     headers: Record<string, string> | undefined,
@@ -1028,10 +1050,12 @@ export class AiService implements AiTelegramPort {
     const valid = (operation === 'search' ? deepSeekSearchInputSchema : deepSeekFetchInputSchema).safeParse(input);
     if (!valid.success) throw new AppError('INVALID_INPUT');
     const apiKey = credentialRef ? this.credential(credentialRef) : undefined;
+    const browserRun = operation === 'fetch' ? this.browserRunConfiguration(selection.snapshot.settings) : undefined;
     const retrieval = createWebRetrieval({
       engine,
       ...(apiKey ? { apiKey } : {}),
       ...(baseUrl ? { baseUrl } : {}),
+      ...(browserRun ? { browserRun } : {}),
       ...(this.options.logger ? {
         onDiagnostic: event => this.options.logger!.warn({ event: 'ai.search', component: 'ai.search', ...event }),
       } : {}),

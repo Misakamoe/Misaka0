@@ -186,6 +186,24 @@
         "exa": "Exa (API Key)",
         "deepseek": "DeepSeek (API Key)"
       },
+      "browserRun": {
+        "title": "Cloudflare Browser Run",
+        "help": "任意。Cloudflare Quick Actions REST API を使い、ローカルブラウザなしで JS/SPA ページの描画やスクリーンショット取得を行います。",
+        "enable": "Cloudflare Browser Run を有効化",
+        "mode": "使用モード",
+        "modes": {
+          "auto": "Auto（通常は HTTP を優先し、JS シェルやブロック時のみフォールバック）",
+          "always": "Browser Run のみ（すべての Web 取得を Cloudflare 経由で実行）"
+        },
+        "accountId": "Cloudflare Account ID",
+        "accountIdPlaceholder": "32 文字の Cloudflare Account ID",
+        "accountIdRequired": "有効な Cloudflare Account ID（8〜64 文字の英数字）を入力してください",
+        "baseUrl": "API ベース URL (HTTPS・任意)",
+        "baseUrlHelp": "空欄で公式 https://api.cloudflare.com/client/v4 を使用します。独自 HTTPS 中継 URL も指定可能です",
+        "apiToken": "Cloudflare API Token",
+        "tokenRequired": "Browser Run - Edit 権限を持つ Cloudflare API Token を入力してください",
+        "tokenHelp": "Browser Run - Edit 権限を持つ API Token を入力してください（暗号化保存されます）"
+      },
       "busyPolicy": "応答中の新着メッセージ",
       "busyPolicies": {
         "queue": "キューで待機",

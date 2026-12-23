@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { decodeHTML } from 'entities';
 import { DomUtils, parseDocument } from 'htmlparser2';
 import { z } from 'zod';
-import { aiFetchHeadersSchema, MAX_AI_SEARCH_RESULTS, MAX_AI_UPLOAD_BYTES, type AiSearchEngine } from '../../shared/schemas/ai.js';
+import { aiFetchHeadersSchema, MAX_AI_SEARCH_RESULTS, MAX_AI_UPLOAD_BYTES, type AiBrowserRunMode, type AiSearchEngine } from '../../shared/schemas/ai.js';
 import { abortable, networkGet, NetworkError, normalizePublicUrl, publicAddress, readBody, resolveFeedAddresses, type NetworkTransport } from '../network.js';
 import { AiProtocolError, createAiTransport, type AiTransport } from './transport.js';
 import { detectImageMimeStrict } from './file-formats.js';
@@ -17,10 +17,19 @@ export const deepSeekSearchInputSchema = z.strictObject({
   query: z.string().min(1).max(256).refine(value => [...value].length <= 128 && value.trim().length > 0 && !/[\p{Cc}\p{Cf}]/u.test(value)),
   count: z.number().int().min(1).max(MAX_AI_SEARCH_RESULTS).default(5), needContent: z.boolean().default(false),
 });
+export const aiFetchRenderSchema = z.enum(['auto', 'browser', 'screenshot']);
+export type AiFetchRender = z.infer<typeof aiFetchRenderSchema>;
 export const deepSeekFetchInputSchema = z.strictObject({
   url: z.string().min(1).max(2048),
   headers: aiFetchHeadersSchema.optional(),
+  render: aiFetchRenderSchema.optional(),
 });
+export interface BrowserRunConfig {
+  mode: AiBrowserRunMode;
+  accountId: string;
+  apiToken: string;
+  baseUrl?: string;
+}
 export type DeepSeekSearchInput = z.input<typeof deepSeekSearchInputSchema>;
 export type DeepSeekFetchInput = z.input<typeof deepSeekFetchInputSchema>;
 export interface RetrievalCitation { id: string; url: string; title: string }
@@ -637,11 +646,177 @@ async function extractHtmlWithDefuddle(
 
 type RetrievalDiagnostic = (event: { engine: AiSearchEngine; stage: string; host: string; httpStatus?: number; code: string; detail?: string }) => void;
 
-async function fetchPublicPage(
+export function needsBrowserRendering(html: string, extractedContent: string): boolean {
+  if (!/<script\b/i.test(html)) return false;
+  const trimmed = extractedContent.trim();
+  if (trimmed.length < 200) return true;
+  if (trimmed.length < 500
+    && (/\b(?:enable\s+javascript|javascript\s+(?:is\s+)?(?:required|disabled)|turn\s+on\s+javascript|you\s+need\s+to\s+enable\s+javascript|checking\s+your\s+browser|just\s+a\s+moment)\b/i.test(trimmed)
+      || /(?:需要|请)(?:开启|启用)\s*javascript/i.test(trimmed))) {
+    return true;
+  }
+  return false;
+}
+
+function isDirectImageUrl(url: string): boolean {
+  try {
+    return /\.(?:png|jpe?g|webp|gif)$/i.test(new URL(url).pathname);
+  } catch {
+    return false;
+  }
+}
+
+function shouldFallbackToBrowserRun(error: unknown): boolean {
+  if (!(error instanceof AiProtocolError)) return false;
+  if (error.code === 'FORBIDDEN' || error.code === 'QUOTA') return true;
+  if (error.code === 'NETWORK' && error.status !== undefined && error.status >= 500) return true;
+  return false;
+}
+
+function screenshotFileName(targetUrl: string, mimeType: string): string {
+  const ext = mimeType === 'image/jpeg' ? 'jpg' : mimeType.split('/')[1] || 'png';
+  try {
+    const host = new URL(targetUrl).hostname.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 64);
+    if (host) return `screenshot-${host}.${ext}`;
+  } catch {}
+  return `screenshot.${ext}`;
+}
+
+const browserRunMarkdownResponseSchema = z.object({
+  success: z.boolean(),
+  result: z.string().optional(),
+});
+
+async function fetchWithBrowserRunMarkdown(
+  rawUrl: string,
+  provider: AiSearchEngine,
+  browserRun: BrowserRunConfig,
+  options: {
+    signal: AbortSignal;
+    transport: AiTransport;
+    lookup?: (hostname: string, signal: AbortSignal) => Promise<LookupAddress[]>;
+    onDiagnostic?: RetrievalDiagnostic;
+  },
+): Promise<RetrievalResult> {
+  const url = safeUrl(rawUrl);
+  if (!url) throw new AiProtocolError('UNSAFE_URL', undefined, false);
+  await resolvePublicHost(new URL(url).hostname, options.signal, options.lookup);
+  const { origin, basePath } = endpointParts(browserRun.baseUrl ?? '', 'https://api.cloudflare.com', '/client/v4');
+  const path = `${basePath}/accounts/${encodeURIComponent(browserRun.accountId)}/browser-run/markdown`;
+  const headers = { authorization: `Bearer ${browserRun.apiToken}` };
+  const body = { url, gotoOptions: { waitUntil: 'networkidle2', timeout: 25_000 } };
+  const limits = { requestBytes: 16_384, responseBytes: 2 * 1024 * 1024, timeoutMs: 45_000 };
+  let value: unknown;
+  let msUsed: string | undefined;
+  try {
+    if (options.transport.request) {
+      const response = await options.transport.request({
+        method: 'POST', origin, path, headers, body,
+      }, { signal: options.signal, limits });
+      value = response.value;
+      const rawMs = response.headers['x-browser-ms-used'];
+      msUsed = Array.isArray(rawMs) ? rawMs[0] : rawMs;
+    } else {
+      value = await options.transport.post({ origin, path, headers, body }, { signal: options.signal, limits });
+    }
+  } catch (error) {
+    if (!options.signal.aborted) {
+      const status = error instanceof AiProtocolError ? error.status : undefined;
+      options.onDiagnostic?.({
+        engine: provider,
+        stage: 'browser_run_markdown',
+        host: new URL(url).hostname,
+        ...(status !== undefined ? { httpStatus: status } : {}),
+        code: error instanceof AiProtocolError ? error.code : 'NETWORK',
+        ...(error instanceof AiProtocolError && error.detail ? { detail: error.detail } : {}),
+      });
+    }
+    throw error;
+  }
+  const parsed = browserRunMarkdownResponseSchema.safeParse(value);
+  if (!parsed.success || !parsed.data.success || typeof parsed.data.result !== 'string') {
+    throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', 'browser_run_markdown');
+  }
+  if (msUsed) {
+    options.onDiagnostic?.({
+      engine: provider,
+      stage: 'browser_run_markdown',
+      host: new URL(url).hostname,
+      code: 'OK',
+      detail: `browser_ms=${msUsed}`,
+    });
+  }
+  const content = parsed.data.result.trim();
+  const title = /^\s*#\s+(.+?)\s*$/m.exec(content)?.[1]?.trim() ?? '';
+  return project(provider, 'fetch', [{ url, title, snippet: '', summary: '', content }], true);
+}
+
+async function fetchWithBrowserRunScreenshot(
+  rawUrl: string,
+  provider: AiSearchEngine,
+  browserRun: BrowserRunConfig,
+  options: {
+    signal: AbortSignal;
+    transport: AiTransport;
+    lookup?: (hostname: string, signal: AbortSignal) => Promise<LookupAddress[]>;
+    onDiagnostic?: RetrievalDiagnostic;
+  },
+): Promise<RetrievalResult> {
+  const url = safeUrl(rawUrl);
+  if (!url) throw new AiProtocolError('UNSAFE_URL', undefined, false);
+  await resolvePublicHost(new URL(url).hostname, options.signal, options.lookup);
+  if (!options.transport.request) throw new AiProtocolError('UNSUPPORTED', undefined, false);
+  const { origin, basePath } = endpointParts(browserRun.baseUrl ?? '', 'https://api.cloudflare.com', '/client/v4');
+  const path = `${basePath}/accounts/${encodeURIComponent(browserRun.accountId)}/browser-run/screenshot`;
+  const headers = { authorization: `Bearer ${browserRun.apiToken}` };
+  const body = { url, viewport: { width: 1280, height: 800 }, screenshotOptions: { type: 'png' } };
+  let response: Awaited<ReturnType<NonNullable<AiTransport['request']>>>;
+  try {
+    response = await options.transport.request({
+      method: 'POST', origin, path, headers, body, responseType: 'bytes',
+    }, { signal: options.signal, limits: { requestBytes: 16_384, responseBytes: MAX_AI_UPLOAD_BYTES, timeoutMs: 45_000 } });
+  } catch (error) {
+    if (!options.signal.aborted) {
+      const status = error instanceof AiProtocolError ? error.status : undefined;
+      options.onDiagnostic?.({
+        engine: provider,
+        stage: 'browser_run_screenshot',
+        host: new URL(url).hostname,
+        ...(status !== undefined ? { httpStatus: status } : {}),
+        code: error instanceof AiProtocolError ? error.code : 'NETWORK',
+        ...(error instanceof AiProtocolError && error.detail ? { detail: error.detail } : {}),
+      });
+    }
+    throw error;
+  }
+  const bytes = Buffer.isBuffer(response.value) ? response.value : undefined;
+  const detectedImage = bytes ? detectImageMimeStrict(bytes) : undefined;
+  if (!bytes || !detectedImage) {
+    throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', 'browser_run_screenshot');
+  }
+  const rawMs = response.headers['x-browser-ms-used'];
+  const msUsed = Array.isArray(rawMs) ? rawMs[0] : rawMs;
+  if (msUsed) {
+    options.onDiagnostic?.({
+      engine: provider,
+      stage: 'browser_run_screenshot',
+      host: new URL(url).hostname,
+      code: 'OK',
+      detail: `browser_ms=${msUsed}`,
+    });
+  }
+  const name = screenshotFileName(url, detectedImage);
+  const summary = `Captured webpage screenshot ${name} (${detectedImage}, ${bytes.byteLength} bytes).`;
+  const projected = project(provider, 'fetch', [{ url, title: name, snippet: '', summary, content: '' }], true);
+  projected.fetchedMedia = { name, mimeType: detectedImage, bytes };
+  return projected;
+}
+
+async function fetchPublicPageDetailed(
   input: DeepSeekFetchInput,
   provider: AiSearchEngine,
   options: { signal: AbortSignal; http?: NetworkTransport; lookup?: (hostname: string, signal: AbortSignal) => Promise<LookupAddress[]>; timeoutMs?: number; onDiagnostic?: RetrievalDiagnostic },
-): Promise<RetrievalResult> {
+): Promise<{ result: RetrievalResult; rawHtml?: string }> {
   const parsed = deepSeekFetchInputSchema.safeParse(input);
   if (!parsed.success) throw new AiProtocolError('INVALID_INPUT', undefined, false);
   const { finalUrl, contentType, charset, body } = await safeHttpGet(parsed.data.url, {
@@ -659,7 +834,7 @@ async function fetchPublicPage(
     const summary = `Fetched image ${name} (${detectedImage}, ${body.byteLength} bytes).`;
     const projected = project(provider, 'fetch', [{ url: finalUrl, title: name, snippet: '', summary, content: '' }], false);
     projected.fetchedMedia = { name, mimeType: detectedImage, bytes: body };
-    return projected;
+    return { result: projected };
   }
   const host = new URL(finalUrl).hostname;
   const textType = contentType.startsWith('text/') || contentType.endsWith('+xml') || contentType.endsWith('+json')
@@ -675,15 +850,112 @@ async function fetchPublicPage(
     const extracted = await extractHtmlWithDefuddle(raw, finalUrl, options.signal, reason => {
       options.onDiagnostic?.({ engine: provider, stage: 'defuddle', host, code: 'FALLBACK', detail: reason });
     });
-    return project(provider, 'fetch', [{
-      url: finalUrl, title: extracted.title, snippet: '', summary: extracted.summary, content: extracted.content,
-      ...(extracted.images.length ? { images: extracted.images } : {}),
-    }], false);
+    return {
+      rawHtml: raw,
+      result: project(provider, 'fetch', [{
+        url: finalUrl, title: extracted.title, snippet: '', summary: extracted.summary, content: extracted.content,
+        ...(extracted.images.length ? { images: extracted.images } : {}),
+      }], false),
+    };
   }
   const mdTitle = /^\s*#\s+(.+?)\s*$/m.exec(raw)?.[1]?.trim() ?? '';
-  return project(provider, 'fetch', [{
-    url: finalUrl, title: mdTitle, snippet: '', summary: '', content: raw.trim(),
-  }], false);
+  return {
+    result: project(provider, 'fetch', [{
+      url: finalUrl, title: mdTitle, snippet: '', summary: '', content: raw.trim(),
+    }], false),
+  };
+}
+
+async function fetchPublicPage(
+  input: DeepSeekFetchInput,
+  provider: AiSearchEngine,
+  options: { signal: AbortSignal; http?: NetworkTransport; lookup?: (hostname: string, signal: AbortSignal) => Promise<LookupAddress[]>; timeoutMs?: number; onDiagnostic?: RetrievalDiagnostic },
+): Promise<RetrievalResult> {
+  return (await fetchPublicPageDetailed(input, provider, options)).result;
+}
+
+async function fetchWithBrowserRunPolicy(
+  input: DeepSeekFetchInput,
+  provider: AiSearchEngine,
+  options: {
+    signal: AbortSignal;
+    transport: AiTransport;
+    http?: NetworkTransport;
+    lookup?: (hostname: string, signal: AbortSignal) => Promise<LookupAddress[]>;
+    onDiagnostic?: RetrievalDiagnostic;
+    browserRun?: BrowserRunConfig;
+  },
+): Promise<RetrievalResult> {
+  const parsed = deepSeekFetchInputSchema.safeParse(input);
+  if (!parsed.success) throw new AiProtocolError('INVALID_INPUT', undefined, false);
+  const { url, headers, render } = parsed.data;
+  const hasCustomHeaders = Boolean(headers && Object.keys(headers).length > 0);
+  const browserRun = options.browserRun;
+
+  if (render === 'screenshot') {
+    if (!browserRun) throw new AiProtocolError('UNSUPPORTED', undefined, false, 'browser_run_not_configured');
+    return fetchWithBrowserRunScreenshot(url, provider, browserRun, {
+      signal: options.signal,
+      transport: options.transport,
+      lookup: options.lookup,
+      onDiagnostic: options.onDiagnostic,
+    });
+  }
+
+  // Never forward caller-supplied headers (which may carry host-scoped {{ENV:...}} secrets) to Cloudflare.
+  if (hasCustomHeaders || !browserRun) {
+    return fetchPublicPage(parsed.data, provider, {
+      signal: options.signal,
+      http: options.http,
+      lookup: options.lookup,
+      onDiagnostic: options.onDiagnostic,
+    });
+  }
+
+  if (render === 'browser' || (browserRun.mode === 'always' && !isDirectImageUrl(url))) {
+    return fetchWithBrowserRunMarkdown(url, provider, browserRun, {
+      signal: options.signal,
+      transport: options.transport,
+      lookup: options.lookup,
+      onDiagnostic: options.onDiagnostic,
+    });
+  }
+
+  // Auto mode (or always mode for a direct image URL): try fast pure-HTTP first.
+  let httpResult: { result: RetrievalResult; rawHtml?: string } | undefined;
+  let httpError: unknown;
+  try {
+    httpResult = await fetchPublicPageDetailed(parsed.data, provider, {
+      signal: options.signal,
+      http: options.http,
+      lookup: options.lookup,
+      onDiagnostic: options.onDiagnostic,
+    });
+  } catch (error) {
+    if (options.signal.aborted || !shouldFallbackToBrowserRun(error)) throw error;
+    httpError = error;
+  }
+
+  if (httpResult) {
+    if (httpResult.result.fetchedMedia || !httpResult.rawHtml) return httpResult.result;
+    const content = httpResult.result.results[0]?.content ?? '';
+    if (!needsBrowserRendering(httpResult.rawHtml, content)) return httpResult.result;
+  }
+
+  try {
+    const rendered = await fetchWithBrowserRunMarkdown(url, provider, browserRun, {
+      signal: options.signal,
+      transport: options.transport,
+      lookup: options.lookup,
+      onDiagnostic: options.onDiagnostic,
+    });
+    const renderedContent = rendered.results[0]?.content?.trim() ?? '';
+    if (renderedContent || !httpResult) return rendered;
+    return httpResult.result;
+  } catch (browserError) {
+    if (httpResult && !options.signal.aborted) return httpResult.result;
+    throw httpError ?? browserError;
+  }
 }
 
 const searchResponseSchema = z.object({ results: z.array(z.object({
@@ -692,8 +964,9 @@ const searchResponseSchema = z.object({ results: z.array(z.object({
 const fetchResponseSchema = z.object({ title: z.string(), content: z.string() });
 
 export function createDeepSeekRetrieval(settings: {
-  apiKey: string; transport?: AiTransport; lookup?: (hostname: string, signal: AbortSignal) => Promise<LookupAddress[]>;
+  apiKey: string; transport?: AiTransport; http?: NetworkTransport; lookup?: (hostname: string, signal: AbortSignal) => Promise<LookupAddress[]>;
   onDiagnostic?: RetrievalDiagnostic;
+  browserRun?: BrowserRunConfig;
 }): WebRetrieval {
   const apiKey = settings.apiKey;
   if (!apiKey || apiKey.length > 2048 || /[^\x21-\x7e]/.test(apiKey)) throw new AiProtocolError('INVALID_INPUT', undefined, false);
@@ -734,7 +1007,18 @@ export function createDeepSeekRetrieval(settings: {
       if (!parsed.success) throw new AiProtocolError('INVALID_INPUT', undefined, false);
 
       if (parsed.data.headers && Object.keys(parsed.data.headers).length > 0) {
-        return fetchPublicPage(parsed.data, 'deepseek', { signal: caller, lookup: settings.lookup, onDiagnostic: settings.onDiagnostic });
+        return fetchPublicPage(parsed.data, 'deepseek', { signal: caller, http: settings.http, lookup: settings.lookup, onDiagnostic: settings.onDiagnostic });
+      }
+      if (parsed.data.render === 'screenshot'
+        || (settings.browserRun && (parsed.data.render === 'browser' || settings.browserRun.mode === 'always'))) {
+        return fetchWithBrowserRunPolicy(parsed.data, 'deepseek', {
+          signal: caller,
+          transport,
+          http: settings.http,
+          lookup: settings.lookup,
+          onDiagnostic: settings.onDiagnostic,
+          browserRun: settings.browserRun,
+        });
       }
       const url = safeUrl(parsed.data.url);
       if (!url) throw new AiProtocolError('UNSAFE_URL', undefined, false);
@@ -772,13 +1056,21 @@ export function createWebRetrieval(settings: {
   engine: AiSearchEngine;
   apiKey?: string;
   baseUrl?: string;
+  browserRun?: BrowserRunConfig;
   transport?: AiTransport;
   http?: NetworkTransport;
   lookup?: (hostname: string, signal: AbortSignal) => Promise<LookupAddress[]>;
   onDiagnostic?: RetrievalDiagnostic;
 }): WebRetrieval {
   if (settings.engine === 'deepseek') {
-    return createDeepSeekRetrieval({ apiKey: settings.apiKey ?? '', transport: settings.transport, lookup: settings.lookup, onDiagnostic: settings.onDiagnostic });
+    return createDeepSeekRetrieval({
+      apiKey: settings.apiKey ?? '',
+      transport: settings.transport,
+      http: settings.http,
+      lookup: settings.lookup,
+      onDiagnostic: settings.onDiagnostic,
+      browserRun: settings.browserRun,
+    });
   }
   const transport = settings.transport ?? createAiTransport({ lookup: settings.lookup });
   const apiKey = settings.apiKey?.trim() ?? '';
@@ -1086,7 +1378,14 @@ export function createWebRetrieval(settings: {
     },
 
     async fetch(input, { signal }) {
-      return fetchPublicPage(input, settings.engine, { signal, http: settings.http, lookup: settings.lookup, onDiagnostic: settings.onDiagnostic });
+      return fetchWithBrowserRunPolicy(input, settings.engine, {
+        signal,
+        transport,
+        http: settings.http,
+        lookup: settings.lookup,
+        onDiagnostic: settings.onDiagnostic,
+        browserRun: settings.browserRun,
+      });
     },
   };
 }

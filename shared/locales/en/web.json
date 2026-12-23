@@ -186,6 +186,24 @@
         "exa": "Exa (API Key)",
         "deepseek": "DeepSeek (API Key)"
       },
+      "browserRun": {
+        "title": "Cloudflare Browser Run",
+        "help": "Optional. Use Cloudflare Quick Actions REST API to render JS/SPA pages and capture webpage screenshots without a local browser.",
+        "enable": "Enable Cloudflare Browser Run",
+        "mode": "Usage mode",
+        "modes": {
+          "auto": "Auto (try HTTP first, fall back on JS shells or blocks)",
+          "always": "Browser Run only (render all webpages via Cloudflare)"
+        },
+        "accountId": "Cloudflare Account ID",
+        "accountIdPlaceholder": "32-character Cloudflare Account ID",
+        "accountIdRequired": "Enter a valid Cloudflare Account ID (8-64 alphanumeric characters).",
+        "baseUrl": "API Base URL (HTTPS, optional)",
+        "baseUrlHelp": "Leave blank for https://api.cloudflare.com/client/v4, or enter a custom HTTPS relay URL.",
+        "apiToken": "Cloudflare API Token",
+        "tokenRequired": "Enter a Cloudflare API Token with Browser Run - Edit permission.",
+        "tokenHelp": "Create a token with Browser Run - Edit permission (stored encrypted in vault)."
+      },
       "busyPolicy": "While replying",
       "busyPolicies": {
         "queue": "Queue",

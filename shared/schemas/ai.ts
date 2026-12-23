@@ -127,6 +127,17 @@ export const aiLimitsSchema = z.strictObject({
 });
 export const aiSearchEngineSchema = z.enum(['duckduckgo', 'searxng', 'tavily', 'brave', 'serper', 'exa', 'deepseek']);
 export type AiSearchEngine = z.infer<typeof aiSearchEngineSchema>;
+export const aiBrowserRunModeSchema = z.enum(['auto', 'always']);
+export type AiBrowserRunMode = z.infer<typeof aiBrowserRunModeSchema>;
+export const aiBrowserRunAccountIdSchema = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
+export const aiBrowserRunSchema = z.strictObject({
+  enabled: z.boolean(),
+  mode: aiBrowserRunModeSchema.default('auto'),
+  accountId: aiBrowserRunAccountIdSchema.optional(),
+  baseUrl: aiEndpointSchema.optional(),
+  credentialRef: aiCredentialRefSchema.optional(),
+});
+export type AiBrowserRunSettings = z.infer<typeof aiBrowserRunSchema>;
 export function resolveSearchEngine(search?: { engine?: AiSearchEngine; providerId?: string }): AiSearchEngine {
   return search?.engine ?? (search?.providerId ? 'deepseek' : 'duckduckgo');
 }
@@ -142,6 +153,7 @@ export const aiSettingsSchema = z.strictObject({
     credentialRef: aiCredentialRefSchema.optional(),
     maxResults: integer.min(1).max(MAX_AI_SEARCH_RESULTS),
   }).optional(),
+  browserRun: aiBrowserRunSchema.optional(),
   skills: z.array(aiSkillSettingSchema).max(32).optional(),
   mcp: z.array(aiMcpSettingSchema).max(16).optional(),
   memory: z.strictObject({

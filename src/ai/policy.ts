@@ -77,8 +77,9 @@ export function aiPolicyDependencies(context: Pick<InvocationContext, 'actorId' 
     && scope.audience.kind === kind && (scope.audience.kind === 'private' ? scope.audience.userId : scope.audience.chatId) === context.chat.id
     && scope.audience.threadId === context.chat.threadId;
   if (tools.some(tool => ['ai.search', 'ai.fetch'].includes(tool))) {
-    keys.push('search');
+    keys.push('search', 'browserRun');
     if (settings.search?.credentialRef) keys.push(`credential:${settings.search.credentialRef}`);
+    if (settings.browserRun?.credentialRef) keys.push(`credential:${settings.browserRun.credentialRef}`);
     const search = settings.providers.find(item => item.id === settings.search?.providerId);
     if (search) keys.push(`provider:${search.id}`, `credential:${search.credentialRef}`);
     for (const envVar of settings.envVars ?? []) {

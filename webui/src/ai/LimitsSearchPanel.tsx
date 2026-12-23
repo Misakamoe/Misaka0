@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   aiDefaults, aiInteractiveDailyRuns, MAX_AI_SEARCH_RESULTS, resolveSearchEngine,
-  type AiCredentialChange, type AiCredentialState, type AiSearchEngine, type AiSettings,
+  type AiBrowserRunMode, type AiCredentialChange, type AiCredentialState, type AiSearchEngine, type AiSettings,
 } from '../../../shared/schemas/ai';
 import { errorCode, validHttps } from '../api';
 import { MiuixSelect } from '../MiuixSelect';
@@ -54,18 +54,39 @@ export function LimitsSearchPanel({
   const setCredName = (value: string) => setCredNamesByEngine(current => ({ ...current, [searchEngine]: value }));
   const [hasTypedKey, setHasTypedKey] = useState(false);
   const apiKeyRef = useRef<HTMLInputElement>(null);
+
+  const initialBrowserRun = settings.browserRun;
+  const initialBrowserRunMode: AiBrowserRunMode = initialBrowserRun?.mode ?? 'auto';
+  const initialBrowserRunRef = initialBrowserRun?.credentialRef ?? 'vault:cloudflare-browser-run';
+  const [browserRunEnabled, setBrowserRunEnabled] = useState(Boolean(initialBrowserRun?.enabled));
+  const [browserRunMode, setBrowserRunMode] = useState<AiBrowserRunMode>(initialBrowserRunMode);
+  const [browserRunAccountId, setBrowserRunAccountId] = useState(initialBrowserRun?.accountId ?? '');
+  const [browserRunBaseUrl, setBrowserRunBaseUrl] = useState(initialBrowserRun?.baseUrl ?? '');
+  const [browserRunCredMode, setBrowserRunCredMode] = useState<'vault' | 'env'>(initialBrowserRunRef.startsWith('env:') ? 'env' : 'vault');
+  const [browserRunCredName, setBrowserRunCredName] = useState(initialBrowserRunRef.replace(/^(?:vault|env):/, '') || 'cloudflare-browser-run');
+  const [hasTypedBrowserRunToken, setHasTypedBrowserRunToken] = useState(false);
+  const browserRunTokenRef = useRef<HTMLInputElement>(null);
+
   const [formError, setFormError] = useState<string>();
 
   useEffect(() => {
-    if (clearSensitive && apiKeyRef.current) {
-      apiKeyRef.current.value = '';
-      setHasTypedKey(false);
+    if (clearSensitive) {
+      if (apiKeyRef.current) {
+        apiKeyRef.current.value = '';
+        setHasTypedKey(false);
+      }
+      if (browserRunTokenRef.current) {
+        browserRunTokenRef.current.value = '';
+        setHasTypedBrowserRunToken(false);
+      }
     }
   }, [clearSensitive]);
 
   const meta = searchEngines.find(item => item.id === searchEngine) ?? searchEngines[0]!;
   const currentCredRef = `${credMode}:${credName.trim() || `search-${searchEngine}`}`;
   const existingCred = credentials.find(item => item.ref === currentCredRef);
+  const currentBrowserRunCredRef = `${browserRunCredMode}:${browserRunCredName.trim() || 'cloudflare-browser-run'}`;
+  const existingBrowserRunCred = credentials.find(item => item.ref === currentBrowserRunCredRef);
   const defaultLimits = aiDefaults().limits;
   const defaultStorageMb = Math.round(defaultLimits.maxStorageBytes / (1024 * 1024));
   const defaultDailyRuns = defaultLimits.dailyRuns ?? aiInteractiveDailyRuns;
@@ -92,6 +113,14 @@ export function LimitsSearchPanel({
     : meta.optionalKey
       ? (settings.search?.credentialRef ? currentCredRef !== settings.search.credentialRef : currentCredRef !== defaultUnsetRef)
       : false;
+  const browserRunDirty = browserRunEnabled !== Boolean(initialBrowserRun?.enabled)
+    || hasTypedBrowserRunToken
+    || (browserRunEnabled && (
+      browserRunMode !== initialBrowserRunMode
+      || browserRunAccountId.trim() !== (initialBrowserRun?.accountId ?? '')
+      || browserRunBaseUrl.trim() !== (initialBrowserRun?.baseUrl ?? '')
+      || currentBrowserRunCredRef !== (initialBrowserRun?.credentialRef ?? '')
+    ));
   const dirty = Boolean(maxConcurrentRuns !== settings.limits.maxConcurrentRuns
     || maxQueuedRuns !== settings.limits.maxQueuedRuns
     || dailyRuns !== (settings.limits.dailyRuns ?? aiInteractiveDailyRuns)
@@ -100,6 +129,7 @@ export function LimitsSearchPanel({
     || maxStorageMb !== Math.round(settings.limits.maxStorageBytes / (1024 * 1024))
     || searchEnabled !== Boolean(settings.search?.enabled)
     || hasTypedKey
+    || browserRunDirty
     || (searchEnabled && (
       searchEngine !== initialEngine
       || searchBaseUrl.trim() !== (settings.search?.baseUrl ?? '')
@@ -121,6 +151,9 @@ export function LimitsSearchPanel({
     setFormError(undefined);
     const trimmedUrl = searchBaseUrl.trim();
     const rawKey = apiKeyRef.current?.value.trim() ?? '';
+    const trimmedAccountId = browserRunAccountId.trim();
+    const trimmedBrowserRunUrl = browserRunBaseUrl.trim();
+    const rawBrowserRunToken = browserRunTokenRef.current?.value.trim() ?? '';
     const changes: AiCredentialChange[] = [];
 
     if (searchEnabled) {
@@ -148,8 +181,32 @@ export function LimitsSearchPanel({
       }
     }
 
+    if (browserRunEnabled) {
+      if (!/^[A-Za-z0-9_-]{8,64}$/.test(trimmedAccountId)) {
+        setFormError(t('ai.limits.browserRun.accountIdRequired'));
+        return;
+      }
+      if (trimmedBrowserRunUrl && !validHttps(trimmedBrowserRunUrl)) {
+        setFormError(t('ai.providers.invalidUrl'));
+        return;
+      }
+      const tokenKeyName = browserRunCredName.trim() || 'cloudflare-browser-run';
+      if (!/^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(tokenKeyName)) {
+        setFormError(t('ai.providers.invalidCredentialRef'));
+        return;
+      }
+      const ref = `${browserRunCredMode}:${tokenKeyName}`;
+      if (browserRunCredMode === 'vault' && rawBrowserRunToken) {
+        changes.push({ operation: 'replace', ref, value: rawBrowserRunToken });
+      } else if (browserRunCredMode === 'vault' && !credentials.some(item => item.ref === ref && item.hasValue)) {
+        setFormError(t('ai.limits.browserRun.tokenRequired'));
+        return;
+      }
+    }
+
     const useCred = searchEnabled && (meta.needsKey || (meta.optionalKey && (Boolean(rawKey) || Boolean(existingCred?.hasValue) || credMode === 'env')));
     const finalCredRef = `${credMode}:${credName.trim() || `search-${searchEngine}`}`;
+    const finalBrowserRunCredRef = `${browserRunCredMode}:${browserRunCredName.trim() || 'cloudflare-browser-run'}`;
     const clampedLimits = {
       maxConcurrentRuns: Math.max(1, Math.min(4, Math.round(maxConcurrentRuns))),
       maxQueuedRuns: Math.max(0, Math.min(16, Math.round(maxQueuedRuns))),
@@ -168,6 +225,8 @@ export function LimitsSearchPanel({
     setDailyRuns(clampedLimits.dailyRuns);
     setSearchMaxResults(clampedMaxResults);
     setSearchBaseUrl(trimmedUrl);
+    setBrowserRunAccountId(trimmedAccountId);
+    setBrowserRunBaseUrl(trimmedBrowserRunUrl);
     const next: AiSettings = {
       ...settings,
       limits: clampedLimits,
@@ -187,10 +246,27 @@ export function LimitsSearchPanel({
           providerId: undefined,
         },
       } : {}),
+      ...(browserRunEnabled ? {
+        browserRun: {
+          enabled: true,
+          mode: browserRunMode,
+          accountId: trimmedAccountId,
+          credentialRef: finalBrowserRunCredRef,
+          ...(trimmedBrowserRunUrl ? { baseUrl: trimmedBrowserRunUrl } : {}),
+        },
+      } : settings.browserRun ? {
+        browserRun: {
+          ...settings.browserRun,
+          enabled: false,
+          mode: browserRunMode,
+        },
+      } : {}),
     };
 
     if (apiKeyRef.current) apiKeyRef.current.value = '';
     setHasTypedKey(false);
+    if (browserRunTokenRef.current) browserRunTokenRef.current.value = '';
+    setHasTypedBrowserRunToken(false);
     try {
       await onSave(next, changes.length ? changes : undefined);
     } catch (failure) {
@@ -278,6 +354,56 @@ export function LimitsSearchPanel({
       </div>}
     </div>
 
+    <div className="log-line" style={{ marginTop: 20 }}>
+      <h2>{t('ai.limits.browserRun.title')}</h2>
+      <p className="help" style={{ marginBottom: 12 }}>{t('ai.limits.browserRun.help')}</p>
+      <div className="ai-check-row" style={{ marginBottom: 14 }}>
+        <label><input type="checkbox" checked={browserRunEnabled} disabled={disabled} onChange={event => setBrowserRunEnabled(event.target.checked)} />{t('ai.limits.browserRun.enable')}</label>
+      </div>
+      {browserRunEnabled && <div className="ai-form-grid">
+        <div>
+          <label htmlFor="ai-browser-run-mode">{t('ai.limits.browserRun.mode')}</label>
+          <MiuixSelect id="ai-browser-run-mode" value={browserRunMode} disabled={disabled}
+            options={[
+              { value: 'auto', label: t('ai.limits.browserRun.modes.auto') },
+              { value: 'always', label: t('ai.limits.browserRun.modes.always') },
+            ]}
+            onChange={value => setBrowserRunMode(value as AiBrowserRunMode)} />
+        </div>
+        <div>
+          <label htmlFor="ai-browser-run-account">{t('ai.limits.browserRun.accountId')}</label>
+          <input id="ai-browser-run-account" value={browserRunAccountId} placeholder={t('ai.limits.browserRun.accountIdPlaceholder')} disabled={disabled}
+            autoComplete="off" spellCheck={false} onChange={event => setBrowserRunAccountId(event.target.value)} />
+        </div>
+        <div className="full">
+          <label htmlFor="ai-browser-run-url">{t('ai.limits.browserRun.baseUrl')}</label>
+          <input id="ai-browser-run-url" type="url" value={browserRunBaseUrl} placeholder="https://api.cloudflare.com/client/v4" disabled={disabled}
+            onChange={event => setBrowserRunBaseUrl(event.target.value)} />
+          <p className="help">{t('ai.limits.browserRun.baseUrlHelp')}</p>
+        </div>
+        <div>
+          <label htmlFor="ai-browser-run-cred-mode">{t('ai.providers.credentialSource')}</label>
+          <MiuixSelect id="ai-browser-run-cred-mode" value={browserRunCredMode} disabled={disabled}
+            options={[
+              { value: 'vault', label: t('ai.vault') },
+              { value: 'env', label: t('ai.environment') },
+            ]}
+            onChange={value => setBrowserRunCredMode(value as 'vault' | 'env')} />
+        </div>
+        <div>
+          <label htmlFor="ai-browser-run-cred-name">{t(browserRunCredMode === 'vault' ? 'ai.providers.vaultName' : 'ai.providers.envName')}</label>
+          <input id="ai-browser-run-cred-name" value={browserRunCredName} disabled={disabled} onChange={event => setBrowserRunCredName(event.target.value)} />
+        </div>
+        {browserRunCredMode === 'vault' && <div className="full">
+          <label htmlFor="ai-browser-run-token">{t('ai.limits.browserRun.apiToken')}</label>
+          <input id="ai-browser-run-token" ref={browserRunTokenRef} type="password" autoComplete="off" spellCheck={false} disabled={disabled}
+            placeholder={existingBrowserRunCred?.hasValue ? t('ai.providers.keyKeepPlaceholder') : t('ai.providers.keyPlaceholder')}
+            onChange={event => setHasTypedBrowserRunToken(Boolean(event.target.value.trim()))} />
+          <p className="help">{existingBrowserRunCred?.hasValue ? `${t('ai.present')} (${currentBrowserRunCredRef})` : t('ai.limits.browserRun.tokenHelp')}</p>
+        </div>}
+      </div>}
+    </div>
+
     <div className="form-footer" data-dirty={dirty ? 'true' : undefined}>
       <span className="help">{dirty ? t('state.unsaved') : ''}</span>
       <div className="ai-pill-row">
@@ -296,6 +422,14 @@ export function LimitsSearchPanel({
           setCredNamesByEngine({ [initialEngine]: initialRef.replace(/^(?:vault|env):/, '') || `search-${initialEngine}` });
           if (apiKeyRef.current) apiKeyRef.current.value = '';
           setHasTypedKey(false);
+          setBrowserRunEnabled(Boolean(initialBrowserRun?.enabled));
+          setBrowserRunMode(initialBrowserRunMode);
+          setBrowserRunAccountId(initialBrowserRun?.accountId ?? '');
+          setBrowserRunBaseUrl(initialBrowserRun?.baseUrl ?? '');
+          setBrowserRunCredMode(initialBrowserRunRef.startsWith('env:') ? 'env' : 'vault');
+          setBrowserRunCredName(initialBrowserRunRef.replace(/^(?:vault|env):/, '') || 'cloudflare-browser-run');
+          if (browserRunTokenRef.current) browserRunTokenRef.current.value = '';
+          setHasTypedBrowserRunToken(false);
           setFormError(undefined);
         }}>{t('common:actions.cancel')}</button>}
         <button type="submit" className="primary" disabled={disabled || !dirty}>{t('common:actions.save')}</button>
