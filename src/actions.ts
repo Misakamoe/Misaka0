@@ -185,6 +185,7 @@ export interface ActionServices {
     reference: string; name: string; mimeType: string; size: number; expiresAt?: string;
   } | undefined>;
   aiReadOwnedImage?: (context: InvocationContext, reference: string, signal: AbortSignal) => Promise<{ bytes: Uint8Array; mimeType: string; name: string }>;
+  aiReadOwnedFile?: (context: InvocationContext, reference: string, signal: AbortSignal) => Promise<{ bytes: Uint8Array; mimeType: string; name: string }>;
   aiPolicy?: {
     available: (context: InvocationContext) => boolean;
     authorize: (context: InvocationContext, actionId: string, effect: Effect) => void;
@@ -283,7 +284,10 @@ export class ActionExecutor {
       readOwnedImage: services.aiReadOwnedImage,
       cacheArtifact: services.aiCacheArtifact,
     });
-    if (services.sprites) registerSpritesActions(this, services.sprites);
+    if (services.sprites) registerSpritesActions(this, services.sprites, {
+      readOwnedFile: services.aiReadOwnedFile,
+      cacheArtifact: services.aiCacheArtifact,
+    });
     if (services.ai) registerAiActions(this, services.ai);
   }
 

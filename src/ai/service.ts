@@ -285,6 +285,7 @@ function safeToolStatusDetail(tool: string, args: Record<string, AiJsonValue>): 
   }
   if (tool === 'ai.preset.invoke') return clean(args.presetId, 40);
   if (tool === 'ai.files.deliver') return clean(args.filename, 48);
+  if (tool === 'sprites.upload' || tool === 'sprites.download') return clean(args.path, 48);
   if (tool === 'rate.convert') {
     const from = clean(args.from, 10);
     const to = clean(args.to, 10);
@@ -1084,7 +1085,7 @@ export class AiService implements AiTelegramPort {
         const loaded = await this.loadReadableMedia(context, ref, context.signal);
         if (loaded.kind !== 'image' && !(loaded.kind === 'sticker' && loaded.mimeType.startsWith('image/'))) throw new AppError('INVALID_INPUT');
         totalBytes += loaded.bytes.byteLength;
-        if (totalBytes > 7 * 1024 * 1024) throw new AppError('CAPACITY');
+        if (totalBytes > MAX_AI_UPLOAD_BYTES) throw new AppError('CAPACITY');
         const safeName = loaded.name.replace(/[^A-Za-z0-9._ -]/g, '_').slice(0, 128) || 'input.png';
         inputImages.push({ filename: safeName, mimeType: loaded.mimeType, bytes: loaded.bytes });
       }
@@ -1118,7 +1119,7 @@ export class AiService implements AiTelegramPort {
                 ...(withResponseFormat ? [{ name: 'response_format', value: 'b64_json' }] : []),
                 ...inputImages.map(image => ({ name: 'image', filename: image.filename, mimeType: image.mimeType, bytes: image.bytes })),
               ],
-            }, { signal: context.signal, limits: { requestBytes: 8 * 1024 * 1024, responseBytes: 16 * 1024 * 1024, timeoutMs: 90_000 } })
+            }, { signal: context.signal, limits: { requestBytes: 12 * 1024 * 1024, responseBytes: 16 * 1024 * 1024, timeoutMs: 90_000 } })
           : transport.post({
               origin: parsedUrl.origin,
               path: `${basePath}/images/generations`,
@@ -1690,7 +1691,7 @@ export class AiService implements AiTelegramPort {
         const write = async (value: unknown) => {
           const line = `${JSON.stringify(value)}\n`;
           bytes += Buffer.byteLength(line);
-          if (bytes > 8 * 1024 * 1024) throw new AppError('CAPACITY');
+          if (bytes > MAX_GENERATED_FILE_BYTES) throw new AppError('CAPACITY');
           throwIfAborted(context.signal);
           await file.writeFile(line, 'utf8');
         };
@@ -2013,6 +2014,11 @@ export class AiService implements AiTelegramPort {
     return { bytes: loaded.bytes, mimeType: loaded.mimeType, name: loaded.name };
   }
 
+  async readOwnedFile(context: InvocationContext, reference: string, signal: AbortSignal): Promise<{ bytes: Uint8Array; mimeType: string; name: string }> {
+    const loaded = await this.loadReadableMedia(context, reference, signal);
+    return { bytes: loaded.bytes, mimeType: loaded.mimeType, name: loaded.name };
+  }
+
   async deliverFile(context: InvocationContext, input: {
     reference?: string;
     filename?: string;
@@ -2174,7 +2180,10 @@ export class AiService implements AiTelegramPort {
     const existingFiles = (active.checkpoint.native as { files?: unknown[] } | undefined)?.files?.length ?? 0;
     const mediaSlots = Math.max(0, 8 - existingFiles);
     if (!mediaSlots) return [];
-    const maxEncodedBytes = Math.min(4 * 1024 * 1024, Math.floor(detectHardwareProfile().aiMaxRequestBytes * 0.45));
+    const hardware = detectHardwareProfile();
+    const maxEncodedBytes = hardware.constrained
+      ? Math.floor(hardware.aiMaxRequestBytes * 0.45)
+      : Math.min(10 * 1024 * 1024, Math.floor(hardware.aiMaxRequestBytes * 0.65));
     const context = this.context(active, 'ai', undefined, signal);
     const parts: PreparedContent[] = [];
     const labels: string[] = [];
@@ -2731,8 +2740,13 @@ export class AiService implements AiTelegramPort {
         if (discoveredIds.has('remind.create')) routingHints.push('- Reminders: prefer remind.create for simple timed alarms (zero token cost); use ai.automations.create only when an AI run is needed.');
         if (discoveredIds.has('sauce.search')) routingHints.push('- Reverse image search: call sauce.search for anime scenes (trace.moe), illustrations (SauceNAO), or booru (IQDB).');
         if (discoveredIds.has('emby.search')) routingHints.push('- Media portal: use emby.search / emby.recommend to browse movies/TV and check availability.');
-        if (discoveredIds.has('sprites.exec')) routingHints.push('- Computation & files: use sandbox execution for non-trivial calculations, parsing, or scriptable analysis.');
-        if (discoveredIds.has('ai.files.deliver')) routingHints.push('- Sending files: use ai.files.deliver with filename + content (utf8 or base64) to send newly generated files (Markdown, code, CSV, JSON, HTML, scripts, binary), or reference to send cached attachments produced by ai.preset.invoke, ai.fetch, emby.*, sauce.search, or earlier turns (those tools cache artifacts without sending them automatically).');
+        if (discoveredIds.has('sprites.exec') || discoveredIds.has('sprites.upload') || discoveredIds.has('sprites.download')) {
+          const transferHint = discoveredIds.has('sprites.upload') || discoveredIds.has('sprites.download')
+            ? ' Use sprites.upload to send conversation attachments (by reference) or inline files into the sandbox, and sprites.download to pull generated artifacts from the sandbox as owned references (downloaded images are shown for visual inspection; use ai.files.deliver to send files to Telegram).'
+            : '';
+          routingHints.push(`- Computation & files: use sandbox execution for non-trivial calculations, parsing, or scriptable analysis.${transferHint}`);
+        }
+        if (discoveredIds.has('ai.files.deliver')) routingHints.push('- Sending files: use ai.files.deliver with filename + content (utf8 or base64) to send newly generated files (Markdown, code, CSV, JSON, HTML, scripts, binary), or reference to send cached attachments produced by ai.preset.invoke, ai.fetch, sprites.download, emby.*, sauce.search, or earlier turns (those tools cache artifacts without sending them automatically).');
         if (discoveredIds.has('core.status') || discoveredIds.has('core.logs.export') || discoveredIds.has('ai.admin.inspect')) routingHints.push('- Self-diagnosis: inspect core.status, core.logs.export, and ai.admin.inspect when troubleshooting bot behavior or settings.');
         const toolRoutingBlock = routingHints.length ? `Tool selection guide:\n${routingHints.join('\n')}\n` : '';
         const redactionGuidance = this.isSecretRedactionEnabled(selection.snapshot.settings)
@@ -2920,7 +2934,7 @@ export class AiService implements AiTelegramPort {
             return {
               ...call,
               name,
-              arguments: json(call.arguments, name === 'ai.files.deliver' ? 220_000 : 32_768) as Record<string, AiJsonValue>,
+              arguments: json(call.arguments, name === 'ai.files.deliver' || name === 'sprites.upload' ? 220_000 : 32_768) as Record<string, AiJsonValue>,
               ...(index >= allowedCount ? { skippedByLimit: true } : {}),
             };
           });

@@ -9,6 +9,7 @@ import { AI_MEDIA_CACHE_TTL_MS, AiMediaCache } from '../src/ai/media-cache.js';
 import { aiScope } from '../src/ai/policy.js';
 import type { AiProvider, GenerationRequest } from '../src/ai/providers.js';
 import { createWebRetrieval, extractHtmlImages } from '../src/ai/retrieval.js';
+import { SpritesService } from '../src/modules/sprites.js';
 import { AiService } from '../src/ai/service.js';
 import type { AiDelivery } from '../src/ai/telegram-port.js';
 import { coreFixture } from './support/core.js';
@@ -582,6 +583,120 @@ describe('web fetch image extraction and direct image download', () => {
     expect(fetchedRef).toBeTruthy();
     expect(fileMock).toHaveBeenCalledTimes(1);
     expect(fileMock.mock.calls[0]![1]).toMatchObject({ name: 'pic.png', mimeType: 'image/png', caption: 'Checked and verified', protectContent: false });
+  });
+
+  it('roundtrips attachments through sprites.upload -> sprites.download -> AI visual inspection -> ai.files.deliver', async () => {
+    const core = await coreFixture();
+    cleanups.push(core.close);
+    const sandboxFiles = new Map<string, Buffer>();
+    const sprites = new SpritesService({
+      storage: core.storage,
+      cipher: {
+        seal: (value, owner, purpose) => `enc:${owner}:${purpose}:${Buffer.from(value, 'utf8').toString('base64')}`,
+        open: (envelope, owner, purpose) => Buffer.from(envelope.slice(`enc:${owner}:${purpose}:`.length), 'base64').toString('utf8'),
+      },
+      sshFileTransport: {
+        upload: async req => {
+          sandboxFiles.set(req.path, Buffer.from(req.bytes));
+          return { path: req.path, hostFingerprint: 'SHA256:TEST' };
+        },
+        download: async req => {
+          const bytes = sandboxFiles.get(req.path);
+          if (!bytes) throw new Error('missing');
+          return { path: req.path, bytes, hostFingerprint: 'SHA256:TEST' };
+        },
+      },
+    });
+    await sprites.initialize();
+    await sprites.updateConfig({
+      revision: 0, provider: 'ssh', enabled: true, sshName: 'devbox', sshHost: '10.0.0.2', sshPort: 22,
+      sshUsername: 'dev', sshAuthType: 'password', sshPassword: 'pw', timeoutMs: 30_000, requireConfirmation: false,
+    });
+    let step = 0;
+    let sawDownloadedImage = false;
+    let downloadedRef = '';
+    const provider = vi.fn((): AiProvider => ({
+      generate: async request => {
+        step++;
+        const uploadTool = request.tools!.find(t => t.description.includes('Upload a file into the configured remote sandbox'))!.name;
+        const downloadTool = request.tools!.find(t => t.description.includes('Download a file from the configured remote sandbox'))!.name;
+        const deliverTool = request.tools!.find(t => t.description.includes('Send a file directly'))!.name;
+        if (step === 1) {
+          const text = request.messages.map(m => m.content.filter(p => p.type === 'text').map(p => p.text).join('\n')).join('\n');
+          const userRef = /"reference":"([^"]+)"/.exec(text)![1]!;
+          return {
+            text: '',
+            toolCalls: [{ id: 's1', name: uploadTool, arguments: { path: '/tmp/in.png', reference: userRef } }],
+            usage: { inputTokens: 10, outputTokens: 5, billable: false },
+            continuation: { version: 1, protocol: 'openai-responses', origin: 'https://api.openai.com', model: 'chat-model', binding: 'b1', records: [], pending: [{ id: 's1', name: uploadTool }] },
+          };
+        }
+        if (step === 2) {
+          return {
+            text: '',
+            toolCalls: [{ id: 's2', name: downloadTool, arguments: { path: '/tmp/in.png', filename: 'processed.png' } }],
+            usage: { inputTokens: 10, outputTokens: 5, billable: false },
+            continuation: { version: 1, protocol: 'openai-responses', origin: 'https://api.openai.com', model: 'chat-model', binding: 'b2', records: [], pending: [{ id: 's2', name: downloadTool }] },
+          };
+        }
+        if (step === 3) {
+          sawDownloadedImage = request.messages.flatMap(m => m.content).some(part => part.type === 'image' && part.mimeType === 'image/png' && part.bytes.byteLength === TINY_PNG.byteLength);
+          downloadedRef = ((request.toolResults?.[0]?.result as { data?: { reference?: string } })?.data?.reference) ?? '';
+          return {
+            text: '',
+            toolCalls: [{ id: 's3', name: deliverTool, arguments: { reference: downloadedRef, caption: 'Processed in sandbox' } }],
+            usage: { inputTokens: 10, outputTokens: 5, billable: false },
+            continuation: { version: 1, protocol: 'openai-responses', origin: 'https://api.openai.com', model: 'chat-model', binding: 'b3', records: [], pending: [{ id: 's3', name: deliverTool }] },
+          };
+        }
+        return { text: 'Sandbox artifact sent.', toolCalls: [], usage: { inputTokens: 10, outputTokens: 5, billable: false } };
+      },
+    }));
+    const ai = new AiService({
+      config: { botToken: '12345:TEST_TOKEN', adminIds: [1], dataDir: core.directory, logLevel: 'silent', pollingTimeout: 1, requestTimeout: 5, dropPendingUpdates: false, web: { enabled: false, host: '127.0.0.1', port: 8080 }, ai: { secrets: { TEST_KEY: 'sk-test-123456' } } },
+      access: core.access,
+      provider,
+    });
+    const executor = new ActionExecutor({
+      access: core.access, configuration: core.configuration, aliases: core.aliases, rss: core.rss, rate: core.rate,
+      weather: core.weather, stickers: core.stickers, subconv: core.subconv, effects: core.effects, sprites, ai,
+      status: () => ({ uptimeSeconds: 1, updateCount: 0, authorizedGroupCount: 0, polling: 'running', http: 'disabled', lastApiError: null }),
+      aiPolicy: { available: ctx => ai.available(ctx), authorize: (ctx, id, eff) => ai.authorize(ctx, id, eff), approvalExempt: (ctx, id) => ai.approvalExempt(ctx, id) },
+      aiReadOwnedFile: (ctx, ref, signal) => ai.readOwnedFile(ctx, ref, signal),
+      aiCacheArtifact: (ctx, file) => ai.cacheToolArtifact(ctx, file),
+    });
+    ai.attachExecutor(executor);
+    let msgId = 500;
+    const fileMock = vi.fn<AiDelivery['file']>(async () => ++msgId);
+    const delivery: AiDelivery = {
+      started: vi.fn(async () => {}),
+      reasoning: vi.fn(async () => {}),
+      progress: vi.fn(async () => {}),
+      approval: vi.fn(async () => {}),
+      completed: vi.fn(async () => ++msgId),
+      failed: vi.fn(async () => {}),
+      file: fileMock,
+      retire: vi.fn(async () => {}),
+    };
+    ai.attachTelegram(delivery, vi.fn(async () => TINY_PNG));
+    await ai.initialize();
+    cleanups.push(() => ai.stop());
+    const user = createInvocation({ actorId: 1, botId: 12345, source: 'telegram', language: 'en', chat: { id: 1, type: 'private' } });
+    ai.data(user).updateSettings(aiSettingsSchema.parse({
+      ...aiDefaults(),
+      enabled: true,
+      providers: [{ id: 'p1', enabled: true, protocol: 'openai-responses', baseUrl: 'https://api.openai.com/v1', allowedOrigins: ['https://api.openai.com'], credentialRef: 'env:TEST_KEY' }],
+      presets: [{ id: 'chat', providerId: 'p1', model: 'chat-model', inputCapabilities: ['text', 'image'], outputCapabilities: ['text'], tools: ['sprites.upload', 'sprites.download', 'ai.files.deliver'], budget: { maxInputTokens: 65536, maxOutputTokens: 2048, maxToolCalls: 8, maxDurationMs: 10000 } }],
+      grants: [{ id: 'g1', kind: 'private', subjectId: 1, presetId: 'chat' }],
+    }), 0);
+    const ref = await ai.capture(user, { fileId: 'f-sbx', uniqueId: 'u-sbx', kind: 'image', mimeType: 'image/png', name: 'raw.png', size: TINY_PNG.byteLength });
+    const started = ai.startRun(user, { text: 'process this image in sandbox', attachments: [ref] });
+    await vi.waitFor(() => expect(ai.runView(user, started.runId).state).toBe('completed'));
+    expect(Buffer.compare(sandboxFiles.get('/tmp/in.png')!, TINY_PNG)).toBe(0);
+    expect(sawDownloadedImage).toBe(true);
+    expect(downloadedRef).toBeTruthy();
+    expect(fileMock).toHaveBeenCalledTimes(1);
+    expect(fileMock.mock.calls[0]![1]).toMatchObject({ name: 'processed.png', mimeType: 'image/png', caption: 'Processed in sandbox', protectContent: false });
   });
 
   it('races DuckDuckGo with Yahoo, skips ddg-lite after 202 rate limit, surfaces QUOTA, and reports unrecognized fields on INVALID_INPUT', async () => {

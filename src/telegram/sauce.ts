@@ -12,7 +12,7 @@ import { anonymousSenderOf, effectiveActorId, sessionKey } from './session.js';
 type RichContent = Parameters<Bot['api']['sendRichMessage']>[1];
 type RichBlocks = RichContent['blocks'];
 
-const MAX_TELEGRAM_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_TELEGRAM_IMAGE_BYTES = 10 * 1024 * 1024;
 
 function extractImageCandidate(message?: Message): { fileId: string; size: number; mimeType: string } | undefined {
   if (!message) return undefined;

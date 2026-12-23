@@ -255,6 +255,7 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
     aiNativeDelivery: (context, file) => ai.deliverNative(context, file),
     aiCacheArtifact: (context, file) => ai.cacheToolArtifact(context, file),
     aiReadOwnedImage: (context, reference, signal) => ai.readOwnedImage(context, reference, signal),
+    aiReadOwnedFile: (context, reference, signal) => ai.readOwnedFile(context, reference, signal),
     onResult: (context, id, result) => ai.observeAction(context, id, result),
     audit: record => (record.outcome === 'succeeded' || record.outcome === 'pending_confirmation' ? logger.info : logger.warn).call(logger, { event: 'action', component: 'action', ...record }),
     groupAdmin: async (chatId, userId, signal) => {

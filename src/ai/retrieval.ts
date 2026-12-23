@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { decodeHTML } from 'entities';
 import { DomUtils, parseDocument } from 'htmlparser2';
 import { z } from 'zod';
-import { MAX_AI_SEARCH_RESULTS, type AiSearchEngine } from '../../shared/schemas/ai.js';
+import { MAX_AI_SEARCH_RESULTS, MAX_AI_UPLOAD_BYTES, type AiSearchEngine } from '../../shared/schemas/ai.js';
 import { abortable, networkGet, NetworkError, normalizePublicUrl, publicAddress, readBody, resolveFeedAddresses, type NetworkTransport } from '../network.js';
 import { AiProtocolError, createAiTransport, type AiTransport } from './transport.js';
 import { detectImageMimeStrict } from './file-formats.js';
@@ -647,7 +647,7 @@ async function fetchPublicPage(
   if (!parsed.success) throw new AiProtocolError('INVALID_INPUT', undefined, false);
   const { finalUrl, contentType, charset, body } = await safeHttpGet(parsed.data.url, {
     ...options,
-    maxBytes: 5 * 1024 * 1024,
+    maxBytes: MAX_AI_UPLOAD_BYTES,
     headers: {
       accept: 'text/html, application/xhtml+xml, application/json, text/plain;q=0.9, image/png, image/jpeg, image/webp, image/gif;q=0.8, */*;q=0.1',
       ...parsed.data.headers,

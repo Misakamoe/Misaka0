@@ -318,6 +318,8 @@
         "ai_mcp_resource": "MCP resource",
         "sprites_exec": "Sandbox exec",
         "sprites_status": "Sandbox status",
+        "sprites_upload": "Upload to sandbox",
+        "sprites_download": "Download from sandbox",
         "ai_extensions_list": "List extensions",
         "ai_files_from_sticker": "Import sticker file",
         "ai_files_deliver": "Send file",

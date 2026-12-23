@@ -161,7 +161,7 @@ export const aiDefaultTools: readonly string[] = Object.freeze([
   'ai.memory.read', 'ai.memory.propose', 'ai.memory.revise', 'ai.memory.forget',
   'ai.skills.list', 'ai.skills.load', 'ai.skills.save', 'ai.skills.remove',
   'ai.mcp.list', 'ai.mcp.read', 'ai.mcp.call', 'ai.mcp.resource',
-  'sprites.status', 'sprites.exec',
+  'sprites.status', 'sprites.exec', 'sprites.upload', 'sprites.download',
   'rate.convert', 'rate.currencies',
   'weather.query', 'weather.search', 'weather.default.get', 'weather.default.set',
   'rss.list', 'rss.get', 'rss.add', 'rss.update', 'rss.remove',

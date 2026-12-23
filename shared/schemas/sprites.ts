@@ -9,6 +9,8 @@ export const MAX_SPRITES_OUTPUT_CHARS = 24_576;
 export const MAX_SPRITES_COMBINED_OUTPUT_BYTES = 20_000;
 export const MAX_SPRITES_ENV_VARS = 32;
 export const MAX_SPRITES_ARGV_ITEMS = 64;
+export const MAX_SPRITES_FILE_BYTES = 10 * 1024 * 1024;
+export const MAX_SPRITES_PATH_CHARS = 1024;
 
 export const DEFAULT_SSH_PORT = 22;
 export const MAX_SSH_HOST_CHARS = 253;
@@ -246,3 +248,47 @@ export const spritesExecResultSchema = z.strictObject({
   durationMs: z.number().int().nonnegative(),
 });
 export type SpritesExecResult = z.infer<typeof spritesExecResultSchema>;
+
+const sandboxPathSchema = z.string().trim().min(1).max(MAX_SPRITES_PATH_CHARS).refine(
+  value => !value.includes('\0') && !/[\r\n]/.test(value) && !value.endsWith('/'),
+  { message: 'INVALID_INPUT' },
+);
+const sandboxFilenameSchema = z.string().min(1).max(128).refine(value => {
+  const trimmed = value.trim();
+  return Boolean(trimmed) && trimmed !== '.' && trimmed !== '..' && !/[\\/]|[\p{Cc}]/u.test(trimmed);
+}, { message: 'INVALID_INPUT' });
+
+export const spritesUploadInputSchema = z.strictObject({
+  path: sandboxPathSchema,
+  reference: z.string().regex(/^[a-zA-Z0-9._:-]{1,128}$/).optional(),
+  content: z.string().min(1).max(196_608).optional(),
+  encoding: z.enum(['utf8', 'base64']).default('utf8'),
+  mkdirParents: z.boolean().default(true),
+}).refine(value => (value.reference !== undefined) !== (value.content !== undefined), { message: 'INVALID_INPUT' });
+export type SpritesUploadInput = z.infer<typeof spritesUploadInputSchema>;
+
+export const spritesUploadResultSchema = z.strictObject({
+  spriteName: z.string().max(64),
+  path: z.string().max(MAX_SPRITES_PATH_CHARS),
+  bytes: z.number().int().positive(),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+});
+export type SpritesUploadResult = z.infer<typeof spritesUploadResultSchema>;
+
+export const spritesDownloadInputSchema = z.strictObject({
+  path: sandboxPathSchema,
+  filename: sandboxFilenameSchema.optional(),
+});
+export type SpritesDownloadInput = z.infer<typeof spritesDownloadInputSchema>;
+
+export const spritesDownloadResultSchema = z.strictObject({
+  spriteName: z.string().max(64),
+  path: z.string().max(MAX_SPRITES_PATH_CHARS),
+  reference: z.string().regex(/^[a-zA-Z0-9._:-]{1,128}$/),
+  name: z.string().max(128),
+  mimeType: z.string().max(128),
+  size: z.number().int().positive(),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  expiresAt: z.iso.datetime().optional(),
+});
+export type SpritesDownloadResult = z.infer<typeof spritesDownloadResultSchema>;

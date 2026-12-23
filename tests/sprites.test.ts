@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net';
 import ssh2 from 'ssh2';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resources as locales } from '../shared/locales/index.js';
+import { AppError } from '../src/errors.js';
 import type { SecretCipherPort } from '../src/modules/emby.js';
 import { SpritesService, type SpritesHttpRequest, type SpritesHttpTransport } from '../src/modules/sprites.js';
 import { registerSpritesActions } from '../src/modules/sprites-actions.js';
@@ -332,8 +333,10 @@ describe('SpritesService', () => {
     const catalog = core.executor.listAiToolCatalog(invocation({ source: 'http' }));
     const spriteTools = catalog.items.filter(item => item.id.startsWith('sprites.'));
     expect(spriteTools.map(item => ({ id: item.id, group: item.group }))).toEqual([
+      { id: 'sprites.download', group: 'sandbox' },
       { id: 'sprites.exec', group: 'sandbox' },
       { id: 'sprites.status', group: 'sandbox' },
+      { id: 'sprites.upload', group: 'sandbox' },
     ]);
     for (const locale of Object.values(locales)) {
       for (const item of spriteTools) {
@@ -798,5 +801,156 @@ describe('SpritesService', () => {
       stderr: 'minor warn\n',
       timedOut: false,
     });
+  });
+
+  it('supports upload and download across Fly Sprites, InstaBox (auto-wake), and SSH SFTP with confirmation gating', async () => {
+    const core = await coreFixture({ services: { aiEnabled: true } });
+    cleanups.push(() => core.close());
+    const storedFiles = new Map<string, Buffer>();
+    const httpCalls: Array<{ method: string; path: string; query: string }> = [];
+    let instaboxAwake = false;
+
+    const transport: SpritesHttpTransport = async req => {
+      httpCalls.push({ method: req.method, path: req.url.pathname, query: req.url.search });
+      // Fly Sprites upload
+      if (req.method === 'PUT' && req.url.pathname === '/v1/sprites/box/fs/write') {
+        const p = req.url.searchParams.get('path') ?? '';
+        storedFiles.set(`sprites:${p}`, Buffer.from(req.body ?? Buffer.alloc(0)));
+        return { status: 200, headers: { 'content-type': 'application/json' }, body: Buffer.from('{}') };
+      }
+      // Fly Sprites download via exec
+      if (req.method === 'POST' && req.url.pathname === '/v1/sprites/box/exec') {
+        const parsed = JSON.parse(Buffer.from(req.body!).toString('utf8')) as { command?: string };
+        const cmd = parsed.command ?? '';
+        if (cmd.includes('/tmp/missing.bin')) {
+          return { status: 200, headers: { 'content-type': 'application/x-ndjson' }, body: Buffer.from(`${JSON.stringify({ type: 'exec', exit_status: 44, stdout: '', stderr: '' })}\n`) };
+        }
+        if (cmd.includes('/tmp/chunked.bin')) {
+          const full = storedFiles.get('sprites:/tmp/chunked.bin')!;
+          if (cmd.includes('skip=0')) {
+            return { status: 200, headers: { 'content-type': 'application/x-ndjson' }, body: Buffer.from(`${JSON.stringify({ type: 'exec', exit_status: 0, stdout: full.subarray(0, 5 * 1024 * 1024).toString('base64'), stderr: '' })}\n`) };
+          }
+          if (cmd.includes('skip=5')) {
+            return { status: 200, headers: { 'content-type': 'application/x-ndjson' }, body: Buffer.from(`${JSON.stringify({ type: 'exec', exit_status: 0, stdout: full.subarray(5 * 1024 * 1024).toString('base64'), stderr: '' })}\n`) };
+          }
+          return { status: 200, headers: { 'content-type': 'application/x-ndjson' }, body: Buffer.from(`${JSON.stringify({ type: 'exec', exit_status: 0, stdout: `CHUNKED:${full.byteLength}\n`, stderr: '' })}\n`) };
+        }
+        const data = storedFiles.get('sprites:/tmp/hello.txt')!;
+        return {
+          status: 200,
+          headers: { 'content-type': 'application/x-ndjson' },
+          body: Buffer.from(`${JSON.stringify({ type: 'exec', exit_status: 0, stdout: `OK:${data.byteLength}\n${data.toString('base64')}`, stderr: '' })}\n`),
+        };
+      }
+      // InstaBox wake + files
+      if (req.method === 'POST' && req.url.pathname === '/v1/machines/ibx/wake') {
+        instaboxAwake = true;
+        return { status: 200, headers: { 'content-type': 'application/json' }, body: Buffer.from('{}') };
+      }
+      if (req.method === 'PUT' && req.url.pathname === '/v1/machines/ibx/files') {
+        if (!instaboxAwake) {
+          return { status: 409, headers: { 'content-type': 'application/json' }, body: Buffer.from(JSON.stringify({ error: { code: 'machine_not_running' } })) };
+        }
+        const p = req.url.searchParams.get('path') ?? '';
+        storedFiles.set(`instabox:${p}`, Buffer.from(req.body ?? Buffer.alloc(0)));
+        return { status: 201, headers: { 'content-type': 'application/json' }, body: Buffer.from(JSON.stringify({ path: p })) };
+      }
+      if (req.method === 'GET' && req.url.pathname === '/v1/machines/ibx/files/content') {
+        const p = req.url.searchParams.get('path') ?? '';
+        const data = storedFiles.get(`instabox:${p}`);
+        if (!data) return { status: 404, headers: { 'content-type': 'application/json' }, body: Buffer.from('{}') };
+        return { status: 200, headers: { 'content-type': 'application/octet-stream', 'x-instabox-file-path': encodeURIComponent(p) }, body: data };
+      }
+      throw new Error(`Unexpected request ${req.method} ${req.url.toString()}`);
+    };
+
+    const sshFiles = new Map<string, Buffer>();
+    const service = new SpritesService({
+      storage: core.storage,
+      cipher: stubCipher,
+      transport,
+      sshFileTransport: {
+        upload: async req => {
+          const resolved = req.path.startsWith('~/') ? `/home/dev/${req.path.slice(2)}` : req.path;
+          sshFiles.set(resolved, Buffer.from(req.bytes));
+          return { path: resolved, hostFingerprint: 'SHA256:TEST' };
+        },
+        download: async req => {
+          const resolved = req.path.startsWith('~/') ? `/home/dev/${req.path.slice(2)}` : req.path;
+          const bytes = sshFiles.get(resolved);
+          if (!bytes) throw new AppError('NOT_FOUND');
+          return { path: resolved, bytes, hostFingerprint: 'SHA256:TEST' };
+        },
+      },
+    });
+    await service.initialize();
+
+    const cachedArtifacts = new Map<string, { name: string; mimeType: string; bytes: Uint8Array }>();
+    let seq = 0;
+    registerSpritesActions(core.executor, service, {
+      readOwnedFile: async (_ctx, ref) => {
+        const item = cachedArtifacts.get(ref);
+        if (!item) throw new AppError('NOT_FOUND');
+        return item;
+      },
+      cacheArtifact: async (_ctx, file) => {
+        const ref = `art-${++seq}`;
+        cachedArtifacts.set(ref, file);
+        return { reference: ref, name: file.name, mimeType: file.mimeType, size: file.bytes.byteLength, expiresAt: '2026-12-24T00:00:00.000Z' };
+      },
+    });
+
+    // 1) Fly Sprites: upload inline UTF-8, download single-shot, download chunked >7 MiB, missing file -> NOT_FOUND
+    await service.updateConfig({ revision: 0, provider: 'sprites', enabled: true, spriteName: 'box', token: 'tok-sprites', timeoutMs: 30_000, requireConfirmation: false });
+    const upSprites = await core.executor.execute(invocation({ source: 'ai' }), 'sprites.upload', { path: '/tmp/hello.txt', content: 'hello sandbox' });
+    expect(upSprites).toMatchObject({ status: 'succeeded', data: { spriteName: 'box', path: '/tmp/hello.txt', bytes: 13 } });
+    expect(httpCalls.at(-1)).toEqual({ method: 'PUT', path: '/v1/sprites/box/fs/write', query: '?path=%2Ftmp%2Fhello.txt&mkdirParents=true' });
+
+    const downSprites = await core.executor.execute(invocation({ source: 'ai' }), 'sprites.download', { path: '/tmp/hello.txt' });
+    expect(downSprites).toMatchObject({ status: 'succeeded', data: { spriteName: 'box', path: '/tmp/hello.txt', name: 'hello.txt', mimeType: 'text/plain', size: 13 } });
+    expect(Buffer.from(cachedArtifacts.get('art-1')!.bytes).toString('utf8')).toBe('hello sandbox');
+
+    const chunkPayload = Buffer.alloc(7_500_000, 0x41);
+    storedFiles.set('sprites:/tmp/chunked.bin', chunkPayload);
+    const downChunked = await core.executor.execute(invocation({ source: 'ai' }), 'sprites.download', { path: '/tmp/chunked.bin' });
+    expect(downChunked).toMatchObject({ status: 'succeeded', data: { size: 7_500_000, name: 'chunked.bin' } });
+    expect(Buffer.compare(Buffer.from(cachedArtifacts.get('art-2')!.bytes), chunkPayload)).toBe(0);
+
+    expect(await core.executor.execute(invocation({ source: 'ai' }), 'sprites.download', { path: '/tmp/missing.bin' }))
+      .toMatchObject({ status: 'failed', error: { code: 'NOT_FOUND' } });
+
+    // 2) InstaBox: auto-wake on 409 + relative path normalization + reference binary upload & download
+    await service.updateConfig({ revision: 1, provider: 'instabox', enabled: true, spriteName: 'ibx', token: 'ibk_test', timeoutMs: 30_000, requireConfirmation: false });
+    const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
+    cachedArtifacts.set('user-ref-1', { name: 'photo.png', mimeType: 'image/png', bytes: pngBytes });
+    const upIbx = await core.executor.execute(invocation({ source: 'ai' }), 'sprites.upload', { path: '~/in/photo.png', reference: 'user-ref-1' });
+    expect(upIbx).toMatchObject({ status: 'succeeded', data: { spriteName: 'ibx', path: '/data/home/in/photo.png', bytes: pngBytes.byteLength } });
+    expect(instaboxAwake).toBe(true);
+
+    const downIbx = await core.executor.execute(invocation({ source: 'ai' }), 'sprites.download', { path: 'in/photo.png', filename: 'chart.png' });
+    expect(downIbx).toMatchObject({ status: 'succeeded', data: { spriteName: 'ibx', path: '/data/home/in/photo.png', name: 'chart.png', mimeType: 'image/png', size: pngBytes.byteLength } });
+
+    // 3) SSH SFTP + confirmation gating + private superadmin only
+    await service.updateConfig({
+      revision: 2, provider: 'ssh', enabled: true, sshName: 'my-ssh', sshHost: '10.0.0.5', sshPort: 22,
+      sshUsername: 'dev', sshAuthType: 'password', sshPassword: 'pw', timeoutMs: 30_000, requireConfirmation: true,
+    });
+    const pendingUp = await core.executor.execute(invocation({ source: 'ai' }), 'sprites.upload', { path: '~/note.md', content: '# Hi' });
+    expect(pendingUp.status).toBe('pending_confirmation');
+    if (pendingUp.status !== 'pending_confirmation') throw new Error('Expected confirmation');
+    expect(await core.executor.confirm(invocation(), pendingUp.confirmation.token))
+      .toMatchObject({ status: 'succeeded', data: { spriteName: 'my-ssh', path: '/home/dev/note.md', bytes: 4 } });
+
+    const pendingDown = await core.executor.execute(invocation({ source: 'ai' }), 'sprites.download', { path: '~/note.md' });
+    expect(pendingDown.status).toBe('pending_confirmation');
+    if (pendingDown.status !== 'pending_confirmation') throw new Error('Expected confirmation');
+    expect(await core.executor.confirm(invocation(), pendingDown.confirmation.token))
+      .toMatchObject({ status: 'succeeded', data: { spriteName: 'my-ssh', path: '/home/dev/note.md', name: 'note.md', mimeType: 'text/markdown', size: 4 } });
+
+    // Ordinary user and groups are forbidden
+    expect(await core.executor.execute(invocation({ source: 'ai', actorId: 99, chat: { id: 99, type: 'private' } }), 'sprites.upload', { path: '/tmp/a', content: 'x' }))
+      .toMatchObject({ status: 'rejected', error: { code: 'FORBIDDEN' } });
+    expect(await core.executor.execute(invocation({ source: 'ai', chat: { id: -1001, type: 'group' } }), 'sprites.download', { path: '/tmp/a' }))
+      .toMatchObject({ status: 'rejected', error: { code: 'FORBIDDEN' } });
   });
 });

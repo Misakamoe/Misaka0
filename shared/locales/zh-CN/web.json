@@ -318,6 +318,8 @@
         "ai_mcp_resource": "MCP 资源",
         "sprites_exec": "沙箱执行命令",
         "sprites_status": "沙箱状态",
+        "sprites_upload": "上传文件到沙箱",
+        "sprites_download": "从沙箱下载文件",
         "ai_extensions_list": "扩展列表",
         "ai_files_from_sticker": "导入贴纸文件",
         "ai_files_deliver": "发送文件",

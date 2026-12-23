@@ -318,6 +318,8 @@
         "ai_mcp_resource": "MCP リソース",
         "sprites_exec": "サンドボックス実行",
         "sprites_status": "サンドボックス状態",
+        "sprites_upload": "サンドボックスへ送信",
+        "sprites_download": "サンドボックスから取得",
         "ai_extensions_list": "拡張一覧",
         "ai_files_from_sticker": "スタンプ取込",
         "ai_files_deliver": "ファイル送信",

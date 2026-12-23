@@ -48,7 +48,12 @@ describe('shared resource admission', () => {
 
   it('reclaims memory aggressively on constrained hardware and respects cooldown', async () => {
     const constrained = resolveHardwareProfile({ cpus: 1, totalBytes: 256 * 1024 * 1024, availableBytes: 128 * 1024 * 1024 });
+    const standard = resolveHardwareProfile({ cpus: 2, totalBytes: 1024 * 1024 * 1024, availableBytes: 512 * 1024 * 1024 });
     const high = resolveHardwareProfile({ cpus: 8, totalBytes: 8 * 1024 * 1024 * 1024, availableBytes: 4 * 1024 * 1024 * 1024 });
+    expect(constrained.aiMaxFileBytes).toBe(4 * 1024 * 1024);
+    expect(standard.aiMaxFileBytes).toBe(10 * 1024 * 1024);
+    expect(high.aiMaxFileBytes).toBe(10 * 1024 * 1024);
+    expect(standard.aiMaxRequestBytes).toBe(16 * 1024 * 1024);
     expect(constrained.memoryReclaimThresholdBytes).toBeLessThan(high.memoryReclaimThresholdBytes);
     expect(constrained.memoryReclaimCooldownMs).toBeLessThan(high.memoryReclaimCooldownMs);
 

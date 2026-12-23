@@ -136,6 +136,8 @@ function formatRunStatus(language: Locale, status: AiRunStatus): string {
   if (tool === 'ai.fetch') return detail ? t('bot:ai.statusFetchDetail', { detail }) : t('bot:ai.statusFetch');
   if (tool === 'ai.preset.invoke') return detail ? t('bot:ai.statusPresetDetail', { detail }) : t('bot:ai.statusPreset');
   if (tool === 'sprites.exec' || tool === 'sprites.status') return t('bot:ai.statusSandbox');
+  if (tool === 'sprites.upload') return detail ? t('bot:ai.statusSandboxUploadDetail', { detail }) : t('bot:ai.statusSandboxUpload');
+  if (tool === 'sprites.download') return detail ? t('bot:ai.statusSandboxDownloadDetail', { detail }) : t('bot:ai.statusSandboxDownload');
   if (tool.startsWith('ai.memory.')) return t('bot:ai.statusMemory');
   if (tool.startsWith('weather.')) return detail ? t('bot:ai.statusWeatherDetail', { detail }) : t('bot:ai.statusWeather');
   if (tool.startsWith('rate.')) return detail ? t('bot:ai.statusRateDetail', { detail }) : t('bot:ai.statusRate');
@@ -1023,7 +1025,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
           const handle = await open(file.path, constants.O_RDONLY | constants.O_NOFOLLOW);
           try {
             const stat = await handle.stat();
-            if (!stat.isFile() || stat.uid !== process.getuid?.() || stat.size < 1 || stat.size > 8 * 1024 * 1024) throw new AppError('INVALID_OUTPUT');
+            if (!stat.isFile() || stat.uid !== process.getuid?.() || stat.size < 1 || stat.size > maxOutputFileBytes) throw new AppError('INVALID_OUTPUT');
             await api(async s => {
               throwIfAborted(requestSignal);
               const stream = handle.createReadStream({ start: 0, highWaterMark: 65_536, autoClose: false, signal: requestSignal });

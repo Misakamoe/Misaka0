@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { request as httpsRequest } from 'node:https';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import {
@@ -6,6 +6,7 @@ import {
   DEFAULT_SPRITES_TIMEOUT_MS,
   DEFAULT_SSH_PORT,
   MAX_SPRITES_COMBINED_OUTPUT_BYTES,
+  MAX_SPRITES_FILE_BYTES,
   MAX_SPRITES_OUTPUT_CHARS,
   MAX_SPRITES_TIMEOUT_MS,
   defaultSandboxApiBaseUrl,
@@ -22,6 +23,7 @@ import {
   type SpritesSshKeygenInput,
   type SpritesStatusResult,
   type SpritesTestResult,
+  type SpritesUploadResult,
   type SshAuthType,
 } from '../../shared/schemas/sprites.js';
 import type { InvocationContext } from '../actions.js';
@@ -31,10 +33,13 @@ import { JsonDocument, type JsonStorage } from '../storage.js';
 import type { SecretCipherPort } from './emby.js';
 import {
   buildSshExecCommand,
+  defaultSshFileTransport,
   defaultSshTransport,
   generateSshEd25519KeyPair,
+  posixQuote,
   validateAndExtractSshPublicKey,
   type SshAuthCredentials,
+  type SshFileTransport,
   type SshTransport,
 } from './sprites-ssh.js';
 
@@ -52,7 +57,7 @@ function asNumber(value: unknown): number | undefined {
 
 export interface SpritesHttpRequest {
   url: URL;
-  method: 'GET' | 'POST';
+  method: 'GET' | 'POST' | 'PUT';
   headers?: Record<string, string>;
   body?: Uint8Array;
   signal: AbortSignal;
@@ -72,6 +77,53 @@ const CIPHER_OWNER = 'module:sprites';
 const SPRITES_API_VERSION = '2026-12-01';
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 const MAX_EXEC_OUTPUT_BYTES = 65_536;
+const SPRITES_DOWNLOAD_EXEC_MAX_BYTES = 10 * 1024 * 1024;
+const SPRITES_SINGLE_SHOT_MAX_BYTES = 7 * 1024 * 1024;
+const SPRITES_CHUNK_MIB = 5;
+
+export function decodeSandboxBase64(raw: string): Buffer {
+  const trimmed = raw.trim();
+  const dataUri = /^data:[a-z0-9][a-z0-9!#$&^_.+-]{0,62}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,62}(?:;[^,]*)?;base64,([\s\S]+)$/i.exec(trimmed);
+  const payload = (dataUri ? dataUri[1]! : trimmed).replace(/\s+/g, '');
+  if (!payload || payload.length % 4 === 1 || !/^[A-Za-z0-9+/]+={0,2}$/.test(payload)
+    || (payload.includes('=') && payload.length % 4 !== 0)) {
+    throw new AppError('INVALID_INPUT');
+  }
+  const bytes = Buffer.from(payload, 'base64');
+  if (!bytes.byteLength || bytes.byteLength > MAX_SPRITES_FILE_BYTES) {
+    throw new AppError('INVALID_INPUT');
+  }
+  return bytes;
+}
+
+function normalizeInstaboxPath(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.includes('\0') || /[\r\n]/.test(trimmed) || trimmed.endsWith('/')) {
+    throw new AppError('INVALID_INPUT');
+  }
+  const resolved = trimmed === '~'
+    ? '/data/home'
+    : trimmed.startsWith('~/')
+      ? `/data/home/${trimmed.slice(2)}`
+      : trimmed.startsWith('/')
+        ? trimmed
+        : `/data/home/${trimmed}`;
+  if (resolved.endsWith('/') || Buffer.byteLength(resolved, 'utf8') > 4096) {
+    throw new AppError('INVALID_INPUT');
+  }
+  return resolved;
+}
+
+function isInstaboxNotRunningError(response: SpritesHttpResponse): boolean {
+  if (response.status !== 409) return false;
+  try {
+    const parsed = JSON.parse(response.body.toString('utf8')) as { error?: { code?: unknown }; code?: unknown };
+    const code = typeof parsed?.error?.code === 'string' ? parsed.error.code : typeof parsed?.code === 'string' ? parsed.code : '';
+    return code === '' || code === 'machine_not_running';
+  } catch {
+    return true;
+  }
+}
 
 function normalizeBaseUrl(raw?: string, provider: SandboxProvider = 'sprites'): string {
   const trimmed = (raw ?? '').trim().replace(/\/+$/, '');
@@ -273,17 +325,20 @@ export class SpritesService {
   private readonly doc: JsonDocument<SpritesDocument>;
   private readonly transport: SpritesHttpTransport;
   private readonly sshTransport: SshTransport;
+  private readonly sshFileTransport: SshFileTransport;
   private cipher?: SecretCipherPort;
 
   constructor(options: {
     storage: JsonStorage;
     transport?: SpritesHttpTransport;
     sshTransport?: SshTransport;
+    sshFileTransport?: SshFileTransport;
     cipher?: SecretCipherPort;
   }) {
     this.doc = new JsonDocument(options.storage, 'sprites.json', spritesDocumentSchema);
     this.transport = options.transport ?? defaultSpritesTransport;
     this.sshTransport = options.sshTransport ?? defaultSshTransport;
+    this.sshFileTransport = options.sshFileTransport ?? defaultSshFileTransport;
     this.cipher = options.cipher;
   }
 
@@ -892,5 +947,300 @@ export class SpritesService {
       timedOut: false,
       durationMs,
     };
+  }
+
+  private async runSpritesRawExec(
+    profile: CloudSandboxProfileDocument,
+    token: string,
+    command: string,
+    signal: AbortSignal,
+    timeoutMs: number,
+  ): Promise<{ exitCode: number; stdout: string; stderr: string; truncated: boolean }> {
+    const base = normalizeBaseUrl(profile.apiBaseUrl, 'sprites');
+    const url = new URL(`${base}/v1/sprites/${encodeURIComponent(profile.name)}/exec`);
+    const body = Buffer.from(JSON.stringify({
+      command,
+      timeout_ms: timeoutMs,
+      max_output_bytes: SPRITES_DOWNLOAD_EXEC_MAX_BYTES,
+      stream: false,
+    }), 'utf8');
+    const response = await this.transport({
+      url,
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${token}`,
+        'content-type': 'application/json',
+        'sprites-api-version': SPRITES_API_VERSION,
+      },
+      body,
+      signal,
+      timeoutMs: timeoutMs + 10_000,
+      maxBytes: SPRITES_DOWNLOAD_EXEC_MAX_BYTES + 2 * 1024 * 1024,
+    });
+    if (response.status === 401 || response.status === 403) throw new AppError('FORBIDDEN');
+    if (response.status === 404) throw new AppError('NOT_FOUND');
+    if (response.status === 429) throw new AppError('CAPACITY');
+    if (response.status < 200 || response.status >= 300) throw new AppError('UNAVAILABLE');
+
+    const events = parseNdjsonEvents(response.body.toString('utf8'));
+    if (!events.length) throw new AppError('INVALID_OUTPUT');
+
+    let stdoutAcc = '';
+    let stderrAcc = '';
+    let finalExec: Record<string, unknown> | undefined;
+    let streamError: Record<string, unknown> | undefined;
+    for (const event of events) {
+      const type = asString(event.type);
+      if (type === 'stdout') {
+        const chunk = asString(event.data);
+        if (chunk) stdoutAcc += chunk;
+      } else if (type === 'stderr') {
+        const chunk = asString(event.data);
+        if (chunk) stderrAcc += chunk;
+      } else if (type === 'exec') {
+        finalExec = event;
+      } else if (type === 'error') {
+        streamError = event;
+      }
+    }
+    if (streamError) {
+      const errObj = asRecord(streamError.error);
+      if (asString(errObj?.code) === 'exec_timeout') throw new AppError('TIMEOUT');
+      throw new AppError('UNAVAILABLE');
+    }
+    if (!finalExec) throw new AppError('INVALID_OUTPUT');
+    const stdout = asString(finalExec.stdout) ?? stdoutAcc;
+    const stderr = asString(finalExec.stderr) ?? stderrAcc;
+    const exitCode = Math.trunc(asNumber(finalExec.exit_status) ?? asNumber(finalExec.exitCode) ?? 0);
+    return { exitCode, stdout, stderr, truncated: finalExec.truncated === true };
+  }
+
+  async uploadFile(
+    context: InvocationContext,
+    input: { path: string; bytes: Uint8Array; mkdirParents?: boolean },
+  ): Promise<SpritesUploadResult> {
+    throwIfAborted(context.signal);
+    const doc = this.doc.snapshot();
+    const provider: SandboxProvider = doc.provider ?? 'sprites';
+    if (!doc.enabled) throw new AppError('UNAVAILABLE');
+    if (!input.bytes.byteLength || input.bytes.byteLength > MAX_SPRITES_FILE_BYTES) {
+      throw new AppError(input.bytes.byteLength > MAX_SPRITES_FILE_BYTES ? 'CAPACITY' : 'INVALID_INPUT');
+    }
+    const mkdirParents = input.mkdirParents !== false;
+    const bytes = Buffer.from(input.bytes.buffer, input.bytes.byteOffset, input.bytes.byteLength);
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const timeoutMs = Math.min(Math.max(doc.timeoutMs, 30_000), MAX_SPRITES_TIMEOUT_MS);
+
+    if (provider === 'ssh') {
+      if (!this.isSshConfigured(doc)) throw new AppError('UNAVAILABLE');
+      const { auth } = this.openSshAuth(doc);
+      const res = await this.sshFileTransport.upload({
+        host: doc.sshHost!,
+        port: doc.sshPort ?? DEFAULT_SSH_PORT,
+        username: doc.sshUsername!,
+        auth,
+        expectedFingerprint: doc.sshHostFingerprint,
+        path: input.path,
+        bytes,
+        mkdirParents,
+        timeoutMs,
+        signal: context.signal,
+      });
+      return { spriteName: sshDisplayName(doc), path: res.path, bytes: bytes.byteLength, sha256 };
+    }
+
+    const { profile, token } = this.openCloudToken(doc, provider);
+    if (!profile.name) throw new AppError('UNAVAILABLE');
+
+    if (provider === 'instabox') {
+      const base = normalizeBaseUrl(profile.apiBaseUrl, 'instabox');
+      const remotePath = normalizeInstaboxPath(input.path);
+      const url = new URL(`${base}/v1/machines/${encodeURIComponent(profile.name)}/files`);
+      url.searchParams.set('path', remotePath);
+      if (mkdirParents) url.searchParams.set('parents', 'true');
+      const sendPut = () => this.transport({
+        url,
+        method: 'PUT',
+        headers: {
+          'x-api-key': token,
+          'content-type': 'application/octet-stream',
+          accept: 'application/json',
+        },
+        body: bytes,
+        signal: context.signal,
+        timeoutMs: timeoutMs + 10_000,
+      });
+      let response = await sendPut();
+      if (isInstaboxNotRunningError(response)) {
+        await this.ensureInstaboxRunning(base, profile.name, token, context.signal);
+        response = await sendPut();
+      }
+      if (response.status === 401 || response.status === 403) throw new AppError('FORBIDDEN');
+      if (response.status === 404) throw new AppError('NOT_FOUND');
+      if (response.status === 400 || response.status === 409) throw new AppError('INVALID_INPUT');
+      if (response.status === 413 || response.status === 429 || response.status === 507) throw new AppError('CAPACITY');
+      if (response.status < 200 || response.status >= 300) throw new AppError('UNAVAILABLE');
+      let writtenPath = remotePath;
+      try {
+        const parsed = asRecord(JSON.parse(response.body.toString('utf8')));
+        const returnedPath = asString(parsed?.path);
+        if (returnedPath) writtenPath = returnedPath.slice(0, 1024);
+      } catch {}
+      return { spriteName: profile.name, path: writtenPath, bytes: bytes.byteLength, sha256 };
+    }
+
+    const base = normalizeBaseUrl(profile.apiBaseUrl, 'sprites');
+    const url = new URL(`${base}/v1/sprites/${encodeURIComponent(profile.name)}/fs/write`);
+    url.searchParams.set('path', input.path);
+    url.searchParams.set('mkdirParents', mkdirParents ? 'true' : 'false');
+    const response = await this.transport({
+      url,
+      method: 'PUT',
+      headers: {
+        authorization: `Bearer ${token}`,
+        'content-type': 'application/octet-stream',
+        'sprites-api-version': SPRITES_API_VERSION,
+      },
+      body: bytes,
+      signal: context.signal,
+      timeoutMs: timeoutMs + 10_000,
+    });
+    if (response.status === 401 || response.status === 403) throw new AppError('FORBIDDEN');
+    if (response.status === 404) throw new AppError('NOT_FOUND');
+    if (response.status === 400) throw new AppError('INVALID_INPUT');
+    if (response.status === 413 || response.status === 429) throw new AppError('CAPACITY');
+    if (response.status < 200 || response.status >= 300) throw new AppError('UNAVAILABLE');
+    return { spriteName: profile.name, path: input.path, bytes: bytes.byteLength, sha256 };
+  }
+
+  async downloadFile(
+    context: InvocationContext,
+    input: { path: string },
+  ): Promise<{ spriteName: string; path: string; bytes: Buffer; sha256: string }> {
+    throwIfAborted(context.signal);
+    const doc = this.doc.snapshot();
+    const provider: SandboxProvider = doc.provider ?? 'sprites';
+    if (!doc.enabled) throw new AppError('UNAVAILABLE');
+    const timeoutMs = Math.min(Math.max(doc.timeoutMs, 30_000), MAX_SPRITES_TIMEOUT_MS);
+
+    if (provider === 'ssh') {
+      if (!this.isSshConfigured(doc)) throw new AppError('UNAVAILABLE');
+      const { auth } = this.openSshAuth(doc);
+      const res = await this.sshFileTransport.download({
+        host: doc.sshHost!,
+        port: doc.sshPort ?? DEFAULT_SSH_PORT,
+        username: doc.sshUsername!,
+        auth,
+        expectedFingerprint: doc.sshHostFingerprint,
+        path: input.path,
+        maxBytes: MAX_SPRITES_FILE_BYTES,
+        timeoutMs,
+        signal: context.signal,
+      });
+      if (!res.bytes.byteLength || res.bytes.byteLength > MAX_SPRITES_FILE_BYTES) {
+        throw new AppError(res.bytes.byteLength > MAX_SPRITES_FILE_BYTES ? 'CAPACITY' : 'INVALID_INPUT');
+      }
+      const sha256 = createHash('sha256').update(res.bytes).digest('hex');
+      return { spriteName: sshDisplayName(doc), path: res.path, bytes: res.bytes, sha256 };
+    }
+
+    const { profile, token } = this.openCloudToken(doc, provider);
+    if (!profile.name) throw new AppError('UNAVAILABLE');
+
+    if (provider === 'instabox') {
+      const base = normalizeBaseUrl(profile.apiBaseUrl, 'instabox');
+      const remotePath = normalizeInstaboxPath(input.path);
+      const url = new URL(`${base}/v1/machines/${encodeURIComponent(profile.name)}/files/content`);
+      url.searchParams.set('path', remotePath);
+      const sendGet = () => this.transport({
+        url,
+        method: 'GET',
+        headers: {
+          'x-api-key': token,
+          accept: 'application/octet-stream',
+        },
+        signal: context.signal,
+        timeoutMs: timeoutMs + 10_000,
+        maxBytes: MAX_SPRITES_FILE_BYTES,
+      });
+      let response = await sendGet();
+      if (isInstaboxNotRunningError(response)) {
+        await this.ensureInstaboxRunning(base, profile.name, token, context.signal);
+        response = await sendGet();
+      }
+      if (response.status === 401 || response.status === 403) throw new AppError('FORBIDDEN');
+      if (response.status === 404) throw new AppError('NOT_FOUND');
+      if (response.status === 400 || response.status === 409) throw new AppError('INVALID_INPUT');
+      if (response.status === 413 || response.status === 429) throw new AppError('CAPACITY');
+      if (response.status < 200 || response.status >= 300) throw new AppError('UNAVAILABLE');
+      if (!response.body.byteLength || response.body.byteLength > MAX_SPRITES_FILE_BYTES) {
+        throw new AppError(response.body.byteLength > MAX_SPRITES_FILE_BYTES ? 'CAPACITY' : 'INVALID_INPUT');
+      }
+      const headerPath = response.headers['x-instabox-file-path'];
+      let resolvedPath = remotePath;
+      if (typeof headerPath === 'string' && headerPath) {
+        try { resolvedPath = decodeURIComponent(headerPath).slice(0, 1024); } catch {}
+      }
+      const sha256 = createHash('sha256').update(response.body).digest('hex');
+      return { spriteName: profile.name, path: resolvedPath, bytes: response.body, sha256 };
+    }
+
+    const quotedPath = posixQuote(input.path);
+    const probeScript = [
+      `p=${quotedPath}`,
+      'case "$p" in \'~/\'*) p="$HOME/${p#~/}" ;; esac',
+      '[ -e "$p" ] || exit 44',
+      '[ -f "$p" ] || exit 45',
+      '[ -r "$p" ] || exit 43',
+      'sz=$(wc -c < "$p" | tr -d \'[:space:]\')',
+      '[ "$sz" -gt 0 ] || exit 46',
+      `[ "$sz" -le ${MAX_SPRITES_FILE_BYTES} ] || exit 47`,
+      `if [ "$sz" -le ${SPRITES_SINGLE_SHOT_MAX_BYTES} ]; then printf 'OK:%s\\n' "$sz"; base64 < "$p" | tr -d '\\r\\n'; else printf 'CHUNKED:%s\\n' "$sz"; fi`,
+    ].join('; ');
+    const probe = await this.runSpritesRawExec(profile, token, probeScript, context.signal, timeoutMs);
+    if (probe.exitCode === 44) throw new AppError('NOT_FOUND');
+    if (probe.exitCode === 43) throw new AppError('FORBIDDEN');
+    if (probe.exitCode === 45 || probe.exitCode === 46) throw new AppError('INVALID_INPUT');
+    if (probe.exitCode === 47) throw new AppError('CAPACITY');
+    if (probe.exitCode !== 0 || probe.truncated) throw new AppError('UNAVAILABLE');
+
+    const nl = probe.stdout.indexOf('\n');
+    const header = (nl >= 0 ? probe.stdout.slice(0, nl) : probe.stdout).trim();
+    const rest = nl >= 0 ? probe.stdout.slice(nl + 1).trim() : '';
+    const okMatch = /^OK:(\d+)$/.exec(header);
+    if (okMatch) {
+      const expectedSize = Number(okMatch[1]);
+      const bytes = decodeSandboxBase64(rest);
+      if (bytes.byteLength !== expectedSize) throw new AppError('INVALID_OUTPUT');
+      const sha256 = createHash('sha256').update(bytes).digest('hex');
+      return { spriteName: profile.name, path: input.path, bytes, sha256 };
+    }
+    const chunkedMatch = /^CHUNKED:(\d+)$/.exec(header);
+    if (!chunkedMatch) throw new AppError('INVALID_OUTPUT');
+    const expectedSize = Number(chunkedMatch[1]);
+    if (!Number.isSafeInteger(expectedSize) || expectedSize < 1 || expectedSize > MAX_SPRITES_FILE_BYTES) {
+      throw new AppError('CAPACITY');
+    }
+    const chunkBytes = SPRITES_CHUNK_MIB * 1024 * 1024;
+    const totalChunks = Math.ceil(expectedSize / chunkBytes);
+    const parts: Buffer[] = [];
+    for (let i = 0; i < totalChunks; i++) {
+      throwIfAborted(context.signal);
+      const skipMiB = i * SPRITES_CHUNK_MIB;
+      const chunkScript = [
+        `p=${quotedPath}`,
+        'case "$p" in \'~/\'*) p="$HOME/${p#~/}" ;; esac',
+        `dd if="$p" bs=1048576 skip=${skipMiB} count=${SPRITES_CHUNK_MIB} 2>/dev/null | base64 | tr -d '\\r\\n'`,
+      ].join('; ');
+      const chunkRes = await this.runSpritesRawExec(profile, token, chunkScript, context.signal, timeoutMs);
+      if (chunkRes.exitCode !== 0 || chunkRes.truncated) throw new AppError('UNAVAILABLE');
+      const payload = chunkRes.stdout.trim();
+      if (!payload) throw new AppError('INVALID_OUTPUT');
+      parts.push(decodeSandboxBase64(payload));
+    }
+    const bytes = Buffer.concat(parts);
+    if (bytes.byteLength !== expectedSize) throw new AppError('INVALID_OUTPUT');
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    return { spriteName: profile.name, path: input.path, bytes, sha256 };
   }
 }
