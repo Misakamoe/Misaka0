@@ -85,6 +85,7 @@ export type ModuleConfigInputField =
   | 'qweatherKey' | 'qweatherHost' | 'openWeatherKey'
   | 'exchangeRateKey' | 'coinGeckoKey'
   | 'saucenaoKey' | 'tracemoeKey'
+  | 'mailDomains' | 'mailWebhookSecret'
   | 'embyBaseUrl' | 'embyUsername' | 'embyPassword'
   | 'shuoToken' | 'shuoRepo' | 'shuoBranch' | 'shuoPath' | 'shuoAuthor' | 'shuoAvatar'
   | 'sandboxName' | 'sandboxApiBaseUrl' | 'sandboxToken'
@@ -99,6 +100,7 @@ export interface SessionData {
   subconvInput?: { panelId: string; messageId: number; promptMessageId: number; field: SubconvInputField; revision: number; generation: number };
   shuoInput?: { panelId: string; messageId: number; promptMessageId?: number; field: ShuoInputField; revision: number; generation: number };
   remindInput?: { panelId: string; messageId: number; promptMessageId?: number; field: RemindInputField; generation: number };
+  mailInput?: { panelId: string; messageId: number; promptMessageId?: number };
   aiconfigInput?: { panelId: string; messageId: number; promptMessageId?: number; field: AiConfigInputField; generation: number };
   moduleConfigInput?: { panelId: string; messageId: number; promptMessageId?: number; field: ModuleConfigInputField; generation: number };
 }

@@ -16,6 +16,7 @@ import type { RateProviderConfig } from '../../shared/schemas/rate';
 import type { RemindList, RemindSchedule, RemindView } from '../../shared/schemas/remind';
 import type { EmbyConfigView, EmbyTestResult } from '../../shared/schemas/emby';
 import type { SauceConfigView, SauceEngineMode } from '../../shared/schemas/sauce';
+import { MailPanel } from './MailPanel';
 import type { WeatherLocation, WeatherProviderConfig } from '../../shared/schemas/weather';
 import { action, ApiError, authorizedGroups, errorCode, query } from './api';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -23,7 +24,7 @@ import { TransientStatus } from './TransientStatus';
 import { MiuixDateTimePicker } from './MiuixDateTimePicker';
 import { MiuixSelect } from './MiuixSelect';
 
-const commonCommands = ['start', 'help', 'stats', 'settings', 'rss', 'rate', 'weather', 'forecast', 'sticker', 'subconv', 'contact', 'shuo', 'mod', 'report', 'remind', 'emby', 'sauce', 'ai', 'alias', 'commands', 'id', 'webui'];
+const commonCommands = ['start', 'help', 'stats', 'settings', 'rss', 'rate', 'weather', 'forecast', 'sticker', 'subconv', 'contact', 'shuo', 'mod', 'report', 'remind', 'emby', 'sauce', 'mail', 'ai', 'alias', 'commands', 'id', 'webui'];
 
 function splitKeywords(text: string): string[] {
   return [...new Set(text.split(/[\n,，]+/).map(item => item.trim()).filter(Boolean))].slice(0, 20);
@@ -1264,6 +1265,7 @@ export function ModuleConfigPage({ moduleId, onDirty, timeZone = DEFAULT_BOT_TIM
     case 'remind': return <RemindConfig onDirty={onDirty} timeZone={timeZone} />;
     case 'emby': return <EmbyConfig onDirty={onDirty} />;
     case 'sauce': return <SauceConfig onDirty={onDirty} />;
+    case 'mail': return <MailPanel onDirty={onDirty} timeZone={timeZone} />;
     default: return null;
   }
 }

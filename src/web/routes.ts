@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { ActionResult, Me, Preference } from '../../shared/schemas/index.js';
+import { mailInboundPayloadSchema } from '../../shared/schemas/mail.js';
 import { resolveBotTimeZone } from '../../shared/time.js';
 import { createInvocation } from '../actions.js';
 import { AppError, httpStatus } from '../errors.js';
@@ -132,6 +133,8 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     ['/api/relay/settings', 'relay.settings.get'],
     ['/api/emby/config', 'emby.config.get'],
     ['/api/sauce/config', 'sauce.config.get'],
+    ['/api/mail/config', 'mail.config.get'],
+    ['/api/mail/mailboxes', 'mail.mailbox.list'],
     ['/api/sandbox/config', 'sandbox.config.get'],
   ]) {
     app.get(path!, async (request, reply) => sendResult(reply, await deps.executor.execute(context(request), action!, request.query)));
@@ -229,10 +232,59 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     ['PUT', '/api/relay/settings', 'relay.settings.set'],
     ['PUT', '/api/emby/config', 'emby.config.update'], ['POST', '/api/emby/test', 'emby.test'],
     ['PUT', '/api/sauce/config', 'sauce.config.update'],
+    ['PUT', '/api/mail/config', 'mail.config.update'],
+    ['POST', '/api/mail/mailboxes', 'mail.mailbox.create'],
+    ['PUT', '/api/mail/mailboxes', 'mail.mailbox.update'],
+    ['POST', '/api/mail/mailboxes/delete', 'mail.mailbox.delete'],
+    ['POST', '/api/mail/messages/delete', 'mail.message.delete'],
     ['PUT', '/api/sandbox/config', 'sandbox.config.update'], ['POST', '/api/sandbox/test', 'sandbox.test'], ['POST', '/api/sandbox/ssh/keygen', 'sandbox.ssh.keygen'],
   ] as const) {
     app.route({ method, url: path, handler: async (request, reply) => sendResult(reply, await deps.executor.execute(context(request), action, request.body)) });
   }
+  app.get('/api/mail/messages', async (request, reply) => {
+    const query = request.query as Record<string, unknown>;
+    const input: Record<string, unknown> = { ...query };
+    if (typeof input.page === 'string' && /^(0|[1-9]\d*)$/.test(input.page)) input.page = Number(input.page);
+    if (typeof input.pageSize === 'string' && /^[1-9]\d*$/.test(input.pageSize)) input.pageSize = Number(input.pageSize);
+    if (input.unreadOnly === 'true') input.unreadOnly = true;
+    else if (input.unreadOnly === 'false') input.unreadOnly = false;
+    return sendResult(reply, await deps.executor.execute(context(request), 'mail.message.list', input));
+  });
+  app.get('/api/mail/messages/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const query = request.query as Record<string, unknown>;
+    const markRead = query.markRead === 'false' ? false : true;
+    return sendResult(reply, await deps.executor.execute(context(request), 'mail.message.get', { id, markRead }));
+  });
+  await app.register(async inbound => {
+    inbound.removeContentTypeParser('application/json');
+    inbound.addContentTypeParser('application/json', { parseAs: 'buffer', bodyLimit: 1024 * 1024 }, (_req, body, done) => {
+      done(null, body);
+    });
+    inbound.post('/webhooks/mail/inbound', {
+      bodyLimit: 1024 * 1024,
+      config: { rateLimit: { max: 120, timeWindow: '1 minute' } },
+    }, async (request, reply) => {
+      if (!deps.mail) throw new AppError('UNAVAILABLE');
+      const rawBody = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
+      const timestamp = typeof request.headers['x-misaka-mail-timestamp'] === 'string' ? request.headers['x-misaka-mail-timestamp'] : undefined;
+      const signature = typeof request.headers['x-misaka-mail-signature'] === 'string' ? request.headers['x-misaka-mail-signature'] : undefined;
+      if (!deps.mail.verifyWebhookSignature(rawBody, timestamp, signature)) {
+        throw new AppError('AUTH_INVALID');
+      }
+      let json: unknown;
+      try {
+        json = JSON.parse(rawBody.toString('utf8'));
+      } catch {
+        throw new AppError('INVALID_INPUT');
+      }
+      const parsed = mailInboundPayloadSchema.safeParse(json);
+      if (!parsed.success) throw new AppError('INVALID_INPUT');
+      const result = deps.mail.ingestInbound(parsed.data);
+      return reply.code(200).send(result);
+    });
+  });
+
   app.get('/api/relay/contacts', async (request, reply) => {
     const query = request.query as Record<string, unknown>;
     const rawPage = query.page;

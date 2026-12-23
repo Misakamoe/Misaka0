@@ -245,7 +245,8 @@
         "other": "其他",
         "emby": "Emby",
         "sauce": "以图搜图",
-        "shuo": "说说发布"
+        "shuo": "说说发布",
+        "mail": "邮箱"
       },
       "effects": {
         "read": "读取",
@@ -360,7 +361,16 @@
         "sauce_config_update": "修改搜图配置",
         "groups_send": "向群组或频道发送消息",
         "ai_automations_resume": "恢复任务",
-        "ai_automations_run": "立即运行任务"
+        "ai_automations_run": "立即运行任务",
+        "mail_mailbox_list": "列出邮箱",
+        "mail_mailbox_create": "创建邮箱",
+        "mail_mailbox_update": "更新邮箱",
+        "mail_mailbox_delete": "删除邮箱",
+        "mail_message_list": "列出邮件",
+        "mail_message_get": "读取邮件",
+        "mail_message_delete": "删除邮件",
+        "mail_config_get": "获取邮箱配置",
+        "mail_config_update": "更新邮箱配置"
       }
     },
     "searchStatus": {
@@ -891,7 +901,9 @@
     "embyName": "Emby",
     "embyDescription": "搜索 Emby 影视、查看热门榜单与提交求片",
     "sauceName": "以图搜图",
-    "sauceDescription": "通过 trace.moe、SauceNAO 与 IQDB 搜索番剧与插画出处"
+    "sauceDescription": "通过 trace.moe、SauceNAO 与 IQDB 搜索番剧与插画出处",
+    "mailName": "邮箱",
+    "mailDescription": "通过 Cloudflare Email Worker 接收固定与临时邮箱邮件（仅收件）。"
   },
   "preferences": {
     "title": "偏好设置",
@@ -1088,6 +1100,49 @@
       "keySaved": "已保存（留空保持不变）",
       "clearSaucenaoKey": "清除 SauceNAO 密钥",
       "clearTracemoeKey": "清除 trace.moe 密钥"
+    },
+    "mail": {
+      "help": "配置 Cloudflare Email Worker 收件域名与 Webhook 密钥，并直接管理固定/临时邮箱与收件箱。",
+      "tabInbox": "邮箱与收件箱",
+      "tabSettings": "配置",
+      "enabled": "启用邮箱模块",
+      "domains": "允许的域名（逗号或换行分隔）",
+      "domainsPlaceholder": "example.com, mail.example.com",
+      "defaultDomain": "默认域名",
+      "defaultTempTtlMinutes": "临时邮箱默认有效期（分钟）",
+      "maxMailboxes": "最大有效邮箱数",
+      "maxMessagesPerMailbox": "单邮箱最大保留邮件数",
+      "notifyByDefault": "默认开启 Telegram 新邮件推送",
+      "webhookUrl": "收件 Webhook 地址",
+      "webhookSecret": "Webhook 密钥（HMAC-SHA256）",
+      "secretSaved": "已保存（留空则保持不变）",
+      "clearWebhookSecret": "清除已保存的 Webhook 密钥",
+      "generateSecret": "随机生成",
+      "copy": "复制",
+      "copied": "已复制",
+      "createMailbox": "创建邮箱",
+      "kindTemporary": "临时邮箱",
+      "kindPermanent": "固定邮箱",
+      "localPart": "前缀（临时邮箱可留空随机）",
+      "label": "备注（可选）",
+      "ttlMinutes": "有效期（分钟）",
+      "create": "创建",
+      "mailboxes": "邮箱列表",
+      "allMailboxes": "全部邮箱",
+      "inbox": "收件箱",
+      "noMailboxes": "暂无邮箱。",
+      "noMessages": "暂无邮件。",
+      "selectMessage": "选择一封邮件查看正文。",
+      "from": "发件人",
+      "to": "收件人",
+      "receivedAt": "接收时间",
+      "code": "验证码",
+      "attachments": "附件",
+      "notifyOn": "推送开",
+      "notifyOff": "推送关",
+      "delete": "删除",
+      "refresh": "刷新",
+      "expiresAt": "过期"
     }
   }
 }

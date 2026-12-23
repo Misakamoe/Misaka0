@@ -63,7 +63,7 @@ export class JsonDocument<T extends Versioned> {
 
   constructor(
     private readonly owner: JsonStorage,
-    readonly filename: 'access.json' | 'settings.json' | 'preferences.json' | 'aliases.json' | 'rss.json' | 'rates.json' | 'weather.json' | 'subconv.json' | 'relay.json' | 'moderation.json' | 'shuo.json' | 'remind.json' | 'emby.json' | 'sauce.json' | 'sandbox.json',
+    readonly filename: 'access.json' | 'settings.json' | 'preferences.json' | 'aliases.json' | 'rss.json' | 'rates.json' | 'weather.json' | 'subconv.json' | 'relay.json' | 'moderation.json' | 'shuo.json' | 'remind.json' | 'emby.json' | 'sauce.json' | 'mail.json' | 'sandbox.json',
     private readonly schema: z.ZodType<T>,
   ) {}
 

@@ -168,7 +168,7 @@ describe('fresh personal setup transaction', () => {
     expect(requests[0]!.system).toContain(buildMisakaSystemInstructions());
     expect(requests[0]!.system).toContain('<deferred_tools>');
     expect(Buffer.byteLength(requests[0]!.system!)).toBeGreaterThan(2000);
-    const expectedEager = [...aiCoreTools].filter(id => !id.startsWith('remind.') && !id.startsWith('emby.') && !id.startsWith('sauce.') && !id.startsWith('sandbox.') && !id.startsWith('shuo.') && !id.startsWith('ai.history.') && !id.startsWith('ai.mcp.') && id !== 'ai.preset.invoke');
+    const expectedEager = [...aiCoreTools].filter(id => !id.startsWith('remind.') && !id.startsWith('emby.') && !id.startsWith('sauce.') && !id.startsWith('mail.') && !id.startsWith('sandbox.') && !id.startsWith('shuo.') && !id.startsWith('ai.history.') && !id.startsWith('ai.mcp.') && id !== 'ai.preset.invoke');
     expect(requests[0]!.tools!.map(tool => tool.name).sort()).toEqual([...expectedEager, 'ai.tools.load'].map(providerToolName).sort());
     expect(requests[0]!.tools!.find(tool => tool.name === providerToolName('weather.query'))!.inputSchema).toHaveProperty('properties.location.properties.latitude');
     expect(requests[1]!.system).toBe(requests[0]!.system); expect(requests[1]!.tools).toEqual(requests[0]!.tools);

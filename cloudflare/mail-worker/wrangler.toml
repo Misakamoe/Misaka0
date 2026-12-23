@@ -1,0 +1,7 @@
+name = "misaka-mail-inbound"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+
+# Configure secrets via wrangler before deploying:
+#   npx wrangler secret put MISAKA_MAIL_WEBHOOK_URL
+#   npx wrangler secret put MISAKA_MAIL_WEBHOOK_SECRET

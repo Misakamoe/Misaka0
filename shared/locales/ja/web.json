@@ -245,7 +245,8 @@
         "other": "その他",
         "emby": "Emby",
         "sauce": "画像検索",
-        "shuo": "つぶやき"
+        "shuo": "つぶやき",
+        "mail": "メール"
       },
       "effects": {
         "read": "読取",
@@ -360,7 +361,16 @@
         "sauce_config_update": "画像検索設定更新",
         "groups_send": "グループ・チャンネルへメッセージ送信",
         "ai_automations_resume": "タスクを再開",
-        "ai_automations_run": "タスクを今すぐ実行"
+        "ai_automations_run": "タスクを今すぐ実行",
+        "mail_mailbox_list": "メールボックス一覧",
+        "mail_mailbox_create": "メールボックス作成",
+        "mail_mailbox_update": "メールボックス更新",
+        "mail_mailbox_delete": "メールボックス削除",
+        "mail_message_list": "メール一覧",
+        "mail_message_get": "メール閲覧",
+        "mail_message_delete": "メール削除",
+        "mail_config_get": "メール設定取得",
+        "mail_config_update": "メール設定更新"
       }
     },
     "searchStatus": {
@@ -891,7 +901,9 @@
     "embyName": "Emby",
     "embyDescription": "Emby の検索・人気一覧・リクエスト送信を行います",
     "sauceName": "画像検索",
-    "sauceDescription": "trace.moe・SauceNAO・IQDB でアニメやイラストの出典を検索します"
+    "sauceDescription": "trace.moe・SauceNAO・IQDB でアニメやイラストの出典を検索します",
+    "mailName": "メール",
+    "mailDescription": "Cloudflare Email Worker 経由で固定・一時メールを受信（受信専用）。"
   },
   "preferences": {
     "title": "個人設定",
@@ -1088,6 +1100,49 @@
       "keySaved": "保存済み（空欄で維持）",
       "clearSaucenaoKey": "SauceNAO キーを消去",
       "clearTracemoeKey": "trace.moe キーを消去"
+    },
+    "mail": {
+      "help": "Cloudflare Email Worker の受信ドメインと Webhook シークレットを設定し、メールボックスと受信トレイを管理します。",
+      "tabInbox": "受信トレイ・ボックス",
+      "tabSettings": "設定",
+      "enabled": "メールモジュールを有効化",
+      "domains": "許可ドメイン（カンマまたは改行区切り）",
+      "domainsPlaceholder": "example.com, mail.example.com",
+      "defaultDomain": "デフォルトドメイン",
+      "defaultTempTtlMinutes": "一時メールのデフォルト有効期限（分）",
+      "maxMailboxes": "最大有効ボックス数",
+      "maxMessagesPerMailbox": "ボックスごとの最大保存件数",
+      "notifyByDefault": "デフォルトで Telegram 通知を有効化",
+      "webhookUrl": "受信 Webhook URL",
+      "webhookSecret": "Webhook シークレット（HMAC-SHA256）",
+      "secretSaved": "保存済み（空欄で維持）",
+      "clearWebhookSecret": "保存済みシークレットを削除",
+      "generateSecret": "生成",
+      "copy": "コピー",
+      "copied": "コピーしました",
+      "createMailbox": "メールボックス作成",
+      "kindTemporary": "一時メール",
+      "kindPermanent": "固定メール",
+      "localPart": "プレフィックス（一時メールは空欄で自動生成）",
+      "label": "ラベル（任意）",
+      "ttlMinutes": "有効期限（分）",
+      "create": "作成",
+      "mailboxes": "メールボックス",
+      "allMailboxes": "すべて",
+      "inbox": "受信トレイ",
+      "noMailboxes": "メールボックスがありません。",
+      "noMessages": "メールはありません。",
+      "selectMessage": "メールを選択して本文を表示。",
+      "from": "差出人",
+      "to": "宛先",
+      "receivedAt": "受信日時",
+      "code": "認証コード",
+      "attachments": "添付ファイル",
+      "notifyOn": "通知オン",
+      "notifyOff": "通知オフ",
+      "delete": "削除",
+      "refresh": "更新",
+      "expiresAt": "有効期限"
     }
   }
 }

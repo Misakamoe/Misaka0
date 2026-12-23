@@ -9,6 +9,7 @@ import type { Logger } from 'pino';
 import type { ActionExecutor } from '../actions.js';
 import type { AccessService } from '../access.js';
 import type { ConfigurationService } from '../configuration.js';
+import type { MailService } from '../modules/mail.js';
 import type { StartupConfig } from '../config.js';
 import { AppError, httpStatus, safeError, throwIfAborted } from '../errors.js';
 import { WebAuth, type OidcAdapter } from './auth.js';
@@ -19,6 +20,7 @@ export interface WebDependencies {
   executor: Pick<ActionExecutor, 'execute' | 'confirm'>;
   configuration: Pick<ConfigurationService, 'resolveLanguage'>;
   access: Pick<AccessService, 'isAdmin'>;
+  mail?: Pick<MailService, 'verifyWebhookSignature' | 'ingestInbound'>;
   botId: () => number;
   signal?: AbortSignal;
   oidc?: OidcAdapter;

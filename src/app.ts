@@ -26,9 +26,11 @@ import type { ShuoGithubClient } from './modules/shuo-github.js';
 import { RemindService } from './modules/remind.js';
 import { EmbyService, type EmbyHttpTransport } from './modules/emby.js';
 import { SauceService, type SauceHttpTransport } from './modules/sauce.js';
+import { MailService } from './modules/mail.js';
 import { SandboxService, type SandboxHttpTransport } from './modules/sandbox.js';
 import type { SshTransport } from './modules/sandbox-ssh.js';
 import { createRemindTransport } from './telegram/remind.js';
+import { createMailNotifier } from './telegram/mail.js';
 import { createModerationEffects } from './telegram/moderation-effects.js';
 import type { StickerConverter } from './modules/sticker-media.js';
 import type { ProviderJson } from './modules/provider-http.js';
@@ -246,9 +248,16 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
   });
   const emby = new EmbyService(storage, { cipher: secretCipher, envPassword: config.emby?.password, transport: options.embyTransport, isAdmin: id => access.isAdmin(id) });
   const sauce = new SauceService(storage, { cipher: secretCipher, envSaucenaoKey: config.sauce?.saucenaoKey, envTracemoeKey: config.sauce?.tracemoeKey, transport: options.sauceTransport, isAdmin: id => access.isAdmin(id) });
+  const mail = new MailService(storage, {
+    cipher: secretCipher,
+    envWebhookSecret: config.mail?.webhookSecret,
+    publicBaseUrl: config.web.publicBaseUrl,
+    onInboundMessage: createMailNotifier(bot, configuration, metrics, shutdown.signal),
+    onError: error => { if (!stopping) logger.warn({ event: 'mail_error', code: error instanceof AppError ? error.code : 'INTERNAL_ERROR' }); },
+  });
   const sandbox = new SandboxService({ storage, cipher: secretCipher, transport: options.sandboxTransport, sshTransport: options.sshTransport });
   const executor: ActionExecutor = new ActionExecutor({
-    access, configuration, aliases, rss, rate, weather, stickers, subconv, relay, moderation, shuo, remind, emby, sauce, sandbox, ai, effects: createTelegramEffects(bot, configuration, metrics, config.adminIds), status,
+    access, configuration, aliases, rss, rate, weather, stickers, subconv, relay, moderation, shuo, remind, emby, sauce, mail, sandbox, ai, effects: createTelegramEffects(bot, configuration, metrics, config.adminIds), status,
     logs: filter => logBuffer.exportText(undefined, filter),
     aiPolicy: { available: context => ai.available(context), authorize: (context, id, effect) => ai.authorize(context, id, effect),
       approvalExempt: (context, id) => ai.approvalExempt(context, id) },
@@ -264,7 +273,7 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
     },
   });
   ai.attachExecutor(executor);
-  const telegram = createTelegramAdapter(bot, { config, executor, access, configuration, stickers, relay, moderation, shuo, remind, emby, sauce, rss, ai, health: metrics, logger, signal: shutdown.signal });
+  const telegram = createTelegramAdapter(bot, { config, executor, access, configuration, stickers, relay, moderation, shuo, remind, emby, sauce, mail, rss, ai, health: metrics, logger, signal: shutdown.signal });
   const completion = Promise.withResolvers<void>();
 
   void completion.promise.catch(() => undefined);
@@ -337,8 +346,8 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
         const stoppedModeration = moderation.stop();
 
         const stoppedAi = stoppedModeration.then(() => ai.stop(false), async error => { await ai.stop(false); throw error; });
-        const results = await Promise.allSettled([stoppedRunner, stoppedWeb, stoppedRss, rate.stop(), weather.stop(), stickers.stop(), stoppedModeration, stoppedAi, subconv.stop(), relay.stop(), shuo.stop(), remind.stop(), statusMetrics.stop(), ...inFlight]);
-        if (!failure && (results.slice(0, 13).some(result => result.status === 'rejected')
+        const results = await Promise.allSettled([stoppedRunner, stoppedWeb, stoppedRss, rate.stop(), weather.stop(), stickers.stop(), stoppedModeration, stoppedAi, subconv.stop(), relay.stop(), shuo.stop(), remind.stop(), mail.stop(), statusMetrics.stop(), ...inFlight]);
+        if (!failure && (results.slice(0, 14).some(result => result.status === 'rejected')
           || !shutdown.signal.aborted && results.some(result => result.status === 'rejected'))) failure = new AppError('UNAVAILABLE');
         shutdown.abort();
         for (const close of [() => executor.close(), () => telegram.stop(), () => ai.stop(), () => storage.close()]) {
@@ -386,6 +395,7 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
           remind.initialize(),
           emby.initialize(),
           sauce.initialize(),
+          mail.initialize(),
           sandbox.initialize(),
           ai.initialize(),
         ]);
@@ -397,7 +407,7 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
           health.http = 'starting';
           const createWebServer = options.webFactory ?? (await import('./web/server.js')).createWebServer;
           throwIfAborted(shutdown.signal);
-          web = await createWebServer({ config, executor, configuration, access, botId: () => bot.botInfo.id, signal: shutdown.signal, logger });
+          web = await createWebServer({ config, executor, configuration, access, mail, botId: () => bot.botInfo.id, signal: shutdown.signal, logger });
         }
         await bot.init(telegramSignal(shutdown.signal));
         if (bot.botInfo.id !== Number(config.botToken.split(':')[0])) throw new AppError('UNAUTHORIZED');
@@ -422,6 +432,7 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
         ready = true;
         rss.start();
         remind.start();
+        mail.start();
         moderation.start();
         void task.then(() => unexpected('polling'), () => unexpected('polling'));
         logger.info({ event: 'application_ready', botId: bot.botInfo.id, webEnabled: config.web.enabled });
@@ -445,6 +456,6 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
     return stopTask;
   }
 
-  return { start, stop, done: completion.promise, status, bot, executor, access, configuration, rss, rate, weather, relay, shuo, remind, emby, sauce, sandbox, ai,
+  return { start, stop, done: completion.promise, status, bot, executor, access, configuration, rss, rate, weather, relay, shuo, remind, emby, sauce, mail, sandbox, ai,
     get web() { return web; }, get runner() { return runner; } };
 }

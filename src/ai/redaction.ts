@@ -49,6 +49,7 @@ export function collectStartupSecrets(config?: StartupConfig): string[] {
     config.sauce?.saucenaoKey,
     config.sauce?.tracemoeKey,
     config.emby?.password,
+    config.mail?.webhookSecret,
     config.ai?.masterKey,
     config.providers?.exchangeRateKey,
     config.providers?.coinGeckoKey,

@@ -245,7 +245,8 @@
         "other": "Other",
         "emby": "Emby",
         "sauce": "Image Search",
-        "shuo": "Shuo"
+        "shuo": "Shuo",
+        "mail": "Mail"
       },
       "effects": {
         "read": "Read",
@@ -360,7 +361,16 @@
         "sauce_config_update": "Update image search config",
         "groups_send": "Send message to group or channel",
         "ai_automations_resume": "Resume task",
-        "ai_automations_run": "Run task now"
+        "ai_automations_run": "Run task now",
+        "mail_mailbox_list": "List mailboxes",
+        "mail_mailbox_create": "Create mailbox",
+        "mail_mailbox_update": "Update mailbox",
+        "mail_mailbox_delete": "Delete mailbox",
+        "mail_message_list": "List messages",
+        "mail_message_get": "Read message",
+        "mail_message_delete": "Delete message",
+        "mail_config_get": "Get mail config",
+        "mail_config_update": "Update mail config"
       }
     },
     "searchStatus": {
@@ -893,7 +903,9 @@
     "embyName": "Emby",
     "embyDescription": "Search Emby media, browse trending, and submit requests.",
     "sauceName": "Image Search",
-    "sauceDescription": "Reverse image search via trace.moe, SauceNAO, and IQDB."
+    "sauceDescription": "Reverse image search via trace.moe, SauceNAO, and IQDB.",
+    "mailName": "Mail",
+    "mailDescription": "Receive-only fixed and temporary mailboxes via Cloudflare Email Worker."
   },
   "preferences": {
     "title": "Preferences",
@@ -1090,6 +1102,49 @@
       "keySaved": "Saved (leave blank to keep)",
       "clearSaucenaoKey": "Clear SauceNAO key",
       "clearTracemoeKey": "Clear trace.moe key"
+    },
+    "mail": {
+      "help": "Configure inbound Cloudflare Email Worker domains, webhook secret, and manage mailboxes & inbox.",
+      "tabInbox": "Inbox & Mailboxes",
+      "tabSettings": "Settings",
+      "enabled": "Enable mail module",
+      "domains": "Allowed domains (comma or newline separated)",
+      "domainsPlaceholder": "example.com, mail.example.com",
+      "defaultDomain": "Default domain",
+      "defaultTempTtlMinutes": "Default temporary mailbox TTL (minutes)",
+      "maxMailboxes": "Max active mailboxes",
+      "maxMessagesPerMailbox": "Max messages per mailbox",
+      "notifyByDefault": "Notify via Telegram by default",
+      "webhookUrl": "Inbound Webhook URL",
+      "webhookSecret": "Webhook secret (HMAC-SHA256)",
+      "secretSaved": "Saved (leave blank to keep)",
+      "clearWebhookSecret": "Clear saved webhook secret",
+      "generateSecret": "Generate",
+      "copy": "Copy",
+      "copied": "Copied",
+      "createMailbox": "Create mailbox",
+      "kindTemporary": "Temporary",
+      "kindPermanent": "Permanent",
+      "localPart": "Prefix (optional for temporary)",
+      "label": "Label (optional)",
+      "ttlMinutes": "TTL (min)",
+      "create": "Create",
+      "mailboxes": "Mailboxes",
+      "allMailboxes": "All mailboxes",
+      "inbox": "Inbox",
+      "noMailboxes": "No mailboxes yet.",
+      "noMessages": "No messages.",
+      "selectMessage": "Select a message to read.",
+      "from": "From",
+      "to": "To",
+      "receivedAt": "Received",
+      "code": "Code",
+      "attachments": "Attachments",
+      "notifyOn": "Notify On",
+      "notifyOff": "Notify Off",
+      "delete": "Delete",
+      "refresh": "Refresh",
+      "expiresAt": "Expires"
     }
   }
 }

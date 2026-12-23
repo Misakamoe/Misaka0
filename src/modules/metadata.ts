@@ -36,3 +36,6 @@ export const embyMetadata: ModuleMetadata = {
 export const sauceMetadata: ModuleMetadata = {
   id: 'sauce', nameKey: 'web:modules.sauceName', descriptionKey: 'web:modules.sauceDescription', schema_version: 1, configurable: true,
 };
+export const mailMetadata: ModuleMetadata = {
+  id: 'mail', nameKey: 'web:modules.mailName', descriptionKey: 'web:modules.mailDescription', schema_version: 1, configurable: true,
+};

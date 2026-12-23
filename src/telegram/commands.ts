@@ -27,6 +27,7 @@ export const commands = [
   { name: 'remind', admin: false, private: false, menu: true },
   { name: 'emby', admin: false, private: false, menu: true },
   { name: 'sauce', admin: false, private: false, menu: true },
+  { name: 'mail', admin: true, private: true, menu: true },
   { name: 'mod', admin: false, private: false, group: true, menu: true },
   { name: 'report', admin: false, private: false, group: true, menu: true },
   { name: 'warn', admin: false, private: false, group: true },
@@ -46,7 +47,7 @@ export const commands = [
 ] as const;
 
 const menuPriority: readonly string[] = [
-  'ai', 'settings', 'emby', 'sauce', 'remind', 'weather', 'rate', 'rss',
+  'ai', 'settings', 'mail', 'emby', 'sauce', 'remind', 'weather', 'rate', 'rss',
   'shuo', 'subconv', 'report', 'mod', 'relay', 'webui', 'stats',
   'help',
 ];

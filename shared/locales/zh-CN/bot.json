@@ -101,7 +101,8 @@
     "webui": "打开学园都市演算终端",
     "alias": "指令别名",
     "emby": "Emby 搜片 / 求片",
-    "sauce": "以图搜图"
+    "sauce": "以图搜图",
+    "mail": "管理邮箱与收件箱"
   },
   "help": {
     "intro": "**御坂ゼロ**\n\n内置御坂网络 AI、RSS、汇率、天气、贴纸转码、订阅转换、消息中继、风纪委员（群管理）、Emby、以图搜图与定时提醒\n发送 /commands 查看全部指令",
@@ -279,9 +280,24 @@
       "sshPassword": "请发送 SSH 登录密码：",
       "sshPrivateKey": "请发送 SSH 私钥内容（PEM/OpenSSH 格式）：",
       "sshPassphrase": "请发送 SSH 私钥口令：",
-      "sshFingerprint": "请发送 SSH 主机 SHA256 指纹（可选）："
+      "sshFingerprint": "请发送 SSH 主机 SHA256 指纹（可选）：",
+      "mailDomains": "请发送允许的收件域名（逗号或空格分隔，例如 example.com, mail.example.com）：",
+      "mailWebhookSecret": "请发送 Webhook HMAC 密钥（至少 16 位，发送后消息会自动删除）："
     },
-    "menuBtn": "模块与数据源配置"
+    "menuBtn": "模块与数据源配置",
+    "mail": "邮箱",
+    "mailDomains": "收件域名",
+    "mailDefaultDomain": "默认域名",
+    "mailTempTtl": "临时有效期",
+    "mailNotify": "默认推送",
+    "mailWebhookSecret": "Webhook 密钥",
+    "setMailDomains": "设置域名",
+    "setMailSecret": "设置密钥",
+    "genMailSecret": "随机生成密钥",
+    "clearMailSecret": "清除密钥",
+    "mailSecretGenerated": "已生成并加密保存新密钥，请复制到 Cloudflare Worker 环境变量",
+    "mailWebhookUrl": "Webhook 地址",
+    "mailWebhookWebHint": "需开启 WebUI 并配置 MISAKA_PUBLIC_BASE_URL"
   },
   "ai": {
     "rssSubject": "RSS 订阅：{{title}}\nID：",
@@ -450,7 +466,8 @@
       "paused": "已暂停",
       "completed": "已完成",
       "unknown": "状态未知"
-    }
+    },
+    "statusMail": "正在查看邮箱…"
   },
   "moderation": {
     "title": "风纪委员（群管理）",
@@ -918,5 +935,53 @@
     "groups": "已授权群/频道",
     "polling": "连接状态",
     "apiError": "最近异常"
+  },
+  "mail": {
+    "title": "邮箱管理",
+    "disabled": "邮箱模块未启用或尚未配置域名，请先在 /settings 中配置",
+    "forbidden": "邮箱功能仅限管理员在私聊中使用",
+    "noMailboxes": "暂无有效邮箱",
+    "noMessages": "暂无邮件",
+    "messageDeleted": "已删除邮件",
+    "notFound": "未找到对应邮箱或邮件",
+    "kindPermanent": "固定",
+    "kindTemporary": "临时",
+    "expires": "过期时间",
+    "notifyOn": "通知：开",
+    "notifyOff": "通知：关",
+    "from": "发件人",
+    "to": "收件人",
+    "subject": "主题",
+    "noSubject": "（无主题）",
+    "receivedAt": "接收时间",
+    "code": "验证码",
+    "attachments": "附件",
+    "newMailTitle": "收到新邮件",
+    "btnNewTemp": "一键临时邮箱",
+    "btnInbox": "收件箱",
+    "btnMailboxes": "邮箱列表",
+    "btnRead": "查看正文",
+    "btnDelete": "删除",
+    "btnBack": "返回",
+    "btnRefresh": "刷新",
+    "btnPrev": "上一页",
+    "btnNext": "下一页",
+    "invalidPrefix": "邮箱前缀或域名无效",
+    "failed": "邮箱操作失败",
+    "expired": "邮箱面板已过期",
+    "reopen": "重新打开邮箱",
+    "btnCustomCreate": "自定义创建",
+    "createTitle": "创建邮箱",
+    "fieldKind": "类型",
+    "fieldDomain": "域名",
+    "fieldPrefix": "前缀",
+    "fieldTtl": "有效期",
+    "fieldNotify": "推送",
+    "prefixRandom": "随机生成",
+    "btnSetPrefix": "设置前缀",
+    "btnConfirmCreate": "确认创建",
+    "promptPrefix": "请发送邮箱前缀（例如 hello 或 hello@domain.com）：",
+    "btnExtend1h": "续期 1 小时",
+    "btnExtend24h": "续期 24 小时"
   }
 }

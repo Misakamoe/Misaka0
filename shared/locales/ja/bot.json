@@ -101,7 +101,8 @@
     "webui": "学園都市ターミナルを開く",
     "alias": "コマンド別名",
     "emby": "Emby 検索 / リクエスト",
-    "sauce": "画像検索"
+    "sauce": "画像検索",
+    "mail": "メールボックスと受信トレイを管理"
   },
   "help": {
     "intro": "**御坂ゼロ**\n\nミサカネットワーク AI、RSS、為替、天気、スタンプ変換、購読変換、リレー、風紀委員、Emby、画像検索、リマインダーを搭載\n全コマンドは /commands をご覧ください",
@@ -279,9 +280,24 @@
       "sshPassword": "SSH パスワードを送信してください：",
       "sshPrivateKey": "SSH 秘密鍵（PEM/OpenSSH）を送信してください：",
       "sshPassphrase": "SSH 秘密鍵のパスフレーズを送信してください：",
-      "sshFingerprint": "SSH ホストの SHA256 フィンガープリントを送信してください（任意）："
+      "sshFingerprint": "SSH ホストの SHA256 フィンガープリントを送信してください（任意）：",
+      "mailDomains": "許可するドメインを送信してください（カンマまたはスペース区切り、例：example.com, mail.example.com）：",
+      "mailWebhookSecret": "Webhook HMAC シークレットを送信してください（16文字以上、送信後メッセージは自動削除されます）："
     },
-    "menuBtn": "モジュール・データソース設定"
+    "menuBtn": "モジュール・データソース設定",
+    "mail": "メール",
+    "mailDomains": "受信ドメイン",
+    "mailDefaultDomain": "デフォルトドメイン",
+    "mailTempTtl": "一時有効期限",
+    "mailNotify": "デフォルト通知",
+    "mailWebhookSecret": "Webhook シークレット",
+    "setMailDomains": "ドメイン設定",
+    "setMailSecret": "シークレット設定",
+    "genMailSecret": "シークレット生成",
+    "clearMailSecret": "シークレット削除",
+    "mailSecretGenerated": "新しいシークレットを生成して保存しました（Cloudflare Worker にコピーしてください）",
+    "mailWebhookUrl": "Webhook URL",
+    "mailWebhookWebHint": "WebUI の有効化と MISAKA_PUBLIC_BASE_URL の設定が必要"
   },
   "ai": {
     "rssSubject": "RSS：{{title}}\nID：",
@@ -450,7 +466,8 @@
       "paused": "一時停止",
       "completed": "完了",
       "unknown": "不明"
-    }
+    },
+    "statusMail": "メールボックスを確認中…"
   },
   "moderation": {
     "title": "風紀委員（グループ管理）",
@@ -918,5 +935,53 @@
     "groups": "認可チャット",
     "polling": "接続状態",
     "apiError": "直近の異常"
+  },
+  "mail": {
+    "title": "メールボックス",
+    "disabled": "メールモジュールが無効かドメイン未設定です（/settings で設定）",
+    "forbidden": "メール機能は管理者のプライベートチャットでのみ利用できます",
+    "noMailboxes": "有効なメールボックスはありません",
+    "noMessages": "メールはまだありません",
+    "messageDeleted": "メールを削除しました",
+    "notFound": "メールボックスまたはメールが見つかりません",
+    "kindPermanent": "固定",
+    "kindTemporary": "一時",
+    "expires": "有効期限",
+    "notifyOn": "通知：オン",
+    "notifyOff": "通知：オフ",
+    "from": "差出人",
+    "to": "宛先",
+    "subject": "件名",
+    "noSubject": "（件名なし）",
+    "receivedAt": "受信日時",
+    "code": "認証コード",
+    "attachments": "添付ファイル",
+    "newMailTitle": "新着メール",
+    "btnNewTemp": "一時メール作成",
+    "btnInbox": "受信トレイ",
+    "btnMailboxes": "ボックス一覧",
+    "btnRead": "本文を読む",
+    "btnDelete": "削除",
+    "btnBack": "戻る",
+    "btnRefresh": "更新",
+    "btnPrev": "前へ",
+    "btnNext": "次へ",
+    "invalidPrefix": "プレフィックスまたはドメインが無効です",
+    "failed": "メール操作に失敗しました",
+    "expired": "メールパネルの有効期限が切れました",
+    "reopen": "メールを再度開く",
+    "btnCustomCreate": "カスタム作成",
+    "createTitle": "メールボックス作成",
+    "fieldKind": "種類",
+    "fieldDomain": "ドメイン",
+    "fieldPrefix": "プレフィックス",
+    "fieldTtl": "有効期限",
+    "fieldNotify": "通知",
+    "prefixRandom": "ランダム",
+    "btnSetPrefix": "プレフィックス設定",
+    "btnConfirmCreate": "作成する",
+    "promptPrefix": "プレフィックスを送信してください（例：hello または hello@domain.com）：",
+    "btnExtend1h": "1時間延長",
+    "btnExtend24h": "24時間延長"
   }
 }

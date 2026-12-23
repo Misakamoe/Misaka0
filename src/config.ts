@@ -15,6 +15,7 @@ export interface StartupConfig {
   readonly ai?: Readonly<{ masterKey?: string; redactSecrets?: boolean; secrets: Readonly<Record<string, string>> }>;
   readonly shuo?: Readonly<{ githubToken?: string }>;
   readonly sauce?: Readonly<{ saucenaoKey?: string; tracemoeKey?: string }>;
+  readonly mail?: Readonly<{ webhookSecret?: string }>;
   readonly emby?: Readonly<{ password?: string }>;
   readonly web: Readonly<{
     enabled: boolean;
@@ -127,6 +128,9 @@ export async function loadConfig(options: { env?: NodeJS.ProcessEnv; cwd?: strin
   const emby = Object.freeze({
     password: optionalSecret('EMBY_PASSWORD', 256, true),
   });
+  const mail = Object.freeze({
+    webhookSecret: optionalSecret('MAIL_WEBHOOK_SECRET', 256),
+  });
   const aiSecrets: Record<string, string> = {};
   for (const [name, value] of Object.entries(env)) {
     if (!name.startsWith('MISAKA_AI_SECRET_') || !value) continue;
@@ -161,7 +165,7 @@ export async function loadConfig(options: { env?: NodeJS.ProcessEnv; cwd?: strin
   if (invalid.length) throw new ConfigurationError([...new Set(invalid)]);
   return Object.freeze({
     botToken, adminIds: Object.freeze(adminIds), dataDir,
-    logLevel: logLevel as StartupConfig['logLevel'], pollingTimeout, requestTimeout, dropPendingUpdates, providers, ai, shuo, sauce, emby,
+    logLevel: logLevel as StartupConfig['logLevel'], pollingTimeout, requestTimeout, dropPendingUpdates, providers, ai, shuo, sauce, emby, mail,
     web: Object.freeze({ enabled, host, port, publicBaseUrl, oidcClientId, oidcClientSecret }),
   });
 }

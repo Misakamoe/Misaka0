@@ -101,7 +101,8 @@
     "webui": "開啟學園都市演算終端",
     "alias": "指令別名",
     "emby": "Emby 搜片 / 求片",
-    "sauce": "以圖搜圖"
+    "sauce": "以圖搜圖",
+    "mail": "管理信箱與收件匣"
   },
   "help": {
     "intro": "**御坂ゼロ**\n\n內建御坂網路 AI、RSS、匯率、天氣、貼紙轉碼、訂閱轉換、訊息中繼、風紀委員（群管理）、Emby、以圖搜圖與定時提醒\n傳送 /commands 檢視全部指令",
@@ -279,9 +280,24 @@
       "sshPassword": "請傳送 SSH 登入密碼：",
       "sshPrivateKey": "請傳送 SSH 私鑰內容（PEM/OpenSSH 格式）：",
       "sshPassphrase": "請傳送 SSH 私鑰口令：",
-      "sshFingerprint": "請傳送 SSH 主機 SHA256 指紋（選填）："
+      "sshFingerprint": "請傳送 SSH 主機 SHA256 指紋（選填）：",
+      "mailDomains": "請傳送允許的收件網域（逗號或空白分隔，例如 example.com, mail.example.com）：",
+      "mailWebhookSecret": "請傳送 Webhook HMAC 金鑰（至少 16 字元，傳送後訊息會自動刪除）："
     },
-    "menuBtn": "模組與資料源設定"
+    "menuBtn": "模組與資料源設定",
+    "mail": "信箱",
+    "mailDomains": "收件網域",
+    "mailDefaultDomain": "預設網域",
+    "mailTempTtl": "臨時有效期",
+    "mailNotify": "預設推送",
+    "mailWebhookSecret": "Webhook 金鑰",
+    "setMailDomains": "設定網域",
+    "setMailSecret": "設定金鑰",
+    "genMailSecret": "隨機產生金鑰",
+    "clearMailSecret": "清除金鑰",
+    "mailSecretGenerated": "已產生並加密儲存新金鑰，請複製到 Cloudflare Worker 環境變數",
+    "mailWebhookUrl": "Webhook 位址",
+    "mailWebhookWebHint": "需開啟 WebUI 並設定 MISAKA_PUBLIC_BASE_URL"
   },
   "ai": {
     "rssSubject": "RSS 訂閱：{{title}}\nID：",
@@ -450,7 +466,8 @@
       "paused": "已暫停",
       "completed": "已完成",
       "unknown": "狀態未知"
-    }
+    },
+    "statusMail": "正在查看信箱…"
   },
   "moderation": {
     "title": "風紀委員（群管理）",
@@ -918,5 +935,53 @@
     "groups": "已授權群/頻道",
     "polling": "連線狀態",
     "apiError": "最近異常"
+  },
+  "mail": {
+    "title": "信箱管理",
+    "disabled": "信箱模組未啟用或尚未設定網域，請先在 /settings 中設定",
+    "forbidden": "信箱功能僅限管理員在私聊中使用",
+    "noMailboxes": "尚無有效信箱",
+    "noMessages": "尚無郵件",
+    "messageDeleted": "已刪除郵件",
+    "notFound": "找不到對應信箱或郵件",
+    "kindPermanent": "固定",
+    "kindTemporary": "臨時",
+    "expires": "過期時間",
+    "notifyOn": "通知：開",
+    "notifyOff": "通知：關",
+    "from": "寄件人",
+    "to": "收件人",
+    "subject": "主旨",
+    "noSubject": "（無主旨）",
+    "receivedAt": "接收時間",
+    "code": "驗證碼",
+    "attachments": "附件",
+    "newMailTitle": "收到新郵件",
+    "btnNewTemp": "一鍵臨時信箱",
+    "btnInbox": "收件匣",
+    "btnMailboxes": "信箱列表",
+    "btnRead": "查看內容",
+    "btnDelete": "刪除",
+    "btnBack": "返回",
+    "btnRefresh": "重新整理",
+    "btnPrev": "上一頁",
+    "btnNext": "下一頁",
+    "invalidPrefix": "信箱前綴或網域無效",
+    "failed": "信箱操作失敗",
+    "expired": "信箱面板已過期",
+    "reopen": "重新開啟信箱",
+    "btnCustomCreate": "自訂建立",
+    "createTitle": "建立信箱",
+    "fieldKind": "類型",
+    "fieldDomain": "網域",
+    "fieldPrefix": "前綴",
+    "fieldTtl": "有效期",
+    "fieldNotify": "推送",
+    "prefixRandom": "隨機產生",
+    "btnSetPrefix": "設定前綴",
+    "btnConfirmCreate": "確認建立",
+    "promptPrefix": "請傳送信箱前綴（例如 hello 或 hello@domain.com）：",
+    "btnExtend1h": "續期 1 小時",
+    "btnExtend24h": "續期 24 小時"
   }
 }

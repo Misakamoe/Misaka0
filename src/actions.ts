@@ -38,6 +38,8 @@ import type { EmbyService } from './modules/emby.js';
 import { registerEmbyActions } from './modules/emby-actions.js';
 import type { SauceService } from './modules/sauce.js';
 import { registerSauceActions } from './modules/sauce-actions.js';
+import type { MailService } from './modules/mail.js';
+import { registerMailActions } from './modules/mail-actions.js';
 import type { SandboxService } from './modules/sandbox.js';
 import { registerSandboxActions } from './modules/sandbox-actions.js';
 
@@ -174,6 +176,7 @@ export interface ActionServices {
   remind?: RemindService;
   emby?: EmbyService;
   sauce?: SauceService;
+  mail?: MailService;
   sandbox?: SandboxService;
   effects: TelegramEffects;
   status: () => RuntimeStatus;
@@ -284,6 +287,7 @@ export class ActionExecutor {
       readOwnedImage: services.aiReadOwnedImage,
       cacheArtifact: services.aiCacheArtifact,
     });
+    if (services.mail) registerMailActions(this, services.mail);
     if (services.sandbox) registerSandboxActions(this, services.sandbox, {
       readOwnedFile: services.aiReadOwnedFile,
       cacheArtifact: services.aiCacheArtifact,
@@ -406,7 +410,7 @@ export class ActionExecutor {
       const root = action.id.includes('.') ? action.id.split('.')[0]! : '';
       let group = 'other';
       if (root === 'core' || root === 'modules' || root === 'groups' || root === 'telegram') group = 'core';
-      else if (['alias', 'rss', 'rate', 'weather', 'sticker', 'subconv', 'relay', 'shuo', 'remind', 'emby', 'sauce'].includes(root)) group = root;
+      else if (['alias', 'rss', 'rate', 'weather', 'sticker', 'subconv', 'relay', 'shuo', 'remind', 'emby', 'sauce', 'mail'].includes(root)) group = root;
       else if (action.id === 'ai.search' || action.id === 'ai.fetch') group = 'search';
       else if (action.id.startsWith('ai.memory.')) group = 'memory';
       else if (action.id.startsWith('ai.automation') || action.id.startsWith('ai.jobs')) group = 'automation';

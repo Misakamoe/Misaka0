@@ -89,6 +89,7 @@ export const aiConfigWriteTools: readonly string[] = Object.freeze([
   'rate.provider.set',
   'emby.config.update',
   'sauce.config.update',
+  'mail.config.update',
   'shuo.settings.update',
   'relay.settings.set',
   'alias.add',
@@ -106,6 +107,7 @@ export const aiCoreTools: readonly string[] = Object.freeze([
   'rate.convert',
   'emby.search',
   'sauce.search',
+  'mail.mailbox.list', 'mail.mailbox.create', 'mail.message.list', 'mail.message.get',
 ]);
 export function isSpecialistPreset(preset: Pick<AiPreset, 'outputCapabilities' | 'callable' | 'imageGeneration'>): boolean {
   return Boolean(preset.callable || preset.imageGeneration || !preset.outputCapabilities.includes('text'));
@@ -214,6 +216,7 @@ export const aiDefaultTools: readonly string[] = Object.freeze([
   'remind.list', 'remind.create', 'remind.toggle', 'remind.delete',
   'emby.search', 'emby.recommend', 'emby.seasons', 'emby.subscribe', 'emby.config.get', 'emby.test',
   'sauce.search', 'sauce.config.get',
+  'mail.mailbox.list', 'mail.mailbox.create', 'mail.mailbox.update', 'mail.mailbox.delete', 'mail.message.list', 'mail.message.get', 'mail.message.delete', 'mail.config.get',
   'shuo.settings.get',
   'alias.list',
   'ai.automations.list', 'ai.automations.create', 'ai.automations.update', 'ai.automations.pause', 'ai.automations.resume', 'ai.automations.run', 'ai.automations.remove',

@@ -101,7 +101,8 @@
     "webui": "Open Academy City Terminal",
     "alias": "Command aliases",
     "emby": "Search / request Emby media",
-    "sauce": "Reverse image search"
+    "sauce": "Reverse image search",
+    "mail": "Manage mailboxes and inbox"
   },
   "help": {
     "intro": "**御坂ゼロ**\n\nMisaka Network AI, RSS, FX, weather, sticker conversion, subconv, relay, Judgment moderation, Emby, image search, and reminders.\nUse /commands for the full list.",
@@ -279,9 +280,24 @@
       "sshPassword": "Send the SSH password:",
       "sshPrivateKey": "Send the SSH private key (PEM/OpenSSH):",
       "sshPassphrase": "Send the SSH key passphrase:",
-      "sshFingerprint": "Send the SSH host SHA256 fingerprint (optional):"
+      "sshFingerprint": "Send the SSH host SHA256 fingerprint (optional):",
+      "mailDomains": "Send allowed email domains (comma or space separated, e.g. example.com, mail.example.com):",
+      "mailWebhookSecret": "Send the Webhook HMAC secret (at least 16 characters; your message will be deleted):"
     },
-    "menuBtn": "Modules & Data Sources"
+    "menuBtn": "Modules & Data Sources",
+    "mail": "Mail",
+    "mailDomains": "Domains",
+    "mailDefaultDomain": "Default domain",
+    "mailTempTtl": "Temp TTL",
+    "mailNotify": "Default notify",
+    "mailWebhookSecret": "Webhook secret",
+    "setMailDomains": "Set Domains",
+    "setMailSecret": "Set Secret",
+    "genMailSecret": "Generate Secret",
+    "clearMailSecret": "Clear Secret",
+    "mailSecretGenerated": "Generated and saved a new webhook secret; copy it to your Cloudflare Worker",
+    "mailWebhookUrl": "Webhook URL",
+    "mailWebhookWebHint": "requires MISAKA_WEB_ENABLED=true and MISAKA_PUBLIC_BASE_URL"
   },
   "ai": {
     "rssSubject": "RSS: {{title}}\nID: ",
@@ -450,7 +466,8 @@
       "paused": "Paused",
       "completed": "Completed",
       "unknown": "Unknown"
-    }
+    },
+    "statusMail": "Checking mailbox…"
   },
   "moderation": {
     "title": "Judgment (Moderation)",
@@ -918,5 +935,53 @@
     "groups": "Authorized chats",
     "polling": "Connection",
     "apiError": "Last error"
+  },
+  "mail": {
+    "title": "Mailbox",
+    "disabled": "Mail module is disabled or no domain configured; configure it in /settings",
+    "forbidden": "Mail is only available to admins in private chat",
+    "noMailboxes": "No active mailboxes yet",
+    "noMessages": "No messages yet",
+    "messageDeleted": "Message deleted",
+    "notFound": "Mailbox or message not found",
+    "kindPermanent": "Permanent",
+    "kindTemporary": "Temporary",
+    "expires": "Expires",
+    "notifyOn": "Notify: On",
+    "notifyOff": "Notify: Off",
+    "from": "From",
+    "to": "To",
+    "subject": "Subject",
+    "noSubject": "(No subject)",
+    "receivedAt": "Received",
+    "code": "Code",
+    "attachments": "Attachments",
+    "newMailTitle": "New Mail",
+    "btnNewTemp": "Quick Temp Mail",
+    "btnInbox": "Inbox",
+    "btnMailboxes": "Mailboxes",
+    "btnRead": "Read",
+    "btnDelete": "Delete",
+    "btnBack": "Back",
+    "btnRefresh": "Refresh",
+    "btnPrev": "Prev",
+    "btnNext": "Next",
+    "invalidPrefix": "Invalid mailbox prefix or domain",
+    "failed": "Mail operation failed",
+    "expired": "Mail panel expired",
+    "reopen": "Reopen Mail",
+    "btnCustomCreate": "Custom Mailbox",
+    "createTitle": "Create Mailbox",
+    "fieldKind": "Type",
+    "fieldDomain": "Domain",
+    "fieldPrefix": "Prefix",
+    "fieldTtl": "TTL",
+    "fieldNotify": "Notify",
+    "prefixRandom": "Random",
+    "btnSetPrefix": "Set Prefix",
+    "btnConfirmCreate": "Create",
+    "promptPrefix": "Send the mailbox prefix (e.g. hello or hello@domain.com):",
+    "btnExtend1h": "Extend 1h",
+    "btnExtend24h": "Extend 24h"
   }
 }

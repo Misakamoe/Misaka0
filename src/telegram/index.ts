@@ -46,6 +46,8 @@ import { createEmbyTelegramAdapter } from './emby.js';
 import type { EmbyService } from '../modules/emby.js';
 import { createSauceTelegramAdapter } from './sauce.js';
 import type { SauceService } from '../modules/sauce.js';
+import { createMailTelegramAdapter } from './mail.js';
+import type { MailService } from '../modules/mail.js';
 import type { RssService } from '../modules/rss.js';
 
 export { createTelegramEffects } from './effects.js';
@@ -64,6 +66,7 @@ export interface TelegramDependencies {
   remind?: RemindService;
   emby?: EmbyService;
   sauce?: SauceService;
+  mail?: MailService;
   rss?: RssService;
   health: ApiHealth & { recordUpdate(): void };
   logger?: { warn(obj: Record<string, unknown>): void };
@@ -233,7 +236,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
   const aiconfig = createAiConfigTelegramAdapter(bot, { executor, access, configuration, sessions, health, signal });
   const moduleConfig = createModuleConfigTelegramAdapter(bot, {
     executor, access, configuration, sessions, health, signal,
-    hasEmby: Boolean(deps.emby), hasSauce: Boolean(deps.sauce), hasShuo: Boolean(deps.shuo), hasSandbox: Boolean(deps.ai),
+    hasEmby: Boolean(deps.emby), hasSauce: Boolean(deps.sauce), hasMail: Boolean(deps.mail), hasShuo: Boolean(deps.shuo), hasSandbox: Boolean(deps.ai),
   });
   const relay = createRelayTelegramAdapter(bot, { relay: deps.relay, executor, access, configuration, health, signal });
   const moderation = createModerationAdapter(bot, { service: deps.moderation, executor, access, configuration, health, signal });
@@ -241,6 +244,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
   const remind = deps.remind ? createRemindTelegramAdapter(bot, { executor, access, configuration, sessions, health, signal }) : undefined;
   const emby = deps.emby ? createEmbyTelegramAdapter(bot, { executor, emby: deps.emby, configuration, signal }) : undefined;
   const sauce = deps.sauce ? createSauceTelegramAdapter(bot, { token: config.botToken, sauce: deps.sauce, configuration, signal }) : undefined;
+  const mail = deps.mail ? createMailTelegramAdapter(bot, { executor, mail: deps.mail, access, configuration, sessions, health, signal }) : undefined;
 
   const edit = (operation: () => Promise<unknown>) => call(async () => {
     try { await operation(); }
@@ -1735,6 +1739,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     if (await remind?.command(ctx, name, argument)) return;
     if (await emby?.command(ctx, name, argument)) return;
     if (await sauce?.command(ctx, name, argument)) return;
+    if (await mail?.command(ctx, name)) return;
     if (await relay.command(ctx, name, argument)) return;
     if (await ai.command(ctx, name, argument)) return;
     switch (name) {
@@ -1809,7 +1814,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
           if (panel.value.kind === 'sticker') stickers.release(invocation(ctx), panel.value.info.source);
           return panel.value.kind !== 'approval';
         });
-        await Promise.all([closed, aiCancelled, aiconfig.cancel(ctx), moduleConfig.cancel(ctx), relay.cancel(ctx), moderation.cancel(ctx), shuo?.cancel(ctx), remind?.cancel(ctx), ...(privateChat ? [executor.execute(invocation(ctx), 'sticker.cancel', {})] : [])]);
+        await Promise.all([closed, aiCancelled, aiconfig.cancel(ctx), moduleConfig.cancel(ctx), relay.cancel(ctx), moderation.cancel(ctx), shuo?.cancel(ctx), remind?.cancel(ctx), mail?.cancel(ctx), ...(privateChat ? [executor.execute(invocation(ctx), 'sticker.cancel', {})] : [])]);
         const cancelledId = await send(ctx, t('bot:cancelled'), { remove_keyboard: true, selective: true });
         scheduleDelete(message.chat.id, cancelledId);
         return;
@@ -2075,6 +2080,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       if (moderation.isCallback(ctx)) { if (await moderation.acknowledge(ctx)) await next(); return; }
       if (shuo?.isCallback(ctx)) { if (await shuo.acknowledge(ctx)) await next(); return; }
       if (remind?.isCallback(ctx)) { if (await remind.acknowledge(ctx)) await next(); return; }
+      if (mail?.isCallback(ctx)) { if (await mail.acknowledge(ctx)) await next(); return; }
       if (emby?.isCallback(ctx)) { await next(); return; }
       if (aiconfig.isCallback(ctx) || moduleConfig.isCallback(ctx)) { await next(); return; }
       if (await ai.callback(ctx)) return;
@@ -2165,7 +2171,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       throwIfAborted(signal);
 
       const interruption = supportedMessage(ctx)?.chat.type === 'private' && commandOf(ctx, name => executor.resolveAlias(name))?.name === 'cancel'
-        && !ai.ownsAlbum(ctx) && !relay.ownsAlbum(ctx) ? bestEffort(async () => { await Promise.all([aiconfig.cancel(ctx), moduleConfig.cancel(ctx), relay.cancel(ctx), shuo?.cancel(ctx), remind?.cancel(ctx)]); }) : undefined;
+        && !ai.ownsAlbum(ctx) && !relay.ownsAlbum(ctx) ? bestEffort(async () => { await Promise.all([aiconfig.cancel(ctx), moduleConfig.cancel(ctx), relay.cancel(ctx), shuo?.cancel(ctx), remind?.cancel(ctx), mail?.cancel(ctx)]); }) : undefined;
 
       try { await next(); } finally { await interruption; }
     })();
@@ -2212,6 +2218,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         else if (moderation.isCallback(ctx)) await moderation.callback(ctx);
         else if (shuo?.isCallback(ctx)) await shuo.callback(ctx);
         else if (remind?.isCallback(ctx)) await remind.callback(ctx);
+        else if (mail?.isCallback(ctx)) await mail.callback(ctx);
         else if (emby?.isCallback(ctx)) await emby.callback(ctx);
         else if (aiconfig.isCallback(ctx)) await aiconfig.callback(ctx);
         else if (moduleConfig.isCallback(ctx)) await moduleConfig.callback(ctx);
@@ -2255,7 +2262,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       }
       const waiting = sessions.get(sessionKey(ctx));
       const replyId = message.reply_to_message?.message_id;
-      const inputFields = ['aliasInput', 'rssInput', 'weatherInput', 'subconvInput', 'shuoInput', 'remindInput', 'aiconfigInput', 'moduleConfigInput'] as const;
+      const inputFields = ['aliasInput', 'rssInput', 'weatherInput', 'subconvInput', 'shuoInput', 'remindInput', 'mailInput', 'aiconfigInput', 'moduleConfigInput'] as const;
       const matchedField = replyId !== undefined
         ? inputFields.find(field => waiting?.[field]?.promptMessageId === replyId)
         : inputFields
@@ -2270,13 +2277,14 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         try {
           const handled = matchedField === 'shuoInput' ? await shuo?.input(ctx)
             : matchedField === 'remindInput' ? await remind?.input(ctx)
-              : matchedField === 'aiconfigInput' ? await aiconfig.input(ctx)
-                : matchedField === 'moduleConfigInput' ? await moduleConfig.input(ctx)
-                  : await ({ aliasInput, rssInput, weatherInput, subconvInput }[matchedField])(ctx);
+              : matchedField === 'mailInput' ? await mail?.input(ctx)
+                : matchedField === 'aiconfigInput' ? await aiconfig.input(ctx)
+                  : matchedField === 'moduleConfigInput' ? await moduleConfig.input(ctx)
+                    : await ({ aliasInput, rssInput, weatherInput, subconvInput }[matchedField])(ctx);
           if (!handled) await sendError(ctx, 'INVALID_INPUT');
         } finally {
           const remaining = sessions.get(sessionKey(ctx));
-          const selfCleaned = matchedField === 'remindInput' || matchedField === 'aiconfigInput' || matchedField === 'moduleConfigInput';
+          const selfCleaned = matchedField === 'remindInput' || matchedField === 'mailInput' || matchedField === 'aiconfigInput' || matchedField === 'moduleConfigInput';
           if (!remaining?.[matchedField] && promptId !== panelMessageId && !selfCleaned) {
             void bestEffort(() => bot.api.deleteMessage(message.chat.id, promptId));
           }
@@ -2338,7 +2346,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       stopped = true;
       shutdown.abort();
       sessions.stop();
-      await Promise.all([ai.stop(), aiconfig.stop(), moduleConfig.stop(), relay.stop(), moderation.stop(), shuo?.stop(), remind?.stop()]);
+      await Promise.all([ai.stop(), aiconfig.stop(), moduleConfig.stop(), relay.stop(), moderation.stop(), shuo?.stop(), remind?.stop(), mail?.stop()]);
       await Promise.allSettled([...inFlight]);
       await panels.stop();
     },

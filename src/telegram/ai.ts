@@ -160,6 +160,7 @@ function formatRunStatus(language: Locale, status: AiRunStatus): string {
   if (tool.startsWith('rss.')) return t('bot:ai.statusRss');
   if (tool.startsWith('emby.')) return detail ? t('bot:ai.statusEmbyDetail', { detail }) : t('bot:ai.statusEmby');
   if (tool.startsWith('sauce.')) return t('bot:ai.statusSauce');
+  if (tool.startsWith('mail.')) return t('bot:ai.statusMail');
   if (tool.startsWith('remind.') || tool.startsWith('ai.automations.')) return t('bot:ai.statusRemind');
   if (tool.startsWith('ai.mcp.')) return t('bot:ai.statusMcp');
   if (tool.startsWith('ai.skills.')) return t('bot:ai.statusSkills');

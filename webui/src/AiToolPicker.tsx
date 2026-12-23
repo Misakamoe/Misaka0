@@ -15,7 +15,7 @@ export interface AiToolPickerState {
 const groupOrder = [
   'ai', 'search', 'memory', 'sandbox', 'skills', 'mcp',
   'remind', 'automation', 'weather', 'rate',
-  'emby', 'sauce', 'rss', 'sticker', 'subconv',
+  'emby', 'sauce', 'mail', 'rss', 'sticker', 'subconv',
   'shuo', 'relay', 'alias', 'core', 'other',
 ];
 const coreIndex = new Map(aiCoreTools.map((tool, index) => [tool, index]));

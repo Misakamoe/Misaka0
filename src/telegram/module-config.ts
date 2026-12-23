@@ -1,6 +1,8 @@
+import { randomBytes } from 'node:crypto';
 import type { Bot, Context } from 'grammy';
 import type { InputRichMessage, RichMessageButton } from 'grammy/types';
 import type { EmbyConfigView, EmbyTestResult } from '../../shared/schemas/emby.js';
+import type { MailConfigView } from '../../shared/schemas/mail.js';
 import type { RateProviderConfig } from '../../shared/schemas/rate.js';
 import type { SandboxConfigView, SandboxProvider, SandboxTestResult } from '../../shared/schemas/sandbox.js';
 import type { SauceConfigView, SauceEngineMode } from '../../shared/schemas/sauce.js';
@@ -15,13 +17,14 @@ import { telegramCall, telegramSignal } from './effects.js';
 import { PanelStore, type Panel, type PanelBinding } from './panels.js';
 import { anonymousSenderOf, messageTopicId, sessionKey, type ModuleConfigInputField, type SessionStore } from './session.js';
 
-export type ModuleConfigScreen = 'menu' | 'weather' | 'rate' | 'sauce' | 'emby' | 'shuo' | 'sandbox';
+export type ModuleConfigScreen = 'menu' | 'weather' | 'rate' | 'sauce' | 'mail' | 'emby' | 'shuo' | 'sandbox';
 
 const SAUCE_ENGINES: readonly SauceEngineMode[] = ['auto', 'tracemoe', 'saucenao', 'iqdb'];
 const SANDBOX_PROVIDERS: readonly SandboxProvider[] = ['sprites', 'instabox', 'ssh'];
+const MAIL_TTL_PRESETS = [30, 60, 360, 1440, 10_080] as const;
 const SECRET_FIELDS = new Set<ModuleConfigInputField>([
   'qweatherKey', 'openWeatherKey', 'exchangeRateKey', 'coinGeckoKey',
-  'saucenaoKey', 'tracemoeKey', 'embyPassword', 'shuoToken',
+  'saucenaoKey', 'tracemoeKey', 'mailWebhookSecret', 'embyPassword', 'shuoToken',
   'sandboxToken', 'sshPassword', 'sshPrivateKey', 'sshPassphrase',
 ]);
 
@@ -33,6 +36,7 @@ interface View {
   weather?: WeatherProviderConfig;
   rate?: RateProviderConfig;
   sauce?: SauceConfigView;
+  mail?: MailConfigView;
   emby?: EmbyConfigView;
   shuo?: ShuoSettingsSnapshot;
   sandbox?: SandboxConfigView;
@@ -51,6 +55,7 @@ type Dependencies = {
   health: { recordApiError(code: string): void };
   hasEmby?: boolean;
   hasSauce?: boolean;
+  hasMail?: boolean;
   hasShuo?: boolean;
   hasSandbox?: boolean;
 };
@@ -154,6 +159,7 @@ export function createModuleConfigTelegramAdapter(bot: Bot, deps: Dependencies) 
     if (screen === 'weather') v.weather = await execute<WeatherProviderConfig>(ctx, 'weather.provider.get', {});
     else if (screen === 'rate') v.rate = await execute<RateProviderConfig>(ctx, 'rate.provider.get', {});
     else if (screen === 'sauce') v.sauce = await execute<SauceConfigView>(ctx, 'sauce.config.get', {});
+    else if (screen === 'mail') v.mail = await execute<MailConfigView>(ctx, 'mail.config.get', {});
     else if (screen === 'emby') v.emby = await execute<EmbyConfigView>(ctx, 'emby.config.get', {});
     else if (screen === 'shuo') v.shuo = await execute<ShuoSettingsSnapshot>(ctx, 'shuo.settings.get', {});
     else if (screen === 'sandbox') v.sandbox = await execute<SandboxConfigView>(ctx, 'sandbox.config.get', {});
@@ -188,6 +194,7 @@ export function createModuleConfigTelegramAdapter(bot: Bot, deps: Dependencies) 
       row(button('go:weather', t('bot:modcfg.weather')), button('go:rate', t('bot:modcfg.rate')));
       const row2: RichMessageButton[] = [];
       if (deps.hasSauce !== false) row2.push(button('go:sauce', t('bot:modcfg.sauce')));
+      if (deps.hasMail !== false) row2.push(button('go:mail', t('bot:modcfg.mail')));
       if (deps.hasEmby !== false) row2.push(button('go:emby', t('bot:modcfg.emby')));
       if (row2.length) row(...row2);
       const row3: RichMessageButton[] = [];
@@ -265,6 +272,61 @@ export function createModuleConfigTelegramAdapter(bot: Bot, deps: Dependencies) 
       if (s.tracemoeKeySource === 'saved') clears.push(button('clr:tmKey', t('bot:modcfg.clearTmKey'), 'danger'));
       if (clears.length) row(...clears);
       row(button('go:menu', t('bot:panels.back')));
+    } else if (v.screen === 'mail' && v.mail) {
+      const m = v.mail;
+      const ttlLabel = m.defaultTempTtlMinutes % 1440 === 0
+        ? `${m.defaultTempTtlMinutes / 1440}d`
+        : m.defaultTempTtlMinutes % 60 === 0
+          ? `${m.defaultTempTtlMinutes / 60}h`
+          : `${m.defaultTempTtlMinutes}m`;
+      blocks.push({ type: 'paragraph', text: { type: 'bold', text: t('bot:modcfg.mail') } });
+      blocks.push({
+        type: 'table', is_bordered: true, is_striped: true, is_compact: true,
+        cells: [
+          [cell(t('bot:ai.cfg.item'), true), cell(t('bot:statsTable.value'), true)],
+          [cell(t('bot:ai.cfg.status')), cell(onOff(m.enabled))],
+          [cell(t('bot:modcfg.mailDomains')), cell(m.domains.length ? m.domains.join(', ') : t('bot:ai.cfg.unset'))],
+          [cell(t('bot:modcfg.mailDefaultDomain')), cell(m.defaultDomain || t('bot:ai.cfg.unset'))],
+          [cell(t('bot:modcfg.mailTempTtl')), cell(ttlLabel)],
+          [cell(t('bot:modcfg.mailNotify')), cell(onOff(m.notifyByDefault))],
+          [cell(t('bot:modcfg.mailWebhookSecret')), cell(srcLabel(m.webhookSecretSource, m.hasWebhookSecret))],
+        ],
+      });
+      blocks.push({
+        type: 'paragraph',
+        text: [
+          `${t('bot:modcfg.mailWebhookUrl')}: `,
+          { type: 'code', text: m.webhookUrl ?? '/webhooks/mail/inbound' },
+          ...(m.webhookUrl ? [] : [` (${t('bot:modcfg.mailWebhookWebHint')})`]),
+        ],
+      });
+      if (v.codeBlock) {
+        blocks.push({ type: 'paragraph', text: [{ type: 'bold', text: `${t('bot:modcfg.mailWebhookSecret')}: ` }, { type: 'code', text: v.codeBlock }] });
+      }
+      if (v.notice) blocks.push({ type: 'paragraph', text: v.notice });
+      row(
+        button('mlen', m.enabled ? t('bot:ai.cfg.turnOff') : t('bot:ai.cfg.turnOn'), m.enabled ? 'danger' : 'success'),
+        button('mlntf', `${t('bot:modcfg.mailNotify')}: ${onOff(m.notifyByDefault)}`),
+        button('mlttl', `${t('bot:modcfg.mailTempTtl')}: ${ttlLabel}`),
+      );
+      row(
+        button('in:mailDomains', t('bot:modcfg.setMailDomains')),
+        ...(m.domains.length > 1 ? [button('mldom', `${t('bot:modcfg.mailDefaultDomain')}: ${m.defaultDomain ?? ''}`)] : []),
+      );
+      row(
+        button('in:mailWebhookSecret', t('bot:modcfg.setMailSecret')),
+        button('mlgen', t('bot:modcfg.genMailSecret'), 'primary'),
+      );
+      if (m.webhookSecretSource === 'saved') {
+        row(button('clr:mlSec', t('bot:modcfg.clearMailSecret'), 'danger'));
+      }
+      blocks.push({
+        type: 'buttons',
+        buttons: [
+          { text: t('bot:mail.title'), callback_data: 'ml:open' },
+          button('go:menu', t('bot:panels.back')),
+        ],
+      });
     } else if (v.screen === 'emby' && v.emby) {
       const e = v.emby;
       blocks.push({ type: 'paragraph', text: { type: 'bold', text: t('bot:modcfg.emby') } });
@@ -438,6 +500,12 @@ export function createModuleConfigTelegramAdapter(bot: Bot, deps: Dependencies) 
   const saucePatch = (s: SauceConfigView, extra: Record<string, unknown> = {}) => ({
     revision: s.revision, enabled: s.enabled, defaultEngine: s.defaultEngine, allowGroups: s.allowGroups, ...extra,
   });
+  const mailPatch = (m: MailConfigView, extra: Record<string, unknown> = {}) => ({
+    revision: m.revision, enabled: m.enabled, domains: m.domains,
+    ...(m.defaultDomain ? { defaultDomain: m.defaultDomain } : {}),
+    defaultTempTtlMinutes: m.defaultTempTtlMinutes, maxMailboxes: m.maxMailboxes,
+    maxMessagesPerMailbox: m.maxMessagesPerMailbox, notifyByDefault: m.notifyByDefault, ...extra,
+  });
   const embyPatch = (e: EmbyConfigView, extra: Record<string, unknown> = {}) => ({
     revision: e.revision, enabled: e.enabled, baseUrl: e.baseUrl, username: e.username,
     allowAllAuthorizedGroups: e.allowAllAuthorizedGroups, allowedGroupIds: e.allowedGroupIds, ...extra,
@@ -459,7 +527,7 @@ export function createModuleConfigTelegramAdapter(bot: Bot, deps: Dependencies) 
       await answer(translator(deps.configuration.settings().effective.defaultLanguage)('common:errors.FORBIDDEN'));
       return true;
     }
-    const direct = /^mc:(menu|weather|rate|sauce|emby|shuo|sandbox)$/.exec(raw);
+    const direct = /^mc:(menu|weather|rate|sauce|mail|emby|shuo|sandbox)$/.exec(raw);
     if (direct) {
       try {
         await open(ctx, direct[1] as ModuleConfigScreen);
@@ -518,6 +586,26 @@ export function createModuleConfigTelegramAdapter(bot: Bot, deps: Dependencies) 
         v.sauce = await execute<SauceConfigView>(ctx, 'sauce.config.update', saucePatch(v.sauce, { clearSaucenaoKey: true }));
       } else if (op === 'clr:tmKey' && v.sauce) {
         v.sauce = await execute<SauceConfigView>(ctx, 'sauce.config.update', saucePatch(v.sauce, { clearTracemoeKey: true }));
+      } else if (op === 'mlen' && v.mail) {
+        v.mail = await execute<MailConfigView>(ctx, 'mail.config.update', mailPatch(v.mail, { enabled: !v.mail.enabled }));
+      } else if (op === 'mlntf' && v.mail) {
+        v.mail = await execute<MailConfigView>(ctx, 'mail.config.update', mailPatch(v.mail, { notifyByDefault: !v.mail.notifyByDefault }));
+      } else if (op === 'mlttl' && v.mail) {
+        const idx = MAIL_TTL_PRESETS.indexOf(v.mail.defaultTempTtlMinutes as typeof MAIL_TTL_PRESETS[number]);
+        const nextTtl = MAIL_TTL_PRESETS[(idx + 1) % MAIL_TTL_PRESETS.length]!;
+        v.mail = await execute<MailConfigView>(ctx, 'mail.config.update', mailPatch(v.mail, { defaultTempTtlMinutes: nextTtl }));
+      } else if (op === 'mldom' && v.mail && v.mail.domains.length > 0) {
+        const idx = v.mail.domains.indexOf(v.mail.defaultDomain ?? '');
+        const nextDomain = v.mail.domains[(idx + 1) % v.mail.domains.length]!;
+        v.mail = await execute<MailConfigView>(ctx, 'mail.config.update', mailPatch(v.mail, { defaultDomain: nextDomain }));
+      } else if (op === 'mlgen' && v.mail) {
+        const secret = randomBytes(24).toString('hex');
+        v.mail = await execute<MailConfigView>(ctx, 'mail.config.update', mailPatch(v.mail, { webhookSecret: secret }));
+        v.codeBlock = secret;
+        v.notice = t('bot:modcfg.mailSecretGenerated');
+      } else if (op === 'clr:mlSec' && v.mail) {
+        v.mail = await execute<MailConfigView>(ctx, 'mail.config.update', mailPatch(v.mail, { clearWebhookSecret: true }));
+        v.codeBlock = undefined;
       } else if (op === 'een' && v.emby) {
         v.emby = await execute<EmbyConfigView>(ctx, 'emby.config.update', embyPatch(v.emby, { enabled: !v.emby.enabled }));
       } else if (op === 'egrp' && v.emby) {
@@ -592,6 +680,14 @@ export function createModuleConfigTelegramAdapter(bot: Bot, deps: Dependencies) 
       } else if (field === 'saucenaoKey' || field === 'tracemoeKey') {
         const cur = await execute<SauceConfigView>(ctx, 'sauce.config.get', {});
         v.sauce = await execute<SauceConfigView>(ctx, 'sauce.config.update', saucePatch(cur, { [field]: text }));
+      } else if (field === 'mailDomains' || field === 'mailWebhookSecret') {
+        const cur = await execute<MailConfigView>(ctx, 'mail.config.get', {});
+        if (field === 'mailDomains') {
+          const domains = [...new Set(text.split(/[\s,;]+/).map(s => s.trim().toLowerCase()).filter(Boolean))];
+          v.mail = await execute<MailConfigView>(ctx, 'mail.config.update', mailPatch(cur, { domains, defaultDomain: domains[0] }));
+        } else {
+          v.mail = await execute<MailConfigView>(ctx, 'mail.config.update', mailPatch(cur, { webhookSecret: text }));
+        }
       } else if (field === 'embyBaseUrl' || field === 'embyUsername' || field === 'embyPassword') {
         const cur = await execute<EmbyConfigView>(ctx, 'emby.config.get', {});
         v.emby = await execute<EmbyConfigView>(ctx, 'emby.config.update', embyPatch(cur, {

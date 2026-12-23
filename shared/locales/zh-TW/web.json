@@ -245,7 +245,8 @@
         "other": "其他",
         "emby": "Emby",
         "sauce": "以圖搜圖",
-        "shuo": "說說發佈"
+        "shuo": "說說發佈",
+        "mail": "信箱"
       },
       "effects": {
         "read": "讀取",
@@ -360,7 +361,16 @@
         "sauce_config_update": "修改搜圖設定",
         "groups_send": "向群組或頻道傳送訊息",
         "ai_automations_resume": "恢復任務",
-        "ai_automations_run": "立即執行任務"
+        "ai_automations_run": "立即執行任務",
+        "mail_mailbox_list": "列出信箱",
+        "mail_mailbox_create": "建立信箱",
+        "mail_mailbox_update": "更新信箱",
+        "mail_mailbox_delete": "刪除信箱",
+        "mail_message_list": "列出郵件",
+        "mail_message_get": "讀取郵件",
+        "mail_message_delete": "刪除郵件",
+        "mail_config_get": "取得信箱設定",
+        "mail_config_update": "更新信箱設定"
       }
     },
     "searchStatus": {
@@ -891,7 +901,9 @@
     "embyName": "Emby",
     "embyDescription": "搜尋 Emby 影視、檢視熱門榜單與提交求片",
     "sauceName": "以圖搜圖",
-    "sauceDescription": "透過 trace.moe、SauceNAO 與 IQDB 搜尋番劇與插畫出處"
+    "sauceDescription": "透過 trace.moe、SauceNAO 與 IQDB 搜尋番劇與插畫出處",
+    "mailName": "信箱",
+    "mailDescription": "透過 Cloudflare Email Worker 接收固定與臨時信箱郵件（僅收件）。"
   },
   "preferences": {
     "title": "偏好設定",
@@ -1088,6 +1100,49 @@
       "keySaved": "已儲存（留空保持不變）",
       "clearSaucenaoKey": "清除 SauceNAO 金鑰",
       "clearTracemoeKey": "清除 trace.moe 金鑰"
+    },
+    "mail": {
+      "help": "設定 Cloudflare Email Worker 收件網域與 Webhook 金鑰，並直接管理固定/臨時信箱與收件匣。",
+      "tabInbox": "信箱與收件匣",
+      "tabSettings": "設定",
+      "enabled": "啟用信箱模組",
+      "domains": "允許的網域（逗號或換行分隔）",
+      "domainsPlaceholder": "example.com, mail.example.com",
+      "defaultDomain": "預設網域",
+      "defaultTempTtlMinutes": "臨時信箱預設有效期（分鐘）",
+      "maxMailboxes": "最大有效信箱數",
+      "maxMessagesPerMailbox": "單信箱最大保留郵件數",
+      "notifyByDefault": "預設開啟 Telegram 新郵件推送",
+      "webhookUrl": "收件 Webhook 位址",
+      "webhookSecret": "Webhook 金鑰（HMAC-SHA256）",
+      "secretSaved": "已儲存（留空則維持不變）",
+      "clearWebhookSecret": "清除已儲存的 Webhook 金鑰",
+      "generateSecret": "隨機產生",
+      "copy": "複製",
+      "copied": "已複製",
+      "createMailbox": "建立信箱",
+      "kindTemporary": "臨時信箱",
+      "kindPermanent": "固定信箱",
+      "localPart": "前綴（臨時信箱可留空隨機）",
+      "label": "備註（選填）",
+      "ttlMinutes": "有效期（分鐘）",
+      "create": "建立",
+      "mailboxes": "信箱列表",
+      "allMailboxes": "全部信箱",
+      "inbox": "收件匣",
+      "noMailboxes": "尚無信箱。",
+      "noMessages": "尚無郵件。",
+      "selectMessage": "選擇一封郵件查看內容。",
+      "from": "寄件人",
+      "to": "收件人",
+      "receivedAt": "接收時間",
+      "code": "驗證碼",
+      "attachments": "附件",
+      "notifyOn": "推送開",
+      "notifyOff": "推送關",
+      "delete": "刪除",
+      "refresh": "重新整理",
+      "expiresAt": "過期"
     }
   }
 }
