@@ -407,7 +407,7 @@ describe('persistent automation Actions and standing authority', () => {
     expect(f.run).toHaveBeenCalledOnce();
   });
 
-  it.each(['rss.delivered', 'rate.converted', 'weather.queried'] as const)('runs only the registered scoped %s hook', async event => {
+  it.each(['rss.delivered', 'rate.converted', 'weather.queried', 'mail.received'] as const)('runs only the registered scoped %s hook', async event => {
     const f = await fixture();
     await create(f, group(), definition({ trigger: { kind: 'event', event, cooldownMinutes: 5, timeZone: 'Asia/Tokyo' }, maxRuns: 1 }));
     f.automations.start();

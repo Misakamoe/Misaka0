@@ -1146,7 +1146,9 @@
       "unread": "{{count}} 未读",
       "messageCount": "{{count}} 封邮件",
       "noSubject": "（无主题）",
-      "webhookWebHint": "需开启 WebUI 并配置 MISAKA_PUBLIC_BASE_URL 以生成完整 HTTPS 地址"
+      "webhookWebHint": "需开启 WebUI 并配置 MISAKA_PUBLIC_BASE_URL 以生成完整 HTTPS 地址",
+      "deleteMailboxTitle": "删除邮箱",
+      "deleteMessageTitle": "删除邮件"
     }
   }
 }

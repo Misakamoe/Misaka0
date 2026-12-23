@@ -1,6 +1,6 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { ErrorCode } from '../../shared/schemas';
+import type { Confirmation, ErrorCode } from '../../shared/schemas';
 import type {
   Mailbox,
   MailboxKind,
@@ -10,9 +10,11 @@ import type {
   MailMessageListResult,
 } from '../../shared/schemas/mail';
 import { formatDateTime } from '../../shared/time';
-import { ApiError, errorCode, query } from './api';
+import { action, ApiError, errorCode, query } from './api';
+import { ConfirmDialog } from './ConfirmDialog';
 import { MiuixSelect } from './MiuixSelect';
 import { NumberInput } from './NumberInput';
+import { PageActions } from './PageActions';
 import { TransientStatus } from './TransientStatus';
 
 function generateHexSecret(bytes = 24): string {
@@ -25,6 +27,10 @@ function parseDomainsText(raw: string): string[] {
   return [...new Set(raw.split(/[\s,;]+/).map(s => s.trim().toLowerCase()).filter(Boolean))];
 }
 
+type PendingDelete =
+  | { kind: 'mailbox'; id: string; label: string; confirmation: Confirmation }
+  | { kind: 'message'; id: string; label: string; confirmation: Confirmation };
+
 export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void; timeZone: string }) {
   const { t, i18n } = useTranslation();
   const [tab, setTab] = useState<'settings' | 'inbox'>('settings');
@@ -33,6 +39,7 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
   const [messages, setMessages] = useState<MailMessageListResult>();
   const [selectedMailboxId, setSelectedMailboxId] = useState<string>('');
   const [selectedMessage, setSelectedMessage] = useState<MailMessageDetail>();
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ErrorCode>();
   const [errorFields, setErrorFields] = useState<string[]>();
@@ -195,15 +202,19 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
     }
   }
 
-  async function handleDeleteMailbox(id: string) {
+  async function requestDeleteMailbox(box: Mailbox) {
     setBusy(true);
     setError(undefined);
     try {
-      await query('/api/mail/mailboxes/delete', 'POST', { id });
-      const nextFilter = selectedMailboxId === id ? '' : selectedMailboxId;
-      if (selectedMailboxId === id) setSelectedMailboxId('');
-      if (selectedMessage?.mailboxId === id) setSelectedMessage(undefined);
-      await loadInboxData(nextFilter);
+      const res = await action('/api/mail/mailboxes/delete', 'POST', { id: box.id });
+      if (res.status === 'pending_confirmation') {
+        setPendingDelete({ kind: 'mailbox', id: box.id, label: box.address, confirmation: res.confirmation });
+      } else {
+        const nextFilter = selectedMailboxId === box.id ? '' : selectedMailboxId;
+        if (selectedMailboxId === box.id) setSelectedMailboxId('');
+        if (selectedMessage?.mailboxId === box.id) setSelectedMessage(undefined);
+        await loadInboxData(nextFilter);
+      }
     } catch (failure) {
       applyError(failure);
     } finally {
@@ -211,26 +222,59 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
     }
   }
 
-  async function handleOpenMessage(id: string) {
+  async function requestDeleteMessage(msg: MailMessageDetail) {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const res = await action('/api/mail/messages/delete', 'POST', { id: msg.id });
+      if (res.status === 'pending_confirmation') {
+        setPendingDelete({ kind: 'message', id: msg.id, label: msg.subject || t('moduleConfig.mail.noSubject'), confirmation: res.confirmation });
+      } else {
+        if (selectedMessage?.id === msg.id) setSelectedMessage(undefined);
+        await loadInboxData(selectedMailboxId);
+      }
+    } catch (failure) {
+      applyError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirmDelete() {
+    if (!pendingDelete || busy) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      await query('/api/confirm', 'POST', { token: pendingDelete.confirmation.token });
+      const target = pendingDelete;
+      setPendingDelete(undefined);
+      if (target.kind === 'mailbox') {
+        const nextFilter = selectedMailboxId === target.id ? '' : selectedMailboxId;
+        if (selectedMailboxId === target.id) setSelectedMailboxId('');
+        if (selectedMessage?.mailboxId === target.id) setSelectedMessage(undefined);
+        await loadInboxData(nextFilter);
+      } else {
+        if (selectedMessage?.id === target.id) setSelectedMessage(undefined);
+        await loadInboxData(selectedMailboxId);
+      }
+    } catch (failure) {
+      applyError(failure);
+      setPendingDelete(undefined);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleToggleMessage(id: string) {
+    if (selectedMessage?.id === id) {
+      setSelectedMessage(undefined);
+      return;
+    }
     setBusy(true);
     setError(undefined);
     try {
       const detail = await query<MailMessageDetail>(`/api/mail/messages/${encodeURIComponent(id)}`);
       setSelectedMessage(detail);
-      await loadInboxData(selectedMailboxId);
-    } catch (failure) {
-      applyError(failure);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleDeleteMessage(id: string) {
-    setBusy(true);
-    setError(undefined);
-    try {
-      await query('/api/mail/messages/delete', 'POST', { id });
-      if (selectedMessage?.id === id) setSelectedMessage(undefined);
       await loadInboxData(selectedMailboxId);
     } catch (failure) {
       applyError(failure);
@@ -249,22 +293,26 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
 
   return (
     <section className="ai-panel">
+      <PageActions>
+        <button type="button" className="fab-btn" disabled={busy} title={t('common:actions.refresh')} aria-label={t('common:actions.refresh')} onClick={() => void loadAll()}>
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M16.2 10a6.2 6.2 0 1 1-1.6-4.2" />
+            <path d="M16.2 3.8v3.4h-3.4" />
+          </svg>
+        </button>
+      </PageActions>
+
       <h2>{t('modules.mailName')}</h2>
       <p className="help">{t('moduleConfig.mail.help')}</p>
       {error && <p role="alert" className="notice error">{t(`common:errors.${error}`)}{errorFields?.length ? ` (${errorFields.join(', ')})` : ''}</p>}
       {saved && <TransientStatus>{t('state.saved')}</TransientStatus>}
 
-      <div className="ai-pill-row" style={{ justifyContent: 'space-between', marginBottom: 16 }}>
-        <div className="ai-tabs" role="tablist" style={{ marginBottom: 0 }}>
-          <button type="button" role="tab" aria-selected={tab === 'settings'} onClick={() => setTab('settings')}>
-            {t('moduleConfig.mail.tabSettings')}
-          </button>
-          <button type="button" role="tab" aria-selected={tab === 'inbox'} onClick={() => setTab('inbox')}>
-            {t('moduleConfig.mail.tabInbox')}
-          </button>
-        </div>
-        <button type="button" disabled={busy} onClick={() => void loadAll()}>
-          {t('moduleConfig.mail.refresh')}
+      <div className="ai-tabs" role="tablist">
+        <button type="button" role="tab" aria-selected={tab === 'settings'} onClick={() => setTab('settings')}>
+          {t('moduleConfig.mail.tabSettings')}
+        </button>
+        <button type="button" role="tab" aria-selected={tab === 'inbox'} onClick={() => setTab('inbox')}>
+          {t('moduleConfig.mail.tabInbox')}
         </button>
       </div>
 
@@ -449,19 +497,23 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
                     style={{ borderColor: selectedMailboxId === box.id ? 'var(--accent)' : undefined }}
                   >
                     <div className="ai-card-head">
-                      <div className="ai-card-title" style={{ cursor: 'pointer' }} onClick={() => { setSelectedMailboxId(box.id); void loadInboxData(box.id); }}>
-                        <h3><code>{box.address}</code></h3>
+                      <div className="ai-card-title" style={{ cursor: 'pointer' }} onClick={() => {
+                        const next = selectedMailboxId === box.id ? '' : box.id;
+                        setSelectedMailboxId(next);
+                        void loadInboxData(next);
+                      }}>
+                        <h3 style={{ overflowWrap: 'anywhere' }}><code>{box.address}</code></h3>
                         <span className="ai-pill">{box.kind === 'permanent' ? t('moduleConfig.mail.kindPermanent') : t('moduleConfig.mail.kindTemporary')}</span>
                         {box.unreadCount > 0 && <span className="ai-pill ok">{t('moduleConfig.mail.unread', { count: box.unreadCount })}</span>}
                       </div>
-                      <div className="ai-pill-row">
+                      <div className="ai-overview-actions">
                         <button type="button" onClick={() => copyText(`box:${box.id}`, box.address)}>
                           {copiedKey === `box:${box.id}` ? t('moduleConfig.mail.copied') : t('moduleConfig.mail.copy')}
                         </button>
                         <button type="button" disabled={busy} onClick={() => void handleToggleNotify(box)}>
                           {box.notify ? t('moduleConfig.mail.notifyOn') : t('moduleConfig.mail.notifyOff')}
                         </button>
-                        <button type="button" className="danger-text" disabled={busy} onClick={() => void handleDeleteMailbox(box.id)}>
+                        <button type="button" className="danger-text" disabled={busy} onClick={() => void requestDeleteMailbox(box)}>
                           {t('common:actions.delete')}
                         </button>
                       </div>
@@ -489,7 +541,7 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
                       key={msg.id}
                       className="ai-card"
                       style={{ cursor: 'pointer', borderColor: selectedMessage?.id === msg.id ? 'var(--accent)' : undefined }}
-                      onClick={() => void handleOpenMessage(msg.id)}
+                      onClick={() => void handleToggleMessage(msg.id)}
                     >
                       <div className="ai-card-head">
                         <div className="ai-card-title">
@@ -515,9 +567,14 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
                     <div className="ai-card-title">
                       <h3>{selectedMessage.subject || t('moduleConfig.mail.noSubject')}</h3>
                     </div>
-                    <button type="button" className="danger-text" disabled={busy} onClick={() => void handleDeleteMessage(selectedMessage.id)}>
-                      {t('common:actions.delete')}
-                    </button>
+                    <div className="ai-overview-actions">
+                      <button type="button" onClick={() => setSelectedMessage(undefined)}>
+                        {t('common:actions.close')}
+                      </button>
+                      <button type="button" className="danger-text" disabled={busy} onClick={() => void requestDeleteMessage(selectedMessage)}>
+                        {t('common:actions.delete')}
+                      </button>
+                    </div>
                   </div>
                   <div className="ai-card-meta" style={{ marginBottom: 12 }}>
                     <span>{t('moduleConfig.mail.from')}: {selectedMessage.fromName ? `${selectedMessage.fromName} <${selectedMessage.fromAddress}>` : selectedMessage.fromAddress}</span>
@@ -547,6 +604,18 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
             </div>
           </div>
         </div>
+      )}
+
+      {pendingDelete && (
+        <ConfirmDialog
+          title={t(pendingDelete.kind === 'mailbox' ? 'moduleConfig.mail.deleteMailboxTitle' : 'moduleConfig.mail.deleteMessageTitle')}
+          danger
+          busy={busy}
+          onCancel={() => setPendingDelete(undefined)}
+          onConfirm={() => void confirmDelete()}
+        >
+          <p>{pendingDelete.label}</p>
+        </ConfirmDialog>
       )}
     </section>
   );

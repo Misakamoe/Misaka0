@@ -69,7 +69,7 @@ export function registerMailActions(executor: ActionExecutor, service: MailServi
   executor.register({
     ...adminMail,
     id: 'mail.mailbox.create',
-    effect: 'write',
+    effect: 'personal_write',
     aiDescription: 'Create a new receive-only mailbox (kind: "temporary" with optional random prefix and ttlMinutes, or "permanent" with explicit localPart). Private admin only.',
     input: mailboxCreateInputSchema,
     output: mailboxSchema,
@@ -79,7 +79,7 @@ export function registerMailActions(executor: ActionExecutor, service: MailServi
   executor.register({
     ...adminMail,
     id: 'mail.mailbox.update',
-    effect: 'write',
+    effect: 'personal_write',
     aiDescription: 'Update mailbox label, Telegram notification toggle (notify), or extend TTL (extendTtlMinutes) for a temporary mailbox. Private admin only.',
     input: mailboxUpdateInputSchema,
     output: mailboxSchema,

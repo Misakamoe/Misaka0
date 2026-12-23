@@ -169,6 +169,14 @@ export function createMailTelegramAdapter(bot: Bot, deps: MailTelegramDependenci
     return unwrap(await deps.executor.execute<T>(makeInvocation(ctx, actionId), actionId, input));
   }
 
+  async function execConfirmed<T>(ctx: Context, actionId: string, input: unknown): Promise<T> {
+    const result = await deps.executor.execute<T>(makeInvocation(ctx, actionId), actionId, input);
+    if (result.status === 'pending_confirmation') {
+      return unwrap(await deps.executor.confirm<T>(makeInvocation(ctx, `${actionId}:confirm`), result.confirmation.token));
+    }
+    return unwrap(result);
+  }
+
   async function clearPrompt(panel: MailPanel): Promise<void> {
     const promptId = prompts.get(panel.id);
     prompts.delete(panel.id);
@@ -525,7 +533,7 @@ export function createMailTelegramAdapter(bot: Bot, deps: MailTelegramDependenci
             await call(() => bot.api.editMessageText(msg.chat.id, msg.message_id, { blocks, skip_entity_detection: true }, {}, apiSignal));
           }
         } else if (action === 'del' && id) {
-          await exec(ctx, 'mail.message.delete', { id });
+          await execConfirmed(ctx, 'mail.message.delete', { id });
           if (msg) {
             await call(() => bot.api.editMessageText(msg.chat.id, msg.message_id, {
               blocks: [{ type: 'paragraph', text: t('bot:mail.messageDeleted') }],
@@ -627,7 +635,7 @@ export function createMailTelegramAdapter(bot: Bot, deps: MailTelegramDependenci
           v.mailbox = await exec<Mailbox>(ctx, 'mail.mailbox.update', { id, extendTtlMinutes: Number(mins) });
         }
       } else if (op.startsWith('delbox:')) {
-        await exec(ctx, 'mail.mailbox.delete', { id: op.slice(7) });
+        await execConfirmed(ctx, 'mail.mailbox.delete', { id: op.slice(7) });
         v.screen = 'mailboxes';
         v.mailboxId = undefined;
         v.page = 0;
@@ -642,7 +650,7 @@ export function createMailTelegramAdapter(bot: Bot, deps: MailTelegramDependenci
         v.screen = 'message';
         v.message = await exec<MailMessageDetail>(ctx, 'mail.message.get', { id: op.slice(4), markRead: true });
       } else if (op.startsWith('delmsg:')) {
-        await exec(ctx, 'mail.message.delete', { id: op.slice(7) });
+        await execConfirmed(ctx, 'mail.message.delete', { id: op.slice(7) });
         v.screen = 'inbox';
         v.message = undefined;
         await loadView(ctx, panel);

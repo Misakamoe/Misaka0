@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const aiModuleEvents = ['rss.delivered', 'rate.converted', 'weather.queried'] as const;
+export const aiModuleEvents = ['rss.delivered', 'rate.converted', 'weather.queried', 'mail.received'] as const;
 const timeZone = z.string().min(1).max(64).refine(value => {
   try { new Intl.DateTimeFormat('en', { timeZone: value }); return true; } catch { return false; }
 });

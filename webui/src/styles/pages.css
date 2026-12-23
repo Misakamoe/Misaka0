@@ -1278,13 +1278,18 @@ dialog::backdrop {
   }
 }
 
-@media (max-width: 520px) {
+@media (max-width: 640px) {
   .ai-card-head:has(.ai-overview-actions > button:nth-child(2)),
   .ai-card-head:has(.button-row > button:nth-child(2)) {
     flex-wrap: wrap;
+    align-items: flex-start;
   }
   .ai-card-head > .ai-overview-actions,
-  .ai-card-head > .button-row { flex-wrap: wrap; white-space: normal; }
+  .ai-card-head > .button-row {
+    width: 100%;
+    flex-wrap: wrap;
+    white-space: normal;
+  }
 }
 
 @media (max-width: 800px) and (max-height: 479px) {

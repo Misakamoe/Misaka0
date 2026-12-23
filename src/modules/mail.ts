@@ -666,7 +666,7 @@ export class MailService {
       attachmentCount: attachments.length,
     };
 
-    if (mailbox.notify && this.options.onInboundMessage) {
+    if (this.options.onInboundMessage) {
       Promise.resolve(this.options.onInboundMessage(mailbox, summary))
         .catch(error => this.options.onError?.(error));
     }

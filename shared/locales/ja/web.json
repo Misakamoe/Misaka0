@@ -1146,7 +1146,9 @@
       "unread": "未読 {{count}} 件",
       "messageCount": "{{count}} 件",
       "noSubject": "（件名なし）",
-      "webhookWebHint": "完全な HTTPS URL には WebUI の有効化と MISAKA_PUBLIC_BASE_URL が必要です"
+      "webhookWebHint": "完全な HTTPS URL には WebUI の有効化と MISAKA_PUBLIC_BASE_URL が必要です",
+      "deleteMailboxTitle": "メールボックスを削除",
+      "deleteMessageTitle": "メールを削除"
     }
   }
 }

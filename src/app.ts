@@ -248,11 +248,21 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
   });
   const emby = new EmbyService(storage, { cipher: secretCipher, envPassword: config.emby?.password, transport: options.embyTransport, isAdmin: id => access.isAdmin(id) });
   const sauce = new SauceService(storage, { cipher: secretCipher, envSaucenaoKey: config.sauce?.saucenaoKey, envTracemoeKey: config.sauce?.tracemoeKey, transport: options.sauceTransport, isAdmin: id => access.isAdmin(id) });
+  const mailNotifier = createMailNotifier(bot, configuration, metrics, shutdown.signal);
   const mail = new MailService(storage, {
     cipher: secretCipher,
     envWebhookSecret: config.mail?.webhookSecret,
     publicBaseUrl: config.web.publicBaseUrl,
-    onInboundMessage: createMailNotifier(bot, configuration, metrics, shutdown.signal),
+    onInboundMessage: async (mailbox, message) => {
+      try {
+        ai.emitModuleEvent('mail.received', message.id, {
+          botId: Number(config.botToken.split(':', 1)[0]),
+          chatId: mailbox.createdBy,
+          ownerId: mailbox.createdBy,
+        });
+      } catch { logger.warn({ event: 'ai_event_capacity' }); }
+      if (mailbox.notify) await mailNotifier(mailbox, message);
+    },
     onError: error => { if (!stopping) logger.warn({ event: 'mail_error', code: error instanceof AppError ? error.code : 'INTERNAL_ERROR' }); },
   });
   const sandbox = new SandboxService({ storage, cipher: secretCipher, transport: options.sandboxTransport, sshTransport: options.sshTransport });

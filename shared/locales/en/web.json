@@ -1148,7 +1148,9 @@
       "unread": "{{count}} unread",
       "messageCount": "{{count}} messages",
       "noSubject": "(No subject)",
-      "webhookWebHint": "Enable WebUI and set MISAKA_PUBLIC_BASE_URL for full HTTPS URL"
+      "webhookWebHint": "Enable WebUI and set MISAKA_PUBLIC_BASE_URL for full HTTPS URL",
+      "deleteMailboxTitle": "Delete mailbox",
+      "deleteMessageTitle": "Delete message"
     }
   }
 }
