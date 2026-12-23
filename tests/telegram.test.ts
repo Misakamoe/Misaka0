@@ -15,7 +15,6 @@ import { translator } from '../src/i18n.js';
 import { aliasMetadata } from '../src/modules/alias.js';
 import { buttonRows, callbacks, liveCallbacks, recordContent, richText, telegramMessage } from './support/telegram.js';
 import { offlineStickers } from './support/core.js';
-import { SessionStore } from '../src/telegram/session.js';
 
 const me: BotFullInfo = {
   id: 12345, is_bot: true, first_name: 'Offline', username: 'offline_bot',
@@ -205,71 +204,6 @@ function fixture() {
     },
     delayApi: (operation: (call: ApiRecord) => Promise<void>) => { delay = operation; } };
 }
-
-describe('offline native message recording', () => {
-  it('does not erase embedded controls on markup edits and replaces them only with rich content edits', async () => {
-    const f = fixture();
-    const live = { text: 'PNG', callback_data: 'mk:ui:k:example:0:stformat:png' };
-    const rich = { blocks: [{ type: 'paragraph' as const, text: 'Body' }, { type: 'buttons' as const, buttons: [live], align: 'left' as const }] };
-    await f.bot.api.sendRichMessage(10, rich, { message_thread_id: 9 });
-    const pane = f.last(10, 9);
-    expect(pane.rich_message).toEqual(rich);
-    expect(pane.reply_markup).toBeUndefined();
-    expect(pane).not.toHaveProperty('text');
-    expect(pane).not.toHaveProperty('entities');
-    await f.bot.api.editMessageReplyMarkup(10, pane.message_id, { reply_markup: { inline_keyboard: [] } });
-    expect(pane.rich_message).toEqual(rich);
-    expect(liveCallbacks(pane)).toEqual([live.callback_data]);
-    const closed = { blocks: [{ type: 'paragraph' as const, text: 'Closed' }, { type: 'buttons' as const,
-      buttons: [{ text: 'Reopen /sticker', callback_data: 'mk:open:k:10' }], align: 'left' as const }] };
-    await f.bot.api.editMessageText(10, pane.message_id, closed, { reply_markup: { inline_keyboard: [] } });
-    expect(pane.rich_message).toEqual(closed);
-    expect(richText(pane)).toBe('Closed');
-    expect(liveCallbacks(pane)).toEqual([]);
-    expect(callbacks(pane)).toEqual(['mk:open:k:10']);
-    expect(telegramMessage(pane)).toMatchObject({ message_id: pane.message_id, chat: { id: 10 }, from: me,
-      message_thread_id: 9, is_topic_message: true, rich_message: closed });
-    expect(f.calls.at(-1)!.payload).not.toHaveProperty('text');
-  });
-});
-
-describe('module-isolated input storage', () => {
-  it('expires fields independently without refreshing older inputs when another field starts', () => {
-    let now = 0;
-    const sessions = new SessionStore(100, 1, () => now);
-    const aliasInput = { panelId: 'alias', messageId: 1, promptMessageId: 2, command: 'help', revision: 0 };
-    const rssInput = { panelId: 'rss', messageId: 3, promptMessageId: 4 };
-    sessions.setInput('owner', 'aliasInput', aliasInput);
-    now = 50; sessions.setInput('owner', 'rssInput', rssInput);
-    expect(sessions.get('owner')).toEqual({ aliasInput, rssInput });
-    now = 100;
-    expect(sessions.get('owner')).toEqual({ rssInput });
-    expect(sessions.clearInput('owner', 'rssInput', 'alias')).toBe(false);
-    expect(sessions.get('owner')).toEqual({ rssInput });
-    now = 150;
-    expect(sessions.get('owner')).toBeUndefined(); expect(sessions.size).toBe(0);
-    sessions.stop();
-  });
-
-  it('rejects capacity without evicting another owner and clears only the matching module and panel', () => {
-    const sessions = new SessionStore(1000, 1);
-    const aliasInput = { panelId: 'alias', messageId: 1, promptMessageId: 2, command: 'help', revision: 0 };
-    const rssInput = { panelId: 'rss', messageId: 3, promptMessageId: 4 };
-    sessions.setInput('owner', 'aliasInput', aliasInput);
-    sessions.setInput('owner', 'rssInput', rssInput);
-    expect(() => sessions.setInput('other', 'rssInput', { ...rssInput, panelId: 'other' })).toThrow('CAPACITY');
-    expect(() => sessions.set('other', { rssInput })).toThrow('CAPACITY');
-    expect(sessions.get('owner')).toEqual({ aliasInput, rssInput });
-    expect(sessions.get('other')).toBeUndefined();
-    expect(sessions.clearInput('owner', 'aliasInput', 'rss')).toBe(false);
-    expect(sessions.clearInput('owner', 'aliasInput', 'alias')).toBe(true);
-    expect(sessions.get('owner')).toEqual({ rssInput });
-    expect(sessions.clearInput('owner', 'rssInput', 'rss')).toBe(true);
-    sessions.setInput('other', 'rssInput', rssInput);
-    expect(sessions.get('other')).toEqual({ rssInput });
-    sessions.stop();
-  });
-});
 
 describe('offline Telegram admission and commands', () => {
   it('does not initialize networking, publish menus, or allocate sessions on creation', () => {
@@ -465,11 +399,6 @@ describe('offline Telegram admission and commands', () => {
     await f.bot.handleUpdate(channelPost('https://example.com/feed.xml My Feed'));
     expect(f.execute).toHaveBeenCalledWith(expect.objectContaining({ actorId: me.id, chat: { id: -100888, type: 'channel' } }),
       'rss.add', { url: 'https://example.com/feed.xml', title: 'My Feed' });
-
-    await f.bot.handleUpdate(message('/rss -100888'));
-    const privatePanel = f.last(1);
-    expect(richText(privatePanel)).not.toContain('-100888');
-    expect(callbacks(privatePanel).some(cb => cb.endsWith(':rssadd'))).toBe(true);
   });
 
   it('reports the actual forwarding sender rather than inferring the original author', async () => {

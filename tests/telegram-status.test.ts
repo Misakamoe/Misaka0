@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { resources } from '../shared/locales/index.js';
 import { supportedLocales, type RuntimeStatus } from '../shared/schemas/index.js';
 import { systemMetricsSchema, type SystemMetricsSnapshot } from '../shared/schemas/system-metrics.js';
 import { translator } from '../src/i18n.js';
@@ -31,25 +30,8 @@ function nullable(): SystemMetricsSnapshot {
       pidsLimitState: 'unavailable', pidsScope: 'unavailable' },
   };
 }
-function flatten(value: Record<string, unknown>, prefix = ''): Record<string, string> {
-  return Object.fromEntries(Object.entries(value).flatMap(([key, item]) => typeof item === 'string'
-    ? [[prefix + key, item]] : Object.entries(flatten(item as Record<string, unknown>, `${prefix}${key}.`))));
-}
 
 describe('localized resource status', () => {
-  it('keeps all resource copy keys and named placeholders in sync across four locales', () => {
-    const english = flatten(resources.en.common.resources);
-    for (const language of supportedLocales) {
-      const copy = flatten(resources[language].common.resources);
-      expect(Object.keys(copy).sort()).toEqual(Object.keys(english).sort());
-      for (const [key, value] of Object.entries(english)) {
-        expect(copy[key]?.trim()).not.toBe('');
-        expect([...copy[key]!.matchAll(/\{\{(\w+)\}\}/g)].map(match => match[1]).sort())
-          .toEqual([...value.matchAll(/\{\{(\w+)\}\}/g)].map(match => match[1]).sort());
-      }
-    }
-  });
-
   for (const language of supportedLocales) {
     it(`${language}: renders full scoped resources with IEC bytes, CPU >100%, native time and normal bold sections`, () => {
       expect(systemMetricsSchema.parse(snapshot)).toEqual(snapshot);

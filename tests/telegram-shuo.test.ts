@@ -172,7 +172,7 @@ describe('native shuo Telegram management', () => {
     await expect(f.adapter.callback(f.context(clicked(data, { ...panel, message_thread_id: 10 })))).rejects.toThrow('FORBIDDEN');
     await expect(f.adapter.callback(f.context(clicked(data, { ...panel, message_id: panel.message_id + 1 })))).rejects.toThrow('FORBIDDEN');
     expect(f.read).not.toHaveBeenCalled(); expect(f.write).not.toHaveBeenCalled();
-    await f.command('new', text('/shuo new', 1, 777, { is_topic_message: false }));
+    await f.command('new', text('/shuo', 1, 777, { is_topic_message: false }));
     expect(f.lastPanel().message_thread_id).toBeUndefined();
   });
 
@@ -333,7 +333,7 @@ describe('native shuo Telegram management', () => {
     expect(close.mock.calls.every(([panel]) => panel.messageId === undefined)).toBe(true);
     expect(f.execute.mock.calls.filter(call => call[1] === 'shuo.cancel')).toHaveLength(0);
     expect(f.sessions.get(f.key)?.aliasInput).toEqual(alias);
-    f.before(); await f.command('new', text('/shuo new', 1, 100));
+    f.before(); await f.command('new', text('/shuo', 1, 100));
     expect(op(f.lastPanel(), 'input:source')).toBeDefined();
     await f.click('publish', existing); await f.click('confirm', existing); await f.drain();
     expect(f.write).toHaveBeenCalledTimes(1); expect(f.remote()[0]!.content).toContain('keep this draft');

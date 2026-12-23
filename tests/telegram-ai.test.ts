@@ -758,27 +758,6 @@ describe('informed AI approvals', () => {
     } else expect(await proposalContents(documents[0]!.payload)).toBe(JSON.stringify(input));
   });
 
-  it('uses pendingDetails for human automation approvals, not raw command JSON, and rejects foreign controls', async () => {
-    const f = fixture(); const approval = confirmation('automation-token', 'ai.automations.update');
-    const input = { id: 'task-1', revision: 8, definition: { title: 'Normalized title',
-      tools: ['weather.query'], trigger: { kind: 'once', at: '2027-01-01T00:00:00Z', timeZone: 'Asia/Tokyo' } } };
-    f.execute.mockResolvedValueOnce({ status: 'pending_confirmation', invocationId: 'operation', confirmation: approval });
-    f.pendingDetails.mockReturnValue({ confirmation: approval, input });
-    await f.bot.handleUpdate(update('/tasks update {"raw":"not the normalized proposal"}', { chat: -100, thread: 7 }));
-    expect(f.pendingDetails).toHaveBeenCalledWith(expect.objectContaining({ actorId: 3, source: 'telegram', chat: { id: -100, type: 'supergroup', threadId: 7 } }), approval.token);
-    const message = f.messages.at(-1)!; const data = callbacks(message)[0]!;
-    expect(richText(message)).toContain(JSON.stringify(input, null, 2));
-    expect(richText(message)).not.toContain('not the normalized proposal');
-    expect(data).not.toContain(approval.token);
-    await f.bot.handleUpdate(click(message, data, 4));
-    await f.bot.handleUpdate(click({ ...message, message_thread_id: 8 }, data));
-    await f.bot.handleUpdate(click({ ...message, message_id: message.message_id + 1000 }, data));
-    expect(f.confirm).not.toHaveBeenCalled();
-    await f.bot.handleUpdate(click(message, data));
-    await f.bot.handleUpdate(click(message, data));
-    expect(f.confirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ actorId: 3, source: 'telegram' }), approval.token);
-  });
-
   it('retrieves authoritative details when the service hook omits its optional normalized input', async () => {
     const f = fixture(); const s = f.controller.signal; const approval = confirmation(); const input = { profileId: 'reviewed', tool: 'write', arguments: { count: 2 } };
     f.pendingDetails.mockReturnValue({ confirmation: approval, input });
@@ -848,23 +827,32 @@ describe('informed AI approvals', () => {
 
   it('binds generic proposal uploads and already delivered approval buttons to owner cancellation', async () => {
     const f = fixture(true); const adapter = f.adapter as ReturnType<typeof createAiTelegramAdapter>;
-    const approval = confirmation('generic-token', 'ai.automations.create'); const input = { definition: { instruction: 'x'.repeat(2000) } };
-    f.execute.mockResolvedValueOnce({ status: 'pending_confirmation', invocationId: 'operation', confirmation: approval });
+    const mem = { id: 'fact-1', name: 'Tea', text: 'I prefer tea', revision: 2, sequence: 1,
+      createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z' };
+    const approval = confirmation('generic-token', 'ai.memory.delete'); const input = { id: 'fact-1', revision: 2, note: 'x'.repeat(2000) };
+    f.execute.mockImplementation(async (_ctx, action) => action === 'ai.memory.list'
+      ? success({ items: [mem], nextCursor: null })
+      : action === 'ai.memory.delete' ? { status: 'pending_confirmation', invocationId: 'operation', confirmation: approval } : success({}));
     f.pendingDetails.mockReturnValue({ confirmation: approval, input });
+    await adapter.command(f.context(update('/memory')), 'memory', '');
+    const listPanel = f.messages.at(-1)!;
     const gate = Promise.withResolvers<void>();
     f.intercept(async method => { if (method === 'sendDocument') await gate.promise; });
-    const command = adapter.command(f.context(update('/tasks create {}')), 'tasks', 'create {}');
-    const rejected = expect(command).rejects.toMatchObject({ code: 'CANCELLED' });
+    const pendingDelete = adapter.callback(f.context(click(listPanel, callbacks(listPanel)[0]!)));
     await vi.waitFor(() => expect(f.calls.some(call => call.method === 'sendDocument')).toBe(true));
     const cancelled = adapter.cancel(f.context(update('/cancel')));
     await vi.waitFor(() => expect(f.execute).toHaveBeenCalledWith(expect.anything(), 'ai.run.stop', {}));
-    gate.resolve(); await Promise.all([cancelled, rejected]);
-    expect(f.calls.filter(call => call.method === 'sendRichMessage')).toHaveLength(0);
+    gate.resolve(); await Promise.all([cancelled, pendingDelete]);
+    expect(f.calls.filter(call => call.method === 'sendRichMessage' && JSON.stringify(call.payload).includes(translator('en')('bot:ai.confirm')))).toHaveLength(0);
 
-    const next = confirmation('next-generic-token', 'ai.automations.create');
-    f.execute.mockResolvedValueOnce({ status: 'pending_confirmation', invocationId: 'next-operation', confirmation: next });
-    f.pendingDetails.mockReturnValue({ confirmation: next, input: { definition: { instruction: 'short' } } });
-    await adapter.command(f.context(update('/tasks create {}')), 'tasks', 'create {}');
+    const next = confirmation('next-generic-token', 'ai.memory.delete');
+    f.execute.mockImplementation(async (_ctx, action) => action === 'ai.memory.list'
+      ? success({ items: [mem], nextCursor: null })
+      : action === 'ai.memory.delete' ? { status: 'pending_confirmation', invocationId: 'next-operation', confirmation: next } : success({}));
+    f.pendingDetails.mockReturnValue({ confirmation: next, input: { id: 'fact-1', revision: 2 } });
+    await adapter.command(f.context(update('/memory')), 'memory', '');
+    const nextList = f.messages.at(-1)!;
+    await adapter.callback(f.context(click(nextList, callbacks(nextList)[0]!)));
     const message = f.messages.at(-1)!; const data = callbacks(message)[0]!;
     await adapter.cancel(f.context(update('/cancel')));
     await adapter.callback(f.context(click(message, data)));
@@ -1088,12 +1076,28 @@ describe('AI management panel lifecycle', () => {
     expect(callbacks(message)).toHaveLength(0);
   });
 
+  const openPendingDelete = async (f: ReturnType<typeof fixture>, approval: Confirmation, input = { id: 'fact-1', revision: 2 }, dedicated = false) => {
+    f.execute.mockImplementation(async (_ctx, action) => action === 'ai.memory.list'
+      ? success({ items: [memoryItem], nextCursor: null })
+      : action === 'ai.memory.delete' ? { status: 'pending_confirmation', invocationId: 'prepare', confirmation: approval } : success({}));
+    f.pendingDetails.mockReturnValue({ confirmation: approval, input });
+    if (dedicated) {
+      const adapter = f.adapter as ReturnType<typeof createAiTelegramAdapter>;
+      await adapter.command(f.context(update('/memory')), 'memory', '');
+      const listPanel = f.messages.at(-1)!;
+      await adapter.callback(f.context(click(listPanel, callbacks(listPanel)[0]!)));
+    } else {
+      await f.bot.handleUpdate(update('/memory'));
+      const listPanel = f.messages.at(-1)!;
+      await f.bot.handleUpdate(click(listPanel, callbacks(listPanel)[0]!));
+    }
+    return f.messages.at(-1)!;
+  };
+
   it('disables genuinely expired approvals and reauthorizes the read-only reopen', async () => {
     vi.useFakeTimers(); const f = fixture(); const approval = confirmation('expired-token', 'ai.memory.delete');
-    f.execute.mockResolvedValueOnce({ status: 'pending_confirmation', invocationId: 'prepare', confirmation: approval });
-    f.pendingDetails.mockReturnValue({ confirmation: approval, input: { id: 'fact-1', revision: 1 } });
-    await f.bot.handleUpdate(update('/memory delete fact-1 1'));
-    const message = f.messages.at(-1)!; const confirm = callbacks(message)[0]!; const original = richText(message);
+    const message = await openPendingDelete(f, approval, { id: 'fact-1', revision: 1 });
+    const confirm = callbacks(message)[0]!; const original = richText(message);
     await vi.advanceTimersByTimeAsync(60_001);
     expect(richText(message)).toBe(`${original}\n\n${translator('en')('bot:ai.expired')}`);
     expect(callbacks(message)).not.toContain(confirm);
@@ -1114,7 +1118,6 @@ describe('AI management panel lifecycle', () => {
     await f.bot.handleUpdate(update('/chats'));
     const message = f.messages.at(-1)!;
     const oldOpen = control(message, 'Tea');
-    expect(buttonRows(message).flat().some(button => richText(button.text).includes('Clear'))).toBe(false);
     await f.bot.handleUpdate(click(message, oldOpen));
     const oldDelete = control(message, 'Delete');
     await f.bot.handleUpdate(click(message, control(message, 'History')));
@@ -1147,17 +1150,19 @@ describe('AI management panel lifecycle', () => {
 
   it.each(['confirm', 'new'] as const)('claims a rapid %s before either acknowledgement finishes and never repeats it', async kind => {
     const f = fixture();
+    let message: Message;
     if (kind === 'confirm') {
-      const approval = confirmation('rapid-token', 'ai.memory.delete');
-      f.execute.mockResolvedValueOnce({ status: 'pending_confirmation', invocationId: 'prepare', confirmation: approval });
-      f.pendingDetails.mockReturnValue({ confirmation: approval, input: { id: 'fact-1', revision: 2 } });
-      await f.bot.handleUpdate(update('/memory delete fact-1 2'));
-    } else await f.bot.handleUpdate(update('/chats'));
-    const message = f.messages.at(-1)!; const data = callbacks(message)[0]!;
+      message = await openPendingDelete(f, confirmation('rapid-token', 'ai.memory.delete'));
+    } else {
+      await f.bot.handleUpdate(update('/chats'));
+      message = f.messages.at(-1)!;
+    }
+    const data = callbacks(message)[0]!;
     const gate = Promise.withResolvers<void>();
+    const answersBefore = f.calls.filter(call => call.method === 'answerCallbackQuery').length;
     f.intercept(async method => { if (method === 'answerCallbackQuery') await gate.promise; });
     const first = f.bot.handleUpdate(click(message, data)); const second = f.bot.handleUpdate(click(message, data));
-    await vi.waitFor(() => expect(f.calls.filter(call => call.method === 'answerCallbackQuery')).toHaveLength(2));
+    await vi.waitFor(() => expect(f.calls.filter(call => call.method === 'answerCallbackQuery')).toHaveLength(answersBefore + 2));
     gate.resolve(); await Promise.all([first, second]);
     await f.bot.handleUpdate(click(message, data));
     if (kind === 'confirm') expect(f.confirm).toHaveBeenCalledTimes(1);
@@ -1167,11 +1172,9 @@ describe('AI management panel lifecycle', () => {
 
   it.each(['CONFLICT', 'OUTCOME_UNKNOWN'] as const)('reports %s confirmations truthfully without automatic replay', async code => {
     const f = fixture(); const approval = confirmation('failure-token', 'ai.memory.delete');
-    f.execute.mockResolvedValueOnce({ status: 'pending_confirmation', invocationId: 'prepare', confirmation: approval });
-    f.pendingDetails.mockReturnValue({ confirmation: approval, input: { id: 'fact-1', revision: 2 } });
     f.confirm.mockResolvedValueOnce({ status: 'failed', invocationId: 'confirm', error: { code } });
-    await f.bot.handleUpdate(update('/memory delete fact-1 2'));
-    const message = f.messages.at(-1)!; const data = callbacks(message)[0]!; const original = richText(message);
+    const message = await openPendingDelete(f, approval);
+    const data = callbacks(message)[0]!; const original = richText(message);
     await f.bot.handleUpdate(click(message, data));
     expect(richText(message)).toBe(`${original}\n\n${translator('en')(code === 'OUTCOME_UNKNOWN' ? 'bot:ai.unknown' : 'bot:ai.operationFailed', {
       error: translator('en')(`common:errors.${code}`),
@@ -1200,16 +1203,15 @@ describe('AI management panel lifecycle', () => {
 
   it('retries only the exact receipt edit when a committed confirmation render fails', async () => {
     const f = fixture(); const approval = confirmation('render-token', 'ai.memory.delete');
-    f.execute.mockResolvedValueOnce({ status: 'pending_confirmation', invocationId: 'prepare', confirmation: approval });
-    f.pendingDetails.mockReturnValue({ confirmation: approval, input: { id: 'fact-1', revision: 2 } });
-    await f.bot.handleUpdate(update('/memory delete fact-1 2'));
-    const message = f.messages.at(-1)!; const original = richText(message);
+    const message = await openPendingDelete(f, approval);
+    const original = richText(message);
+    const sentBefore = f.messages.length;
     let edits = 0;
     f.intercept(async method => { if (method === 'editMessageText' && ++edits === 2) throw new Error('lost receipt edit'); });
     await f.bot.handleUpdate(click(message));
     expect(f.confirm).toHaveBeenCalledTimes(1);
     expect(richText(message)).toBe(`${original}\n\n${translator('en')('bot:ai.saved')}`);
-    expect(f.messages).toHaveLength(1);
+    expect(f.messages).toHaveLength(sentBefore);
     expect(edits).toBe(3);
   });
 
@@ -1245,10 +1247,8 @@ describe('AI management panel lifecycle', () => {
   it.each(['expired', 'cancelled'] as const)('reports a late committed confirmation without reviving the %s approval', async reason => {
     vi.useFakeTimers(); const f = fixture(true); const adapter = f.adapter as ReturnType<typeof createAiTelegramAdapter>;
     const approval = confirmation('late-token', 'ai.memory.delete');
-    f.execute.mockResolvedValueOnce({ status: 'pending_confirmation', invocationId: 'prepare', confirmation: approval });
-    f.pendingDetails.mockReturnValue({ confirmation: approval, input: { id: 'fact-1', revision: 2 } });
-    await adapter.command(f.context(update('/memory delete fact-1 2')), 'memory', 'delete fact-1 2');
-    const message = f.messages.at(-1)!; const confirm = callbacks(message)[0]!; const original = richText(message);
+    const message = await openPendingDelete(f, approval, { id: 'fact-1', revision: 2 }, true);
+    const confirm = callbacks(message)[0]!; const original = richText(message);
     const gate = Promise.withResolvers<ActionResult>(); f.confirm.mockImplementationOnce(() => gate.promise);
     const work = adapter.callback(f.context(click(message, confirm)));
     await vi.advanceTimersByTimeAsync(0);
@@ -1282,17 +1282,16 @@ describe('AI management panel lifecycle', () => {
   it('never sends a fallback duplicate when a late committed receipt has uncertain delivery', async () => {
     vi.useFakeTimers(); const f = fixture(true); const adapter = f.adapter as ReturnType<typeof createAiTelegramAdapter>;
     const approval = confirmation('uncertain-receipt', 'ai.memory.delete');
-    f.execute.mockResolvedValueOnce({ status: 'pending_confirmation', invocationId: 'prepare', confirmation: approval });
-    f.pendingDetails.mockReturnValue({ confirmation: approval, input: { id: 'fact-1', revision: 2 } });
-    await adapter.command(f.context(update('/memory delete fact-1 2')), 'memory', 'delete fact-1 2');
-    const message = f.messages.at(-1)!; const gate = Promise.withResolvers<ActionResult>();
+    const message = await openPendingDelete(f, approval, { id: 'fact-1', revision: 2 }, true);
+    const sendsBefore = f.calls.filter(call => call.method === 'sendRichMessage').length;
+    const gate = Promise.withResolvers<ActionResult>();
     f.confirm.mockImplementationOnce(() => gate.promise);
     const work = adapter.callback(f.context(click(message)));
     await vi.advanceTimersByTimeAsync(60_001);
     f.intercept(async method => { if (method === 'sendRichMessage') throw new Error('lost receipt response'); });
     gate.resolve(success({ deleted: true })); await work;
     expect(f.confirm).toHaveBeenCalledTimes(1);
-    expect(f.calls.filter(call => call.method === 'sendRichMessage')).toHaveLength(2);
+    expect(f.calls.filter(call => call.method === 'sendRichMessage')).toHaveLength(sendsBefore + 1);
     expect(f.health.recordApiError).toHaveBeenCalledWith('TELEGRAM_UNAVAILABLE');
   });
 

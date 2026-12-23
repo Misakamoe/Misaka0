@@ -231,7 +231,7 @@ describe('real Telegram relay actions and transport', () => {
     expect(f.execute.mock.calls.filter(call => call[1] === 'relay.settings.set')).toHaveLength(1);
   });
 
-  it('executes owner Decline and Block controls and the visitor end command without exposing owner management', async () => {
+  it('executes owner Decline and Block controls and the visitor close control without exposing owner management', async () => {
     const f = await fixture(); await f.enable();
     const declined = await f.request();
     await f.handle(text('/contact')); expect(f.messages.filter(item => item.chat.id === 2 && callbacks(item).includes(`rn:${declined.contact.id}`))).toHaveLength(1);
@@ -372,8 +372,8 @@ describe('real Telegram relay actions and transport', () => {
     const forward_origin = { type: 'hidden_user' as const, date: Math.floor(Date.now() / 1000), sender_user_name: 'Forwarded source' };
     await f.handle(text('/cancel', 10, 9, { forward_origin }));
     expect(f.last(2, 7).text).toBe('/cancel'); expect(f.relay.status(scope()).contact?.routingActive).toBe(true);
-    await f.handle(photo('/contact end', 10, 9, { forward_origin, caption_entities: [{ type: 'bot_command', offset: 0, length: 8 }] }));
-    expect(f.last(2, 7).caption).toBe('/contact end'); expect(f.last(2, 7).forward_origin).toBeUndefined();
+    await f.handle(photo('/contact', 10, 9, { forward_origin, caption_entities: [{ type: 'bot_command', offset: 0, length: 8 }] }));
+    expect(f.last(2, 7).caption).toBe('/contact'); expect(f.last(2, 7).forward_origin).toBeUndefined();
     expect(f.execute.mock.calls.map(call => call[1])).toEqual(['relay.send', 'relay.send']); expect(f.aiStarts()).toEqual([]);
   });
 
