@@ -221,12 +221,9 @@
       "noMatches": "沒有符合的工具",
       "searchSetup": "需在「限額與搜尋」中啟用連網搜尋",
       "extensionSetup": "需先在「技能 / MCP」頁完成對應設定",
-      "crossSessionSetup": "歷史會話讀取 / 搜尋需在「其他」中開啟「跨會話讀取與搜尋」後才會生效",
-      "configWriteSetup": "標記為「設定修改」的工具需在「其他」中開啟「允許 AI 修改設定」後才會生效",
       "badges": {
         "core": "高頻常駐",
-        "configWrite": "設定修改",
-        "gatedOff": "已在「其他」關閉"
+        "configWrite": "設定修改"
       },
       "groups": {
         "search": "連網搜尋",
@@ -421,7 +418,7 @@
       "crossSessionHelp": "預設關閉。開啟後，AI 可呼叫工具列出、搜尋並讀取歷史會話內容；私聊僅限本人會話，群聊僅限本群會話，不會跨使用者或跨群組存取。",
       "crossSessionToggle": "允許 AI 跨會話讀取 / 搜尋歷史會話",
       "configWriteTitle": "AI 修改設定權限",
-      "configWriteHelp": "預設關閉。開啟後，私聊超管會話中的 AI 才可呼叫設定修改類工具（AI 設定、核心設定、Bot 設定、沙箱、天氣/匯率資料來源、Emby、搜圖、說說、中繼與別名修改；高風險寫入仍需人工確認）。關閉時即使預設已勾選也會自動隱藏並攔截。",
+      "configWriteHelp": "預設關閉，與「工具」頁雙向同步。開啟後會自動勾選設定修改類工具（AI 設定、核心設定、Bot 設定、沙箱、天氣/匯率資料來源、Emby、搜圖、說說、中繼與別名修改；高風險寫入仍需人工確認）；關閉則會同步取消勾選。",
       "configWriteToggle": "允許 AI 呼叫設定修改類工具"
     },
     "title": "御坂網路 AI",

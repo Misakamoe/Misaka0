@@ -28,7 +28,7 @@ env:
   DOCKERHUB_IMAGE: misakamoe/misaka0
 
 jobs:
-  quality:
+  prepare:
     runs-on: ubuntu-24.04
     outputs:
       should_release: ${{ steps.version.outputs.should_release }}
@@ -86,48 +86,75 @@ jobs:
             echo 'docker_matrix=[{"platform":"linux/amd64","arch":"amd64","runner":"ubuntu-latest"},{"platform":"linux/arm64","arch":"arm64","runner":"ubuntu-24.04-arm"}]' >> "$GITHUB_OUTPUT"
           fi
 
+  checks:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
 
-      - name: Ensure ffmpeg for video sticker tests
-        run: |
-          if ! command -v ffmpeg >/dev/null 2>&1; then
-            sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
-            sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-          fi
-
       - run: npm ci
 
-      - name: Lint, typecheck, and build in parallel
+      - name: Lint, typecheck, build, verify:dist, and compose in parallel
+        env:
+          MISAKA_BOT_TOKEN: 12345:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          MISAKA_ADMIN_IDS: 1
         run: |
           npm run lint &
           P1=$!
           npm run typecheck &
           P2=$!
-          npm run build &
+          (npm run build && npm run verify:dist) &
           P3=$!
+          docker compose config --quiet &
+          P4=$!
           wait $P1
           wait $P2
           wait $P3
+          wait $P4
 
-      - run: npm run verify:dist
+  test:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies and ffmpeg in parallel
+        run: |
+          npm ci &
+          P_NPM=$!
+          (
+            if ! command -v ffmpeg >/dev/null 2>&1; then
+              sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
+              sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+            fi
+          ) &
+          P_FFMPEG=$!
+          wait $P_NPM
+          wait $P_FFMPEG
+
       - run: mkdir -p /tmp/kilo .kilo && npm test
 
-      - name: Validate Compose configuration
-        run: docker compose config --quiet
-        env:
-          MISAKA_BOT_TOKEN: 12345:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
-          MISAKA_ADMIN_IDS: 1
-
   docker-build:
-    needs: quality
+    needs: prepare
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.quality.outputs.docker_matrix) }}
+        include: ${{ fromJSON(needs.prepare.outputs.docker_matrix) }}
     permissions:
       contents: read
       packages: write
@@ -150,7 +177,7 @@ jobs:
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.version=${{ needs.quality.outputs.version || github.sha }}
+            org.opencontainers.image.version=${{ needs.prepare.outputs.version || github.sha }}
 
       - name: Verify hardened offline runtime image (amd64)
         if: matrix.arch == 'amd64'
@@ -222,7 +249,7 @@ jobs:
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.version=${{ needs.quality.outputs.version || github.sha }}
+            org.opencontainers.image.version=${{ needs.prepare.outputs.version || github.sha }}
 
       - name: Export ${{ matrix.arch }} digest
         if: github.event_name != 'pull_request'
@@ -241,7 +268,7 @@ jobs:
           retention-days: 1
 
   docker:
-    needs: [quality, docker-build]
+    needs: [prepare, checks, test, docker-build]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -301,8 +328,8 @@ jobs:
           DOCKERHUB_IMAGE: ${{ env.DOCKERHUB_IMAGE }}
           DOCKERHUB_ENABLED: ${{ steps.dockerhub.outputs.enabled }}
           REPO: ${{ github.repository }}
-          VERSION: ${{ needs.quality.outputs.version }}
-          PRERELEASE: ${{ needs.quality.outputs.prerelease }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
         run: |
           GHCR_IMAGE="ghcr.io/$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')"
           IMAGES="$GHCR_IMAGE"
@@ -327,8 +354,8 @@ jobs:
           done
 
   release:
-    needs: [quality, docker]
-    if: github.event_name != 'pull_request' && needs.quality.outputs.should_release == 'true'
+    needs: [prepare, docker]
+    if: github.event_name != 'pull_request' && needs.prepare.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -339,7 +366,7 @@ jobs:
 
       - name: Generate concise release notes
         env:
-          VERSION: ${{ needs.quality.outputs.version }}
+          VERSION: ${{ needs.prepare.outputs.version }}
           IMAGE: ${{ env.DOCKERHUB_IMAGE }}
           REPO: ${{ github.repository }}
         run: |
@@ -384,14 +411,14 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ needs.quality.outputs.version }}
-          name: ${{ needs.quality.outputs.version }}
+          tag_name: ${{ needs.prepare.outputs.version }}
+          name: ${{ needs.prepare.outputs.version }}
           body_path: release-notes.md
           draft: false
-          prerelease: ${{ needs.quality.outputs.prerelease == 'true' }}
+          prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
 
   cleanup:
-    needs: [quality, docker, release]
+    needs: [prepare, checks, test, docker, release]
     if: always() && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:

@@ -293,19 +293,34 @@ export function StatusPage({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: st
 
       <div className={`bento-card bento-tile ${data.lastApiError ? 'bento-accent-danger' : 'bento-accent-goggle'}`}>
         <div className="bento-tile-head">
-          <span className="bento-label">{t('status.lastError')}</span>
+          <span className="bento-label-group">
+            <span className="bento-label">{t('status.lastError')}</span>
+            {data.lastApiError && (
+              <span
+                className="bento-sub mono bento-tile-time"
+                title={formatDateTime(data.lastApiError.at, i18n.language, resolvedZone, { timeStyle: 'medium' })}
+              >
+                {formatDateTime(data.lastApiError.at, i18n.language, resolvedZone, { timeStyle: 'medium' })}
+              </span>
+            )}
+          </span>
           <span className="bento-icon" aria-hidden="true">
             {data.lastApiError
               ? <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="10" cy="10" r="7" /><path d="M10 6.5v4.2M10 13.5h.01" /></svg>
               : <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="10" cy="10" r="7" /><path d="M7.2 10.2l2 2 3.8-4.2" /></svg>}
           </span>
         </div>
-        <div className={`bento-num mono${data.lastApiError ? ' bento-num-danger bento-num-code' : ''}`} title={data.lastApiError?.code}>
-          {data.lastApiError ? data.lastApiError.code : t('status.none')}
+        <div
+          className={`bento-num mono${data.lastApiError ? ' bento-num-danger bento-num-code' : ''}`}
+          title={data.lastApiError ? `${data.lastApiError.code}${errorCount > 1 ? ` ×${num(errorCount)}` : ''} — ${t(`common:errors.${data.lastApiError.code}`, { defaultValue: data.lastApiError.code })}` : undefined}
+        >
+          {data.lastApiError
+            ? <>
+              <span className="bento-code-text">{data.lastApiError.code}</span>
+              {errorCount > 1 && <span className="bento-code-count">×{num(errorCount)}</span>}
+            </>
+            : t('status.none')}
         </div>
-        {data.lastApiError && <div className="bento-sub" title={t(`common:errors.${data.lastApiError.code}`, { defaultValue: data.lastApiError.code })}>
-          {formatDateTime(data.lastApiError.at, i18n.language, resolvedZone, { timeStyle: 'medium' })}{errorCount > 1 ? ` · ×${num(errorCount)}` : ''}
-        </div>}
       </div>
 
       {data.ai && <div className="bento-card bento-tile bento-full bento-accent-orange bento-railgun">

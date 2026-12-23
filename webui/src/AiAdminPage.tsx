@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Confirmation } from '../../shared/schemas';
-import { aiDefaultTools, isSpecialistPreset, resolveSearchEngine, type AiCredentialChange, type AiSettings } from '../../shared/schemas/ai';
+import { aiConfigWriteTools, aiCrossSessionTools, aiDefaultTools, isSpecialistPreset, resolveSearchEngine, type AiCredentialChange, type AiSettings } from '../../shared/schemas/ai';
 import { aiAdminSnapshotSchema, aiToolCatalogSchema, type AiAdminSnapshot, type AiToolCatalog } from '../../shared/schemas/ai-admin';
 import { DEFAULT_BOT_TIME_ZONE } from '../../shared/time';
 import { action, ApiError, errorCode, query } from './api';
@@ -29,19 +29,28 @@ type AiTab = 'models' | 'tasks' | 'memory' | 'grants' | 'limits' | 'conversation
 type AiNavigation = AiTab | 'provider-pane' | 'preset-pane' | 'reload' | 'manual';
 
 const CHAT_PRESETS_TARGET = '__chat__';
+const crossSessionToolSet = new Set(aiCrossSessionTools);
+const configWriteToolSet = new Set(aiConfigWriteTools);
 
 function chatPresets(settings: AiSettings) {
   const regular = settings.presets.filter(preset => !isSpecialistPreset(preset));
   return regular.length ? regular : settings.presets;
 }
 
+function effectivePresetTools(settings: AiSettings, tools: readonly string[]): string[] {
+  const allowCrossSession = Boolean(settings.conversations?.crossSessionTools);
+  const allowConfigWrite = Boolean(settings.tools?.allowConfigWrite);
+  return tools.filter(toolId => (allowCrossSession || !crossSessionToolSet.has(toolId))
+    && (allowConfigWrite || !configWriteToolSet.has(toolId)));
+}
+
 function targetPresetTools(settings: AiSettings, target: string): string[] {
   if (!settings.presets.length) return [...aiDefaultTools];
   if (target === CHAT_PRESETS_TARGET) {
-    return [...new Set(chatPresets(settings).flatMap(preset => preset.tools))];
+    return [...new Set(chatPresets(settings).flatMap(preset => effectivePresetTools(settings, preset.tools)))];
   }
   const preset = settings.presets.find(item => item.id === target);
-  return preset ? [...preset.tools] : [];
+  return preset ? effectivePresetTools(settings, preset.tools) : [];
 }
 
 function sameTools(left: readonly string[], right: readonly string[]): boolean {
@@ -81,9 +90,21 @@ function AiToolsPanel({
     const chatIds = new Set(chatPresets(settings).map(preset => preset.id));
     const nextPresets = settings.presets.map(preset => {
       const applies = resolvedTarget === CHAT_PRESETS_TARGET ? chatIds.has(preset.id) : preset.id === resolvedTarget;
-      return applies ? { ...preset, tools: selected } : preset;
+      return applies ? { ...preset, tools: selected } : { ...preset, tools: effectivePresetTools(settings, preset.tools) };
     });
-    void onSave({ ...settings, presets: nextPresets }).catch(() => {});
+    const nextCrossSession = nextPresets.some(preset => preset.tools.some(toolId => crossSessionToolSet.has(toolId)));
+    const nextConfigWrite = nextPresets.some(preset => preset.tools.some(toolId => configWriteToolSet.has(toolId)));
+    const nextSettings: AiSettings = {
+      ...settings,
+      presets: nextPresets,
+      ...(nextCrossSession || settings.conversations
+        ? { conversations: { mode: settings.conversations?.mode ?? 'rolling', crossSessionTools: nextCrossSession } }
+        : {}),
+      ...(nextConfigWrite || settings.tools
+        ? { tools: { allowConfigWrite: nextConfigWrite } }
+        : {}),
+    };
+    void onSave(nextSettings).catch(() => {});
   }}>
     {hasMultiplePresets && <div className="ai-tool-scope">
       <label htmlFor="ai-tools-target-preset">{t('ai.toolPicker.targetPreset')}</label>
@@ -95,7 +116,7 @@ function AiToolsPanel({
           { value: CHAT_PRESETS_TARGET, label: t('ai.toolPicker.allChatPresets', { count: chatPresets(settings).length }) },
           ...settings.presets.map(preset => ({
             value: preset.id,
-            label: `${preset.id} (${t('ai.toolPicker.presetToolCount', { count: preset.tools.length })}${isSpecialistPreset(preset) ? ` · ${t('ai.toolPicker.specialistTag')}` : ''})`,
+            label: `${preset.id} (${t('ai.toolPicker.presetToolCount', { count: effectivePresetTools(settings, preset.tools).length })}${isSpecialistPreset(preset) ? ` · ${t('ai.toolPicker.specialistTag')}` : ''})`,
           })),
         ]}
         onChange={changeTarget}
@@ -377,8 +398,6 @@ export function AiAdminPage({
           loading: toolsLoading,
           error: toolsError,
           searchConfigured,
-          configWriteEnabled: Boolean(data.settings.tools?.allowConfigWrite),
-          crossSessionEnabled: Boolean(data.settings.conversations?.crossSessionTools),
           reload: () => setToolsVersion(v => v + 1),
         }}
         disabled={locked} onDirty={setChildDirty} onSave={next => saveSettings(next)} />}
