@@ -39,31 +39,13 @@ describe('moderation encrypted namespace and additive upgrade', () => {
     expect(store.moderationPrune(group.botId, now, group.chatId)).toBe(0);
   });
 
-  it('upgrades a version-1 database without replacing keys, settings, human usage or existing ciphertext', async () => {
+  it('rejects unsupported schema version 1 without modifying the database', async () => {
     const f = await open();
-    const c = f.store.conversationNew(human, { title: 'original conversation' });
-    f.store.turnAppend(human, c.id, [{ actorId: 3, role: 'user', content: 'preserved history' }]);
-    f.store.memoryPut(human, { text: 'preserved memory' });
-    f.store.credentialPut('instance', 'vault:old', 'mock-secret');
-    f.store.usageReserve(human, { id: 'old-human', actorId: 3, period: task().period, amount });
     f.store.close();
     const db = new DatabaseSync(join(f.directory, 'ai.sqlite'));
     db.exec('PRAGMA user_version=1');
-    const meta = db.prepare('SELECT * FROM meta').all();
-    const settings = db.prepare('SELECT * FROM settings').all();
-    const entries = db.prepare('SELECT * FROM entries ORDER BY sequence').all(); db.close();
-    const upgraded = await open(f.directory);
-    expect(upgraded.store.safeStatus().schemaVersion).toBe(2);
-    expect(upgraded.store.conversationHistory(human, c.id).items[0]?.content).toBe('preserved history');
-    expect(upgraded.store.memoryList(human).items[0]?.text).toBe('preserved memory');
-    expect(upgraded.store.usageSettle(human, 'old-human', amount)).toMatchObject({ actorId: 3, state: 'settled' });
-    upgraded.store.close();
-    const checked = new DatabaseSync(join(f.directory, 'ai.sqlite'));
-    expect(checked.prepare('PRAGMA user_version').get()?.user_version).toBe(2);
-    expect(checked.prepare('SELECT * FROM meta').all()).toEqual(meta);
-    expect(checked.prepare('SELECT * FROM settings').all()).toEqual(settings);
-    expect(checked.prepare("SELECT * FROM entries WHERE kind<>'usage' ORDER BY sequence").all()).toEqual(entries.filter(row => row.kind !== 'usage'));
-    checked.close();
+    db.close();
+    await expect(open(f.directory)).rejects.toThrow('STORAGE_ERROR');
   });
 
   it('isolates encrypted content from history, generic records and scheduled scans, clamps replacement expiry', async () => {

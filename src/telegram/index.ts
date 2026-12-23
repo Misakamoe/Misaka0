@@ -410,10 +410,8 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     if (!buttons.length) return;
     const closed = buttons.map(reopenCallback).find(Boolean);
     if (closed && closed.userId !== ctx.from!.id && !(message.chat.type === 'channel' && closed.userId === ctx.me.id)) return;
-    const recorded = closed?.route ?? buttons.map(panelCallback).find(Boolean)?.route as ReopenRoute | undefined;
-    const legacy = buttons.join(' ');
-    const route = recorded ?? (/subconv|mk:ui:u:/.test(legacy) ? 'u' : /(?:^|:)(?:lang|corelang):/.test(legacy) ? 's'
-      : /(?:^|:)(?:revoke|confirm|groups):/.test(legacy) ? 'g' : /alias/.test(legacy) ? 'a' : 'c');
+    const route = closed?.route ?? buttons.map(panelCallback).find(Boolean)?.route as ReopenRoute | undefined;
+    if (!route) return;
     if (message.chat.type === 'channel' && route !== 'r') return;
     if (route === 'u' && (message.chat.type !== 'private' || message.chat.id !== ctx.from!.id)) return;
     if (route === 'k' || route === 'u') {

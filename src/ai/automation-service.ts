@@ -6,7 +6,7 @@ import {
   automationUpdateSchema, automationViewSchema,
   type AdminAutomationTarget, type AiModuleEvent, type AutomationDefinition, type AutomationView,
 } from '../../shared/schemas/ai-automation.js';
-import { aiScopeSchema, migrateLegacyToolIds, type AiJsonValue, type AiRecord, type AiScope } from '../../shared/schemas/ai.js';
+import { aiScopeSchema, type AiJsonValue, type AiRecord, type AiScope } from '../../shared/schemas/ai.js';
 import { localeSchema } from '../../shared/schemas/index.js';
 import { createInvocation, type ActionExecutor, type InvocationContext } from '../actions.js';
 import { AppError, throwIfAborted } from '../errors.js';
@@ -275,22 +275,7 @@ export class AiAutomations {
   }
 
   private job(scope: AiScope, record: AiRecord): Job {
-    let payload: unknown = record.payload;
-    if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
-      const def = (payload as Record<string, unknown>).definition;
-      if (def && typeof def === 'object' && !Array.isArray(def)) {
-        const recordDef = def as Record<string, unknown>;
-        const hasLegacyCost = 'maxCostMicros' in recordDef;
-        const hasTools = Array.isArray(recordDef.tools);
-        if (hasLegacyCost || hasTools) {
-          const cleaned = { ...recordDef };
-          if (hasLegacyCost) delete cleaned.maxCostMicros;
-          if (hasTools) cleaned.tools = migrateLegacyToolIds(recordDef.tools as unknown[]);
-          payload = { ...(payload as Record<string, unknown>), definition: cleaned };
-        }
-      }
-    }
-    const job = parse(jobSchema, payload, 'STORAGE_ERROR');
+    const job = parse(jobSchema, record.payload, 'STORAGE_ERROR');
     if (!record.id.startsWith(ownerPrefix(job.actor.actorId)) || aiScopeId(aiScope(job.actor)) !== aiScopeId(scope)
       || !['active', 'working', 'paused', 'completed', 'unknown'].includes(record.state ?? '')) throw new AppError('STORAGE_ERROR');
     return job;

@@ -389,7 +389,6 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
           sandbox.initialize(),
           ai.initialize(),
         ]);
-        await sandbox.migrateLegacySecrets();
         await moderation.initialize();
         await statusMetrics.start();
         initialized = true;

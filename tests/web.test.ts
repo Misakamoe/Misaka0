@@ -187,7 +187,7 @@ describe('same-origin HTTP server boundary', () => {
     expect(before.data.status.available).toBe(true);
     const response = await server.inject({ method: 'POST', url: '/api/ai/setup', headers, payload: {
       revision: before.data.revision, protocol: 'openai-responses', baseUrl: 'https://provider.invalid/v1',
-      model: 'offline-model', apiKey: 'ISOLATED_HTTP_SETUP_SECRET', groupIds: [],
+      model: 'offline-model', apiKey: 'ISOLATED_HTTP_SETUP_SECRET',
     } });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({ status: 'succeeded', data: { status: { available: true }, settings: {

@@ -45,27 +45,13 @@ const checkpointSchema = z.strictObject({
   allowedTools: z.array(z.string()).max(48).optional(),
   files: z.array(aiJsonValueSchema).max(8).optional(),
   prefixId: z.string().max(128).optional(),
-  policyKey: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  policyKey: z.string().regex(/^[a-f0-9]{64}$/),
   settingsRevision: z.number().int().nonnegative().optional(),
   budget: z.strictObject({ maxInputTokens: z.number().int().positive().optional(), maxOutputTokens: z.number().int().positive().optional() }).optional(),
   inputDigests: z.array(z.strictObject({ reference: z.string().max(128), sha256: z.string().regex(/^[a-f0-9]{64}$/) })).max(16).optional(),
   pendingToolMedia: z.array(z.string().max(128)).max(8).optional(),
 });
 type Checkpoint = z.infer<typeof checkpointSchema>;
-function parseCheckpoint(raw: unknown): Checkpoint {
-  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-    const copy: Record<string, unknown> = { ...(raw as Record<string, unknown>) };
-    delete copy.costMicros;
-    delete copy.billingUnknown;
-    if (copy.budget && typeof copy.budget === 'object' && !Array.isArray(copy.budget) && 'maxCostMicros' in copy.budget) {
-      const budget = { ...(copy.budget as Record<string, unknown>) };
-      delete budget.maxCostMicros;
-      copy.budget = budget;
-    }
-    return checkpointSchema.parse(copy);
-  }
-  return checkpointSchema.parse(raw);
-}
 const prefixSchema = z.strictObject({ system: z.string().max(65_536), tools: z.array(z.strictObject({
   id: z.string().max(64), description: z.string().max(2048), inputSchema: z.record(z.string(), aiJsonValueSchema),
 })).max(128) });
@@ -487,7 +473,7 @@ export class AiService implements AiTelegramPort {
       for (const { scope, run } of page.items) {
         if (run.state === 'unknown') continue;
         if (run.state === 'waiting-approval') {
-          const checkpoint = parseCheckpoint(run.continuation);
+          const checkpoint = checkpointSchema.parse(run.continuation);
           this.store.runUpdate(scope, run.id, { revision: run.revision, state: 'failed', continuation: json({ ...checkpoint,
             native: undefined, system: undefined, pending: [], results: [], toolIndex: 0, error: 'CONFIRMATION_EXPIRED' }) });
           if (this.approvalDeadlines.size < 16) this.approvalDeadlines.set(run.id, { scope, expires: this.now() });
@@ -668,16 +654,16 @@ export class AiService implements AiTelegramPort {
     return this.moderation.port();
   }
 
-  selection(context: InvocationContext): AiSelection {
+  selection(context: InvocationContext): AiSelection & { policyKey: string } {
     if (this.stopping) throw new AppError('CANCELLED');
     if (this.approvalFailure) throw new AppError('STORAGE_ERROR');
     const store = this.data(context); const snapshot = store.getSettings();
     const run = context.aiRunId ? store.runGet(aiScope(context), context.aiRunId) : undefined;
-    const checkpoint = run ? parseCheckpoint(run.continuation) : undefined;
+    const checkpoint = run ? checkpointSchema.parse(run.continuation) : undefined;
     const policyKey = this.policyKey(context);
-    const selected = selectAi(checkpoint?.policyKey ? { ...context, aiSettingsRevision: undefined } : context, snapshot, this.options.access, this.now());
+    const selected = selectAi(checkpoint ? { ...context, aiSettingsRevision: undefined } : context, snapshot, this.options.access, this.now());
     if (run && (run.actorId !== context.actorId || run.presetId !== selected.preset.id
-      || (checkpoint?.policyKey ? checkpoint.policyKey !== policyKey : run.settingsRevision !== snapshot.revision))) throw new AppError('FORBIDDEN');
+      || checkpoint!.policyKey !== policyKey)) throw new AppError('FORBIDDEN');
     return { ...selected, policyKey };
   }
 
@@ -691,7 +677,7 @@ export class AiService implements AiTelegramPort {
     const run = this.data(context).runGet(aiScope(context), context.aiRunId);
     if (!run || run.actorId !== context.actorId || !['running', 'waiting-approval'].includes(run.state)
       || run.presetId !== selected.preset.id) throw new AppError('FORBIDDEN');
-    const checkpoint = parseCheckpoint(run.continuation);
+    const checkpoint = checkpointSchema.parse(run.continuation);
     if (checkpoint.allowedTools && !checkpoint.allowedTools.includes(actionId)) throw new AppError('FORBIDDEN');
     if (checkpoint.automationId !== context.automationId) throw new AppError('FORBIDDEN');
     if (checkpoint.automationId && !this.automationGrant?.(context, actionId)) throw new AppError('FORBIDDEN');
@@ -881,7 +867,7 @@ export class AiService implements AiTelegramPort {
       const page = this.store!.runScanPending({ after, limit: 20 });
       for (const { scope, run } of page.items) {
         if (run.state === 'unknown') continue;
-        const checkpoint = parseCheckpoint(run.continuation);
+        const checkpoint = checkpointSchema.parse(run.continuation);
         const context = createInvocation({ ...checkpoint.actor, source: 'ai', aiRunId: run.id,
           aiSettingsRevision: run.settingsRevision, aiGrantId: checkpoint.grantId });
         try { this.selection(context); }
@@ -1841,7 +1827,7 @@ export class AiService implements AiTelegramPort {
       run = store.runCreate(scope, { conversationId: conversation.id, actorId: context.actorId, presetId: selected.preset.id,
         settingsRevision: selected.snapshot.revision, continuation: json(checkpoint) });
     } catch (error) {
-      try { store.turnDelete(scope, turn!.id); } catch { /* preserve the admission error */ }
+      try { store.turnDelete(scope, turn!.id); } catch {}
       throw error;
     }
     this.queue.push({ scope, runId: run.id }); this.kick();
@@ -1880,7 +1866,7 @@ export class AiService implements AiTelegramPort {
     for (;;) {
       const page = this.store.runListPending(scope, { after, limit: 20 });
       for (const run of page.items) {
-        const checkpoint = parseCheckpoint(run.continuation);
+        const checkpoint = checkpointSchema.parse(run.continuation);
         if (checkpoint.automationId !== id) continue;
         await this.stopRun(createInvocation({ ...checkpoint.actor, source: 'telegram' }), run.id);
       }
@@ -1890,7 +1876,7 @@ export class AiService implements AiTelegramPort {
   }
 
   runView(context: InvocationContext, id: string): AiRunView {
-    const run = this.ownedRun(context, id); const checkpoint = parseCheckpoint(run.continuation);
+    const run = this.ownedRun(context, id); const checkpoint = checkpointSchema.parse(run.continuation);
     return { runId: id, conversationId: run.conversationId, state: run.state,
       ...(checkpoint.pending[checkpoint.toolIndex] ? { tool: checkpoint.pending[checkpoint.toolIndex]!.name } : {}),
       ...(checkpoint.error ? { error: checkpoint.error } : {}) };
@@ -1904,10 +1890,9 @@ export class AiService implements AiTelegramPort {
 
   confirmRun(context: InvocationContext, runId: string, token: string): AiRunView {
     const selected = this.selection(context); const run = this.ownedRun(context, runId);
-    const saved = parseCheckpoint(run.continuation);
-    if (run.state !== 'waiting-approval' || (saved.policyKey ? saved.policyKey !== selected.policyKey : selected.snapshot.revision !== run.settingsRevision)
+    const checkpoint = checkpointSchema.parse(run.continuation);
+    if (run.state !== 'waiting-approval' || checkpoint.policyKey !== selected.policyKey
       || this.confirmations.has(runId) || !this.canQueue(selected.snapshot.settings.limits.maxQueuedRuns)) throw new AppError('CONFLICT');
-    const checkpoint = parseCheckpoint(run.continuation);
     const call = checkpoint.pending[checkpoint.toolIndex];
     if (!call) throw new AppError('CONFLICT');
     this.executor!.pending(context, token, { runId, actionId: call.name, invocationId: `${runId}:${checkpoint.steps}:${checkpoint.toolIndex}` });
@@ -1965,7 +1950,7 @@ export class AiService implements AiTelegramPort {
       active.controller.abort();
       await active.promise;
     } else {
-      const checkpoint = parseCheckpoint(run.continuation);
+      const checkpoint = checkpointSchema.parse(run.continuation);
       const cancelled = this.store!.runUpdate(scope, run.id, { revision: run.revision, state: 'cancelled', continuation: run.continuation });
       if (run.state === 'waiting-approval' || reason === 'interject') {
         const pendingTool = checkpoint.pending[checkpoint.toolIndex]?.name;
@@ -2397,7 +2382,7 @@ export class AiService implements AiTelegramPort {
     this.approvalDeadlines.delete(id);
     const run = this.store.runGet(scope, id);
     if (!run || run.state !== 'waiting-approval') return;
-    const checkpoint = parseCheckpoint(run.continuation);
+    const checkpoint = checkpointSchema.parse(run.continuation);
     const expired = this.store.runUpdate(scope, run.id, { revision: run.revision, state: 'failed', continuation: json({ ...checkpoint,
       native: undefined, system: undefined, pending: [], results: [], toolIndex: 0, error: 'CONFIRMATION_EXPIRED' }) });
     await this.releaseStoppedRun(scope, expired);
@@ -2442,7 +2427,7 @@ export class AiService implements AiTelegramPort {
       }
       const run = candidateRun ?? this.store!.runGet(queued.scope, queued.runId);
       if (!run || run.state !== 'queued') { lease.release(); continue; }
-      const active: ActiveRun = { scope: queued.scope, run, checkpoint: parseCheckpoint(run.continuation), controller: new AbortController(), promise: Promise.resolve() };
+      const active: ActiveRun = { scope: queued.scope, run, checkpoint: checkpointSchema.parse(run.continuation), controller: new AbortController(), promise: Promise.resolve() };
       this.activeRuns.set(run.id, active);
       active.promise = this.executeRun(active).finally(() => {
         this.completions.get(active.run.id)?.resolve(active.run.state);
@@ -3123,7 +3108,7 @@ export class AiService implements AiTelegramPort {
   }
 
   private async releaseStoppedRun(scope: AiScope, run: AiRun): Promise<void> {
-    const checkpoint = parseCheckpoint(run.continuation);
+    const checkpoint = checkpointSchema.parse(run.continuation);
     if (checkpoint.started) await this.delivery?.retire({ ...checkpoint.actor, runId: run.id, conversationId: run.conversationId });
     if (checkpoint.files?.length) {
       const snapshot = this.store!.getSettings();

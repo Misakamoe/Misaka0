@@ -174,7 +174,7 @@ export function createRssSender(bot: Bot, options: Partial<ApiHealth> & { resour
       }
       const links = entry.contentLinks ?? (entry.contentFormat ? [] : findFeedLinks(entry.content));
       let previewLinks = links;
-      const images = (entry.images ?? (entry.image ? [entry.image] : [])).map(image => {
+      const images = (entry.images ?? []).map(image => {
         const url = contentLinkUrl(image);
         if (!url) throw new RssDeliveryError('REJECTED');
         return url;

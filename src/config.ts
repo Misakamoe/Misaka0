@@ -66,7 +66,7 @@ export async function loadConfig(options: { env?: NodeJS.ProcessEnv; cwd?: strin
   const adminIds = [...new Set(admins.map(Number))];
   const dataValue = text('DATA_DIR', 'data/misaka');
   const dataDir = resolve(cwd, dataValue);
-  const forbidden = ['legacy', 'config', 'data/states', 'data/sessions'].map(path => resolve(cwd, path));
+  const forbidden = ['config', 'data/states', 'data/sessions'].map(path => resolve(cwd, path));
   let actual = dataDir;
   const suffix: string[] = [];
   let ancestor = dataDir;

@@ -357,8 +357,6 @@
       "model": "模型 ID",
       "modelHelp": "填写服务商支持的模型名称",
       "groups": "同时授权给群聊",
-      "groupsHelp": "可选，勾选的群聊成员也可使用此 AI",
-      "selectedGroups": "已选群聊：{{total}}",
       "consent": "保存后即可在 Telegram 中使用 /ai 或私聊直接对话",
       "save": "保存并启用",
       "reset": "重置",
@@ -367,7 +365,6 @@
         "model": "请填写模型 ID",
         "baseUrl": "请填写有效的 HTTPS 地址",
         "protocol": "请选择协议",
-        "groupIds": "请检查所选群聊",
         "revision": "请刷新页面重试"
       }
     },
@@ -784,9 +781,7 @@
   "state": {
     "loading": "加载中...",
     "saved": "已保存",
-    "dirty": "有未保存更改",
     "unsaved": "有未保存更改",
-    "unchanged": "已是最新",
     "leaveTitle": "放弃更改？",
     "leaveHelp": "有尚未保存的更改，确认离开？",
     "discard": "确认",

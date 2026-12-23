@@ -12,7 +12,7 @@ import { RSS_PHOTO_MAX_DIMENSION, RSS_PHOTO_MAX_INPUT_PIXELS, RSS_PHOTO_MAX_REPA
 import { aiAnswerContent } from './dist/src/telegram/ai-rich.js';
 
 assert.notEqual(process.getuid(), 0);
-for (const path of ['/app/.env', '/app/legacy', '/app/tests', '/app/scripts', '/usr/bin/gcc', '/usr/bin/cc']) {
+for (const path of ['/app/.env', '/app/tests', '/app/scripts', '/usr/bin/gcc', '/usr/bin/cc']) {
   await assert.rejects(access(path), { code: 'ENOENT' });
 }
 const distInfo = await stat('/app/dist');

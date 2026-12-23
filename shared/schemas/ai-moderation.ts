@@ -20,7 +20,7 @@ export const aiModerationFileSchema = z.strictObject({ version: z.literal(1),
   origin: z.string().max(2048), basePath: z.string().max(256), id: z.string().max(128), mimeType: z.string().max(128),
   bytes: integer.min(1).max(1_048_576), expiresAt: integer.positive(), providerExpiresAt: integer.positive().nullable(),
   scope: z.string().regex(/^[a-f0-9]{64}$/), signature: z.string().regex(/^[a-f0-9]{64}$/),
-  kind: z.enum(['image', 'audio', 'file']).optional(), sha256: z.string().regex(/^[a-f0-9]{64}$/).optional() });
+  kind: z.enum(['image', 'audio', 'file']), sha256: z.string().regex(/^[a-f0-9]{64}$/) });
 export const aiModerationCleanupSchema = z.strictObject({ version: z.literal(1), fileScope: z.string().min(1).max(512),
   providerId: id, credentialRef: aiCredentialRefSchema, files: z.array(aiModerationFileSchema).max(8),
   pendingUpload: z.boolean().optional(), attempts: integer.max(16).optional(), retryAt: integer.optional() });

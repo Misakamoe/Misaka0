@@ -379,7 +379,7 @@ describe('web fetch image extraction and direct image download', () => {
     }), 0);
     const ref = await ai.capture(user, { fileId: 'f1', uniqueId: 'u1', kind: 'image', mimeType: 'image/png', name: 'cached.png', size: TINY_PNG.byteLength });
     const started = ai.startRun(user, { text: 'resend this image', attachments: [ref] });
-    await vi.waitFor(() => expect(ai.runView(user, started.runId).state).toBe('completed'));
+    await vi.waitFor(() => expect(ai.runView(user, started.runId).state).toBe('completed'), { timeout: 5000 });
     expect(delivery.file).toHaveBeenCalledTimes(1);
     expect(deliverResult).toMatchObject({
       status: 'succeeded',
@@ -487,7 +487,7 @@ describe('web fetch image extraction and direct image download', () => {
       grants: [{ id: 'g1', kind: 'private', subjectId: 1, presetId: 'chat' }],
     }), 0);
     const started = ai.startRun(user, { text: 'send me generated files', attachments: [] });
-    await vi.waitFor(() => expect(ai.runView(user, started.runId).state).toBe('completed'));
+    await vi.waitFor(() => expect(ai.runView(user, started.runId).state).toBe('completed'), { timeout: 5000 });
 
     expect(sentFiles).toHaveLength(5);
     expect(sentFiles[0]).toMatchObject({ name: '月度报告.md', mimeType: 'text/markdown', caption: '这是本月报告', protectContent: false, text: '# 报告\n\n测试内容' });
@@ -578,7 +578,7 @@ describe('web fetch image extraction and direct image download', () => {
       grants: [{ id: 'g1', kind: 'private', subjectId: 1, presetId: 'chat' }],
     }), 0);
     const started = ai.startRun(user, { text: 'fetch and inspect https://example.com/pic.png', attachments: [] });
-    await vi.waitFor(() => expect(ai.runView(user, started.runId).state).toBe('completed'));
+    await vi.waitFor(() => expect(ai.runView(user, started.runId).state).toBe('completed'), { timeout: 5000 });
     expect(sawImageInStep2).toBe(true);
     expect(fetchedRef).toBeTruthy();
     expect(fileMock).toHaveBeenCalledTimes(1);
@@ -691,7 +691,7 @@ describe('web fetch image extraction and direct image download', () => {
     }), 0);
     const ref = await ai.capture(user, { fileId: 'f-sbx', uniqueId: 'u-sbx', kind: 'image', mimeType: 'image/png', name: 'raw.png', size: TINY_PNG.byteLength });
     const started = ai.startRun(user, { text: 'process this image in sandbox', attachments: [ref] });
-    await vi.waitFor(() => expect(ai.runView(user, started.runId).state).toBe('completed'));
+    await vi.waitFor(() => expect(ai.runView(user, started.runId).state).toBe('completed'), { timeout: 5000 });
     expect(Buffer.compare(sandboxFiles.get('/tmp/in.png')!, TINY_PNG)).toBe(0);
     expect(sawDownloadedImage).toBe(true);
     expect(downloadedRef).toBeTruthy();

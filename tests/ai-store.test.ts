@@ -297,53 +297,6 @@ describe('encrypted SQLite store', () => {
     expect(reopened.usageSettle(alice, reserved.id, { inputTokens: 15, outputTokens: 8 }).state).toBe('settled');
   });
 
-  it('reads legacy persisted settings and usage rows containing removed cost fields without losing stats', async () => {
-    const { store, directory } = await fixture();
-    const conv = store.conversationNew(alice);
-    const run = store.runCreate(alice, { conversationId: conv.id, actorId: 1, presetId: 'p', settingsRevision: 0 });
-    store.close();
-
-    const db = new DatabaseSync(join(directory, 'ai.sqlite'));
-    const databaseId = String((db.prepare('SELECT database_id FROM meta WHERE id=1').get() as { database_id: string }).database_id);
-    const cipher = new AiCipher(masterKey);
-    const legacySettings = {
-      ...aiDefaults(),
-      enabled: true,
-      limits: { ...aiDefaults().limits, dailyCostMicros: 500_000 },
-      providers: [{ id: 'p', enabled: true, protocol: 'openai-responses', baseUrl: 'https://api.openai.com/v1', allowedOrigins: ['https://api.openai.com'], credentialRef: 'env:K' }],
-      presets: [{ id: 'p', providerId: 'p', model: 'gpt-4.1', tools: ['remind.snooze', 'custom.tool'], inputCapabilities: ['text'], outputCapabilities: ['text'],
-        budgetMode: 'cost', pricing: { currency: 'CNY', inputMicrosPerMillion: 1000, outputMicrosPerMillion: 2000 },
-        budget: { maxInputTokens: 8192, maxOutputTokens: 1024, maxToolCalls: 4, maxDurationMs: 30_000, maxCostMicros: 50_000 } }],
-      grants: [{ id: 'owner1', kind: 'private', subjectId: 1 }, { id: 'legacy-group', kind: 'group', subjectId: -100 }],
-      search: { enabled: true, engine: 'exa', maxResults: 20, currency: 'CNY', costMicrosPerResultRequest: 5000 },
-    };
-    db.prepare('UPDATE settings SET revision=1,ciphertext=? WHERE id=1')
-      .run(cipher.seal(JSON.stringify(legacySettings), databaseId, 'settings:1'));
-    const nowIso = new Date().toISOString();
-    const period = nowIso.slice(0, 10);
-    const scope = JSON.stringify([alice.botId, alice.chatId, 0, alice.ownerId]);
-    const legacyUsage = {
-      id: run.id, actorId: 1, period, runId: run.id, budgetMode: 'cost',
-      reserved: { inputTokens: 1000, outputTokens: 500, costMicros: 100 },
-      actual: { inputTokens: 600, outputTokens: 250, costMicros: 42 },
-      state: 'settled',
-    };
-    const purpose = JSON.stringify([databaseId, 'usage', run.id, period, 1, 'settled', '', 42, nowIso, nowIso]);
-    db.prepare('INSERT INTO entries(id,scope,kind,parent,revision,state,due_at,amount,created_at,updated_at,ciphertext) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
-      .run(run.id, scope, 'usage', period, 1, 'settled', '', 42, nowIso, nowIso, cipher.seal(JSON.stringify(legacyUsage), scope, purpose));
-    cipher.close();
-    db.close();
-
-    const { store: reopened } = await fixture({ directory });
-    const snapshot = reopened.getSettings();
-    expect(snapshot.revision).toBe(1);
-    expect(snapshot.settings.search?.maxResults).toBe(20);
-    expect(snapshot.settings.presets[0]?.budget).toEqual({ maxInputTokens: 8192, maxOutputTokens: 1024, maxToolCalls: 4, maxDurationMs: 30_000 });
-    expect(snapshot.settings.presets[0]?.tools).toEqual(['custom.tool']);
-    expect(snapshot.settings.grants).toEqual([{ id: 'owner1', kind: 'private', subjectId: 1 }]);
-    expect(reopened.usageSummary()).toEqual({ requests: 1, inputTokens: 600, outputTokens: 250 });
-  });
-
   it('recovers bounded pending runs with authoritative stored audience and intact native continuation', async () => {
     const { store, directory } = await fixture();
     const a = store.conversationNew({ ...alice, threadId: 3 });

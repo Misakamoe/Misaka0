@@ -9,7 +9,7 @@ import {
   aiDefaults, aiDefaultTools, aiInteractiveBudget, aiInteractiveDailyRuns, aiJsonValueSchema, aiMemoryNameSchema, aiMemoryPutInputSchema, aiMemorySchema,
   aiPageInputSchema, aiRecordKindSchema, aiRecordPutInputSchema, aiRecordSchema, aiRunCreateInputSchema,
   aiRunSchema, aiRunUpdateInputSchema, aiSafeStatusSchema, aiScopeSchema, aiSettingsSchema,
-  aiSettingsSnapshotSchema, aiTurnInputSchema, aiTurnSchema, MAX_AI_INPUT_TOKENS, MAX_AI_OUTPUT_TOKENS, migrateLegacyToolIds,
+  aiSettingsSnapshotSchema, aiTurnInputSchema, aiTurnSchema, MAX_AI_INPUT_TOKENS, MAX_AI_OUTPUT_TOKENS,
   type AiConversation, type AiCredentialChange, type AiMemory, type AiPage, type AiPageInput, type AiRecord,
   type AiRecordKind, type AiRun, type AiSafeStatus, type AiScope, type AiSettings, type AiSettingsSnapshot,
   type AiTurn, type AiTurnInput,
@@ -129,65 +129,6 @@ function parse<T>(schema: z.ZodType<T>, value: unknown, code: 'INVALID_INPUT' | 
   const result = schema.safeParse(value);
   if (!result.success) throw new AppError(code);
   return result.data;
-}
-
-function stripLegacySettings(raw: unknown): unknown {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
-  const copy: Record<string, unknown> = { ...(raw as Record<string, unknown>) };
-  delete copy.sandbox;
-  if (copy.limits && typeof copy.limits === 'object' && !Array.isArray(copy.limits)) {
-    const limits = { ...(copy.limits as Record<string, unknown>) };
-    delete limits.dailyCostMicros;
-    copy.limits = limits;
-  }
-  if (Array.isArray(copy.presets)) {
-    copy.presets = copy.presets.map(item => {
-      if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
-      const preset = { ...(item as Record<string, unknown>) };
-      delete preset.budgetMode;
-      delete preset.pricing;
-      if (Array.isArray(preset.tools)) preset.tools = migrateLegacyToolIds(preset.tools);
-      if (preset.budget && typeof preset.budget === 'object' && !Array.isArray(preset.budget)) {
-        const budget = { ...(preset.budget as Record<string, unknown>) };
-        delete budget.maxCostMicros;
-        preset.budget = budget;
-      }
-      return preset;
-    });
-  }
-  if (Array.isArray(copy.skills)) {
-    copy.skills = copy.skills.map(item => {
-      if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
-      const skill = { ...(item as Record<string, unknown>) };
-      if (Array.isArray(skill.tools)) skill.tools = migrateLegacyToolIds(skill.tools);
-      return skill;
-    });
-  }
-  if (Array.isArray(copy.grants)) {
-    copy.grants = copy.grants.filter(item => !(item && typeof item === 'object' && !Array.isArray(item) && (item as Record<string, unknown>).kind === 'group'));
-  }
-  if (copy.search && typeof copy.search === 'object' && !Array.isArray(copy.search)) {
-    const search = { ...(copy.search as Record<string, unknown>) };
-    delete search.currency;
-    delete search.costMicrosPerResultRequest;
-    copy.search = search;
-  }
-  return copy;
-}
-
-function stripLegacyUsage(raw: unknown): unknown {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
-  const copy: Record<string, unknown> = { ...(raw as Record<string, unknown>) };
-  delete copy.budgetMode;
-  for (const field of ['reserved', 'actual'] as const) {
-    const amount = copy[field];
-    if (amount && typeof amount === 'object' && !Array.isArray(amount) && 'costMicros' in amount) {
-      const cleaned = { ...(amount as Record<string, unknown>) };
-      delete cleaned.costMicros;
-      copy[field] = cleaned;
-    }
-  }
-  return copy;
 }
 
 function rowMaxBytes(kind: string, id?: string): number {
@@ -337,7 +278,7 @@ export class AiStore implements AiCredentialBackend {
       } catch (error) { if (this.#db.isTransaction) this.#db.exec('ROLLBACK'); throw error; }
     }
     const version = this.#db.prepare('PRAGMA user_version').get()?.user_version;
-    if (version !== 1 && version !== 2) throw new AppError('STORAGE_ERROR');
+    if (version !== 2) throw new AppError('STORAGE_ERROR');
     const meta = this.#db.prepare('SELECT * FROM meta WHERE id=1').get();
     if (!meta || typeof meta.database_id !== 'string' || typeof meta.key_check !== 'string') throw new AppError('STORAGE_ERROR');
     this.#databaseId = meta.database_id;
@@ -347,7 +288,6 @@ export class AiStore implements AiCredentialBackend {
 
     for (const row of this.#db.prepare('SELECT * FROM entries ORDER BY sequence').iterate()) this.verifyRow(row);
 
-    if (version === 1) this.#db.exec('BEGIN IMMEDIATE; PRAGMA user_version=2; COMMIT;');
     this.#db.exec('PRAGMA locking_mode=EXCLUSIVE; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA secure_delete=ON; PRAGMA wal_autocheckpoint=128; PRAGMA journal_size_limit=1048576;');
     this.setPageLimit(this.getSettings().settings.limits.maxStorageBytes);
   }
@@ -433,7 +373,7 @@ export class AiStore implements AiCredentialBackend {
         return run;
       }
       if (row.kind === 'usage') {
-        const usage = parse(aiUsageReservationSchema, stripLegacyUsage(value), 'STORAGE_ERROR');
+        const usage = parse(aiUsageReservationSchema, value, 'STORAGE_ERROR');
         if (usage.id !== row.id || usage.state !== row.state || usage.period !== row.parent) throw new Error();
         return usage;
       }
@@ -520,7 +460,7 @@ export class AiStore implements AiCredentialBackend {
     if (!row || typeof row.ciphertext !== 'string') throw new AppError('STORAGE_ERROR');
     try {
       const revision = parse(number, row.revision, 'STORAGE_ERROR');
-      return parse(aiSettingsSnapshotSchema, { revision, settings: stripLegacySettings(JSON.parse(this.#cipher.open(row.ciphertext, this.#databaseId, `settings:${revision}`))) }, 'STORAGE_ERROR');
+      return parse(aiSettingsSnapshotSchema, { revision, settings: JSON.parse(this.#cipher.open(row.ciphertext, this.#databaseId, `settings:${revision}`)) }, 'STORAGE_ERROR');
     } catch { throw new AppError('STORAGE_ERROR'); }
   }
 

@@ -22,7 +22,7 @@ const targetSchema = z.strictObject({
 }).refine(target => target.kind === 'private' ? target.chatId > 0 : target.chatId < 0);
 const entrySchema = z.strictObject({
   id: z.string().regex(/^[a-f0-9]{64}$/), title: z.string().max(256), url: z.string().max(2048).optional(),
-  content: z.string().max(8000).refine(value => value.length <= 8000), publishedAt: z.iso.datetime().optional(), image: z.string().max(2048).optional(),
+  content: z.string().max(8000).refine(value => value.length <= 8000), publishedAt: z.iso.datetime().optional(),
   images: z.array(z.string().max(2048).refine(value => contentLinkUrl(value) !== undefined)).max(FEED_MAX_IMAGES)
     .refine(images => new Set(images).size === images.length && Buffer.byteLength(JSON.stringify(images)) <= FEED_MAX_IMAGE_BYTES).optional(),
   animationIndices: z.array(z.number().int().min(0).max(FEED_MAX_IMAGES - 1)).max(FEED_MAX_IMAGES).optional(),
@@ -36,7 +36,7 @@ const entrySchema = z.strictObject({
 }).refine(entry => (entry.contentLinks ?? []).every((span, index, spans) => span.offset + span.length <= entry.content.length
   && (index === 0 || spans[index - 1]!.offset + spans[index - 1]!.length <= span.offset)), 'Invalid RSS link ranges')
   .refine(entry => {
-    const images = entry.images?.length ?? (entry.image ? 1 : 0);
+    const images = entry.images?.length ?? 0;
     return (entry.animationIndices ?? []).every((imageIndex, index, indices) => imageIndex < images && (index === 0 || indices[index - 1]! < imageIndex))
       && (entry.imagePositions ?? []).every((position, index, positions) => position.imageIndex < images && position.offset <= entry.content.length
         && (index === 0 || positions[index - 1]!.offset <= position.offset)

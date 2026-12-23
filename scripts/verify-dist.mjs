@@ -12,7 +12,7 @@ async function verify(directory) {
       if (entry.name.endsWith('.map')) throw new Error(`Unexpected public source map: ${path}`);
       if (/\.(?:js|html|css|json)$/.test(entry.name)) {
         const content = await readFile(path, 'utf8');
-        if (/MISAKA_BOT_TOKEN|MISAKA_OIDC_CLIENT_SECRET|legacy\/ptb|src\/config\.ts/.test(content)) throw new Error(`Private boundary found in public bundle: ${path}`);
+        if (/MISAKA_BOT_TOKEN|MISAKA_OIDC_CLIENT_SECRET|src\/config\.ts/.test(content)) throw new Error(`Private boundary found in public bundle: ${path}`);
         count += 1;
       }
     }

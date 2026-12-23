@@ -239,7 +239,6 @@ describe('shared Action execution and trusted context', () => {
       chat: { id: -100, type: 'supergroup' },
       anonymousSender: { chatId: -100999, chatType: 'channel', isGroupAdmin: false },
     });
-    // Even if actorId happened to match a configured superadmin ID, anonymousSender blocks superadmin elevation
     const anonSpoofAdminId = invocation({
       actorId: 1,
       chat: { id: -100, type: 'supergroup' },

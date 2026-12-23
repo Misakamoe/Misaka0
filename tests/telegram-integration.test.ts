@@ -258,8 +258,6 @@ describe('private native subconv frontend', () => {
     native(pane);
     expect(f.subconv.settings(owner())).toEqual({ revision: 0, settings: subconvDefaults() });
     expect(f.subconv.settings(owner()).settings.backend).toBe('');
-    expect(richText(pane)).not.toContain(translator('en')('bot:subconv.disclosure'));
-    expect(richText(pane)).not.toContain(translator('en')('bot:subconv.scvWarning'));
     expect(buttonRows(pane)).toHaveLength(5);
     expect(execute.mock.calls.map(call => call[1])).toEqual(['subconv.settings.get']);
     expect(network).not.toHaveBeenCalled();

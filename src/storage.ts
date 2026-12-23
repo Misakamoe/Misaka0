@@ -67,43 +67,18 @@ export class JsonDocument<T extends Versioned> {
     private readonly schema: z.ZodType<T>,
   ) {}
 
-  async load(
-    initial: T,
-    options?: {
-      legacyFilename?: 'sprites.json';
-      migrate?: (raw: unknown) => unknown;
-    },
-  ): Promise<void> {
+  async load(initial: T): Promise<void> {
     await this.owner.lockFor(this.filename).run(async () => {
       const path = join(this.owner.directory, this.filename);
-      const readRaw = async (target: string): Promise<unknown> => {
-        const stat = await lstat(target);
-        if (!stat.isFile() || stat.isSymbolicLink() || stat.size > JSON_DOCUMENT_MAX_BYTES) throw new AppError('STORAGE_ERROR');
-        return JSON.parse(await readFile(target, 'utf8'));
-      };
       try {
-        const raw = await readRaw(path);
-        const migrated = options?.migrate ? options.migrate(raw) : raw;
-        const parsed = this.schema.safeParse(migrated);
+        const stat = await lstat(path);
+        if (!stat.isFile() || stat.isSymbolicLink() || stat.size > JSON_DOCUMENT_MAX_BYTES) throw new AppError('STORAGE_ERROR');
+        const parsed = this.schema.safeParse(JSON.parse(await readFile(path, 'utf8')));
         if (!parsed.success) throw new AppError('STORAGE_ERROR');
         await chmod(path, 0o600);
         this.value = freeze(parsed.data);
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new AppError('STORAGE_ERROR');
-        if (options?.legacyFilename) {
-          const legacyPath = join(this.owner.directory, options.legacyFilename);
-          try {
-            const raw = await readRaw(legacyPath);
-            const migrated = options.migrate ? options.migrate(raw) : raw;
-            const parsed = this.schema.safeParse(migrated);
-            if (!parsed.success) throw new AppError('STORAGE_ERROR');
-            await this.write(parsed.data);
-            this.value = freeze(parsed.data);
-            return;
-          } catch (legacyError) {
-            if ((legacyError as NodeJS.ErrnoException).code !== 'ENOENT') throw new AppError('STORAGE_ERROR');
-          }
-        }
         const data = this.schema.parse(initial);
         await this.write(data);
         this.value = freeze(data);

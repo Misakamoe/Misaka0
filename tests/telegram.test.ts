@@ -383,7 +383,6 @@ describe('offline Telegram admission and commands', () => {
     expect(anonSerialized).not.toContain('1087968824');
     expect(anonSerialized).toContain('"callback_data":"mk:id:reveal"');
 
-    // Tapping reveal button shows clicker's real user ID privately via show_alert
     await f.bot.handleUpdate({
       update_id: ++sequence,
       callback_query: {
@@ -399,7 +398,6 @@ describe('offline Telegram admission and commands', () => {
     expect(String(answerCall?.payload.text)).toContain('4242');
     expect(String(answerCall?.payload.text)).toContain('@alice_real');
 
-    // Channel sender in authorized group: /id shows channel ID (not 136817688), and /help works
     const channelId = message('/id', { chat: -100, user: 136817688, bot: true });
     channelId.message!.sender_chat = { id: -100777, type: 'channel', title: 'News Channel', username: 'news_ch' };
     await f.bot.handleUpdate(channelId);
@@ -407,7 +405,6 @@ describe('offline Telegram admission and commands', () => {
     expect(JSON.stringify(chResponse.rich_message)).toContain('"type":"code","text":"-100777"');
     expect(JSON.stringify(chResponse.rich_message)).not.toContain('136817688');
 
-    // Anonymous admin passes anonymousSender.isGroupAdmin = true into executor, never treated as superadmin
     const anonRss = message('/rss', { chat: -100, user: 1087968824, bot: true });
     anonRss.message!.sender_chat = { id: -100, type: 'supergroup', title: 'Group -100' };
     await f.bot.handleUpdate(anonRss);
@@ -428,13 +425,11 @@ describe('offline Telegram admission and commands', () => {
       },
     } as Update);
 
-    // /id works in unauthorized channels with RichText code block
     await f.bot.handleUpdate(channelPost('/id'));
     const idReply = f.last(-100888);
     expect(richText(idReply)).toContain('News Channel');
     expect(JSON.stringify(idReply.rich_message)).toContain('"type":"code","text":"-100888"');
 
-    // Authorize channel: /weather, /forecast, /rate are ignored
     f.allowed.add(-100888);
     const beforeCalls = f.calls.length;
     for (const cmd of ['/weather Tokyo', '/forecast Tokyo', '/rate 100 USD CNY']) {
@@ -443,7 +438,6 @@ describe('offline Telegram admission and commands', () => {
     expect(f.calls).toHaveLength(beforeCalls);
     expect(f.execute).not.toHaveBeenCalled();
 
-    // /rss opens interactive RichText panel with add button
     f.execute.mockImplementation(async (_ctx, id, input) => {
       if (id === 'rss.list') return { status: 'succeeded', invocationId: 'test', data: { page: 0, total: 0, items: [] } };
       if (id === 'rss.recommendations') return { status: 'succeeded', invocationId: 'test', data: { items: [{ title: 'Tech Feed', url: 'https://feed.example/rss' }] } };
@@ -455,7 +449,6 @@ describe('offline Telegram admission and commands', () => {
     const addCb = callbacks(rssPanel).find(cb => cb.endsWith(':rssadd'));
     expect(addCb).toBeDefined();
 
-    // Clicking + Add button on channel post (from omitted on channel message, human admin in callback_query.from)
     const channelPanelMsg = { ...telegramMessage(rssPanel), chat: channelChat, from: undefined, sender_chat: channelChat };
     await f.bot.handleUpdate({
       update_id: ++sequence,
@@ -469,12 +462,10 @@ describe('offline Telegram admission and commands', () => {
     } as Update);
     expect(f.execute).toHaveBeenCalledWith(expect.objectContaining({ actorId: 1, chat: { id: -100888, type: 'channel' } }), 'rss.recommendations', {});
 
-    // Posting feed URL in the channel consumes pending channel rssInput and calls rss.add
     await f.bot.handleUpdate(channelPost('https://example.com/feed.xml My Feed'));
     expect(f.execute).toHaveBeenCalledWith(expect.objectContaining({ actorId: me.id, chat: { id: -100888, type: 'channel' } }),
       'rss.add', { url: 'https://example.com/feed.xml', title: 'My Feed' });
 
-    // Private superadmin /rss -100888 also opens an interactive panel targeting that channel
     await f.bot.handleUpdate(message('/rss -100888'));
     const privatePanel = f.last(1);
     expect(richText(privatePanel)).toContain('-100888');
@@ -1374,17 +1365,18 @@ describe('safe callbacks and bounded interaction', () => {
     expect(f.calls.filter(call => call.method.startsWith('editMessage')).map(call => call.method)).toEqual(['editMessageText']);
   });
 
-  it('expires legacy callback markup only on accessible bot-owned messages, not third-party messages', async () => {
+  it('expires stale panel controls only on accessible bot-owned messages, not third-party messages', async () => {
     const old = fixture();
     await old.bot.handleUpdate(message('/settings'));
     const pane = structuredClone(old.last());
+    const stale = buttonData(telegramMessage(pane), 'corelang:en');
     await old.adapter.stop();
     const restarted = fixture();
     restarted.messages.push(pane);
     const foreign = { ...structuredClone(pane), from: { ...me, id: me.id + 1 } } as Message;
-    await restarted.bot.handleUpdate(callback('mk:lang:en', {}, foreign));
+    await restarted.bot.handleUpdate(callback(stale, {}, foreign));
     expect(restarted.calls.filter(call => call.method.startsWith('editMessage'))).toHaveLength(0);
-    await restarted.bot.handleUpdate(callback('mk:lang:en', {}, pane));
+    await restarted.bot.handleUpdate(callback(stale, {}, pane));
     expect(liveCallbacks(pane)).toEqual([]);
     expectClosed(pane, 's');
     expect(restarted.execute).not.toHaveBeenCalled();
@@ -1393,15 +1385,14 @@ describe('safe callbacks and bounded interaction', () => {
 });
 
 describe('subconv native admission and recovery', () => {
-  it.each(['native', 'markup', 'legacy'] as const)('removes stale %s controls and all URL output after restart without replay', async mode => {
+  it.each(['native', 'markup'] as const)('removes stale %s controls and all URL output after restart without replay', async mode => {
     const old = fixture();
     await old.bot.handleUpdate(message('/subconv', { user: 10 }));
     const pane = telegramMessage(old.last(10));
-    let data = buttonData(pane, 'ugenerate');
+    const data = buttonData(pane, 'ugenerate');
     const secret = 'https://converter.example/sub?url=PRIVATE_SOURCE_TOKEN';
     if (mode === 'native') pane.rich_message!.blocks.splice(1, 0, { type: 'pre', text: secret });
     else {
-      if (mode === 'legacy') data = 'mk:subconv:generate';
       delete pane.rich_message;
       pane.text = secret;
       pane.reply_markup = { inline_keyboard: [[{ text: 'Generate', callback_data: data }]] };

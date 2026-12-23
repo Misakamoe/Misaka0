@@ -357,8 +357,6 @@
       "model": "Model ID",
       "modelHelp": "Enter the exact model ID supported by your provider.",
       "groups": "Also enable for groups",
-      "groupsHelp": "Optional. Selected groups will be able to use AI.",
-      "selectedGroups": "Selected groups: {{total}}",
       "consent": "Save to start using /ai or direct private chat in Telegram.",
       "save": "Save & Enable",
       "reset": "Reset",
@@ -367,7 +365,6 @@
         "model": "Enter a valid model ID.",
         "baseUrl": "Enter a valid HTTPS URL.",
         "protocol": "Select a protocol.",
-        "groupIds": "Check selected groups.",
         "revision": "Refresh and try again."
       }
     },
@@ -784,9 +781,7 @@
   "state": {
     "loading": "Loading...",
     "saved": "Saved",
-    "dirty": "Unsaved changes",
     "unsaved": "Unsaved changes",
-    "unchanged": "Up to date",
     "leaveTitle": "Discard changes?",
     "leaveHelp": "Leave without saving?",
     "discard": "Confirm",

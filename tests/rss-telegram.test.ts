@@ -335,7 +335,7 @@ describe('RSS Telegram publishing', () => {
   });
   it('falls back to original image links only after a definite rejection and preserves silence', async () => {
     const f = fixture(); f.fail(400);
-    await f.send(target, 'Feed', { kind: 'entry', entry: { ...payload.entry, image: 'https://news.example.com/image.jpg' } }, 'en', true, new AbortController().signal);
+    await f.send(target, 'Feed', { kind: 'entry', entry: { ...payload.entry, images: ['https://news.example.com/image.jpg'] } }, 'en', true, new AbortController().signal);
     expect(f.calls).toHaveLength(2);
     expect(f.calls[0]!.body.rich_message).toMatchObject({ blocks: [
       { type: 'photo', photo: { type: 'photo', media: 'https://news.example.com/image.jpg' } },
@@ -390,7 +390,7 @@ describe('RSS Telegram publishing', () => {
       const f = fixture(); f.fail(400, repaired ? 2 : 1, 'Bad Request: PHOTO_INVALID_DIMENSIONS');
       const image = 'https://example.com/too-large.jpg';
       if (repaired) f.prepare.mockResolvedValue({ data: Buffer.from('prepared-jpeg'), sourceBytes: 1024 });
-      await f.send(target, 'Feed', { ...payload, entry: { ...payload.entry, image } }, 'en', true, new AbortController().signal);
+      await f.send(target, 'Feed', { ...payload, entry: { ...payload.entry, images: [image] } }, 'en', true, new AbortController().signal);
       expect(f.calls).toHaveLength(repaired ? 3 : 2);
       expect(messageBlocks(f, f.calls.length - 1)).toContainEqual({ type: 'paragraph', text: [{ type: 'url', text: 'Image 1', url: image }] });
       expect(JSON.stringify(messageBlocks(f, f.calls.length - 1))).not.toContain('"type":"photo"');
@@ -418,7 +418,7 @@ describe('RSS Telegram publishing', () => {
     const f = fixture(); const controller = new AbortController();
     f.fail(400, 1, 'Bad Request: failed to get HTTP URL content');
     f.prepare.mockImplementation(async () => { controller.abort(); throw new Error('aborted'); });
-    await expect(f.send(target, 'Feed', { ...payload, entry: { ...payload.entry, image: 'https://example.com/photo.jpg' } }, 'en', true, controller.signal)).rejects.toMatchObject({ code: 'UNKNOWN' });
+    await expect(f.send(target, 'Feed', { ...payload, entry: { ...payload.entry, images: ['https://example.com/photo.jpg'] } }, 'en', true, controller.signal)).rejects.toMatchObject({ code: 'UNKNOWN' });
     expect(f.calls).toHaveLength(1);
   });
   it('stops preparing at the batch deadline while preserving already repaired photos in one retry', async () => {
@@ -512,7 +512,7 @@ describe('RSS Telegram publishing', () => {
   });
   it.each([400, 403, 429] as const)('does not prepare animation-only media after %s', async code => {
     const f = fixture(); f.fail(code, 1, 'Bad Request: failed to get HTTP URL content');
-    const task = f.send(target, 'Feed', { ...payload, entry: { ...payload.entry, image: 'https://example.com/motion.gif' } }, 'en', true, new AbortController().signal);
+    const task = f.send(target, 'Feed', { ...payload, entry: { ...payload.entry, images: ['https://example.com/motion.gif'], animationIndices: [0] } }, 'en', true, new AbortController().signal);
     if (code === 400) await task; else await expect(task).rejects.toMatchObject({ code: code === 403 ? 'BLOCKED' : 'RATE_LIMITED' });
     expect(f.prepare).not.toHaveBeenCalled();
   });
@@ -605,14 +605,6 @@ describe('RSS Telegram publishing', () => {
       { type: 'animation', animation: { type: 'animation', media: images[1] } },
       { type: 'animation', animation: { type: 'animation', media: images[2] } },
     ] });
-  });
-  it('supports legacy queued Animation URLs without inventing image positions', async () => {
-    const f = fixture();
-    const image = 'https://example.com/motion.gif?signature=original';
-    await f.send(target, 'Feed', { ...payload, entry: { ...payload.entry, image } }, 'en', true, new AbortController().signal);
-    expect(messageBlocks(f)[0]).toEqual({ type: 'animation', animation: { type: 'animation', media: image } });
-    expect(JSON.stringify(messageBlocks(f))).not.toContain('[Animation');
-    expect(JSON.stringify(messageBlocks(f))).not.toContain('Images:');
   });
   it.each([
     ['zh-CN', '[图2]', '[动图3]', '附带图片：'],

@@ -357,8 +357,6 @@
       "model": "模型 ID",
       "modelHelp": "填寫服務商支援的模型名稱",
       "groups": "同時授權給群組",
-      "groupsHelp": "可選，勾選的群組成員也可使用此 AI",
-      "selectedGroups": "已選群組：{{total}}",
       "consent": "儲存後即可在 Telegram 中使用 /ai 或私聊直接對話",
       "save": "儲存並啟用",
       "reset": "重設",
@@ -367,7 +365,6 @@
         "model": "請填寫模型 ID",
         "baseUrl": "請填寫有效的 HTTPS 網址",
         "protocol": "請選擇協定",
-        "groupIds": "請檢查所選群組",
         "revision": "請重新整理頁面重試"
       }
     },
@@ -784,9 +781,7 @@
   "state": {
     "loading": "載入中...",
     "saved": "已儲存",
-    "dirty": "有未儲存變更",
     "unsaved": "有未儲存變更",
-    "unchanged": "已是最新",
     "leaveTitle": "放棄變更？",
     "leaveHelp": "有尚未儲存的變更，確認離開？",
     "discard": "確認",

@@ -108,7 +108,6 @@ export const cloudSandboxProfileViewSchema = z.strictObject({
   apiBaseUrl: z.string().max(512).default(''),
   hasToken: z.boolean().default(false),
 });
-export type CloudSandboxProfileView = z.infer<typeof cloudSandboxProfileViewSchema>;
 
 const cloudSandboxProfileDocumentSchema = z.strictObject({
   name: z.string().max(64).default(''),
@@ -265,7 +264,6 @@ export const sandboxUploadInputSchema = z.strictObject({
   encoding: z.enum(['utf8', 'base64']).default('utf8'),
   mkdirParents: z.boolean().default(true),
 }).refine(value => (value.reference !== undefined) !== (value.content !== undefined), { message: 'INVALID_INPUT' });
-export type SandboxUploadInput = z.infer<typeof sandboxUploadInputSchema>;
 
 export const sandboxUploadResultSchema = z.strictObject({
   sandboxName: z.string().max(64),
@@ -279,7 +277,6 @@ export const sandboxDownloadInputSchema = z.strictObject({
   path: sandboxPathSchema,
   filename: sandboxFilenameSchema.optional(),
 });
-export type SandboxDownloadInput = z.infer<typeof sandboxDownloadInputSchema>;
 
 export const sandboxDownloadResultSchema = z.strictObject({
   sandboxName: z.string().max(64),
@@ -291,4 +288,3 @@ export const sandboxDownloadResultSchema = z.strictObject({
   sha256: z.string().regex(/^[a-f0-9]{64}$/),
   expiresAt: z.iso.datetime().optional(),
 });
-export type SandboxDownloadResult = z.infer<typeof sandboxDownloadResultSchema>;

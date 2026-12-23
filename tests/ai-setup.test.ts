@@ -26,7 +26,7 @@ async function directory() {
   return path;
 }
 const input: AiPersonalSetup = { revision: 0, protocol: 'openai-responses', baseUrl: 'https://provider.invalid/v1', model: 'mock-text',
-  apiKey: 'ISOLATED_SETUP_TEST_SECRET', groupIds: [] };
+  apiKey: 'ISOLATED_SETUP_TEST_SECRET' };
 const admin = () => invocation({ source: 'http' });
 const providerToolName = (id: string) => `action_${createHash('sha256').update(id).digest('hex').slice(0, 56)}`;
 
@@ -183,7 +183,7 @@ describe('fresh personal setup transaction', () => {
 
   it.each(aiProtocolSchema.options)('stores %s and owner grant in one encrypted revision while groups follow global authorization', async protocol => {
     const f = await fixture(); await f.access.authorize(-100, 'test group', 1, 0);
-    const result = await f.executor.execute(admin(), 'ai.admin.setup', { ...input, protocol, groupIds: [-100] });
+    const result = await f.executor.execute(admin(), 'ai.admin.setup', { ...input, protocol });
     expect(result).toMatchObject({ status: 'succeeded', data: { revision: 1, settings: { enabled: true, limits: { dailyRuns: aiInteractiveDailyRuns } } } });
     const snapshot = f.ai.admin(admin());
     expect(snapshot.settings.providers[0]).toMatchObject({ protocol, baseUrl: input.baseUrl, allowedOrigins: ['https://provider.invalid'] });
@@ -204,10 +204,10 @@ describe('fresh personal setup transaction', () => {
     finally { await reopened.stop(); }
   });
 
-  it('rejects caller identity, coercion, insecure endpoints, duplicate groups and masked keys', () => {
-    for (const value of [{ ...input, ownerId: 2 }, { ...input, revision: '0' }, { ...input, groupIds: [-100, -100] },
+  it('rejects caller identity, coercion, insecure endpoints, and masked keys', () => {
+    for (const value of [{ ...input, ownerId: 2 }, { ...input, revision: '0' },
       { ...input, baseUrl: 'http://provider.invalid' }, { ...input, baseUrl: 'https://user:password@provider.invalid' },
-      { ...input, baseUrl: 'https://provider.invalid?key=secret' }, { ...input, groupIds: [1] }, { ...input, apiKey: '***' }, { ...input, apiKey: '   ' }]) {
+      { ...input, baseUrl: 'https://provider.invalid?key=secret' }, { ...input, apiKey: '***' }, { ...input, apiKey: '   ' }]) {
       expect(aiPersonalSetupSchema.safeParse(value).success).toBe(false);
     }
   });

@@ -1063,17 +1063,6 @@ describe('usage limits and scoped policy invalidation', () => {
     expect(await f.executor.confirm(alice(), token)).toHaveProperty('error'); expect(native).not.toHaveBeenCalled();
   });
 
-  it('fails conservatively for legacy run checkpoints after any real policy change', async () => {
-    const f = await fixture({ settings: settings(['fixture.write']) }); register(f, 'fixture.write', () => true, 'write');
-    f.generate.mockImplementationOnce(async request => calls(request, [{ action: 'fixture.write' }]));
-    const ticket = await start(f); const run = await settled(f, ticket.runId, alice(), 'waiting-approval');
-    const checkpoint = { ...run.continuation as Record<string, never> }; delete checkpoint.policyKey;
-    f.store.runUpdate(aiScope(alice()), run.id, { revision: run.revision, state: 'waiting-approval', continuation: checkpoint });
-    const before = f.store.getSettings();
-    await f.ai.updateSettings(invocation(), { ...before.settings, deniedUserIds: [5] }, before.revision);
-    expect(f.ai.runView(alice(), run.id).state).toBe('cancelled');
-  });
-
   it('does not restore a group run when its allowlist grant is revoked and regranted', async () => {
     const f = await fixture({ settings: settings(['fixture.write']) }); const native = vi.fn(() => true); register(f, 'fixture.write', native, 'write');
     f.generate.mockImplementationOnce(async request => calls(request, [{ action: 'fixture.write' }]));
@@ -1981,13 +1970,13 @@ describe('search readiness, accounting and real model roundtrips', () => {
   });
 
   it('defaults to rolling sessions and auto-opens date-named daily sessions when mode=daily', async () => {
-    let clock = Date.parse('2026-05-10T02:00:00.000Z'); // 2026-05-10 10:00 Asia/Shanghai
+    let clock = Date.parse('2026-05-10T02:00:00.000Z');
     const f = await fixture({ now: () => clock });
     f.generate.mockResolvedValue(final('ok'));
 
     const day1Rolling = await start(f, alice(), { text: 'Rolling day 1' });
     await settled(f, day1Rolling.runId, alice(), 'completed');
-    clock = Date.parse('2026-05-11T02:00:00.000Z'); // 2026-05-11 10:00 Asia/Shanghai
+    clock = Date.parse('2026-05-11T02:00:00.000Z');
     const day2Rolling = await start(f, alice(), { text: 'Rolling day 2' });
     await settled(f, day2Rolling.runId, alice(), 'completed');
     expect(day2Rolling.conversationId).toBe(day1Rolling.conversationId);
@@ -2005,14 +1994,12 @@ describe('search readiness, accounting and real model roundtrips', () => {
     await settled(f, daily1b.runId, alice(), 'completed');
     expect(daily1b.conversationId).toBe(daily1a.conversationId);
 
-    // Next day: should auto-open a fresh conversation named 2026-05-12
-    clock = Date.parse('2026-05-12T01:00:00.000Z'); // 2026-05-12 09:00 Asia/Shanghai
+    clock = Date.parse('2026-05-12T01:00:00.000Z');
     const daily2 = await start(f, alice(), { text: 'Daily May 12 first' });
     await settled(f, daily2.runId, alice(), 'completed');
     expect(daily2.conversationId).not.toBe(daily1a.conversationId);
     expect(f.store.conversationGet(aiScope(alice()), daily2.conversationId)?.title).toBe('2026-05-12');
 
-    // Replying to a delivered message from May 11 stays in May 11 without creating a new daily session on May 13
     const may11MessageId = 777;
     f.store.recordCreate(aiScope(alice()), 'receipt', `message:${may11MessageId}`, {
       payload: { conversationId: daily1a.conversationId, runId: daily1a.runId },
@@ -2040,7 +2027,6 @@ describe('search readiness, accounting and real model roundtrips', () => {
       actorId: 3, chat: { id: -200, type: 'supergroup' },
     });
 
-    // Seed conversations across Alice (private, id=3), Bob (private, id=4), Group A (main + topic 7), and Group B
     const aliceOld = f.store.conversationNew(aiScope(alice()), { title: '2026-05-01' });
     f.store.turnAppend(aiScope(alice()), aliceOld.id, [
       { actorId: 3, role: 'user', content: 'Remember my Tokyo ramen spot Ichiran.' },
@@ -2066,18 +2052,15 @@ describe('search readiness, accounting and real model roundtrips', () => {
       { actorId: 3, role: 'user', content: 'Group B private deploy password.' },
     ]);
 
-    // Default OFF: tools must not be exposed to provider
     f.generate.mockResolvedValueOnce(final('No history tools available.'));
     const offRun = await start(f, alice(), { text: 'Search my history' });
     await settled(f, offRun.runId, alice(), 'completed');
     expect(f.generate.mock.calls[0]![0].tools).toEqual([]);
 
-    // Enable cross-session tools
     const snap = f.store.getSettings();
     f.store.updateSettings({ ...snap.settings, conversations: { mode: 'rolling', crossSessionTools: true } }, snap.revision);
     f.generate.mockClear();
 
-    // 1) Private chat (Alice): list, search, read own history, and verify Bob & Group A are unreachable
     let aliceResults: Record<string, unknown> = {};
     f.generate
       .mockImplementationOnce(async request => {
@@ -2108,17 +2091,14 @@ describe('search readiness, accounting and real model roundtrips', () => {
     expect(aliceMatches.every(m => m.conversationId !== bobOld.id && m.conversationId !== groupAMain.id)).toBe(true);
     expect(aliceMatches.some(m => m.conversationId === aliceOld.id && m.snippet.includes('Ichiran'))).toBe(true);
 
-    // Internal role==='tool' turns must be filtered out of ai.history.read
     expect(aliceResults.call2).toMatchObject({ status: 'succeeded', data: { scope: 'private', conversation: { id: aliceOld.id } } });
     const aliceReadTurns = (aliceResults.call2 as { data: { turns: Array<{ role: string; content: string }> } }).data.turns;
     expect(aliceReadTurns).toHaveLength(2);
     expect(aliceReadTurns.map(t => t.role)).toEqual(['user', 'assistant']);
 
-    // Cross-user and cross-group read attempts must fail with NOT_FOUND
     expect(aliceResults.call3).toMatchObject({ status: 'failed', error: { code: 'NOT_FOUND' } });
     expect(aliceResults.call4).toMatchObject({ status: 'failed', error: { code: 'NOT_FOUND' } });
 
-    // 2) Group chat (Group A): can read/search across Group A's topics, never sees Group B or Alice private
     f.generate.mockClear();
     let groupResults: Record<string, unknown> = {};
     f.generate

@@ -287,12 +287,12 @@ describe('persistent RSS subscriptions and delivery', () => {
     expect(reloaded.snapshot().entries).toEqual(state.entries);
     expect(f.send).toHaveBeenCalledTimes(2);
   });
-  it.each([false, true])('reloads and sends an unchanged legacy inline job (image: %s)', async withImage => {
+  it('reloads and sends an unchanged inline text job', async () => {
     const f = await fixture();
     await f.rss.add(target, { url }, 'en');
     f.items(1); await f.poll(); await f.rss.stop();
     const state = structuredClone(f.rss.snapshot());
-    const payload = { kind: 'entry' as const, entry: { ...entry(1), ...(withImage ? { image: 'https://images.example.com/legacy.gif' } : {}) } };
+    const payload = { kind: 'entry' as const, entry: { ...entry(1) } };
     state.queue[0]!.payload = payload;
     const serialized = `${JSON.stringify(state, null, 2)}\n`;
     await writeFile(join(f.directory, 'rss.json'), serialized);
@@ -304,7 +304,7 @@ describe('persistent RSS subscriptions and delivery', () => {
     await reloaded.runOnce();
     expect(f.send.mock.calls[0]![2]).toEqual(payload);
     const sent = f.send.mock.calls[0]![2];
-    if (sent.kind !== 'entry') throw new Error('Expected legacy entry');
+    if (sent.kind !== 'entry') throw new Error('Expected entry');
     expect(sent.entry).not.toHaveProperty('animationIndices');
     expect(sent.entry).not.toHaveProperty('imagePositions');
     expect(sent.entry).not.toHaveProperty('contentFormat');
@@ -336,13 +336,12 @@ describe('persistent RSS subscriptions and delivery', () => {
     }
     expect(f.send).toHaveBeenCalledTimes(2);
   });
-  it.each(['legacy image', 'images'] as const)('roundtrips annotations against the %s manifest at valid UTF16 boundaries', async manifest => {
+  it('roundtrips annotations against the images manifest at valid UTF16 boundaries', async () => {
     const f = await fixture();
     await f.rss.add(target, { url }, 'en');
-    const imageIndex = manifest === 'legacy image' ? 0 : 1;
+    const imageIndex = 1;
     const article: FeedEntry = { ...entry(1), content: 'A\uD83D\uDE00B',
-      ...(manifest === 'legacy image' ? { image: 'https://images.example.com/one.gif' }
-        : { images: ['https://images.example.com/one.jpg', 'https://images.example.com/two.gif'] }),
+      images: ['https://images.example.com/one.jpg', 'https://images.example.com/two.gif'],
       animationIndices: [imageIndex], imagePositions: [0, 1, 3, 3, 4].map(offset => ({ offset, imageIndex })),
     };
     f.setResponse({ finalUrl: url, notModified: false, feed: { title: 'Feed', entries: [article] } });
@@ -674,7 +673,7 @@ describe('persistent RSS subscriptions and delivery', () => {
     }));
 
     contentLinks[0]!.url += 'x'.repeat(4 * 1024 - 1 - Buffer.byteLength(JSON.stringify(contentLinks)));
-    const large = { ...entry(1), title: '\ufffd'.repeat(256), url: escapedUrl, image: escapedUrl,
+    const large = { ...entry(1), title: '\ufffd'.repeat(256), url: escapedUrl,
       publishedAt: '9999-12-31T23:59:59.999Z', content: '\ufffd'.repeat(8000), contentLinks,
     };
     f.setResponse({ finalUrl: url, notModified: false, feed: { title: 'Feed', entries: [large] } });

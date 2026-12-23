@@ -43,7 +43,7 @@ describe('startup configuration isolation', () => {
     ['MISAKA_DROP_PENDING_UPDATES', '1'], ['MISAKA_WEB_ENABLED', 'TRUE'],
     ['MISAKA_WEB_PORT', '0'], ['MISAKA_WEB_PORT', '65536'], ['MISAKA_WEB_HOST', 'bad/host'],
     ['MISAKA_DATA_DIR', ''], ['MISAKA_DATA_DIR', 'data'], ['MISAKA_DATA_DIR', 'data/states'],
-    ['MISAKA_DATA_DIR', 'data/sessions/anything'], ['MISAKA_DATA_DIR', 'legacy/ptb'], ['MISAKA_DATA_DIR', 'config'],
+    ['MISAKA_DATA_DIR', 'data/sessions/anything'], ['MISAKA_DATA_DIR', 'config'],
     ['MISAKA_QWEATHER_API_HOST', 'evil.example'], ['MISAKA_QWEATHER_API_HOST', 'test.qweatherapi.com.evil.example'],
     ['MISAKA_QWEATHER_API_HOST', 'https://test.qweatherapi.com'], ['MISAKA_QWEATHER_API_HOST', 'test..qweatherapi.com'],
     ['MISAKA_EXCHANGE_RATE_API_KEY', 'secret-value'], ['MISAKA_QWEATHER_API_KEY', 'key\ninjected-header'],

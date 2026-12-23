@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { decodeHTML } from 'entities';
 import { DomUtils, parseDocument } from 'htmlparser2';
 import { z } from 'zod';
-import { MAX_AI_SEARCH_RESULTS, MAX_AI_UPLOAD_BYTES, type AiSearchEngine } from '../../shared/schemas/ai.js';
+import { aiFetchHeadersSchema, MAX_AI_SEARCH_RESULTS, MAX_AI_UPLOAD_BYTES, type AiSearchEngine } from '../../shared/schemas/ai.js';
 import { abortable, networkGet, NetworkError, normalizePublicUrl, publicAddress, readBody, resolveFeedAddresses, type NetworkTransport } from '../network.js';
 import { AiProtocolError, createAiTransport, type AiTransport } from './transport.js';
 import { detectImageMimeStrict } from './file-formats.js';
@@ -17,15 +17,9 @@ export const deepSeekSearchInputSchema = z.strictObject({
   query: z.string().min(1).max(256).refine(value => [...value].length <= 128 && value.trim().length > 0 && !/[\p{Cc}\p{Cf}]/u.test(value)),
   count: z.number().int().min(1).max(MAX_AI_SEARCH_RESULTS).default(5), needContent: z.boolean().default(false),
 });
-const forbiddenFetchHeaders = new Set(['host', 'content-length', 'transfer-encoding', 'connection', 'proxy-authorization', 'te', 'trailer', 'upgrade']);
-export const fetchHeadersSchema = z.record(
-  z.string().min(1).max(64).regex(/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/).refine(name => !forbiddenFetchHeaders.has(name.toLowerCase())),
-  z.string().max(2048).refine(value => !/[\r\n\0]/.test(value)),
-).refine(headers => Object.keys(headers).length <= 8);
-
 export const deepSeekFetchInputSchema = z.strictObject({
   url: z.string().min(1).max(2048),
-  headers: fetchHeadersSchema.optional(),
+  headers: aiFetchHeadersSchema.optional(),
 });
 export type DeepSeekSearchInput = z.input<typeof deepSeekSearchInputSchema>;
 export type DeepSeekFetchInput = z.input<typeof deepSeekFetchInputSchema>;

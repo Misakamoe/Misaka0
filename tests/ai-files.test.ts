@@ -1,5 +1,5 @@
 import { Readable } from 'node:stream';
-import { createHash, createHmac } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { AiFileCleanupError, createAiProvider, type GenerationRequest, type NativeContinuation, type PreparedContent, type ProviderFileReference, type ProviderProfile, type ProviderProtocol } from '../src/ai/providers.js';
 import { AiProtocolError, createAiTransport, type AiHttpTransport } from '../src/ai/transport.js';
@@ -614,20 +614,5 @@ describe('trusted Anthropic media rehydration', () => {
       rehydrateMedia: async () => { clock.mockReturnValue(first.continuation!.files![0]!.expiresAt + 1); return original; } });
     try { await expect(provider.generate(resumed(first.continuation!), { signal: signal() })).rejects.toMatchObject({ code: 'CONTINUATION_MISMATCH', billable: false }); } finally { clock.mockRestore(); }
     expect(mock.request).toHaveBeenCalledTimes(before);
-  });
-
-  it('keeps digestless legacy references cleanup-only rather than guessing an original source', async () => {
-    const mock = fixture('anthropic-messages', [original]);
-    const first = await mock.provider.generate(message([original]), { signal: signal() }); const ref = first.continuation!.files![0]!;
-    const payload = { version: ref.version, protocol: ref.protocol, origin: ref.origin, basePath: ref.basePath, id: ref.id,
-      mimeType: ref.mimeType, bytes: ref.bytes, expiresAt: ref.expiresAt, providerExpiresAt: ref.providerExpiresAt, scope: ref.scope };
-    const legacy = { ...payload, signature: createHmac('sha256', 'TEST_ONLY_SECRET').update('MisakaProviderFile/v1\0').update(JSON.stringify(payload)).digest('hex') };
-    const continuation = { ...first.continuation!, files: [legacy] }; const rehydrateMedia = vi.fn(async () => original);
-    const provider = createAiProvider(profile('anthropic-messages'), { transport: mock.transport, fileScope: scope, rehydrateMedia });
-    const before = mock.request.mock.calls.length;
-    await expect(provider.generate(resumed(continuation), { signal: signal() })).rejects.toMatchObject({ code: 'UNSUPPORTED', billable: false, cleanup: [legacy] });
-    expect(rehydrateMedia).not.toHaveBeenCalled(); expect(mock.request).toHaveBeenCalledTimes(before);
-    await provider.release!([legacy], signal());
-    expect(mock.request.mock.calls.filter(([, input]) => input.method === 'DELETE')).toHaveLength(1);
   });
 });

@@ -108,14 +108,13 @@ describe('settings and operation schema boundaries', () => {
   });
 });
 
-describe('legacy and frontend isolation', () => {
-  it('excludes private files, runtime state, tests and legacy paths from the Docker context', async () => {
+describe('build and frontend isolation', () => {
+  it('excludes private files, runtime state, and tests from the Docker context', async () => {
     const rules = (await readFile('.dockerignore', 'utf8')).split('\n').map(line => line.trim()).filter(line => line && !line.startsWith('#'));
     expect(rules[0]).toBe('**');
-    for (const excluded of ['**/.env', '**/.env.*', '**/.git/', '**/.kilo/', '**/data/', 'legacy/', 'tests/']) expect(rules).toContain(excluded);
+    for (const excluded of ['**/.env', '**/.env.*', '**/.git/', '**/.kilo/', '**/data/', 'tests/']) expect(rules).toContain(excluded);
     expect(rules).not.toContain('!scripts/**');
     expect(rules).not.toContain('!data/');
-    expect(rules).not.toContain('!legacy/');
   });
 
   it('registers only explicitly declared native modules and keeps dependencies lean', async () => {
@@ -159,7 +158,7 @@ describe('legacy and frontend isolation', () => {
         if (entry.isDirectory()) await visit(path);
         else if (/\.[cm]?[jt]sx?$/.test(entry.name)) {
           const content = await readFile(path, 'utf8');
-          expect(content, path).not.toMatch(/from\s+['"][^'"]*(?:src\/(?:config|actions|access)|legacy\/|node:)/);
+          expect(content, path).not.toMatch(/from\s+['"][^'"]*(?:src\/(?:config|actions|access)|node:)/);
           expect(content, path).not.toMatch(/MISAKA_BOT_TOKEN|MISAKA_OIDC_CLIENT_SECRET|dangerouslySetInnerHTML/);
         }
       }

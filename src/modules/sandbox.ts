@@ -74,7 +74,6 @@ export interface SandboxHttpResponse {
 export type SandboxHttpTransport = (input: SandboxHttpRequest) => Promise<SandboxHttpResponse>;
 
 const CIPHER_OWNER = 'module:sandbox';
-const LEGACY_CIPHER_OWNER = 'module:sprites';
 const SPRITES_API_VERSION = '2026-12-01';
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 const MAX_EXEC_OUTPUT_BYTES = 65_536;
@@ -97,16 +96,6 @@ export function decodeSandboxBase64(raw: string): Buffer {
     throw new AppError('INVALID_INPUT');
   }
   return bytes;
-}
-
-function migrateLegacySandboxDocument(raw: unknown): unknown {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
-  const copy: Record<string, unknown> = { ...(raw as Record<string, unknown>) };
-  if ('spriteName' in copy) {
-    if (copy.sandboxName === undefined) copy.sandboxName = copy.spriteName;
-    delete copy.spriteName;
-  }
-  return copy;
 }
 
 function normalizeInstaboxPath(raw: string): string {
@@ -366,53 +355,12 @@ export class SandboxService {
       sandboxName: '',
       timeoutMs: DEFAULT_SANDBOX_TIMEOUT_MS,
       requireConfirmation: false,
-    }, {
-      legacyFilename: 'sprites.json',
-      migrate: migrateLegacySandboxDocument,
     });
   }
 
   private openSecret(envelope: string, purpose: string): string {
     if (!this.cipher) throw new AppError('UNAVAILABLE');
-    try {
-      return this.cipher.open(envelope, CIPHER_OWNER, purpose);
-    } catch {
-      return this.cipher.open(envelope, LEGACY_CIPHER_OWNER, purpose);
-    }
-  }
-
-  private needsSecretMigration(envelope: string | undefined, purpose: string): string | undefined {
-    if (!envelope || !this.cipher) return undefined;
-    try {
-      this.cipher.open(envelope, CIPHER_OWNER, purpose);
-      return undefined;
-    } catch {
-      try {
-        const plain = this.cipher.open(envelope, LEGACY_CIPHER_OWNER, purpose);
-        return this.cipher.seal(plain, CIPHER_OWNER, purpose);
-      } catch {
-        return undefined;
-      }
-    }
-  }
-
-  async migrateLegacySecrets(): Promise<void> {
-    if (!this.cipher) return;
-    await this.doc.update(candidate => {
-      let changed = false;
-      const reseal = (value: string | undefined, purpose: string): string | undefined => {
-        const next = this.needsSecretMigration(value, purpose);
-        if (next) changed = true;
-        return next ?? value;
-      };
-      if (candidate.tokenCipher) candidate.tokenCipher = reseal(candidate.tokenCipher, 'api_token');
-      if (candidate.spritesProfile?.tokenCipher) candidate.spritesProfile.tokenCipher = reseal(candidate.spritesProfile.tokenCipher, 'api_token');
-      if (candidate.instaboxProfile?.tokenCipher) candidate.instaboxProfile.tokenCipher = reseal(candidate.instaboxProfile.tokenCipher, 'api_token');
-      if (candidate.sshPasswordCipher) candidate.sshPasswordCipher = reseal(candidate.sshPasswordCipher, 'ssh_password');
-      if (candidate.sshPrivateKeyCipher) candidate.sshPrivateKeyCipher = reseal(candidate.sshPrivateKeyCipher, 'ssh_private_key');
-      if (candidate.sshPassphraseCipher) candidate.sshPassphraseCipher = reseal(candidate.sshPassphraseCipher, 'ssh_passphrase');
-      return changed;
-    });
+    return this.cipher.open(envelope, CIPHER_OWNER, purpose);
   }
 
   private view(doc: SandboxDocument): SandboxConfigView {

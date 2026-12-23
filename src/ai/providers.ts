@@ -44,7 +44,7 @@ export interface ProviderFileReference {
   version: 1; protocol: ProviderProtocol; origin: string; basePath: string; id: string; mimeType: string; bytes: number;
   expiresAt: number; providerExpiresAt: number | null; scope: string; signature: string;
 
-  kind?: Exclude<Modality, 'text'>; sha256?: string;
+  kind: Exclude<Modality, 'text'>; sha256: string;
 
   storage?: 'inline';
 }

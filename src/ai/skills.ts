@@ -288,9 +288,7 @@ export class SkillBundleStore {
           index.entries = index.entries.filter(item => item.digest !== entry.reviewedDigest);
           await this.writeIndex(directory, index);
           if (bundlePath) await rm(bundlePath, { recursive: true, force: true });
-        } catch {
-          // Preserve the original install failure and always release the lock below.
-        }
+        } catch {}
       }
       this.busy = false;
       if (lock && directory) {

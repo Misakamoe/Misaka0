@@ -357,8 +357,6 @@
       "model": "モデル ID",
       "modelHelp": "プロバイダー対応のモデル ID を入力してください",
       "groups": "グループも同時に許可",
-      "groupsHelp": "任意。選択したグループで AI を利用できます",
-      "selectedGroups": "選択中: {{total}}",
       "consent": "保存すると Telegram で /ai や DM チャットが使えます",
       "save": "保存して有効化",
       "reset": "リセット",
@@ -367,7 +365,6 @@
         "model": "モデル ID を入力してください",
         "baseUrl": "有効な HTTPS URL を入力してください",
         "protocol": "プロトコルを選択してください",
-        "groupIds": "選択したグループを確認してください",
         "revision": "更新してやり直してください"
       }
     },
@@ -784,9 +781,7 @@
   "state": {
     "loading": "読み込み中...",
     "saved": "保存しました",
-    "dirty": "未保存の変更あり",
     "unsaved": "未保存の変更あり",
-    "unchanged": "最新です",
     "leaveTitle": "変更を破棄しますか？",
     "leaveHelp": "保存せずに移動しますか？",
     "discard": "確定",

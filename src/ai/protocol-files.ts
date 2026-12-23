@@ -29,7 +29,7 @@ function scope(context: FileContext): string {
 function payload(ref: ProviderFileReference): Omit<ProviderFileReference, 'signature'> {
   return { version: ref.version, protocol: ref.protocol, origin: ref.origin, basePath: ref.basePath, id: ref.id,
     mimeType: ref.mimeType, bytes: ref.bytes, expiresAt: ref.expiresAt, providerExpiresAt: ref.providerExpiresAt, scope: ref.scope,
-    ...(ref.kind === undefined ? {} : { kind: ref.kind }), ...(ref.sha256 === undefined ? {} : { sha256: ref.sha256 }),
+    kind: ref.kind, sha256: ref.sha256,
     ...(ref.storage === undefined ? {} : { storage: ref.storage }) };
 }
 function sign(context: FileContext, ref: Omit<ProviderFileReference, 'signature'>): string {
@@ -53,8 +53,7 @@ function check(context: FileContext, refs: readonly ProviderFileReference[], act
       || ref.storage === 'inline' && !validInlineRef(context.profile.protocol, ref)
       || !Number.isSafeInteger(ref.bytes) || ref.bytes < 1 || ref.bytes > MAX_AI_UPLOAD_BYTES || !Number.isSafeInteger(ref.expiresAt)
       || ref.providerExpiresAt !== null && (!Number.isSafeInteger(ref.providerExpiresAt) || ref.expiresAt > ref.providerExpiresAt)
-      || (ref.kind === undefined) !== (ref.sha256 === undefined)
-      || ref.kind !== undefined && (!['image', 'audio', 'file'].includes(ref.kind) || typeof ref.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(ref.sha256))
+      || !['image', 'audio', 'file'].includes(ref.kind) || typeof ref.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(ref.sha256)
       || typeof ref.signature !== 'string' || !/^[a-f0-9]{64}$/.test(ref.signature)) throw new AiProtocolError('CONTINUATION_MISMATCH', undefined, false);
     const expected = sign(context, payload(ref));
     if (!timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(ref.signature, 'hex'))) throw new AiProtocolError('CONTINUATION_MISMATCH', undefined, false);
@@ -167,7 +166,7 @@ function inspectMedia(context: ProtocolContext, records: Record<string, unknown>
     }
     if (['input_image', 'input_file'].includes(String(item.type))) {
       const ref = ids.get(String(item.file_id));
-      if (!ref || ref.storage !== undefined || ref.kind !== undefined && ref.kind !== (item.type === 'input_image' ? 'image' : 'file')
+      if (!ref || ref.storage !== undefined || ref.kind !== (item.type === 'input_image' ? 'image' : 'file')
         || item.image_url !== undefined || item.file_data !== undefined || item.file_url !== undefined) throw new AiProtocolError('CONTINUATION_MISMATCH', undefined, false);
       used(ref);
     }
@@ -176,7 +175,7 @@ function inspectMedia(context: ProtocolContext, records: Record<string, unknown>
       const source = object(item.source);
       if (source.type !== 'file' || !ids.has(String(source.file_id))) throw new AiProtocolError('CONTINUATION_MISMATCH', undefined, false);
       const ref = ids.get(String(source.file_id))!;
-      if (ref.kind !== undefined && ref.kind !== (item.type === 'image' ? 'image' : 'file')) throw new AiProtocolError('CONTINUATION_MISMATCH', undefined, false);
+      if (ref.kind !== (item.type === 'image' ? 'image' : 'file')) throw new AiProtocolError('CONTINUATION_MISMATCH', undefined, false);
       used(ref);
     }
     if (item.inlineData !== undefined) throw new AiProtocolError('CONTINUATION_MISMATCH', undefined, false);
@@ -222,7 +221,7 @@ export async function rehydrateFiles(context: ProtocolContext, request: Generati
   if (!context.files.length || context.profile.protocol !== 'anthropic-messages' && !inlineImageTransport(context.profile)) return;
 
   check(context, context.files, true);
-  if (!resolve || context.files.some(ref => !ref.sha256 || !ref.kind)) throw new AiProtocolError('UNSUPPORTED', undefined, false);
+  if (!resolve) throw new AiProtocolError('UNSUPPORTED', undefined, false);
   if (!inlineImageTransport(context.profile) && context.profile.protocol === 'anthropic-messages' && context.profile.anthropicVersion !== undefined && context.profile.anthropicVersion !== '2026-10-21') throw new AiProtocolError('UNSUPPORTED', undefined, false);
   const occurrences = inspectMedia(context, request.continuation?.records ?? [], context.files);
   const newCount = request.messages.reduce((count, message) => count + message.content.filter(part => part.type !== 'text').length, 0);
@@ -230,7 +229,7 @@ export async function rehydrateFiles(context: ProtocolContext, request: Generati
   if (!Number.isSafeInteger(reservedBytes) || reservedBytes < 0) throw new AiProtocolError('TOO_LARGE', undefined, false);
   let total = reservedBytes;
   for (const ref of context.files) {
-    if (!ref.kind || !context.profile.capabilities.input.includes(ref.kind)
+    if (!context.profile.capabilities.input.includes(ref.kind)
       || ref.kind === 'image' && !imageMimes.includes(ref.mimeType)
       || ref.kind === 'file' && !['application/pdf', 'text/plain'].includes(ref.mimeType)
       || ref.kind === 'audio' && !acceptsAudio(context.profile.protocol, ref.mimeType)) throw new AiProtocolError('UNSUPPORTED', undefined, false);
@@ -239,11 +238,11 @@ export async function rehydrateFiles(context: ProtocolContext, request: Generati
   if (total > context.limits.requestBytes) throw new AiProtocolError('TOO_LARGE', undefined, false);
   for (const ref of context.files) {
     options.signal.throwIfAborted();
-    const restored = await abortable(Promise.resolve().then(() => { options.signal.throwIfAborted(); return resolve(ref.sha256!, options.signal); }), options.signal);
+    const restored = await abortable(Promise.resolve().then(() => { options.signal.throwIfAborted(); return resolve(ref.sha256, options.signal); }), options.signal);
     check(context, context.files, true);
     const bytes = restoredBytes(ref, restored);
     options.signal.throwIfAborted();
-    context.countMedia.set(ref.id, { type: ref.kind!, mimeType: ref.mimeType, bytes });
+    context.countMedia.set(ref.id, { type: ref.kind, mimeType: ref.mimeType, bytes });
   }
 }
 export function materializeInlineImages(context: ProtocolContext, records: Record<string, unknown>[]): Record<string, unknown>[] {
@@ -255,7 +254,7 @@ export function materializeInlineImages(context: ProtocolContext, records: Recor
   const encoded = new Map<string, { raw: string; dataUri: string }>();
   for (const ref of context.files) {
     if (ref.storage !== 'inline') throw new AiProtocolError('CONTINUATION_MISMATCH', undefined, false);
-    if (!ref.kind || !context.profile.capabilities.input.includes(ref.kind)) throw new AiProtocolError('UNSUPPORTED', undefined, false);
+    if (!context.profile.capabilities.input.includes(ref.kind)) throw new AiProtocolError('UNSUPPORTED', undefined, false);
     const restored = context.countMedia.get(ref.id);
     if (!restored) throw new AiProtocolError('CONTINUATION_MISMATCH', undefined, false);
     const bytes = restoredBytes(ref, restored);

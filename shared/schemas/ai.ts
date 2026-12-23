@@ -31,6 +31,11 @@ export const aiCustomHeadersSchema = z.record(
   const entries = Object.entries(record);
   return entries.length <= 16 && entries.every(([key]) => !forbiddenCustomHeaders.has(key.toLowerCase()));
 }, { message: 'INVALID_INPUT' });
+const forbiddenFetchHeaders = new Set(['host', 'content-length', 'transfer-encoding', 'connection', 'proxy-authorization', 'te', 'trailer', 'upgrade']);
+export const aiFetchHeadersSchema = z.record(
+  z.string().min(1).max(64).regex(/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/).refine(name => !forbiddenFetchHeaders.has(name.toLowerCase())),
+  z.string().max(2048).refine(value => !/[\r\n\0]/.test(value)),
+).refine(headers => Object.keys(headers).length <= 8);
 export const aiReasoningEffortSchema = z.enum(['low', 'medium', 'high', 'xhigh']);
 export type AiReasoningEffort = z.infer<typeof aiReasoningEffortSchema>;
 export const aiProviderSchema = z.strictObject({
@@ -155,26 +160,6 @@ export type AiSettings = z.infer<typeof aiSettingsSchema>;
 export const aiOutputTextLimits = Object.freeze({ characters: 30_720, bytes: 60_000 });
 export const aiTotalOutputTextLimits = Object.freeze({ characters: 120_000, bytes: 240_000 });
 export const aiInteractiveDailyRuns = 0;
-const legacyToolRenames: Readonly<Record<string, string>> = Object.freeze({
-  'sprites.status': 'sandbox.status',
-  'sprites.exec': 'sandbox.exec',
-  'sprites.upload': 'sandbox.upload',
-  'sprites.download': 'sandbox.download',
-});
-export function migrateLegacyToolId(tool: string): string {
-  return legacyToolRenames[tool] ?? tool;
-}
-export function migrateLegacyToolIds(tools: readonly unknown[]): unknown[] {
-  const seen = new Set<string>();
-  const out: unknown[] = [];
-  for (const item of tools) {
-    if (typeof item !== 'string') { out.push(item); continue; }
-    if (item === 'remind.snooze') continue;
-    const mapped = migrateLegacyToolId(item);
-    if (!seen.has(mapped)) { seen.add(mapped); out.push(mapped); }
-  }
-  return out;
-}
 export const aiDefaultTools: readonly string[] = Object.freeze([
   'ai.search', 'ai.fetch', 'ai.preset.invoke', 'ai.files.deliver', 'ai.ui.choices', 'ai.extensions.list',
   'ai.history.list', 'ai.history.search', 'ai.history.read',

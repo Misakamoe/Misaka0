@@ -1,11 +1,10 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import ssh2 from 'ssh2';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resources as locales } from '../shared/locales/index.js';
-import { migrateLegacyToolIds } from '../shared/schemas/ai.js';
 import { AppError } from '../src/errors.js';
 import type { SecretCipherPort } from '../src/modules/emby.js';
 import { SandboxService, type SandboxHttpRequest, type SandboxHttpTransport } from '../src/modules/sandbox.js';
@@ -89,7 +88,6 @@ describe('SandboxService', () => {
     });
     expect(service.requiresConfirmation()).toBe(false);
 
-    // Switching cloud provider without supplying a new token rejects enabling and does not reuse stale token
     await expect(service.updateConfig({
       revision: 1,
       provider: 'instabox',
@@ -99,7 +97,6 @@ describe('SandboxService', () => {
       requireConfirmation: false,
     })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
 
-    // Saving InstaBox and SSH preserves Fly Sprites name, URL and encrypted token independently
     const savedInsta = await service.updateConfig({
       revision: 1,
       provider: 'instabox',
@@ -345,9 +342,6 @@ describe('SandboxService', () => {
         expect(Object.hasOwn(locale.web.ai.toolPicker.groups, item.group)).toBe(true);
       }
     }
-    expect(migrateLegacyToolIds(['sprites.status', 'sprites.exec', 'sandbox.exec', 'sprites.upload', 'sprites.download', 'remind.snooze'])).toEqual([
-      'sandbox.status', 'sandbox.exec', 'sandbox.upload', 'sandbox.download',
-    ]);
   });
 
   it('supports InstaBox provider: testConnection, exec with cmd/argv/cwd/envs, auto-wake on 409, and token redaction', async () => {
@@ -531,7 +525,6 @@ describe('SandboxService', () => {
     });
     const { service } = await createService(vi.fn<SandboxHttpTransport>(), sshTransport);
 
-    // Rejects enabling SSH without host/user/auth
     await expect(service.updateConfig({
       revision: 0,
       provider: 'ssh',
@@ -545,7 +538,6 @@ describe('SandboxService', () => {
       sshAuthType: 'privateKey',
     })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
 
-    // Rejects invalid private key on save
     await expect(service.updateConfig({
       revision: 0,
       provider: 'ssh',
@@ -559,13 +551,11 @@ describe('SandboxService', () => {
       sshPrivateKey: 'not-a-valid-key',
     })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
 
-    // Generates Ed25519 keypair server-side without exposing private key
     const generated = await service.generateSshKey({ revision: 0 });
     expect(generated.revision).toBe(1);
     expect(generated.hasSshPrivateKey).toBe(true);
     expect(generated.sshPublicKey).toMatch(/^ssh-ed25519 [A-Za-z0-9+/=]+ misaka0$/);
 
-    // Enables SSH with LAN IP (192.168.1.20)
     const saved = await service.updateConfig({
       revision: 1,
       provider: 'ssh',
@@ -609,7 +599,6 @@ describe('SandboxService', () => {
       backend: 'Darwin arm64',
     });
 
-    // Switch to Tailscale IP + password auth with separate sshName (does not touch sandboxName)
     const pwSecret = 'SuperSecretSSHPass_99!';
     const updatedSsh = await service.updateConfig({
       revision: 2,
@@ -728,11 +717,9 @@ describe('SandboxService', () => {
     await service.initialize();
     registerSandboxActions(core.executor, service);
 
-    // Non-superadmin cannot trigger ssh keygen
     expect(await core.executor.execute(invocation({ source: 'http', actorId: 99, chat: { id: 99, type: 'private' } }), 'sandbox.ssh.keygen', { revision: 0 }))
       .toMatchObject({ status: 'rejected', error: { code: 'FORBIDDEN' } });
 
-    // Superadmin generates Ed25519 key via ActionExecutor
     const keygenResult = await core.executor.execute(invocation({ source: 'http' }), 'sandbox.ssh.keygen', { revision: 0 });
     expect(keygenResult.status).toBe('succeeded');
     if (keygenResult.status !== 'succeeded') throw new Error('Expected keygen success');
@@ -765,7 +752,6 @@ describe('SandboxService', () => {
       hostFingerprint: expectedHostFp,
     });
 
-    // Pin exact fingerprint and verify exec succeeds
     await service.updateConfig({
       revision: 2,
       provider: 'ssh',
@@ -779,7 +765,6 @@ describe('SandboxService', () => {
     expect(ran.exitCode).toBe(0);
     expect(ran.stdout).toContain('whoami');
 
-    // Mismatched fingerprint must be rejected with FORBIDDEN
     await service.updateConfig({
       revision: 3,
       provider: 'ssh',
@@ -791,7 +776,6 @@ describe('SandboxService', () => {
     });
     await expect(service.testConnection(new AbortController().signal)).rejects.toMatchObject({ code: 'FORBIDDEN' });
 
-    // Switch to password auth with valid fingerprint and verify redaction
     await service.updateConfig({
       revision: 4,
       provider: 'ssh',
@@ -821,13 +805,11 @@ describe('SandboxService', () => {
 
     const transport: SandboxHttpTransport = async req => {
       httpCalls.push({ method: req.method, path: req.url.pathname, query: req.url.search });
-      // Fly Sprites upload
       if (req.method === 'PUT' && req.url.pathname === '/v1/sprites/box/fs/write') {
         const p = req.url.searchParams.get('path') ?? '';
         storedFiles.set(`sprites:${p}`, Buffer.from(req.body ?? Buffer.alloc(0)));
         return { status: 200, headers: { 'content-type': 'application/json' }, body: Buffer.from('{}') };
       }
-      // Fly Sprites download via exec
       if (req.method === 'POST' && req.url.pathname === '/v1/sprites/box/exec') {
         const parsed = JSON.parse(Buffer.from(req.body!).toString('utf8')) as { command?: string };
         const cmd = parsed.command ?? '';
@@ -851,7 +833,6 @@ describe('SandboxService', () => {
           body: Buffer.from(`${JSON.stringify({ type: 'exec', exit_status: 0, stdout: `OK:${data.byteLength}\n${data.toString('base64')}`, stderr: '' })}\n`),
         };
       }
-      // InstaBox: GET by name returns m_... ID; /files and /files/content strictly require m_... ID (404 on name)
       const instaboxId = 'm_abcdefghijklmnopqrstuvwxyz';
       if (req.method === 'GET' && req.url.pathname === '/v1/machines/ibx') {
         return {
@@ -917,7 +898,6 @@ describe('SandboxService', () => {
       },
     });
 
-    // 1) Fly Sprites: upload inline UTF-8, download single-shot, download chunked >7 MiB, missing file -> NOT_FOUND
     await service.updateConfig({ revision: 0, provider: 'sprites', enabled: true, sandboxName: 'box', token: 'tok-sprites', timeoutMs: 30_000, requireConfirmation: false });
     const upSprites = await core.executor.execute(invocation({ source: 'ai' }), 'sandbox.upload', { path: '/tmp/hello.txt', content: 'hello sandbox' });
     expect(upSprites).toMatchObject({ status: 'succeeded', data: { sandboxName: 'box', path: '/tmp/hello.txt', bytes: 13 } });
@@ -936,7 +916,6 @@ describe('SandboxService', () => {
     expect(await core.executor.execute(invocation({ source: 'ai' }), 'sandbox.download', { path: '/tmp/missing.bin' }))
       .toMatchObject({ status: 'failed', error: { code: 'NOT_FOUND' } });
 
-    // 2) InstaBox: auto-wake on 409 + relative path normalization + reference binary upload & download
     await service.updateConfig({ revision: 1, provider: 'instabox', enabled: true, sandboxName: 'ibx', token: 'ibk_test', timeoutMs: 30_000, requireConfirmation: false });
     const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
     cachedArtifacts.set('user-ref-1', { name: 'photo.png', mimeType: 'image/png', bytes: pngBytes });
@@ -947,7 +926,6 @@ describe('SandboxService', () => {
     const downIbx = await core.executor.execute(invocation({ source: 'ai' }), 'sandbox.download', { path: 'in/photo.png', filename: 'chart.png' });
     expect(downIbx).toMatchObject({ status: 'succeeded', data: { sandboxName: 'ibx', path: '/data/home/in/photo.png', name: 'chart.png', mimeType: 'image/png', size: pngBytes.byteLength } });
 
-    // 3) SSH SFTP + confirmation gating + private superadmin only
     await service.updateConfig({
       revision: 2, provider: 'ssh', enabled: true, sshName: 'my-ssh', sshHost: '10.0.0.5', sshPort: 22,
       sshUsername: 'dev', sshAuthType: 'password', sshPassword: 'pw', timeoutMs: 30_000, requireConfirmation: true,
@@ -964,71 +942,9 @@ describe('SandboxService', () => {
     expect(await core.executor.confirm(invocation(), pendingDown.confirmation.token))
       .toMatchObject({ status: 'succeeded', data: { sandboxName: 'my-ssh', path: '/home/dev/note.md', name: 'note.md', mimeType: 'text/markdown', size: 4 } });
 
-    // Ordinary user and groups are forbidden
     expect(await core.executor.execute(invocation({ source: 'ai', actorId: 99, chat: { id: 99, type: 'private' } }), 'sandbox.upload', { path: '/tmp/a', content: 'x' }))
       .toMatchObject({ status: 'rejected', error: { code: 'FORBIDDEN' } });
     expect(await core.executor.execute(invocation({ source: 'ai', chat: { id: -1001, type: 'group' } }), 'sandbox.download', { path: '/tmp/a' }))
       .toMatchObject({ status: 'rejected', error: { code: 'FORBIDDEN' } });
-  });
-
-  it('migrates legacy sprites.json (spriteName + module:sprites ciphers) to sandbox.json and module:sandbox seamlessly', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'misaka-sandbox-migrate-'));
-    cleanups.push(() => rm(dir, { recursive: true, force: true }));
-    const storage = new JsonStorage(dir);
-    await storage.initialize();
-
-    const legacyToken = 'ibk_legacy_secret_token';
-    const legacyDoc = {
-      schema_version: 1,
-      revision: 3,
-      provider: 'instabox',
-      enabled: true,
-      apiBaseUrl: 'https://api.instabox.sh',
-      spriteName: 'legacy-box',
-      timeoutMs: 45_000,
-      requireConfirmation: false,
-      tokenCipher: stubCipher.seal(legacyToken, 'module:sprites', 'api_token'),
-      instaboxProfile: {
-        name: 'legacy-box',
-        apiBaseUrl: 'https://api.instabox.sh',
-        tokenCipher: stubCipher.seal(legacyToken, 'module:sprites', 'api_token'),
-      },
-      sshPasswordCipher: stubCipher.seal('legacy-pw', 'module:sprites', 'ssh_password'),
-    };
-    await writeFile(join(dir, 'sprites.json'), JSON.stringify(legacyDoc, null, 2), { mode: 0o600 });
-
-    let observedApiKey = '';
-    const transport: SandboxHttpTransport = async req => {
-      observedApiKey = req.headers?.['x-api-key'] ?? '';
-      return { status: 200, headers: { 'content-type': 'application/json' }, body: Buffer.from(JSON.stringify({ state: 'running', templateId: 'universal' })) };
-    };
-    const service = new SandboxService({ storage, cipher: stubCipher, transport });
-    await service.initialize();
-
-    // Even before migrateLegacySecrets, reading & decrypting via legacy fallback works
-    expect(service.config()).toMatchObject({
-      revision: 3,
-      provider: 'instabox',
-      enabled: true,
-      sandboxName: 'legacy-box',
-      hasToken: true,
-      hasSshPassword: true,
-    });
-    const testedBefore = await service.testConnection(new AbortController().signal);
-    expect(testedBefore).toMatchObject({ ok: true, provider: 'instabox', sandboxName: 'legacy-box', status: 'running' });
-    expect(observedApiKey).toBe(legacyToken);
-
-    // migrateLegacySecrets re-seals all legacy ciphers under module:sandbox into sandbox.json
-    await service.migrateLegacySecrets();
-    const persisted = JSON.parse(await readFile(join(dir, 'sandbox.json'), 'utf8')) as Record<string, unknown>;
-    expect(persisted.sandboxName).toBe('legacy-box');
-    expect(persisted.spriteName).toBeUndefined();
-    expect(String(persisted.tokenCipher)).toContain('enc:module:sandbox:api_token:');
-    expect(String((persisted.instaboxProfile as Record<string, unknown>).tokenCipher)).toContain('enc:module:sandbox:api_token:');
-    expect(String(persisted.sshPasswordCipher)).toContain('enc:module:sandbox:ssh_password:');
-
-    // Subsequent testConnection works strictly with module:sandbox ciphers
-    const testedAfter = await service.testConnection(new AbortController().signal);
-    expect(testedAfter).toMatchObject({ ok: true, sandboxName: 'legacy-box', status: 'running' });
   });
 });
