@@ -821,7 +821,10 @@
       "invalidInterval": "请输入 5 到 43200 之间的整数分钟数",
       "invalidCron": "Cron 表达式格式无效（需为标准 5 段格式，如 0 9 * * 1-5）",
       "invalidMaxRuns": "最大执行次数需为 1 到 100000 的整数",
-      "invalidTarget": "请选择有效的投递目标"
+      "invalidTarget": "请选择有效的投递目标",
+      "conversationModeLabel": "会话上下文",
+      "conversationModeIsolated": "独立新会话（默认）",
+      "conversationModeActive": "当前活跃会话（继承上下文）"
     }
   },
   "auth": {

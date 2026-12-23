@@ -47,6 +47,7 @@ export interface AiAutomationRun {
   id: string;
   occurrenceId: string;
   allowedTools: string[];
+  conversationMode?: 'isolated' | 'active';
   maxInputTokens?: number;
   maxOutputTokens?: number;
 }
@@ -125,7 +126,7 @@ export class AiAutomations {
       id: 'ai.automations.create',
       input: automationCreateSchema,
       output: automationViewSchema,
-      aiDescription: 'Create a scheduled AI automation in the current chat/topic (requires confirmation). Trigger kinds: once (at, timeZone), interval (minutes, optional startAt, timeZone), daily (time HH:MM, timeZone), weekly (days 0..6, time HH:MM, timeZone), cron (5-field expression, timeZone), event (event, cooldownMinutes, timeZone). Optional: tools (list of allowed tool IDs), expiresAt, maxRuns, maxInputTokens, maxOutputTokens.',
+      aiDescription: 'Create a scheduled AI automation in the current chat/topic (requires confirmation). Trigger kinds: once (at, timeZone), interval (minutes, optional startAt, timeZone), daily (time HH:MM, timeZone), weekly (days 0..6, time HH:MM, timeZone), cron (5-field expression, timeZone), event (event, cooldownMinutes, timeZone). Optional: conversationMode ("isolated" default dedicated thread, or "active" to wake inside the current active conversation with full prior context), tools (list of allowed tool IDs), expiresAt, maxRuns, maxInputTokens, maxOutputTokens.',
       effect: 'write',
       target: validatedTarget,
       execute: (input, context) => this.create(context, input.definition),
@@ -779,6 +780,7 @@ export class AiAutomations {
           id: record.id,
           occurrenceId: active.occurrenceId,
           allowedTools: [...job.definition.tools],
+          ...(job.definition.conversationMode ? { conversationMode: job.definition.conversationMode } : {}),
           ...(job.definition.maxInputTokens != null ? { maxInputTokens: job.definition.maxInputTokens } : {}),
           ...(job.definition.maxOutputTokens != null ? { maxOutputTokens: job.definition.maxOutputTokens } : {}),
         }, active.controller.signal);

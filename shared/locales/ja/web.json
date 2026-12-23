@@ -821,7 +821,10 @@
       "invalidInterval": "5〜43200 の整数（分）を入力してください",
       "invalidCron": "5 フィールドの有効な Cron 式を入力してください（例：0 9 * * 1-5）",
       "invalidMaxRuns": "最大実行回数は 1〜100000 の整数で指定してください",
-      "invalidTarget": "有効な配信先を選択してください"
+      "invalidTarget": "有効な配信先を選択してください",
+      "conversationModeLabel": "会話コンテキスト",
+      "conversationModeIsolated": "専用スレッド（分離・デフォルト）",
+      "conversationModeActive": "現在のアクティブ会話（文脈を継続）"
     }
   },
   "auth": {

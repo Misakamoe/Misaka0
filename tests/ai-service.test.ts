@@ -2223,4 +2223,65 @@ describe('search readiness, accounting and real model roundtrips', () => {
       },
     });
   });
+
+  it('applies per-request token limits to multi-step automations and supports active conversationMode', async () => {
+    const selected = settings(['ai.automations.create', 'ai.automations.run', 'ai.memory.read']);
+    selected.presets[0]!.budget.maxInputTokens = 10_000;
+    selected.presets[0]!.budget.maxOutputTokens = 1000;
+    const f = await fixture({ settings: selected });
+    f.ai.startBackground();
+    const ctx = alice();
+
+    // Seed prior turn in the active conversation
+    f.generate.mockResolvedValueOnce(final('Noted your project context.'));
+    const initial = await start(f, ctx, { text: 'Remember we are testing mailbox wake-up for project Orion.' });
+    await settled(f, initial.runId, ctx, 'completed');
+
+    // Create a real automation with conversationMode: 'active' and maxInputTokens: 10000
+    const created = await f.executor.execute<{ id: string; revision: number; conversationMode?: string }>(ctx, 'ai.automations.create', {
+      definition: {
+        title: 'Mail wake-up',
+        instruction: 'New mail arrived, check memory and reply.',
+        trigger: { kind: 'event', event: 'mail.received', cooldownMinutes: 5, timeZone: 'UTC' },
+        conversationMode: 'active',
+        tools: ['ai.memory.read'],
+        maxRuns: 1,
+        maxInputTokens: 10_000,
+      },
+    });
+    expect(created.status).toBe('pending_confirmation');
+    if (created.status !== 'pending_confirmation') throw new Error('Expected confirmation');
+    const confirmed = data(await f.executor.confirm<{ id: string; revision: number; conversationMode?: string }>(ctx, created.confirmation.token));
+    expect(confirmed.conversationMode).toBe('active');
+
+    // Automation runs inside the active conversation across 2 tool steps where cumulative inputTokens (7000 + 7500 = 14500)
+    // exceeds maxInputTokens (10000), but each individual request is within 10000.
+    const seenMessages: string[] = [];
+    const done = Promise.withResolvers<void>();
+    f.generate
+      .mockImplementationOnce(async req => {
+        seenMessages.push(JSON.stringify(req.messages));
+        expect(req.maxInputTokens).toBe(10_000);
+        return { ...calls(req, [{ action: 'ai.memory.read', arguments: { scope: 'user' } }]), usage: { inputTokens: 7000, outputTokens: 200, billable: true } };
+      })
+      .mockImplementationOnce(async req => {
+        expect(req.maxInputTokens).toBe(10_000);
+        done.resolve();
+        return { ...final('Email checked with Orion context.'), usage: { inputTokens: 7500, outputTokens: 200, billable: true } };
+      });
+
+    f.ai.emitModuleEvent('mail.received', 'msg-orion-1', aiScope(ctx));
+    await done.promise;
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      const turns = f.store.conversationRecent(aiScope(ctx), initial.conversationId, 20);
+      if (turns.some(turn => turn.content.includes('Email checked with Orion context.'))) break;
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+
+    expect(f.delivery.failed.mock.calls).toEqual([]);
+    expect(seenMessages[0]).toContain('project Orion');
+    const turns = f.store.conversationRecent(aiScope(ctx), initial.conversationId, 20);
+    expect(turns.some(turn => turn.content.includes('Email checked with Orion context.'))).toBe(true);
+  });
 });

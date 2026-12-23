@@ -821,7 +821,10 @@
       "invalidInterval": "Enter an integer between 5 and 43200 minutes",
       "invalidCron": "Invalid 5-field cron expression (e.g. 0 9 * * 1-5)",
       "invalidMaxRuns": "Max runs must be an integer between 1 and 100000",
-      "invalidTarget": "Please choose a valid delivery target"
+      "invalidTarget": "Please choose a valid delivery target",
+      "conversationModeLabel": "Conversation context",
+      "conversationModeIsolated": "Dedicated thread (isolated)",
+      "conversationModeActive": "Current active conversation"
     }
   },
   "auth": {

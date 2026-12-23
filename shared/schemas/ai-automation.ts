@@ -63,10 +63,14 @@ export const automationTriggerSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('event'), event: z.enum(aiModuleEvents), cooldownMinutes: z.number().int().min(5).max(43_200), timeZone }),
 ]);
 
+export const automationConversationModeSchema = z.enum(['isolated', 'active']);
+export type AutomationConversationMode = z.infer<typeof automationConversationModeSchema>;
+
 export const automationDefinitionSchema = z.strictObject({
   title: z.string().trim().min(1).max(80),
   instruction: z.string().trim().min(1).max(4000),
   trigger: automationTriggerSchema,
+  conversationMode: automationConversationModeSchema.optional(),
   tools: z.array(z.string().regex(/^[a-z][a-z0-9_.]{1,63}$/)).max(48).refine(values => new Set(values).size === values.length).default([]),
   expiresAt: timestamp.nullable().optional(),
   maxRuns: z.number().int().min(1).max(100_000).nullable().optional(),
@@ -84,6 +88,7 @@ export const automationViewSchema = z.strictObject({
   title: z.string().max(80),
   instruction: z.string().max(4000),
   trigger: automationTriggerSchema,
+  conversationMode: automationConversationModeSchema.optional(),
   tools: z.array(z.string()).max(48),
   expiresAt: timestamp.nullable(),
   maxRuns: z.number().int().nullable(),

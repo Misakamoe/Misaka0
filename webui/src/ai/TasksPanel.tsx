@@ -6,6 +6,7 @@ import {
   isValidCronExpression,
   type AdminAutomationTarget,
   type AiModuleEvent,
+  type AutomationConversationMode,
   type AutomationDefinition,
   type AutomationTrigger,
   type AutomationView,
@@ -34,6 +35,7 @@ interface TaskDraft {
   threadId: string;
   title: string;
   instruction: string;
+  conversationMode: AutomationConversationMode;
   triggerKind: TriggerKind;
   time: string;
   days: number[];
@@ -96,6 +98,7 @@ function emptyDraft(timeZone: string): TaskDraft {
     threadId: '',
     title: '',
     instruction: '',
+    conversationMode: 'isolated',
     triggerKind: 'daily',
     time: '09:00',
     days: [1, 2, 3, 4, 5],
@@ -116,6 +119,7 @@ function draftFromView(item: AutomationView): TaskDraft {
   base.revision = item.revision;
   base.title = item.title;
   base.instruction = item.instruction;
+  base.conversationMode = item.conversationMode ?? 'isolated';
   base.triggerKind = item.trigger.kind;
   base.timeZone = item.trigger.timeZone;
   base.maxRuns = item.maxRuns != null ? String(item.maxRuns) : '';
@@ -295,6 +299,7 @@ export function TasksPanel({
       title,
       instruction,
       trigger,
+      ...(form.conversationMode === 'active' ? { conversationMode: 'active' as const } : {}),
       tools: form.tools ?? inheritPresetTools(settings),
       maxRuns,
       expiresAt,
@@ -448,6 +453,14 @@ export function TasksPanel({
         </div>}
 
         <div>
+          <label htmlFor="ai-task-conv-mode">{t('ai.tasks.conversationModeLabel')}</label>
+          <MiuixSelect id="ai-task-conv-mode" value={draft.conversationMode} disabled={disabled || busy} options={[
+            { value: 'isolated', label: t('ai.tasks.conversationModeIsolated') },
+            { value: 'active', label: t('ai.tasks.conversationModeActive') },
+          ]} onChange={next => setDraft({ ...draft, conversationMode: next as AutomationConversationMode })} />
+        </div>
+
+        <div>
           <label htmlFor="ai-task-max-runs">{t('ai.tasks.maxRunsLabel')}</label>
           <input id="ai-task-max-runs" type="number" min={1} max={100000} value={draft.maxRuns} placeholder={t('ai.tasks.unlimitedPlaceholder')}
             onChange={e => setDraft({ ...draft, maxRuns: e.target.value })} />
@@ -480,6 +493,7 @@ export function TasksPanel({
                 {t(`ai.tasks.states.${item.state}`)}
               </span>
               <span className="ai-pill">{formatTrigger(item.trigger)}</span>
+              {item.conversationMode === 'active' && <span className="ai-pill ok">{t('ai.tasks.conversationModeActive')}</span>}
             </div>
             <div className="ai-overview-actions">
               <button type="button" className="primary" disabled={disabled || busy}
