@@ -170,11 +170,16 @@ export class SkillBundleStore {
 
   private directory(): Promise<FileHandle> {
     if (this.closed) throw new ExtensionError('EXTENSION_UNAVAILABLE');
-    return this.root ??= (async () => {
-      const parent = await rootedDirectory(this.dataDir);
-      try { return await childDirectory(parent, 'skills', true); }
-      finally { await parent.close(); }
-    })();
+    if (!this.root) {
+      const pending = (async () => {
+        const parent = await rootedDirectory(this.dataDir);
+        try { return await childDirectory(parent, 'skills', true); }
+        finally { await parent.close(); }
+      })();
+      pending.catch(() => { if (this.root === pending) this.root = undefined; });
+      this.root = pending;
+    }
+    return this.root;
   }
 
   private async index(directory: FileHandle) {

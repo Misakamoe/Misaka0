@@ -1098,7 +1098,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       const runId = (started.data as { runId?: unknown } | undefined)?.runId;
       if (typeof runId === 'string' && runId) rememberTriggerMessage(runId, triggerMessageId);
     }
-    if (started.status === 'rejected' && started.error.code === 'CONFLICT' && deps.ai.hasBlockingRun?.(ctx)) {
+    if ((started.status === 'rejected' || started.status === 'failed') && started.error.code === 'CONFLICT' && deps.ai.hasBlockingRun?.(ctx)) {
       const t = translator(ctx.language);
       await send(ctx, usageContent(t('bot:ai.blockedPending')), [{ label: t('bot:ai.stop'), action: 'ai.run.stop', input: {}, style: 'danger' }]);
       return;

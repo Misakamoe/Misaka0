@@ -53,16 +53,18 @@ async function downloadTelegramImage(bot: Bot, token: string, fileId: string, si
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
+  let completed = false;
   try {
     for (;;) {
       const part = await reader.read();
       throwIfAborted(reqSignal);
-      if (part.done) break;
+      if (part.done) { completed = true; break; }
       total += part.value.byteLength;
       if (total > MAX_TELEGRAM_IMAGE_BYTES) throw new AppError('CAPACITY');
       chunks.push(part.value);
     }
   } finally {
+    if (!completed) await reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }
   const out = new Uint8Array(total);

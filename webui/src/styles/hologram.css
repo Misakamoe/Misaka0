@@ -179,6 +179,22 @@
 }
 
 
+.bento-card,
+.module-card,
+.log-line,
+.authorize-form,
+.empty-state,
+.preferences-form,
+.ai-overview,
+.ai-card,
+.ai-form-card,
+.ai-tool-group,
+.dialog-card,
+.login-main,
+.telemetry-card {
+  overflow: clip;
+}
+
 .table-scroll,
 .bento-card,
 .module-card,
@@ -194,7 +210,6 @@
 .login-main,
 .telemetry-card {
   position: relative;
-  overflow: clip;
   border: 1px solid var(--glass-border);
   border-radius: 4px 18px 4px 18px;
   background-color: transparent;
@@ -969,6 +984,7 @@ nav button[aria-current='page'] {
     border-radius: 4px 14px 4px 14px;
   }
   .table-scroll {
+    overflow: visible;
     background: transparent;
     border: 0;
     box-shadow: none;

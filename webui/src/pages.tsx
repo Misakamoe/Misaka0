@@ -313,7 +313,7 @@ export function StatusPage({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: st
           <span className="bento-label">{t('status.aiTokens')}</span>
           <span className="bento-sub mono">{t('status.aiTokensDetail', { input: num(data.ai.inputTokens), output: num(data.ai.outputTokens) })}</span>
         </div>
-        <div className="bento-num bento-num-lg mono">
+        <div className="bento-num mono">
           <RollingNumber value={aiTotalTokens} language={i18n.language} />
         </div>
         <RailgunArc totalTokens={aiTotalTokens} active={aiTotalTokens > 0} />
@@ -340,6 +340,10 @@ export function GroupsPage({ onDirty, timeZone = DEFAULT_BOT_TIME_ZONE }: { onDi
   const { t, i18n } = useTranslation();
   const [page, setPage] = useState(0);
   const { data, error: loadError, refresh } = useResource<GroupPage>(`/api/groups?page=${page}`);
+  useEffect(() => {
+    if (!data || data.items.length > 0 || data.total === 0 || page === 0) return;
+    setPage(Math.max(0, Math.ceil(data.total / data.pageSize) - 1));
+  }, [data, page]);
   const [chatId, setChatId] = useState('');
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);

@@ -95,9 +95,14 @@ async function defaultSauceTransport(input: SauceHttpRequest): Promise<SauceHttp
   }
   throwIfAborted(input.signal);
   const signal = AbortSignal.any([input.signal, AbortSignal.timeout(input.timeoutMs ?? DEFAULT_TIMEOUT_MS)]);
-  let addresses = await resolveFeedAddresses(input.url.hostname, signal);
-  if (addresses.some(a => !publicAddress(a.address))) {
-    addresses = await resolvePublicAddresses(input.url.hostname, signal);
+  let addresses;
+  try {
+    addresses = await resolveFeedAddresses(input.url.hostname, signal);
+    if (addresses.some(a => !publicAddress(a.address))) {
+      addresses = await resolvePublicAddresses(input.url.hostname, signal);
+    }
+  } catch {
+    throw new AppError(input.signal.aborted ? 'CANCELLED' : signal.aborted ? 'TIMEOUT' : 'UNAVAILABLE');
   }
   if (!addresses.length || addresses.some(a => !publicAddress(a.address))) {
     throw new AppError('UNAVAILABLE');
@@ -454,11 +459,16 @@ export class SauceService {
     const collected: SauceMatch[] = [];
 
     const runEngine = async (engine: 'tracemoe' | 'saucenao' | 'iqdb') => {
+      throwIfAborted(context.signal);
       if (engine === 'saucenao') {
         if (!saucenaoKey) { warnings.push('saucenao_key_missing'); return; }
         enginesUsed.push('saucenao');
         try { collected.push(...await this.querySauceNao(bytes, mimeType, saucenaoKey, context.signal)); }
-        catch (err) { warnings.push(err instanceof AppError && err.code === 'RATE_LIMITED' ? 'saucenao_rate_limited' : 'saucenao_unavailable'); }
+        catch (err) {
+          throwIfAborted(context.signal);
+          if (err instanceof AppError && err.code === 'CANCELLED') throw err;
+          warnings.push(err instanceof AppError && err.code === 'RATE_LIMITED' ? 'saucenao_rate_limited' : 'saucenao_unavailable');
+        }
         return;
       }
       if (engine === 'tracemoe') {
@@ -467,12 +477,20 @@ export class SauceService {
           const hits = await this.queryTraceMoe(bytes, mimeType, tracemoeKey, context.signal);
 
           collected.push(...(mode === 'auto' ? hits.filter(h => h.similarity >= 90) : hits));
-        } catch (err) { warnings.push(err instanceof AppError && err.code === 'RATE_LIMITED' ? 'tracemoe_rate_limited' : 'tracemoe_unavailable'); }
+        } catch (err) {
+          throwIfAborted(context.signal);
+          if (err instanceof AppError && err.code === 'CANCELLED') throw err;
+          warnings.push(err instanceof AppError && err.code === 'RATE_LIMITED' ? 'tracemoe_rate_limited' : 'tracemoe_unavailable');
+        }
         return;
       }
       enginesUsed.push('iqdb');
       try { collected.push(...await this.queryIqdb(bytes, mimeType, context.signal)); }
-      catch { warnings.push('iqdb_unavailable'); }
+      catch (err) {
+        throwIfAborted(context.signal);
+        if (err instanceof AppError && err.code === 'CANCELLED') throw err;
+        warnings.push('iqdb_unavailable');
+      }
     };
 
     if (mode === 'tracemoe') {

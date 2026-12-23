@@ -111,7 +111,7 @@ export function createAgentExtensions(options: AgentExtensionDependencies) {
   let stopped = false;
   let active: { context: InvocationContext; actionId: string; revision: number; admin: boolean; controller: AbortController;
     binding?: { url: string; approvedOrigin: string; credentialRef?: string; scope: ExtensionScope }; secrets: string[];
-    commandMcpSetting?: AiMcpSetting } | undefined;
+    commandMcpSetting?: AiMcpSetting; mcpProfileId?: string } | undefined;
   const now = options.now ?? Date.now;
 
   const guard = () => {
@@ -186,9 +186,11 @@ export function createAgentExtensions(options: AgentExtensionDependencies) {
   };
   const mcp = new McpService({ profiles: () => {
     const snapshot = options.settings();
-    return snapshot.settings.enabled
-      ? (snapshot.settings.mcp ?? []).filter(profile => profile.enabled && profile.scope).map(setting => mcpProfile(setting, resolveConfiguredSecret))
-      : [];
+    if (!snapshot.settings.enabled) return [];
+    const targetId = active?.mcpProfileId;
+    return (snapshot.settings.mcp ?? [])
+      .filter(profile => profile.enabled && profile.scope && (!targetId || profile.id === targetId))
+      .map(setting => mcpProfile(setting, resolveConfiguredSecret));
   }, transport, sse: sseTransport, stdio: runCommandMcpStdio, now });
 
   const redacted = (text: string): string => {
@@ -239,6 +241,7 @@ export function createAgentExtensions(options: AgentExtensionDependencies) {
     guard();
     const setting = options.settings().settings.mcp?.find(profile => profile.id === id && profile.enabled);
     if (!setting?.scope || extensionJson(extensionScopeKey(setting.scope)) !== extensionJson(currentScope())) throw new AppError('FORBIDDEN');
+    if (active) active.mcpProfileId = id;
     const profile = mcpProfile(setting, resolveConfiguredSecret);
     if (profile.transport === 'stdio') {
       if (active) active.commandMcpSetting = structuredClone(setting);

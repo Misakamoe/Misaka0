@@ -178,7 +178,7 @@ export function App() {
       {page === 'settings' && <SettingsPage onDirty={setDirty} onSaved={(preference) => { setAuth({ state: 'authenticated', me: { ...auth.me, ...preference } }); void i18n.changeLanguage(preference.resolvedLanguage); }} />}
       {page === 'ai' && <Suspense fallback={<p role="status">{t('state.loading')}</p>}><AiAdminPage onDirty={setDirty} clearSensitive={logout || destination !== undefined} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} currentUser={auth.me.user} /></Suspense>}
       {page === 'modules' && (moduleId ? <>
-        <Suspense fallback={<p role="status">{t('state.loading')}</p>}><ModuleConfigPage moduleId={moduleId} onDirty={setDirty} /></Suspense>
+        <Suspense fallback={<p role="status">{t('state.loading')}</p>}><ModuleConfigPage moduleId={moduleId} onDirty={setDirty} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} /></Suspense>
         <PageActions>
           <button type="button" className="fab-btn" title={t('modules.back')} aria-label={t('modules.back')} onClick={() => navigate('modules')}>
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15.5 10h-11M9 5.5L4.5 10 9 14.5" /></svg>

@@ -326,22 +326,21 @@ export class ActionExecutor {
         if (result.status === 'succeeded') result.replayed = true;
         return result as ActionResult<T>;
       }
+      const needsConfirm = this.needsConfirmation(action, context, input);
       const reservedBytes = MAX_ACTION_BYTES + Buffer.byteLength(canonicalInput) + Buffer.byteLength(key) + 256;
       const reserve = this.capacity > 16 && this.byteCapacity >= 4 * MAX_ACTION_BYTES && !CONTROL_ACTIONS.has(id);
       const countLimit = this.capacity - (reserve ? Math.min(64, Math.floor(this.capacity / 8)) : 0);
       const byteLimit = this.byteCapacity - (reserve ? Math.min(1_048_576, Math.floor(this.byteCapacity / 4)) : 0);
       if (this.executions.size >= countLimit || this.retainedBytes + reservedBytes > byteLimit) throw new AppError('CAPACITY');
+      const promise = needsConfirm ? Promise.resolve(this.approval(context, action, input)) : this.run(action, context, input);
       this.retainedBytes += reservedBytes;
-      const promise = this.needsConfirmation(action, context, input)
-        ? Promise.resolve().then(() => this.approval(context, action, input))
-        : this.run(action, context, input);
       const record: Execution = { fingerprint, promise, expires: this.now() + 600_000, active: true, bytes: reservedBytes };
       this.executions.set(key, record);
       this.scheduleExpiry();
       let finalBytes = 256;
       try {
         const result = await promise;
-        finalBytes += Buffer.byteLength(canonical(result)) + Buffer.byteLength(key);
+        finalBytes += (result.status === 'succeeded' ? Buffer.byteLength(canonical(result.data)) + 128 : Buffer.byteLength(canonical(result))) + Buffer.byteLength(key);
         return structuredClone(result) as ActionResult<T>;
       } finally {
         this.retainedBytes -= record.bytes - finalBytes;
@@ -407,7 +406,7 @@ export class ActionExecutor {
       const root = action.id.includes('.') ? action.id.split('.')[0]! : '';
       let group = 'other';
       if (root === 'core' || root === 'modules' || root === 'groups' || root === 'telegram') group = 'core';
-      else if (['alias', 'rss', 'rate', 'weather', 'sticker', 'subconv', 'relay', 'remind', 'emby', 'sauce'].includes(root)) group = root;
+      else if (['alias', 'rss', 'rate', 'weather', 'sticker', 'subconv', 'relay', 'shuo', 'remind', 'emby', 'sauce'].includes(root)) group = root;
       else if (action.id === 'ai.search' || action.id === 'ai.fetch') group = 'search';
       else if (action.id.startsWith('ai.memory.')) group = 'memory';
       else if (action.id.startsWith('ai.automation') || action.id.startsWith('ai.jobs')) group = 'automation';
@@ -606,7 +605,10 @@ export class ActionExecutor {
   }
 
   private checkApproval(context: InvocationContext, item: Approval | undefined): asserts item is Approval {
-    if (!item || item.actorId !== context.actorId || item.botId !== context.botId
+    const anonymousGroupAdmin = Boolean(
+      item && item.actorId === 1087968824 && item.source === 'telegram' && item.chatId < 0 && item.action.permission === 'chat_manager',
+    );
+    if (!item || (item.actorId !== context.actorId && !anonymousGroupAdmin) || item.botId !== context.botId
       || item.source !== context.source || context.source === 'ai' || item.chatId !== context.chat.id || item.threadId !== context.chat.threadId
       || item.expires <= this.now() || item.groupRevisions.some(group => group.revision !== this.services.access.groupRevision(group.chatId))
       || item.settingsRevision !== undefined && item.settingsRevision !== this.services.configuration.settings().revision

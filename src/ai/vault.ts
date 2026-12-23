@@ -58,6 +58,8 @@ export async function loadAiMasterKey(directory: string, explicit?: string): Pro
   finally { generated?.fill(0); if (temporary) await rm(temporary, { recursive: true, force: true }); }
 }
 
+const MAX_ENVELOPE_CHARS = 1_500_000;
+
 export class AiCipher {
   #key: Buffer;
   #closed = false;
@@ -72,12 +74,14 @@ export class AiCipher {
     const cipher = createCipheriv('aes-256-gcm', this.#key, nonce);
     cipher.setAAD(Buffer.from(JSON.stringify(['misaka-ai', 1, owner, purpose])));
     const ciphertext = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
-    return `v1.${nonce.toString('base64url')}.${ciphertext.toString('base64url')}.${cipher.getAuthTag().toString('base64url')}`;
+    const envelope = `v1.${nonce.toString('base64url')}.${ciphertext.toString('base64url')}.${cipher.getAuthTag().toString('base64url')}`;
+    if (envelope.length > MAX_ENVELOPE_CHARS) throw new AppError('CAPACITY');
+    return envelope;
   }
 
   open(envelope: string, owner: string, purpose: string): string {
     try {
-      if (this.#closed || envelope.length > 400_000 || !/^v1\.[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]*\.[A-Za-z0-9_-]{22}$/.test(envelope)) throw new Error();
+      if (this.#closed || envelope.length > MAX_ENVELOPE_CHARS || !/^v1\.[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]*\.[A-Za-z0-9_-]{22}$/.test(envelope)) throw new Error();
       const [, nonce, ciphertext, tag] = envelope.split('.');
       const decode = (value: string) => {
         const bytes = Buffer.from(value, 'base64url');

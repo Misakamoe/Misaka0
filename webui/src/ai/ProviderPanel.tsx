@@ -193,7 +193,7 @@ export function ProviderPanel({
       setFormError(t('ai.providers.invalidId'));
       return undefined;
     }
-    if (editing === 'new' && settings.providers.some(item => item.id === trimmedId)) {
+    if (editing !== trimmedId && settings.providers.some(item => item.id === trimmedId)) {
       setFormError(t('ai.providers.duplicateId'));
       return undefined;
     }

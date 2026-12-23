@@ -54,7 +54,8 @@
     "next": "次へ",
     "delete": "削除",
     "logout": "ログアウト",
-    "refresh": "更新"
+    "refresh": "更新",
+    "clear": "クリア"
   },
   "errors": {
     "AI_SEARCH_UNAVAILABLE": "Web 検索が無効または設定が不完全です。",

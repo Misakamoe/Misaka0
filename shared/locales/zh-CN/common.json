@@ -54,7 +54,8 @@
     "next": "下一页",
     "delete": "删除",
     "logout": "退出登录",
-    "refresh": "刷新"
+    "refresh": "刷新",
+    "clear": "清除"
   },
   "errors": {
     "AI_SEARCH_UNAVAILABLE": "联网搜索未启用或配置不完整",

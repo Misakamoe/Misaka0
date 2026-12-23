@@ -1344,8 +1344,8 @@ export class ModerationService {
       }
       if (group.nextCutoff && group.nextCutoff <= this.now() && !group.paused) await this.scheduleDigest(group);
     }
-    const state = this.file.snapshot(); const ready: string[] = [];
-    await this.file.update(candidate => {
+    const ready: string[] = [];
+    const { snapshot: state } = await this.file.update(candidate => {
       for (const challenge of candidate.challenges) {
         if (ready.length >= 32) break;
         const group = this.group(challenge.chatId, candidate)!;
@@ -1370,7 +1370,8 @@ export class ModerationService {
       }
     });
     for (const claim of state.claims) if (claim.phase === 'ready' && claim.retryAt <= this.now()
-      && ['digest', 'cleanup', 'decline', 'notice'].includes(claim.kind) && claim.expiresAt > this.now()) ready.push(claim.id);
+      && ['digest', 'cleanup', 'decline', 'notice'].includes(claim.kind) && claim.expiresAt > this.now()
+      && !ready.includes(claim.id)) ready.push(claim.id);
     for (const id of ready) {
       if (this.policyJobs.size >= 4) break;
       if (this.policyJobs.has(id)) continue;

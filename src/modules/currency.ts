@@ -107,7 +107,7 @@ export class CurrencyCatalog {
       for (const item of this.definitions.values()) if (item.kind === 'fiat') {
         const name = currencyNames.of(item.code)!;
         add(name, item.code);
-        if (locale === 'en' && /(?:dollar|pound|franc|euro|peso|dinar|dirham|rupee|shilling|krona|rupee)$/i.test(name)) add(name + 's', item.code);
+        if (locale === 'en' && /(?:dollar|pound|franc|euro|peso|dinar|dirham|rupee|shilling|krona)$/i.test(name)) add(name + 's', item.code);
         if (locale === 'en') {
           const family = /\b(dollar|pound|franc|peso|dinar|dirham|rupee|shilling|krona)$/i.exec(name)?.[1]?.toLowerCase();
           if (family) {

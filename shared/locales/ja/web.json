@@ -372,7 +372,6 @@
       "apiKey": "API キー",
       "model": "モデル ID",
       "modelHelp": "プロバイダー対応のモデル ID を入力してください",
-      "groups": "グループも同時に許可",
       "consent": "保存すると Telegram で /ai や DM チャットが使えます",
       "save": "保存して有効化",
       "reset": "リセット",
@@ -987,7 +986,14 @@
       "time": "時刻",
       "senderOwner": "管理者",
       "senderVisitor": "訪問者",
-      "noHistory": "履歴はありません"
+      "noHistory": "履歴はありません",
+      "states": {
+        "pending": "承認待ち",
+        "accepted": "接続中",
+        "declined": "拒否",
+        "closed": "終了",
+        "blocked": "ブロック済"
+      }
     },
     "moderation": {
       "noGroups": "許可されたグループがありません。先にグループを許可してください",

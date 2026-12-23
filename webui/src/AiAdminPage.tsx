@@ -324,7 +324,7 @@ export function AiAdminPage({
       {tab === 'tasks' && <TasksPanel key={`tasks-${data.revision}-${version}`} settings={data.settings}
         disabled={locked} timeZone={timeZone} onDirty={setChildDirty} />}
 
-      {tab === 'memory' && <MemorySection key={`memory-${data.revision}-${version}`} settings={data.settings}
+      {tab === 'memory' && <MemorySection key={`memory-${version}`} settings={data.settings}
         disabled={locked} timeZone={timeZone} onDirty={setChildDirty} onSaveSettings={next => saveSettings(next)} />}
 
       {tab === 'tools' && <AiToolsPanel key={`tools-${data.revision}-${version}`} settings={data.settings}
@@ -347,13 +347,13 @@ export function AiAdminPage({
       {tab === 'sandbox' && <SandboxPanel key={`sandbox-${version}`} disabled={locked} clearSensitive={clearSensitive} onDirty={setChildDirty} />}
 
       {tab === 'skills' && <Suspense fallback={<p role="status">{t('state.loading')}</p>}>
-        <SkillPanel key={`skills-${data.revision}-${version}`} settings={data.settings} available={data.status.available}
+        <SkillPanel key={`skills-${version}`} settings={data.settings} available={data.status.available}
           disabled={locked} onDirty={setChildDirty} onBusy={setExtensionBusy} onReload={reload}
           onActivate={next => saveSettings(next)} />
       </Suspense>}
 
       {tab === 'mcp' && <Suspense fallback={<p role="status">{t('state.loading')}</p>}>
-        <McpPanel key={`mcp-${data.revision}-${version}`} settings={data.settings} available={data.status.available}
+        <McpPanel key={`mcp-${version}`} settings={data.settings} available={data.status.available}
           disabled={locked} onDirty={setChildDirty} onBusy={setExtensionBusy} onReload={reload}
           onActivate={(next, credentials) => saveSettings(next, credentials)} />
       </Suspense>}

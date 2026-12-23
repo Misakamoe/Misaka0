@@ -86,6 +86,12 @@ export function LimitsSearchPanel({
     setFormError(undefined);
   }
 
+  const defaultUnsetRef = `vault:search-${searchEngine}`;
+  const credDirty = meta.needsKey
+    ? currentCredRef !== (settings.search?.credentialRef ?? '')
+    : meta.optionalKey
+      ? (settings.search?.credentialRef ? currentCredRef !== settings.search.credentialRef : currentCredRef !== defaultUnsetRef)
+      : false;
   const dirty = Boolean(maxConcurrentRuns !== settings.limits.maxConcurrentRuns
     || maxQueuedRuns !== settings.limits.maxQueuedRuns
     || dailyRuns !== (settings.limits.dailyRuns ?? aiInteractiveDailyRuns)
@@ -98,7 +104,7 @@ export function LimitsSearchPanel({
       searchEngine !== initialEngine
       || searchBaseUrl.trim() !== (settings.search?.baseUrl ?? '')
       || searchMaxResults !== (settings.search?.maxResults ?? 5)
-      || ((meta.needsKey || meta.optionalKey) && currentCredRef !== (settings.search?.credentialRef ?? ''))
+      || credDirty
     )));
 
   useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);

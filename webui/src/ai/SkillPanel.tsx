@@ -386,10 +386,7 @@ export function SkillPanel({
             {skill.description && <p className="help">{skill.description}</p>}
             {skill.sourceUrl && <p className="help mono" style={{ overflowWrap: 'anywhere', fontSize: '.78rem' }}>{skill.sourceUrl}</p>}
           </div>
-          <label className="switch" aria-label={t('ai.fields.enabled')}>
-            <input type="checkbox" checked={skill.enabled} disabled={locked} onChange={() => { void toggleSkill(skill); }} />
-            <span className="slider" />
-          </label>
+          <input type="checkbox" aria-label={t('ai.fields.enabled')} checked={skill.enabled} disabled={locked} onChange={() => { void toggleSkill(skill); }} />
         </div>
         <div className="ai-overview-actions" style={{ marginTop: 12 }}>
           <button type="button" disabled={locked} onClick={() => { void inspectSkill(skill); }}>{t('ai.skills.view')}</button>

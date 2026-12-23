@@ -99,6 +99,10 @@ export function createTelegramEffects(bot: Bot, configuration: ConfigurationServ
         subjectCache.set(subjectId, { value, expiresAt: now + 600_000 });
         return value;
       } catch {
+        if (subjectCache.size >= 256) {
+          const oldest = subjectCache.keys().next().value;
+          if (oldest !== undefined) subjectCache.delete(oldest);
+        }
         subjectCache.set(subjectId, { value: null, expiresAt: now + 120_000 });
         return null;
       }

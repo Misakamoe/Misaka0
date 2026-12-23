@@ -10,7 +10,12 @@ import { action, ApiError, authorizedGroups, errorCode, query } from '../api';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { MiuixSelect } from '../MiuixSelect';
 import { TransientStatus } from '../TransientStatus';
-import type { z } from 'zod';
+import { ZodError, type z } from 'zod';
+
+function mcpErrorCode(failure: unknown): string {
+  if (failure instanceof TypeError || failure instanceof ZodError) return 'INVALID_INPUT';
+  return errorCode(failure);
+}
 
 type Transport = 'http' | 'sse' | 'stdio';
 type DiscoveryResult = z.infer<typeof aiMcpDiscoveryResultSchema>;
@@ -418,7 +423,7 @@ export function McpPanel({
       if (res.status !== 'pending_confirmation') throw new ApiError('INVALID_OUTPUT');
       if (mounted.current) setPendingDiscover({ confirmation: res.confirmation, profile });
     } catch (failure) {
-      if (mounted.current) setError(errorCode(failure));
+      if (mounted.current) setError(mcpErrorCode(failure));
     } finally {
       sending.current = false; if (mounted.current) setBusy(false);
     }
@@ -467,7 +472,7 @@ export function McpPanel({
         setNotice(t('state.saved'));
       }
     } catch (failure) {
-      if (mounted.current) setError(errorCode(failure));
+      if (mounted.current) setError(mcpErrorCode(failure));
     } finally {
       sending.current = false; if (mounted.current) setBusy(false);
     }
@@ -542,7 +547,7 @@ export function McpPanel({
         setNotice(t('ai.mcp.importedCount', { count: parsedImport.length }));
       }
     } catch (failure) {
-      if (mounted.current) setError(errorCode(failure));
+      if (mounted.current) setError(mcpErrorCode(failure));
     } finally {
       sending.current = false; if (mounted.current) setBusy(false);
     }
@@ -561,7 +566,7 @@ export function McpPanel({
       next.mcp = replaceMcp(next.mcp, { ...profile, enabled: !profile.enabled });
       await onActivate(aiSettingsSchema.parse(next));
     } catch (failure) {
-      if (mounted.current) setError(errorCode(failure));
+      if (mounted.current) setError(mcpErrorCode(failure));
     } finally {
       sending.current = false; if (mounted.current) setBusy(false);
     }
@@ -576,7 +581,7 @@ export function McpPanel({
       await onActivate(aiSettingsSchema.parse(next));
       if (mounted.current) setDeleting(undefined);
     } catch (failure) {
-      if (mounted.current) setError(errorCode(failure));
+      if (mounted.current) setError(mcpErrorCode(failure));
     } finally {
       sending.current = false; if (mounted.current) setBusy(false);
     }
@@ -811,10 +816,7 @@ export function McpPanel({
             {profile.note && <p className="help">{profile.note}</p>}
             <p className="help mono" style={{ overflowWrap: 'anywhere', fontSize: '.78rem' }}>{transportTargetSummary(profile)}</p>
           </div>
-          <label className="switch" aria-label={t('ai.fields.enabled')}>
-            <input type="checkbox" checked={profile.enabled} disabled={locked} onChange={() => { void toggleServer(profile); }} />
-            <span className="slider" />
-          </label>
+          <input type="checkbox" aria-label={t('ai.fields.enabled')} checked={profile.enabled} disabled={locked} onChange={() => { void toggleServer(profile); }} />
         </div>
         <div className="ai-overview-actions" style={{ marginTop: 12 }}>
           <button type="button" disabled={locked} onClick={() => { setEditor(editorFromProfile(profile)); setShowJsonImport(false); }}>{t('ai.mcp.edit')}</button>

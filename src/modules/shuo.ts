@@ -15,21 +15,6 @@ import {
 
 export interface ShuoServiceOptions { storage: JsonStorage; github?: ShuoGithubClient; cipher?: SecretCipherPort; envToken?: string; now?: () => number }
 
-export interface ShuoServiceApi {
-  initialize(): Promise<void>;
-  settings(): ShuoSettingsSnapshot;
-  configure(context: InvocationContext, input: ShuoSettingsUpdate): Promise<ShuoSettingsSnapshot>;
-  status(context: InvocationContext): ShuoStatus;
-  list(context: InvocationContext, page: number): Promise<ShuoList>;
-  get(context: InvocationContext, index: number, sha: string): Promise<ShuoGet>;
-  prepare(context: InvocationContext, input: ShuoPrepareInput): Promise<ShuoPrepared>;
-  publish(context: InvocationContext, draftId: string): Promise<ShuoReceipt>;
-  cancel(context: InvocationContext): Promise<{ cancelled: number }>;
-  reconcile(context: InvocationContext, id: string): Promise<ShuoReceipt>;
-  acknowledge(context: InvocationContext, id: string): Promise<ShuoReceipt>;
-  stop(): Promise<void>;
-}
-
 const scopeSchema = z.strictObject({ actorId: z.number().int().positive(), botId: z.number().int().positive(), chatId: z.number().int().positive(), threadId: z.number().int().positive().optional() });
 const journalSchema = shuoReceiptSchema.extend({ scope: scopeSchema, digest: z.string().regex(/^[a-f0-9]{64}$/) });
 const documentSchema = z.strictObject({
@@ -57,7 +42,7 @@ function receipt(entry: z.infer<typeof journalSchema>): ShuoReceipt {
     baseSha: entry.baseSha, candidateSha: entry.candidateSha, createdAt: entry.createdAt, updatedAt: entry.updatedAt });
 }
 
-export class ShuoService implements ShuoServiceApi {
+export class ShuoService {
   private readonly document: JsonDocument<Document>;
   private readonly github: ShuoGithubClient;
   private readonly cipher?: SecretCipherPort;

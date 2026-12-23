@@ -51,6 +51,7 @@ export async function withCommandStdio<T>(
 
   child.on('error', () => failAll(new ExtensionError('EXTENSION_UNAVAILABLE')));
   child.on('exit', () => failAll(new ExtensionError('EXTENSION_UNAVAILABLE')));
+  child.stdin?.on('error', () => failAll(new ExtensionError('EXTENSION_UNAVAILABLE')));
   child.stderr?.resume();
 
   child.stdout?.setEncoding('utf8');

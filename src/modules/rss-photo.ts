@@ -68,9 +68,11 @@ function inspectPhotoInput(data: Buffer): { source: Buffer; format: PhotoFormat;
   if (data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) {
     for (let offset = 2; offset + 4 < data.length;) {
       if (data[offset++] !== 255) break;
-      while (data[offset] === 255) offset++;
+      while (offset < data.length && data[offset] === 255) offset++;
+      if (offset >= data.length) break;
       const marker = data[offset++]!;
       if (marker === 0xda || marker === 0xd9) break;
+      if (offset + 2 > data.length) break;
       const length = data.readUInt16BE(offset);
       if (length < 2 || offset + length > data.length) break;
       if ([0xc0, 0xc1, 0xc2].includes(marker) && length >= 8) return admit('jpeg', data.readUInt16BE(offset + 5), data.readUInt16BE(offset + 3));
@@ -249,20 +251,24 @@ export function createRssPhotoPreparer(fetcher: RssPhotoFetcher = fetchRssPhoto,
         });
         let output: Buffer | undefined;
         let failed = false;
+        let settled = false;
         const stop = () => child.kill('SIGKILL');
+        const finish = (code: number | null) => {
+          if (settled) return;
+          settled = true;
+          controller.signal.removeEventListener('abort', stop);
+          if (failed || code !== 0 || !output || controller.signal.aborted) reject(new Error('RSS_PHOTO_INVALID'));
+          else resolve(output);
+        };
         controller.signal.addEventListener('abort', stop, { once: true });
         child.stdout!.resume(); child.stderr!.resume();
-        child.on('error', () => { failed = true; });
+        child.on('error', () => { failed = true; finish(null); });
         child.on('message', (reply: { data?: Uint8Array; width?: number; height?: number }) => {
           if (!(reply.data instanceof Uint8Array) || !reply.data.length || reply.data.length > RSS_PHOTO_MAX_OUTPUT_BYTES
             || !validDimensions(reply.width!, reply.height!) || reply.width! > RSS_PHOTO_MAX_DIMENSION || reply.height! > RSS_PHOTO_MAX_DIMENSION) { failed = true; stop(); }
           else output = Buffer.from(reply.data.buffer, reply.data.byteOffset, reply.data.byteLength);
         });
-        child.once('close', code => {
-          controller.signal.removeEventListener('abort', stop);
-          if (failed || code !== 0 || !output || controller.signal.aborted) reject(new Error('RSS_PHOTO_INVALID'));
-          else resolve(output);
-        });
+        child.once('close', finish);
         if (controller.signal.aborted) stop();
         else child.send({ ...admitted, maxPixels: RSS_PHOTO_MAX_INPUT_PIXELS, maxDimension: RSS_PHOTO_MAX_DIMENSION, sharpConcurrency: hardware.sharpConcurrency }, error => { if (error) { failed = true; stop(); } });
       });

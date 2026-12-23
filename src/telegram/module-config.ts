@@ -104,6 +104,14 @@ export function createModuleConfigTelegramAdapter(bot: Bot, deps: Dependencies) 
   const execute = async <T>(ctx: Context, id: string, input: unknown, phase = id) =>
     data(await deps.executor.execute<T>(context(ctx, phase), id, input));
 
+  const executeConfirmed = async <T>(ctx: Context, id: string, input: unknown, phase = id): Promise<T> => {
+    const result = await deps.executor.execute<T>(context(ctx, phase), id, input);
+    if (result.status === 'pending_confirmation') {
+      return data(await deps.executor.confirm<T>(context(ctx, `${phase}:confirm`), result.confirmation.token));
+    }
+    return data(result);
+  };
+
   const reopen = (language: InvocationContext['language']): RichMessageButton => ({
     text: translator(language)('bot:modcfg.reopen'),
     callback_data: 'mc:menu',
@@ -381,17 +389,23 @@ export function createModuleConfigTelegramAdapter(bot: Bot, deps: Dependencies) 
   async function open(ctx: Context, screen: ModuleConfigScreen = 'menu'): Promise<void> {
     const actor = context(ctx, `open:${screen}`);
     const panel = panels.create(binding(ctx), { screen, generation: 0, allowed: [], ready: false });
-    await loadScreen(ctx, panel, screen);
-    const content = render(panel);
-    const sent = await call(() => bot.api.sendRichMessage(actor.chat.id, content, {
-      message_thread_id: actor.chat.threadId, protect_content: true,
-    }, apiSignal));
-    await panels.attach(panel, sent.message_id);
-    panel.value.ready = true;
+    try {
+      await loadScreen(ctx, panel, screen);
+      const content = render(panel);
+      const sent = await call(() => bot.api.sendRichMessage(actor.chat.id, content, {
+        message_thread_id: actor.chat.threadId, protect_content: true,
+      }, apiSignal));
+      await panels.attach(panel, sent.message_id);
+      panel.value.ready = true;
+    } catch (error) {
+      await panels.close(panel, 'cancelled').catch(() => undefined);
+      throw error;
+    }
   }
 
   async function askInput(panel: ModuleConfigPanel, field: ModuleConfigInputField): Promise<void> {
     await clearPrompt(panel);
+    const generation = panel.value.generation;
     panel.value.field = field;
     const t = translator(panel.binding.language);
     const sent = await call(() => bot.api.sendRichMessage(panel.binding.chatId, {
@@ -402,13 +416,22 @@ export function createModuleConfigTelegramAdapter(bot: Bot, deps: Dependencies) 
       protect_content: true,
       reply_parameters: panel.messageId !== undefined ? { message_id: panel.messageId, allow_sending_without_reply: true } : undefined,
     }, apiSignal));
+    let stillActive = false;
+    try {
+      const current = panels.get(panel.id, { ...panel.binding, messageId: panel.messageId! });
+      stillActive = current === panel && panel.value.generation === generation && panel.value.field === field;
+    } catch {}
+    if (!stillActive) {
+      await call(() => bot.api.deleteMessage(panel.binding.chatId, sent.message_id, apiSignal)).catch(() => undefined);
+      return;
+    }
     prompts.set(panel.id, sent.message_id);
     deps.sessions.setInput(panel.binding.key, 'moduleConfigInput', {
       panelId: panel.id,
       messageId: panel.messageId!,
       promptMessageId: sent.message_id,
       field,
-      generation: panel.value.generation,
+      generation,
     });
   }
 
@@ -438,9 +461,12 @@ export function createModuleConfigTelegramAdapter(bot: Bot, deps: Dependencies) 
     }
     const direct = /^mc:(menu|weather|rate|sauce|emby|shuo|sandbox)$/.exec(raw);
     if (direct) {
-      await answer();
-      try { await open(ctx, direct[1] as ModuleConfigScreen); }
-      catch (error) { await answer(translator(context(ctx).language)(`common:errors.${safeError(error).code}`)); }
+      try {
+        await open(ctx, direct[1] as ModuleConfigScreen);
+        await answer();
+      } catch (error) {
+        await answer(translator(context(ctx).language)(`common:errors.${safeError(error).code}`));
+      }
       return true;
     }
     const match = /^mc:([a-f0-9]{24}):([a-z0-9]{1,8}):(.+)$/.exec(raw);
@@ -502,9 +528,9 @@ export function createModuleConfigTelegramAdapter(bot: Bot, deps: Dependencies) 
         const res = await execute<EmbyTestResult>(ctx, 'emby.test', {});
         v.notice = res.ok ? t('bot:modcfg.testOk', { detail: res.username ?? 'OK' }) : t('bot:modcfg.testFail');
       } else if (op === 'shen' && v.shuo) {
-        v.shuo = await execute<ShuoSettingsSnapshot>(ctx, 'shuo.settings.update', { revision: v.shuo.revision, settings: { ...v.shuo.saved, enabled: !v.shuo.saved.enabled } });
+        v.shuo = await executeConfirmed<ShuoSettingsSnapshot>(ctx, 'shuo.settings.update', { revision: v.shuo.revision, settings: { ...v.shuo.saved, enabled: !v.shuo.saved.enabled } });
       } else if (op === 'clr:shuoTok' && v.shuo) {
-        v.shuo = await execute<ShuoSettingsSnapshot>(ctx, 'shuo.settings.update', { revision: v.shuo.revision, settings: v.shuo.saved, clearGithubToken: true });
+        v.shuo = await executeConfirmed<ShuoSettingsSnapshot>(ctx, 'shuo.settings.update', { revision: v.shuo.revision, settings: v.shuo.saved, clearGithubToken: true });
       } else if (op === 'sben' && v.sandbox) {
         v.sandbox = await execute<SandboxConfigView>(ctx, 'sandbox.config.update', sandboxPatch(v.sandbox, { enabled: !v.sandbox.enabled }));
       } else if (op === 'sbprov' && v.sandbox) {
@@ -544,6 +570,10 @@ export function createModuleConfigTelegramAdapter(bot: Bot, deps: Dependencies) 
     let panel: ModuleConfigPanel;
     try { panel = panels.get(waiting.panelId, { ...binding(ctx), messageId: waiting.messageId }); }
     catch { deps.sessions.clearInput(key, 'moduleConfigInput', waiting.panelId); return false; }
+    if (panel.value.generation !== waiting.generation || panel.value.field !== waiting.field) {
+      deps.sessions.clearInput(key, 'moduleConfigInput', waiting.panelId);
+      return false;
+    }
     const field = waiting.field;
     const isSecret = SECRET_FIELDS.has(field);
     if (isSecret) {
@@ -575,7 +605,7 @@ export function createModuleConfigTelegramAdapter(bot: Bot, deps: Dependencies) 
         else if (field === 'shuoPath') nextSettings.path = text;
         else if (field === 'shuoAuthor') nextSettings.author = text;
         else if (field === 'shuoAvatar') nextSettings.avatar = text;
-        v.shuo = await execute<ShuoSettingsSnapshot>(ctx, 'shuo.settings.update', {
+        v.shuo = await executeConfirmed<ShuoSettingsSnapshot>(ctx, 'shuo.settings.update', {
           revision: cur.revision,
           settings: nextSettings,
           ...(field === 'shuoToken' ? { githubToken: text } : {}),

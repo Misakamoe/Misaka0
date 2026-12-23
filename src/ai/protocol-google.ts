@@ -105,9 +105,16 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
               } else await output.append(text);
             } else await output.appendReasoning(part.text);
           } else if (!part.thoughtSignature) throw new AiProtocolError('UNSUPPORTED');
-          if (parts.length >= 1024) throw new AiProtocolError('TOO_LARGE');
-
-          parts.push(part);
+          const prev = parts[parts.length - 1];
+          if (part.text !== undefined && !part.thoughtSignature && prev && prev.text !== undefined
+            && !prev.thoughtSignature && Boolean(prev.thought) === Boolean(part.thought)
+            && Object.keys(part).every(k => k === 'text' || k === 'thought')
+            && Object.keys(prev).every(k => k === 'text' || k === 'thought')) {
+            prev.text = `${String(prev.text)}${String(part.text)}`;
+          } else {
+            if (parts.length >= 1024) throw new AiProtocolError('TOO_LARGE');
+            parts.push(part);
+          }
         }
       }
       if (candidate.finishReason !== undefined) {

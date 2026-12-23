@@ -23,7 +23,7 @@ import { TransientStatus } from './TransientStatus';
 import { MiuixDateTimePicker } from './MiuixDateTimePicker';
 import { MiuixSelect } from './MiuixSelect';
 
-const commonCommands = ['start', 'help', 'status', 'lang', 'rss', 'rate', 'weather', 'sticker', 'subconv', 'relay', 'shuo', 'mod', 'ai', 'alias'];
+const commonCommands = ['start', 'help', 'stats', 'settings', 'rss', 'rate', 'weather', 'forecast', 'sticker', 'subconv', 'contact', 'shuo', 'mod', 'report', 'remind', 'emby', 'sauce', 'ai', 'alias', 'commands', 'id', 'webui'];
 
 function splitKeywords(text: string): string[] {
   return [...new Set(text.split(/[\n,，]+/).map(item => item.trim()).filter(Boolean))].slice(0, 20);
@@ -320,9 +320,9 @@ function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
       </tr>)}</tbody>
     </table></div> : <p className="help">{t('moduleConfig.rss.empty')}</p>}
     {Math.ceil(data.total / data.pageSize) > 1 && <div className="pagination">
-      <button type="button" disabled={page === 0 || busy} onClick={() => setPage(v => v - 1)}>{t('common:actions.previous')}</button>
-      <span>{t('groups.page', { page: page + 1, pages: Math.max(1, Math.ceil(data.total / data.pageSize)) })}</span>
-      <button type="button" disabled={(page + 1) * data.pageSize >= data.total || busy} onClick={() => setPage(v => v + 1)}>{t('common:actions.next')}</button>
+      <button type="button" disabled={data.page === 0 || busy} onClick={() => setPage(Math.max(0, data.page - 1))}>{t('common:actions.previous')}</button>
+      <span>{t('groups.page', { page: data.page + 1, pages: Math.max(1, Math.ceil(data.total / data.pageSize)) })}</span>
+      <button type="button" disabled={(data.page + 1) * data.pageSize >= data.total || busy} onClick={() => setPage(data.page + 1)}>{t('common:actions.next')}</button>
     </div>}
   </section>;
 }
@@ -395,7 +395,6 @@ function WeatherConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   const [qweatherHost, setQweatherHost] = useState('');
   const [qweatherKey, setQweatherKey] = useState('');
   const [openWeatherKey, setOpenWeatherKey] = useState('');
-  const [openMeteo, setOpenMeteo] = useState(true);
   const { busy, error, saved, setError, setSaved, run } = useActionState();
 
   const load = useCallback(async () => {
@@ -405,12 +404,12 @@ function WeatherConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
         query<{ revision: number; location: WeatherLocation | null }>('/api/weather/default'),
         query<WeatherProviderConfig>('/api/weather/provider'),
       ]);
-      setCurrent(def); setProvider(prov); setQweatherHost(prov.qweatherHost); setOpenMeteo(prov.openMeteo);
+      setCurrent(def); setProvider(prov); setQweatherHost(prov.qweatherHost);
     } catch (failure) { setError(errorCode(failure)); }
   }, [setError]);
   useEffect(() => { void load(); onDirty(false); }, [load, onDirty]);
 
-  const providerDirty = Boolean(provider && (qweatherKey.trim() !== '' || openWeatherKey.trim() !== '' || qweatherHost.trim() !== provider.qweatherHost || openMeteo !== provider.openMeteo));
+  const providerDirty = Boolean(provider && (qweatherKey.trim() !== '' || openWeatherKey.trim() !== '' || qweatherHost.trim() !== provider.qweatherHost));
   useEffect(() => { onDirty(providerDirty || Boolean(searchText.trim())); }, [providerDirty, searchText, onDirty]);
 
   const search = (event: React.FormEvent) => {
@@ -430,13 +429,13 @@ function WeatherConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
     });
   };
 
-  const applyProvider = (next: WeatherProviderConfig) => { setProvider(next); setQweatherHost(next.qweatherHost); setOpenMeteo(next.openMeteo); };
+  const applyProvider = (next: WeatherProviderConfig) => { setProvider(next); setQweatherHost(next.qweatherHost); };
 
   const saveProvider = (event: React.FormEvent) => {
     event.preventDefault();
     if (!provider || busy || !providerDirty) return;
     void run(async () => {
-      const body: Record<string, unknown> = { revision: provider.revision, openMeteo };
+      const body: Record<string, unknown> = { revision: provider.revision };
       if (qweatherKey.trim()) body.qweatherKey = qweatherKey.trim();
       if (openWeatherKey.trim()) body.openWeatherKey = openWeatherKey.trim();
       if (qweatherHost.trim() !== provider.qweatherHost) body.qweatherHost = qweatherHost.trim() || null;
@@ -562,7 +561,7 @@ function SubconvConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   </form>;
 }
 
-function RelayConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
+function RelayConfig({ onDirty, timeZone }: { onDirty(dirty: boolean): void; timeZone: string }) {
   const { t, i18n } = useTranslation();
   const [data, setData] = useState<RelaySettings>();
   const [enabled, setEnabled] = useState(false);
@@ -590,9 +589,8 @@ function RelayConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
     try {
       const value = await query<RelaySettings>('/api/relay/settings');
       setData(value); setEnabled(value.enabled);
-      if (value.ownerBound) await loadContacts(contactPage);
     } catch (failure) { setError(errorCode(failure)); }
-  }, [contactPage, loadContacts, setError]);
+  }, [setError]);
   useEffect(() => { void load(); onDirty(false); }, [load, onDirty]);
   useEffect(() => { if (data?.ownerBound) void loadContacts(contactPage); }, [data?.ownerBound, contactPage, loadContacts]);
   useEffect(() => { if (selectedId) void loadHistory(selectedId, historyPage); }, [selectedId, historyPage, loadHistory]);
@@ -626,7 +624,7 @@ function RelayConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
           <thead><tr><th>{t('moduleConfig.relay.visitor')}</th><th>{t('status.state')}</th><th>{t('groups.actions')}</th></tr></thead>
           <tbody>{contacts.items.map(item => <tr key={item.id}>
             <th scope="row"><span>{item.visitor.name}</span>{item.visitor.username && <span className="help"> @{item.visitor.username}</span>} <code>{item.visitor.id}</code></th>
-            <td>{t(`bot:relay.states.${item.status}`)}</td>
+            <td>{t(`moduleConfig.relay.states.${item.status}`)}</td>
             <td><button type="button" onClick={() => { setSelectedId(item.id); setHistoryPage(0); }}>{t('moduleConfig.relay.viewHistory')}</button></td>
           </tr>)}</tbody>
         </table></div>
@@ -649,7 +647,7 @@ function RelayConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
           <tbody>{history.items.map((entry, idx) => <tr key={`${entry.at}-${idx}`}>
             <th scope="row">{t(entry.sender === 'owner' ? 'moduleConfig.relay.senderOwner' : 'moduleConfig.relay.senderVisitor')}</th>
             <td>{entry.text}</td>
-            <td><time dateTime={new Date(entry.at).toISOString()}>{formatDateTime(entry.at, i18n.language, DEFAULT_BOT_TIME_ZONE, { dateStyle: 'short', timeStyle: 'short' })}</time></td>
+            <td><time dateTime={new Date(entry.at).toISOString()}>{formatDateTime(entry.at, i18n.language, timeZone, { dateStyle: 'short', timeStyle: 'short' })}</time></td>
           </tr>)}</tbody>
         </table></div>
         <div className="pagination">
@@ -687,6 +685,14 @@ function ModerationConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   }, [setError]);
   useEffect(() => { void loadGroups(); onDirty(false); }, [loadGroups, onDirty]);
 
+  const syncSnapshot = useCallback((value: ModerationSnapshot) => {
+    setSnapshot(value); setDraft(structuredClone(value.settings));
+    setKeywordsText(value.settings.rules.keywordGroups.map(group => group.join(', ')).join('\n'));
+    setBlockedText(value.settings.rules.blockedDomains.join(', '));
+    setAllowedText(value.settings.rules.allowedDomains.join(', '));
+    setExemptText(value.settings.rules.exemptUserIds.join(', '));
+  }, []);
+
   const loadGroup = useCallback(async (targetId: number) => {
     const request = ++groupRequest.current;
     setError(undefined); setSaved(false); setLoadingGroup(true);
@@ -694,14 +700,10 @@ function ModerationConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
       const value = await query<ModerationSnapshot>(`/api/moderation/${targetId}/settings`);
       if (value.chatId !== targetId) throw new ApiError('INVALID_OUTPUT');
       if (request !== groupRequest.current) return;
-      setSnapshot(value); setDraft(structuredClone(value.settings));
-      setKeywordsText(value.settings.rules.keywordGroups.map(group => group.join(', ')).join('\n'));
-      setBlockedText(value.settings.rules.blockedDomains.join(', '));
-      setAllowedText(value.settings.rules.allowedDomains.join(', '));
-      setExemptText(value.settings.rules.exemptUserIds.join(', '));
+      syncSnapshot(value);
     } catch (failure) { if (request === groupRequest.current) setError(errorCode(failure)); }
     finally { if (request === groupRequest.current) setLoadingGroup(false); }
-  }, [setError, setSaved]);
+  }, [setError, setSaved, syncSnapshot]);
   useEffect(() => {
     if (chatId === undefined) return;
     void loadGroup(chatId);
@@ -726,7 +728,7 @@ function ModerationConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
     if (!snapshot || !candidate || snapshot.chatId !== chatId || chatId === undefined || busy || loadingGroup) return;
     void run(async () => {
       const next = await query<ModerationSnapshot>(`/api/moderation/${chatId}/settings`, 'PUT', { revision: snapshot.revision, settings: candidate });
-      setSnapshot(next); setDraft(structuredClone(next.settings));
+      syncSnapshot(next);
     });
   };
 
@@ -734,7 +736,7 @@ function ModerationConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
     if (!snapshot || snapshot.chatId !== chatId || chatId === undefined || busy || loadingGroup) return;
     void run(async () => {
       const next = await query<ModerationSnapshot>(`/api/moderation/${chatId}/resume`, 'POST', { revision: snapshot.revision });
-      setSnapshot(next); setDraft(structuredClone(next.settings));
+      syncSnapshot(next);
     });
   };
 
@@ -865,17 +867,23 @@ function ShuoConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   </form>;
 }
 
-function RemindConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
+function defaultLocalDateTime(): string {
+  const next = new Date(Date.now() + 3600_000);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${next.getFullYear()}-${pad(next.getMonth() + 1)}-${pad(next.getDate())}T${pad(next.getHours())}:${pad(next.getMinutes())}`;
+}
+
+function RemindConfig({ onDirty, timeZone: botTimeZone }: { onDirty(dirty: boolean): void; timeZone: string }) {
   const { t, i18n } = useTranslation();
   const [page, setPage] = useState(0);
   const [data, setData] = useState<RemindList>();
   const [text, setText] = useState('');
   const [kind, setKind] = useState<RemindSchedule['kind']>('once');
-  const [onceAt, setOnceAt] = useState('');
+  const [onceAt, setOnceAt] = useState(defaultLocalDateTime);
   const [time, setTime] = useState('09:00');
   const [weekdays, setWeekdays] = useState<number[]>([1, 2, 3, 4, 5]);
   const [minutes, setMinutes] = useState('30');
-  const [timeZone, setTimeZone] = useState(DEFAULT_BOT_TIME_ZONE);
+  const [timeZone, setTimeZone] = useState(botTimeZone);
   const [pendingDelete, setPendingDelete] = useState<{ item: RemindView; confirmation: Confirmation }>();
   const { busy, error, saved, setError, setSaved, run } = useActionState();
 
@@ -896,10 +904,10 @@ function RemindConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
       if (Number.isNaN(parsed.getTime())) { setError('INVALID_INPUT'); return; }
       schedule = { kind: 'once', at: parsed.toISOString() };
     } else if (kind === 'daily') {
-      schedule = { kind: 'daily', time, timeZone: timeZone.trim() || DEFAULT_BOT_TIME_ZONE };
+      schedule = { kind: 'daily', time, timeZone: timeZone.trim() || botTimeZone };
     } else if (kind === 'weekly') {
       if (!weekdays.length) { setError('INVALID_INPUT'); return; }
-      schedule = { kind: 'weekly', weekdays: [...weekdays].sort((a, b) => a - b), time, timeZone: timeZone.trim() || DEFAULT_BOT_TIME_ZONE };
+      schedule = { kind: 'weekly', weekdays: [...weekdays].sort((a, b) => a - b), time, timeZone: timeZone.trim() || botTimeZone };
     } else {
       const n = Number(minutes);
       if (!Number.isSafeInteger(n) || n < 1 || n > 43_200) { setError('INVALID_INPUT'); return; }
@@ -974,7 +982,7 @@ function RemindConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
         </div>
         <div>
           <label htmlFor="remind-tz">{t('moduleConfig.remind.timeZone')}</label>
-          <input id="remind-tz" value={timeZone} disabled={busy} placeholder={DEFAULT_BOT_TIME_ZONE} onChange={event => setTimeZone(event.target.value)} />
+          <input id="remind-tz" value={timeZone} disabled={busy} placeholder={botTimeZone} onChange={event => setTimeZone(event.target.value)} />
         </div>
       </>}
       {kind === 'weekly' && <div className="ai-check-row full">
@@ -996,7 +1004,7 @@ function RemindConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
         <th scope="row">{item.text}</th>
         <td><span className="help">{scheduleText(item)}</span></td>
         <td><span className="help">{item.nextAt ? formatDateTime(item.nextAt, i18n.language,
-          item.schedule.kind === 'daily' || item.schedule.kind === 'weekly' ? item.schedule.timeZone : DEFAULT_BOT_TIME_ZONE, { showZone: true })
+          item.schedule.kind === 'daily' || item.schedule.kind === 'weekly' ? item.schedule.timeZone : botTimeZone, { showZone: true })
           : t(`moduleConfig.remind.states.${item.state}`)}</span></td>
         <td><div className="ai-pill-row">
           {item.state !== 'completed' && !(item.state === 'unknown' && item.schedule.kind === 'once') && <button type="button" disabled={busy} onClick={() => toggleItem(item)}>{t(item.state === 'active' ? 'moduleConfig.rss.pause' : 'moduleConfig.rss.resume')}</button>}
@@ -1005,9 +1013,9 @@ function RemindConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
       </tr>)}</tbody>
     </table></div> : <p className="help">{t('moduleConfig.remind.empty')}</p>}
     {data.totalPages > 1 && <div className="pagination">
-      <button type="button" disabled={page === 0 || busy} onClick={() => setPage(v => v - 1)}>{t('common:actions.previous')}</button>
+      <button type="button" disabled={data.page === 0 || busy} onClick={() => setPage(Math.max(0, data.page - 1))}>{t('common:actions.previous')}</button>
       <span>{t('groups.page', { page: data.page + 1, pages: data.totalPages })}</span>
-      <button type="button" disabled={data.page + 1 >= data.totalPages || busy} onClick={() => setPage(v => v + 1)}>{t('common:actions.next')}</button>
+      <button type="button" disabled={data.page + 1 >= data.totalPages || busy} onClick={() => setPage(data.page + 1)}>{t('common:actions.next')}</button>
     </div>}
     {pendingDelete && <ConfirmDialog title={t('moduleConfig.remind.deleteTitle')} danger busy={busy} onCancel={() => setPendingDelete(undefined)} onConfirm={confirmDelete}><p>{pendingDelete.item.text}</p></ConfirmDialog>}
   </section>;
@@ -1103,28 +1111,28 @@ function EmbyConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
     <PanelHeader title={t('modules.embyName')} description={t('moduleConfig.emby.help')} error={error} saved={saved} />
     <form noValidate onSubmit={save}>
       <div className="ai-form-grid">
-        <div className="field full">
+        <div className="full">
           <label className="checkbox"><input type="checkbox" checked={enabled} disabled={busy} onChange={event => { setEnabled(event.target.checked); setSaved(false); }} />{t('moduleConfig.emby.enabled')}</label>
         </div>
-        <div className="field full">
+        <div className="full">
           <label htmlFor="emby-url">{t('moduleConfig.emby.baseUrl')}</label>
           <input id="emby-url" type="url" value={baseUrl} maxLength={512} disabled={busy} placeholder="https://invite-emby.example.com" onChange={event => { setBaseUrl(event.target.value); setSaved(false); }} />
         </div>
-        <div className="field">
+        <div>
           <label htmlFor="emby-user">{t('moduleConfig.emby.username')}</label>
           <input id="emby-user" value={username} maxLength={128} disabled={busy} onChange={event => { setUsername(event.target.value); setSaved(false); }} />
         </div>
-        <div className="field">
+        <div>
           <label htmlFor="emby-pass">{t('moduleConfig.emby.password')}</label>
           <input id="emby-pass" type="password" value={password} maxLength={256} disabled={busy} placeholder={config.hasPassword ? t('moduleConfig.emby.passwordSaved') : ''} onChange={event => { setPassword(event.target.value); setClearPassword(false); setSaved(false); }} />
         </div>
-        {config.hasPassword && <div className="field full">
+        {config.passwordSource === 'saved' && <div className="full">
           <label className="checkbox"><input type="checkbox" checked={clearPassword} disabled={busy} onChange={event => { setClearPassword(event.target.checked); if (event.target.checked) setPassword(''); setSaved(false); }} />{t('moduleConfig.emby.clearPassword')}</label>
         </div>}
-        <div className="field full">
+        <div className="full">
           <label className="checkbox"><input type="checkbox" checked={allowAllGroups} disabled={busy} onChange={event => { setAllowAllGroups(event.target.checked); setSaved(false); }} />{t('moduleConfig.emby.allowAllGroups')}</label>
         </div>
-        {!allowAllGroups && <div className="field full">
+        {!allowAllGroups && <div className="full">
           <label>{t('moduleConfig.emby.allowedGroups')}</label>
           {groups.length ? <div className="ai-pill-row">
             {groups.map(group => <label key={group.id} className="checkbox">
@@ -1208,13 +1216,13 @@ function SauceConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
     <PanelHeader title={t('modules.sauceName')} description={t('moduleConfig.sauce.help')} error={error} saved={saved} />
     <form noValidate onSubmit={save}>
       <div className="ai-form-grid">
-        <div className="field full">
+        <div className="full">
           <label className="checkbox"><input type="checkbox" checked={enabled} disabled={busy} onChange={event => { setEnabled(event.target.checked); setSaved(false); }} />{t('moduleConfig.sauce.enabled')}</label>
         </div>
-        <div className="field full">
+        <div className="full">
           <label className="checkbox"><input type="checkbox" checked={allowGroups} disabled={busy} onChange={event => { setAllowGroups(event.target.checked); setSaved(false); }} />{t('moduleConfig.sauce.allowGroups')}</label>
         </div>
-        <div className="field full">
+        <div className="full">
           <label htmlFor="sauce-engine">{t('moduleConfig.sauce.defaultEngine')}</label>
           <MiuixSelect id="sauce-engine" value={defaultEngine} disabled={busy} options={[
             { value: 'auto', label: t('moduleConfig.sauce.engineAuto') },
@@ -1223,18 +1231,18 @@ function SauceConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
             { value: 'iqdb', label: 'IQDB' },
           ]} onChange={value => { setDefaultEngine(value as SauceEngineMode); setSaved(false); }} />
         </div>
-        <div className="field">
+        <div>
           <label htmlFor="sauce-saucenao-key">{t('moduleConfig.sauce.saucenaoKey')}</label>
           <input id="sauce-saucenao-key" type="password" value={saucenaoKey} maxLength={256} disabled={busy} placeholder={config.hasSaucenaoKey ? t('moduleConfig.sauce.keySaved') : ''} onChange={event => { setSaucenaoKey(event.target.value); setClearSaucenaoKey(false); setSaved(false); }} />
         </div>
-        <div className="field">
+        <div>
           <label htmlFor="sauce-tracemoe-key">{t('moduleConfig.sauce.tracemoeKey')}</label>
           <input id="sauce-tracemoe-key" type="password" value={tracemoeKey} maxLength={256} disabled={busy} placeholder={config.hasTracemoeKey ? t('moduleConfig.sauce.keySaved') : ''} onChange={event => { setTracemoeKey(event.target.value); setClearTracemoeKey(false); setSaved(false); }} />
         </div>
-        {config.hasSaucenaoKey && <div className="field">
+        {config.saucenaoKeySource === 'saved' && <div>
           <label className="checkbox"><input type="checkbox" checked={clearSaucenaoKey} disabled={busy} onChange={event => { setClearSaucenaoKey(event.target.checked); if (event.target.checked) setSaucenaoKey(''); setSaved(false); }} />{t('moduleConfig.sauce.clearSaucenaoKey')}</label>
         </div>}
-        {config.hasTracemoeKey && <div className="field">
+        {config.tracemoeKeySource === 'saved' && <div>
           <label className="checkbox"><input type="checkbox" checked={clearTracemoeKey} disabled={busy} onChange={event => { setClearTracemoeKey(event.target.checked); if (event.target.checked) setTracemoeKey(''); setSaved(false); }} />{t('moduleConfig.sauce.clearTracemoeKey')}</label>
         </div>}
       </div>
@@ -1243,17 +1251,17 @@ function SauceConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   </section>;
 }
 
-export function ModuleConfigPage({ moduleId, onDirty }: { moduleId: string; onDirty(dirty: boolean): void }) {
+export function ModuleConfigPage({ moduleId, onDirty, timeZone = DEFAULT_BOT_TIME_ZONE }: { moduleId: string; onDirty(dirty: boolean): void; timeZone?: string }) {
   switch (moduleId) {
     case 'alias': return <AliasConfig onDirty={onDirty} />;
     case 'rss': return <RssConfig onDirty={onDirty} />;
     case 'rate': return <RateConfig onDirty={onDirty} />;
     case 'weather': return <WeatherConfig onDirty={onDirty} />;
     case 'subconv': return <SubconvConfig onDirty={onDirty} />;
-    case 'relay': return <RelayConfig onDirty={onDirty} />;
+    case 'relay': return <RelayConfig onDirty={onDirty} timeZone={timeZone} />;
     case 'moderation': return <ModerationConfig onDirty={onDirty} />;
     case 'shuo': return <ShuoConfig onDirty={onDirty} />;
-    case 'remind': return <RemindConfig onDirty={onDirty} />;
+    case 'remind': return <RemindConfig onDirty={onDirty} timeZone={timeZone} />;
     case 'emby': return <EmbyConfig onDirty={onDirty} />;
     case 'sauce': return <SauceConfig onDirty={onDirty} />;
     default: return null;

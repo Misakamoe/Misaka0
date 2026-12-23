@@ -279,8 +279,10 @@ async function safeHttpGet(
         'user-agent': 'Mozilla/5.0 (compatible; Misaka/0.1; +https://github.com/Misakamoe/Misaka0)',
         'accept-encoding': 'gzip, deflate, br',
         accept: 'text/html, application/xhtml+xml, application/json, text/plain;q=0.9, */*;q=0.1',
-        ...customHeaders,
       };
+      if (customHeaders) {
+        for (const [key, value] of Object.entries(customHeaders)) headers[key.toLowerCase()] = value;
+      }
       if (method === 'POST' && requestBody) {
         headers['content-length'] = String(requestBody.byteLength);
       } else {
@@ -542,6 +544,9 @@ function ensureWorker(): ChildProcessByStdio<Writable, Readable, null> | undefin
       }
     } catch {}
   });
+  proc.stdin.on('error', () => {
+    if (workerProc === proc) resetWorker('worker_stdin_error');
+  });
   proc.once('exit', () => {
     if (workerProc === proc) resetWorker('worker_exited');
   });
@@ -729,7 +734,7 @@ export function createDeepSeekRetrieval(settings: {
       if (!parsed.success) throw new AiProtocolError('INVALID_INPUT', undefined, false);
 
       if (parsed.data.headers && Object.keys(parsed.data.headers).length > 0) {
-        return fetchPublicPage(parsed.data, 'deepseek', { signal: caller, lookup: settings.lookup });
+        return fetchPublicPage(parsed.data, 'deepseek', { signal: caller, lookup: settings.lookup, onDiagnostic: settings.onDiagnostic });
       }
       const url = safeUrl(parsed.data.url);
       if (!url) throw new AiProtocolError('UNSAFE_URL', undefined, false);

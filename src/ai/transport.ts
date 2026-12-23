@@ -233,8 +233,6 @@ export function createAiTransport(dependencies: AiTransportDependencies = {}): A
         || typeof value !== 'string' || value.length > 4096 || /[^\x20-\x7e]/.test(value)) throw new AiProtocolError('INVALID_INPUT', undefined, false);
       headers[lower] = value;
     }
-    if (options.signal.aborted) throw new AiProtocolError('CANCELLED', undefined, false);
-    if (activeRequests >= 8) throw new AiProtocolError('CAPACITY', undefined, false);
     activeRequests++;
     const timeout = new AbortController();
     let idleTimer = setTimeout(() => timeout.abort(), limits.timeoutMs); idleTimer.unref();
@@ -359,9 +357,12 @@ export function createAiTransport(dependencies: AiTransportDependencies = {}): A
       if (input.mcp && response.status === 202) {
         if (input.method !== 'POST' || !input.body || typeof input.body !== 'object' || Array.isArray(input.body)
           || (!input.mcpSsePost && Object.hasOwn(input.body, 'id'))) throw new AiProtocolError('INVALID_RESPONSE');
+        let drained = 0;
         for await (const chunk of response.body as AsyncIterable<Buffer>) {
           signal.throwIfAborted();
           if (!input.mcpSsePost && chunk.length) throw new AiProtocolError('INVALID_RESPONSE');
+          drained += chunk.length;
+          if (drained > limits.responseBytes) throw new AiProtocolError('TOO_LARGE');
         }
         return { status: response.status, headers: response.headers, value: null };
       }

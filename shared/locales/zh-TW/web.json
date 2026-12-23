@@ -372,7 +372,6 @@
       "apiKey": "API Key",
       "model": "模型 ID",
       "modelHelp": "填寫服務商支援的模型名稱",
-      "groups": "同時授權給群組",
       "consent": "儲存後即可在 Telegram 中使用 /ai 或私聊直接對話",
       "save": "儲存並啟用",
       "reset": "重設",
@@ -987,7 +986,14 @@
       "time": "時間",
       "senderOwner": "管理員",
       "senderVisitor": "訪客",
-      "noHistory": "尚無聊天記錄"
+      "noHistory": "尚無聊天記錄",
+      "states": {
+        "pending": "待核准",
+        "accepted": "已接通",
+        "declined": "已拒絕",
+        "closed": "已結束",
+        "blocked": "已封鎖"
+      }
     },
     "moderation": {
       "noGroups": "尚無已授權群組，請先在「授權群組」中新增",

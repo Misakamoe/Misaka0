@@ -105,6 +105,7 @@ export type ResourceKind = 'agent' | 'heavy';
 export interface ResourceLease { release(): void }
 
 interface Waiter {
+  maxConcurrent: number;
   resolve: (lease: ResourceLease) => void;
   reject: (error: unknown) => void;
   cleanup: () => void;
@@ -132,14 +133,17 @@ export class ResourcePolicy {
       release: () => {
         if (released) return;
         released = true;
-        const queue = this.queues.get(kind);
-        while (queue?.length) {
-          const next = queue.shift()!;
-          next.cleanup();
-          next.resolve(this.createLease(kind));
-          return;
-        }
         const remaining = (this.active.get(kind) ?? 1) - 1;
+        const queue = this.queues.get(kind);
+        if (queue?.length) {
+          const index = queue.findIndex(w => remaining < w.maxConcurrent);
+          if (index >= 0) {
+            const [next] = queue.splice(index, 1);
+            next!.cleanup();
+            next!.resolve(this.createLease(kind));
+            return;
+          }
+        }
         if (remaining <= 0) this.active.delete(kind);
         else this.active.set(kind, remaining);
       },
@@ -170,6 +174,7 @@ export class ResourcePolicy {
     this.queues.set(kind, queue);
     return new Promise<ResourceLease>((resolve, reject) => {
       const waiter: Waiter = {
+        maxConcurrent,
         resolve,
         reject,
         cleanup: () => { signal?.removeEventListener('abort', onAbort); },

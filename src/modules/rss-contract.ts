@@ -4,7 +4,7 @@ import type { FeedContentFormat } from './rss-format.js';
 export { NetworkError as FeedFetchError, normalizePublicUrl as normalizeFeedUrl } from '../network.js';
 export interface FeedLink { offset: number; length: number; url: string }
 export interface FeedEntry {
-  id: string; title: string; url?: string; content: string; contentLinks?: FeedLink[]; publishedAt?: string; images?: string[]; image?: string;
+  id: string; title: string; url?: string; content: string; contentLinks?: FeedLink[]; publishedAt?: string; images?: string[];
   animationIndices?: number[]; imagePositions?: { offset: number; imageIndex: number }[];
   contentFormat?: FeedContentFormat;
 }

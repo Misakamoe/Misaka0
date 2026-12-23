@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   aiAdminConversationHistorySchema, aiAdminConversationListSchema, type AiAdminConversationItem,
@@ -70,8 +70,11 @@ export function ConversationPanel({
   const [turnsError, setTurnsError] = useState<string>();
   const [mutating, setMutating] = useState(false);
   const [modal, setModal] = useState<Modal>();
+  const listReqRef = useRef(0);
+  const historyReqRef = useRef(0);
 
   const loadList = useCallback(async (offset = 0, append = false) => {
+    const req = ++listReqRef.current;
     (append ? setLoadingMore : setLoading)(true);
     setError(undefined);
     try {
@@ -79,16 +82,18 @@ export function ConversationPanel({
         await query<unknown>(`/api/ai/admin/conversations?${new URLSearchParams({ kind: filter, offset: String(offset), limit: '25' })}`),
       );
       if (!parsed.success) throw new ApiError('INVALID_OUTPUT');
+      if (req !== listReqRef.current) return;
       setItems(cur => append ? [...cur, ...parsed.data.items] : parsed.data.items);
       setTotal(parsed.data.total);
       setNextOffset(parsed.data.nextOffset);
-    } catch (failure) { setError(errorCode(failure)); }
-    finally { setLoading(false); setLoadingMore(false); }
+    } catch (failure) { if (req === listReqRef.current) setError(errorCode(failure)); }
+    finally { if (req === listReqRef.current) { setLoading(false); setLoadingMore(false); } }
   }, [filter]);
 
   useEffect(() => { void loadList(0, false); }, [loadList]);
 
   const loadHistory = useCallback(async (item: AiAdminConversationItem, after = 0, append = false) => {
+    const req = ++historyReqRef.current;
     setTurnsLoading(true);
     setTurnsError(undefined);
     try {
@@ -96,10 +101,11 @@ export function ConversationPanel({
         await query<unknown>('/api/ai/admin/conversations/history', 'POST', { scope: scopeOf(item), id: item.id, after, limit: 30 }),
       );
       if (!parsed.success) throw new ApiError('INVALID_OUTPUT');
+      if (req !== historyReqRef.current) return;
       setTurns(cur => append ? [...cur, ...parsed.data.items] : parsed.data.items);
       setTurnsCursor(parsed.data.nextCursor);
-    } catch (failure) { setTurnsError(errorCode(failure)); }
-    finally { setTurnsLoading(false); }
+    } catch (failure) { if (req === historyReqRef.current) setTurnsError(errorCode(failure)); }
+    finally { if (req === historyReqRef.current) setTurnsLoading(false); }
   }, []);
 
   async function runModal() {
@@ -142,12 +148,12 @@ export function ConversationPanel({
       ? t('ai.conversations.scopeGroupTopic', { chatId: item.scope.chatId, threadId: item.scope.threadId })
       : t('ai.conversations.scopeGroup', { chatId: item.scope.chatId });
 
-  return <section className="ai-conv-panel" aria-label={t('ai.conversations.title')}>
+  return <section aria-label={t('ai.conversations.title')}>
     <div className="ai-conv-toolbar">
       <div className="ai-conv-filters" role="group" aria-label={t('ai.conversations.filterLabel')}>
         {(['all', 'private', 'group'] as const).map(kind => (
           <button key={kind} type="button" className={filter === kind ? 'primary' : undefined} aria-pressed={filter === kind}
-            disabled={loading || mutating} onClick={() => { setFilter(kind); setSelected(undefined); }}>
+            disabled={loading || mutating} onClick={() => { historyReqRef.current++; setFilter(kind); setSelected(undefined); }}>
             {t(`ai.conversations.filter.${kind}`)}
           </button>
         ))}

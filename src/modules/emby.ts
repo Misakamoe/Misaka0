@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { request as httpsRequest } from 'node:https';
 import {
   embyDocumentSchema,
@@ -77,9 +78,14 @@ async function defaultEmbyTransport(input: {
     }
     throwIfAborted(input.signal);
     const signal = AbortSignal.any([input.signal, AbortSignal.timeout(15_000)]);
-    let addresses = await resolveFeedAddresses(currentUrl.hostname, signal);
-    if (addresses.some(a => !publicAddress(a.address))) {
-      addresses = await resolvePublicAddresses(currentUrl.hostname, signal);
+    let addresses;
+    try {
+      addresses = await resolveFeedAddresses(currentUrl.hostname, signal);
+      if (addresses.some(a => !publicAddress(a.address))) {
+        addresses = await resolvePublicAddresses(currentUrl.hostname, signal);
+      }
+    } catch {
+      throw new AppError(input.signal.aborted ? 'CANCELLED' : signal.aborted ? 'TIMEOUT' : 'UNAVAILABLE');
     }
     if (!addresses.length || addresses.some(a => !publicAddress(a.address))) {
       throw new AppError('UNAVAILABLE');
@@ -151,7 +157,6 @@ function parseSetCookies(header: string | string[] | undefined): Map<string, str
 function normalizeStatus(value: unknown): EmbyMediaStatus {
   const s = string(value).trim().toLowerCase();
   if (s === 'in_library' || s === 'requested' || s === 'partial') return s;
-  if (s === 'not_in_library' || s === 'available' || !s) return 'not_in_library';
   return 'not_in_library';
 }
 
@@ -359,26 +364,36 @@ export class EmbyService {
   }
 
   private async ensureLogin(creds: { baseUrl: string; username: string; password: string }, signal: AbortSignal, force = false): Promise<void> {
-    const key = `${creds.baseUrl}|${creds.username}`;
+    throwIfAborted(signal);
+    const pwdDigest = createHash('sha256').update(creds.password).digest('hex').slice(0, 16);
+    const key = `${creds.baseUrl}|${creds.username}|${pwdDigest}`;
     if (!force && this.cookieSessionKey === key && this.cookies.size > 0) return;
     if (this.loginPromise) {
-      await this.loginPromise;
+      await this.loginPromise.catch(() => undefined);
+      throwIfAborted(signal);
       if (!force && this.cookieSessionKey === key && this.cookies.size > 0) return;
     }
-    this.loginPromise = (async () => {
-      this.cookies.clear();
+    const loginSignal = AbortSignal.timeout(15_000);
+    const pending = (async () => {
       const res = await this.transport({
         url: new URL(`${creds.baseUrl}/api/auth/login`),
         method: 'POST',
         body: JSON.stringify({ username: creds.username, password: creds.password }),
-        signal,
+        signal: loginSignal,
       });
       if (res.status === 401 || res.status === 403) throw new AppError('FORBIDDEN');
       if (res.status < 200 || res.status >= 300) throw new AppError('UNAVAILABLE');
-      this.mergeCookies(res.headers['set-cookie']);
-      this.cookieSessionKey = key;
+      const doc = this.doc.snapshot();
+      const latestPwd = this.resolvePassword(doc);
+      const latestDigest = latestPwd ? createHash('sha256').update(latestPwd).digest('hex').slice(0, 16) : '';
+      if (`${doc.baseUrl}|${doc.username}|${latestDigest}` === key) {
+        this.cookies.clear();
+        this.mergeCookies(res.headers['set-cookie']);
+        this.cookieSessionKey = key;
+      }
     })();
-    try { await this.loginPromise; } finally { this.loginPromise = undefined; }
+    this.loginPromise = pending;
+    try { await pending; } finally { if (this.loginPromise === pending) this.loginPromise = undefined; }
   }
 
   private async apiJson(
@@ -430,11 +445,11 @@ export class EmbyService {
   }
 
   private buildUpstreamPayload(target: EmbyMediaTarget): Record<string, unknown> {
-    const cached = this.itemCache.get(this.cacheKey(target));
+    const normalizedType = target.type === 'movie' ? '电影' : target.type === 'tv' ? '电视剧' : target.type;
+    const cached = this.itemCache.get(this.cacheKey({ ...target, type: normalizedType })) ?? this.itemCache.get(this.cacheKey(target));
     if (cached && cached.expiresAt > Date.now() && cached.item.raw) {
       return { ...cached.item.raw };
     }
-    const normalizedType = target.type === 'movie' ? '电影' : target.type === 'tv' ? '电视剧' : target.type;
     return {
       title: target.title,
       type: normalizedType,
@@ -566,7 +581,8 @@ export class EmbyService {
         if (attempt.file) return attempt.file;
       }
 
-      if (isSameOrigin && url.pathname === '/api/image') {
+      const basePath = doc.baseUrl ? new URL(doc.baseUrl).pathname.replace(/\/+$/, '') : '';
+      if (isSameOrigin && (url.pathname === '/api/image' || url.pathname === `${basePath}/api/image`)) {
         const inner = url.searchParams.get('url');
         if (inner) {
           try {

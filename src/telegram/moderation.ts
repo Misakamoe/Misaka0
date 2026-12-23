@@ -11,7 +11,7 @@ import type { ConfigurationService } from '../configuration.js';
 import { AppError, safeError } from '../errors.js';
 import { translator } from '../i18n.js';
 import type { ModerationService } from '../modules/moderation.js';
-import type { ModerationActor, ModerationMessage } from '../modules/moderation-port.js';
+import type { ModerationMessage } from '../modules/moderation-port.js';
 import { telegramCall, telegramSignal, type ApiHealth } from './effects.js';
 import { moderationReceiptText } from './moderation-effects.js';
 import { PanelStore, type Panel, type PanelBinding } from './panels.js';
@@ -450,5 +450,3 @@ export function createModerationAdapter(bot: Bot, options: {
     panels,
   };
 }
-
-export type { ModerationActor };

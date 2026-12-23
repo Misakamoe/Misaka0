@@ -40,7 +40,7 @@ export class ModerationCleanup {
   }
 
   async release(scope: AiScope, id: string): Promise<void> {
-    if (this.work) await this.work;
+    while (this.work) await this.work.catch(() => undefined);
     if (this.stopped) return;
     this.clearTimer();
     const store = this.deps.store(); const record = store?.moderationGet(scope, id);

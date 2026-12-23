@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { aiBusyPolicySchema, aiConversationNewInputSchema, aiConversationPageSchema, aiConversationSchema, aiCredentialRefSchema, aiCredentialValueSchema, aiCrossSessionTools, aiCustomHeadersSchema, aiDefaultTools, aiEndpointSchema, aiFetchHeadersSchema, aiInteractiveBudget, aiMemoryNameSchema, aiMemoryPageSchema, aiMemorySchema,
-  aiMemoryScopeSchema, aiProtocolSchema, aiReasoningEffortSchema, aiSearchEngineSchema, aiSessionModeSchema, aiTurnPageSchema, MAX_AI_SEARCH_RESULTS, type AiCredentialChange } from '../../shared/schemas/ai.js';
+  aiMemoryScopeSchema, aiProtocolSchema, aiReasoningEffortSchema, aiSearchEngineSchema, aiSessionModeSchema, aiTurnPageSchema, MAX_AI_SEARCH_RESULTS, resolveSearchEngine, type AiCredentialChange } from '../../shared/schemas/ai.js';
 import { aiAdminConversationHistoryInputSchema, aiAdminConversationHistorySchema, aiAdminConversationListInputSchema, aiAdminConversationListSchema,
   aiAdminConversationMutationSchema, aiAdminConversationRenameSchema, aiAdminMemoryDeleteInputSchema, aiAdminMemoryListInputSchema, aiAdminMemoryPageSchema,
   aiAdminMemorySaveInputSchema, aiAdminMemorySchema, aiAdminSecretUpdateSchema, aiAdminSettingsUpdateSchema, aiAdminSnapshotSchema,
@@ -104,8 +104,8 @@ const aiAdminSelfUpdateSchema = z.strictObject({
     maxOutputTokens: z.number().int().min(256).max(128_000).nullable().optional(),
   })).max(16).optional(),
   limits: z.strictObject({
-    maxConcurrentRuns: z.number().int().min(1).max(8).optional(),
-    maxQueuedRuns: z.number().int().min(0).max(32).optional(),
+    maxConcurrentRuns: z.number().int().min(1).max(4).optional(),
+    maxQueuedRuns: z.number().int().min(0).max(16).optional(),
     dailyRuns: z.number().int().min(0).max(100_000).optional(),
     busyPolicy: aiBusyPolicySchema.optional(),
   }).optional(),
@@ -162,7 +162,7 @@ function buildAiDiagnostics(
   }
   const search = settings.search;
   if (search?.enabled) {
-    const engine = search.engine ?? 'duckduckgo';
+    const engine = resolveSearchEngine(search);
     if (engine === 'searxng' && !search.baseUrl) issues.push('SearXNG search is enabled without a baseUrl.');
     if (engine !== 'duckduckgo' && engine !== 'searxng') {
       const ref = search.credentialRef;

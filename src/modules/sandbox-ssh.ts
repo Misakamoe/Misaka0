@@ -484,8 +484,16 @@ export const defaultSshFileTransport: SshFileTransport = {
       }
       await new Promise<void>((resolve, reject) => {
         const stream = sftp.createWriteStream(resolvedPath);
-        stream.on('error', reject);
-        stream.on('close', () => resolve());
+        let finished = false;
+        let settled = false;
+        stream.on('finish', () => { finished = true; });
+        stream.on('error', (err: Error) => { if (!settled) { settled = true; reject(err); } });
+        stream.on('close', () => {
+          if (settled) return;
+          settled = true;
+          if (finished) resolve();
+          else reject(new AppError('UNAVAILABLE'));
+        });
         stream.end(Buffer.from(request.bytes.buffer, request.bytes.byteOffset, request.bytes.byteLength));
       });
       return { path: resolvedPath, hostFingerprint };

@@ -8,7 +8,6 @@ import type {
   EmbySeasonsResult,
   EmbySubscribeResult,
 } from '../../shared/schemas/emby.js';
-import type { AccessService } from '../access.js';
 import { createInvocation, type ActionExecutor } from '../actions.js';
 import type { ConfigurationService } from '../configuration.js';
 import { translator } from '../i18n.js';
@@ -24,7 +23,6 @@ interface EmbyPanelState {
   id: string;
   chatId: number;
   threadId?: number;
-  actorId: number;
   messageId?: number;
   items: EmbyPublicMediaItem[];
   index: number;
@@ -41,7 +39,6 @@ const MAX_PANELS = 128;
 export function createEmbyTelegramAdapter(bot: Bot, deps: {
   executor: ActionExecutor;
   emby: EmbyService;
-  access: AccessService;
   configuration: ConfigurationService;
   signal: AbortSignal;
 }) {
@@ -238,8 +235,9 @@ export function createEmbyTelegramAdapter(bot: Bot, deps: {
     if (!keyword || keyword.toLowerCase() === 'hot' || keyword === '推荐') {
       const res = await deps.executor.execute<EmbyRecommendResult>(inv, 'emby.recommend', { limit: 6 });
       if (res.status !== 'succeeded') {
-        const msgKey = res.status === 'failed' && res.error.code === 'FORBIDDEN' ? 'bot:emby.forbidden'
-          : res.status === 'failed' && res.error.code === 'NOT_FOUND' ? 'bot:emby.notConfigured' : 'bot:emby.failed';
+        const code = res.status === 'failed' || res.status === 'rejected' ? res.error.code : undefined;
+        const msgKey = code === 'FORBIDDEN' ? 'bot:emby.forbidden'
+          : code === 'NOT_FOUND' ? 'bot:emby.notConfigured' : 'bot:emby.failed';
         await sendNotice(inv.chat.id, inv.chat.threadId, t(msgKey), ctx.message?.message_id);
         return true;
       }
@@ -247,8 +245,9 @@ export function createEmbyTelegramAdapter(bot: Bot, deps: {
     } else {
       const res = await deps.executor.execute<EmbySearchResult>(inv, 'emby.search', { keyword, limit: 8 });
       if (res.status !== 'succeeded') {
-        const msgKey = res.status === 'failed' && res.error.code === 'FORBIDDEN' ? 'bot:emby.forbidden'
-          : res.status === 'failed' && res.error.code === 'NOT_FOUND' ? 'bot:emby.notConfigured' : 'bot:emby.failed';
+        const code = res.status === 'failed' || res.status === 'rejected' ? res.error.code : undefined;
+        const msgKey = code === 'FORBIDDEN' ? 'bot:emby.forbidden'
+          : code === 'NOT_FOUND' ? 'bot:emby.notConfigured' : 'bot:emby.failed';
         await sendNotice(inv.chat.id, inv.chat.threadId, t(msgKey), ctx.message?.message_id);
         return true;
       }
@@ -266,7 +265,6 @@ export function createEmbyTelegramAdapter(bot: Bot, deps: {
       id,
       chatId: inv.chat.id,
       threadId: inv.chat.threadId,
-      actorId: inv.actorId,
       items,
       index: 0,
       expiresAt: Date.now() + PANEL_TTL_MS,
@@ -320,6 +318,7 @@ export function createEmbyTelegramAdapter(bot: Bot, deps: {
 
     if (op === 'st' && panel.seasonPicker && arg !== undefined && /^\d+$/.test(arg)) {
       const season = Number(arg);
+      if (!panel.seasonPicker.seasons.includes(season)) { await answer(); return; }
       if (panel.seasonPicker.selected.has(season)) panel.seasonPicker.selected.delete(season);
       else panel.seasonPicker.selected.add(season);
       await answer();
@@ -398,7 +397,10 @@ export function createEmbyTelegramAdapter(bot: Bot, deps: {
       panel.items[panel.index] = { ...item, status: subRes.data.status };
       await answer(subRes.data.message);
       await updatePanel(ctx, panel);
+      return;
     }
+
+    await answer();
   }
 
   return { command, isCallback, callback };

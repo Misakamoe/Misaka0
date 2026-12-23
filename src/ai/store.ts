@@ -37,7 +37,7 @@ const identifier = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/);
 const rowSchema = z.strictObject({
   sequence: number.min(1), id: identifier, scope: z.string().min(1).max(256), kind: z.string().min(1).max(32),
   parent: z.string().max(128), revision: number, state: z.string().max(64), due_at: z.string().max(32),
-  amount: number, created_at: z.iso.datetime(), updated_at: z.iso.datetime(), ciphertext: z.string().max(400_000),
+  amount: number, created_at: z.iso.datetime(), updated_at: z.iso.datetime(), ciphertext: z.string().max(1_500_000),
 });
 type Row = z.infer<typeof rowSchema>;
 type RowData = Omit<Row, 'sequence' | 'ciphertext'>;
@@ -131,43 +131,46 @@ function parse<T>(schema: z.ZodType<T>, value: unknown, code: 'INVALID_INPUT' | 
   return result.data;
 }
 
-function rowMaxBytes(kind: string, id?: string): number {
+function rowMaxBytes(kind: string, id?: string, state?: string): number {
   if (kind === 'run') return 1_048_576;
   if (kind === 'turn') return 262_144;
+  if (kind === 'moderation' && state === 'snapshot') return 262_144;
   if (kind === 'receipt' && id?.startsWith('prefix:')) return 262_144;
   return 65_536;
 }
 
 function serialize(value: unknown, maxBytes = 65_536): string {
   const seen = new Set<object>();
-  const pending: { value: unknown; depth: number }[] = [{ value, depth: 0 }];
   let nodes = 0;
   let minimumBytes = 0;
   const maxNodes = maxBytes > 65_536 ? 32_768 : 8192;
-  while (pending.length) {
-    const item = pending.pop()!;
-    if (++nodes > maxNodes || item.depth > 16) throw new AppError('CAPACITY');
-    const v = item.value;
+  const walk = (v: unknown, depth: number): void => {
+    if (++nodes > maxNodes || depth > 16) throw new AppError('CAPACITY');
     if (v === null || typeof v === 'boolean' || typeof v === 'number' || typeof v === 'string') {
       if (typeof v === 'number' && !Number.isFinite(v)) throw new AppError('INVALID_INPUT');
       minimumBytes += typeof v === 'string' ? Buffer.byteLength(v) + 2 : String(v).length;
       if (minimumBytes > maxBytes) throw new AppError('CAPACITY');
-      continue;
+      return;
     }
     if (typeof v !== 'object' || seen.has(v) || !Array.isArray(v) && Object.getPrototypeOf(v) !== Object.prototype && Object.getPrototypeOf(v) !== null) throw new AppError('INVALID_INPUT');
-    seen.add(v);
     if (Array.isArray(v) && v.length > maxNodes) throw new AppError('CAPACITY');
     const keys = Object.keys(v);
-    if (keys.length + pending.length + nodes > maxNodes) throw new AppError('CAPACITY');
-    for (const key of keys) {
-      const descriptor = Object.getOwnPropertyDescriptor(v, key)!;
-      if (!('value' in descriptor) || key.length > maxBytes) throw new AppError('INVALID_INPUT');
-      minimumBytes += Array.isArray(v) ? 1 : Buffer.byteLength(key) + 4;
-      if (minimumBytes > maxBytes) throw new AppError('CAPACITY');
-      pending.push({ value: descriptor.value, depth: item.depth + 1 });
-    }
+    if (keys.length + nodes > maxNodes) throw new AppError('CAPACITY');
     if (Array.isArray(v) && keys.length !== v.length) throw new AppError('INVALID_INPUT');
-  }
+    seen.add(v);
+    try {
+      for (const key of keys) {
+        const descriptor = Object.getOwnPropertyDescriptor(v, key)!;
+        if (!('value' in descriptor) || key.length > maxBytes) throw new AppError('INVALID_INPUT');
+        minimumBytes += Array.isArray(v) ? 1 : Buffer.byteLength(key) + 4;
+        if (minimumBytes > maxBytes) throw new AppError('CAPACITY');
+        walk(descriptor.value, depth + 1);
+      }
+    } finally {
+      seen.delete(v);
+    }
+  };
+  walk(value, 0);
   const text = JSON.stringify(value);
   if (Buffer.byteLength(text) > maxBytes) throw new AppError('CAPACITY');
   return text;
@@ -354,7 +357,7 @@ export class AiStore implements AiCredentialBackend {
   private decode(row: Row): unknown {
     try {
       const value: unknown = JSON.parse(this.#cipher.open(row.ciphertext, row.scope, this.purpose(row)));
-      serialize(value, rowMaxBytes(row.kind, row.id));
+      serialize(value, rowMaxBytes(row.kind, row.id, row.state));
       const base = { id: row.id, sequence: row.sequence, revision: row.revision, createdAt: row.created_at, updatedAt: row.updated_at };
       if (row.kind === 'conversation') return parse(aiConversationSchema, { ...base, ...parse(z.strictObject({ title: z.string().max(160) }), value) }, 'STORAGE_ERROR');
       if (row.kind === 'turn') return parse(aiTurnSchema, { ...base, conversationId: row.parent, ...parse(aiTurnInputSchema, value) }, 'STORAGE_ERROR');
@@ -388,7 +391,7 @@ export class AiStore implements AiCredentialBackend {
         const record = parse(aiModerationContentSchema, value, 'STORAGE_ERROR');
         const scope = storedScope(row.scope);
         if (record.id !== row.id || row.parent || record.purpose !== row.state || new Date(record.expiresAt).toISOString() !== row.due_at
-          || scope.ownerId !== undefined || scope.threadId !== undefined || row.amount !== Buffer.byteLength(serialize(record))) throw new Error();
+          || scope.ownerId !== undefined || scope.threadId !== undefined || row.amount !== Buffer.byteLength(serialize(record, rowMaxBytes('moderation', row.id, row.state)))) throw new Error();
         return record;
       }
       if (row.kind === 'credential') return parse(z.strictObject({ value: z.string().min(1).max(16_384) }), value, 'STORAGE_ERROR');
@@ -414,7 +417,7 @@ export class AiStore implements AiCredentialBackend {
   private insert(scope: string, kind: string, value: unknown, fields: Partial<Pick<RowData, 'id' | 'parent' | 'state' | 'due_at' | 'amount'>> = {}): Row {
     const now = this.timestamp();
     const data: RowData = { id: randomUUID(), scope, kind, parent: '', revision: 0, state: '', due_at: '', amount: 0, created_at: now, updated_at: now, ...fields };
-    const ciphertext = this.#cipher.seal(serialize(value, rowMaxBytes(kind, data.id)), scope, this.purpose(data));
+    const ciphertext = this.#cipher.seal(serialize(value, rowMaxBytes(kind, data.id, data.state)), scope, this.purpose(data));
     const result = this.statement('INSERT INTO entries(id,scope,kind,parent,revision,state,due_at,amount,created_at,updated_at,ciphertext) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
       .run(data.id, data.scope, data.kind, data.parent, data.revision, data.state, data.due_at, data.amount, data.created_at, data.updated_at, ciphertext);
     return { ...data, sequence: Number(result.lastInsertRowid), ciphertext };
@@ -422,7 +425,7 @@ export class AiStore implements AiCredentialBackend {
 
   private update(row: Row, value: unknown, fields: Partial<Pick<RowData, 'state' | 'due_at' | 'amount'>> = {}): Row {
     const data = { ...row, ...fields, revision: row.revision + 1, updated_at: this.timestamp() };
-    const ciphertext = this.#cipher.seal(serialize(value, rowMaxBytes(row.kind, row.id)), row.scope, this.purpose(data));
+    const ciphertext = this.#cipher.seal(serialize(value, rowMaxBytes(row.kind, row.id, data.state)), row.scope, this.purpose(data));
     const result = this.statement('UPDATE entries SET revision=?,state=?,due_at=?,amount=?,updated_at=?,ciphertext=? WHERE scope=? AND kind=? AND id=? AND revision=?')
       .run(data.revision, data.state, data.due_at, data.amount, data.updated_at, ciphertext, row.scope, row.kind, row.id, row.revision);
     if (result.changes !== 1) throw new AppError('CONFLICT');
@@ -670,6 +673,14 @@ export class AiStore implements AiCredentialBackend {
     return undefined;
   }
 
+  turnGet(scope: AiScope, conversationId: string, id: string): AiTurn | undefined {
+    const key = scopeKey(scope);
+    parse(identifier, conversationId);
+    const row = this.getRow(key, 'turn', id);
+    if (!row || row.parent !== conversationId) return undefined;
+    return this.decode(row) as AiTurn;
+  }
+
   scopedConversationTurns(
     scope: AiScope,
     conversationId: string,
@@ -682,18 +693,12 @@ export class AiStore implements AiCredentialBackend {
     const afterSeq = options.afterSequence !== undefined ? parse(number, options.afterSequence) : undefined;
     const beforeSeq = options.beforeSequence !== undefined ? parse(number.min(1), options.beforeSequence) : undefined;
     const descending = afterSeq === undefined && (beforeSeq !== undefined || (options.order ?? 'latest') === 'latest');
-    const sql = afterSeq !== undefined
-      ? "SELECT * FROM entries WHERE scope=? AND kind='turn' AND parent=? AND sequence>? ORDER BY sequence ASC LIMIT 2500"
-      : beforeSeq !== undefined
-        ? "SELECT * FROM entries WHERE scope=? AND kind='turn' AND parent=? AND sequence<? ORDER BY sequence DESC LIMIT 2500"
-        : descending
-          ? "SELECT * FROM entries WHERE scope=? AND kind='turn' AND parent=? ORDER BY sequence DESC LIMIT 2500"
-          : "SELECT * FROM entries WHERE scope=? AND kind='turn' AND parent=? ORDER BY sequence ASC LIMIT 2500";
-    const rows = afterSeq !== undefined
-      ? this.statement(sql).all(key, conversationId, afterSeq)
-      : beforeSeq !== undefined
-        ? this.statement(sql).all(key, conversationId, beforeSeq)
-        : this.statement(sql).all(key, conversationId);
+    const conds = ["scope=?", "kind='turn'", "parent=?"];
+    const params: (string | number)[] = [key, conversationId];
+    if (afterSeq !== undefined) { conds.push('sequence>?'); params.push(afterSeq); }
+    if (beforeSeq !== undefined) { conds.push('sequence<?'); params.push(beforeSeq); }
+    const sql = `SELECT * FROM entries WHERE ${conds.join(' AND ')} ORDER BY sequence ${descending ? 'DESC' : 'ASC'} LIMIT 2500`;
+    const rows = this.statement(sql).all(...params);
     const turns: AiTurn[] = [];
     let hasMore = false;
     for (const raw of rows) {

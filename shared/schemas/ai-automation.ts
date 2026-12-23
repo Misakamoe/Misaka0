@@ -70,8 +70,8 @@ export const automationDefinitionSchema = z.strictObject({
   tools: z.array(z.string().regex(/^[a-z][a-z0-9_.]{1,63}$/)).max(48).refine(values => new Set(values).size === values.length).default([]),
   expiresAt: timestamp.nullable().optional(),
   maxRuns: z.number().int().min(1).max(100_000).nullable().optional(),
-  maxInputTokens: z.number().int().min(256).max(2_000_000).nullable().optional(),
-  maxOutputTokens: z.number().int().min(64).max(1_000_000).nullable().optional(),
+  maxInputTokens: z.number().int().min(256).max(1_048_576).nullable().optional(),
+  maxOutputTokens: z.number().int().min(64).max(128_000).nullable().optional(),
 });
 
 export type AutomationTrigger = z.infer<typeof automationTriggerSchema>;

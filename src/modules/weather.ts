@@ -208,8 +208,8 @@ export class WeatherService {
       if (parsed.qweatherHost === null) delete next.qweatherHost;
       else if (parsed.qweatherHost !== undefined) next.qweatherHost = parsed.qweatherHost;
       if (parsed.openMeteo !== undefined) next.openMeteo = parsed.openMeteo;
-      state.providerConfig = Object.keys(next).length ? next : undefined;
-      state.revision += 1;
+      if (Object.keys(next).length) state.providerConfig = next;
+      else delete state.providerConfig;
     }, { signal });
     this.cooldown.clear();
     this.cache.clear();
@@ -425,7 +425,8 @@ export class WeatherService {
         result.code = number(object(data.condition).code) ?? null;
         result.temperature = number(object(data.temperature).value) ?? null;
         result.feelsLike = number(object(data.feelsLike).value) ?? null;
-        result.humidity = data.humidity === undefined ? null : Math.round((number(data.humidity) ?? 0) * 100);
+        const humidity = number(data.humidity);
+        result.humidity = humidity === undefined ? null : Math.round(humidity * 100);
         result.windKph = number(object(object(data.wind).speed).value) === undefined ? null : number(object(object(data.wind).speed).value)! * 3.6;
         result.precipitation = number(object(object(data.precipitation).amount).value) ?? null;
         const meta = object(data.metadata);

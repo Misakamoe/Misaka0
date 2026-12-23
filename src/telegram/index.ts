@@ -239,7 +239,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
   const moderation = createModerationAdapter(bot, { service: deps.moderation, executor, access, configuration, health, signal });
   const shuo = deps.shuo ? createShuoTelegramAdapter(bot, { executor, access, configuration, sessions, health, signal }) : undefined;
   const remind = deps.remind ? createRemindTelegramAdapter(bot, { executor, access, configuration, sessions, health, signal }) : undefined;
-  const emby = deps.emby ? createEmbyTelegramAdapter(bot, { executor, emby: deps.emby, access, configuration, signal }) : undefined;
+  const emby = deps.emby ? createEmbyTelegramAdapter(bot, { executor, emby: deps.emby, configuration, signal }) : undefined;
   const sauce = deps.sauce ? createSauceTelegramAdapter(bot, { token: config.botToken, sauce: deps.sauce, configuration, signal }) : undefined;
 
   const edit = (operation: () => Promise<unknown>) => call(async () => {
@@ -513,7 +513,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     }
   }
 
-  async function inputPrompt(ctx: Context, panel: CorePanel, _text: string): Promise<number> {
+  async function inputPrompt(ctx: Context, panel: CorePanel): Promise<number> {
     const msg = activeMessage(ctx)!;
     if (msg.chat.type === 'private' || msg.chat.type === 'channel') {
       panels.get(panel.id, { ...binding(ctx), messageId: panel.messageId! });
@@ -783,7 +783,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       const t = translator(languageOf(ctx));
       const text = t('bot:alias.input', { command });
       await displayPanel(panel, { text, entities: commandEntities(text), keyboard: new InlineKeyboard().text(t('common:actions.cancel'), callbackData(panel, 'aliashome')) });
-      const promptMessageId = await inputPrompt(ctx, panel, text);
+      const promptMessageId = await inputPrompt(ctx, panel);
       sessions.setInput(sessionKey(ctx), 'aliasInput', { panelId: panel.id, messageId: panel.messageId!, promptMessageId, command, revision: panel.value.revision });
       return;
     }
@@ -938,7 +938,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       }
       kb.text(t('common:actions.cancel'), callbackData(panel, 'rsshome'));
       await displayPanel(panel, { text, entities: commandEntities(baseText), keyboard: kb });
-      const promptMessageId = await inputPrompt(ctx, panel, baseText);
+      const promptMessageId = await inputPrompt(ctx, panel);
       sessions.setInput(key, 'rssInput', { panelId: panel.id, messageId: panel.messageId!, promptMessageId });
       return;
     }
@@ -979,7 +979,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         keyboard: new InlineKeyboard()
           .text(t('common:actions.cancel'), callbackData(panel, 'rssdetail')),
       });
-      const promptMessageId = await inputPrompt(ctx, panel, text);
+      const promptMessageId = await inputPrompt(ctx, panel);
       sessions.setInput(key, 'rssInput', { panelId: panel.id, messageId: panel.messageId!, promptMessageId,
         filter: { field, id: selected.id, revision: selected.revision } });
       return;
@@ -1162,17 +1162,22 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       } else {
         rich.blocks.unshift({ type: 'paragraph', text: { type: 'text_mention', user: ctx.from!, text: plainValue(ctx.from!.first_name, 64) } });
       }
-      const sent = await call(() => bot.api.sendRichMessage(panel.binding.chatId, rich, {
-        message_thread_id: panel.binding.threadId,
-        reply_parameters: { message_id: supportedMessage(ctx)!.message_id, allow_sending_without_reply: true },
-        reply_markup: { force_reply: true, selective: true },
-      }, signal));
-      await panels.attach(panel, sent.message_id);
-      sessions.setInput(sessionKey(ctx), 'weatherInput', { panelId: panel.id, messageId: sent.message_id, promptMessageId: sent.message_id, mode, days });
+      try {
+        const sent = await call(() => bot.api.sendRichMessage(panel.binding.chatId, rich, {
+          message_thread_id: panel.binding.threadId,
+          reply_parameters: { message_id: supportedMessage(ctx)!.message_id, allow_sending_without_reply: true },
+          reply_markup: { force_reply: true, selective: true },
+        }, signal));
+        await panels.attach(panel, sent.message_id);
+        sessions.setInput(sessionKey(ctx), 'weatherInput', { panelId: panel.id, messageId: sent.message_id, promptMessageId: sent.message_id, mode, days });
+      } catch (error) {
+        await panels.close(panel, 'cancelled').catch(() => undefined);
+        throw error;
+      }
       return;
     }
     await displayPanel(panel, { text, keyboard: new InlineKeyboard(), entities: commandEntities(text) }, supportedMessage(ctx)!.message_id);
-    const promptMessageId = await inputPrompt(ctx, panel, text);
+    const promptMessageId = await inputPrompt(ctx, panel);
     sessions.setInput(sessionKey(ctx), 'weatherInput', { panelId: panel.id, messageId: panel.messageId!, promptMessageId, mode, days });
   }
   async function showWeather(ctx: Context, input: WeatherSearchInput | { location: WeatherLocation }, mode: 'current' | 'forecast', days: number, current?: CorePanel, notice?: string): Promise<void> {
@@ -2194,6 +2199,9 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       const reopen = reopenCallback(ctx.callbackQuery?.data ?? '');
       if (message.chat.type !== 'private' && !access.isAllowed(message.chat.id)
         && !(command?.name === 'addgroup' && isSuperadmin(ctx))) {
+        if (ctx.callbackQuery && (emby?.isCallback(ctx) || aiconfig.isCallback(ctx) || moduleConfig.isCallback(ctx))) {
+          await bestEffort(() => call(() => bot.api.answerCallbackQuery(ctx.callbackQuery!.id, { text: translator(languageOf(ctx))('common:errors.FORBIDDEN') }, signal)));
+        }
         if (isSuperadmin(ctx) && ((!ctx.callbackQuery && (command || mentionsBot(ctx))) || reopen)) {
           await send(ctx, translator(languageOf(ctx))('bot:groups.adminGuide', { username: ctx.me.username }));
         }
@@ -2268,7 +2276,8 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
           if (!handled) await sendError(ctx, 'INVALID_INPUT');
         } finally {
           const remaining = sessions.get(sessionKey(ctx));
-          if (!remaining?.[matchedField] && promptId !== panelMessageId) {
+          const selfCleaned = matchedField === 'remindInput' || matchedField === 'aiconfigInput' || matchedField === 'moduleConfigInput';
+          if (!remaining?.[matchedField] && promptId !== panelMessageId && !selfCleaned) {
             void bestEffort(() => bot.api.deleteMessage(message.chat.id, promptId));
           }
         }
@@ -2283,13 +2292,12 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
           && Boolean(message.reply_to_message) && !message.reply_to_message?.from?.is_bot
           && message.reply_to_message!.chat.id === message.chat.id
           && messageTopicId(message.reply_to_message!) === messageTopicId(message);
-        if (ai.ownsReply(ctx) || sameScopePrivateUserReply || message.chat.type !== 'private' && !message.reply_to_message?.from?.is_bot
+        if (sameScopePrivateUserReply || message.chat.type !== 'private' && !message.reply_to_message?.from?.is_bot
           && !literal && mentionsBot(ctx)) await ai.input(ctx);
         else { suppressAlbum(ctx); if (deps.ai) await ai.blockedReply(ctx); }
         return;
       }
 
-      if (waiting) { suppressAlbum(ctx); return; }
       if (message.chat.type === 'private' && (message.sticker || message.text && stickerSetName(message.text, false))) {
         await stickerCommand(ctx, message.sticker ? '' : message.text!);
       }

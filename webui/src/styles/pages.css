@@ -515,7 +515,7 @@ details > summary {
   cursor: pointer;
   font-size: .9rem;
   font-weight: 600;
-  color: var(--ink);
+  color: var(--text);
   user-select: none;
   transition: background .16s ease;
 }
@@ -763,7 +763,7 @@ input[type='file']::file-selector-button {
   margin-right: 10px;
   padding: 6px 12px;
   border: 1px solid var(--control-line);
-  border-radius: var(--radius-pill);
+  border-radius: 999px;
   background: var(--surface);
   color: var(--text);
   font: inherit;
@@ -822,7 +822,7 @@ input[type='file']::file-selector-button:hover {
   border-radius: 10px;
   background: transparent;
   box-shadow: none;
-  color: var(--ink);
+  color: var(--text);
   font-size: .92rem;
   font-weight: 600;
   text-align: left;

@@ -403,7 +403,7 @@ export class AiAutomations {
   }
 
   private queueManualRun(scope: AiScope, record: AiRecord, job: Job, selection: AiSelection, includeActor = false): { queued: boolean; automation: AutomationView } {
-    if (record.state === 'working' || (this.#active && this.#active.id === record.id)) throw new AppError('CONFLICT');
+    if (record.state === 'working' || record.state === 'unknown' || (this.#active && this.#active.id === record.id)) throw new AppError('CONFLICT');
     const expires = expiresMs(job.definition);
     if (record.state === 'completed' || (expires !== null && expires <= this.now())
       || (job.definition.maxRuns != null && job.completedRuns >= job.definition.maxRuns)) throw new AppError('INVALID_INPUT');
@@ -584,10 +584,10 @@ export class AiAutomations {
   }
 
   private recover(): void {
-    for (const state of ['automation-claimed', 'automation-working']) {
+    {
       let after = 0;
       for (;;) {
-        const page = this.store.recordScanScheduled('outbox', { after, limit: 20, state });
+        const page = this.store.recordScanScheduled('outbox', { after, limit: 20, state: 'automation-claimed' });
         for (const { scope, record } of page.items) {
           const claim = parse(claimSchema, record.payload, 'STORAGE_ERROR');
           const current = this.store.recordGet(scope, 'automation', claim.automationId);

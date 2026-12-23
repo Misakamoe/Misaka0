@@ -51,6 +51,7 @@ export function validateAiFile(file: AiCapturedFile, input: Uint8Array, maxBytes
     } else if (file.mimeType === 'image/gif' && bytes.length >= 13 && (starts('GIF87a') || starts('GIF89a'))) {
       width = bytes.readUInt16LE(6); height = bytes.readUInt16LE(8); valid = true;
     }
+    if (!valid) throw new AppError('INVALID_INPUT');
     if (width < 1 || height < 1 || width > 8192 || height > 8192 || width * height > 25_000_000) throw new AppError('CAPACITY');
   } else if (file.kind === 'audio') {
     valid = file.mimeType === 'audio/ogg' && starts('OggS') || file.mimeType === 'audio/flac' && starts('fLaC')

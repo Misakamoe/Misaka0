@@ -54,7 +54,8 @@
     "next": "Next",
     "delete": "Delete",
     "logout": "Sign out",
-    "refresh": "Refresh"
+    "refresh": "Refresh",
+    "clear": "Clear"
   },
   "errors": {
     "AI_SEARCH_UNAVAILABLE": "Web search is disabled or incomplete.",

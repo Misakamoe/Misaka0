@@ -58,12 +58,16 @@ export function MiuixDateTimePicker({
   mode,
   value,
   disabled,
+  optional,
+  placeholder,
   onChange,
 }: {
   id: string;
   mode: 'datetime' | 'time';
   value: string;
   disabled?: boolean;
+  optional?: boolean;
+  placeholder?: string;
   onChange: (next: string) => void;
 }) {
   const { t } = useTranslation();
@@ -146,7 +150,11 @@ export function MiuixDateTimePicker({
   }
 
   const now = new Date();
-  const display = mode === 'time' ? `${tm.hour}:${tm.minute}` : `${dt.year}-${pad(dt.month + 1)}-${pad(dt.day)} ${dt.hour}:${dt.minute}`;
+  const display = mode === 'time'
+    ? `${tm.hour}:${tm.minute}`
+    : optional && !value
+      ? (placeholder ?? '—')
+      : `${dt.year}-${pad(dt.month + 1)}-${pad(dt.day)} ${dt.hour}:${dt.minute}`;
   const weekdays = [0, 1, 2, 3, 4, 5, 6].map(day => t(`moduleConfig.remind.wd${day}`));
   const cells = mode === 'datetime' ? buildCalendar(viewYear, viewMonth) : [];
 
@@ -193,7 +201,11 @@ export function MiuixDateTimePicker({
         }} />
       </div>
       <div className="miuix-dt-foot">
-        <button type="button" className="primary" onClick={() => setOpen(false)}>{t('common:actions.confirm')}</button>
+        {optional && value && <button type="button" onClick={() => { onChange(''); setOpen(false); }}>{t('common:actions.clear')}</button>}
+        <button type="button" className="primary" onClick={() => {
+          if (mode === 'datetime' && !value) updateDateTime(dt.year, dt.month, dt.day, dt.hour, dt.minute);
+          setOpen(false);
+        }}>{t('common:actions.confirm')}</button>
       </div>
     </div>,
     document.body,

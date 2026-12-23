@@ -276,7 +276,10 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
   async function render(panel: RemindPanel): Promise<void> {
     if (panel.messageId !== undefined) {
       panel.value.generation++;
-      await call(() => bot.api.editMessageText(panel.binding.chatId, panel.messageId!, buildContent(panel), {}, apiSignal));
+      const content = buildContent(panel);
+      await panels.render(panel, async () => {
+        await call(() => bot.api.editMessageText(panel.binding.chatId, panel.messageId!, content, {}, apiSignal));
+      });
     }
   }
 
@@ -341,11 +344,16 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
     const bind = binding(ctx);
     const panel = panels.create(bind, { screen: 'list', generation: 0, page: 0, list, ...(notice ? { notice } : {}) });
     const replyTo = ctx.message?.message_id;
-    const sent = await call(() => bot.api.sendRichMessage(bind.chatId, buildContent(panel), {
-      ...threadOpt(bind.threadId),
-      ...(replyTo === undefined ? {} : { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } }),
-    }, apiSignal));
-    panels.attach(panel, sent.message_id);
+    try {
+      const sent = await call(() => bot.api.sendRichMessage(bind.chatId, buildContent(panel), {
+        ...threadOpt(bind.threadId),
+        ...(replyTo === undefined ? {} : { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } }),
+      }, apiSignal));
+      await panels.attach(panel, sent.message_id);
+    } catch (error) {
+      await panels.close(panel, 'cancelled').catch(() => undefined);
+      throw error;
+    }
   }
 
   async function command(ctx: Context, name: string, argument: string): Promise<boolean> {
@@ -390,7 +398,8 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
       const t = translator(inv.language);
       if (!id) return;
       if (action === 'ok') {
-        await deps.executor.execute(inv, 'remind.acknowledge', { id }).catch(() => undefined);
+        const res = await deps.executor.execute(inv, 'remind.acknowledge', { id }).catch(() => undefined);
+        if (!res || res.status !== 'succeeded') return;
         const body = ('text' in message && typeof message.text === 'string' && message.text.trim())
           ? message.text.trim()
           : t('bot:remind.firedTitle');

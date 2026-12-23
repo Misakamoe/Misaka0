@@ -108,9 +108,7 @@ function extractXmlTagsText(xml: string, options: {
 }
 
 function extractDocx(bytes: Uint8Array): string {
-  const entries = safeUnzipEntries(bytes, name =>
-    name === 'word/document.xml' || /^word\/(?:header|footer)\d+\.xml$/i.test(name),
-  );
+  const entries = safeUnzipEntries(bytes, name => name === 'word/document.xml');
   const body = entries.get('word/document.xml');
   if (!body) throw new AppError('INVALID_INPUT');
   return extractXmlTagsText(xmlText(body), {

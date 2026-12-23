@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { request as httpsRequest } from 'node:https';
-import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
+import { readProviderResponse } from './provider-http.js';
 import {
   DEFAULT_SANDBOX_TIMEOUT_MS,
   DEFAULT_SPRITES_API_BASE_URL,
@@ -239,9 +239,14 @@ async function defaultSandboxTransport(input: SandboxHttpRequest): Promise<Sandb
   }
   throwIfAborted(input.signal);
   const signal = AbortSignal.any([input.signal, AbortSignal.timeout(input.timeoutMs ?? 30_000)]);
-  let addresses = await resolveFeedAddresses(input.url.hostname, signal);
-  if (addresses.some(a => !publicAddress(a.address))) {
-    addresses = await resolvePublicAddresses(input.url.hostname, signal);
+  let addresses;
+  try {
+    addresses = await resolveFeedAddresses(input.url.hostname, signal);
+    if (addresses.some(a => !publicAddress(a.address))) {
+      addresses = await resolvePublicAddresses(input.url.hostname, signal);
+    }
+  } catch {
+    throw new AppError(input.signal.aborted ? 'CANCELLED' : signal.aborted ? 'TIMEOUT' : 'UNAVAILABLE');
   }
   if (!addresses.length || addresses.some(a => !publicAddress(a.address))) {
     throw new AppError('UNAVAILABLE');
@@ -256,40 +261,12 @@ async function defaultSandboxTransport(input: SandboxHttpRequest): Promise<Sandb
       headers: {
         accept: 'application/json, application/x-ndjson;q=0.9, */*;q=0.1',
         'accept-encoding': 'gzip, deflate, br',
-        'user-agent': 'Misaka0/2.2',
+        'user-agent': 'Misaka0/3.0',
         ...(payload ? { 'content-length': String(payload.byteLength) } : {}),
         ...input.headers,
       },
       lookup: (_host, options, cb) => options.all ? cb(null, addresses) : cb(null, addresses[0]!.address, addresses[0]!.family),
-    }, response => {
-      const status = response.statusCode ?? 0;
-      const encoding = response.headers['content-encoding']?.trim().toLowerCase();
-      if (encoding && !['gzip', 'deflate', 'br', 'identity'].includes(encoding)) {
-        response.destroy();
-        reject(new AppError('UNAVAILABLE'));
-        return;
-      }
-      const decoder = encoding === 'gzip' ? createGunzip() : encoding === 'deflate' ? createInflate() : encoding === 'br' ? createBrotliDecompress() : undefined;
-      const decoded = decoder ?? response;
-      const chunks: Buffer[] = [];
-      let compressed = 0;
-      let size = 0;
-      const fail = () => { response.destroy(); decoded.destroy(); reject(new AppError('CAPACITY')); };
-      response.on('error', err => { if (decoded !== response) decoded.destroy(err); reject(err); });
-      response.on('data', (chunk: Buffer) => { compressed += chunk.length; if (compressed > maxBytes * 2) fail(); });
-      if (decoder) response.pipe(decoder);
-      decoded.on('error', reject);
-      decoded.on('data', (chunk: Buffer) => {
-        size += chunk.length;
-        if (size > maxBytes) fail();
-        else chunks.push(chunk);
-      });
-      decoded.on('end', () => resolve({
-        status,
-        headers: response.headers as Record<string, string | string[] | undefined>,
-        body: Buffer.concat(chunks),
-      }));
-    });
+    }, response => resolve(readProviderResponse(response, signal, maxBytes)));
     req.on('error', error => {
       if (input.signal.aborted) reject(new AppError('CANCELLED'));
       else if (signal.aborted) reject(new AppError('TIMEOUT'));
@@ -297,7 +274,39 @@ async function defaultSandboxTransport(input: SandboxHttpRequest): Promise<Sandb
     });
     if (payload) req.end(payload);
     else req.end();
+  }).catch(error => {
+    if (input.signal.aborted) throw new AppError('CANCELLED');
+    if (signal.aborted) throw new AppError('TIMEOUT');
+    if (error instanceof AppError) throw error;
+    throw new AppError('UNAVAILABLE');
   });
+}
+
+function collectSpritesExecEvents(events: Record<string, unknown>[]): {
+  stdoutAcc: string;
+  stderrAcc: string;
+  finalExec?: Record<string, unknown>;
+  streamError?: Record<string, unknown>;
+} {
+  let stdoutAcc = '';
+  let stderrAcc = '';
+  let finalExec: Record<string, unknown> | undefined;
+  let streamError: Record<string, unknown> | undefined;
+  for (const event of events) {
+    const type = asString(event.type);
+    if (type === 'stdout') {
+      const chunk = asString(event.data);
+      if (chunk) stdoutAcc += chunk;
+    } else if (type === 'stderr') {
+      const chunk = asString(event.data);
+      if (chunk) stderrAcc += chunk;
+    } else if (type === 'exec') {
+      finalExec = event;
+    } else if (type === 'error') {
+      streamError = event;
+    }
+  }
+  return { stdoutAcc, stderrAcc, finalExec, streamError };
 }
 
 function parseNdjsonEvents(raw: string): Record<string, unknown>[] {
@@ -417,7 +426,6 @@ export class SandboxService {
       candidate.sshPublicKey = pair.publicKey;
       candidate.sshAuthType = 'privateKey';
     }, { revision: input.revision });
-    this.instaboxIdCache.clear();
     return this.view(updated);
   }
 
@@ -946,26 +954,7 @@ export class SandboxService {
     const rawText = response.body.toString('utf8');
     const events = parseNdjsonEvents(rawText);
     if (!events.length) throw new AppError('INVALID_OUTPUT');
-
-    let stdoutAcc = '';
-    let stderrAcc = '';
-    let finalExec: Record<string, unknown> | undefined;
-    let streamError: Record<string, unknown> | undefined;
-
-    for (const event of events) {
-      const type = asString(event.type);
-      if (type === 'stdout') {
-        const chunk = asString(event.data);
-        if (chunk) stdoutAcc += chunk;
-      } else if (type === 'stderr') {
-        const chunk = asString(event.data);
-        if (chunk) stderrAcc += chunk;
-      } else if (type === 'exec') {
-        finalExec = event;
-      } else if (type === 'error') {
-        streamError = event;
-      }
-    }
+    const { stdoutAcc, stderrAcc, finalExec, streamError } = collectSpritesExecEvents(events);
 
     if (streamError) {
       const errObj = asRecord(streamError.error);
@@ -1045,25 +1034,7 @@ export class SandboxService {
 
     const events = parseNdjsonEvents(response.body.toString('utf8'));
     if (!events.length) throw new AppError('INVALID_OUTPUT');
-
-    let stdoutAcc = '';
-    let stderrAcc = '';
-    let finalExec: Record<string, unknown> | undefined;
-    let streamError: Record<string, unknown> | undefined;
-    for (const event of events) {
-      const type = asString(event.type);
-      if (type === 'stdout') {
-        const chunk = asString(event.data);
-        if (chunk) stdoutAcc += chunk;
-      } else if (type === 'stderr') {
-        const chunk = asString(event.data);
-        if (chunk) stderrAcc += chunk;
-      } else if (type === 'exec') {
-        finalExec = event;
-      } else if (type === 'error') {
-        streamError = event;
-      }
-    }
+    const { stdoutAcc, stderrAcc, finalExec, streamError } = collectSpritesExecEvents(events);
     if (streamError) {
       const errObj = asRecord(streamError.error);
       if (asString(errObj?.code) === 'exec_timeout') throw new AppError('TIMEOUT');

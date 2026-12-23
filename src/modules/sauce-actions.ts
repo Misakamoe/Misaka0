@@ -53,6 +53,7 @@ export function registerSauceActions(
     input: sauceSearchInputSchema,
     output: sauceSearchResultSchema,
     execute: async (input, context) => {
+      if (!service.isChatAllowed(context)) throw new AppError('FORBIDDEN');
       let bytes: Uint8Array;
       let mimeType: string;
       if (input.imageRef) {

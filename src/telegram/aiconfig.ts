@@ -467,12 +467,17 @@ export function createAiConfigTelegramAdapter(bot: Bot, deps: Dependencies) {
     const panel = panels.create(binding(ctx), {
       screen: 'home', generation: 0, allowed: [], ready: false, snapshot: snap,
     });
-    const content = render(panel);
-    const sent = await call(() => bot.api.sendRichMessage(actor.chat.id, content, {
-      message_thread_id: actor.chat.threadId, protect_content: true,
-    }, apiSignal));
-    await panels.attach(panel, sent.message_id);
-    panel.value.ready = true;
+    try {
+      const content = render(panel);
+      const sent = await call(() => bot.api.sendRichMessage(actor.chat.id, content, {
+        message_thread_id: actor.chat.threadId, protect_content: true,
+      }, apiSignal));
+      await panels.attach(panel, sent.message_id);
+      panel.value.ready = true;
+    } catch (error) {
+      await panels.close(panel, 'cancelled').catch(() => undefined);
+      throw error;
+    }
   }
 
   async function loadSnapshot(ctx: Context, panel: AiConfigPanel): Promise<AiAdminSnapshot> {
@@ -483,6 +488,7 @@ export function createAiConfigTelegramAdapter(bot: Bot, deps: Dependencies) {
 
   async function askInput(panel: AiConfigPanel, field: AiConfigInputField): Promise<void> {
     await clearPrompt(panel);
+    const generation = panel.value.generation;
     panel.value.field = field;
     const t = translator(panel.binding.language);
     const sent = await call(() => bot.api.sendRichMessage(panel.binding.chatId, {
@@ -493,13 +499,22 @@ export function createAiConfigTelegramAdapter(bot: Bot, deps: Dependencies) {
       protect_content: true,
       reply_parameters: panel.messageId !== undefined ? { message_id: panel.messageId, allow_sending_without_reply: true } : undefined,
     }, apiSignal));
+    let stillActive = false;
+    try {
+      const current = panels.get(panel.id, { ...panel.binding, messageId: panel.messageId! });
+      stillActive = current === panel && panel.value.generation === generation && panel.value.field === field;
+    } catch {}
+    if (!stillActive) {
+      await call(() => bot.api.deleteMessage(panel.binding.chatId, sent.message_id, apiSignal)).catch(() => undefined);
+      return;
+    }
     prompts.set(panel.id, sent.message_id);
     deps.sessions.setInput(panel.binding.key, 'aiconfigInput', {
       panelId: panel.id,
       messageId: panel.messageId!,
       promptMessageId: sent.message_id,
       field,
-      generation: panel.value.generation,
+      generation,
     });
   }
 
@@ -530,8 +545,10 @@ export function createAiConfigTelegramAdapter(bot: Bot, deps: Dependencies) {
       return true;
     }
     if (raw === 'ac:home') {
-      await answer();
-      try { await openPanel(ctx); } catch (error) {
+      try {
+        await openPanel(ctx);
+        await answer();
+      } catch (error) {
         const t = translator(context(ctx).language);
         await answer(t(`common:errors.${safeError(error).code}`));
       }
@@ -935,6 +952,10 @@ export function createAiConfigTelegramAdapter(bot: Bot, deps: Dependencies) {
     try {
       panel = panels.get(waiting.panelId, { ...binding(ctx), messageId: waiting.messageId });
     } catch {
+      deps.sessions.clearInput(key, 'aiconfigInput', waiting.panelId);
+      return false;
+    }
+    if (panel.value.generation !== waiting.generation || panel.value.field !== waiting.field) {
       deps.sessions.clearInput(key, 'aiconfigInput', waiting.panelId);
       return false;
     }

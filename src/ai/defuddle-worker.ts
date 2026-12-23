@@ -23,6 +23,14 @@ function resetIdle(): void {
 const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
 rl.on('close', () => process.exit(0));
 
+function writeReply(payload: unknown): Promise<void> {
+  return new Promise<void>(resolve => {
+    const line = `${JSON.stringify(payload)}\n`;
+    if (process.stdout.write(line)) resolve();
+    else process.stdout.once('drain', resolve);
+  });
+}
+
 void (async () => {
   for await (const line of rl) {
     if (!line.trim()) continue;
@@ -43,7 +51,7 @@ void (async () => {
         removeLowScoring: true,
         standardize: true,
       });
-      process.stdout.write(`${JSON.stringify({
+      await writeReply({
         id: req.id,
         ok: true,
         title: parsed.title?.trim() ?? '',
@@ -51,12 +59,14 @@ void (async () => {
         content: (parsed.contentMarkdown ?? '').trim(),
         cleanedHtml: (parsed.content ?? '').trim(),
         image: parsed.image?.trim() ?? '',
-      })}\n`);
+      });
     } catch {
-      process.stdout.write(`${JSON.stringify({ id: req.id, ok: false })}\n`);
+      await writeReply({ id: req.id, ok: false });
     }
     if (++jobs >= MAX_JOBS_BEFORE_EXIT) {
-      process.exit(0);
+      rl.close();
+      process.stdout.end(() => process.exit(0));
+      return;
     }
     resetIdle();
   }

@@ -88,18 +88,22 @@ export function aiPolicyDependencies(context: Pick<InvocationContext, 'actorId' 
     for (const skill of settings.skills ?? []) if (skill.scopes.some(matches)) keys.push(`skill:${skill.id}`);
   }
   if (tools.some(tool => tool.startsWith('ai.mcp.'))) {
+    const envVarMap = new Map((settings.envVars ?? []).filter(item => item.enabled).map(item => [item.name, item]));
+    const trackEnvRefs = (raw: string) => {
+      if (/^(?:env|vault):[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(raw)) keys.push(`credential:${raw}`);
+      for (const match of raw.matchAll(/\$\{([A-Z][A-Z0-9_]{0,63})\}/g)) {
+        const envVar = envVarMap.get(match[1]!);
+        if (envVar) keys.push(`env:${envVar.name}`, `credential:${envVar.credentialRef}`);
+      }
+    };
     for (const profile of settings.mcp ?? []) if (matches(profile.scope)) {
       keys.push(`mcp:${profile.id}`);
       if (profile.credentialRef) keys.push(`credential:${profile.credentialRef}`);
       if (profile.headers) {
-        for (const value of Object.values(profile.headers)) {
-          if (/^(?:env|vault):[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(value)) keys.push(`credential:${value}`);
-        }
+        for (const value of Object.values(profile.headers)) trackEnvRefs(value);
       }
       if (profile.env) {
-        for (const value of Object.values(profile.env)) {
-          if (/^(?:env|vault):[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(value)) keys.push(`credential:${value}`);
-        }
+        for (const value of Object.values(profile.env)) trackEnvRefs(value);
       }
     }
   }

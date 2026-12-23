@@ -6,10 +6,6 @@ import type { RenderJob, RenderReply } from './sticker-render.js';
 
 export type StickerHardwareProfile = Pick<HardwareProfile, 'constrained' | 'vp9GifFps' | 'ffmpegThreads' | 'sharpConcurrency' | 'gifEffort' | 'workerMaxOldSpaceMb'>;
 
-export function detectStickerHardware(): StickerHardwareProfile {
-  return detectHardwareProfile();
-}
-
 export interface StickerConversionRequest {
   data: Buffer;
   kind: StickerKind;
@@ -228,12 +224,19 @@ async function convertVideoToGif(request: StickerConversionRequest, video: NonNu
   let failure: AppError | undefined;
   const stop = (error: AppError) => { failure ??= error; child.kill('SIGKILL'); };
   const abort = () => stop(new AppError(signal.reason === 'TIMEOUT' ? 'TIMEOUT' : 'CANCELLED'));
-  const closed = new Promise<void>(resolve => child.once('close', code => {
-    if (code !== 0) failure ??= new AppError('INVALID_INPUT');
-    resolve();
-  }));
+  const closed = new Promise<void>(resolve => {
+    let settled = false;
+    const done = () => { if (!settled) { settled = true; resolve(); } };
+    child.once('close', code => {
+      if (code !== 0) failure ??= new AppError('INVALID_INPUT');
+      done();
+    });
+    child.once('error', () => {
+      failure ??= new AppError('UNAVAILABLE');
+      done();
+    });
+  });
   signal.addEventListener('abort', abort, { once: true });
-  child.on('error', () => { failure ??= new AppError('UNAVAILABLE'); });
   child.stdin.on('error', () => {   });
   let stderrBytes = 0;
   child.stderr.on('data', (chunk: Buffer) => {
@@ -273,22 +276,29 @@ async function decodeVideo(request: StickerConversionRequest, video: NonNullable
     '-hide_banner', '-loglevel', 'error', '-nostdin', '-xerror', '-filter_threads', '1',
     '-protocol_whitelist', 'pipe', '-f', 'matroska', '-c:v', 'libvpx-vp9', '-threads', '1',
     '-max_pixels', '262144', '-probesize', '8388608', '-analyzeduration', '4000000',
-    ...(request.format === 'png' ? ['-nofind_stream_info'] : []), '-i', 'pipe:0',
+    '-nofind_stream_info', '-i', 'pipe:0',
     '-map', '0:v:0', '-an', '-sn', '-dn', '-map_metadata', '-1', '-map_chapters', '-1',
-    '-vf', `${request.format === 'gif' ? 'fps=30,' : ''}scale=${width}:${height}:flags=bicubic,setsar=1`,
-    '-frames:v', request.format === 'png' ? '1' : '91', '-threads', '1', '-c:v', 'rawvideo',
+    '-vf', `scale=${width}:${height}:flags=bicubic,setsar=1`,
+    '-frames:v', '1', '-threads', '1', '-c:v', 'rawvideo',
     '-pix_fmt', 'rgba', '-f', 'rawvideo', 'pipe:1',
   ];
   const child = spawn('ffmpeg', args, { shell: false, env: {}, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   let failure: AppError | undefined;
   const stop = (error: AppError) => { failure ??= error; child.kill('SIGKILL'); };
   const abort = () => stop(new AppError(signal.reason === 'TIMEOUT' ? 'TIMEOUT' : 'CANCELLED'));
-  const closed = new Promise<void>(resolve => child.once('close', code => {
-    if (code !== 0) failure ??= new AppError('INVALID_INPUT');
-    resolve();
-  }));
+  const closed = new Promise<void>(resolve => {
+    let settled = false;
+    const done = () => { if (!settled) { settled = true; resolve(); } };
+    child.once('close', code => {
+      if (code !== 0) failure ??= new AppError('INVALID_INPUT');
+      done();
+    });
+    child.once('error', () => {
+      failure ??= new AppError('UNAVAILABLE');
+      done();
+    });
+  });
   signal.addEventListener('abort', abort, { once: true });
-  child.on('error', () => { failure ??= new AppError('UNAVAILABLE'); });
   child.stdin.on('error', () => {   });
   let stderrBytes = 0;
   child.stderr.on('data', (chunk: Buffer) => {
@@ -298,7 +308,7 @@ async function decodeVideo(request: StickerConversionRequest, video: NonNullable
   });
   try {
     if (signal.aborted) abort();
-    else child.stdin.end(request.format === 'png' ? inspectVideo(request.data, true).firstFrame : request.data);
+    else child.stdin.end(inspectVideo(request.data, true).firstFrame);
     const pixels = Buffer.allocUnsafe(frameBytes);
     let offset = 0;
     let count = 0;
@@ -340,12 +350,19 @@ async function render(job: RenderJob, source: StickerConversionRequest, signal: 
   void ready.promise.catch(() => {});
   const stop = (error: AppError) => { failure ??= error; ready.reject(failure); worker.kill('SIGKILL'); };
   const abort = () => stop(new AppError(signal.reason === 'TIMEOUT' ? 'TIMEOUT' : 'CANCELLED'));
-  const closed = new Promise<void>(resolve => worker.once('close', code => {
-    if (code !== 0 || !result) failure ??= new AppError('UNAVAILABLE');
-    ready.reject(failure ?? new AppError('UNAVAILABLE'));
-    resolve();
-  }));
-  worker.on('error', () => stop(new AppError('UNAVAILABLE')));
+  const closed = new Promise<void>(resolve => {
+    let settled = false;
+    const done = () => { if (!settled) { settled = true; resolve(); } };
+    worker.once('close', code => {
+      if (code !== 0 || !result) failure ??= new AppError('UNAVAILABLE');
+      ready.reject(failure ?? new AppError('UNAVAILABLE'));
+      done();
+    });
+    worker.once('error', () => {
+      stop(new AppError('UNAVAILABLE'));
+      done();
+    });
+  });
   worker.on('message', (reply: RenderReply | { ready: true }) => {
     if ('ready' in reply) { ready.resolve(); return; }
     if (!reply.ok) { stop(new AppError(reply.code)); return; }
@@ -404,7 +421,7 @@ export function createStickerConverter(options: {
       || !validDimension(request.width) || !validDimension(request.height) || typeof request.media !== 'boolean'
       || !(['static', 'animated', 'video'] as const).includes(request.kind)
       || !(request.kind === 'static' ? ['png', 'jpg', 'webp'] : ['png', 'gif']).includes(request.format)) throw new AppError('INVALID_INPUT');
-    const hardware: StickerHardwareProfile = { ...detectStickerHardware(), ...options.hardware };
+    const hardware: StickerHardwareProfile = { ...detectHardwareProfile(), ...options.hardware };
     const outputLimit = Math.min(maxOutputBytes, request.format === 'gif' ? STICKER_MAX_GIF_BYTES : MAX_OUTPUT);
     const resources = options.resources ?? defaultResourcePolicy;
     const directVideoGif = request.kind === 'video' && request.format === 'gif';
@@ -441,5 +458,3 @@ export function createStickerConverter(options: {
     }
   };
 }
-
-export const convertSticker: StickerConverter = createStickerConverter();

@@ -122,7 +122,7 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     return reply.send(me);
   });
   for (const [path, action] of [
-    ['/api/status', 'core.status'], ['/api/logs/export', 'core.logs.export'], ['/api/preferences', 'preferences.get'],
+    ['/api/status', 'core.status'], ['/api/preferences', 'preferences.get'],
     ['/api/settings/core', 'core.settings.get'], ['/api/settings/core/schema', 'core.settings.schema'],
     ['/api/modules', 'modules.list'], ['/api/ai/admin', 'ai.admin.get'],
     ['/api/ai/admin/tools', 'ai.admin.tools'],
@@ -136,6 +136,11 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
   ]) {
     app.get(path!, async (request, reply) => sendResult(reply, await deps.executor.execute(context(request), action!, request.query)));
   }
+  app.get('/api/logs/export', async (request, reply) => {
+    const input = { ...(request.query as Record<string, unknown>) };
+    if (typeof input.limit === 'string' && /^[1-9]\d*$/.test(input.limit)) input.limit = Number(input.limit);
+    return sendResult(reply, await deps.executor.execute(context(request), 'core.logs.export', input));
+  });
   app.get('/api/rss/recommendations', async (request, reply) => {
     const input = { ...(request.query as Record<string, unknown>) };
     if (typeof input.chatId === 'string' && /^-[1-9]\d*$/.test(input.chatId)) input.chatId = Number(input.chatId);

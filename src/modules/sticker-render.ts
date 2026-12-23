@@ -316,7 +316,7 @@ export async function convert(job: RenderJob, videoFrames?: AsyncIterable<Uint8A
         }
         if (count !== video!.count) return invalid();
       }
-      if (request.format === 'gif') return { data: await encodeGif(frames(), width, height, job.maxOutputBytes, job.gifEffort), format: 'gif', width, height };
+      if (request.format !== 'png') return invalid();
       pixels = Buffer.alloc(0);
       for await (const frame of frames()) pixels = Buffer.from(frame.pixels.buffer, frame.pixels.byteOffset, frame.pixels.byteLength);
       if (count !== 1) return invalid();

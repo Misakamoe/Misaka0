@@ -8,7 +8,7 @@ import tlds from 'tlds' with { type: 'json' };
 import { NetworkError as FeedFetchError, normalizePublicUrl as normalizeFeedUrl, publicAddress, resolveFeedAddresses,
   abortable, readBody, networkGet as transport, type NetworkTransport as FeedTransport, type NetworkResponse as FeedTransportResponse } from '../network.js';
 export { NetworkError as FeedFetchError, normalizePublicUrl as normalizeFeedUrl, publicAddress, resolveFeedAddresses, resolvePublicAddresses } from '../network.js';
-export type { NetworkTransport as FeedTransport, NetworkResponse as FeedTransportResponse, NetworkRequestOptions as FeedRequestOptions } from '../network.js';
+export type { NetworkTransport as FeedTransport, NetworkResponse as FeedTransportResponse } from '../network.js';
 import { FeedContentParseError, parseFormattedContent } from './rss-content.js';
 import { contentLinkUrl, isGifImageUrl, FEED_MAX_BYTES, RSS_PHOTO_MAX_SOURCE_BYTES, FEED_MAX_LINKS, FEED_MAX_IMAGES,
   FEED_MAX_IMAGE_BYTES, FEED_MAX_IMAGE_POSITIONS, type FeedLink, type FeedEntry, type ParsedFeed, type FeedFetcher, type RssPhotoFetcher } from './rss-contract.js';

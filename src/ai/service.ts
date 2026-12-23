@@ -1020,12 +1020,15 @@ export class AiService implements AiTelegramPort {
         }, { signal: context.signal });
       if (envResolution.secrets.length) {
         for (const item of result.results) {
+          item.url = this.redactInjectedSecrets(item.url, envResolution.secrets);
           item.title = this.redactInjectedSecrets(item.title, envResolution.secrets);
           item.snippet = this.redactInjectedSecrets(item.snippet, envResolution.secrets);
           item.summary = this.redactInjectedSecrets(item.summary, envResolution.secrets);
           item.content = this.redactInjectedSecrets(item.content, envResolution.secrets);
+          if (item.images) item.images = item.images.map(img => this.redactInjectedSecrets(img, envResolution.secrets));
         }
         for (const citation of result.citations) {
+          citation.url = this.redactInjectedSecrets(citation.url, envResolution.secrets);
           citation.title = this.redactInjectedSecrets(citation.title, envResolution.secrets);
         }
       }
@@ -2319,8 +2322,7 @@ export class AiService implements AiTelegramPort {
         filename: local.data.filename.replace(/[^A-Za-z0-9._ -]/g, '_').slice(0, 128) || 'artifact.bin',
       };
     }
-    const turn = this.store!.conversationRecent(active.scope, active.run.conversationId, 20)
-      .find(item => item.id === active.checkpoint.inputTurnId);
+    const turn = this.store!.turnGet(active.scope, active.run.conversationId, active.checkpoint.inputTurnId);
     if (!turn?.artifacts?.includes(reference) || turn.actorId !== active.run.actorId || !this.download) throw new AppError('NOT_FOUND');
     const stored = capturedSchema.safeParse(record?.payload);
     if (!stored.success || stored.data.actorId !== active.run.actorId) throw new AppError('NOT_FOUND');
@@ -2838,10 +2840,10 @@ export class AiService implements AiTelegramPort {
         let partialReasoning = '';
         const overheadBytes = Buffer.byteLength(JSON.stringify({ system: prefix.system, tools }));
         const hardwareContextBytes = detectHardwareProfile().aiMaxContextBytes;
-        const effectiveInputBudget = remainingInput ?? MAX_AI_INPUT_TOKENS;
+        const effectiveInputBytes = Math.floor((remainingInput ?? MAX_AI_INPUT_TOKENS) * 2.5);
         const contextBudget = wholeRunTokenCap
-          ? Math.max(1024, Math.min(MAX_CONTEXT_BYTES, effectiveInputBudget - overheadBytes - 512))
-          : Math.max(1024, Math.min(hardwareContextBytes, effectiveInputBudget - overheadBytes - 1024));
+          ? Math.max(1024, Math.min(MAX_CONTEXT_BYTES, effectiveInputBytes - overheadBytes - 512))
+          : Math.max(1024, Math.min(hardwareContextBytes, effectiveInputBytes - overheadBytes - 1024));
         const { inlineImageTransport } = await import('./providers.js');
         const inlineTextFiles = selection.provider.protocol === 'openai-chat-completions' || inlineImageTransport(profile) || !selection.preset.inputCapabilities.includes('document');
         const messages = checkpoint.native
@@ -2870,7 +2872,7 @@ export class AiService implements AiTelegramPort {
           const textBytes = Buffer.byteLength(JSON.stringify({ system: prefix.system, tools,
             messages: messages.map(message => ({ role: message.role, text: message.content.filter(part => part.type === 'text') })),
             native: checkpoint.native ?? null, results: checkpoint.results }));
-          if (textBytes > remainingInput) throw new AppError('AI_CONTEXT_LIMIT');
+          if (Math.ceil(textBytes / 2.5) > remainingInput) throw new AppError('AI_CONTEXT_LIMIT');
         }
         this.save(active, 'running');
         stepStartedAt = this.now();
@@ -3123,7 +3125,6 @@ export class AiService implements AiTelegramPort {
           if (provider.release) {
             await provider.release(checkpoint.files as unknown as ProviderFileReference[], AbortSignal.timeout(5000));
             checkpoint.files = [];
-            this.store!.runUpdate(scope, run.id, { revision: run.revision, state: run.state, continuation: json(checkpoint) });
           }
         } catch {}
       }
@@ -3169,12 +3170,15 @@ export class AiService implements AiTelegramPort {
       const saved = await this.saveLocalArtifact(context, { name, mimeType: file.mimeType, bytes: file.bytes, kind });
       if (saved) savedRefs.push(saved.reference);
     }
-    if (!deliveredText.trim() && !(generated.artifacts?.length) && active.deliveredChoices) {
-      store.turnAppend(active.scope, active.run.conversationId, [{
-        actorId: active.run.actorId, role: 'assistant', content: active.deliveredChoices.prompt,
-        ...(savedRefs.length ? { artifacts: savedRefs.slice(0, 16) } : {}),
-        ...(reasoning ? { reasoning: reasoning.slice(0, 4096) } : {}),
-      }]);
+    if (!deliveredText.trim() && !(generated.artifacts?.length) && (active.deliveredChoices || active.deliveredFiles)) {
+      const content = active.deliveredChoices ? active.deliveredChoices.prompt : '';
+      if (content || savedRefs.length || reasoning) {
+        store.turnAppend(active.scope, active.run.conversationId, [{
+          actorId: active.run.actorId, role: 'assistant', content,
+          ...(savedRefs.length ? { artifacts: savedRefs.slice(0, 16) } : {}),
+          ...(reasoning ? { reasoning: reasoning.slice(0, 4096) } : {}),
+        }]);
+      }
       await this.delivery!.retire(target);
       return;
     }
@@ -3260,9 +3264,13 @@ export class AiService implements AiTelegramPort {
   async stop(closeStore = true): Promise<void> {
     if (!this.stopTask) {
       this.stopping = true;
-      this.stopTask = Promise.allSettled([this.automations?.stop(), this.cancelAll(), this.extensions?.stop()]).then(results => {
-        if (results.some(result => result.status === 'rejected')) throw new AppError('OUTCOME_UNKNOWN');
-      }).finally(() => { this.closed = true; });
+      this.stopTask = (async () => {
+        const errors: unknown[] = [];
+        try { await this.automations?.stop(); } catch (error) { errors.push(error); }
+        const results = await Promise.allSettled([this.cancelAll(), this.extensions?.stop()]);
+        for (const result of results) if (result.status === 'rejected') errors.push(result.reason);
+        if (errors.length) throw new AppError('OUTCOME_UNKNOWN');
+      })().finally(() => { this.closed = true; });
     }
     try { await this.stopTask; }
     finally {

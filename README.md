@@ -18,8 +18,8 @@
 
 - **开箱即用的轻量部署**：官方 Docker 镜像内置 Node.js 24 与 `ffmpeg`，以非 root、只读根目录安全运行，常态内存约 **50–60 MiB**，轻松运行在 1 CPU / 256 MiB 轻量实例上。
 - **一站式 AI 控制面板**：支持 **OpenAI Responses / Chat Completions**、**Anthropic Messages**、**Google Gemini** 四大协议与任意 HTTPS 中转站；支持自定义请求头、一键测试连接、自动拉取可用模型、可选思考等级、免配置纯 HTTP 联网搜索（DuckDuckGo / Bing RSS，零 Chromium），以及配置可被对话 AI 调用的专用生图/工具模型预设。
-- **12 个原生内置模块 + 远程沙箱**：RSS 订阅（含关键词过滤与跨群一键复用）、天气、汇率、贴纸转换与整包下载、订阅链接转换、替身联系、群管理（反广告/入群验证/AI 举报/每日摘要）、GitHub 说说发布、多语言命令别名、定时提醒、Emby 媒体库搜索与求片、以图搜图（SauceNAO / trace.moe / IQDB），以及可选的 Fly Sprites / InstaBox 云端 Linux 沙箱与 Skills / MCP 扩展。
-- **全端同源 WebUI**：支持浅色 / 深色双主题、桌面与移动端自适应，内置 SVG 资源监控图表，所有可配置模块均可在面板直接管理。
+- **12 个原生内置模块 + 远程沙箱**：RSS 订阅（含关键词过滤与跨群一键复用）、天气、汇率、贴纸转换与整包下载、订阅链接转换、替身联系、群管理（反广告/入群验证/AI 举报/每日摘要）、GitHub 说说发布、多语言命令别名、定时提醒、Emby 媒体库搜索与求片、以图搜图（SauceNAO / trace.moe / IQDB），以及可选的 Fly Sprites / InstaBox / SSH 远程 Linux 沙箱与 Skills / MCP 扩展。
+- **全端同源 WebUI**：学园都市深色终端界面，支持桌面、移动端与 Telegram Mini App 自适应，内置 SVG 资源监控图表，所有可配置模块均可在面板直接管理。
 - **四语界面**：机器人回复与 WebUI 完整支持 **简体中文**、**繁体中文**、**English** 与 **日本語**。
 
 ---
@@ -138,7 +138,7 @@ server {
 
 ## 环境变量说明
 
-仅读取 `MISAKA_` 前缀变量，修改后需重启容器生效。
+除标准 `TZ` 时区变量外，程序仅读取 `MISAKA_` 前缀变量，修改后需重启容器生效。
 
 ### 基础必填
 
@@ -165,8 +165,13 @@ server {
 | `MISAKA_QWEATHER_API_KEY` / `MISAKA_QWEATHER_API_HOST` | [和风天气](https://dev.qweather.com/) | 天气主数据源密钥与专属域名（`*.qweatherapi.com`） |
 | `MISAKA_OPENWEATHER_API_KEY` | [OpenWeather](https://openweathermap.org/) | 备用天气数据源 |
 | `MISAKA_OPEN_METEO_ENABLED` | [Open-Meteo](https://open-meteo.com/) | 免密钥备用天气源（默认 `true`，开箱即用） |
-| `MISAKA_EXCHANGE_RATE_API_KEY` | [ExchangeRate-API](https://www.exchangerate-api.com/) | 法币汇率数据源（数字货币默认使用 [CoinGecko](https://www.coingecko.com/)） |
+| `MISAKA_EXCHANGE_RATE_API_KEY` | [ExchangeRate-API](https://www.exchangerate-api.com/) | 法币汇率数据源 |
+| `MISAKA_COINGECKO_API_KEY` | [CoinGecko](https://www.coingecko.com/) | 可选数字货币 Demo API Key（提升限额） |
+| `MISAKA_SAUCENAO_API_KEY` / `MISAKA_TRACEMOE_API_KEY` | SauceNAO / trace.moe | 以图搜图引擎密钥（亦可在 WebUI / `/settings` 配置） |
+| `MISAKA_EMBY_PASSWORD` | Emby 求片服务 | Emby 登录密码（亦可在 WebUI / `/settings` 配置） |
 | `MISAKA_SHUO_GITHUB_TOKEN` | GitHub | 说说发布专用 Token（建议仅授予目标仓库 Contents 读写权限） |
+| `MISAKA_AI_SECRET_OPENAI` / `ANTHROPIC` / `GOOGLE` / `DEEPSEEK` | AI 供应商 | 可选环境变量引用形式的 AI 密钥（`env:OPENAI` 等） |
+| `MISAKA_AI_REDACT_SECRETS` | AI 隐私脱敏 | 是否在 AI 工具输出中自动脱敏常见密钥格式（默认 `true`） |
 
 ### 运行调优
 
@@ -176,6 +181,7 @@ server {
 | `MISAKA_POLLING_TIMEOUT` | Telegram 长轮询超时（秒，1–50） | `30` |
 | `MISAKA_REQUEST_TIMEOUT` | API 请求超时（秒，须大于轮询超时，最大 300） | `60` |
 | `MISAKA_DROP_PENDING_UPDATES` | 启动时是否丢弃离线期间积压消息 | `false` |
+| `TZ` | Bot 与定时任务默认时区（IANA 时区名） | `Asia/Shanghai` |
 
 ---
 

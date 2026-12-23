@@ -65,8 +65,8 @@ export class RateService {
       else if (parsed.exchangeRateKey !== undefined) next.exchangeRateKey = parsed.exchangeRateKey;
       if (parsed.coinGeckoKey === null) delete next.coinGeckoKey;
       else if (parsed.coinGeckoKey !== undefined) next.coinGeckoKey = parsed.coinGeckoKey;
-      state.providerConfig = Object.keys(next).length ? next : undefined;
-      state.revision += 1;
+      if (Object.keys(next).length) state.providerConfig = next;
+      else delete state.providerConfig;
     }, { signal });
     if (parsed.exchangeRateKey !== undefined) this.fiatRetryAt = 0;
     if (parsed.coinGeckoKey !== undefined) this.cryptoRetries.clear();
@@ -190,16 +190,31 @@ export class RateService {
         url.searchParams.set('vs_currencies', 'usd'); url.searchParams.set('include_last_updated_at', 'true');
         const cgKey = this.effectiveCoinGeckoKey();
         const data = object(await this.json(url, this.abort.signal, cgKey ? { 'x-cg-demo-api-key': cgKey } : undefined));
-        const values = missing.map(currency => {
+        const valid: (readonly [string, z.infer<typeof coinSchema>])[] = [];
+        const failedCodes: string[] = [];
+        for (const currency of missing) {
           const price = object(data[currency.coinId!]); const usd = number(price.usd); const updated = number(price.last_updated_at);
-          if (!usd || usd < 0 || !updated || updated * 1000 > this.now() + 600_000 || this.now() - updated * 1000 > 86_400_000) throw new ProviderError('NOT_FOUND');
-          return [currency.code, coinSchema.parse({ usd, updatedAt: updated * 1000, fetchedAt: this.now() })] as const;
-        });
-        await this.file.update(candidate => { for (const [code, value] of values) candidate.crypto[code] = value; }, { signal: this.abort.signal });
+          if (!usd || usd < 0 || !updated || updated * 1000 > this.now() + 600_000 || this.now() - updated * 1000 > 86_400_000) {
+            failedCodes.push(currency.code);
+          } else {
+            valid.push([currency.code, coinSchema.parse({ usd, updatedAt: updated * 1000, fetchedAt: this.now() })]);
+          }
+        }
+        if (valid.length) {
+          await this.file.update(candidate => { for (const [code, value] of valid) candidate.crypto[code] = value; }, { signal: this.abort.signal });
+        }
+        if (failedCodes.length) {
+          const notFound = new ProviderError('NOT_FOUND');
+          const at = this.now() + 60_000;
+          for (const code of failedCodes) this.cryptoRetries.set(code, { at, error: notFound });
+          throw notFound;
+        }
       })().catch(error => {
-        const failure = error instanceof ProviderError ? error : new ProviderError('NETWORK');
-        const at = this.now() + Math.max(60_000, failure.retryAfterMs ?? 0);
-        for (const { code } of missing) this.cryptoRetries.set(code, { at, error: failure });
+        if (!(error instanceof ProviderError && error.code === 'NOT_FOUND')) {
+          const failure = error instanceof ProviderError ? error : new ProviderError('NETWORK');
+          const at = this.now() + Math.max(60_000, failure.retryAfterMs ?? 0);
+          for (const { code } of missing) this.cryptoRetries.set(code, { at, error: failure });
+        }
         throw error;
       }).finally(() => { for (const { code } of missing) this.cryptoTasks.delete(code); });
       for (const { code } of missing) this.cryptoTasks.set(code, task);
@@ -264,8 +279,13 @@ export class RateService {
       if (needsFiat && (!fiat || this.now() - fiat.updatedAt > 7 * 86_400_000)) throw fiatFailure ?? new ProviderError('NETWORK');
       await this.coins([from, to], signal);
       const state = this.snapshot();
-      const usdValue = (currency: CurrencyDefinition) => currency.kind === 'crypto' ? new Money(state.crypto[currency.code]!.usd)
-        : currency.code === 'USD' ? new Money(1) : new Money(1).div(fiat!.rates[currency.code]!);
+      const usdValue = (currency: CurrencyDefinition) => {
+        if (currency.kind === 'crypto') return new Money(state.crypto[currency.code]!.usd);
+        if (currency.code === 'USD') return new Money(1);
+        const perUsd = fiat!.rates[currency.code];
+        if (!perUsd) throw new CurrencyParseError('CURRENCY');
+        return new Money(1).div(perUsd);
+      };
       const rate = usdValue(from).div(usdValue(to));
       throwIfAborted(signal);
       const sources: Extract<RateResult, { kind: 'converted' }>['sources'] = [];

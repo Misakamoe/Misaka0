@@ -372,7 +372,6 @@
       "apiKey": "API Key",
       "model": "Model ID",
       "modelHelp": "Enter the exact model ID supported by your provider.",
-      "groups": "Also enable for groups",
       "consent": "Save to start using /ai or direct private chat in Telegram.",
       "save": "Save & Enable",
       "reset": "Reset",
@@ -989,7 +988,14 @@
       "time": "Time",
       "senderOwner": "Admin",
       "senderVisitor": "Visitor",
-      "noHistory": "No messages yet."
+      "noHistory": "No messages yet.",
+      "states": {
+        "pending": "Pending",
+        "accepted": "Active",
+        "declined": "Declined",
+        "closed": "Closed",
+        "blocked": "Blocked"
+      }
     },
     "moderation": {
       "noGroups": "No authorized groups yet. Authorize a group first.",

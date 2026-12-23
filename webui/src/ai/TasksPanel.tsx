@@ -455,7 +455,7 @@ export function TasksPanel({
 
         <div>
           <label htmlFor="ai-task-expires">{t('ai.tasks.expiresAtLabel')}</label>
-          <MiuixDateTimePicker id="ai-task-expires" mode="datetime" value={draft.expiresAt} disabled={disabled || busy}
+          <MiuixDateTimePicker id="ai-task-expires" mode="datetime" optional placeholder={t('ai.tasks.unlimitedPlaceholder')} value={draft.expiresAt} disabled={disabled || busy}
             onChange={next => setDraft({ ...draft, expiresAt: next })} />
         </div>
       </div>

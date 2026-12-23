@@ -220,9 +220,19 @@ async function generateChat(context: ProtocolContext, request: GenerationRequest
       }
       for (const value of delta.tool_calls === undefined || delta.tool_calls === null ? [] : list(delta.tool_calls)) {
         const item = object(value);
-        const key = item.index === undefined || item.index === null
-          ? (calls.size ? Math.max(...calls.keys()) : 0)
-          : index(item.index);
+        let key: number;
+        if (item.index === undefined || item.index === null) {
+          if (!calls.size) {
+            key = 0;
+          } else {
+            const lastKey = Math.max(...calls.keys());
+            const lastCall = calls.get(lastKey)!;
+            const incomingId = typeof item.id === 'string' && item.id ? item.id : undefined;
+            key = incomingId && lastCall.id && incomingId !== lastCall.id ? lastKey + 1 : lastKey;
+          }
+        } else {
+          key = index(item.index);
+        }
         let call = calls.get(key);
         if (!call) {
           if (calls.size >= context.limits.toolCalls) throw new AiProtocolError('TOO_LARGE');

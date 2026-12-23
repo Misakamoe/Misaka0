@@ -147,7 +147,7 @@ export function PresetPanel({
     setFormError(undefined);
     const trimmedId = id.trim();
     if (!/^[a-zA-Z][a-zA-Z0-9_.-]{0,63}$/.test(trimmedId)) { setFormError(t('ai.presets.invalidId')); return; }
-    if (editing === 'new' && settings.presets.some(item => item.id === trimmedId)) { setFormError(t('ai.presets.duplicateId')); return; }
+    if (editing !== trimmedId && settings.presets.some(item => item.id === trimmedId)) { setFormError(t('ai.presets.duplicateId')); return; }
     if (!providerId || !settings.providers.some(item => item.id === providerId)) { setFormError(t('ai.presets.selectProvider')); return; }
     const trimmedModel = model.trim();
     if (!trimmedModel || /\s/.test(trimmedModel)) { setFormError(t('ai.presets.invalidModel')); return; }
