@@ -348,6 +348,7 @@
       "status": "Status",
       "on": "On",
       "off": "Off",
+      "default": "Default",
       "yes": "Yes",
       "no": "No",
       "ready": "Ready",

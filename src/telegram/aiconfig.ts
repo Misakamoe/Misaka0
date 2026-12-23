@@ -351,7 +351,7 @@ export function createAiConfigTelegramAdapter(bot: Bot, deps: Dependencies) {
             ...snap.settings.presets.map(p => [
               cell(`${snap.settings.defaultPresetId === p.id ? '★ ' : ''}${p.id}`),
               cell(`${p.providerId}/${p.model}`),
-              cell(p.reasoningEffort ?? t('bot:ai.cfg.off')),
+              cell(p.reasoningEffort ?? t('bot:ai.cfg.default')),
             ]),
           ],
         });
@@ -373,7 +373,7 @@ export function createAiConfigTelegramAdapter(bot: Bot, deps: Dependencies) {
           [cell('ID'), cell(m.id)],
           [cell(t('bot:ai.cfg.providers')), cell(m.providerId)],
           [cell(t('bot:ai.cfg.model')), cell(m.model || t('bot:ai.cfg.unset'))],
-          [cell(t('bot:ai.cfg.effort')), cell(m.reasoningEffort ?? t('bot:ai.cfg.off'))],
+          [cell(t('bot:ai.cfg.effort')), cell(m.reasoningEffort ?? t('bot:ai.cfg.default'))],
           [cell(t('bot:ai.cfg.defaultPreset')), cell(m.setDefault ? t('bot:ai.cfg.yes') : t('bot:ai.cfg.no'))],
         ],
       });
@@ -383,7 +383,7 @@ export function createAiConfigTelegramAdapter(bot: Bot, deps: Dependencies) {
           : []),
         t('bot:ai.cfg.optionsLine', {
           label: t('bot:ai.cfg.effort'),
-          values: EFFORT_CYCLE.map(item => item ?? t('bot:ai.cfg.off')).join(' / '),
+          values: EFFORT_CYCLE.map(item => item ?? t('bot:ai.cfg.default')).join(' / '),
         }),
       ];
       blocks.push({ type: 'paragraph', text: presetHints.join('\n') });
@@ -393,7 +393,7 @@ export function createAiConfigTelegramAdapter(bot: Bot, deps: Dependencies) {
         button('in:presetModel', t('bot:ai.cfg.editModel'), !m.model ? 'primary' : undefined),
       );
       row(
-        button('meffort', `${t('bot:ai.cfg.effort')}: ${m.reasoningEffort ?? t('bot:ai.cfg.off')}`),
+        button('meffort', `${t('bot:ai.cfg.effort')}: ${m.reasoningEffort ?? t('bot:ai.cfg.default')}`),
         button('mdef', t('bot:ai.cfg.setDefault'), m.setDefault ? 'primary' : undefined),
       );
       if (m.isNew) row(button('in:presetId', t('bot:ai.cfg.editId')));

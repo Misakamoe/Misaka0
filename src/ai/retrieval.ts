@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { decodeHTML } from 'entities';
 import { DomUtils, parseDocument } from 'htmlparser2';
 import { z } from 'zod';
-import { aiFetchHeadersSchema, MAX_AI_SEARCH_RESULTS, MAX_AI_UPLOAD_BYTES, type AiBrowserRunMode, type AiRetrievalProvider, type AiSearchEngine } from '../../shared/schemas/ai.js';
+import { aiFetchInputSchema, aiFetchRenderSchema, MAX_AI_SEARCH_RESULTS, MAX_AI_UPLOAD_BYTES, type AiBrowserRunMode, type AiFetchInput, type AiFetchRender, type AiRetrievalProvider, type AiSearchEngine } from '../../shared/schemas/ai.js';
 import { abortable, networkGet, NetworkError, normalizePublicUrl, publicAddress, readBody, resolveFeedAddresses, type NetworkTransport } from '../network.js';
 import { AiProtocolError, createAiTransport, type AiTransport } from './transport.js';
 import { detectImageMimeStrict } from './file-formats.js';
@@ -17,13 +17,8 @@ export const deepSeekSearchInputSchema = z.strictObject({
   query: z.string().min(1).max(256).refine(value => [...value].length <= 128 && value.trim().length > 0 && !/[\p{Cc}\p{Cf}]/u.test(value)),
   count: z.number().int().min(1).max(MAX_AI_SEARCH_RESULTS).default(5), needContent: z.boolean().default(false),
 });
-export const aiFetchRenderSchema = z.enum(['auto', 'browser', 'screenshot']);
-export type AiFetchRender = z.infer<typeof aiFetchRenderSchema>;
-export const deepSeekFetchInputSchema = z.strictObject({
-  url: z.string().min(1).max(2048),
-  headers: aiFetchHeadersSchema.optional(),
-  render: aiFetchRenderSchema.optional(),
-});
+export { aiFetchRenderSchema, type AiFetchRender };
+export const deepSeekFetchInputSchema = aiFetchInputSchema;
 export interface BrowserRunConfig {
   mode: AiBrowserRunMode;
   accountId: string;
@@ -767,8 +762,44 @@ async function runBrowserRunRequest<T>(
   }
 }
 
+function hasBrowserRenderOptions(input: AiFetchInput): boolean {
+  return input.waitUntil !== undefined
+    || input.waitForTimeoutMs !== undefined
+    || input.waitForSelector !== undefined
+    || input.timeoutMs !== undefined
+    || input.userAgent !== undefined;
+}
+
+function browserRunRequestTimeoutMs(input: AiFetchInput): number {
+  const gotoTimeout = input.timeoutMs ?? 25_000;
+  const extraWait = input.waitForTimeoutMs ?? 0;
+  return Math.min(90_000, Math.max(45_000, gotoTimeout + extraWait + 15_000));
+}
+
+function buildBrowserRunCommonBody(url: string, input: AiFetchInput): Record<string, unknown> {
+  const gotoTimeout = input.timeoutMs ?? 25_000;
+  const body: Record<string, unknown> = {
+    url,
+    gotoOptions: { waitUntil: input.waitUntil ?? 'networkidle2', timeout: gotoTimeout },
+  };
+  if (input.waitForSelector) {
+    body.waitForSelector = {
+      selector: input.waitForSelector,
+      ...(input.timeoutMs !== undefined ? { timeout: input.timeoutMs } : {}),
+    };
+  }
+  if (input.waitForTimeoutMs !== undefined && input.waitForTimeoutMs > 0) {
+    body.waitForTimeout = input.waitForTimeoutMs;
+    if (input.waitForTimeoutMs >= 15_000) {
+      body.actionTimeout = Math.min(60_000, input.waitForTimeoutMs + 30_000);
+    }
+  }
+  if (input.userAgent) body.userAgent = input.userAgent;
+  return body;
+}
+
 async function fetchWithBrowserRunMarkdown(
-  rawUrl: string,
+  input: AiFetchInput,
   browserRun: BrowserRunConfig,
   options: {
     signal: AbortSignal;
@@ -777,14 +808,14 @@ async function fetchWithBrowserRunMarkdown(
     onDiagnostic?: RetrievalDiagnostic;
   },
 ): Promise<RetrievalResult> {
-  const url = safeUrl(rawUrl);
+  const url = safeUrl(input.url);
   if (!url) throw new AiProtocolError('UNSAFE_URL', undefined, false);
   const host = new URL(url).hostname;
   const { origin, basePath } = endpointParts(browserRun.baseUrl ?? '', 'https://api.cloudflare.com', '/client/v4');
   const path = `${basePath}/accounts/${encodeURIComponent(browserRun.accountId)}/browser-run/markdown`;
   const headers = { authorization: `Bearer ${browserRun.apiToken}` };
-  const body = { url, gotoOptions: { waitUntil: 'networkidle2', timeout: 25_000 } };
-  const limits = { requestBytes: 16_384, responseBytes: 2 * 1024 * 1024, timeoutMs: 45_000 };
+  const body = buildBrowserRunCommonBody(url, input);
+  const limits = { requestBytes: 16_384, responseBytes: 2 * 1024 * 1024, timeoutMs: browserRunRequestTimeoutMs(input) };
   const { value, msUsed } = await runBrowserRunRequest('browser_run_markdown', host, browserRun, options.signal, options.onDiagnostic, async () => {
     await resolvePublicHost(host, options.signal, options.lookup);
     if (options.transport.request) {
@@ -815,7 +846,7 @@ async function fetchWithBrowserRunMarkdown(
 }
 
 async function fetchWithBrowserRunScreenshot(
-  rawUrl: string,
+  input: AiFetchInput,
   browserRun: BrowserRunConfig,
   options: {
     signal: AbortSignal;
@@ -824,19 +855,31 @@ async function fetchWithBrowserRunScreenshot(
     onDiagnostic?: RetrievalDiagnostic;
   },
 ): Promise<RetrievalResult> {
-  const url = safeUrl(rawUrl);
+  const url = safeUrl(input.url);
   if (!url) throw new AiProtocolError('UNSAFE_URL', undefined, false);
   const host = new URL(url).hostname;
   if (!options.transport.request) throw new AiProtocolError('UNSUPPORTED', undefined, false);
   const { origin, basePath } = endpointParts(browserRun.baseUrl ?? '', 'https://api.cloudflare.com', '/client/v4');
   const path = `${basePath}/accounts/${encodeURIComponent(browserRun.accountId)}/browser-run/screenshot`;
   const headers = { authorization: `Bearer ${browserRun.apiToken}` };
-  const body = { url, viewport: { width: 1280, height: 800 }, screenshotOptions: { type: 'png' } };
+  const imageType = input.imageType ?? 'png';
+  const screenshotOptions: Record<string, unknown> = {
+    type: imageType,
+    ...(input.fullPage !== undefined ? { fullPage: input.fullPage } : {}),
+    ...(input.omitBackground !== undefined ? { omitBackground: input.omitBackground } : {}),
+    ...(input.quality !== undefined && imageType !== 'png' ? { quality: input.quality } : {}),
+  };
+  const body: Record<string, unknown> = {
+    ...buildBrowserRunCommonBody(url, input),
+    viewport: input.viewport ?? { width: 1280, height: 800 },
+    screenshotOptions,
+    ...(input.selector ? { selector: input.selector } : {}),
+  };
   const response = await runBrowserRunRequest('browser_run_screenshot', host, browserRun, options.signal, options.onDiagnostic, async () => {
     await resolvePublicHost(host, options.signal, options.lookup);
     return options.transport.request!({
       method: 'POST', origin, path, headers, body, responseType: 'bytes',
-    }, { signal: options.signal, limits: { requestBytes: 16_384, responseBytes: MAX_AI_UPLOAD_BYTES, timeoutMs: 45_000 } });
+    }, { signal: options.signal, limits: { requestBytes: 16_384, responseBytes: MAX_AI_UPLOAD_BYTES, timeoutMs: browserRunRequestTimeoutMs(input) } });
   });
   const bytes = Buffer.isBuffer(response.value) ? response.value : undefined;
   const detectedImage = bytes ? detectImageMimeStrict(bytes) : undefined;
@@ -943,7 +986,7 @@ async function fetchWithBrowserRunPolicy(
 
   if (render === 'screenshot') {
     if (!browserRun) throw new AiProtocolError('UNSUPPORTED', undefined, false, 'browser_run_not_configured');
-    return fetchWithBrowserRunScreenshot(url, browserRun, {
+    return fetchWithBrowserRunScreenshot(parsed.data, browserRun, {
       signal: options.signal,
       transport: options.transport,
       lookup: options.lookup,
@@ -961,8 +1004,8 @@ async function fetchWithBrowserRunPolicy(
     });
   }
 
-  if (render === 'browser' || (browserRun.mode === 'always' && !isDirectImageUrl(url))) {
-    return fetchWithBrowserRunMarkdown(url, browserRun, {
+  if (render === 'browser' || (!isDirectImageUrl(url) && (browserRun.mode === 'always' || hasBrowserRenderOptions(parsed.data)))) {
+    return fetchWithBrowserRunMarkdown(parsed.data, browserRun, {
       signal: options.signal,
       transport: options.transport,
       lookup: options.lookup,
@@ -992,7 +1035,7 @@ async function fetchWithBrowserRunPolicy(
   }
 
   try {
-    const rendered = await fetchWithBrowserRunMarkdown(url, browserRun, {
+    const rendered = await fetchWithBrowserRunMarkdown(parsed.data, browserRun, {
       signal: options.signal,
       transport: options.transport,
       lookup: options.lookup,
@@ -1059,7 +1102,7 @@ export function createDeepSeekRetrieval(settings: {
         return fetchPublicPage(parsed.data, 'deepseek', { signal: caller, http: settings.http, lookup: settings.lookup, onDiagnostic: settings.onDiagnostic });
       }
       if (parsed.data.render === 'screenshot'
-        || (settings.browserRun && (parsed.data.render === 'browser' || settings.browserRun.mode === 'always'))) {
+        || (settings.browserRun && (parsed.data.render === 'browser' || settings.browserRun.mode === 'always' || hasBrowserRenderOptions(parsed.data)))) {
         return fetchWithBrowserRunPolicy(parsed.data, 'deepseek', {
           signal: caller,
           transport,

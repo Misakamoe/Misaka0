@@ -131,6 +131,36 @@ export const aiRetrievalProviderSchema = z.enum(['duckduckgo', 'searxng', 'tavil
 export type AiRetrievalProvider = z.infer<typeof aiRetrievalProviderSchema>;
 export const aiBrowserRunModeSchema = z.enum(['auto', 'always']);
 export type AiBrowserRunMode = z.infer<typeof aiBrowserRunModeSchema>;
+export const aiFetchRenderSchema = z.enum(['auto', 'browser', 'screenshot']);
+export type AiFetchRender = z.infer<typeof aiFetchRenderSchema>;
+export const aiBrowserWaitUntilSchema = z.enum(['load', 'domcontentloaded', 'networkidle0', 'networkidle2']);
+export type AiBrowserWaitUntil = z.infer<typeof aiBrowserWaitUntilSchema>;
+export const aiScreenshotImageTypeSchema = z.enum(['png', 'jpeg', 'webp']);
+export type AiScreenshotImageType = z.infer<typeof aiScreenshotImageTypeSchema>;
+export const aiBrowserViewportSchema = z.strictObject({
+  width: integer.min(320).max(3840),
+  height: integer.min(240).max(2160),
+  deviceScaleFactor: z.number().min(1).max(3).optional(),
+});
+const browserCleanString = (max: number) => z.string().min(1).max(max)
+  .refine(value => value.trim().length > 0 && !/[\p{Cc}\p{Cf}]/u.test(value));
+export const aiFetchInputSchema = z.strictObject({
+  url: z.string().min(1).max(2048),
+  headers: aiFetchHeadersSchema.optional(),
+  render: aiFetchRenderSchema.optional().describe('Rendering mode: "auto" (HTTP first, fallback to Browser Run on JS/SPA), "browser" (Cloudflare Browser Run markdown), or "screenshot" (Cloudflare Browser Run image capture).'),
+  waitUntil: aiBrowserWaitUntilSchema.optional().describe('Browser Run navigation readiness event (default "networkidle2"). Use "networkidle0" for JS-heavy pages.'),
+  timeoutMs: integer.min(1000).max(60_000).optional().describe('Browser Run navigation/selector timeout in ms (1000-60000, default 25000).'),
+  waitForTimeoutMs: integer.min(0).max(30_000).optional().describe('Extra delay in ms after page load before extracting or capturing a screenshot (0-30000).'),
+  waitForSelector: browserCleanString(512).optional().describe('CSS selector to wait for before extracting markdown or capturing a screenshot.'),
+  selector: browserCleanString(512).optional().describe('Screenshot only: CSS selector of a specific element to capture.'),
+  fullPage: z.boolean().optional().describe('Screenshot only: capture the full scrollable page instead of only the viewport.'),
+  viewport: aiBrowserViewportSchema.optional().describe('Screenshot only: browser viewport dimensions (default 1280x800).'),
+  imageType: aiScreenshotImageTypeSchema.optional().describe('Screenshot only: output image format ("png", "jpeg", or "webp", default "png").'),
+  quality: integer.min(1).max(100).optional().describe('Screenshot only: compression quality 1-100 for "jpeg" or "webp" (ignored for "png").'),
+  omitBackground: z.boolean().optional().describe('Screenshot only: hide default white background for transparent PNG/WebP captures.'),
+  userAgent: browserCleanString(512).optional().describe('Browser Run custom User-Agent header string.'),
+});
+export type AiFetchInput = z.infer<typeof aiFetchInputSchema>;
 export const aiBrowserRunAccountIdSchema = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
 export const aiBrowserRunSchema = z.strictObject({
   enabled: z.boolean(),

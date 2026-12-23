@@ -192,6 +192,12 @@ describe('Cloudflare Browser Run', () => {
     expect(shot.usage.provider).toBe('cloudflare-browser-run');
     expect(cfRequests[0]?.path).toBe('/client/v4/accounts/cf-account-123456/browser-run/screenshot');
     expect(cfRequests[0]?.responseType).toBe('bytes');
+    expect(cfRequests[0]?.body).toEqual({
+      url: 'https://example.com/dashboard',
+      gotoOptions: { waitUntil: 'networkidle2', timeout: 25_000 },
+      viewport: { width: 1280, height: 800 },
+      screenshotOptions: { type: 'png' },
+    });
 
     await expect(retrieval.fetch({ url: 'http://127.0.0.1/admin', render: 'screenshot' }, { signal: new AbortController().signal }))
       .rejects.toMatchObject({ code: 'UNSAFE_URL' });
@@ -200,6 +206,91 @@ describe('Cloudflare Browser Run', () => {
     const unconfigured = createWebRetrieval({ engine: 'duckduckgo', transport, lookup: PUBLIC_LOOKUP });
     await expect(unconfigured.fetch({ url: 'https://example.com/dashboard', render: 'screenshot' }, { signal: new AbortController().signal }))
       .rejects.toMatchObject({ code: 'UNSUPPORTED' });
+  });
+
+  it('forwards Browser Run wait, selector, viewport, and screenshot options to Cloudflare', async () => {
+    const cfRequests: Array<{ req: AiRequest; timeoutMs: number | undefined }> = [];
+    const transport: AiTransport = {
+      post: async () => { throw new Error('unexpected post'); },
+      request: async (req, opts) => {
+        cfRequests.push({ req, timeoutMs: opts.limits?.timeoutMs });
+        if (req.path.endsWith('/screenshot')) {
+          return {
+            status: 200,
+            headers: { 'content-type': 'image/png', 'x-browser-ms-used': '3200' },
+            value: TINY_PNG,
+          };
+        }
+        return {
+          status: 200,
+          headers: { 'x-browser-ms-used': '1800' },
+          value: { success: true, result: '# Delayed SPA\n\nHydrated content.' },
+        };
+      },
+    };
+    const retrieval = createWebRetrieval({
+      engine: 'duckduckgo',
+      browserRun: { mode: 'auto', accountId: 'cf-account-123456', apiToken: 'cf-secret-token' },
+      transport,
+      lookup: PUBLIC_LOOKUP,
+    });
+
+    // Screenshot with waitUntil, waitForTimeoutMs, waitForSelector, fullPage, selector, viewport, quality (omitted for png), omitBackground, userAgent
+    await retrieval.fetch({
+      url: 'https://example.com/app',
+      render: 'screenshot',
+      waitUntil: 'networkidle0',
+      timeoutMs: 40_000,
+      waitForTimeoutMs: 16_000,
+      waitForSelector: '[data-ready="true"]',
+      selector: '#chart',
+      fullPage: true,
+      viewport: { width: 1440, height: 900, deviceScaleFactor: 2 },
+      imageType: 'png',
+      quality: 80,
+      omitBackground: true,
+      userAgent: 'MisakaBrowser/1.0',
+    }, { signal: new AbortController().signal });
+
+    expect(cfRequests[0]?.req.body).toEqual({
+      url: 'https://example.com/app',
+      gotoOptions: { waitUntil: 'networkidle0', timeout: 40_000 },
+      waitForSelector: { selector: '[data-ready="true"]', timeout: 40_000 },
+      waitForTimeout: 16_000,
+      actionTimeout: 46_000,
+      userAgent: 'MisakaBrowser/1.0',
+      viewport: { width: 1440, height: 900, deviceScaleFactor: 2 },
+      selector: '#chart',
+      screenshotOptions: { type: 'png', fullPage: true, omitBackground: true },
+    });
+    expect(cfRequests[0]?.timeoutMs).toBe(71_000);
+
+    // JPEG screenshot preserves quality
+    await retrieval.fetch({
+      url: 'https://example.com/app',
+      render: 'screenshot',
+      imageType: 'jpeg',
+      quality: 85,
+    }, { signal: new AbortController().signal });
+    expect((cfRequests[1]?.req.body as { screenshotOptions?: unknown })?.screenshotOptions).toEqual({
+      type: 'jpeg',
+      quality: 85,
+    });
+
+    // Auto mode with explicit waitForTimeoutMs routes directly to Browser Run markdown
+    const md = await retrieval.fetch({
+      url: 'https://example.com/lazy',
+      waitForTimeoutMs: 3_000,
+      waitForSelector: '.content-loaded',
+    }, { signal: new AbortController().signal });
+    expect(md.usage.provider).toBe('cloudflare-browser-run');
+    expect(cfRequests[2]?.req.path).toBe('/client/v4/accounts/cf-account-123456/browser-run/markdown');
+    expect(cfRequests[2]?.req.body).toEqual({
+      url: 'https://example.com/lazy',
+      gotoOptions: { waitUntil: 'networkidle2', timeout: 25_000 },
+      waitForSelector: { selector: '.content-loaded' },
+      waitForTimeout: 3_000,
+    });
   });
 
   it('validates browserRun settings in aiSettingsSchema', () => {

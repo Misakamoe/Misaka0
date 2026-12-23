@@ -284,6 +284,14 @@ describe('env secret injection and chat-based configuration', () => {
     await click(aiconfig, 'wsave', 'ac:');
     expect(JSON.stringify(calls)).not.toContain('sk_live_btn_secret_999');
     expect(ai.credential('vault:main')).toBe('sk_live_btn_secret_999');
+    await click(aiconfig, 'presets', 'ac:');
+    const presetsPayload = JSON.stringify(calls.at(-1)?.payload ?? {});
+    expect(presetsPayload).toContain('默认');
+    expect(presetsPayload).not.toContain('已关闭');
+    await click(aiconfig, 'me:0', 'ac:');
+    const presetDetailPayload = JSON.stringify(calls.at(-1)?.payload ?? {});
+    expect(presetDetailPayload).toContain('思考等级: 默认');
+    expect(presetDetailPayload).not.toContain('已关闭');
 
     await moduleConfig.open(msgCtx('/settings').ctx);
     const modMenuPayload = JSON.stringify(calls.at(-1)?.payload ?? {});
