@@ -205,7 +205,8 @@ function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
       setData(list); setRecs(recommended.items);
     } catch (failure) { setError(errorCode(failure)); }
   }, [page, chatParam, targetChatId, setError]);
-  useEffect(() => { void load(page); onDirty(false); }, [page, load, onDirty]);
+  useEffect(() => { void load(page); }, [page, load]);
+  useEffect(() => { onDirty(Boolean(url.trim() || title.trim() || includeText.trim() || excludeText.trim())); }, [url, title, includeText, excludeText, onDirty]);
 
   const quickAdd = (feedUrl: string) => {
     if (busy) return;
@@ -893,7 +894,7 @@ function RemindConfig({ onDirty, timeZone: botTimeZone }: { onDirty(dirty: boole
     try { setData(await query<RemindList>(`/api/remind?page=${targetPage}`)); }
     catch (failure) { setError(errorCode(failure)); }
   }, [page, setError]);
-  useEffect(() => { void load(page); onDirty(false); }, [page, load, onDirty]);
+  useEffect(() => { void load(page); }, [page, load]);
   useEffect(() => { onDirty(Boolean(text.trim())); }, [text, onDirty]);
 
   const createRemind = (event: React.FormEvent) => {

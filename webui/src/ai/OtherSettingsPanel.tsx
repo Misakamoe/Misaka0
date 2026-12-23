@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { aiConfigWriteTools, aiCrossSessionTools, isSpecialistPreset, type AiBusyPolicy, type AiSessionMode, type AiSettings } from '../../../shared/schemas/ai';
 import { errorCode } from '../api';
 import { MiuixSelect } from '../MiuixSelect';
+import { NumberInput } from '../NumberInput';
 
 export function OtherSettingsPanel({
   settings, disabled, onDirty, onSave,
@@ -16,12 +17,14 @@ export function OtherSettingsPanel({
   const initialBusyPolicy: AiBusyPolicy = settings.limits.busyPolicy ?? 'queue';
   const initialSessionMode: AiSessionMode = settings.conversations?.mode ?? 'rolling';
   const initialCrossSession = Boolean(settings.conversations?.crossSessionTools);
+  const initialAutoDeleteDays = settings.conversations?.autoDeleteDays ?? 0;
   const initialAllowConfigWrite = Boolean(settings.tools?.allowConfigWrite);
   const initialRedactSecrets = Boolean(settings.privacy?.redactSecrets);
 
   const [busyPolicy, setBusyPolicy] = useState<AiBusyPolicy>(initialBusyPolicy);
   const [sessionMode, setSessionMode] = useState<AiSessionMode>(initialSessionMode);
   const [crossSessionTools, setCrossSessionTools] = useState(initialCrossSession);
+  const [autoDeleteDays, setAutoDeleteDays] = useState(initialAutoDeleteDays);
   const [allowConfigWrite, setAllowConfigWrite] = useState(initialAllowConfigWrite);
   const [redactSecrets, setRedactSecrets] = useState(initialRedactSecrets);
   const [formError, setFormError] = useState<string>();
@@ -30,6 +33,7 @@ export function OtherSettingsPanel({
     busyPolicy !== initialBusyPolicy
     || sessionMode !== initialSessionMode
     || crossSessionTools !== initialCrossSession
+    || autoDeleteDays !== initialAutoDeleteDays
     || allowConfigWrite !== initialAllowConfigWrite
     || redactSecrets !== initialRedactSecrets,
   );
@@ -67,13 +71,13 @@ export function OtherSettingsPanel({
         return { ...preset, tools };
       })
       : settings.presets;
-    const hasConversations = sessionMode !== 'rolling' || crossSessionTools || Boolean(settings.conversations);
+    const hasConversations = sessionMode !== 'rolling' || crossSessionTools || autoDeleteDays > 0 || Boolean(settings.conversations);
     const next: AiSettings = {
       ...settings,
       presets: nextPresets,
       limits: nextLimits,
       ...(redactSecrets || settings.privacy ? { privacy: { redactSecrets } } : {}),
-      ...(hasConversations ? { conversations: { mode: sessionMode, crossSessionTools } } : {}),
+      ...(hasConversations ? { conversations: { mode: sessionMode, crossSessionTools, autoDeleteDays } } : {}),
       ...(allowConfigWrite || settings.tools ? { tools: { allowConfigWrite } } : {}),
     };
     try {
@@ -96,6 +100,12 @@ export function OtherSettingsPanel({
             { value: 'interject', label: t('ai.limits.busyPolicies.interject') },
           ]}
           onChange={value => setBusyPolicy(value as AiBusyPolicy)} />
+      </div>
+      <div>
+        <label htmlFor="ai-other-auto-delete-days">{t('ai.other.autoDeleteDays')}</label>
+        <NumberInput id="ai-other-auto-delete-days" min={0} max={36_500} value={autoDeleteDays} disabled={disabled}
+          onValueChange={value => setAutoDeleteDays(value)} />
+        <p className="help" style={{ marginTop: 6 }}>{t('ai.other.autoDeleteDaysHelp')}</p>
       </div>
       <div>
         <label htmlFor="ai-other-session-mode">{t('ai.other.sessionMode')}</label>
@@ -149,6 +159,7 @@ export function OtherSettingsPanel({
           setBusyPolicy(initialBusyPolicy);
           setSessionMode(initialSessionMode);
           setCrossSessionTools(initialCrossSession);
+          setAutoDeleteDays(initialAutoDeleteDays);
           setAllowConfigWrite(initialAllowConfigWrite);
           setRedactSecrets(initialRedactSecrets);
           setFormError(undefined);

@@ -98,7 +98,8 @@ function AiToolsPanel({
       ...settings,
       presets: nextPresets,
       ...(nextCrossSession || settings.conversations
-        ? { conversations: { mode: settings.conversations?.mode ?? 'rolling', crossSessionTools: nextCrossSession } }
+        ? { conversations: { mode: settings.conversations?.mode ?? 'rolling', crossSessionTools: nextCrossSession,
+          autoDeleteDays: settings.conversations?.autoDeleteDays ?? 0 } }
         : {}),
       ...(nextConfigWrite || settings.tools
         ? { tools: { allowConfigWrite: nextConfigWrite } }

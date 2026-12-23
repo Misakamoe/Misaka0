@@ -197,6 +197,7 @@ export const aiSettingsSchema = z.strictObject({
   conversations: z.strictObject({
     mode: aiSessionModeSchema.default('rolling'),
     crossSessionTools: z.boolean().default(false),
+    autoDeleteDays: integer.max(36_500).optional(),
   }).optional(),
   tools: z.strictObject({
     allowConfigWrite: z.boolean().default(false),

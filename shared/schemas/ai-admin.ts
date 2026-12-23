@@ -80,7 +80,7 @@ export type AiAdminConversationItem = z.infer<typeof aiAdminConversationItemSche
 
 export const aiAdminConversationListInputSchema = z.strictObject({
   kind: z.enum(['all', 'private', 'group']).optional(),
-  offset: nonNegInt.max(10_000).optional(),
+  offset: nonNegInt.optional(),
   limit: z.number().int().min(1).max(50).optional(),
 });
 export const aiAdminConversationListSchema = z.strictObject({

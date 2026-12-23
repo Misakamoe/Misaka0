@@ -441,6 +441,8 @@
       "tab": "其他",
       "title": "其他設定",
       "sessionMode": "會話處理方式",
+      "autoDeleteDays": "會話閒置幾天後自動清理",
+      "autoDeleteDaysHelp": "設為 0 會關閉自動清理。仍有執行中、待確認或結果未明任務的會話會略過。",
       "sessionModes": {
         "rolling": "滾動視窗（預設）",
         "daily": "每天自動新開（自動命名）"

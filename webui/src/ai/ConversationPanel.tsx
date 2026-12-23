@@ -11,6 +11,7 @@ import { TransientStatus } from '../TransientStatus';
 
 type ScopeFilter = 'all' | 'private' | 'group';
 type Modal = { kind: 'rename'; item: AiAdminConversationItem; title: string } | { kind: 'delete'; item: AiAdminConversationItem };
+const CONVERSATION_PAGE_SIZE = 25;
 
 const scopeOf = (item: AiAdminConversationItem) => ({
   chatId: item.scope.chatId, ...(item.scope.threadId !== undefined ? { threadId: item.scope.threadId } : {}),
@@ -58,9 +59,8 @@ export function ConversationPanel({
   const [search, setSearch] = useState('');
   const [items, setItems] = useState<AiAdminConversationItem[]>([]);
   const [total, setTotal] = useState(0);
-  const [nextOffset, setNextOffset] = useState<number | null>(null);
+  const [page, setPage] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
   const [selected, setSelected] = useState<AiAdminConversationItem>();
@@ -73,24 +73,23 @@ export function ConversationPanel({
   const listReqRef = useRef(0);
   const historyReqRef = useRef(0);
 
-  const loadList = useCallback(async (offset = 0, append = false) => {
+  const loadList = useCallback(async (targetPage = 0) => {
     const req = ++listReqRef.current;
-    (append ? setLoadingMore : setLoading)(true);
+    setLoading(true);
     setError(undefined);
     try {
       const parsed = aiAdminConversationListSchema.safeParse(
-        await query<unknown>(`/api/ai/admin/conversations?${new URLSearchParams({ kind: filter, offset: String(offset), limit: '25' })}`),
+        await query<unknown>(`/api/ai/admin/conversations?${new URLSearchParams({ kind: filter, offset: String(targetPage * CONVERSATION_PAGE_SIZE), limit: String(CONVERSATION_PAGE_SIZE) })}`),
       );
       if (!parsed.success) throw new ApiError('INVALID_OUTPUT');
       if (req !== listReqRef.current) return;
-      setItems(cur => append ? [...cur, ...parsed.data.items] : parsed.data.items);
+      setItems(parsed.data.items);
       setTotal(parsed.data.total);
-      setNextOffset(parsed.data.nextOffset);
     } catch (failure) { if (req === listReqRef.current) setError(errorCode(failure)); }
-    finally { if (req === listReqRef.current) { setLoading(false); setLoadingMore(false); } }
+    finally { if (req === listReqRef.current) setLoading(false); }
   }, [filter]);
 
-  useEffect(() => { void loadList(0, false); }, [loadList]);
+  useEffect(() => { void loadList(page); }, [loadList, page]);
 
   const loadHistory = useCallback(async (item: AiAdminConversationItem, after = 0, append = false) => {
     const req = ++historyReqRef.current;
@@ -129,6 +128,8 @@ export function ConversationPanel({
         });
         setItems(cur => cur.filter(e => keyOf(e) !== key));
         setTotal(cur => Math.max(0, cur - 1));
+        if (items.length === 1 && page > 0) setPage(current => current - 1);
+        else void loadList(page);
         if (selected && keyOf(selected) === key) { setSelected(undefined); setTurns([]); setTurnsCursor(null); }
         setNotice(t('ai.conversations.deleted'));
         onStorageChanged();
@@ -153,7 +154,7 @@ export function ConversationPanel({
       <div className="ai-conv-filters" role="group" aria-label={t('ai.conversations.filterLabel')}>
         {(['all', 'private', 'group'] as const).map(kind => (
           <button key={kind} type="button" className={filter === kind ? 'primary' : undefined} aria-pressed={filter === kind}
-            disabled={loading || mutating} onClick={() => { historyReqRef.current++; setFilter(kind); setSelected(undefined); }}>
+            disabled={loading || mutating} onClick={() => { historyReqRef.current++; setFilter(kind); setPage(0); setSelected(undefined); }}>
             {t(`ai.conversations.filter.${kind}`)}
           </button>
         ))}
@@ -165,7 +166,7 @@ export function ConversationPanel({
       </div>
     </div>
     <p className="help" style={{ marginBottom: 14 }}>{t('ai.conversations.privacyNote')}</p>
-    {error && <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p><button type="button" onClick={() => void loadList(0, false)}>{t('common:actions.refresh')}</button></div>}
+    {error && <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p><button type="button" onClick={() => void loadList(page)}>{t('common:actions.refresh')}</button></div>}
     {notice && <TransientStatus>{notice}</TransientStatus>}
 
     {selected && <section className="ai-card ai-conv-viewer" aria-label={t('ai.conversations.historyTitle')}>
@@ -234,7 +235,11 @@ export function ConversationPanel({
         })}
       </div>}
 
-    {nextOffset !== null && <div className="button-row"><button type="button" disabled={loadingMore} onClick={() => void loadList(nextOffset, true)}>{t('ai.conversations.loadMore')}</button></div>}
+    {Math.ceil(total / CONVERSATION_PAGE_SIZE) > 1 && <div className="pagination">
+      <button type="button" disabled={page === 0 || loading || mutating} onClick={() => setPage(current => current - 1)}>{t('common:actions.previous')}</button>
+      <span>{t('groups.page', { page: page + 1, pages: Math.ceil(total / CONVERSATION_PAGE_SIZE) })}</span>
+      <button type="button" disabled={(page + 1) * CONVERSATION_PAGE_SIZE >= total || loading || mutating} onClick={() => setPage(current => current + 1)}>{t('common:actions.next')}</button>
+    </div>}
 
     {modal && <ConfirmDialog
       title={t(`ai.conversations.${modal.kind}Title`)}

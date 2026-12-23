@@ -527,8 +527,19 @@ export class AiService implements AiTelegramPort {
     await this.initializeFeatures();
     this.scheduleApprovalExpiry();
     this.maybeAutoCompactStorage();
-    this.compactTimer = setInterval(() => { this.maybeAutoCompactStorage(); }, 6 * 3_600_000);
+    this.pruneOldConversations();
+    this.compactTimer = setInterval(() => { this.maybeAutoCompactStorage(); this.pruneOldConversations(); }, 6 * 3_600_000);
     this.compactTimer.unref();
+  }
+
+  private pruneOldConversations(): void {
+    try {
+      if (!this.store) return;
+      const days = this.store.getSettings().settings.conversations?.autoDeleteDays ?? 0;
+      if (days === 0) return;
+      const botId = Number(this.options.config.botToken.split(':', 1)[0]);
+      this.store.conversationPrune(botId, new Date(this.now() - days * 86_400_000).toISOString());
+    } catch {}
   }
 
   private async initializeFeatures(): Promise<void> {
@@ -816,6 +827,7 @@ export class AiService implements AiTelegramPort {
         currentRevision = store.getSettings().revision;
       }
       if (!settingsUnchanged) store.updateSettings(parsed.data, currentRevision);
+      if (!settingsUnchanged && parsed.data.conversations?.autoDeleteDays) this.pruneOldConversations();
       await this.cancelInvalidated();
       return this.admin(context, options);
     } finally { this.configuring = false; }

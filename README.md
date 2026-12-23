@@ -171,7 +171,7 @@ server {
 | `MISAKA_EMBY_PASSWORD` | Emby 求片服务 | Emby 登录密码（亦可在 WebUI / `/settings` 配置） |
 | `MISAKA_SHUO_GITHUB_TOKEN` | GitHub | 说说发布专用 Token（建议仅授予目标仓库 Contents 读写权限） |
 | `MISAKA_AI_SECRET_OPENAI` / `ANTHROPIC` / `GOOGLE` / `DEEPSEEK` | AI 供应商 | 可选环境变量引用形式的 AI 密钥（`env:OPENAI` 等） |
-| `MISAKA_AI_REDACT_SECRETS` | AI 隐私脱敏 | 是否在 AI 工具输出中自动脱敏常见密钥格式（默认 `true`） |
+| `MISAKA_AI_REDACT_SECRETS` | AI 隐私脱敏 | 是否在 AI 工具输出中自动脱敏常见密钥格式（默认 `false`；建议在共享或不完全可信的群聊场景开启） |
 
 ### 运行调优
 
@@ -226,7 +226,7 @@ server {
 
 ## 运维与常见问题
 
-- **数据备份**：所有持久化状态（JSON 文件、`ai.sqlite` 与自动生成的 `ai-master.key`）均存放在 `MISAKA_DATA_DIR`（Docker 默认为 `misaka_data` 卷）。定期备份该目录即可完整迁移；请勿让多个实例同时挂载同一数据目录。
+- **数据备份**：所有持久化状态（JSON 文件、`ai.sqlite` 与自动生成的 `ai-master.key`）均存放在 `MISAKA_DATA_DIR`。本 README Compose 示例使用 `misaka_data` 卷，仓库中的 `docker-compose.yml` 使用 `core_data` 卷；定期备份对应卷即可完整迁移。请勿让多个实例同时挂载同一数据目录。
 
 ---
 

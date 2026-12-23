@@ -589,6 +589,23 @@ export class AiStore implements AiCredentialBackend {
     });
   }
 
+  conversationPrune(botId: number, cutoff: string, limit = 500): number {
+    parse(number.min(1), botId);
+    parse(z.iso.datetime(), cutoff);
+    parse(z.number().int().min(1).max(500), limit);
+    return this.transaction(() => {
+      const candidates = this.statement(
+        "SELECT c.scope,c.id FROM entries c WHERE c.kind='conversation' AND c.scope LIKE ? "
+        + "AND max(c.updated_at,coalesce((SELECT max(t.created_at) FROM entries t WHERE t.scope=c.scope AND t.parent=c.id AND t.kind='turn'),c.updated_at))<=? "
+        + "AND NOT EXISTS (SELECT 1 FROM entries r WHERE r.scope=c.scope AND r.parent=c.id AND r.kind='run' "
+        + "AND r.state IN ('queued','running','waiting-approval','unknown')) ORDER BY c.updated_at,c.sequence LIMIT ?",
+      ).all(`[${botId},%`, cutoff, limit) as Array<{ scope: string; id: string }>;
+      const remove = this.statement("DELETE FROM entries WHERE scope=? AND ((kind='conversation' AND id=?) OR (parent=? AND kind IN ('turn','run','summary')))");
+      for (const item of candidates) remove.run(item.scope, item.id, item.id);
+      return candidates.length;
+    });
+  }
+
   hasPendingRun(scope: AiScope, conversationId: string): boolean {
     const key = scopeKey(scope);
     parse(identifier, conversationId);

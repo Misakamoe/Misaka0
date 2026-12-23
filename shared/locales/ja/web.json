@@ -441,6 +441,8 @@
       "tab": "その他",
       "title": "その他の設定",
       "sessionMode": "セッション処理方式",
+      "autoDeleteDays": "会話の自動削除までの日数",
+      "autoDeleteDaysHelp": "0 で自動削除を無効にします。実行中、承認待ち、結果不明のタスクがある会話は削除しません。",
       "sessionModes": {
         "rolling": "ローリングウィンドウ（既定）",
         "daily": "毎日自動で新規作成（自動命名）"

@@ -123,6 +123,7 @@ const aiAdminSelfUpdateSchema = z.strictObject({
   conversations: z.strictObject({
     mode: aiSessionModeSchema.optional(),
     crossSessionTools: z.boolean().optional(),
+    autoDeleteDays: z.number().int().min(0).max(36_500).optional(),
   }).optional(),
 });
 
@@ -421,9 +422,11 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
       }
       if (input.conversations) {
         const wasCrossSession = Boolean(current.conversations?.crossSessionTools);
+        const autoDeleteDays = input.conversations.autoDeleteDays ?? current.conversations?.autoDeleteDays;
         const nextConversations = {
           mode: input.conversations.mode ?? current.conversations?.mode ?? 'rolling',
           crossSessionTools: input.conversations.crossSessionTools ?? wasCrossSession,
+          ...(autoDeleteDays !== undefined ? { autoDeleteDays } : {}),
         };
         next.conversations = nextConversations;
         if (!wasCrossSession && nextConversations.crossSessionTools) {

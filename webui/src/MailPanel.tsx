@@ -37,6 +37,9 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
   const [config, setConfig] = useState<MailConfigView>();
   const [mailboxes, setMailboxes] = useState<Mailbox[]>([]);
   const [messages, setMessages] = useState<MailMessageListResult>();
+  const [messagePage, setMessagePage] = useState(0);
+  const messagePageRef = useRef(0);
+  messagePageRef.current = messagePage;
   const [selectedMailboxId, setSelectedMailboxId] = useState<string>('');
   const selectedMailboxIdRef = useRef('');
   selectedMailboxIdRef.current = selectedMailboxId;
@@ -96,10 +99,10 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
     setCreateTtl(cfg.defaultTempTtlMinutes);
   };
 
-  const loadInboxData = useCallback(async (mailboxFilter: string) => {
+  const loadInboxData = useCallback(async (mailboxFilter: string, page = messagePageRef.current) => {
     const [boxRes, msgRes] = await Promise.all([
       query<MailboxListResult>('/api/mail/mailboxes'),
-      query<MailMessageListResult>(`/api/mail/messages?page=0&pageSize=30${mailboxFilter ? `&mailboxId=${encodeURIComponent(mailboxFilter)}` : ''}`),
+      query<MailMessageListResult>(`/api/mail/messages?page=${page}&pageSize=30${mailboxFilter ? `&mailboxId=${encodeURIComponent(mailboxFilter)}` : ''}`),
     ]);
     setMailboxes(boxRes.items);
     setMessages(msgRes);
@@ -403,7 +406,7 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
               <div className="ai-pill-row" style={{ flexWrap: 'nowrap' }}>
                 <input
                   id="mail-webhook-secret"
-                  type="text"
+                  type="password"
                   autoComplete="off"
                   value={webhookSecret}
                   maxLength={256}
@@ -500,7 +503,7 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
                 <h3>{t('moduleConfig.mail.mailboxes')} ({mailboxes.length})</h3>
               </div>
               {selectedMailboxId && (
-                <button type="button" onClick={() => { setSelectedMailboxId(''); void loadInboxData(''); }}>
+                <button type="button" onClick={() => { setSelectedMailboxId(''); setMessagePage(0); void loadInboxData('', 0); }}>
                   {t('moduleConfig.mail.allMailboxes')}
                 </button>
               )}
@@ -519,7 +522,8 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
                       <div className="ai-card-title" style={{ cursor: 'pointer' }} onClick={() => {
                         const next = selectedMailboxId === box.id ? '' : box.id;
                         setSelectedMailboxId(next);
-                        void loadInboxData(next);
+                        setMessagePage(0);
+                        void loadInboxData(next, 0);
                       }}>
                         <h3 style={{ overflowWrap: 'anywhere' }}><code>{box.address}</code></h3>
                         <span className="ai-pill">{box.kind === 'permanent' ? t('moduleConfig.mail.kindPermanent') : t('moduleConfig.mail.kindTemporary')}</span>
@@ -577,6 +581,19 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
                   ))}
                 </div>
               )}
+              {messages && messages.total > messages.pageSize && <div className="pagination">
+                <button type="button" disabled={messages.page === 0 || busy} onClick={() => {
+                  const page = Math.max(0, messages.page - 1);
+                  setMessagePage(page);
+                  void loadInboxData(selectedMailboxId, page);
+                }}>{t('common:actions.previous')}</button>
+                <span>{t('groups.page', { page: messages.page + 1, pages: Math.ceil(messages.total / messages.pageSize) })}</span>
+                <button type="button" disabled={(messages.page + 1) * messages.pageSize >= messages.total || busy} onClick={() => {
+                  const page = messages.page + 1;
+                  setMessagePage(page);
+                  void loadInboxData(selectedMailboxId, page);
+                }}>{t('common:actions.next')}</button>
+              </div>}
             </div>
 
             <div>

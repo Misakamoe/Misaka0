@@ -441,6 +441,8 @@
       "tab": "Other",
       "title": "Other Settings",
       "sessionMode": "Session handling",
+      "autoDeleteDays": "Automatically delete inactive conversations after (days)",
+      "autoDeleteDaysHelp": "0 disables cleanup. Conversations with active, awaiting approval, or unresolved runs are skipped.",
       "sessionModes": {
         "rolling": "Rolling window (default)",
         "daily": "Auto-new daily (auto-named)"
