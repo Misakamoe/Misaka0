@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "build": "node -e \"process.exit(0)\"",
     "deploy": "wrangler deploy"
   },
   "dependencies": {
