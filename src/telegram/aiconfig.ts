@@ -17,6 +17,7 @@ import { AppError, safeError } from '../errors.js';
 import { translator } from '../i18n.js';
 import { telegramCall, telegramSignal } from './effects.js';
 import { PanelStore, type Panel, type PanelBinding } from './panels.js';
+import { noticeBlock } from './rich.js';
 import { anonymousSenderOf, messageTopicId, sessionKey, type AiConfigInputField, type SessionStore } from './session.js';
 
 const PROTOCOLS: readonly AiProtocol[] = ['openai-responses', 'openai-chat-completions', 'anthropic-messages', 'google-generate-content'];
@@ -187,9 +188,10 @@ export function createAiConfigTelegramAdapter(bot: Bot, deps: Dependencies) {
       panel.value.allowed = [];
       if (stopped || panel.messageId === undefined) return;
       try {
+        const t = translator(panel.binding.language);
         await call(() => bot.api.editMessageText(panel.binding.chatId, panel.messageId!, {
           blocks: [
-            { type: 'paragraph', text: translator(panel.binding.language)('bot:ai.cfg.expired') },
+            noticeBlock(t('bot:ai.cfg.expired'), t('bot:panels.notice')),
             { type: 'buttons', buttons: [reopen(panel.binding.language)] },
           ],
           skip_entity_detection: true,
@@ -242,7 +244,7 @@ export function createAiConfigTelegramAdapter(bot: Bot, deps: Dependencies) {
       if (envRefs.length) {
         blocks.push({ type: 'paragraph', text: t('bot:ai.cfg.envAvailable', { refs: envRefs.join(', ') }) });
       }
-      if (v.notice) blocks.push({ type: 'paragraph', text: v.notice });
+      if (v.notice) blocks.push(noticeBlock(v.notice, t('bot:panels.notice')));
       const unconfigured = !snap.settings.providers.length || !snap.settings.presets.length;
       row(
         button('wizard', t('bot:ai.cfg.wizardBtn'), unconfigured ? 'primary' : undefined),
@@ -279,7 +281,7 @@ export function createAiConfigTelegramAdapter(bot: Bot, deps: Dependencies) {
           [cell(t('bot:ai.cfg.key')), cell(keyLabel)],
         ],
       });
-      if (v.notice) blocks.push({ type: 'paragraph', text: v.notice });
+      if (v.notice) blocks.push(noticeBlock(v.notice, t('bot:panels.notice')));
       const canSave = Boolean(w.model && (w.apiKey || (w.credentialRef && credMap.get(w.credentialRef))));
       row(button('in:wizardBaseUrl', t('bot:ai.cfg.editUrl')), button('in:wizardModel', t('bot:ai.cfg.editModel'), !w.model ? 'primary' : undefined));
       row(
@@ -307,7 +309,7 @@ export function createAiConfigTelegramAdapter(bot: Bot, deps: Dependencies) {
         const btns = snap.settings.providers.map((p, idx) => button(`pe:${idx}`, p.id));
         for (let i = 0; i < btns.length; i += 2) row(...btns.slice(i, i + 2));
       }
-      if (v.notice) blocks.push({ type: 'paragraph', text: v.notice });
+      if (v.notice) blocks.push(noticeBlock(v.notice, t('bot:panels.notice')));
       row(button('pnew', t('bot:ai.cfg.addProvider'), 'primary'), button('home', t('bot:panels.back')));
     } else if (v.screen === 'provider' && v.provider) {
       const p = v.provider;
@@ -332,7 +334,7 @@ export function createAiConfigTelegramAdapter(bot: Bot, deps: Dependencies) {
           values: PROTOCOLS.map(item => protoName(item)).join(' / '),
         }),
       });
-      if (v.notice) blocks.push({ type: 'paragraph', text: v.notice });
+      if (v.notice) blocks.push(noticeBlock(v.notice, t('bot:panels.notice')));
       row(button('pproto', t('bot:ai.cfg.changeProtocol')), button('in:providerBaseUrl', t('bot:ai.cfg.editUrl')));
       row(button('in:providerKey', t('bot:ai.cfg.editKey')), ...(envRefs.length ? [button('env:provider', t('bot:ai.cfg.pickEnv'))] : []));
       const inUse = snap.settings.presets.some(item => item.providerId === p.id);
@@ -360,7 +362,7 @@ export function createAiConfigTelegramAdapter(bot: Bot, deps: Dependencies) {
         const btns = snap.settings.presets.map((p, idx) => button(`me:${idx}`, `${snap.settings.defaultPresetId === p.id ? '★ ' : ''}${p.id}`));
         for (let i = 0; i < btns.length; i += 2) row(...btns.slice(i, i + 2));
       }
-      if (v.notice) blocks.push({ type: 'paragraph', text: v.notice });
+      if (v.notice) blocks.push(noticeBlock(v.notice, t('bot:panels.notice')));
       row(
         ...(snap.settings.providers.length ? [button('mnew', t('bot:ai.cfg.addPreset'), 'primary')] : []),
         button('home', t('bot:panels.back')),
@@ -389,7 +391,7 @@ export function createAiConfigTelegramAdapter(bot: Bot, deps: Dependencies) {
         }),
       ];
       blocks.push({ type: 'paragraph', text: presetHints.join('\n') });
-      if (v.notice) blocks.push({ type: 'paragraph', text: v.notice });
+      if (v.notice) blocks.push(noticeBlock(v.notice, t('bot:panels.notice')));
       row(
         ...(snap.settings.providers.length > 1 ? [button('mprov', t('bot:ai.cfg.switchProvider'))] : []),
         button('in:presetModel', t('bot:ai.cfg.editModel'), !m.model ? 'primary' : undefined),
@@ -417,7 +419,7 @@ export function createAiConfigTelegramAdapter(bot: Bot, deps: Dependencies) {
           ...(needsKey ? [[cell(t('bot:ai.cfg.key')), cell(s.credentialRef ? `${s.credentialRef} (${hasKey ? t('bot:ai.cfg.ready') : t('bot:ai.cfg.missing')})` : t('bot:ai.cfg.unset'))]] : []),
         ],
       });
-      if (v.notice) blocks.push({ type: 'paragraph', text: v.notice });
+      if (v.notice) blocks.push(noticeBlock(v.notice, t('bot:panels.notice')));
       row(button('stoggle', s.enabled ? t('bot:ai.cfg.turnOff') : t('bot:ai.cfg.turnOn'), s.enabled ? 'danger' : 'success'));
       row(
         button('se:0', ENGINE_LABELS.duckduckgo, engine === 'duckduckgo' ? 'primary' : undefined),
@@ -492,7 +494,7 @@ export function createAiConfigTelegramAdapter(bot: Bot, deps: Dependencies) {
     panel.value.field = field;
     const t = translator(panel.binding.language);
     const sent = await call(() => bot.api.sendRichMessage(panel.binding.chatId, {
-      blocks: [{ type: 'paragraph', text: t(`bot:ai.cfg.prompts.${field}`) }],
+      blocks: [noticeBlock(t(`bot:ai.cfg.prompts.${field}`), t('bot:panels.notice'))],
       skip_entity_detection: true,
     }, {
       message_thread_id: panel.binding.threadId,

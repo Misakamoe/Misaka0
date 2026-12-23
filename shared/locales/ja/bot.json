@@ -122,7 +122,8 @@
     "selectPage": "ページ選択（{{page}}/{{pages}}）",
     "back": "戻る",
     "updated": "更新しました",
-    "reopen": "/{{command}} を開く"
+    "reopen": "/{{command}} を開く",
+    "notice": "ヒント"
   },
   "start": "御坂ゼロ（Misaka0）\n\nミサカネットワーク AI・RSS・天気・為替・スタンプ変換・リマインダー・グループ管理・Emby・画像検索を備えたオープンソース Telegram アシスタント\n\n/help ヘルプ · /commands 全コマンド",
   "githubStarButton": "GitHub",

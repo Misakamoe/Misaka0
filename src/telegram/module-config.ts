@@ -15,6 +15,7 @@ import { AppError, safeError } from '../errors.js';
 import { translator } from '../i18n.js';
 import { telegramCall, telegramSignal } from './effects.js';
 import { PanelStore, type Panel, type PanelBinding } from './panels.js';
+import { noticeBlock } from './rich.js';
 import { anonymousSenderOf, messageTopicId, sessionKey, type ModuleConfigInputField, type SessionStore } from './session.js';
 
 export type ModuleConfigScreen = 'menu' | 'weather' | 'rate' | 'sauce' | 'mail' | 'emby' | 'shuo' | 'sandbox';
@@ -141,9 +142,10 @@ export function createModuleConfigTelegramAdapter(bot: Bot, deps: Dependencies) 
       panel.value.allowed = [];
       if (stopped || panel.messageId === undefined) return;
       try {
+        const t = translator(panel.binding.language);
         await call(() => bot.api.editMessageText(panel.binding.chatId, panel.messageId!, {
           blocks: [
-            { type: 'paragraph', text: translator(panel.binding.language)('bot:modcfg.expired') },
+            noticeBlock(t('bot:modcfg.expired'), t('bot:panels.notice')),
             { type: 'buttons', buttons: [reopen(panel.binding.language)] },
           ],
           skip_entity_detection: true,
@@ -190,7 +192,7 @@ export function createModuleConfigTelegramAdapter(bot: Bot, deps: Dependencies) 
     if (v.screen === 'menu') {
       blocks.push({ type: 'paragraph', text: { type: 'bold', text: t('bot:modcfg.title') } });
       blocks.push({ type: 'paragraph', text: t('bot:modcfg.subtitle') });
-      if (v.notice) blocks.push({ type: 'paragraph', text: v.notice });
+      if (v.notice) blocks.push(noticeBlock(v.notice, t('bot:panels.notice')));
       row(button('go:weather', t('bot:modcfg.weather')), button('go:rate', t('bot:modcfg.rate')));
       const row2: RichMessageButton[] = [];
       if (deps.hasSauce !== false) row2.push(button('go:sauce', t('bot:modcfg.sauce')));
@@ -215,7 +217,7 @@ export function createModuleConfigTelegramAdapter(bot: Bot, deps: Dependencies) 
           [cell('Open-Meteo'), cell(onOff(w.openMeteo))],
         ],
       });
-      if (v.notice) blocks.push({ type: 'paragraph', text: v.notice });
+      if (v.notice) blocks.push(noticeBlock(v.notice, t('bot:panels.notice')));
       row(button('in:qweatherKey', t('bot:modcfg.setQweatherKey')), button('in:qweatherHost', t('bot:modcfg.setQweatherHost')));
       row(button('in:openWeatherKey', t('bot:modcfg.setOwKey')), button('wom', `Open-Meteo: ${onOff(w.openMeteo)}`, w.openMeteo ? 'primary' : undefined));
       const clears: RichMessageButton[] = [];
@@ -235,7 +237,7 @@ export function createModuleConfigTelegramAdapter(bot: Bot, deps: Dependencies) 
           [cell('CoinGecko'), cell(srcLabel(r.coinGeckoSource, r.coinGeckoConfigured))],
         ],
       });
-      if (v.notice) blocks.push({ type: 'paragraph', text: v.notice });
+      if (v.notice) blocks.push(noticeBlock(v.notice, t('bot:panels.notice')));
       row(button('in:exchangeRateKey', t('bot:modcfg.setErKey')), button('in:coinGeckoKey', t('bot:modcfg.setCgKey')));
       const clears: RichMessageButton[] = [];
       if (r.exchangeRateSource === 'saved') clears.push(button('clr:erKey', t('bot:modcfg.clearErKey'), 'danger'));
@@ -260,7 +262,7 @@ export function createModuleConfigTelegramAdapter(bot: Bot, deps: Dependencies) 
         type: 'paragraph',
         text: t('bot:ai.cfg.optionsLine', { label: t('bot:ai.cfg.engine'), values: SAUCE_ENGINES.join(' / ') }),
       });
-      if (v.notice) blocks.push({ type: 'paragraph', text: v.notice });
+      if (v.notice) blocks.push(noticeBlock(v.notice, t('bot:panels.notice')));
       row(
         button('sen', s.enabled ? t('bot:ai.cfg.turnOff') : t('bot:ai.cfg.turnOn'), s.enabled ? 'danger' : 'success'),
         button('seng', `${t('bot:ai.cfg.engine')}: ${s.defaultEngine}`),
@@ -303,7 +305,7 @@ export function createModuleConfigTelegramAdapter(bot: Bot, deps: Dependencies) 
       if (v.codeBlock) {
         blocks.push({ type: 'paragraph', text: [{ type: 'bold', text: `${t('bot:modcfg.mailWebhookSecret')}: ` }, { type: 'code', text: v.codeBlock }] });
       }
-      if (v.notice) blocks.push({ type: 'paragraph', text: v.notice });
+      if (v.notice) blocks.push(noticeBlock(v.notice, t('bot:panels.notice')));
       row(
         button('mlen', m.enabled ? t('bot:ai.cfg.turnOff') : t('bot:ai.cfg.turnOn'), m.enabled ? 'danger' : 'success'),
         button('mlntf', `${t('bot:modcfg.mailNotify')}: ${onOff(m.notifyByDefault)}`),
@@ -341,7 +343,7 @@ export function createModuleConfigTelegramAdapter(bot: Bot, deps: Dependencies) 
           [cell(t('bot:modcfg.allowAllGroups')), cell(onOff(e.allowAllAuthorizedGroups))],
         ],
       });
-      if (v.notice) blocks.push({ type: 'paragraph', text: v.notice });
+      if (v.notice) blocks.push(noticeBlock(v.notice, t('bot:panels.notice')));
       row(
         button('een', e.enabled ? t('bot:ai.cfg.turnOff') : t('bot:ai.cfg.turnOn'), e.enabled ? 'danger' : 'success'),
         button('etest', t('bot:modcfg.testConn')),
@@ -367,7 +369,7 @@ export function createModuleConfigTelegramAdapter(bot: Bot, deps: Dependencies) 
           [cell(t('web:shuo.fields.author')), cell(s.author || t('bot:ai.cfg.unset'))],
         ],
       });
-      if (v.notice) blocks.push({ type: 'paragraph', text: v.notice });
+      if (v.notice) blocks.push(noticeBlock(v.notice, t('bot:panels.notice')));
       row(
         button('shen', s.enabled ? t('bot:ai.cfg.turnOff') : t('bot:ai.cfg.turnOn'), s.enabled ? 'danger' : 'success'),
         button('in:shuoToken', t('bot:modcfg.setToken')),
@@ -411,7 +413,7 @@ export function createModuleConfigTelegramAdapter(bot: Bot, deps: Dependencies) 
         ...(isSsh ? [t('bot:ai.cfg.optionsLine', { label: t('bot:modcfg.sshAuth'), values: 'privateKey / password' })] : []),
       ];
       blocks.push({ type: 'paragraph', text: sbHints.join('\n') });
-      if (v.notice) blocks.push({ type: 'paragraph', text: v.notice });
+      if (v.notice) blocks.push(noticeBlock(v.notice, t('bot:panels.notice')));
       row(
         button('sben', sb.enabled ? t('bot:ai.cfg.turnOff') : t('bot:ai.cfg.turnOn'), sb.enabled ? 'danger' : 'success'),
         button('sbprov', `${t('bot:modcfg.providerType')}: ${sb.provider}`),
@@ -471,7 +473,7 @@ export function createModuleConfigTelegramAdapter(bot: Bot, deps: Dependencies) 
     panel.value.field = field;
     const t = translator(panel.binding.language);
     const sent = await call(() => bot.api.sendRichMessage(panel.binding.chatId, {
-      blocks: [{ type: 'paragraph', text: t(`bot:modcfg.prompts.${field}`) }],
+      blocks: [noticeBlock(t(`bot:modcfg.prompts.${field}`), t('bot:panels.notice'))],
       skip_entity_detection: true,
     }, {
       message_thread_id: panel.binding.threadId,

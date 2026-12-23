@@ -1,4 +1,4 @@
-import type { InlineKeyboardMarkup, InputRichBlockButtons, InputRichBlockParagraph, MessageEntity, RichMessageButton, RichText } from 'grammy/types';
+import type { InlineKeyboardMarkup, InputRichBlockButtons, InputRichBlockParagraph, InputRichBlockPullQuotation, MessageEntity, RichMessageButton, RichText } from 'grammy/types';
 import { AppError } from '../errors.js';
 
 export function commandEntities(text: string, offset = 0): MessageEntity[] {
@@ -214,6 +214,10 @@ export function richInlineText(source: string): { nodes: RichText[]; hasCommand:
   }
   if (cursor < text.length) nodes.push(text.slice(cursor));
   return { nodes: nodes.length ? nodes : [''], hasCommand };
+}
+
+export function noticeBlock(text: RichText, credit?: string): InputRichBlockPullQuotation {
+  return { type: 'pullquote', text, ...(credit ? { credit } : {}) };
 }
 
 export function usageContent(source: string): { blocks: InputRichBlockParagraph[]; skip_entity_detection: boolean } {

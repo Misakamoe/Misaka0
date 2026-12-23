@@ -10,6 +10,7 @@ import { translator } from '../i18n.js';
 import { RelayTransportError, type RelayService, type RelayTransport } from '../modules/relay.js';
 import { telegramCall, telegramSignal } from './effects.js';
 import { PanelStore, type Panel } from './panels.js';
+import { noticeBlock } from './rich.js';
 import { messageTopicId, sessionKey } from './session.js';
 
 const nameText = (name: string) => Array.from(name).slice(0, 60).map(character => {
@@ -99,10 +100,13 @@ export function createRelayTelegramAdapter(bot: Bot, deps: Dependencies) {
   });
   const panels = new PanelStore<RelayPanel>({ onClose: async panel => {
     if (stopped || panel.messageId === undefined) return;
-    try { await call(() => bot.api.editMessageText(panel.binding.chatId, panel.messageId!, {
-      skip_entity_detection: true, blocks: [{ type: 'paragraph', text: translator(panel.binding.language)('bot:relay.expired') },
-        { type: 'buttons', buttons: [homeButton(panel.value.owner, panel.binding.language)] }],
-    }, {}, signal)); } catch {}
+    try {
+      const t = translator(panel.binding.language);
+      await call(() => bot.api.editMessageText(panel.binding.chatId, panel.messageId!, {
+        skip_entity_detection: true, blocks: [noticeBlock(t('bot:relay.expired'), t('bot:panels.notice')),
+          { type: 'buttons', buttons: [homeButton(panel.value.owner, panel.binding.language)] }],
+      }, {}, signal));
+    } catch {}
   } });
   async function execute<T>(ctx: Context, id: string, input: unknown, phase = id): Promise<T> {
     const result = await deps.executor.execute<T>(context(ctx, phase), id, input);

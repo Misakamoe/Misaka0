@@ -122,7 +122,8 @@
     "selectPage": "选择页码（{{page}}/{{pages}}）",
     "back": "返回",
     "updated": "已刷新",
-    "reopen": "打开 /{{command}}"
+    "reopen": "打开 /{{command}}",
+    "notice": "提示"
   },
   "start": "御坂ゼロ（Misaka0）\n\n开源 Telegram 多功能助手，集成御坂网络 AI、RSS、天气、汇率、贴纸转码、定时提醒、风纪委员（群管理）、Emby 与以图搜图等模块\n\n发送 /help 查看帮助 · /commands 全部指令",
   "githubStarButton": "GitHub",

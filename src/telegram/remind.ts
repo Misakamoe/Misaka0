@@ -10,7 +10,7 @@ import { translator } from '../i18n.js';
 import type { RemindTransport } from '../modules/remind.js';
 import { telegramCall, telegramSignal } from './effects.js';
 import { PanelStore, type Panel, type PanelBinding } from './panels.js';
-import { richInlineText, usageContent } from './rich.js';
+import { noticeBlock, richInlineText, usageContent } from './rich.js';
 import { anonymousSenderOf, effectiveActorId, isAnonymousActorId, messageTopicId, sessionKey, type RemindInputField, type SessionStore } from './session.js';
 
 type Screen = 'list' | 'new' | 'once_day' | 'time' | 'weekly_days' | 'interval' | 'text';
@@ -198,7 +198,7 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
 
     if (v.screen === 'list') {
       title(t('bot:remind.title'));
-      if (v.notice) blocks.push({ type: 'paragraph', text: v.notice });
+      if (v.notice) blocks.push(noticeBlock(v.notice, t('bot:panels.notice')));
       const list = v.list;
       if (!list?.items.length) blocks.push({ type: 'paragraph', text: richInlineText(t('bot:remind.empty')).nodes });
       else for (const item of list.items) {

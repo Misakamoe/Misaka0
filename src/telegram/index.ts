@@ -27,7 +27,7 @@ import { bestEffort, plainValue, telegramCall, telegramSignal, type ApiHealth } 
 import { PanelStore, type Panel, type PanelBinding } from './panels.js';
 import { pageBounds, pageSelectionKeyboard, paginate, paginationKeyboard, type PageBounds } from './pagination.js';
 import { SessionStore, anonymousSenderOf, channelSessionKey, effectiveActorId, isAnonymousActorId, messageTopicId, sessionKey, type SubconvInputField } from './session.js';
-import { commandEntities, panelContent, parseInlineCode, richButtonRows, usageContent } from './rich.js';
+import { commandEntities, noticeBlock, panelContent, parseInlineCode, richButtonRows, richInlineText, usageContent } from './rich.js';
 import { stickerSetName, telegramStickerFile } from './sticker.js';
 import type { AiTelegramPort } from '../ai/telegram-port.js';
 import { createAiTelegramAdapter } from './ai.js';
@@ -95,7 +95,7 @@ type PanelValue = { language: Locale; generation: number; signature?: string; la
     view: 'main' | 'targets' | 'presets' | 'options' | 'filters' | 'input' | 'result'; page: number; showExtraPresets?: boolean; input?: SubconvInputField; result?: SubconvResult }
 );
 type CorePanel = Panel<PanelValue>;
-interface PanelView { text: string; blocks?: InputRichMessage['blocks']; preformatted?: string; keyboard?: InlineKeyboard; buttonRows?: RichMessageButton[][]; buttonRowLabels?: Record<number, RichText>; entities?: MessageEntity[] }
+interface PanelView { text: string; blocks?: InputRichMessage['blocks']; notice?: string; preformatted?: string; keyboard?: InlineKeyboard; buttonRows?: RichMessageButton[][]; buttonRowLabels?: Record<number, RichText>; entities?: MessageEntity[] }
 
 const subconvInputFields = ['source', 'backend', 'remoteConfig', 'include', 'exclude', 'filename', 'customParams'] as const;
 const subconvFlags = [...subconvBooleanFields, ...subconvTriStateFields];
@@ -274,7 +274,11 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     if (panel.value.kind === 'sticker') {
       const t = translator(panel.value.language);
       const view = stickerView(panel, t(reason === 'cancelled' ? 'bot:sticker.cancelled' : 'bot:sticker.expired'), true);
-      await edit(() => bot.api.editMessageText(panel.binding.chatId, panel.messageId!, panelContent(view.text, view.entities, view.buttonRows, view.buttonRowLabels), {
+      const base = panelContent(view.text, view.entities, view.buttonRows, view.buttonRowLabels);
+      const closedRich: InputRichMessage = view.notice
+        ? { ...base, blocks: [base.blocks[0]!, noticeBlock(view.notice, t('bot:panels.notice')), ...base.blocks.slice(1)] }
+        : base;
+      await edit(() => bot.api.editMessageText(panel.binding.chatId, panel.messageId!, closedRich, {
         reply_markup: { inline_keyboard: [] },
       }, signal));
       return;
@@ -355,22 +359,38 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       ? { ...view.keyboard, inline_keyboard: view.keyboard.inline_keyboard.filter(row => row.length) }
       : { inline_keyboard: [] };
     const rows = [...(view.buttonRows ?? []), ...(converted ?? [])];
+    const parsedNotice = view.notice ? richInlineText(view.notice) : undefined;
+    const noticeQuote = parsedNotice
+      ? noticeBlock(parsedNotice.hasCommand ? parsedNotice.nodes : view.notice!, translator(panel.value.language)('bot:panels.notice'))
+      : undefined;
+    const hasNoticeCommand = Boolean(parsedNotice?.hasCommand);
     const content = view.blocks
       ? {
         blocks: [
           ...view.blocks,
+          ...(noticeQuote ? [noticeQuote] : []),
           ...rows.flatMap((row, index) => {
             if (!row.length) return [];
             const label = view.buttonRowLabels?.[index];
             return [...(label ? [{ type: 'paragraph' as const, text: label }] : []), { type: 'buttons' as const, buttons: [...row] }];
           }),
         ],
-        skip_entity_detection: !(view.entities?.some(entity => entity.type === 'bot_command')),
+        skip_entity_detection: !(hasNoticeCommand || view.entities?.some(entity => entity.type === 'bot_command')),
       }
       : panelContent(view.text, view.entities, rows, view.buttonRowLabels);
-    const rich: InputRichMessage = view.preformatted === undefined ? content : {
-      ...content, blocks: [content.blocks[0]!, { type: 'pre', text: view.preformatted }, ...content.blocks.slice(1)], skip_entity_detection: true,
-    };
+    const bodyPrefix: InputRichMessage['blocks'] = [
+      content.blocks[0]!,
+      ...(view.preformatted !== undefined ? [{ type: 'pre' as const, text: view.preformatted }] : []),
+      ...(!view.blocks && noticeQuote ? [noticeQuote] : []),
+    ];
+    const rich: InputRichMessage = view.blocks
+      ? (view.preformatted === undefined ? content : {
+        ...content, blocks: [content.blocks[0]!, { type: 'pre', text: view.preformatted }, ...content.blocks.slice(1)], skip_entity_detection: true,
+      })
+      : (view.preformatted === undefined && !noticeQuote ? content : {
+        ...content, blocks: [...bodyPrefix, ...content.blocks.slice(1)],
+        ...(view.preformatted !== undefined ? { skip_entity_detection: true } : hasNoticeCommand ? { skip_entity_detection: false } : {}),
+      });
     const signature = JSON.stringify({ rich, keyboard: replyMarkup });
     if (panel.messageId === undefined) {
       try {
@@ -647,8 +667,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     const keyboard = new InlineKeyboard();
     for (const group of data.items) keyboard.text(t('bot:groups.revoke', { chatId: group.id }), callbackData(panel, `revoke:${group.id}`)).danger().row();
     keyboard.add(...navigation(panel, bounds).inline_keyboard.flat());
-    if (notice) text += `\n\n${notice}`;
-    await displayPanel(panel, { text, keyboard, entities }, supportedMessage(ctx)!.message_id);
+    await displayPanel(panel, { text, keyboard, entities, ...(notice ? { notice } : {}) }, supportedMessage(ctx)!.message_id);
   }
 
   async function showSettings(ctx: Context, current?: CorePanel, notice?: string): Promise<void> {
@@ -688,10 +707,9 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     const blocks: InputRichMessage['blocks'] = [
       { type: 'paragraph', text: { type: 'bold', text: title } },
       { type: 'paragraph', text: personalLine },
-      ...(notice ? [{ type: 'paragraph' as const, text: notice }] : []),
     ];
-    const text = [title, personalLine, ...(notice ? [notice] : [])].join('\n\n');
-    await displayPanel(panel, { text, blocks, keyboard }, supportedMessage(ctx)!.message_id);
+    const text = [title, personalLine].join('\n\n');
+    await displayPanel(panel, { text, blocks, keyboard, ...(notice ? { notice } : {}) }, supportedMessage(ctx)!.message_id);
   }
 
   function aliasNotice(ctx: Context, result: ActionResult<AliasMutationResult>, operation: 'add' | 'remove'): string {
@@ -742,11 +760,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     }
     keyboard.add(...navigation(panel, bounds).inline_keyboard.flat());
     if (view !== 'main') keyboard.row().text(t('bot:panels.back'), callbackData(panel, 'aliashome'));
-    if (notice) {
-      entities.push(...commandEntities(notice, text.length + 2));
-      text += `\n\n${notice}`;
-    }
-    await displayPanel(panel, { text, entities, keyboard }, supportedMessage(ctx)!.message_id);
+    await displayPanel(panel, { text, entities, keyboard, ...(notice ? { notice } : {}) }, supportedMessage(ctx)!.message_id);
   }
 
   async function aliasInput(ctx: Context): Promise<boolean> {
@@ -876,8 +890,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       keyboard.text(t('bot:rss.add'), callbackData(panel, 'rssadd')).success().row();
       keyboard.add(...navigation(panel, bounds).inline_keyboard.flat());
     }
-    if (notice) text += '\n\n' + notice;
-    await displayPanel(panel, { text, keyboard, entities }, activeMessage(ctx)!.message_id);
+    await displayPanel(panel, { text, keyboard, entities, ...(notice ? { notice } : {}) }, activeMessage(ctx)!.message_id);
   }
 
   async function showRssFilter(ctx: Context, panel: CorePanel, field: 'include' | 'exclude', notice?: string): Promise<void> {
@@ -894,8 +907,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     panel.value.language = languageOf(ctx);
     const label = t(field === 'include' ? 'bot:rss.includeKeywords' : 'bot:rss.excludeKeywords');
     const existing = selected.filters?.[field] ?? [];
-    let text = `${plainValue(selected.title)}\n${label} (${existing.length}/${RSS_MAX_KEYWORDS})\n\n${existing.length ? existing.join('\n') : t('bot:rss.noKeywords')}`;
-    if (notice) text += `\n\n${notice}`;
+    const text = `${plainValue(selected.title)}\n${label} (${existing.length}/${RSS_MAX_KEYWORDS})\n\n${existing.length ? existing.join('\n') : t('bot:rss.noKeywords')}`;
     const keyboard = new InlineKeyboard();
     if (existing.length < RSS_MAX_KEYWORDS) keyboard.text(t('bot:rss.addKeywords'), callbackData(panel, 'rssfilteradd')).success().row();
     for (let i = 0; i < existing.length; i += 2) {
@@ -909,7 +921,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     }
     if (existing.length) keyboard.text(t('bot:rss.clearKeywords'), callbackData(panel, 'rssclearfield')).danger().row();
     keyboard.text(t('bot:panels.back'), callbackData(panel, 'rssdetail'));
-    await displayPanel(panel, { text, keyboard });
+    await displayPanel(panel, { text, keyboard, ...(notice ? { notice } : {}) });
   }
 
   async function rssCallback(ctx: Context, panel: CorePanel, operation: string, argument?: string): Promise<void> {
@@ -1277,11 +1289,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         }
       }
     }
-    if (notice) {
-      text += '\n\n' + notice;
-      blocks?.push({ type: 'paragraph', text: notice });
-    }
-    await displayPanel(panel, { text, ...(blocks ? { blocks } : {}), keyboard }, supportedMessage(ctx)!.message_id);
+    await displayPanel(panel, { text, ...(blocks ? { blocks } : {}), keyboard, ...(notice ? { notice } : {}) }, supportedMessage(ctx)!.message_id);
   }
   async function weatherCommand(ctx: Context, argument: string, forecast = false): Promise<void> {
     const request = parseWeatherIntent(argument, forecast);
@@ -1354,8 +1362,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       ? t('bot:sticker.pack', { title: plainValue(info.title ?? info.setName ?? ''), count: info.count })
       : [t('bot:sticker.single', { kind: t(`bot:sticker.kinds.${info.sourceKind}`), width: info.width, height: info.height }),
         ...(info.emoji ? [plainValue(info.emoji, 64)] : [])].join(' '),
-    ...(!closed ? [t(info.kind === 'pack' ? 'bot:sticker.packLimit' : info.sourceKind === 'static' ? 'bot:sticker.hint' : 'bot:sticker.animationHint')] : []),
-    ...(notice ? [notice] : [])];
+    ...(!closed ? [t(info.kind === 'pack' ? 'bot:sticker.packLimit' : info.sourceKind === 'static' ? 'bot:sticker.hint' : 'bot:sticker.animationHint')] : [])];
     const text = `${t('bot:sticker.title')}\n\n${bodyLines.join('\n')}`;
     const buttonRows: RichMessageButton[][] = [];
     if (closed) buttonRows.push([reopenButton('k', panel.binding.userId, panel.value.language)]);
@@ -1377,7 +1384,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         buttonRows.push(formats);
       }
     }
-    return { text, buttonRows };
+    return { text, buttonRows, ...(notice ? { notice } : {}) };
   }
 
   async function renderSticker(panel: CorePanel, notice?: string, replyTo?: number): Promise<void> {
@@ -1584,9 +1591,8 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       if (result.url.length <= 256) buttonRows.push([{ text: t('bot:subconv.copy'), copy_text: { text: result.url } }]);
     }
     if (value.view === 'result' && value.result?.skipsCertVerification === null) text += `\n\n${t('bot:subconv.scvUnknown')}`;
-    if (notice) text += `\n\n${notice}`;
     if (value.view !== 'main') buttonRows.push([button('back', 'uhome')]);
-    return { text, buttonRows, buttonRowLabels, ...(value.view === 'result' && value.result ? { preformatted: value.result.url } : {}) };
+    return { text, buttonRows, buttonRowLabels, ...(notice ? { notice } : {}), ...(value.view === 'result' && value.result ? { preformatted: value.result.url } : {}) };
   }
 
   async function showSubconv(ctx: Context): Promise<void> {

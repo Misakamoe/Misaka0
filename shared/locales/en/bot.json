@@ -122,7 +122,8 @@
     "selectPage": "Select page ({{page}}/{{pages}})",
     "back": "Back",
     "updated": "Refreshed.",
-    "reopen": "Open /{{command}}"
+    "reopen": "Open /{{command}}",
+    "notice": "Notice"
   },
   "start": "御坂ゼロ (Misaka0)\n\nOpen-source Telegram all-in-one assistant with Misaka Network AI, RSS, weather, exchange rates, sticker conversion, reminders, group moderation, Emby, and reverse image search\n\nUse /help for help · /commands for all commands",
   "githubStarButton": "GitHub",

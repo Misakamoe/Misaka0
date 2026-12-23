@@ -11,6 +11,7 @@ import { AppError, safeError } from '../errors.js';
 import { translator } from '../i18n.js';
 import { telegramCall, telegramSignal } from './effects.js';
 import { PanelStore, type Panel, type PanelBinding } from './panels.js';
+import { noticeBlock } from './rich.js';
 import { messageTopicId, sessionKey, type SessionStore, type ShuoInputField } from './session.js';
 
 type Composer = { source: string; tags: string[]; format: 'markdown' | 'html' | 'text'; index?: number; sha?: string };
@@ -95,10 +96,13 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
       catch {}
     }
     if (panel.messageId === undefined) return;
-    try { await call(() => bot.api.editMessageText(panel.binding.chatId, panel.messageId!, {
-      blocks: [{ type: 'paragraph', text: translator(panel.binding.language)('bot:shuo.expired') },
-        { type: 'buttons', buttons: [reopen(panel.binding.language)] }], skip_entity_detection: true,
-    }, {}, apiSignal)); } catch {}
+    try {
+      const t = translator(panel.binding.language);
+      await call(() => bot.api.editMessageText(panel.binding.chatId, panel.messageId!, {
+        blocks: [noticeBlock(t('bot:shuo.expired'), t('bot:panels.notice')),
+          { type: 'buttons', buttons: [reopen(panel.binding.language)] }], skip_entity_detection: true,
+      }, {}, apiSignal));
+    } catch {}
   } });
 
   function render(panel: ShuoPanel): InputRichMessage {

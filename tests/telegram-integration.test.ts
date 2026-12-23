@@ -72,15 +72,18 @@ function expectClosed(message: Message, route: 's' | 'c' | 'g' | 'a' | 'r' | 'k'
   expect(buttonRows(message)).toEqual([[{
     text: expect.stringContaining(`/${command}`), callback_data: `mk:open:${route}:${userId}`,
   }]]);
-  expect(message.rich_message?.blocks).toEqual([
-    { type: 'paragraph', text: expect.any(Array) },
-    { type: 'buttons', buttons: buttonRows(message)[0] },
-  ]);
+  const blocks = message.rich_message?.blocks ?? [];
+  expect(blocks[0]).toEqual({ type: 'paragraph', text: expect.any(Array) });
+  expect(blocks.at(-1)).toEqual({ type: 'buttons', buttons: buttonRows(message)[0] });
+  expect(blocks.slice(1, -1).every(block => block.type === 'pullquote')).toBe(true);
   expect(liveCallbacks(message)).toEqual([]);
 }
 function expectNativeCommands(rich: unknown, commands: string[]): void {
   expect(rich).toMatchObject({ blocks: expect.arrayContaining([{ type: 'paragraph', text: expect.any(Array) }]), skip_entity_detection: false });
-  const inline = (rich as { blocks: { type: string; text?: (string | { type: string })[] }[] }).blocks.flatMap(block => block.type === 'paragraph' ? block.text ?? [] : []);
+  const inline = (rich as { blocks: { type: string; text?: string | (string | { type: string })[] }[] }).blocks.flatMap(block =>
+    block.type === 'paragraph' || block.type === 'pullquote'
+      ? (Array.isArray(block.text) ? block.text : block.text ? [block.text] : [])
+      : []);
   expect(inline.filter(text => typeof text !== 'string' && text.type === 'bot_command'))
     .toEqual(commands.map(text => ({ type: 'bot_command', text, bot_command: text.slice(1) })));
   expect(inline.filter(text => typeof text !== 'string' && text.type === 'code')).toEqual([]);
@@ -2398,7 +2401,8 @@ describe('Telegram sticker panels with real scoped Actions', () => {
   function expectNativeSticker(pane: Message): void {
     expect(pane.reply_markup?.inline_keyboard ?? []).toEqual([]);
     expect(pane.rich_message?.blocks[0]?.type).toBe('paragraph');
-    const rows = pane.rich_message!.blocks.slice(1);
+    const rest = pane.rich_message!.blocks.slice(1);
+    const rows = rest[0]?.type === 'pullquote' ? rest.slice(1) : rest;
     expect(rows).toEqual(buttonRows(pane).map(buttons => ({ type: 'buttons', buttons })));
     for (const row of buttonRows(pane)) {
       expect(row.length).toBeGreaterThan(0);

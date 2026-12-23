@@ -18,6 +18,7 @@ import { translator } from '../i18n.js';
 import type { MailService } from '../modules/mail.js';
 import { telegramCall, telegramSignal } from './effects.js';
 import { PanelStore, type Panel, type PanelBinding } from './panels.js';
+import { noticeBlock } from './rich.js';
 import { messageTopicId, sessionKey, type SessionStore } from './session.js';
 
 export interface MailTelegramDependencies {
@@ -197,7 +198,7 @@ export function createMailTelegramAdapter(bot: Bot, deps: MailTelegramDependenci
       const t = translator(panel.binding.language);
       await call(() => bot.api.editMessageText(panel.binding.chatId, panel.messageId!, {
         blocks: [
-          { type: 'paragraph', text: t('bot:mail.expired') },
+          noticeBlock(t('bot:mail.expired'), t('bot:panels.notice')),
           { type: 'buttons', buttons: [{ text: t('bot:mail.reopen'), callback_data: 'ml:open' }] },
         ],
         skip_entity_detection: true,
@@ -256,10 +257,10 @@ export function createMailTelegramAdapter(bot: Bot, deps: MailTelegramDependenci
       const list = v.mailboxes ?? { items: [], total: 0 };
       blocks.push({ type: 'paragraph', text: { type: 'bold', text: `${t('bot:mail.title')} (${list.total})` } });
       if (!configured) {
-        blocks.push({ type: 'blockquote', blocks: [{ type: 'paragraph', text: t('bot:mail.disabled') }] });
+        blocks.push(noticeBlock(t('bot:mail.disabled'), t('bot:panels.notice')));
       }
       if (v.notice) {
-        blocks.push({ type: 'blockquote', blocks: [{ type: 'paragraph', text: v.notice }] });
+        blocks.push(noticeBlock(v.notice, t('bot:panels.notice')));
       }
       if (list.items.length === 0) {
         blocks.push({ type: 'paragraph', text: t('bot:mail.noMailboxes') });
@@ -309,7 +310,7 @@ export function createMailTelegramAdapter(bot: Bot, deps: MailTelegramDependenci
           ...(d.kind === 'temporary' ? [[cell(t('bot:mail.fieldTtl')), cell(formatTtl(d.ttlMinutes))]] : []),
         ],
       });
-      if (v.notice) blocks.push({ type: 'blockquote', blocks: [{ type: 'paragraph', text: v.notice }] });
+      if (v.notice) blocks.push(noticeBlock(v.notice, t('bot:panels.notice')));
       row(
         btn('dkind', `${t('bot:mail.fieldKind')}: ${d.kind === 'permanent' ? t('bot:mail.kindPermanent') : t('bot:mail.kindTemporary')}`),
         ...(v.config.domains.length > 1 ? [btn('ddom', `${t('bot:mail.fieldDomain')}: ${d.domain ?? ''}`)] : []),
@@ -336,7 +337,7 @@ export function createMailTelegramAdapter(bot: Bot, deps: MailTelegramDependenci
           ...(box.expiresAt ? [[cell(t('bot:mail.expires')), cell(formatTs(box.expiresAt, language))]] : []),
         ],
       });
-      if (v.notice) blocks.push({ type: 'blockquote', blocks: [{ type: 'paragraph', text: v.notice }] });
+      if (v.notice) blocks.push(noticeBlock(v.notice, t('bot:panels.notice')));
       row(
         btn(`inbox:0:${box.id}`, t('bot:mail.btnInbox'), 'primary'),
         btn(`notify:${box.id}`, box.notify ? t('bot:mail.notifyOn') : t('bot:mail.notifyOff')),
@@ -354,7 +355,7 @@ export function createMailTelegramAdapter(bot: Bot, deps: MailTelegramDependenci
     } else if (v.screen === 'inbox') {
       const result = v.inbox ?? { items: [], total: 0, page: 0, pageSize: PAGE_SIZE };
       blocks.push({ type: 'paragraph', text: { type: 'bold', text: `${t('bot:mail.btnInbox')} (${result.total})` } });
-      if (v.notice) blocks.push({ type: 'blockquote', blocks: [{ type: 'paragraph', text: v.notice }] });
+      if (v.notice) blocks.push(noticeBlock(v.notice, t('bot:panels.notice')));
       if (result.items.length === 0) {
         blocks.push({ type: 'paragraph', text: t('bot:mail.noMessages') });
       } else {
@@ -440,7 +441,7 @@ export function createMailTelegramAdapter(bot: Bot, deps: MailTelegramDependenci
     await clearPrompt(panel);
     const t = translator(panel.binding.language);
     const sent = await call(() => bot.api.sendRichMessage(panel.binding.chatId, {
-      blocks: [{ type: 'paragraph', text: t('bot:mail.promptPrefix') }],
+      blocks: [noticeBlock(t('bot:mail.promptPrefix'), t('bot:panels.notice'))],
       skip_entity_detection: true,
     }, {
       ...threadOpt(panel.binding.threadId),
