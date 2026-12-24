@@ -8,7 +8,11 @@
       "branch": "分支",
       "path": "JSON 檔案路徑",
       "author": "預設作者",
-      "avatar": "預設頭像 HTTPS 網址"
+      "avatar": "預設頭像 HTTPS 網址",
+      "githubToken": "GitHub Token（選填）",
+      "githubTokenPlaceholder": "Fine-grained PAT（僅需目標倉庫 Contents 讀寫權限）",
+      "githubTokenHelp": "加密儲存於本機，留空保持不變；清除已儲存覆蓋後會回退至環境變數 MISAKA_SHUO_GITHUB_TOKEN",
+      "clearGithubToken": "清除已儲存 Token"
     }
   },
   "subconv": {
@@ -480,7 +484,7 @@
       "timeoutSec": "預設命令逾時（秒）",
       "timeoutHelp": "單次命令最長執行時間（1–110 秒），逾時將自動終止",
       "requireConfirmation": "執行命令前需要確認",
-      "requireConfirmationHelp": "預設關閉；開啟後每次執行都會彈出確認卡片",
+      "requireConfirmationHelp": "預設開啟；開啟後每次執行命令都會彈出確認卡片",
       "invalidName": "名稱 / ID 格式無效（僅支援字母、數字、. _ - 且不可包含 --）",
       "invalidUrl": "API 位址必須為合法的 HTTPS URL",
       "invalidTimeout": "逾時時間需介於 1 至 110 秒之間",
@@ -1192,7 +1196,6 @@
       "tabSettings": "設定",
       "enabled": "啟用信箱模組",
       "domains": "允許的網域（逗號或換行分隔）",
-      "domainsPlaceholder": "example.com, mail.example.com",
       "defaultDomain": "預設網域",
       "defaultTempTtlMinutes": "臨時信箱預設有效期（分鐘）",
       "maxMailboxes": "最大有效信箱數",
@@ -1230,8 +1233,13 @@
       "noSubject": "（無主旨）",
       "webhookWebHint": "需開啟 WebUI 並設定 MISAKA_PUBLIC_BASE_URL 以產生完整 HTTPS 位址",
       "deleteMailboxTitle": "刪除信箱",
-      "deleteMessageTitle": "刪除郵件"
-    }
+      "deleteMessageTitle": "刪除郵件",
+      "addDomain": "新增網域",
+      "domainPlaceholder": "輸入網域，例如 example.com",
+      "noDomains": "尚未新增網域，請先在上方輸入並新增收件網域"
+    },
+    "clearPending": "儲存後將清除已儲存金鑰",
+    "cancelClear": "取消清除"
   },
   "backup": {
     "title": "完整備份與還原",

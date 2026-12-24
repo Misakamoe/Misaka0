@@ -56,7 +56,8 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
   const [copiedKey, setCopiedKey] = useState<string>();
 
   const [enabled, setEnabled] = useState(false);
-  const [domainsText, setDomainsText] = useState('');
+  const [domains, setDomains] = useState<string[]>([]);
+  const [domainInput, setDomainInput] = useState('');
   const [defaultDomain, setDefaultDomain] = useState('');
   const [defaultTempTtlMinutes, setDefaultTempTtlMinutes] = useState(60);
   const [maxMailboxes, setMaxMailboxes] = useState(50);
@@ -90,7 +91,8 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
   const applyConfig = (cfg: MailConfigView) => {
     setConfig(cfg);
     setEnabled(cfg.enabled);
-    setDomainsText(cfg.domains.join(', '));
+    setDomains([...cfg.domains]);
+    setDomainInput('');
     setDefaultDomain(cfg.defaultDomain ?? cfg.domains[0] ?? '');
     setDefaultTempTtlMinutes(cfg.defaultTempTtlMinutes);
     setMaxMailboxes(cfg.maxMailboxes);
@@ -134,11 +136,30 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
     void loadAll('');
   }, [loadAll]);
 
-  const parsedDomains = parseDomainsText(domainsText);
+  const pendingDomains = parseDomainsText(domainInput);
+  const effectiveDomains = [...new Set([...domains, ...pendingDomains])];
+  const effectiveDefaultDomain = defaultDomain && effectiveDomains.includes(defaultDomain)
+    ? defaultDomain
+    : (effectiveDomains[0] ?? '');
+  const addDomainsFromInput = () => {
+    const added = parseDomainsText(domainInput);
+    if (!added.length) return;
+    const next = [...new Set([...domains, ...added])];
+    setDomains(next);
+    setDomainInput('');
+    if (!defaultDomain || !next.includes(defaultDomain)) setDefaultDomain(next[0] ?? '');
+    setSaved(false);
+  };
+  const removeDomain = (target: string) => {
+    const next = domains.filter(d => d !== target);
+    setDomains(next);
+    if (defaultDomain === target) setDefaultDomain(next[0] ?? '');
+    setSaved(false);
+  };
   const dirty = Boolean(config && (
     enabled !== config.enabled
-    || parsedDomains.join(',') !== config.domains.join(',')
-    || (defaultDomain || '') !== (config.defaultDomain ?? config.domains[0] ?? '')
+    || effectiveDomains.join(',') !== config.domains.join(',')
+    || effectiveDefaultDomain !== (config.defaultDomain ?? config.domains[0] ?? '')
     || defaultTempTtlMinutes !== config.defaultTempTtlMinutes
     || maxMailboxes !== config.maxMailboxes
     || maxMessagesPerMailbox !== config.maxMessagesPerMailbox
@@ -163,8 +184,8 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
       const updated = await query<MailConfigView>('/api/mail/config', 'PUT', {
         revision: config.revision,
         enabled,
-        domains: parsedDomains,
-        ...(defaultDomain && parsedDomains.includes(defaultDomain) ? { defaultDomain } : {}),
+        domains: effectiveDomains,
+        ...(effectiveDefaultDomain ? { defaultDomain: effectiveDefaultDomain } : {}),
         defaultTempTtlMinutes,
         maxMailboxes,
         maxMessagesPerMailbox,
@@ -401,22 +422,51 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
                 </div>
                 <div className="full">
                   <label htmlFor="mail-domains">{t('moduleConfig.mail.domains')}</label>
-                  <textarea
-                    id="mail-domains"
-                    rows={2}
-                    value={domainsText}
-                    disabled={busy}
-                    placeholder={t('moduleConfig.mail.domainsPlaceholder')}
-                    onChange={e => { setDomainsText(e.target.value); setSaved(false); }}
-                  />
+                  <div className="ai-pill-row mail-webhook-row">
+                    <input
+                      id="mail-domains"
+                      type="text"
+                      value={domainInput}
+                      disabled={busy}
+                      placeholder={t('moduleConfig.mail.domainPlaceholder')}
+                      onChange={e => { setDomainInput(e.target.value); setSaved(false); }}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          addDomainsFromInput();
+                        }
+                      }}
+                    />
+                    <button type="button" disabled={busy || pendingDomains.length === 0} onClick={addDomainsFromInput}>
+                      {t('moduleConfig.mail.addDomain')}
+                    </button>
+                  </div>
+                  {domains.length > 0 ? (
+                    <div className="domain-chip-list">
+                      {domains.map(domain => (
+                        <button
+                          key={domain}
+                          type="button"
+                          className="domain-chip"
+                          disabled={busy}
+                          onClick={() => removeDomain(domain)}
+                        >
+                          <span>{domain}</span>
+                          <span className="danger-glyph" aria-hidden="true">×</span>
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="help">{t('moduleConfig.mail.noDomains')}</p>
+                  )}
                 </div>
                 <div>
                   <label htmlFor="mail-default-domain">{t('moduleConfig.mail.defaultDomain')}</label>
                   <MiuixSelect
                     id="mail-default-domain"
-                    value={defaultDomain}
-                    disabled={busy || parsedDomains.length === 0}
-                    options={parsedDomains.map(d => ({ value: d, label: d }))}
+                    value={effectiveDefaultDomain}
+                    disabled={busy || effectiveDomains.length === 0}
+                    options={effectiveDomains.map(d => ({ value: d, label: d }))}
                     onChange={value => { setDefaultDomain(value); setSaved(false); }}
                   />
                 </div>
@@ -455,15 +505,15 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
                       {t(`moduleConfig.providerSource.${secretSource}`)}
                     </span>
                   </label>
-                  <div className="ai-pill-row mail-webhook-row">
+                  <div className="ai-pill-row secret-input-row">
                     <input
                       id="mail-webhook-secret"
                       type="password"
                       autoComplete="off"
                       value={webhookSecret}
                       maxLength={256}
-                      disabled={busy}
-                      placeholder={config.hasWebhookSecret ? t('moduleConfig.mail.secretSaved') : ''}
+                      disabled={busy || clearWebhookSecret}
+                      placeholder={clearWebhookSecret ? t('moduleConfig.clearPending') : config.hasWebhookSecret ? t('moduleConfig.mail.secretSaved') : ''}
                       onChange={e => { setWebhookSecret(e.target.value); setClearWebhookSecret(false); setSaved(false); }}
                     />
                     <button type="button" disabled={busy} onClick={() => { setWebhookSecret(generateHexSecret(24)); setClearWebhookSecret(false); setSaved(false); }}>
@@ -474,16 +524,18 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
                         {copiedKey === 'secret' ? t('moduleConfig.mail.copied') : t('moduleConfig.mail.copy')}
                       </button>
                     )}
+                    {config.webhookSecretSource === 'saved' && !webhookSecret && (
+                      <button
+                        type="button"
+                        className={clearWebhookSecret ? undefined : 'danger-text'}
+                        disabled={busy}
+                        onClick={() => { setClearWebhookSecret(v => !v); setWebhookSecret(''); setSaved(false); }}
+                      >
+                        {clearWebhookSecret ? t('moduleConfig.cancelClear') : t('moduleConfig.mail.clearWebhookSecret')}
+                      </button>
+                    )}
                   </div>
                 </div>
-                {config.webhookSecretSource === 'saved' && (
-                  <div className="full">
-                    <label className="checkbox">
-                      <input type="checkbox" checked={clearWebhookSecret} disabled={busy} onChange={e => { setClearWebhookSecret(e.target.checked); if (e.target.checked) setWebhookSecret(''); setSaved(false); }} />
-                      {t('moduleConfig.mail.clearWebhookSecret')}
-                    </label>
-                  </div>
-                )}
               </div>
               <div className="form-footer" data-dirty={dirty ? 'true' : undefined}>
                 <span className="help">{dirty ? t('state.unsaved') : ''}</span>

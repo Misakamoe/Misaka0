@@ -8,7 +8,11 @@
       "branch": "ブランチ",
       "path": "JSON パス",
       "author": "デフォルト著者",
-      "avatar": "デフォルトアバター HTTPS URL"
+      "avatar": "デフォルトアバター HTTPS URL",
+      "githubToken": "GitHub Token（任意）",
+      "githubTokenPlaceholder": "Fine-grained PAT（対象リポジトリの Contents 読み書き権限）",
+      "githubTokenHelp": "ローカルに暗号化保存されます。空欄で現在の値を維持し、クリアすると環境変数 MISAKA_SHUO_GITHUB_TOKEN にフォールバックします",
+      "clearGithubToken": "保存済みトークンをクリア"
     }
   },
   "subconv": {
@@ -480,7 +484,7 @@
       "timeoutSec": "既定タイムアウト（秒）",
       "timeoutHelp": "1 回のコマンド最大実行時間（1〜110 秒）",
       "requireConfirmation": "コマンド実行前に確認を求める",
-      "requireConfirmationHelp": "既定ではオフ。オンにすると毎回承認を求めます",
+      "requireConfirmationHelp": "既定ではオン。オンにすると毎回承認を求めます",
       "invalidName": "名前 / ID の形式が無効です（英数字、. _ - のみ、-- 不可）",
       "invalidUrl": "API ベース URL には有効な HTTPS URL を指定してください",
       "invalidTimeout": "タイムアウトは 1〜110 秒の間で指定してください",
@@ -1192,7 +1196,6 @@
       "tabSettings": "設定",
       "enabled": "メールモジュールを有効化",
       "domains": "許可ドメイン（カンマまたは改行区切り）",
-      "domainsPlaceholder": "example.com, mail.example.com",
       "defaultDomain": "デフォルトドメイン",
       "defaultTempTtlMinutes": "一時メールのデフォルト有効期限（分）",
       "maxMailboxes": "最大有効ボックス数",
@@ -1230,8 +1233,13 @@
       "noSubject": "（件名なし）",
       "webhookWebHint": "完全な HTTPS URL には WebUI の有効化と MISAKA_PUBLIC_BASE_URL が必要です",
       "deleteMailboxTitle": "メールボックスを削除",
-      "deleteMessageTitle": "メールを削除"
-    }
+      "deleteMessageTitle": "メールを削除",
+      "addDomain": "ドメインを追加",
+      "domainPlaceholder": "ドメインを入力（例：example.com）",
+      "noDomains": "ドメインが未登録です。上から受信ドメインを追加してください"
+    },
+    "clearPending": "保存時に保存済みキーを削除します",
+    "cancelClear": "削除を取り消す"
   },
   "backup": {
     "title": "完全バックアップと復元",

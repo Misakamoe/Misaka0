@@ -8,7 +8,11 @@
       "branch": "分支",
       "path": "JSON 文件路径",
       "author": "默认作者",
-      "avatar": "默认头像 HTTPS 地址"
+      "avatar": "默认头像 HTTPS 地址",
+      "githubToken": "GitHub Token（可选）",
+      "githubTokenPlaceholder": "Fine-grained PAT（仅需目标仓库 Contents 读写权限）",
+      "githubTokenHelp": "加密保存于本地，留空保持不变；清除已保存覆盖后会回退至环境变量 MISAKA_SHUO_GITHUB_TOKEN",
+      "clearGithubToken": "清除已保存 Token"
     }
   },
   "subconv": {
@@ -480,7 +484,7 @@
       "timeoutSec": "默认命令超时（秒）",
       "timeoutHelp": "单次命令最长运行时间（1–110 秒），超时将自动终止",
       "requireConfirmation": "执行命令前需要确认",
-      "requireConfirmationHelp": "默认关闭；开启后每次执行都会弹出确认卡片",
+      "requireConfirmationHelp": "默认开启；开启后每次执行命令都会弹出确认卡片",
       "invalidName": "名称 / ID 格式无效（仅支持字母、数字、. _ - 且不能包含 --）",
       "invalidUrl": "API 地址必须为合法的 HTTPS URL",
       "invalidTimeout": "超时时间需在 1 到 110 秒之间",
@@ -1192,7 +1196,6 @@
       "tabSettings": "配置",
       "enabled": "启用邮箱模块",
       "domains": "允许的域名（逗号或换行分隔）",
-      "domainsPlaceholder": "example.com, mail.example.com",
       "defaultDomain": "默认域名",
       "defaultTempTtlMinutes": "临时邮箱默认有效期（分钟）",
       "maxMailboxes": "最大有效邮箱数",
@@ -1230,8 +1233,13 @@
       "noSubject": "（无主题）",
       "webhookWebHint": "需开启 WebUI 并配置 MISAKA_PUBLIC_BASE_URL 以生成完整 HTTPS 地址",
       "deleteMailboxTitle": "删除邮箱",
-      "deleteMessageTitle": "删除邮件"
-    }
+      "deleteMessageTitle": "删除邮件",
+      "addDomain": "添加域名",
+      "domainPlaceholder": "输入域名，如 example.com",
+      "noDomains": "暂未添加域名，请先在上方输入并添加收件域名"
+    },
+    "clearPending": "保存后将清除已保存密钥",
+    "cancelClear": "取消清除"
   },
   "backup": {
     "title": "完整备份与恢复",

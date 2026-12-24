@@ -529,17 +529,19 @@ export function SandboxPanel({
 
           <div>
             <label htmlFor="ai-sandbox-token">{t(provider === 'instabox' ? 'ai.sandbox.apiKey' : 'ai.sandbox.token')}</label>
-            <input id="ai-sandbox-token" type="password" maxLength={2048} value={token} disabled={locked || clearToken}
-              autoComplete="new-password"
-              placeholder={t(hasSavedTokenForProvider ? 'ai.sandbox.tokenKeepPlaceholder' : provider === 'instabox' ? 'ai.sandbox.apiKeyPlaceholder' : 'ai.sandbox.tokenPlaceholder')}
-              onChange={e => setToken(e.target.value)} />
+            <div className="ai-pill-row secret-input-row">
+              <input id="ai-sandbox-token" type="password" maxLength={2048} value={token} disabled={locked || clearToken}
+                autoComplete="new-password"
+                placeholder={clearToken ? t('moduleConfig.clearPending') : t(hasSavedTokenForProvider ? 'ai.sandbox.tokenKeepPlaceholder' : provider === 'instabox' ? 'ai.sandbox.apiKeyPlaceholder' : 'ai.sandbox.tokenPlaceholder')}
+                onChange={e => setToken(e.target.value)} />
+              {hasSavedTokenForProvider && !token && (
+                <button type="button" className={clearToken ? undefined : 'danger-text'} disabled={locked}
+                  onClick={() => { setClearToken(v => !v); setToken(''); }}>
+                  {clearToken ? t('moduleConfig.cancelClear') : t('ai.sandbox.clearToken')}
+                </button>
+              )}
+            </div>
             <p className="help">{t('ai.writeOnly')}</p>
-            {hasSavedTokenForProvider && <div className="ai-check-row" style={{ marginTop: 6 }}>
-              <label>
-                <input type="checkbox" checked={clearToken} disabled={locked} onChange={e => { setClearToken(e.target.checked); if (e.target.checked) setToken(''); }} />
-                {t('ai.sandbox.clearToken')}
-              </label>
-            </div>}
           </div>
 
           <div>
@@ -578,18 +580,19 @@ export function SandboxPanel({
 
           {sshAuthType === 'password' && <div className="full">
             <label htmlFor="ai-sandbox-ssh-password">{t('ai.sandbox.sshPassword')}</label>
-            <input id="ai-sandbox-ssh-password" type="password" maxLength={MAX_SSH_PASSWORD_CHARS} value={sshPassword} disabled={locked || clearSshPassword}
-              autoComplete="new-password"
-              placeholder={t(config.hasSshPassword ? 'ai.sandbox.sshPasswordKeepPlaceholder' : 'ai.sandbox.sshPasswordPlaceholder')}
-              onChange={e => setSshPassword(e.target.value)} />
+            <div className="ai-pill-row secret-input-row">
+              <input id="ai-sandbox-ssh-password" type="password" maxLength={MAX_SSH_PASSWORD_CHARS} value={sshPassword} disabled={locked || clearSshPassword}
+                autoComplete="new-password"
+                placeholder={clearSshPassword ? t('moduleConfig.clearPending') : t(config.hasSshPassword ? 'ai.sandbox.sshPasswordKeepPlaceholder' : 'ai.sandbox.sshPasswordPlaceholder')}
+                onChange={e => setSshPassword(e.target.value)} />
+              {config.hasSshPassword && !sshPassword && (
+                <button type="button" className={clearSshPassword ? undefined : 'danger-text'} disabled={locked}
+                  onClick={() => { setClearSshPassword(v => !v); setSshPassword(''); }}>
+                  {clearSshPassword ? t('moduleConfig.cancelClear') : t('ai.sandbox.clearSshPassword')}
+                </button>
+              )}
+            </div>
             <p className="help">{t('ai.writeOnly')}</p>
-            {config.hasSshPassword && <div className="ai-check-row" style={{ marginTop: 6 }}>
-              <label>
-                <input type="checkbox" checked={clearSshPassword} disabled={locked}
-                  onChange={e => { setClearSshPassword(e.target.checked); if (e.target.checked) setSshPassword(''); }} />
-                {t('ai.sandbox.clearSshPassword')}
-              </label>
-            </div>}
           </div>}
 
           {sshAuthType === 'privateKey' && <>
@@ -622,16 +625,17 @@ export function SandboxPanel({
               <label htmlFor="ai-sandbox-ssh-key">{t('ai.sandbox.sshPrivateKey')}</label>
               <textarea id="ai-sandbox-ssh-key" className="mono" rows={4} maxLength={MAX_SSH_PRIVATE_KEY_CHARS}
                 value={sshPrivateKey} disabled={locked || clearSshPrivateKey}
-                placeholder={t(config.hasSshPrivateKey ? 'ai.sandbox.sshPrivateKeyKeepPlaceholder' : 'ai.sandbox.sshPrivateKeyPlaceholder')}
+                placeholder={clearSshPrivateKey ? t('moduleConfig.clearPending') : t(config.hasSshPrivateKey ? 'ai.sandbox.sshPrivateKeyKeepPlaceholder' : 'ai.sandbox.sshPrivateKeyPlaceholder')}
                 onChange={e => setSshPrivateKey(e.target.value)} />
-              <p className="help">{t('ai.writeOnly')}</p>
-              {config.hasSshPrivateKey && <div className="ai-check-row" style={{ marginTop: 6 }}>
-                <label>
-                  <input type="checkbox" checked={clearSshPrivateKey} disabled={locked}
-                    onChange={e => { setClearSshPrivateKey(e.target.checked); if (e.target.checked) setSshPrivateKey(''); }} />
-                  {t('ai.sandbox.clearSshPrivateKey')}
-                </label>
-              </div>}
+              <div className="ai-pill-row" style={{ marginTop: 8, justifyContent: 'space-between' }}>
+                <p className="help" style={{ margin: 0 }}>{t('ai.writeOnly')}</p>
+                {config.hasSshPrivateKey && !sshPrivateKey && (
+                  <button type="button" className={clearSshPrivateKey ? undefined : 'danger-text'} disabled={locked}
+                    onClick={() => { setClearSshPrivateKey(v => !v); setSshPrivateKey(''); }}>
+                    {clearSshPrivateKey ? t('moduleConfig.cancelClear') : t('ai.sandbox.clearSshPrivateKey')}
+                  </button>
+                )}
+              </div>
             </div>
           </>}
         </>}
@@ -655,19 +659,20 @@ export function SandboxPanel({
 
           {sshAuthType === 'privateKey' && <div className="full">
             <label htmlFor="ai-sandbox-ssh-passphrase">{t('ai.sandbox.sshPassphrase')}</label>
-            <input id="ai-sandbox-ssh-passphrase" type="password" maxLength={MAX_SSH_PASSPHRASE_CHARS}
-              value={sshPassphrase} disabled={locked || clearSshPrivateKey || clearSshPassphrase}
-              autoComplete="new-password"
-              placeholder={t(config.hasSshPassphrase ? 'ai.sandbox.sshPassphraseKeepPlaceholder' : 'ai.sandbox.sshPassphrasePlaceholder')}
-              onChange={e => setSshPassphrase(e.target.value)} />
+            <div className="ai-pill-row secret-input-row">
+              <input id="ai-sandbox-ssh-passphrase" type="password" maxLength={MAX_SSH_PASSPHRASE_CHARS}
+                value={sshPassphrase} disabled={locked || clearSshPrivateKey || clearSshPassphrase}
+                autoComplete="new-password"
+                placeholder={clearSshPassphrase ? t('moduleConfig.clearPending') : t(config.hasSshPassphrase ? 'ai.sandbox.sshPassphraseKeepPlaceholder' : 'ai.sandbox.sshPassphrasePlaceholder')}
+                onChange={e => setSshPassphrase(e.target.value)} />
+              {config.hasSshPassphrase && !clearSshPrivateKey && !sshPassphrase && (
+                <button type="button" className={clearSshPassphrase ? undefined : 'danger-text'} disabled={locked}
+                  onClick={() => { setClearSshPassphrase(v => !v); setSshPassphrase(''); }}>
+                  {clearSshPassphrase ? t('moduleConfig.cancelClear') : t('ai.sandbox.clearSshPassphrase')}
+                </button>
+              )}
+            </div>
             <p className="help">{t('ai.writeOnly')}</p>
-            {config.hasSshPassphrase && !clearSshPrivateKey && <div className="ai-check-row" style={{ marginTop: 6 }}>
-              <label>
-                <input type="checkbox" checked={clearSshPassphrase} disabled={locked}
-                  onChange={e => { setClearSshPassphrase(e.target.checked); if (e.target.checked) setSshPassphrase(''); }} />
-                {t('ai.sandbox.clearSshPassphrase')}
-              </label>
-            </div>}
           </div>}
 
           <div className="full">

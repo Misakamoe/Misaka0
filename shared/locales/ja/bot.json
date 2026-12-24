@@ -868,7 +868,9 @@
     "row": "[{{type}}] {{title}}\nID：{{chatId}} · 認可日時 {{at}} · 在室：{{present}}",
     "revoke": "取消 {{chatId}}",
     "confirmAuthorize": "グループ {{chatId}} を許可しますか？",
-    "confirmRevoke": "グループ {{chatId}} の許可を取り消して退出しますか？"
+    "confirmRevoke": "グループ {{chatId}} の許可を取り消して退出しますか？",
+    "anonAuthorizePrompt": "匿名メッセージでは管理者本人を確認できません。下のボタンを押して本人確認のうえ本グループを承認してください（チャット ID：{{chatId}}）。",
+    "anonAuthorizeButton": "本人確認して承認"
   },
   "settings": {
     "personalTitle": "言語設定",

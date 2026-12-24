@@ -367,13 +367,17 @@ export function ProviderPanel({
           </div>
           {credMode === 'vault' && <div className="full">
             <label htmlFor="ai-provider-key">{t('ai.setup.apiKey')}</label>
-            <input ref={apiKeyRef} id="ai-provider-key" type="password" maxLength={16_384} autoComplete="new-password" disabled={disabled || testing}
-              placeholder={existingCred?.hasValue ? t('ai.providers.keyKeepPlaceholder') : t('ai.providers.keyPlaceholder')}
-              onChange={event => { setHasTypedKey(Boolean(event.target.value.trim())); if (event.target.value) setClearVaultKey(false); }} />
-            {existingCred?.hasValue && !hasTypedKey && <label className="checkbox" style={{ marginTop: 8 }}>
-              <input type="checkbox" checked={clearVaultKey} disabled={disabled || testing} onChange={event => setClearVaultKey(event.target.checked)} />
-              {t('ai.deleteCredential')}
-            </label>}
+            <div className="ai-pill-row secret-input-row">
+              <input ref={apiKeyRef} id="ai-provider-key" type="password" maxLength={16_384} autoComplete="new-password" disabled={disabled || testing || clearVaultKey}
+                placeholder={clearVaultKey ? t('moduleConfig.clearPending') : existingCred?.hasValue ? t('ai.providers.keyKeepPlaceholder') : t('ai.providers.keyPlaceholder')}
+                onChange={event => { setHasTypedKey(Boolean(event.target.value.trim())); if (event.target.value) setClearVaultKey(false); }} />
+              {existingCred?.hasValue && !hasTypedKey && (
+                <button type="button" className={clearVaultKey ? undefined : 'danger-text'} disabled={disabled || testing}
+                  onClick={() => setClearVaultKey(v => !v)}>
+                  {clearVaultKey ? t('moduleConfig.cancelClear') : t('ai.deleteCredential')}
+                </button>
+              )}
+            </div>
           </div>}
         </div>
 

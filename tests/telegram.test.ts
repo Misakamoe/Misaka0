@@ -349,6 +349,53 @@ describe('offline Telegram admission and commands', () => {
     }), 'rss.list', { page: 0 });
   });
 
+  it('responds to anonymous /id, /help, and verify-to-authorize /addgroup in unauthorized groups', async () => {
+    const f = fixture();
+    const anonId = message('/id', { chat: -200, user: 1087968824, bot: true });
+    anonId.message!.sender_chat = { id: -200, type: 'supergroup', title: 'New Group' };
+    await f.bot.handleUpdate(anonId);
+    const idResp = f.last(-200);
+    expect(JSON.stringify(idResp.rich_message)).toContain('"type":"code","text":"-200"');
+
+    const anonHelp = message('/help@offline_bot', { chat: -200, user: 1087968824, bot: true });
+    anonHelp.message!.sender_chat = { id: -200, type: 'supergroup', title: 'New Group' };
+    await f.bot.handleUpdate(anonHelp);
+    expect(String(f.last(-200).text)).toContain('/addgroup@offline_bot');
+
+    const anonAdd = message('/addgroup', { chat: -200, user: 1087968824, bot: true });
+    anonAdd.message!.sender_chat = { id: -200, type: 'supergroup', title: 'New Group' };
+    await f.bot.handleUpdate(anonAdd);
+    const addPrompt = f.last(-200);
+    expect(JSON.stringify(addPrompt.rich_message)).toContain('"callback_data":"mk:addgroup:anon"');
+
+    await f.bot.handleUpdate({
+      update_id: ++sequence,
+      callback_query: {
+        id: 'anon-add-nonadmin',
+        from: { id: 10, is_bot: false, first_name: 'Member', language_code: 'en' },
+        chat_instance: 'ci',
+        message: telegramMessage(addPrompt),
+        data: 'mk:addgroup:anon',
+      },
+    } as Update);
+    expect(f.execute).not.toHaveBeenCalled();
+
+    await f.bot.handleUpdate({
+      update_id: ++sequence,
+      callback_query: {
+        id: 'anon-add-admin',
+        from: { id: 1, is_bot: false, first_name: 'Admin', language_code: 'en' },
+        chat_instance: 'ci',
+        message: telegramMessage(addPrompt),
+        data: 'mk:addgroup:anon',
+      },
+    } as Update);
+    expect(f.execute).toHaveBeenCalledWith(expect.objectContaining({
+      actorId: 1,
+      chat: { id: -200, type: 'supergroup' },
+    }), 'groups.authorize', { chatId: -200, revision: 3, groupRevision: 1 });
+  });
+
   it('supports RichText /id and interactive /rss panels in channels while ignoring weather/rate', async () => {
     const f = fixture();
     const channelChat = { id: -100888, type: 'channel' as const, title: 'News Channel', username: 'news_ch' };

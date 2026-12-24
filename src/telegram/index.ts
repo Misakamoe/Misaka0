@@ -2095,7 +2095,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
           let language: Locale = 'en';
           try { language = configuration.resolveLanguage(user.id, user.language_code); } catch {}
           const t = translator(language);
-          if (!message || message.from?.id !== ctx.me.id || message.chat.type !== 'private' && !access.isAllowed(message.chat.id)) {
+          if (!message || message.from?.id !== ctx.me.id) {
             await bestEffort(() => call(() => bot.api.answerCallbackQuery(ctx.callbackQuery!.id, { text: t('common:errors.FORBIDDEN') }, signal)));
             return;
           }
@@ -2109,6 +2109,42 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
             text: lines.join('\n').slice(0, 200),
             show_alert: true,
           }, signal)));
+          return;
+        }
+        if (ctx.callbackQuery.data === 'mk:addgroup:anon') {
+          const message = supportedMessage(ctx);
+          const user = ctx.callbackQuery.from;
+          let language: Locale = 'en';
+          try { language = configuration.resolveLanguage(user.id, user.language_code); } catch {}
+          const t = translator(language);
+          if (!message || message.from?.id !== ctx.me.id || !['group', 'supergroup'].includes(message.chat.type) || !access.isAdmin(user.id)) {
+            await bestEffort(() => call(() => bot.api.answerCallbackQuery(ctx.callbackQuery!.id, { text: t('common:errors.FORBIDDEN') }, signal)));
+            return;
+          }
+          if (access.isAllowed(message.chat.id)) {
+            await bestEffort(() => call(() => bot.api.answerCallbackQuery(ctx.callbackQuery!.id, { text: t('bot:groups.authorized') }, signal)));
+            await bestEffort(() => edit(() => bot.api.editMessageText(message.chat.id, message.message_id, t('bot:groups.authorized'), { reply_markup: { inline_keyboard: [] } }, signal)));
+            return;
+          }
+          const topicId = messageTopicId(message);
+          const inv = createInvocation({
+            actorId: user.id,
+            botId: ctx.me.id,
+            source: 'telegram',
+            chat: { id: message.chat.id, type: message.chat.type as 'group' | 'supergroup', ...(topicId === undefined ? {} : { threadId: topicId }) },
+            language,
+            languageHint: user.language_code,
+            invocationId: `telegram:${ctx.me.id}:${ctx.update.update_id}`,
+            signal,
+          });
+          const result = await executor.execute<GroupMutationResult>(inv, 'groups.authorize', { ...access.state(message.chat.id) });
+          if (result.status === 'succeeded') {
+            await bestEffort(() => call(() => bot.api.answerCallbackQuery(ctx.callbackQuery!.id, { text: t('bot:groups.authorized') }, signal)));
+            await bestEffort(() => edit(() => bot.api.editMessageText(message.chat.id, message.message_id, t('bot:groups.authorized'), { reply_markup: { inline_keyboard: [] } }, signal)));
+          } else {
+            const errCode = result.status === 'pending_confirmation' ? 'CONFIRMATION_REQUIRED' : result.error.code;
+            await bestEffort(() => call(() => bot.api.answerCallbackQuery(ctx.callbackQuery!.id, { text: t(`common:errors.${errCode}`) }, signal)));
+          }
           return;
         }
         const parsed = panelCallback(ctx.callbackQuery.data ?? '');
@@ -2207,12 +2243,27 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     try {
       const command = commandOf(ctx, name => executor.resolveAlias(name));
       const reopen = reopenCallback(ctx.callbackQuery?.data ?? '');
+      const anon = anonymousSenderOf(ctx);
       if (message.chat.type !== 'private' && !access.isAllowed(message.chat.id)
-        && !(command?.name === 'addgroup' && isSuperadmin(ctx))) {
+        && !(command?.name === 'addgroup' && isSuperadmin(ctx))
+        && !(command?.name === 'id' && Boolean(anon))) {
         if (ctx.callbackQuery && (emby?.isCallback(ctx) || aiconfig.isCallback(ctx) || moduleConfig.isCallback(ctx))) {
           await bestEffort(() => call(() => bot.api.answerCallbackQuery(ctx.callbackQuery!.id, { text: translator(languageOf(ctx))('common:errors.FORBIDDEN') }, signal)));
         }
-        if (isSuperadmin(ctx) && ((!ctx.callbackQuery && (command || mentionsBot(ctx))) || reopen)) {
+        if (anon && !ctx.callbackQuery && command?.name === 'addgroup') {
+          const t = translator(languageOf(ctx));
+          await call(() => bot.api.sendRichMessage(message.chat.id, {
+            blocks: [
+              { type: 'paragraph', text: t('bot:groups.anonAuthorizePrompt', { chatId: String(message.chat.id) }) },
+              { type: 'buttons', buttons: [{ text: t('bot:groups.anonAuthorizeButton'), callback_data: 'mk:addgroup:anon', style: 'primary' }] },
+            ],
+            skip_entity_detection: true,
+          }, {
+            message_thread_id: messageTopicId(message),
+            reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true },
+          }, signal));
+        } else if ((isSuperadmin(ctx) && ((!ctx.callbackQuery && (command || mentionsBot(ctx))) || reopen))
+          || (Boolean(anon) && !ctx.callbackQuery && Boolean(command))) {
           await send(ctx, translator(languageOf(ctx))('bot:groups.adminGuide', { username: ctx.me.username }));
         }
         return;

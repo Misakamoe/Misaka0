@@ -868,7 +868,9 @@
     "row": "[{{type}}] {{title}}\nID：{{chatId}} · 授權時間 {{at}} · 線上：{{present}}",
     "revoke": "撤銷 {{chatId}}",
     "confirmAuthorize": "確認授權群 {{chatId}}？",
-    "confirmRevoke": "確認撤銷群 {{chatId}} 並退群？"
+    "confirmRevoke": "確認撤銷群 {{chatId}} 並退群？",
+    "anonAuthorizePrompt": "匿名訊息無法直接驗證超管身分。請點擊下方按鈕確認身分並授權本群（群組 ID：{{chatId}}）。",
+    "anonAuthorizeButton": "驗證身分並授權本群"
   },
   "settings": {
     "personalTitle": "語言設定",

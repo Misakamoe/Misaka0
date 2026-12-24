@@ -868,7 +868,9 @@
     "row": "[{{type}}] {{title}}\nID: {{chatId}} · Authorized {{at}} · Present: {{present}}",
     "revoke": "Revoke {{chatId}}",
     "confirmAuthorize": "Authorize group {{chatId}}?",
-    "confirmRevoke": "Revoke group {{chatId}} and leave?"
+    "confirmRevoke": "Revoke group {{chatId}} and leave?",
+    "anonAuthorizePrompt": "Anonymous messages cannot verify superadmin identity directly. Tap the button below to verify and authorize this group (Chat ID: {{chatId}}).",
+    "anonAuthorizeButton": "Verify & Authorize Group"
   },
   "settings": {
     "personalTitle": "Language",

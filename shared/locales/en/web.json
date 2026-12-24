@@ -8,7 +8,11 @@
       "branch": "Branch",
       "path": "JSON file path",
       "author": "Default author",
-      "avatar": "Default avatar HTTPS URL"
+      "avatar": "Default avatar HTTPS URL",
+      "githubToken": "GitHub Token (optional)",
+      "githubTokenPlaceholder": "Fine-grained PAT (Contents read/write on target repo)",
+      "githubTokenHelp": "Stored encrypted locally; leave blank to keep current token. Clearing falls back to MISAKA_SHUO_GITHUB_TOKEN.",
+      "clearGithubToken": "Clear saved token"
     }
   },
   "subconv": {
@@ -480,7 +484,7 @@
       "timeoutSec": "Default Command Timeout (s)",
       "timeoutHelp": "Maximum runtime per command (1–110 seconds).",
       "requireConfirmation": "Require confirmation before running commands",
-      "requireConfirmationHelp": "Off by default; when enabled, each command asks for approval.",
+      "requireConfirmationHelp": "On by default; when enabled, each command asks for approval.",
       "invalidName": "Invalid name/ID (alphanumeric, \".\", \"_\", \"-\" only, no \"--\").",
       "invalidUrl": "API Base URL must be a valid HTTPS URL.",
       "invalidTimeout": "Timeout must be between 1 and 110 seconds.",
@@ -1194,7 +1198,6 @@
       "tabSettings": "Settings",
       "enabled": "Enable mail module",
       "domains": "Allowed domains (comma or newline separated)",
-      "domainsPlaceholder": "example.com, mail.example.com",
       "defaultDomain": "Default domain",
       "defaultTempTtlMinutes": "Default temporary mailbox TTL (minutes)",
       "maxMailboxes": "Max active mailboxes",
@@ -1232,8 +1235,13 @@
       "noSubject": "(No subject)",
       "webhookWebHint": "Enable WebUI and set MISAKA_PUBLIC_BASE_URL for full HTTPS URL",
       "deleteMailboxTitle": "Delete mailbox",
-      "deleteMessageTitle": "Delete message"
-    }
+      "deleteMessageTitle": "Delete message",
+      "addDomain": "Add domain",
+      "domainPlaceholder": "Enter domain, e.g. example.com",
+      "noDomains": "No domains added yet. Enter and add an inbound domain above."
+    },
+    "clearPending": "Saved secret will be cleared on save",
+    "cancelClear": "Undo clear"
   },
   "backup": {
     "title": "Full Backup & Restore",
