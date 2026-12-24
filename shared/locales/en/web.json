@@ -152,7 +152,7 @@
     },
     "grants": {
       "title": "Access Grants",
-      "groupFollowHelp": "Authorized groups follow global access; manage private allowlist and deny list here",
+      "groupFollowHelp": "Admins and authorized groups have automatic AI access; manage other private users and deny list here",
       "private": "Private user",
       "userId": "Telegram user ID",
       "add": "Add grant",

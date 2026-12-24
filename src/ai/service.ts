@@ -2118,9 +2118,11 @@ export class AiService implements AiTelegramPort {
 
   async importBackup(payload: BackupAiPayload): Promise<void> {
     if (!this.store) throw new AppError('UNAVAILABLE');
-    await this.cancelAll();
+    await this.cancelAll(false);
     this.store.importBackup(payload);
+    await this.moderation?.invalidate().catch(() => undefined);
     await this.automations?.invalidatePolicy().catch(() => undefined);
+    this.scheduleApprovalExpiry();
   }
 
   private resolveSpeechEndpoint(
@@ -3881,8 +3883,8 @@ export class AiService implements AiTelegramPort {
     finally { if (artifactBytes > 0) maybeReclaimMemory(artifactBytes); }
   }
 
-  async cancelAll(): Promise<void> {
-    const moderation = this.moderation?.stop();
+  async cancelAll(forShutdown = true): Promise<void> {
+    const moderation = forShutdown ? this.moderation?.stop() : this.moderation?.invalidate();
     if (this.wake) clearTimeout(this.wake); this.wake = undefined;
     if (this.approvalTimer) clearTimeout(this.approvalTimer); this.approvalTimer = undefined;
     this.approvalDeadlines.clear();
@@ -3896,7 +3898,7 @@ export class AiService implements AiTelegramPort {
         this.completions.get(run.id)?.resolve('cancelled');
       }
     }
-    if (this.compactTimer) { clearInterval(this.compactTimer); this.compactTimer = undefined; }
+    if (forShutdown && this.compactTimer) { clearInterval(this.compactTimer); this.compactTimer = undefined; }
     this.confirmations.clear();
     if (this.activeRuns.size) {
       const running = [...this.activeRuns.values()];

@@ -130,7 +130,7 @@ export function aiPolicyDependencies(context: Pick<InvocationContext, 'actorId' 
   return [...new Set(keys)].sort();
 }
 
-export function selectAi(context: InvocationContext, snapshot: AiSettingsSnapshot, access: Pick<AccessService, 'isAllowed'>, now = Date.now()): AiSelection {
+export function selectAi(context: InvocationContext, snapshot: AiSettingsSnapshot, access: Pick<AccessService, 'isAllowed'> & Partial<Pick<AccessService, 'isAdmin'>>, now = Date.now()): AiSelection {
   throwIfAborted(context.signal);
   const settings = snapshot.settings;
   if (!settings.enabled) throw new AppError('AI_DISABLED');
@@ -144,7 +144,7 @@ export function selectAi(context: InvocationContext, snapshot: AiSettingsSnapsho
 }
 
 export function selectAiAudience(kind: 'private' | 'group', subject: number, snapshot: AiSettingsSnapshot,
-  access: Pick<AccessService, 'isAllowed'>, now = Date.now()): AiSelection {
+  access: Pick<AccessService, 'isAllowed'> & Partial<Pick<AccessService, 'isAdmin'>>, now = Date.now()): AiSelection {
   const settings = snapshot.settings;
   if (!settings.enabled) throw new AppError('AI_DISABLED');
   if (!Number.isSafeInteger(subject) || (kind === 'group' ? subject >= 0 || !access.isAllowed(subject) : subject <= 0)) throw new AppError('FORBIDDEN');
@@ -153,8 +153,14 @@ export function selectAiAudience(kind: 'private' | 'group', subject: number, sna
     grant = { id: `group_${Math.abs(subject)}`, kind: 'group', subjectId: subject };
   } else {
     const explicit = settings.grants.find(item => item.kind === 'private' && item.subjectId === subject);
-    if (!explicit || explicit.expiresAt && Date.parse(explicit.expiresAt) <= now) throw new AppError('FORBIDDEN');
-    grant = explicit;
+    if (explicit) {
+      if (explicit.expiresAt && Date.parse(explicit.expiresAt) <= now) throw new AppError('FORBIDDEN');
+      grant = explicit;
+    } else if (access.isAdmin?.(subject)) {
+      grant = { id: `admin_${subject}`, kind: 'private', subjectId: subject };
+    } else {
+      throw new AppError('FORBIDDEN');
+    }
   }
   const preset = resolveGrantPreset(settings, grant);
   const provider = preset && settings.providers.find(item => item.id === preset.providerId && item.enabled);

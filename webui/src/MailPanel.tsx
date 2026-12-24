@@ -11,7 +11,8 @@ import type {
 } from '../../shared/schemas/mail';
 import { mailboxListResultSchema, mailboxSchema, mailConfigViewSchema, mailMessageDetailSchema, mailMessageListResultSchema } from '../../shared/schemas/mail';
 import { formatDateTime } from '../../shared/time';
-import { action, ApiError, errorCode, query } from './api';
+import { action, ApiError, errorCode, query, readCached, writeCached } from './api';
+import { haptic } from './platform';
 import { ConfirmDialog } from './ConfirmDialog';
 import { MiuixSelect } from './MiuixSelect';
 import { ModalDialog } from './ModalDialog';
@@ -38,10 +39,11 @@ type PendingDelete =
 export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void; timeZone: string }) {
   const { t, i18n } = useTranslation();
   const subpageHost = useSubpageHost();
+  const cachedConfig = readCached<MailConfigView>('/api/mail/config');
   const [tab, setTab] = useState<'settings' | 'inbox'>('settings');
-  const [config, setConfig] = useState<MailConfigView>();
-  const [mailboxes, setMailboxes] = useState<Mailbox[]>([]);
-  const [messages, setMessages] = useState<MailMessageListResult>();
+  const [config, setConfig] = useState<MailConfigView | undefined>(cachedConfig);
+  const [mailboxes, setMailboxes] = useState<Mailbox[]>(() => readCached<Mailbox[]>('/api/mail/mailboxes') ?? []);
+  const [messages, setMessages] = useState<MailMessageListResult | undefined>(() => readCached<MailMessageListResult>('/api/mail/messages?page=0'));
   const [messagePage, setMessagePage] = useState(0);
   const messagePageRef = useRef(0);
   messagePageRef.current = messagePage;
@@ -51,27 +53,29 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
   const [selectedMessage, setSelectedMessage] = useState<MailMessageDetail>();
   const [pendingDelete, setPendingDelete] = useState<PendingDelete>();
   const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const spinTimerRef = useRef<number | undefined>(undefined);
   const [error, setError] = useState<ErrorCode>();
   const [errorFields, setErrorFields] = useState<string[]>();
   const [saved, setSaved] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string>();
 
-  const [enabled, setEnabled] = useState(false);
-  const [domains, setDomains] = useState<string[]>([]);
+  const [enabled, setEnabled] = useState(cachedConfig?.enabled ?? false);
+  const [domains, setDomains] = useState<string[]>(() => cachedConfig ? [...cachedConfig.domains] : []);
   const [domainInput, setDomainInput] = useState('');
-  const [defaultDomain, setDefaultDomain] = useState('');
-  const [defaultTempTtlMinutes, setDefaultTempTtlMinutes] = useState(60);
-  const [maxMailboxes, setMaxMailboxes] = useState(50);
-  const [maxMessagesPerMailbox, setMaxMessagesPerMailbox] = useState(100);
-  const [notifyByDefault, setNotifyByDefault] = useState(true);
+  const [defaultDomain, setDefaultDomain] = useState(cachedConfig?.defaultDomain ?? cachedConfig?.domains[0] ?? '');
+  const [defaultTempTtlMinutes, setDefaultTempTtlMinutes] = useState(cachedConfig?.defaultTempTtlMinutes ?? 60);
+  const [maxMailboxes, setMaxMailboxes] = useState(cachedConfig?.maxMailboxes ?? 50);
+  const [maxMessagesPerMailbox, setMaxMessagesPerMailbox] = useState(cachedConfig?.maxMessagesPerMailbox ?? 100);
+  const [notifyByDefault, setNotifyByDefault] = useState(cachedConfig?.notifyByDefault ?? true);
   const [webhookSecret, setWebhookSecret] = useState('');
 
   const [showCreateMailbox, setShowCreateMailbox] = useState(false);
   const [createKind, setCreateKind] = useState<MailboxKind>('temporary');
   const [createLocalPart, setCreateLocalPart] = useState('');
-  const [createDomain, setCreateDomain] = useState('');
+  const [createDomain, setCreateDomain] = useState(cachedConfig?.defaultDomain ?? cachedConfig?.domains[0] ?? '');
   const [createLabel, setCreateLabel] = useState('');
-  const [createTtl, setCreateTtl] = useState(60);
+  const [createTtl, setCreateTtl] = useState(cachedConfig?.defaultTempTtlMinutes ?? 60);
 
   const locale = (i18n.resolvedLanguage ?? i18n.language ?? 'zh-CN') as 'en' | 'zh-CN' | 'zh-TW' | 'ja';
   const formatTs = (iso: string) => formatDateTime(iso, locale, timeZone);
@@ -89,6 +93,7 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
   };
 
   const applyConfig = (cfg: MailConfigView) => {
+    writeCached('/api/mail/config', cfg);
     setConfig(cfg);
     setEnabled(cfg.enabled);
     setDomains([...cfg.domains]);
@@ -108,6 +113,8 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
       query<MailboxListResult>('/api/mail/mailboxes', 'GET', undefined, mailboxListResultSchema),
       query<MailMessageListResult>(`/api/mail/messages?page=${page}&pageSize=30${mailboxFilter ? `&mailboxId=${encodeURIComponent(mailboxFilter)}` : ''}`, 'GET', undefined, mailMessageListResultSchema),
     ]);
+    writeCached('/api/mail/mailboxes', boxRes.items);
+    if (!mailboxFilter && page === 0) writeCached('/api/mail/messages?page=0', msgRes);
     setMailboxes(boxRes.items);
     setMessages(msgRes);
   }, []);
@@ -125,15 +132,42 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
   }, [loadInboxData]);
 
   const refresh = useCallback(() => {
-    setConfig(undefined);
+    haptic.impact('light');
+    if (spinTimerRef.current !== undefined) {
+      window.clearTimeout(spinTimerRef.current);
+      spinTimerRef.current = undefined;
+    }
+    const startedAt = Date.now();
+    setRefreshing(true);
     setSelectedMessage(undefined);
     setSaved(false);
-    void loadAll(selectedMailboxIdRef.current);
+    void loadAll(selectedMailboxIdRef.current).finally(() => {
+      const remaining = Math.max(0, 480 - (Date.now() - startedAt));
+      if (remaining === 0) setRefreshing(false);
+      else spinTimerRef.current = window.setTimeout(() => {
+        spinTimerRef.current = undefined;
+        setRefreshing(false);
+      }, remaining);
+    });
   }, [loadAll]);
+
+  useEffect(() => () => {
+    if (spinTimerRef.current !== undefined) window.clearTimeout(spinTimerRef.current);
+  }, []);
 
   useEffect(() => {
     void loadAll('');
   }, [loadAll]);
+
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void loadInboxData(selectedMailboxIdRef.current).catch(() => undefined);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [loadInboxData]);
 
   const pendingDomains = parseDomainsText(domainInput);
   const effectiveDomains = [...new Set([...domains, ...pendingDomains])];
@@ -344,7 +378,7 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
   if (!config) {
     return <>
       <PageActions>
-        <button type="button" className="fab-btn" disabled title={t('common:actions.refresh')} aria-label={t('common:actions.refresh')}>
+        <button type="button" className="fab-btn" disabled data-refreshing={!error ? 'true' : undefined} title={t('common:actions.refresh')} aria-label={t('common:actions.refresh')}>
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M16.2 10a6.2 6.2 0 1 1-1.6-4.2" />
             <path d="M16.2 3.8v3.4h-3.4" />
@@ -413,7 +447,7 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
       ) : (
         <section className="ai-panel">
           <PageActions>
-            <button type="button" className="fab-btn" disabled={busy} title={t('common:actions.refresh')} aria-label={t('common:actions.refresh')} onClick={refresh}>
+            <button type="button" className="fab-btn" disabled={busy || refreshing} data-refreshing={refreshing ? 'true' : undefined} title={t('common:actions.refresh')} aria-label={t('common:actions.refresh')} onClick={refresh}>
               <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M16.2 10a6.2 6.2 0 1 1-1.6-4.2" />
                 <path d="M16.2 3.8v3.4h-3.4" />
@@ -427,10 +461,10 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
           {saved && <TransientStatus>{t('state.saved')}</TransientStatus>}
 
           <div className="ai-tabs" role="tablist">
-            <button type="button" role="tab" aria-selected={tab === 'settings'} onClick={() => setTab('settings')}>
+            <button type="button" role="tab" aria-selected={tab === 'settings'} onClick={() => { if (tab !== 'settings') haptic.selection(); setTab('settings'); }}>
               {t('moduleConfig.mail.tabSettings')}
             </button>
-            <button type="button" role="tab" aria-selected={tab === 'inbox'} onClick={() => setTab('inbox')}>
+            <button type="button" role="tab" aria-selected={tab === 'inbox'} onClick={() => { if (tab !== 'inbox') haptic.selection(); setTab('inbox'); }}>
               {t('moduleConfig.mail.tabInbox')}
             </button>
           </div>

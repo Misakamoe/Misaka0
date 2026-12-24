@@ -152,7 +152,7 @@
     },
     "grants": {
       "title": "访问授权",
-      "groupFollowHelp": "已授权群聊自动开放 AI；此处仅管理私聊白名单与黑名单",
+      "groupFollowHelp": "管理员与已授权群聊自动开放 AI；此处管理其他私聊白名单与黑名单",
       "private": "私聊用户",
       "userId": "Telegram 用户 ID",
       "add": "添加授权",

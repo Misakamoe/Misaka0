@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { haptic } from './platform';
 
 function ensureToastRoot(): HTMLElement {
   let root = document.getElementById('misaka-toast-stack');
@@ -31,6 +32,7 @@ export function TransientStatus({
 
   useEffect(() => {
     setVisible(true);
+    haptic.notify(variant === 'error' ? 'error' : 'success');
     if (timeoutMs <= 0) return;
     const timer = window.setTimeout(() => {
       setVisible(false);

@@ -152,7 +152,7 @@
     },
     "grants": {
       "title": "存取授權",
-      "groupFollowHelp": "已授權群組自動開放 AI；此處僅管理私聊白名單與黑名單",
+      "groupFollowHelp": "管理員與已授權群組自動開放 AI；此處管理其他私聊白名單與黑名單",
       "private": "私聊使用者",
       "userId": "Telegram 使用者 ID",
       "add": "新增授權",

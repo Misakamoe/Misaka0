@@ -208,6 +208,10 @@ export class SauceService {
     });
   }
 
+  clearCache(): void {
+    this.cache.clear();
+  }
+
   private view(doc: SauceDocument): SauceConfigView {
     const snSaved = Boolean(doc.saucenaoKeyCipher);
     const snEnv = Boolean(this.envSaucenaoKey);

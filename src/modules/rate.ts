@@ -37,6 +37,7 @@ export class RateService {
     this.now = options.now ?? Date.now;
   }
   async initialize(): Promise<void> { await this.file.load({ schema_version: 1, revision: 0, fiat: null, crypto: {} }); }
+  resetRetries(): void { this.fiatRetryAt = 0; this.cryptoRetries.clear(); }
   snapshot() { return this.file.snapshot(); }
   private effectiveKey(): string | undefined { return this.snapshot().providerConfig?.exchangeRateKey || this.options.key; }
   private effectiveCoinGeckoKey(): string | undefined { return this.snapshot().providerConfig?.coinGeckoKey || this.options.coinGeckoKey; }

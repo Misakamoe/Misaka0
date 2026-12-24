@@ -1,10 +1,11 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Confirmation } from '../../shared/schemas';
 import { aiConfigWriteTools, aiCrossSessionTools, aiDefaultTools, isSpecialistPreset, resolveSearchEngine, type AiCredentialChange, type AiSettings } from '../../shared/schemas/ai';
 import { aiAdminSnapshotSchema, aiToolCatalogSchema, type AiAdminSnapshot, type AiToolCatalog } from '../../shared/schemas/ai-admin';
 import { DEFAULT_BOT_TIME_ZONE } from '../../shared/time';
-import { action, ApiError, errorCode, query } from './api';
+import { action, ApiError, errorCode, query, readCached, writeCached } from './api';
+import { haptic } from './platform';
 import { AiSetupForm } from './AiSetupForm';
 import { AiToolSelector, type AiToolPickerState } from './AiToolPicker';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -165,8 +166,10 @@ export function AiAdminPage({
   onTabChange?(tab: AiTab): void;
 }) {
   const { t } = useTranslation();
-  const [data, setData] = useState<AiAdminSnapshot>();
+  const [data, setData] = useState<AiAdminSnapshot | undefined>(() => readCached<AiAdminSnapshot>('/api/ai/admin'));
   const [version, setVersion] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
+  const manualStartedAt = useRef<number | null>(null);
   const [tab, setTab] = useState<AiTab>(initialTab);
   const [modelPane, setModelPane] = useState<'providers' | 'presets'>('providers');
   const [destination, setDestination] = useState<AiNavigation>();
@@ -198,11 +201,48 @@ export function AiAdminPage({
 
   useEffect(() => {
     let active = true;
+    let spinTimer: number | undefined;
     setError(undefined);
-    void query<unknown>('/api/ai/admin').then(parseSnapshot).then(value => { if (active) setData(value); })
-      .catch((failure: unknown) => { if (active) setError(errorCode(failure)); });
-    return () => { active = false; };
+    void query<unknown>('/api/ai/admin').then(parseSnapshot).then(value => {
+      writeCached('/api/ai/admin', value);
+      if (active) setData(value);
+    }).catch((failure: unknown) => {
+      if (active) setError(errorCode(failure));
+    }).finally(() => {
+      if (!active || manualStartedAt.current === null) return;
+      const remaining = Math.max(0, 480 - (Date.now() - manualStartedAt.current));
+      if (remaining === 0) {
+        manualStartedAt.current = null;
+        setRefreshing(false);
+      } else {
+        spinTimer = window.setTimeout(() => {
+          if (!active) return;
+          manualStartedAt.current = null;
+          setRefreshing(false);
+        }, remaining);
+      }
+    });
+    return () => {
+      active = false;
+      if (spinTimer !== undefined) window.clearTimeout(spinTimer);
+    };
   }, [version]);
+
+  useEffect(() => {
+    let active = true;
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible' || dirty || busy || pending || extensionBusy || subpageHost.active) return;
+      void query<unknown>('/api/ai/admin').then(parseSnapshot).then(value => {
+        writeCached('/api/ai/admin', value);
+        if (active) setData(value);
+      }).catch(() => undefined);
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [dirty, busy, pending, extensionBusy, subpageHost.active]);
 
   useEffect(() => {
     if (tab !== 'tools' || data?.revision === undefined) return;
@@ -219,7 +259,9 @@ export function AiAdminPage({
   }, [tab, toolsVersion, data?.revision]);
 
   function accept(value: unknown) {
-    setData(parseSnapshot(value));
+    const parsed = parseSnapshot(value);
+    writeCached('/api/ai/admin', parsed);
+    setData(parsed);
     setChildDirty(false);
     setSaved(true);
     setError(undefined);
@@ -250,7 +292,9 @@ export function AiAdminPage({
   }
 
   function reload() {
-    setData(undefined);
+    haptic.impact('light');
+    manualStartedAt.current = Date.now();
+    setRefreshing(true);
     setChildDirty(false);
     setProviderDirty(false);
     setPresetDirty(false);
@@ -268,6 +312,7 @@ export function AiAdminPage({
     if (dirty && !discard) { setDestination(next); return; }
     setDestination(undefined);
     if (next === 'reload') { reload(); return; }
+    haptic.selection();
     setChildDirty(false);
     setProviderDirty(false);
     setPresetDirty(false);
@@ -292,9 +337,16 @@ export function AiAdminPage({
   }
 
   if (!data) {
-    return error
-      ? <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p><button type="button" onClick={reload}>{t('common:actions.retry')}</button></div>
-      : <p className="loading" role="status">{t('state.loading')}</p>;
+    return <>
+      {!error && <PageActions>
+        <button type="button" className="fab-btn" disabled data-refreshing="true" title={t('common:actions.refresh')} aria-label={t('common:actions.refresh')}>
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M16.2 10a6.2 6.2 0 1 1-1.6-4.2" /><path d="M16.2 3.8v3.4h-3.4" /></svg>
+        </button>
+      </PageActions>}
+      {error
+        ? <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p><button type="button" onClick={reload}>{t('common:actions.retry')}</button></div>
+        : <p className="loading" role="status">{t('state.loading')}</p>}
+    </>;
   }
 
   const changing = busy || Boolean(pending) || extensionBusy;
@@ -464,7 +516,7 @@ export function AiAdminPage({
         .finally(() => { setPending(undefined); setBusy(false); });
     }}><p>{t('ai.confirmHelp')}</p></ConfirmDialog>}
     {!subpageHost.active && <PageActions>
-      <button type="button" className="fab-btn" disabled={changing} title={t('common:actions.refresh')} aria-label={t('common:actions.refresh')} onClick={() => navigate('reload')}>
+      <button type="button" className="fab-btn" disabled={changing || refreshing} data-refreshing={refreshing ? 'true' : undefined} title={t('common:actions.refresh')} aria-label={t('common:actions.refresh')} onClick={() => navigate('reload')}>
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M16.2 10a6.2 6.2 0 1 1-1.6-4.2" /><path d="M16.2 3.8v3.4h-3.4" /></svg>
       </button>
     </PageActions>}

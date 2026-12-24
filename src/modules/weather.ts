@@ -164,6 +164,7 @@ export class WeatherService {
   private effectiveQweatherKey(): string | undefined { return this.file.snapshot().providerConfig?.qweatherKey || this.options.qweatherKey; }
   private effectiveQweatherHost(): string | undefined { return this.file.snapshot().providerConfig?.qweatherHost || this.options.qweatherHost; }
   private effectiveOpenMeteo(): boolean { return this.file.snapshot().providerConfig?.openMeteo ?? (this.options.openMeteo !== false); }
+  clearCache(): void { this.cache.clear(); this.cacheBytes = 0; this.cooldown.clear(); }
   private fetchJson(url: URL, signal: AbortSignal, headers?: Record<string, string>): Promise<unknown> {
     if (!this.options.json) {
       const host = this.effectiveQweatherHost();

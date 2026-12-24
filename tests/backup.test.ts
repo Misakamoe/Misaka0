@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { aiDefaults, aiInteractiveBudget } from '../shared/schemas/ai.js';
+import { createInvocation } from '../src/actions.js';
+import { selectAi } from '../src/ai/policy.js';
 import { AiStore } from '../src/ai/store.js';
 import { BackupService } from '../src/backup.js';
 import { normalizeWebdavUrl, parseWebdavAutoBackupNames, resolveWebdavBackupDir, type WebdavTransport } from '../src/backup-webdav.js';
@@ -325,5 +327,59 @@ describe('BackupService', () => {
 
     await service.stop();
     store.close();
+  });
+
+  it('allows superadmins private AI access without an explicit grant while still enforcing grants for others and deny list', () => {
+    const base = aiDefaults();
+    const settings = {
+      ...base,
+      enabled: true,
+      defaultPresetId: 'main',
+      providers: [{
+        id: 'p1',
+        enabled: true,
+        protocol: 'openai-chat-completions' as const,
+        baseUrl: 'https://api.openai.com/v1',
+        allowedOrigins: ['https://api.openai.com'],
+        credentialRef: 'vault:p1',
+      }],
+      presets: [{
+        id: 'main',
+        providerId: 'p1',
+        model: 'gpt-5-mini',
+        tools: [],
+        inputCapabilities: ['text' as const],
+        outputCapabilities: ['text' as const],
+        budget: aiInteractiveBudget(),
+      }],
+      grants: [],
+      deniedUserIds: [],
+    };
+    const access = {
+      isAllowed: () => false,
+      isAdmin: (id: number) => id === 1,
+    };
+    const adminCtx = createInvocation({
+      botId: 99,
+      actorId: 1,
+      chat: { id: 1, type: 'private' },
+      source: 'telegram',
+      language: 'zh-CN',
+      signal: new AbortController().signal,
+    });
+    const userCtx = createInvocation({
+      botId: 99,
+      actorId: 2,
+      chat: { id: 2, type: 'private' },
+      source: 'telegram',
+      language: 'zh-CN',
+      signal: new AbortController().signal,
+    });
+
+    const selected = selectAi(adminCtx, { revision: 1, settings }, access);
+    expect(selected.grant).toMatchObject({ kind: 'private', subjectId: 1 });
+    expect(selected.preset.id).toBe('main');
+    expect(() => selectAi(userCtx, { revision: 1, settings }, access)).toThrow('FORBIDDEN');
+    expect(() => selectAi(adminCtx, { revision: 1, settings: { ...settings, deniedUserIds: [1] } }, access)).toThrow('FORBIDDEN');
   });
 });

@@ -258,6 +258,14 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
     appVersion: APP_VERSION,
     onRestored: () => {
       rss.refreshSchedule();
+      remind.refreshSchedule();
+      moderation.refreshSchedule();
+      emby.resetSession();
+      sandbox.resetCache();
+      sauce.clearCache();
+      weather.clearCache();
+      rate.resetRetries();
+      void telegram.registerMenus().catch(() => undefined);
     },
     onWebdavRun: event => {
       if (event.ok) logger.info({ event: 'backup_webdav_scheduled', component: 'backup', filename: event.filename, sizeBytes: event.sizeBytes, pruned: event.pruned });

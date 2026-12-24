@@ -10,7 +10,7 @@ import { PageActions, ToolbarTarget } from './PageActions';
 import { MiuixSelect } from './MiuixSelect';
 import { GroupsPage, ModulesPage, SettingsPage, StatusPage } from './pages';
 import { SubpageBackProvider, useSubpageBackController } from './Subpage';
-import { telegram, useTheme } from './platform';
+import { haptic, telegram, useTheme } from './platform';
 import i18n from './i18n';
 import type { AiTab } from './AiAdminPage';
 
@@ -145,6 +145,7 @@ export function App() {
   }, [dirty]);
 
   function openModule(id: string) {
+    haptic.impact('light');
     modulesScrollY.current = window.scrollY;
     setModuleId(id);
     writeRoute('modules', id);
@@ -154,6 +155,7 @@ export function App() {
   function navigate(next: Page) {
     if (next === page && !moduleId) return;
     if (dirty) { setDestination({ page: next, aiTab: next === 'ai' ? 'models' : undefined }); return; }
+    haptic.selection();
     setPage(next); setModuleId(undefined);
     if (next === 'ai') setAiTab('models');
     writeRoute(next, undefined, false, next === 'ai' ? 'models' : undefined);
@@ -224,6 +226,7 @@ export function App() {
     <SubpageBackProvider value={subpageBack.value}>
     <ToolbarTarget value={toolbar}><main id="main" className="main-content" tabIndex={-1}>
       <div className="term-eyebrow mono" aria-hidden="true">{pageHeaders[page]}</div>
+      <div key={`${page}:${moduleId ?? ''}`} className="view-stage">
       {page === 'status' && <StatusPage timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} />}
       {page === 'groups' && <GroupsPage onDirty={setDirty} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} />}
       {page === 'settings' && <SettingsPage onDirty={setDirty} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} onSaved={(preference) => { setAuth({ state: 'authenticated', me: { ...auth.me, ...preference } }); void i18n.changeLanguage(preference.resolvedLanguage); }} />}
@@ -231,6 +234,7 @@ export function App() {
       {page === 'modules' && (moduleId ? (
         <Suspense fallback={<p role="status">{t('state.loading')}</p>}><ModuleConfigPage moduleId={moduleId} onDirty={setDirty} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} /></Suspense>
       ) : <ModulesPage configure={openModule} restoreScrollY={modulesScrollY.current} onScrollRestored={() => { modulesScrollY.current = 0; }} />)}
+      </div>
       {(subpageBack.hasHandler || (page === 'modules' && Boolean(moduleId))) && <PageActions>
         <button
           type="button"
@@ -238,7 +242,7 @@ export function App() {
           disabled={subpageBack.hasHandler && subpageBack.disabled}
           title={t(subpageBack.hasHandler ? 'common:actions.back' : 'modules.back')}
           aria-label={t(subpageBack.hasHandler ? 'common:actions.back' : 'modules.back')}
-          onClick={() => { if (!subpageBack.triggerBack()) navigate('modules'); }}
+          onClick={() => { haptic.impact('light'); if (!subpageBack.triggerBack()) navigate('modules'); }}
         >
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15.5 10h-11M9 5.5L4.5 10 9 14.5" /></svg>
         </button>

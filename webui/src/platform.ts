@@ -15,10 +15,27 @@ interface TelegramApp {
   onEvent(name: string, handler: () => void): void;
   offEvent(name: string, handler: () => void): void;
   BackButton: { show(): void; hide(): void; onClick(handler: () => void): void; offClick(handler: () => void): void };
+  HapticFeedback?: {
+    impactOccurred(style: 'light' | 'medium' | 'heavy' | 'rigid' | 'soft'): void;
+    notificationOccurred(type: 'error' | 'success' | 'warning'): void;
+    selectionChanged(): void;
+  };
 }
 declare global { interface Window { Telegram?: { WebApp?: TelegramApp } } }
 
 export const telegram = window.Telegram?.WebApp?.initData ? window.Telegram.WebApp : undefined;
+
+export const haptic = {
+  selection() {
+    try { telegram?.HapticFeedback?.selectionChanged(); } catch {}
+  },
+  impact(style: 'light' | 'medium' | 'heavy' | 'rigid' | 'soft' = 'light') {
+    try { telegram?.HapticFeedback?.impactOccurred(style); } catch {}
+  },
+  notify(type: 'error' | 'success' | 'warning') {
+    try { telegram?.HapticFeedback?.notificationOccurred(type); } catch {}
+  },
+};
 
 const THEME_BG = '#02050b';
 const INSET_EVENTS = ['safeAreaChanged', 'contentSafeAreaChanged', 'fullscreenChanged', 'viewportChanged'] as const;

@@ -78,6 +78,8 @@
   top: 0;
   height: var(--tg-viewport-stable-height, 100dvh);
   align-self: start;
+  -webkit-user-select: none;
+  user-select: none;
 }
 .sidebar .brand { padding: 4px 8px; }
 .sidebar-caption {
@@ -102,12 +104,15 @@ nav button {
   font-weight: 540;
   position: relative;
 }
-nav button:hover {
-  background: var(--glass-control-hover);
-  color: var(--text);
-  box-shadow: var(--glass-rim);
-  transform: none;
+@media (hover: hover) {
+  nav button:hover {
+    background: var(--glass-control-hover);
+    color: var(--text);
+    box-shadow: var(--glass-rim);
+    transform: none;
+  }
 }
+nav button:active { transform: scale(.95); }
 nav button[aria-current='page'] {
   background: var(--accent-soft);
   color: var(--accent-hi);
@@ -151,6 +156,8 @@ nav button[aria-current='page'] .nav-icon { opacity: 1; }
   justify-content: space-between;
   gap: 16px;
   padding: calc(12px + var(--safe-top)) calc(36px + var(--safe-right)) 12px 36px;
+  -webkit-user-select: none;
+  user-select: none;
 }
 .topbar-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .topbar-left h1 { margin: 0; font-size: .94rem; font-weight: 620; color: var(--text); }
@@ -259,6 +266,8 @@ th p { margin-bottom: 0; }
   padding: 4px 11px;
   border-radius: 999px;
   background: var(--subtle);
+  -webkit-user-select: none;
+  user-select: none;
 }
 .state-badge::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
 .state-running { color: var(--goggle); background: var(--goggle-soft); }

@@ -361,6 +361,10 @@ export class SandboxService {
     });
   }
 
+  resetCache(): void {
+    this.instaboxIdCache.clear();
+  }
+
   private openSecret(envelope: string, purpose: string): string {
     if (!this.cipher) throw new AppError('UNAVAILABLE');
     return this.cipher.open(envelope, CIPHER_OWNER, purpose);

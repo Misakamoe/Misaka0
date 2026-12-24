@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { haptic } from './platform';
 
 interface MiuixSelectOption {
   value: string;
@@ -91,7 +92,10 @@ export function MiuixSelect({
 
   function pick(nextValue: string) {
     setOpen(false);
-    if (nextValue !== value) onChange(nextValue);
+    if (nextValue !== value) {
+      haptic.selection();
+      onChange(nextValue);
+    }
     triggerRef.current?.focus();
   }
 

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { Confirmation, GroupPage, GroupState, LanguagePreference, Locale, LogExport, ModuleMetadata, Preference, RuntimeStatus, SettingsSnapshot } from '../../shared/schemas';
 import { groupMutationResultSchema, groupPageSchema, groupStateSchema, languagePreferences, logExportSchema, moduleListSchema, preferenceSchema, settingsSnapshotSchema, statusSchema, supportedLocales } from '../../shared/schemas';
 import { DEFAULT_BOT_TIME_ZONE, formatDateTime } from '../../shared/time';
-import { action, ApiError, downloadTextFile, errorCode, query } from './api';
+import { action, ApiError, downloadTextFile, errorCode, query, readCached, writeCached } from './api';
 import { ConfirmDialog } from './ConfirmDialog';
 import { PageActions } from './PageActions';
 import { TransientStatus } from './TransientStatus';
@@ -14,23 +14,38 @@ import { telegram } from './platform';
 import { ResourceMetrics } from './ResourceMetrics';
 
 function useResource<T>(path: string, schema: import('zod').ZodType<T>, refreshMs = 0) {
-  const [data, setData] = useState<T>();
+  const [data, setData] = useState<T | undefined>(() => readCached<T>(path));
   const [error, setError] = useState<string>();
   const [version, setVersion] = useState(0);
   const previousPath = useRef(path);
   useEffect(() => {
     let current = true;
     setError(undefined);
-    if (previousPath.current !== path) { previousPath.current = path; setData(undefined); }
-    void query<T>(path, 'GET', undefined, schema).then((value) => { if (current) setData(value); }).catch((failure: unknown) => { if (current) setError(errorCode(failure)); });
+    if (previousPath.current !== path) {
+      previousPath.current = path;
+      setData(readCached<T>(path));
+    }
+    void query<T>(path, 'GET', undefined, schema)
+      .then((value) => {
+        writeCached(path, value);
+        if (current) setData(value);
+      })
+      .catch((failure: unknown) => { if (current) setError(errorCode(failure)); });
     return () => { current = false; };
   }, [path, version, schema]);
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') setVersion(value => value + 1);
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
   useEffect(() => {
     if (!refreshMs) return;
     const timer = window.setInterval(() => setVersion(value => value + 1), refreshMs);
     return () => window.clearInterval(timer);
   }, [refreshMs]);
-  return { data, error, refresh: () => setVersion((value) => value + 1) };
+  return { data, error, refresh: () => setVersion((value) => value + 1), clearError: () => setError(undefined) };
 }
 
 function Loading({ error, retry }: { error?: string; retry(): void }) {
@@ -199,7 +214,7 @@ function RailgunArc({ totalTokens, active }: { totalTokens: number; active: bool
 
 export function StatusPage({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: string }) {
   const { t, i18n } = useTranslation();
-  const { data, error, refresh } = useResource<RuntimeStatus>('/api/status', statusSchema, 15_000);
+  const { data, error, refresh, clearError } = useResource<RuntimeStatus>('/api/status', statusSchema, 15_000);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string>();
   const [exportedLog, setExportedLog] = useState<{ filename: string; content: string }>();
@@ -236,6 +251,7 @@ export function StatusPage({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: st
   const aiTotalTokens = data.ai ? data.ai.inputTokens + data.ai.outputTokens : 0;
   const errorCount = data.apiErrorCount ?? (data.lastApiError ? 1 : 0);
   return <>
+    {error && <TransientStatus variant="error" onDismiss={clearError}>{t(`common:errors.${error}`)}</TransientStatus>}
     {exportError && <TransientStatus variant="error" onDismiss={() => setExportError(undefined)}>{t(`common:errors.${exportError}`)}</TransientStatus>}
     <section className={`status-bento${data.ai ? '' : ' status-bento-compact'}`} aria-label={t('nav.status')}>
       <div className="bento-card bento-hero">
@@ -334,9 +350,6 @@ export function StatusPage({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: st
       <button type="button" className="fab-btn" disabled={exporting} title={t(exporting ? 'status.exportingLogs' : 'status.exportLogs')} aria-label={t(exporting ? 'status.exportingLogs' : 'status.exportLogs')} onClick={() => void exportLogs()}>
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="2.8" width="12" height="14.4" rx="2.2" /><path d="M7.2 7h5.6M7.2 10.2h5.6M7.2 13.4h3.6" /></svg>
       </button>
-      <button type="button" className="fab-btn" title={t('common:actions.refresh')} aria-label={t('common:actions.refresh')} onClick={refresh}>
-        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M16.2 10a6.2 6.2 0 1 1-1.6-4.2" /><path d="M16.2 3.8v3.4h-3.4" /></svg>
-      </button>
     </PageActions>
     {exportedLog && <ConfirmDialog title={exportedLog.filename} cancel={t('common:actions.close')} confirm={t(logCopied ? 'ai.extensions.copied' : 'form.copy')} onCancel={() => setExportedLog(undefined)} onConfirm={() => {
       void navigator.clipboard?.writeText(exportedLog.content).then(() => setLogCopied(true)).catch(() => {});
@@ -349,7 +362,7 @@ export function StatusPage({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: st
 export function GroupsPage({ onDirty, timeZone = DEFAULT_BOT_TIME_ZONE }: { onDirty(value: boolean): void; timeZone?: string }) {
   const { t, i18n } = useTranslation();
   const [page, setPage] = useState(0);
-  const { data, error: loadError, refresh } = useResource<GroupPage>(`/api/groups?page=${page}`, groupPageSchema);
+  const { data, error: loadError, refresh, clearError } = useResource<GroupPage>(`/api/groups?page=${page}`, groupPageSchema);
   useEffect(() => {
     if (!data || data.items.length > 0 || data.total === 0 || page === 0) return;
     setPage(Math.max(0, Math.ceil(data.total / data.pageSize) - 1));
@@ -369,6 +382,7 @@ export function GroupsPage({ onDirty, timeZone = DEFAULT_BOT_TIME_ZONE }: { onDi
   }
   if (!data) return <Loading error={loadError} retry={refresh} />;
   return <>
+    {loadError && <TransientStatus variant="error" onDismiss={clearError}>{t(`common:errors.${loadError}`)}</TransientStatus>}
     {error && <TransientStatus variant="error" onDismiss={() => setError(undefined)}
       action={error === 'CONFLICT' ? <button type="button" onClick={() => { setError(undefined); refresh(); }}>{t('state.reload')}</button> : undefined}>
       {t(error === 'chatId' ? 'groups.invalidId' : `common:errors.${error}`)}
@@ -406,11 +420,6 @@ export function GroupsPage({ onDirty, timeZone = DEFAULT_BOT_TIME_ZONE }: { onDi
       </tr>)}
     </tbody></table></div> : <div className="empty-state"><span className="empty-mark" aria-hidden="true">[ ]</span><h2>{t('groups.empty')}</h2><p>{t('groups.emptyHelp')}</p></div>}
     {Math.ceil(data.total / data.pageSize) > 1 && <div className="pagination"><button disabled={page === 0 || busy} onClick={() => setPage((value) => value - 1)}>{t('common:actions.previous')}</button><span>{t('groups.page', { page: page + 1, pages: Math.max(1, Math.ceil(data.total / data.pageSize)) })}</span><button disabled={(page + 1) * data.pageSize >= data.total || busy} onClick={() => setPage((value) => value + 1)}>{t('common:actions.next')}</button></div>}
-    <PageActions>
-      <button type="button" className="fab-btn" disabled={busy} title={t('common:actions.refresh')} aria-label={t('common:actions.refresh')} onClick={refresh}>
-        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M16.2 10a6.2 6.2 0 1 1-1.6-4.2" /><path d="M16.2 3.8v3.4h-3.4" /></svg>
-      </button>
-    </PageActions>
     {confirmation && <ConfirmDialog title={t('groups.revokeTitle')} danger busy={busy} confirm={t('groups.revoke')} onCancel={() => { setConfirmation(undefined); setError(undefined); }} onConfirm={() => { void mutate(async () => {
       try {
         const result = await query<{ notificationSent: boolean; left: boolean }>('/api/confirm', 'POST', { token: confirmation.token });
@@ -479,10 +488,12 @@ export function SettingsPage({ onDirty, onSaved, timeZone = DEFAULT_BOT_TIME_ZON
 
 function LanguageSettings({ onDirty, onSaved }: { onDirty(value: boolean): void; onSaved(preference: Preference): void }) {
   const { t } = useTranslation();
-  const [preference, setPreference] = useState<Preference>();
-  const [language, setLanguage] = useState<LanguagePreference>('auto');
-  const [snapshot, setSnapshot] = useState<SettingsSnapshot>();
-  const [defaultLanguage, setDefaultLanguage] = useState<Locale>('zh-CN');
+  const cachedPref = readCached<Preference>('/api/preferences');
+  const cachedCore = readCached<SettingsSnapshot>('/api/settings/core');
+  const [preference, setPreference] = useState<Preference | undefined>(cachedPref);
+  const [language, setLanguage] = useState<LanguagePreference>(cachedPref?.language ?? 'auto');
+  const [snapshot, setSnapshot] = useState<SettingsSnapshot | undefined>(cachedCore);
+  const [defaultLanguage, setDefaultLanguage] = useState<Locale>(cachedCore?.saved.defaultLanguage ?? 'zh-CN');
   const [error, setError] = useState<string>();
   const [version, setVersion] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -497,6 +508,8 @@ function LanguageSettings({ onDirty, onSaved }: { onDirty(value: boolean): void;
       query<Preference>('/api/preferences', 'GET', undefined, preferenceSchema),
       query<SettingsSnapshot>('/api/settings/core', 'GET', undefined, settingsSnapshotSchema),
     ]).then(([pref, core]) => {
+      writeCached('/api/preferences', pref);
+      writeCached('/api/settings/core', core);
       if (!active) return;
       setPreference(pref);
       setLanguage(pref.language);
@@ -524,6 +537,7 @@ function LanguageSettings({ onDirty, onSaved }: { onDirty(value: boolean): void;
       let nextPref = preference;
       if (personalDirty || !preference.menuSynced) {
         nextPref = await query<Preference>('/api/preferences', 'PUT', { language }, preferenceSchema);
+        writeCached('/api/preferences', nextPref);
         setPreference(nextPref);
         onSaved(nextPref);
       }
@@ -533,6 +547,7 @@ function LanguageSettings({ onDirty, onSaved }: { onDirty(value: boolean): void;
           settings: { defaultLanguage },
         });
         if (result.status === 'succeeded') {
+          writeCached('/api/settings/core', result.data);
           setSnapshot(result.data);
           setDefaultLanguage(result.data.saved.defaultLanguage);
           setSaved(true);
@@ -593,6 +608,7 @@ function LanguageSettings({ onDirty, onSaved }: { onDirty(value: boolean): void;
       if (confirming) return;
       setConfirming(true);
       void query<SettingsSnapshot>('/api/confirm', 'POST', { token: pending.confirmation.token }).then((next) => {
+        writeCached('/api/settings/core', next);
         setSnapshot(next); setDefaultLanguage(next.saved.defaultLanguage); setSaved(true); pending.resolve();
       }).catch((failure: unknown) => pending.reject(failure instanceof ApiError ? failure : new ApiError(errorCode(failure))))
         .finally(() => { setPending(undefined); setConfirming(false); });

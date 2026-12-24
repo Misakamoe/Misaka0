@@ -6,16 +6,17 @@ import {
   type McpServerConfig,
   type McpServerMode,
 } from '../../shared/schemas';
-import { errorCode, query } from './api';
+import { errorCode, query, readCached, writeCached } from './api';
 import { ConfirmDialog } from './ConfirmDialog';
 import { MiuixSelect } from './MiuixSelect';
 import { TransientStatus } from './TransientStatus';
 
 export function McpServerPanel({ onDirty }: { onDirty(dirty: boolean): void }) {
   const { t } = useTranslation();
-  const [config, setConfig] = useState<McpServerConfig>();
-  const [enabled, setEnabled] = useState(false);
-  const [mode, setMode] = useState<McpServerMode>('readonly');
+  const cached = readCached<McpServerConfig>('/api/settings/mcp-server');
+  const [config, setConfig] = useState<McpServerConfig | undefined>(cached);
+  const [enabled, setEnabled] = useState(cached?.enabled ?? false);
+  const [mode, setMode] = useState<McpServerMode>(cached?.mode ?? 'readonly');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [saved, setSaved] = useState(false);
@@ -29,6 +30,7 @@ export function McpServerPanel({ onDirty }: { onDirty(dirty: boolean): void }) {
     setError(undefined);
     void query<McpServerConfig>('/api/settings/mcp-server', 'GET', undefined, mcpServerConfigSchema)
       .then(value => {
+        writeCached('/api/settings/mcp-server', value);
         if (!active) return;
         setConfig(value);
         setEnabled(value.enabled);
@@ -51,6 +53,7 @@ export function McpServerPanel({ onDirty }: { onDirty(dirty: boolean): void }) {
     setSaved(false);
     try {
       const result = await query('/api/settings/mcp-server', 'PUT', payload, mcpServerUpdateResultSchema);
+      writeCached('/api/settings/mcp-server', result.config);
       setConfig(result.config);
       setEnabled(result.config.enabled);
       setMode(result.config.mode);

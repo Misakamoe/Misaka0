@@ -12,11 +12,21 @@ let bearer: string | undefined;
 let csrf: string | null = null;
 let generation = 0;
 const active = new Set<AbortController>();
+const responseCache = new Map<string, unknown>();
+
+export function readCached<T>(key: string): T | undefined {
+  return responseCache.get(key) as T | undefined;
+}
+
+export function writeCached<T>(key: string, value: T): void {
+  responseCache.set(key, value);
+}
 
 export function clearSession() {
   bearer = undefined;
   csrf = null;
   generation += 1;
+  responseCache.clear();
   for (const request of active) request.abort();
   active.clear();
 }

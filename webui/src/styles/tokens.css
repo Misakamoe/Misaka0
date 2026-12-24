@@ -106,6 +106,8 @@
 
 * { box-sizing: border-box; }
 ::selection { background: var(--accent-soft); color: var(--text); }
-body { margin: 0; min-width: 320px; background: var(--bg); color: var(--text); }
-a { color: var(--accent-hi); text-underline-offset: 3px; }
+html, body { overscroll-behavior-y: none; }
+body { margin: 0; min-width: 320px; background: var(--bg); color: var(--text); -webkit-text-size-adjust: 100%; }
+a { color: var(--accent-hi); text-underline-offset: 3px; -webkit-tap-highlight-color: transparent; }
 button, input, select, textarea { font: inherit; }
+button, a, label, summary, input[type='checkbox'] { touch-action: manipulation; }

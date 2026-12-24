@@ -114,6 +114,11 @@ export class ModerationService {
     if (this.started) return;
     this.file.snapshot(); this.started = true; this.arm(0);
   }
+  refreshSchedule(): void {
+    if (!this.started || this.closed) return;
+    this.sweepAfter = 0;
+    this.arm(0);
+  }
   async stop(): Promise<void> {
     this.closed = true; this.started = false; this.abort.abort();
     if (this.timer) clearTimeout(this.timer); this.timer = undefined;

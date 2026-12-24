@@ -302,6 +302,12 @@ export class EmbyService {
     return this.view(this.doc.snapshot());
   }
 
+  resetSession(): void {
+    this.cookies.clear();
+    this.cookieSessionKey = '';
+    this.itemCache.clear();
+  }
+
   async updateConfig(input: EmbyConfigUpdateInput): Promise<EmbyConfigView> {
     const baseUrl = normalizeBaseUrl(input.baseUrl);
     const username = input.username.trim();

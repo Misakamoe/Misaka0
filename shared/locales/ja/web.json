@@ -152,7 +152,7 @@
     },
     "grants": {
       "title": "アクセス権限",
-      "groupFollowHelp": "許可グループは自動で AI 有効；ここでは個人許可と拒否リストを管理",
+      "groupFollowHelp": "管理者と許可グループは自動で AI 有効；ここでは他の個人許可と拒否リストを管理",
       "private": "個人ユーザー",
       "userId": "Telegram ユーザー ID",
       "add": "権限を追加",

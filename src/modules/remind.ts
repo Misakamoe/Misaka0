@@ -93,6 +93,10 @@ export class RemindService {
     this.reschedule();
   }
 
+  refreshSchedule(): void {
+    this.reschedule();
+  }
+
   async stop(): Promise<void> {
     this.closed = true;
     if (this.timer) clearTimeout(this.timer);

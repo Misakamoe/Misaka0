@@ -96,7 +96,6 @@ export function EnvVarPanel({
           <div>
             <label htmlFor="ai-env-name">{t('ai.envVars.name')}</label>
             <input id="ai-env-name" className="mono" type="text" maxLength={64} value={draft.name} disabled={disabled || !isNew}
-              autoFocus={isNew}
               placeholder="GITHUB_TOKEN" autoComplete="off" autoCapitalize="characters" spellCheck={false}
               onChange={e => setDraft({ ...draft, name: e.target.value })}
               onBlur={e => setDraft({ ...draft, name: e.target.value.trim().toUpperCase() })} />
@@ -110,7 +109,6 @@ export function EnvVarPanel({
               </span>
             </label>
             <input id="ai-env-value" type="password" value={draft.value} disabled={disabled} autoComplete="new-password"
-              autoFocus={!isNew}
               placeholder={t(hasSavedValue ? 'moduleConfig.providerKeepPlaceholder' : 'ai.envVars.valuePlaceholder')}
               onChange={e => setDraft({ ...draft, value: e.target.value })} />
           </div>
