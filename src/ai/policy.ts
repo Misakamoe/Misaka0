@@ -93,6 +93,14 @@ export function aiPolicyDependencies(context: Pick<InvocationContext, 'actorId' 
     if (settings.speech.tts?.credentialRef) keys.push(`credential:${settings.speech.tts.credentialRef}`);
     if (settings.speech.stt?.presetId) keys.push(`preset:${settings.speech.stt.presetId}`);
     if (settings.speech.tts?.presetId) keys.push(`preset:${settings.speech.tts.presetId}`);
+    const sttProv = settings.speech.stt?.providerId
+      ? settings.providers.find(item => item.id === settings.speech?.stt?.providerId)
+      : undefined;
+    if (sttProv) keys.push(`provider:${sttProv.id}`, `credential:${sttProv.credentialRef}`);
+    const ttsProv = settings.speech.tts?.providerId
+      ? settings.providers.find(item => item.id === settings.speech?.tts?.providerId)
+      : undefined;
+    if (ttsProv) keys.push(`provider:${ttsProv.id}`, `credential:${ttsProv.credentialRef}`);
   }
   if (tools.some(tool => tool.startsWith('ai.history.'))) keys.push('crossSessionTools');
   if (tools.some(tool => aiConfigWriteToolSet.has(tool))) keys.push('allowConfigWrite');

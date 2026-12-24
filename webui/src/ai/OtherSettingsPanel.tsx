@@ -9,6 +9,8 @@ import { errorCode, validHttps } from '../api';
 import { MiuixSelect } from '../MiuixSelect';
 import { NumberInput } from '../NumberInput';
 
+const CUSTOM_ENDPOINT = '__custom__';
+
 export function OtherSettingsPanel({
   settings, credentials, disabled, clearSensitive, onDirty, onSave,
 }: {
@@ -27,9 +29,12 @@ export function OtherSettingsPanel({
   const initialAllowConfigWrite = Boolean(settings.tools?.allowConfigWrite);
   const initialRedactSecrets = Boolean(settings.privacy?.redactSecrets);
 
+  const defaultProviderChoice = settings.providers.find(p => p.enabled)?.id ?? settings.providers[0]?.id ?? CUSTOM_ENDPOINT;
+
   const initialStt = settings.speech?.stt;
   const initialSttMode: AiSttMode = initialStt?.mode ?? 'disabled';
   const initialSttPreset = initialStt?.presetId ?? settings.presets[0]?.id ?? '';
+  const initialSttProvider = initialStt?.providerId ?? (initialStt?.baseUrl ? CUSTOM_ENDPOINT : defaultProviderChoice);
   const initialSttBaseUrl = initialStt?.baseUrl ?? '';
   const initialSttModel = initialStt?.model ?? '';
   const initialSttLanguage = initialStt?.language ?? '';
@@ -39,6 +44,7 @@ export function OtherSettingsPanel({
   const initialTtsMode: AiTtsMode = initialTts?.mode ?? 'disabled';
   const initialTtsPolicy: AiTtsReplyPolicy = initialTts?.replyPolicy ?? 'voice_input';
   const initialTtsPreset = initialTts?.presetId ?? settings.presets[0]?.id ?? '';
+  const initialTtsProvider = initialTts?.providerId ?? (initialTts?.baseUrl ? CUSTOM_ENDPOINT : defaultProviderChoice);
   const initialTtsBaseUrl = initialTts?.baseUrl ?? '';
   const initialTtsModel = initialTts?.model ?? '';
   const initialTtsVoice = initialTts?.voice ?? '';
@@ -54,6 +60,7 @@ export function OtherSettingsPanel({
 
   const [sttMode, setSttMode] = useState<AiSttMode>(initialSttMode);
   const [sttPresetId, setSttPresetId] = useState(initialSttPreset);
+  const [sttProviderChoice, setSttProviderChoice] = useState(initialSttProvider);
   const [sttBaseUrl, setSttBaseUrl] = useState(initialSttBaseUrl);
   const [sttModel, setSttModel] = useState(initialSttModel);
   const [sttLanguage, setSttLanguage] = useState(initialSttLanguage);
@@ -63,6 +70,7 @@ export function OtherSettingsPanel({
   const [ttsMode, setTtsMode] = useState<AiTtsMode>(initialTtsMode);
   const [ttsPolicy, setTtsPolicy] = useState<AiTtsReplyPolicy>(initialTtsPolicy);
   const [ttsPresetId, setTtsPresetId] = useState(initialTtsPreset);
+  const [ttsProviderChoice, setTtsProviderChoice] = useState(initialTtsProvider);
   const [ttsBaseUrl, setTtsBaseUrl] = useState(initialTtsBaseUrl);
   const [ttsModel, setTtsModel] = useState(initialTtsModel);
   const [ttsVoice, setTtsVoice] = useState(initialTtsVoice);
@@ -82,11 +90,19 @@ export function OtherSettingsPanel({
   const hasSavedSttKey = credentials.some(item => item.ref === sttCredRef && item.hasValue);
   const hasSavedTtsKey = credentials.some(item => item.ref === ttsCredRef && item.hasValue);
 
+  const sttUsesCustom = sttProviderChoice === CUSTOM_ENDPOINT;
+  const ttsUsesCustom = ttsProviderChoice === CUSTOM_ENDPOINT;
+
   const speechDirty = Boolean(
     sttMode !== initialSttMode
     || hasTypedSttKey
     || (sttMode === 'preset' && (sttPresetId !== (initialStt?.presetId ?? '') || sttLanguage.trim() !== initialSttLanguage))
-    || (sttMode === 'openai-compatible' && (sttBaseUrl.trim() !== initialSttBaseUrl || sttModel.trim() !== initialSttModel || sttLanguage.trim() !== initialSttLanguage))
+    || (sttMode === 'openai-compatible' && (
+      sttProviderChoice !== (initialStt?.providerId ?? (initialStt?.baseUrl ? CUSTOM_ENDPOINT : ''))
+      || (sttUsesCustom && sttBaseUrl.trim() !== initialSttBaseUrl)
+      || sttModel.trim() !== initialSttModel
+      || sttLanguage.trim() !== initialSttLanguage
+    ))
     || ttsMode !== initialTtsMode
     || hasTypedTtsKey
     || (ttsMode !== 'disabled' && (
@@ -94,7 +110,11 @@ export function OtherSettingsPanel({
       || ttsVoice.trim() !== initialTtsVoice
       || Math.abs(ttsSpeed - initialTtsSpeed) > 0.001
       || (ttsMode === 'preset' && ttsPresetId !== (initialTts?.presetId ?? ''))
-      || (ttsMode === 'openai-compatible' && (ttsBaseUrl.trim() !== initialTtsBaseUrl || ttsModel.trim() !== initialTtsModel))
+      || (ttsMode === 'openai-compatible' && (
+        ttsProviderChoice !== (initialTts?.providerId ?? (initialTts?.baseUrl ? CUSTOM_ENDPOINT : ''))
+        || (ttsUsesCustom && ttsBaseUrl.trim() !== initialTtsBaseUrl)
+        || ttsModel.trim() !== initialTtsModel
+      ))
     )),
   );
 
@@ -125,7 +145,7 @@ export function OtherSettingsPanel({
       return;
     }
     if (sttMode === 'openai-compatible') {
-      if (!trimmedSttUrl || !validHttps(trimmedSttUrl)) {
+      if (sttUsesCustom && (!trimmedSttUrl || !validHttps(trimmedSttUrl))) {
         setFormError(t('ai.providers.invalidUrl'));
         return;
       }
@@ -133,7 +153,7 @@ export function OtherSettingsPanel({
         setFormError(t('ai.presets.invalidModel'));
         return;
       }
-      if (rawSttKey) {
+      if (sttUsesCustom && rawSttKey) {
         changes.push({ operation: 'replace', ref: sttCredRef, value: rawSttKey });
       }
     }
@@ -153,7 +173,7 @@ export function OtherSettingsPanel({
       return;
     }
     if (ttsMode === 'openai-compatible') {
-      if (!trimmedTtsUrl || !validHttps(trimmedTtsUrl)) {
+      if (ttsUsesCustom && (!trimmedTtsUrl || !validHttps(trimmedTtsUrl))) {
         setFormError(t('ai.providers.invalidUrl'));
         return;
       }
@@ -161,7 +181,7 @@ export function OtherSettingsPanel({
         setFormError(t('ai.presets.invalidModel'));
         return;
       }
-      if (rawTtsKey) {
+      if (ttsUsesCustom && rawTtsKey) {
         changes.push({ operation: 'replace', ref: ttsCredRef, value: rawTtsKey });
       }
     }
@@ -177,9 +197,13 @@ export function OtherSettingsPanel({
           ? { mode: 'preset', presetId: sttPresetId, ...(trimmedSttLang ? { language: trimmedSttLang } : {}) }
           : {
             mode: 'openai-compatible',
-            baseUrl: trimmedSttUrl,
             model: trimmedSttModel,
-            ...(rawSttKey || hasSavedSttKey ? { credentialRef: sttCredRef } : {}),
+            ...(sttUsesCustom
+              ? {
+                baseUrl: trimmedSttUrl,
+                ...(rawSttKey || hasSavedSttKey ? { credentialRef: sttCredRef } : {}),
+              }
+              : { providerId: sttProviderChoice }),
             ...(trimmedSttLang ? { language: trimmedSttLang } : {}),
           },
       tts: ttsMode === 'disabled'
@@ -201,9 +225,13 @@ export function OtherSettingsPanel({
             : {
               mode: 'openai-compatible',
               replyPolicy: ttsPolicy,
-              baseUrl: trimmedTtsUrl,
               model: trimmedTtsModel,
-              ...(rawTtsKey || hasSavedTtsKey ? { credentialRef: ttsCredRef } : {}),
+              ...(ttsUsesCustom
+                ? {
+                  baseUrl: trimmedTtsUrl,
+                  ...(rawTtsKey || hasSavedTtsKey ? { credentialRef: ttsCredRef } : {}),
+                }
+                : { providerId: ttsProviderChoice }),
               ...(trimmedTtsVoice ? { voice: trimmedTtsVoice } : {}),
               ...(Math.abs(clampedSpeed - 1) > 0.001 ? { speed: clampedSpeed } : {}),
             },
@@ -262,6 +290,14 @@ export function OtherSettingsPanel({
     label: `${preset.id} (${preset.model})`,
   }));
 
+  const speechSourceOptions = [
+    ...settings.providers.map(provider => ({
+      value: provider.id,
+      label: `${provider.id} (${provider.baseUrl})`,
+    })),
+    { value: CUSTOM_ENDPOINT, label: t('ai.speech.customEndpoint') },
+  ];
+
   return <form noValidate onSubmit={event => void submit(event)}>
     <h2>{t('ai.other.title')}</h2>
     {formError && <p role="alert" className="notice error">{formError}</p>}
@@ -304,8 +340,8 @@ export function OtherSettingsPanel({
           <MiuixSelect id="ai-speech-stt-mode" value={sttMode} disabled={disabled}
             options={[
               { value: 'disabled', label: t('ai.speech.sttModes.disabled') },
-              { value: 'preset', label: t('ai.speech.sttModes.preset') },
               { value: 'openai-compatible', label: t('ai.speech.sttModes.openai-compatible') },
+              { value: 'preset', label: t('ai.speech.sttModes.preset') },
             ]}
             onChange={value => setSttMode(value as AiSttMode)} />
         </div>
@@ -318,22 +354,31 @@ export function OtherSettingsPanel({
         </div>}
         {sttMode === 'openai-compatible' && <>
           <div>
-            <label htmlFor="ai-speech-stt-url">{t('ai.speech.baseUrl')}</label>
-            <input id="ai-speech-stt-url" type="url" value={sttBaseUrl} disabled={disabled}
-              placeholder="https://api.groq.com/openai/v1"
-              onChange={event => setSttBaseUrl(event.target.value)} />
+            <label htmlFor="ai-speech-stt-source">{t('ai.speech.source')}</label>
+            <MiuixSelect id="ai-speech-stt-source" value={sttProviderChoice} disabled={disabled}
+              options={speechSourceOptions}
+              onChange={setSttProviderChoice} />
+            {!sttUsesCustom && <p className="help" style={{ marginTop: 6 }}>{t('ai.speech.providerHint')}</p>}
           </div>
+          {sttUsesCustom && <>
+            <div>
+              <label htmlFor="ai-speech-stt-url">{t('ai.speech.baseUrl')}</label>
+              <input id="ai-speech-stt-url" type="url" value={sttBaseUrl} disabled={disabled}
+                placeholder="https://openrouter.ai/api/v1"
+                onChange={event => setSttBaseUrl(event.target.value)} />
+            </div>
+            <div>
+              <label htmlFor="ai-speech-stt-key">{t('ai.speech.apiKey')}</label>
+              <input ref={sttKeyRef} id="ai-speech-stt-key" type="password" autoComplete="off" disabled={disabled}
+                placeholder={hasSavedSttKey ? t('ai.providers.keyKeepPlaceholder') : t('ai.providers.keyPlaceholder')}
+                onChange={event => setHasTypedSttKey(event.target.value.trim().length > 0)} />
+            </div>
+          </>}
           <div>
             <label htmlFor="ai-speech-stt-model">{t('ai.speech.model')}</label>
             <input id="ai-speech-stt-model" type="text" value={sttModel} disabled={disabled}
-              placeholder="whisper-large-v3-turbo"
+              placeholder="fish-audio/transcribe-2-pro:free"
               onChange={event => setSttModel(event.target.value)} />
-          </div>
-          <div>
-            <label htmlFor="ai-speech-stt-key">{t('ai.speech.apiKey')}</label>
-            <input ref={sttKeyRef} id="ai-speech-stt-key" type="password" autoComplete="off" disabled={disabled}
-              placeholder={hasSavedSttKey ? t('ai.providers.keyKeepPlaceholder') : t('ai.providers.keyPlaceholder')}
-              onChange={event => setHasTypedSttKey(event.target.value.trim().length > 0)} />
           </div>
         </>}
         {sttMode !== 'disabled' && <div>
@@ -351,8 +396,8 @@ export function OtherSettingsPanel({
             options={[
               { value: 'disabled', label: t('ai.speech.ttsModes.disabled') },
               { value: 'edge', label: t('ai.speech.ttsModes.edge') },
-              { value: 'preset', label: t('ai.speech.ttsModes.preset') },
               { value: 'openai-compatible', label: t('ai.speech.ttsModes.openai-compatible') },
+              { value: 'preset', label: t('ai.speech.ttsModes.preset') },
             ]}
             onChange={value => setTtsMode(value as AiTtsMode)} />
         </div>
@@ -374,28 +419,37 @@ export function OtherSettingsPanel({
         </div>}
         {ttsMode === 'openai-compatible' && <>
           <div>
-            <label htmlFor="ai-speech-tts-url">{t('ai.speech.baseUrl')}</label>
-            <input id="ai-speech-tts-url" type="url" value={ttsBaseUrl} disabled={disabled}
-              placeholder="https://api.openai.com/v1"
-              onChange={event => setTtsBaseUrl(event.target.value)} />
+            <label htmlFor="ai-speech-tts-source">{t('ai.speech.source')}</label>
+            <MiuixSelect id="ai-speech-tts-source" value={ttsProviderChoice} disabled={disabled}
+              options={speechSourceOptions}
+              onChange={setTtsProviderChoice} />
+            {!ttsUsesCustom && <p className="help" style={{ marginTop: 6 }}>{t('ai.speech.providerHint')}</p>}
           </div>
+          {ttsUsesCustom && <>
+            <div>
+              <label htmlFor="ai-speech-tts-url">{t('ai.speech.baseUrl')}</label>
+              <input id="ai-speech-tts-url" type="url" value={ttsBaseUrl} disabled={disabled}
+                placeholder="https://openrouter.ai/api/v1"
+                onChange={event => setTtsBaseUrl(event.target.value)} />
+            </div>
+            <div>
+              <label htmlFor="ai-speech-tts-key">{t('ai.speech.apiKey')}</label>
+              <input ref={ttsKeyRef} id="ai-speech-tts-key" type="password" autoComplete="off" disabled={disabled}
+                placeholder={hasSavedTtsKey ? t('ai.providers.keyKeepPlaceholder') : t('ai.providers.keyPlaceholder')}
+                onChange={event => setHasTypedTtsKey(event.target.value.trim().length > 0)} />
+            </div>
+          </>}
           <div>
             <label htmlFor="ai-speech-tts-model">{t('ai.speech.model')}</label>
             <input id="ai-speech-tts-model" type="text" value={ttsModel} disabled={disabled}
-              placeholder="tts-1"
+              placeholder="fish-audio/s3-pro:free"
               onChange={event => setTtsModel(event.target.value)} />
-          </div>
-          <div>
-            <label htmlFor="ai-speech-tts-key">{t('ai.speech.apiKey')}</label>
-            <input ref={ttsKeyRef} id="ai-speech-tts-key" type="password" autoComplete="off" disabled={disabled}
-              placeholder={hasSavedTtsKey ? t('ai.providers.keyKeepPlaceholder') : t('ai.providers.keyPlaceholder')}
-              onChange={event => setHasTypedTtsKey(event.target.value.trim().length > 0)} />
           </div>
         </>}
         {ttsMode !== 'disabled' && <div>
           <label htmlFor="ai-speech-tts-voice">{t('ai.speech.voice')}</label>
           <input id="ai-speech-tts-voice" type="text" value={ttsVoice} disabled={disabled}
-            placeholder={ttsMode === 'edge' ? 'zh-CN-XiaoxiaoNeural' : ttsMode === 'openai-compatible' ? 'alloy' : 'Kore'}
+            placeholder={ttsMode === 'edge' ? 'zh-CN-XiaoxiaoNeural' : ttsMode === 'openai-compatible' ? '' : 'Kore'}
             onChange={event => setTtsVoice(event.target.value)} />
           <p className="help" style={{ marginTop: 6 }}>{t(ttsMode === 'edge' ? 'ai.speech.edgeVoiceHelp' : 'ai.speech.voiceHelp')}</p>
         </div>}
@@ -452,6 +506,7 @@ export function OtherSettingsPanel({
           setRedactSecrets(initialRedactSecrets);
           setSttMode(initialSttMode);
           setSttPresetId(initialSttPreset);
+          setSttProviderChoice(initialSttProvider);
           setSttBaseUrl(initialSttBaseUrl);
           setSttModel(initialSttModel);
           setSttLanguage(initialSttLanguage);
@@ -460,6 +515,7 @@ export function OtherSettingsPanel({
           setTtsMode(initialTtsMode);
           setTtsPolicy(initialTtsPolicy);
           setTtsPresetId(initialTtsPreset);
+          setTtsProviderChoice(initialTtsProvider);
           setTtsBaseUrl(initialTtsBaseUrl);
           setTtsModel(initialTtsModel);
           setTtsVoice(initialTtsVoice);

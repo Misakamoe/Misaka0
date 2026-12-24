@@ -195,41 +195,71 @@ function endpointPath(baseUrl: string, suffix: string): string {
   return url.toString();
 }
 
+function isOpenRouterHost(url: URL): boolean {
+  const host = url.hostname.toLowerCase();
+  return host === 'openrouter.ai' || host.endsWith('.openrouter.ai');
+}
+
+function audioFormatExt(mimeType: string): string {
+  switch (mimeType.toLowerCase()) {
+    case 'audio/ogg': return 'ogg';
+    case 'audio/wav':
+    case 'audio/x-wav': return 'wav';
+    case 'audio/flac': return 'flac';
+    case 'audio/mp4': return 'm4a';
+    case 'audio/aac': return 'aac';
+    default: return 'mp3';
+  }
+}
+
 export async function transcribeOpenAiCompatible(
   audio: { bytes: Uint8Array; mimeType: string; filename?: string },
-  config: { baseUrl: string; model: string; apiKey?: string; language?: string },
+  config: { baseUrl: string; model: string; apiKey?: string; language?: string; headers?: Record<string, string> },
   signal: AbortSignal,
   deps?: SpeechTransportDeps,
 ): Promise<string> {
   if (!audio.bytes.byteLength || audio.bytes.byteLength > MAX_AUDIO_INPUT_BYTES) throw new AppError('CAPACITY');
   const combined = AbortSignal.any([signal, AbortSignal.timeout(HTTP_SPEECH_TIMEOUT_MS)]);
   const targetUrl = endpointPath(config.baseUrl, '/audio/transcriptions');
-  await assertPublicHttps(targetUrl, combined, deps);
+  const parsedUrl = await assertPublicHttps(targetUrl, combined, deps);
 
-  const ext = audio.mimeType === 'audio/ogg' ? 'ogg'
-    : audio.mimeType === 'audio/wav' || audio.mimeType === 'audio/x-wav' ? 'wav'
-      : audio.mimeType === 'audio/flac' ? 'flac'
-        : audio.mimeType === 'audio/mp4' ? 'm4a'
-          : 'mp3';
-  const filename = audio.filename && audio.filename.includes('.') ? audio.filename : `voice.${ext}`;
-  const form = new FormData();
-  const copy = new Uint8Array(audio.bytes.byteLength);
-  copy.set(audio.bytes);
-  form.set('file', new Blob([copy], { type: audio.mimeType }), filename);
-  form.set('model', config.model);
-  form.set('response_format', 'json');
-  if (config.language) form.set('language', config.language);
+  const ext = audioFormatExt(audio.mimeType);
+  const baseHeaders: Record<string, string> = { ...(config.headers ?? {}), accept: 'application/json' };
+  if (config.apiKey) baseHeaders.authorization = `Bearer ${config.apiKey}`;
 
-  const headers: Record<string, string> = { accept: 'application/json' };
-  if (config.apiKey) headers.authorization = `Bearer ${config.apiKey}`;
-
-  const response = await (deps?.fetch ?? fetch)(targetUrl, {
-    method: 'POST',
-    headers,
-    body: form,
-    redirect: 'error',
-    signal: combined,
-  });
+  let response: Response;
+  if (isOpenRouterHost(parsedUrl)) {
+    // OpenRouter /api/v1/audio/transcriptions uses JSON with base64 input_audio
+    const data = Buffer.from(audio.bytes.buffer, audio.bytes.byteOffset, audio.bytes.byteLength).toString('base64');
+    response = await (deps?.fetch ?? fetch)(targetUrl, {
+      method: 'POST',
+      headers: { ...baseHeaders, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model: config.model,
+        input_audio: { data, format: ext },
+        response_format: 'json',
+        ...(config.language ? { language: config.language } : {}),
+      }),
+      redirect: 'error',
+      signal: combined,
+    });
+  } else {
+    const filename = audio.filename && audio.filename.includes('.') ? audio.filename : `voice.${ext}`;
+    const form = new FormData();
+    const copy = new Uint8Array(audio.bytes.byteLength);
+    copy.set(audio.bytes);
+    form.set('file', new Blob([copy], { type: audio.mimeType }), filename);
+    form.set('model', config.model);
+    form.set('response_format', 'json');
+    if (config.language) form.set('language', config.language);
+    response = await (deps?.fetch ?? fetch)(targetUrl, {
+      method: 'POST',
+      headers: baseHeaders,
+      body: form,
+      redirect: 'error',
+      signal: combined,
+    });
+  }
   if (response.status === 401 || response.status === 403) throw new AppError('AI_PROVIDER_AUTH');
   if (response.status === 429) throw new AppError('AI_PROVIDER_QUOTA');
   if (!response.ok) throw new AppError('UNAVAILABLE');
@@ -249,7 +279,7 @@ export async function transcribeOpenAiCompatible(
 
 export async function synthesizeOpenAiCompatible(
   text: string,
-  config: { baseUrl: string; model: string; voice: string; apiKey?: string; speed?: number },
+  config: { baseUrl: string; model: string; voice?: string; apiKey?: string; speed?: number; headers?: Record<string, string> },
   signal: AbortSignal,
   deps?: SpeechTransportDeps,
 ): Promise<{ bytes: Buffer; mimeType: string }> {
@@ -257,10 +287,11 @@ export async function synthesizeOpenAiCompatible(
   if (!input) throw new AppError('INVALID_INPUT');
   const combined = AbortSignal.any([signal, AbortSignal.timeout(HTTP_SPEECH_TIMEOUT_MS)]);
   const targetUrl = endpointPath(config.baseUrl, '/audio/speech');
-  await assertPublicHttps(targetUrl, combined, deps);
+  const parsedUrl = await assertPublicHttps(targetUrl, combined, deps);
 
-  const headers: Record<string, string> = { 'content-type': 'application/json' };
+  const headers: Record<string, string> = { ...(config.headers ?? {}), 'content-type': 'application/json' };
   if (config.apiKey) headers.authorization = `Bearer ${config.apiKey}`;
+  const effectiveVoice = config.voice?.trim() || (parsedUrl.hostname.toLowerCase() === 'api.openai.com' ? 'alloy' : undefined);
 
   const response = await (deps?.fetch ?? fetch)(targetUrl, {
     method: 'POST',
@@ -268,7 +299,7 @@ export async function synthesizeOpenAiCompatible(
     body: JSON.stringify({
       model: config.model,
       input,
-      voice: config.voice,
+      ...(effectiveVoice ? { voice: effectiveVoice } : {}),
       response_format: 'mp3',
       ...(config.speed !== undefined ? { speed: config.speed } : {}),
     }),

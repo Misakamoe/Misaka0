@@ -2125,6 +2125,26 @@ export class AiService implements AiTelegramPort {
     await this.automations?.invalidatePolicy().catch(() => undefined);
   }
 
+  private resolveSpeechEndpoint(
+    settings: AiSettings,
+    cfg: { providerId?: string; baseUrl?: string; credentialRef?: string },
+  ): { baseUrl: string; apiKey?: string; headers?: Record<string, string> } | undefined {
+    if (cfg.providerId) {
+      const prov = settings.providers.find(item => item.id === cfg.providerId && item.enabled);
+      if (!prov) return undefined;
+      return {
+        baseUrl: prov.baseUrl,
+        apiKey: this.credential(prov.credentialRef),
+        ...(prov.headers ? { headers: prov.headers } : {}),
+      };
+    }
+    if (!cfg.baseUrl) return undefined;
+    return {
+      baseUrl: cfg.baseUrl,
+      ...(cfg.credentialRef ? { apiKey: this.credential(cfg.credentialRef) } : {}),
+    };
+  }
+
   private hasConfiguredStt(settings: AiSettings): boolean {
     const stt = settings.speech?.stt;
     if (!stt || stt.mode === 'disabled') return false;
@@ -2134,7 +2154,9 @@ export class AiService implements AiTelegramPort {
       if (!preset) return false;
       return settings.providers.some(item => item.id === preset.providerId && item.enabled);
     }
-    return Boolean(stt.baseUrl && stt.model);
+    if (!stt.model) return false;
+    if (stt.providerId) return settings.providers.some(item => item.id === stt.providerId && item.enabled);
+    return Boolean(stt.baseUrl);
   }
 
   private hasConfiguredTts(settings: AiSettings): boolean {
@@ -2147,7 +2169,9 @@ export class AiService implements AiTelegramPort {
       if (!preset) return false;
       return settings.providers.some(item => item.id === preset.providerId && item.enabled);
     }
-    return Boolean(tts.baseUrl && tts.model);
+    if (!tts.model) return false;
+    if (tts.providerId) return settings.providers.some(item => item.id === tts.providerId && item.enabled);
+    return Boolean(tts.baseUrl);
   }
 
   private async transcribeInputAudio(
@@ -2160,11 +2184,12 @@ export class AiService implements AiTelegramPort {
     const { transcodeAudio, transcribeOpenAiCompatible } = await import('./speech.js');
 
     if (stt.mode === 'openai-compatible') {
-      if (!stt.baseUrl || !stt.model) throw new AppError('UNAVAILABLE');
-      const apiKey = stt.credentialRef ? this.credential(stt.credentialRef) : undefined;
+      if (!stt.model) throw new AppError('UNAVAILABLE');
+      const endpoint = this.resolveSpeechEndpoint(settings, stt);
+      if (!endpoint) throw new AppError('UNAVAILABLE');
       return transcribeOpenAiCompatible(
         { bytes: audio.bytes, mimeType: audio.mimeType, filename: audio.name },
-        { baseUrl: stt.baseUrl, model: stt.model, apiKey, language: stt.language },
+        { baseUrl: endpoint.baseUrl, model: stt.model, apiKey: endpoint.apiKey, headers: endpoint.headers, language: stt.language },
         signal,
       );
     }
@@ -2218,13 +2243,15 @@ export class AiService implements AiTelegramPort {
       const voice = voiceOverride?.trim() || tts.voice || defaultEdgeVoice(language);
       raw = await synthesizeEdgeTts(text, { voice, speed: tts.speed }, signal);
     } else if (tts.mode === 'openai-compatible') {
-      if (!tts.baseUrl || !tts.model) throw new AppError('UNAVAILABLE');
-      const apiKey = tts.credentialRef ? this.credential(tts.credentialRef) : undefined;
+      if (!tts.model) throw new AppError('UNAVAILABLE');
+      const endpoint = this.resolveSpeechEndpoint(settings, tts);
+      if (!endpoint) throw new AppError('UNAVAILABLE');
       raw = await synthesizeOpenAiCompatible(text, {
-        baseUrl: tts.baseUrl,
+        baseUrl: endpoint.baseUrl,
         model: tts.model,
-        voice: voiceOverride?.trim() || tts.voice || 'alloy',
-        apiKey,
+        voice: voiceOverride?.trim() || tts.voice,
+        apiKey: endpoint.apiKey,
+        headers: endpoint.headers,
         speed: tts.speed,
       }, signal);
     } else {

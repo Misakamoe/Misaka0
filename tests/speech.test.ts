@@ -139,4 +139,49 @@ describe('speech utilities, Edge TTS, OpenAI-compatible STT/TTS, and ffmpeg tran
     expect(ttsAudio.mimeType).toBe('audio/mpeg');
     expect(ttsAudio.bytes.toString('ascii')).toBe('ID3TESTMP3');
   });
+
+  it('auto-adapts OpenRouter JSON input_audio for STT and omits voice when unset for Fish Audio TTS', async () => {
+    const sttText = await transcribeOpenAiCompatible(
+      { bytes: Buffer.from('OggSfake'), mimeType: 'audio/ogg', filename: 'voice.ogg' },
+      { baseUrl: 'https://openrouter.ai/api/v1', model: 'fish-audio/transcribe-2-pro:free', apiKey: 'sk-or-test', headers: { 'HTTP-Referer': 'https://bot.example.com' } },
+      AbortSignal.timeout(5000),
+      {
+        fetch: async (url, init) => {
+          expect(String(url)).toBe('https://openrouter.ai/api/v1/audio/transcriptions');
+          const headers = init?.headers as Record<string, string>;
+          expect(headers.authorization).toBe('Bearer sk-or-test');
+          expect(headers['HTTP-Referer']).toBe('https://bot.example.com');
+          expect(headers['content-type']).toBe('application/json');
+          const body = JSON.parse(String(init?.body)) as { model: string; input_audio: { data: string; format: string } };
+          expect(body.model).toBe('fish-audio/transcribe-2-pro:free');
+          expect(body.input_audio.format).toBe('ogg');
+          expect(Buffer.from(body.input_audio.data, 'base64').toString('ascii')).toBe('OggSfake');
+          return new Response(JSON.stringify({ text: '御坂网络测试' }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        },
+      },
+    );
+    expect(sttText).toBe('御坂网络测试');
+
+    const ttsAudio = await synthesizeOpenAiCompatible(
+      '你好世界',
+      { baseUrl: 'https://openrouter.ai/api/v1', model: 'fish-audio/s3-pro:free', apiKey: 'sk-or-test' },
+      AbortSignal.timeout(5000),
+      {
+        fetch: async (url, init) => {
+          expect(String(url)).toBe('https://openrouter.ai/api/v1/audio/speech');
+          const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+          expect(body.model).toBe('fish-audio/s3-pro:free');
+          expect(body.voice).toBeUndefined();
+          return new Response(Buffer.from('ID3FISH'), {
+            status: 200,
+            headers: { 'content-type': 'audio/mpeg' },
+          });
+        },
+      },
+    );
+    expect(ttsAudio.bytes.toString('ascii')).toBe('ID3FISH');
+  });
 });

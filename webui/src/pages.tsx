@@ -472,16 +472,22 @@ export function GroupsPage({ onDirty, timeZone = DEFAULT_BOT_TIME_ZONE }: { onDi
 }
 
 export function SettingsPage({ onDirty, onSaved, timeZone = DEFAULT_BOT_TIME_ZONE }: { onDirty(value: boolean): void; onSaved(preference: Preference): void; timeZone?: string }) {
+  const { t } = useTranslation();
   const [preferencesDirty, setPreferencesDirty] = useState(false);
   const [coreDirty, setCoreDirty] = useState(false);
   const [mcpDirty, setMcpDirty] = useState(false);
   useEffect(() => { onDirty(preferencesDirty || coreDirty || mcpDirty); }, [preferencesDirty, coreDirty, mcpDirty, onDirty]);
   return <div className="settings-stack">
-    <section aria-labelledby="preferences-card-title">
-      <PreferencesPage onDirty={setPreferencesDirty} onSaved={onSaved} />
-    </section>
-    <section aria-labelledby="core-card-title">
-      <CoreSettings onDirty={setCoreDirty} />
+    <section aria-labelledby="language-settings-title">
+      <div className="preferences-form">
+        <div className="settings-card-heading">
+          <h2 id="language-settings-title">{t('settings.languageCardTitle')}</h2>
+          <p className="help">{t('settings.languageCardDescription')}</p>
+        </div>
+        <PreferencesPage onDirty={setPreferencesDirty} onSaved={onSaved} />
+        <hr className="settings-divider" />
+        <CoreSettings onDirty={setCoreDirty} />
+      </div>
     </section>
     <section aria-labelledby="mcp-server-card-title">
       <McpServerPanel onDirty={setMcpDirty} />
@@ -533,8 +539,9 @@ function CoreSettings({ onDirty }: { onDirty(value: boolean): void }) {
     }
   }
   return <>
-    <form className="preferences-form" onSubmit={(event) => { void save(event); }}>
-      <div className="settings-card-heading"><h2 id="core-card-title">{t('settings.title')}</h2><p className="help">{t('settings.description')}</p></div>
+    <form className="settings-subsection" onSubmit={(event) => { void save(event); }}>
+      <h3 id="core-card-title">{t('settings.title')}</h3>
+      <p className="help">{t('settings.description')}</p>
       {error && <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p>{error === 'CONFLICT' && <button type="button" onClick={() => setVersion((v) => v + 1)}>{t('common:actions.refresh')}</button>}</div>}
       {saved && <TransientStatus>{t('state.saved')}</TransientStatus>}
       <MiuixSelect id="core-default-language" value={defaultLanguage} disabled={busy} ariaLabel={t('settings.defaultLanguage')} ariaDescribedBy="core-default-language-help"
@@ -635,14 +642,15 @@ function PreferenceForm({ initial, onDirty, onSaved }: { initial: Preference; on
   const [error, setError] = useState<string>();
   const [saved, setSaved] = useState(false);
   const dirty = language !== preference.language;
-  return <form className="preferences-form" onSubmit={(event) => {
+  return <form className="settings-subsection" onSubmit={(event) => {
     event.preventDefault(); if (busy) return;
     setBusy(true); setSaved(false); setError(undefined);
     void query<Preference>('/api/preferences', 'PUT', { language }, preferenceSchema).then((next) => {
       setPreference(next); onDirty(false); setSaved(true); onSaved(next);
     }).catch((failure: unknown) => setError(errorCode(failure))).finally(() => setBusy(false));
   }}>
-    <div className="settings-card-heading"><h2 id="preferences-card-title">{t('preferences.title')}</h2><p className="help">{t('preferences.description')}</p></div>
+    <h3 id="preferences-card-title">{t('preferences.title')}</h3>
+    <p className="help">{t('preferences.description')}</p>
     {error && <p role="alert" className="notice error">{t(`common:errors.${error}`)}</p>}
     {saved && <TransientStatus delay={8000}>{t(preference.menuSynced ? 'state.saved' : 'preferences.menuPending')}</TransientStatus>}
     <MiuixSelect id="language-preference" value={language} disabled={busy} ariaLabel={t('preferences.language')} ariaDescribedBy="language-help" options={languagePreferences.map((value) => ({ value, label: t(`common:languages.${value}`) }))} onChange={(next) => { const nextLang = next as LanguagePreference; setLanguage(nextLang); onDirty(nextLang !== preference.language); setSaved(false); }} />

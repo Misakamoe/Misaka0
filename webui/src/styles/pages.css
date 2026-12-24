@@ -726,6 +726,14 @@ details > summary + * {
   padding: 24px 26px;
   border-radius: var(--radius-md);
 }
+.settings-divider {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 22px 0;
+}
+.settings-subsection { margin: 0; }
+.settings-subsection h3 { font-size: .92rem; font-weight: 620; margin: 0 0 6px; }
+.settings-subsection > .help { margin-top: 0; margin-bottom: 12px; }
 fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .schema-field { margin-bottom: 20px; }
 .module-card-main {

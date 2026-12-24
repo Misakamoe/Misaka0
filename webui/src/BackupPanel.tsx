@@ -169,9 +169,9 @@ export function BackupPanel({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: s
         <p className="help">{t('backup.description')}</p>
       </div>
 
-      <form className="log-line" onSubmit={event => { void handleExport(event); }}>
+      <form className="settings-subsection" onSubmit={event => { void handleExport(event); }}>
         <h3>{t('backup.exportTitle')}</h3>
-        <p className="help" style={{ marginBottom: 12 }}>{t('backup.exportHelp')}</p>
+        <p className="help">{t('backup.exportHelp')}</p>
         {exportError && <p role="alert" className="notice error">{exportError}</p>}
         {exportNotice && <TransientStatus delay={10000}>{exportNotice}</TransientStatus>}
         <div className="ai-form-grid">
@@ -220,9 +220,11 @@ export function BackupPanel({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: s
         </div>
       </form>
 
-      <form className="log-line" style={{ marginTop: 18 }} onSubmit={event => { void handleInspect(event); }}>
+      <hr className="settings-divider" />
+
+      <form className="settings-subsection" onSubmit={event => { void handleInspect(event); }}>
         <h3>{t('backup.importTitle')}</h3>
-        <p className="help" style={{ marginBottom: 12 }}>{t('backup.importHelp')}</p>
+        <p className="help">{t('backup.importHelp')}</p>
         {importError && <p role="alert" className="notice error">{importError}</p>}
         {restored && <div className="notice" role="status">
           <p>{t('backup.restoreDone', { snapshot: restored.preRestoreDir })}</p>

@@ -837,15 +837,15 @@
       "sttMode": "音声認識（STT）",
       "sttModes": {
         "disabled": "無効（音声対応のメインモデルのみ）",
-        "preset": "既存プリセットを紐付け（OpenRouter / Gemini）",
-        "openai-compatible": "OpenAI 互換 API（/audio/transcriptions）"
+        "openai-compatible": "専用音声 API（/audio/transcriptions・OpenRouter Fish Audio / Groq Whisper）",
+        "preset": "マルチモーダル会話プリセットを紐付け（チャット API・Gemini Flash など）"
       },
       "ttsMode": "音声合成（TTS）",
       "ttsModes": {
         "disabled": "無効",
         "edge": "Edge TTS（キー不要・無料フォールバック）",
-        "preset": "既存プリセットを紐付け（Gemini TTS など）",
-        "openai-compatible": "OpenAI 互換 API（/audio/speech）"
+        "openai-compatible": "専用音声 API（/audio/speech・OpenRouter Fish Audio S3 / OpenAI）",
+        "preset": "マルチモーダル会話プリセットを紐付け（チャット API・Gemini TTS など）"
       },
       "ttsReplyPolicy": "音声返信トリガー",
       "ttsPolicies": {
@@ -861,9 +861,12 @@
       "languageHint": "言語ヒント（任意）",
       "voice": "話者・ボイス名（任意）",
       "edgeVoiceHelp": "空欄時は会話言語に合わせて自動選択されます（例: ja-JP-NanamiNeural / zh-CN-XiaoxiaoNeural / en-US-JennyNeural）。",
-      "voiceHelp": "空欄時はデフォルト話者を使用します（例: OpenAI alloy またはプリセット設定）。",
+      "voiceHelp": "空欄時はモデルのデフォルト話者を使用します（Fish Audio などは空欄推奨、OpenAI は alloy）。",
       "speed": "読み上げ速度 (0.5–2.0)",
-      "presetRequired": "紐付けるモデルプリセットを選択してください"
+      "presetRequired": "紐付けるモデルプリセットを選択してください",
+      "source": "プロバイダー / エンドポイント",
+      "customEndpoint": "カスタム URL と API キーを手動入力（Groq / SiliconFlow など）",
+      "providerHint": "選択したプロバイダーの URL・API キー・カスタムヘッダーをそのまま再利用します。モデル ID のみ入力してください。"
     }
   },
   "auth": {
@@ -945,7 +948,9 @@
     "title": "基本設定",
     "description": "Bot の既定言語を設定します",
     "defaultLanguage": "既定言語",
-    "defaultLanguageHelp": "グループ通知および既定 UI 言語に使用されます"
+    "defaultLanguageHelp": "グループ通知および既定 UI 言語に使用されます",
+    "languageCardTitle": "言語設定",
+    "languageCardDescription": "個人インターフェース言語とボット全体のデフォルト言語を管理します"
   },
   "modules": {
     "empty": "モジュールなし",

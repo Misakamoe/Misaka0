@@ -179,6 +179,7 @@ export type AiTtsReplyPolicy = z.infer<typeof aiTtsReplyPolicySchema>;
 export const aiSpeechSttSchema = z.strictObject({
   mode: aiSttModeSchema.default('disabled'),
   presetId: name.optional(),
+  providerId: name.optional(),
   baseUrl: aiEndpointSchema.optional(),
   model: z.string().min(1).max(256).regex(/^[^\s\p{Cc}]+$/u).optional(),
   credentialRef: aiCredentialRefSchema.optional(),
@@ -188,6 +189,7 @@ export const aiSpeechTtsSchema = z.strictObject({
   mode: aiTtsModeSchema.default('disabled'),
   replyPolicy: aiTtsReplyPolicySchema.default('voice_input'),
   presetId: name.optional(),
+  providerId: name.optional(),
   baseUrl: aiEndpointSchema.optional(),
   model: z.string().min(1).max(256).regex(/^[^\s\p{Cc}]+$/u).optional(),
   credentialRef: aiCredentialRefSchema.optional(),
@@ -251,6 +253,8 @@ export const aiSettingsSchema = z.strictObject({
     || Boolean(settings.defaultPresetId && !presets.has(settings.defaultPresetId))
     || Boolean(settings.speech?.stt?.presetId && !presets.has(settings.speech.stt.presetId))
     || Boolean(settings.speech?.tts?.presetId && !presets.has(settings.speech.tts.presetId))
+    || Boolean(settings.speech?.stt?.providerId && !providers.has(settings.speech.stt.providerId))
+    || Boolean(settings.speech?.tts?.providerId && !providers.has(settings.speech.tts.providerId))
     || settings.grants.some(item => Boolean(item.presetId && !presets.has(item.presetId)))
     || (searchEngine === 'deepseek' && settings.search?.providerId && !providers.has(settings.search.providerId))) context.addIssue({ code: 'custom', message: 'INVALID_INPUT' });
   for (const preset of settings.presets) {

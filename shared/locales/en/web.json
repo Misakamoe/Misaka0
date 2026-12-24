@@ -836,16 +836,16 @@
       "help": "Bind an existing model preset (such as OpenRouter free audio models or Gemini), an OpenAI-compatible speech endpoint (Groq Whisper / SiliconFlow SenseVoice), or use keyless Edge TTS as a free fallback.",
       "sttMode": "Speech-to-Text (STT)",
       "sttModes": {
-        "disabled": "Disabled (native audio presets only)",
-        "preset": "Bind existing model preset (OpenRouter / Gemini)",
-        "openai-compatible": "OpenAI-compatible API (/audio/transcriptions)"
+        "disabled": "Disabled (native audio chat presets only)",
+        "openai-compatible": "Dedicated speech API (/audio/transcriptions · OpenRouter Fish Audio / Groq Whisper)",
+        "preset": "Bind multimodal chat preset (chat API · e.g. Gemini Flash)"
       },
       "ttsMode": "Text-to-Speech (TTS)",
       "ttsModes": {
         "disabled": "Disabled",
         "edge": "Edge TTS (Keyless · Free fallback)",
-        "preset": "Bind existing model preset (e.g. Gemini TTS)",
-        "openai-compatible": "OpenAI-compatible API (/audio/speech)"
+        "openai-compatible": "Dedicated speech API (/audio/speech · OpenRouter Fish Audio S3 / OpenAI)",
+        "preset": "Bind multimodal chat preset (chat API · e.g. Gemini TTS)"
       },
       "ttsReplyPolicy": "Voice reply trigger",
       "ttsPolicies": {
@@ -861,9 +861,12 @@
       "languageHint": "Language hint (optional)",
       "voice": "Voice name (optional)",
       "edgeVoiceHelp": "Leave empty to match chat language automatically (e.g. en-US-JennyNeural, zh-CN-XiaoxiaoNeural, ja-JP-NanamiNeural).",
-      "voiceHelp": "Leave empty to use default voice (e.g. OpenAI alloy or preset voice).",
+      "voiceHelp": "Leave empty to use the model default voice (recommended for Fish Audio; OpenAI defaults to alloy).",
       "speed": "Speed (0.5–2.0)",
-      "presetRequired": "Select a model preset to bind first."
+      "presetRequired": "Select a model preset to bind first.",
+      "source": "Provider / Endpoint Source",
+      "customEndpoint": "Custom endpoint & API key (e.g. Groq / SiliconFlow)",
+      "providerHint": "Automatically reuses this provider’s Base URL, API key, and custom headers — just enter the model ID."
     }
   },
   "auth": {
@@ -947,7 +950,9 @@
     "title": "Settings",
     "description": "Configure default bot language.",
     "defaultLanguage": "Default language",
-    "defaultLanguageHelp": "Used for group notices and default UI language."
+    "defaultLanguageHelp": "Used for group notices and default UI language.",
+    "languageCardTitle": "Language Settings",
+    "languageCardDescription": "Manage your personal interface language and the bot default fallback language"
   },
   "modules": {
     "empty": "No modules",

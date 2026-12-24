@@ -193,16 +193,22 @@ function buildAiDiagnostics(
     const p = stt.presetId ? settings.presets.find(item => item.id === stt.presetId) : undefined;
     const prov = p ? providerMap.get(p.providerId) : undefined;
     if (!p || !prov?.enabled) issues.push('Speech-to-text (STT) preset is missing or its provider is disabled.');
-  } else if (stt && stt.mode === 'openai-compatible' && (!stt.baseUrl || !stt.model)) {
-    issues.push('Speech-to-text (STT) OpenAI-compatible endpoint requires baseUrl and model.');
+  } else if (stt && stt.mode === 'openai-compatible') {
+    const prov = stt.providerId ? providerMap.get(stt.providerId) : undefined;
+    if (!stt.model || (stt.providerId ? !prov?.enabled : !stt.baseUrl)) {
+      issues.push('Speech-to-text (STT) dedicated speech endpoint requires a model and an enabled provider or baseUrl.');
+    }
   }
   const tts = settings.speech?.tts;
   if (tts && tts.mode === 'preset') {
     const p = tts.presetId ? settings.presets.find(item => item.id === tts.presetId) : undefined;
     const prov = p ? providerMap.get(p.providerId) : undefined;
     if (!p || !prov?.enabled) issues.push('Text-to-speech (TTS) preset is missing or its provider is disabled.');
-  } else if (tts && tts.mode === 'openai-compatible' && (!tts.baseUrl || !tts.model)) {
-    issues.push('Text-to-speech (TTS) OpenAI-compatible endpoint requires baseUrl and model.');
+  } else if (tts && tts.mode === 'openai-compatible') {
+    const prov = tts.providerId ? providerMap.get(tts.providerId) : undefined;
+    if (!tts.model || (tts.providerId ? !prov?.enabled : !tts.baseUrl)) {
+      issues.push('Text-to-speech (TTS) dedicated speech endpoint requires a model and an enabled provider or baseUrl.');
+    }
   }
   return issues.slice(0, 32);
 }

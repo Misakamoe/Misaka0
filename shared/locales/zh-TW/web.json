@@ -837,15 +837,15 @@
       "sttMode": "語音轉文字（STT）",
       "sttModes": {
         "disabled": "關閉（僅原生支援音訊的主模型可聽語音）",
-        "preset": "綁定現有模型預設（如 OpenRouter / Gemini）",
-        "openai-compatible": "OpenAI 相容介面（/audio/transcriptions）"
+        "openai-compatible": "專用語音介面（/audio/transcriptions，如 OpenRouter Fish Audio / Groq Whisper）",
+        "preset": "綁定多模態對話預設（走聊天介面，如 Gemini Flash）"
       },
       "ttsMode": "文字轉語音（TTS）",
       "ttsModes": {
         "disabled": "關閉",
         "edge": "Edge TTS（免金鑰・免費備援）",
-        "preset": "綁定現有模型預設（如 Gemini TTS）",
-        "openai-compatible": "OpenAI 相容介面（/audio/speech）"
+        "openai-compatible": "專用語音介面（/audio/speech，如 OpenRouter Fish Audio S3 / OpenAI）",
+        "preset": "綁定多模態對話預設（走聊天介面，如 Gemini TTS）"
       },
       "ttsReplyPolicy": "語音回覆觸發策略",
       "ttsPolicies": {
@@ -861,9 +861,12 @@
       "languageHint": "語言提示（選填）",
       "voice": "音色名稱（選填）",
       "edgeVoiceHelp": "留空將依對話語言自動選擇（如 zh-TW-HsiaoChenNeural / ja-JP-NanamiNeural / en-US-JennyNeural）",
-      "voiceHelp": "留空使用預設音色（如 OpenAI alloy 或預設設定的音色）",
+      "voiceHelp": "留空使用模型預設音色（Fish Audio 等模型留空即可，OpenAI 官方預設 alloy）",
       "speed": "語速 (0.5–2.0)",
-      "presetRequired": "請先選擇要綁定的模型預設"
+      "presetRequired": "請先選擇要綁定的模型預設",
+      "source": "供應商 / 介面來源",
+      "customEndpoint": "自訂獨立位址與金鑰（如 Groq / SiliconFlow）",
+      "providerHint": "自動共用該供應商的位址、API Key 與自訂標頭，只需填寫模型 ID"
     }
   },
   "auth": {
@@ -945,7 +948,9 @@
     "title": "核心設定",
     "description": "設定機器人預設語言",
     "defaultLanguage": "預設語言",
-    "defaultLanguageHelp": "用於群通知與預設介面語言"
+    "defaultLanguageHelp": "用於群通知與預設介面語言",
+    "languageCardTitle": "語言設定",
+    "languageCardDescription": "管理目前帳號的個人介面語言與機器人的全域預設語言"
   },
   "modules": {
     "empty": "尚無模組",
