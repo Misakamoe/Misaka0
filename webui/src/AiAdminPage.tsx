@@ -10,6 +10,7 @@ import { AiToolSelector, type AiToolPickerState } from './AiToolPicker';
 import { ConfirmDialog } from './ConfirmDialog';
 import { MiuixSelect } from './MiuixSelect';
 import { PageActions } from './PageActions';
+import { SubpageHostProvider, useSubpageHost } from './Subpage';
 import { TransientStatus } from './TransientStatus';
 import { ProviderPanel } from './ai/ProviderPanel';
 import { PresetPanel } from './ai/PresetPanel';
@@ -183,6 +184,7 @@ export function AiAdminPage({
   const [toolsVersion, setToolsVersion] = useState(0);
   const [confirmDisable, setConfirmDisable] = useState(false);
   const [pending, setPending] = useState<{ confirmation: Confirmation; resolve(): void; reject(error: ApiError): void }>();
+  const subpageHost = useSubpageHost();
 
   useEffect(() => { setTab(initialTab); }, [initialTab]);
 
@@ -333,7 +335,7 @@ export function AiAdminPage({
     {saved && <TransientStatus>{t('state.saved')}</TransientStatus>}
     {!data.status.available && <p className="notice error">{t('ai.storageUnavailable')}</p>}
 
-    <section className="ai-overview" aria-labelledby="ai-status">
+    {!subpageHost.active && <section className="ai-overview" aria-labelledby="ai-status">
       <div>
         <h2 id="ai-status" style={{ marginBottom: 8 }}>{t('ai.status')}</h2>
         <div className="ai-overview-stats">
@@ -354,7 +356,7 @@ export function AiAdminPage({
           className={tab === id ? 'primary' : undefined} aria-pressed={tab === id} disabled={changing}
           onClick={() => navigate(tab === id ? 'models' : id)}>{label}</button>)}
       </div>
-    </section>
+    </section>}
 
     {fresh ? <>
       <AiSetupForm key={`setup-${data.revision}-${version}`} revision={data.revision} disabled={locked} clearSensitive={clearSensitive}
@@ -363,7 +365,7 @@ export function AiAdminPage({
         <button type="button" className="text-button" disabled={changing} onClick={() => navigate('manual')}>{t('ai.manualSetup')}</button>
       </p>
     </> : <>
-      <div className="ai-tabs" role={mainTab ? 'tablist' : undefined} aria-label={t('ai.title')}>
+      {!subpageHost.active && <div className="ai-tabs" role={mainTab ? 'tablist' : undefined} aria-label={t('ai.title')}>
         {tabs.map((item, index) => <button key={item.id} id={`ai-tab-${item.id}`} type="button"
           role={mainTab ? 'tab' : undefined} aria-selected={mainTab ? tab === item.id : undefined}
           aria-current={!mainTab && tab === item.id ? 'page' : undefined}
@@ -381,16 +383,17 @@ export function AiAdminPage({
           }}>
           {item.label}
         </button>)}
-      </div>
+      </div>}
 
+      <SubpageHostProvider value={subpageHost.controller}>
       <div role={mainTab ? 'tabpanel' : 'region'} id="ai-tab-panel" aria-labelledby={mainTab ? `ai-tab-${tab}` : `ai-quick-${tab}`}>
       {tab === 'models' && <>
-        <div className="ai-model-switch" role="group" aria-label={t('ai.tabs.models')}>
+        {!subpageHost.active && <div className="ai-model-switch" role="group" aria-label={t('ai.tabs.models')}>
           <button id="ai-model-pane-providers" type="button" className={modelPane === 'providers' ? 'primary' : undefined} aria-pressed={modelPane === 'providers'}
             disabled={changing} onClick={() => navigate('provider-pane')}>{t('ai.providers.title')}</button>
           <button id="ai-model-pane-presets" type="button" className={modelPane === 'presets' ? 'primary' : undefined} aria-pressed={modelPane === 'presets'}
             disabled={changing} onClick={() => navigate('preset-pane')}>{t('ai.presets.title')}</button>
-        </div>
+        </div>}
         {modelPane === 'providers'
           ? <ProviderPanel key={`providers-${data.revision}-${version}`} settings={data.settings} credentials={data.credentials}
             disabled={locked} clearSensitive={clearSensitive} onDirty={setProviderDirty} onSave={saveSettings} />
@@ -441,6 +444,7 @@ export function AiAdminPage({
           onActivate={(next, credentials) => saveSettings(next, credentials)} />
       </Suspense>}
       </div>
+      </SubpageHostProvider>
     </>}
 
     {destination && <ConfirmDialog title={t('state.leaveTitle')} confirm={t('state.discard')} onCancel={() => setDestination(undefined)} onConfirm={() => navigate(destination, true)}><p>{t('state.leaveHelp')}</p></ConfirmDialog>}
@@ -456,10 +460,10 @@ export function AiAdminPage({
         .catch((failure: unknown) => pending.reject(failure instanceof ApiError ? failure : new ApiError(errorCode(failure))))
         .finally(() => { setPending(undefined); setBusy(false); });
     }}><p>{t('ai.confirmHelp')}</p></ConfirmDialog>}
-    <PageActions>
+    {!subpageHost.active && <PageActions>
       <button type="button" className="fab-btn" disabled={changing} title={t('common:actions.refresh')} aria-label={t('common:actions.refresh')} onClick={() => navigate('reload')}>
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M16.2 10a6.2 6.2 0 1 1-1.6-4.2" /><path d="M16.2 3.8v3.4h-3.4" /></svg>
       </button>
-    </PageActions>
+    </PageActions>}
   </div>;
 }

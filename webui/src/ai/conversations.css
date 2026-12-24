@@ -38,7 +38,7 @@
 .ai-conv-search input { min-width: 0; flex: 1 1 180px; max-width: 280px; }
 .ai-conv-viewer { margin-bottom: 18px; }
 
-.ai-turn-list { display: grid; gap: 10px; max-height: 520px; overflow-y: auto; padding-right: 4px; }
+.ai-turn-list { display: grid; gap: 10px; }
 .ai-turn {
   border-radius: var(--radius-sm);
   padding: 10px 12px;

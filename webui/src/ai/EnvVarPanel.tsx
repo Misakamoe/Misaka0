@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AiCredentialChange, AiCredentialState, AiEnvVar, AiSettings } from '../../../shared/schemas/ai';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { ModalDialog } from '../ModalDialog';
 
 const ENV_NAME_RE = /^[A-Z][A-Z0-9_]{0,63}$/;
 const HOST_RE = /^(\*\.)?[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/;
@@ -85,13 +86,23 @@ export function EnvVarPanel({
       </div>
     </div>
 
-    {draft && <form className="ai-form-card" onSubmit={e => void submitForm(e)}>
-      <h3>{draft.mode === 'new' ? t('ai.envVars.createTitle') : t('ai.envVars.editTitle', { name: draft.mode })}</h3>
+    {draft && <ModalDialog
+      title={draft.mode === 'new' ? t('ai.envVars.createTitle') : t('ai.envVars.editTitle', { name: draft.mode })}
+      wide
+      busy={disabled}
+      onClose={() => { setDraft(null); setFormError(undefined); }}
+      onSubmit={e => void submitForm(e)}
+      footer={<>
+        <button type="button" disabled={disabled} onClick={() => { setDraft(null); setFormError(undefined); }}>{t('common:actions.cancel')}</button>
+        <button type="submit" className="primary" disabled={disabled}>{t('common:actions.save')}</button>
+      </>}
+    >
       {formError && <p className="notice error" role="alert">{formError}</p>}
       <div className="ai-form-grid">
         <div>
           <label htmlFor="ai-env-name">{t('ai.envVars.name')}</label>
           <input id="ai-env-name" className="mono" type="text" maxLength={64} value={draft.name} disabled={disabled || draft.mode !== 'new'}
+            autoFocus={draft.mode === 'new'}
             placeholder="GITHUB_TOKEN" autoComplete="off" autoCapitalize="characters" spellCheck={false}
             onChange={e => setDraft({ ...draft, name: e.target.value })}
             onBlur={e => setDraft({ ...draft, name: e.target.value.trim().toUpperCase() })} />
@@ -100,6 +111,7 @@ export function EnvVarPanel({
         <div>
           <label htmlFor="ai-env-value">{t('ai.envVars.value')}</label>
           <input id="ai-env-value" type="password" value={draft.value} disabled={disabled} autoComplete="new-password"
+            autoFocus={draft.mode !== 'new'}
             placeholder={t(draft.mode === 'new' ? 'ai.envVars.valuePlaceholder' : 'ai.envVars.valueKeepPlaceholder')}
             onChange={e => setDraft({ ...draft, value: e.target.value })} />
           <p className="help">{t('ai.writeOnly')}</p>
@@ -120,14 +132,7 @@ export function EnvVarPanel({
           {t('ai.envVars.enabled')}
         </label></div></div>
       </div>
-      <div className="form-footer" data-dirty="true">
-        <span className="help">{t('state.unsaved')}</span>
-        <div className="ai-pill-row">
-          <button type="button" disabled={disabled} onClick={() => setDraft(null)}>{t('common:actions.cancel')}</button>
-          <button type="submit" className="primary" disabled={disabled}>{t('common:actions.save')}</button>
-        </div>
-      </div>
-    </form>}
+    </ModalDialog>}
 
     {!visible.length ? <div className="empty-state"><p>{t('ai.envVars.empty')}</p></div> : <div className="ai-card-list">
       {visible.map(item => {

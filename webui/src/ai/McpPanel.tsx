@@ -9,6 +9,7 @@ import {
 import { action, ApiError, authorizedGroups, errorCode, query } from '../api';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { MiuixSelect } from '../MiuixSelect';
+import { SubpageHeader, useCaptureSubpageScroll } from '../Subpage';
 import { TransientStatus } from '../TransientStatus';
 import { ZodError, type z } from 'zod';
 
@@ -295,6 +296,7 @@ export function McpPanel({
   onActivate(next: AiSettings, credentials?: AiCredentialChange[]): Promise<void>;
 }) {
   const { t } = useTranslation();
+  const captureScroll = useCaptureSubpageScroll();
   const [status, setStatus] = useState<z.infer<typeof aiExtensionStatusSchema>>();
   const [groups, setGroups] = useState<GroupPage['items']>([]);
   const [version, setVersion] = useState(0);
@@ -556,6 +558,7 @@ export function McpPanel({
   async function toggleServer(profile: AiMcpSetting) {
     if (sending.current || locked) return;
     if (!profile.enabled && !profile.schemaDigest) {
+      captureScroll();
       setEditor(editorFromProfile(profile));
       setNotice(t('ai.mcp.discoverBeforeEnable'));
       return;
@@ -607,6 +610,207 @@ export function McpPanel({
     void navigator.clipboard.writeText(json).then(() => setNotice(t('ai.mcp.exportedJson'))).catch(() => undefined);
   }
 
+  const discoverDialog = pendingDiscover && <ConfirmDialog title={t('ai.extensions.approveTitle')} danger busy={busy}
+    onCancel={() => setPendingDiscover(undefined)} onConfirm={() => { void confirmDiscover(); }}>
+    <p>{t(pendingDiscover.profile.transport === 'stdio' ? 'ai.extensions.stdioApproval' : 'ai.extensions.credentialTransfer')}</p>
+    <p><strong>{pendingDiscover.profile.id}</strong> ({(pendingDiscover.profile.transport ?? 'http').toUpperCase()})</p>
+    <p className="help mono" style={{ overflowWrap: 'anywhere' }}>{transportTargetSummary(pendingDiscover.profile)}</p>
+    <p className="help">{t('ai.confirmHelp')}</p>
+  </ConfirmDialog>;
+
+  if (showJsonImport) {
+    return <section className="ai-panel" aria-label={t('ai.mcp.importJson')}>
+      <SubpageHeader
+        title={t('ai.mcp.importJson')}
+        subtitle={t('ai.mcp.importJsonHelp')}
+        disabled={busy}
+        onBack={() => { setShowJsonImport(false); setParsedImport(undefined); setJsonError(undefined); setError(undefined); }}
+      />
+      {error && <div role="alert" className="notice error"><p>{t(`common:errors.${error}`)}</p></div>}
+      {notice && <TransientStatus>{notice}</TransientStatus>}
+      <div className="ai-form-card">
+        <textarea className="mono" rows={10} value={jsonText} disabled={locked}
+          placeholder={'{\n  "mcpServers": {\n    "my-server": {\n      "url": "https://example.com/mcp",\n      "headers": { "Authorization": "Bearer ..." }\n    }\n  }\n}'}
+          onChange={e => { setJsonText(e.target.value); setParsedImport(undefined); setJsonError(undefined); }} />
+        {jsonError && <p role="alert" className="error-text">{t(`ai.mcp.importErrors.${jsonError}`)}</p>}
+        <div className="ai-pill-row" style={{ marginTop: 10 }}>
+          <button type="button" className="primary" disabled={locked || !jsonText.trim()} onClick={() => {
+            try { setParsedImport(parseMcpImportJson(jsonText)); setJsonError(undefined); }
+            catch (err) { setParsedImport(undefined); setJsonError(err instanceof Error ? err.message : 'INVALID_JSON'); }
+          }}>{t('ai.mcp.parseJson')}</button>
+          {parsedImport && parsedImport.length > 0 && <button type="button" className="primary" disabled={locked}
+            onClick={() => { void commitJsonImport(); }}>
+            {t('ai.mcp.commitImport', { count: parsedImport.length })}
+          </button>}
+        </div>
+        {parsedImport && parsedImport.length > 0 && <div className="ai-card-list" style={{ marginTop: 12 }}>
+          {parsedImport.map(item => <div key={item.id} className="ai-card">
+            <div className="ai-pill-row">
+              <strong>{item.id}</strong>
+              <span className="ai-pill">{item.transport.toUpperCase()}</span>
+            </div>
+            <p className="help mono" style={{ overflowWrap: 'anywhere' }}>
+              {item.transport === 'stdio' ? `${item.command} ${(item.args ?? []).join(' ')}`.trim() : item.endpoint}
+            </p>
+          </div>)}
+        </div>}
+      </div>
+    </section>;
+  }
+
+  if (editor) {
+    const title = editor.originalId ? t('ai.mcp.editTitle', { id: editor.originalId }) : t('ai.mcp.addButton');
+    return <section className="ai-panel" aria-label={title}>
+      <SubpageHeader
+        title={title}
+        disabled={busy || Boolean(pendingDiscover)}
+        onBack={() => { setEditor(undefined); setError(undefined); }}
+      />
+      {error && <div role="alert" className="notice error"><p>{t(`common:errors.${error}`)}</p></div>}
+      {notice && <TransientStatus>{notice}</TransientStatus>}
+      <div className="ai-form-card">
+        <div className="ai-form-grid">
+          <div>
+            <label htmlFor="mcp-id">{t('ai.mcp.fields.id')}</label>
+            <input id="mcp-id" value={editor.id} disabled={locked || Boolean(editor.originalId)} placeholder="github-mcp"
+              onChange={e => setEditor({ ...editor, id: e.target.value })} />
+          </div>
+          <div>
+            <label htmlFor="mcp-note">{t('ai.mcp.fields.note')}</label>
+            <input id="mcp-note" value={editor.note} disabled={locked} placeholder={t('ai.mcp.fields.notePlaceholder')}
+              onChange={e => setEditor({ ...editor, note: e.target.value })} />
+          </div>
+          <div className="full">
+            <label>{t('ai.mcp.fields.transport')}</label>
+            <div className="ai-pill-row">
+              {(['http', 'sse', 'stdio'] as const).map(mode => (
+                <button key={mode} type="button" className={editor.transport === mode ? 'primary' : undefined} disabled={locked}
+                  onClick={() => setEditor({ ...editor, transport: mode, schemaDigest: undefined, discovered: undefined })}>
+                  {t(`ai.mcp.transports.${mode}`)}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {editor.transport !== 'stdio' ? <>
+            <div className="full">
+              <label htmlFor="mcp-endpoint">{t('ai.mcp.fields.endpoint')}</label>
+              <input id="mcp-endpoint" type="url" value={editor.endpoint} disabled={locked}
+                placeholder={editor.transport === 'sse' ? 'https://example.com/sse' : 'https://example.com/mcp'}
+                onChange={e => setEditor({ ...editor, endpoint: e.target.value, schemaDigest: undefined })} />
+            </div>
+            <div>
+              <label htmlFor="mcp-token">{t('ai.mcp.fields.bearerToken')}</label>
+              <input id="mcp-token" type="password" value={editor.newToken} disabled={locked}
+                placeholder={editor.credentialRef ? t('ai.mcp.fields.tokenSaved') : 'sk-...'}
+                onChange={e => setEditor({ ...editor, newToken: e.target.value })} />
+            </div>
+            <div>
+              <label htmlFor="mcp-timeout">{t('ai.mcp.fields.timeout')}</label>
+              <input id="mcp-timeout" type="number" min={5} max={120} value={editor.timeoutSeconds} disabled={locked} placeholder="25"
+                onChange={e => setEditor({ ...editor, timeoutSeconds: e.target.value })} />
+            </div>
+            <McpKvEditor label={t('ai.mcp.fields.headers')} rows={editor.headers} maxRows={16} locked={locked}
+              keyPlaceholder="X-Api-Key" keyAria="Header name" valueAria="Header value"
+              addLabel={t('ai.mcp.fields.addRow')} encryptLabel={t('ai.mcp.fields.encrypt')}
+              onChange={headers => setEditor({ ...editor, headers })} />
+          </> : <>
+            <div>
+              <label htmlFor="mcp-command">{t('ai.mcp.fields.command')}</label>
+              <input id="mcp-command" className="mono" value={editor.command} disabled={locked} placeholder="npx"
+                onChange={e => setEditor({ ...editor, command: e.target.value, schemaDigest: undefined })} />
+            </div>
+            <div>
+              <label htmlFor="mcp-timeout">{t('ai.mcp.fields.startupTimeout')}</label>
+              <input id="mcp-timeout" type="number" min={5} max={120} value={editor.timeoutSeconds} disabled={locked} placeholder="30"
+                onChange={e => setEditor({ ...editor, timeoutSeconds: e.target.value })} />
+            </div>
+            <div className="full">
+              <label htmlFor="mcp-args">{t('ai.mcp.fields.args')}</label>
+              <textarea id="mcp-args" className="mono" rows={3} value={editor.argsText} disabled={locked}
+                placeholder={'-y\n@modelcontextprotocol/server-filesystem\n/data'}
+                onChange={e => setEditor({ ...editor, argsText: e.target.value, schemaDigest: undefined })} />
+              <p className="help">{t('ai.mcp.fields.argsHelp')}</p>
+            </div>
+            <div className="full">
+              <label htmlFor="mcp-cwd">{t('ai.mcp.fields.cwd')}</label>
+              <input id="mcp-cwd" className="mono" value={editor.cwd} disabled={locked} placeholder="/work"
+                onChange={e => setEditor({ ...editor, cwd: e.target.value, schemaDigest: undefined })} />
+            </div>
+            <McpKvEditor label={t('ai.mcp.fields.env')} rows={editor.env} maxRows={32} locked={locked} mono
+              keyPlaceholder="API_KEY" keyAria="Env name" valueAria="Env value"
+              addLabel={t('ai.mcp.fields.addRow')} encryptLabel={t('ai.mcp.fields.encrypt')}
+              onChange={env => setEditor({ ...editor, env })} />
+          </>}
+
+          {groups.length > 0 && <div className="full">
+            <label htmlFor="mcp-scope">{t('ai.mcp.fields.scope')}</label>
+            <MiuixSelect id="mcp-scope" value={editor.groupId} disabled={locked}
+              options={[
+                { value: '', label: t('ai.skills.privateOnly') },
+                ...groups.map(g => ({ value: String(g.id), label: `${g.title || g.id} (${g.id})` })),
+              ]}
+              onChange={value => setEditor({ ...editor, groupId: value, schemaDigest: undefined })} />
+          </div>}
+        </div>
+
+        {editor.discovered && <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--line)' }}>
+          <div className="ai-pill-row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+            <strong>{t('ai.mcp.discoveredTools', { count: editor.discovered.tools.length })}</strong>
+            <div className="ai-pill-row">
+              <button type="button" onClick={() => setEditor({ ...editor, tools: editor.discovered!.tools.map(item => item.name) })}>{t('ai.mcp.selectAllTools')}</button>
+              <button type="button" onClick={() => setEditor({ ...editor, readTools: [...editor.tools] })}>{t('ai.mcp.markAllReadOnly')}</button>
+            </div>
+          </div>
+          <div className="ai-card-list">
+            {editor.discovered.tools.map(tool => {
+              const allowed = editor.tools.includes(tool.name);
+              const readOnly = editor.readTools.includes(tool.name);
+              return <div key={tool.name} className="ai-card" style={{ padding: '8px 12px' }}>
+                <div className="ai-pill-row" style={{ justifyContent: 'space-between' }}>
+                  <label className="checkbox-label">
+                    <input type="checkbox" checked={allowed} onChange={e => {
+                      const nextTools = e.target.checked ? [...editor.tools, tool.name] : editor.tools.filter(n => n !== tool.name);
+                      setEditor({ ...editor, tools: nextTools, readTools: editor.readTools.filter(n => nextTools.includes(n)) });
+                    }} />
+                    <strong className="mono">{tool.name}</strong>
+                  </label>
+                  {allowed && <label className="checkbox-label">
+                    <input type="checkbox" checked={readOnly} onChange={e => {
+                      const nextRead = e.target.checked ? [...editor.readTools, tool.name] : editor.readTools.filter(n => n !== tool.name);
+                      setEditor({ ...editor, readTools: nextRead });
+                    }} />
+                    <span>{t('ai.mcp.readOnlyTool')}</span>
+                  </label>}
+                </div>
+                {tool.description && <p className="help" style={{ marginTop: 4 }}>{tool.description}</p>}
+              </div>;
+            })}
+          </div>
+        </div>}
+
+        <div className="form-footer" data-dirty="true">
+          <span className="help">{t('state.unsaved')}</span>
+          <div className="ai-pill-row">
+            <button type="button" disabled={locked || !editor.id.trim() || (editor.transport === 'stdio' ? !editor.command.trim() : !editor.endpoint.trim())}
+              onClick={() => { void saveDraftAndDiscover(editor); }}>
+              {t('ai.mcp.discoverTools')}
+            </button>
+            <button type="button" disabled={locked || !editor.id.trim() || (editor.transport === 'stdio' ? !editor.command.trim() : !editor.endpoint.trim())}
+              onClick={() => { void saveEditor(false); }}>
+              {t('ai.mcp.saveDraft')}
+            </button>
+            <button type="button" className="primary" disabled={locked || !editor.id.trim() || !editor.schemaDigest}
+              onClick={() => { void saveEditor(true); }}>
+              {t('ai.mcp.saveAndEnable')}
+            </button>
+          </div>
+        </div>
+      </div>
+      {discoverDialog}
+    </section>;
+  }
+
   return <section className="ai-panel" aria-labelledby="ai-mcp-heading">
     <div className="section-tools" style={{ flexWrap: 'wrap', alignItems: 'flex-start', marginBottom: 18 }}>
       <div>
@@ -615,11 +819,11 @@ export function McpPanel({
       </div>
       <div className="ai-pill-row">
         <button type="button" disabled={locked} onClick={() => {
-          setShowJsonImport(v => !v); setEditor(undefined); setParsedImport(undefined); setJsonError(undefined);
-        }}>{showJsonImport ? t('common:actions.cancel') : t('ai.mcp.importJson')}</button>
+          captureScroll(); setShowJsonImport(true); setEditor(undefined); setParsedImport(undefined); setJsonError(undefined); setError(undefined);
+        }}>{t('ai.mcp.importJson')}</button>
         <button type="button" className="primary" disabled={locked} onClick={() => {
-          setEditor(editor ? undefined : blankEditor()); setShowJsonImport(false); setError(undefined);
-        }}>{editor ? t('common:actions.cancel') : t('ai.mcp.addButton')}</button>
+          captureScroll(); setEditor(blankEditor()); setShowJsonImport(false); setError(undefined);
+        }}>{t('ai.mcp.addButton')}</button>
       </div>
     </div>
 
@@ -629,174 +833,6 @@ export function McpPanel({
     </div>}
     {notice && <TransientStatus>{notice}</TransientStatus>}
     {available && !status && !error && <p role="status" className="help">{t('state.loading')}</p>}
-
-    {showJsonImport && <div className="ai-form-card">
-      <h4>{t('ai.mcp.importJson')}</h4>
-      <p className="help">{t('ai.mcp.importJsonHelp')}</p>
-      <textarea className="mono" rows={10} value={jsonText} disabled={locked}
-        placeholder={'{\n  "mcpServers": {\n    "my-server": {\n      "url": "https://example.com/mcp",\n      "headers": { "Authorization": "Bearer ..." }\n    }\n  }\n}'}
-        onChange={e => { setJsonText(e.target.value); setParsedImport(undefined); setJsonError(undefined); }} />
-      {jsonError && <p role="alert" className="error-text">{t(`ai.mcp.importErrors.${jsonError}`)}</p>}
-      <div className="ai-pill-row" style={{ marginTop: 10 }}>
-        <button type="button" className="primary" disabled={locked || !jsonText.trim()} onClick={() => {
-          try { setParsedImport(parseMcpImportJson(jsonText)); setJsonError(undefined); }
-          catch (err) { setParsedImport(undefined); setJsonError(err instanceof Error ? err.message : 'INVALID_JSON'); }
-        }}>{t('ai.mcp.parseJson')}</button>
-        {parsedImport && parsedImport.length > 0 && <button type="button" className="primary" disabled={locked}
-          onClick={() => { void commitJsonImport(); }}>
-          {t('ai.mcp.commitImport', { count: parsedImport.length })}
-        </button>}
-      </div>
-      {parsedImport && parsedImport.length > 0 && <div className="ai-card-list" style={{ marginTop: 12 }}>
-        {parsedImport.map(item => <div key={item.id} className="ai-card">
-          <div className="ai-pill-row">
-            <strong>{item.id}</strong>
-            <span className="ai-pill">{item.transport.toUpperCase()}</span>
-          </div>
-          <p className="help mono" style={{ overflowWrap: 'anywhere' }}>
-            {item.transport === 'stdio' ? `${item.command} ${(item.args ?? []).join(' ')}`.trim() : item.endpoint}
-          </p>
-        </div>)}
-      </div>}
-    </div>}
-
-    {editor && <div className="ai-form-card">
-      <h4>{editor.originalId ? t('ai.mcp.editTitle', { id: editor.originalId }) : t('ai.mcp.addButton')}</h4>
-      <div className="ai-form-grid">
-        <div>
-          <label htmlFor="mcp-id">{t('ai.mcp.fields.id')}</label>
-          <input id="mcp-id" value={editor.id} disabled={locked || Boolean(editor.originalId)} placeholder="github-mcp"
-            onChange={e => setEditor({ ...editor, id: e.target.value })} />
-        </div>
-        <div>
-          <label htmlFor="mcp-note">{t('ai.mcp.fields.note')}</label>
-          <input id="mcp-note" value={editor.note} disabled={locked} placeholder={t('ai.mcp.fields.notePlaceholder')}
-            onChange={e => setEditor({ ...editor, note: e.target.value })} />
-        </div>
-        <div className="full">
-          <label>{t('ai.mcp.fields.transport')}</label>
-          <div className="ai-pill-row">
-            {(['http', 'sse', 'stdio'] as const).map(mode => (
-              <button key={mode} type="button" className={editor.transport === mode ? 'primary' : undefined} disabled={locked}
-                onClick={() => setEditor({ ...editor, transport: mode, schemaDigest: undefined, discovered: undefined })}>
-                {t(`ai.mcp.transports.${mode}`)}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {editor.transport !== 'stdio' ? <>
-          <div className="full">
-            <label htmlFor="mcp-endpoint">{t('ai.mcp.fields.endpoint')}</label>
-            <input id="mcp-endpoint" type="url" value={editor.endpoint} disabled={locked}
-              placeholder={editor.transport === 'sse' ? 'https://example.com/sse' : 'https://example.com/mcp'}
-              onChange={e => setEditor({ ...editor, endpoint: e.target.value, schemaDigest: undefined })} />
-          </div>
-          <div>
-            <label htmlFor="mcp-token">{t('ai.mcp.fields.bearerToken')}</label>
-            <input id="mcp-token" type="password" value={editor.newToken} disabled={locked}
-              placeholder={editor.credentialRef ? t('ai.mcp.fields.tokenSaved') : 'sk-...'}
-              onChange={e => setEditor({ ...editor, newToken: e.target.value })} />
-          </div>
-          <div>
-            <label htmlFor="mcp-timeout">{t('ai.mcp.fields.timeout')}</label>
-            <input id="mcp-timeout" type="number" min={5} max={120} value={editor.timeoutSeconds} disabled={locked} placeholder="25"
-              onChange={e => setEditor({ ...editor, timeoutSeconds: e.target.value })} />
-          </div>
-          <McpKvEditor label={t('ai.mcp.fields.headers')} rows={editor.headers} maxRows={16} locked={locked}
-            keyPlaceholder="X-Api-Key" keyAria="Header name" valueAria="Header value"
-            addLabel={t('ai.mcp.fields.addRow')} encryptLabel={t('ai.mcp.fields.encrypt')}
-            onChange={headers => setEditor({ ...editor, headers })} />
-        </> : <>
-          <div>
-            <label htmlFor="mcp-command">{t('ai.mcp.fields.command')}</label>
-            <input id="mcp-command" className="mono" value={editor.command} disabled={locked} placeholder="npx"
-              onChange={e => setEditor({ ...editor, command: e.target.value, schemaDigest: undefined })} />
-          </div>
-          <div>
-            <label htmlFor="mcp-timeout">{t('ai.mcp.fields.startupTimeout')}</label>
-            <input id="mcp-timeout" type="number" min={5} max={120} value={editor.timeoutSeconds} disabled={locked} placeholder="30"
-              onChange={e => setEditor({ ...editor, timeoutSeconds: e.target.value })} />
-          </div>
-          <div className="full">
-            <label htmlFor="mcp-args">{t('ai.mcp.fields.args')}</label>
-            <textarea id="mcp-args" className="mono" rows={3} value={editor.argsText} disabled={locked}
-              placeholder={'-y\n@modelcontextprotocol/server-filesystem\n/data'}
-              onChange={e => setEditor({ ...editor, argsText: e.target.value, schemaDigest: undefined })} />
-            <p className="help">{t('ai.mcp.fields.argsHelp')}</p>
-          </div>
-          <div className="full">
-            <label htmlFor="mcp-cwd">{t('ai.mcp.fields.cwd')}</label>
-            <input id="mcp-cwd" className="mono" value={editor.cwd} disabled={locked} placeholder="/work"
-              onChange={e => setEditor({ ...editor, cwd: e.target.value, schemaDigest: undefined })} />
-          </div>
-          <McpKvEditor label={t('ai.mcp.fields.env')} rows={editor.env} maxRows={32} locked={locked} mono
-            keyPlaceholder="API_KEY" keyAria="Env name" valueAria="Env value"
-            addLabel={t('ai.mcp.fields.addRow')} encryptLabel={t('ai.mcp.fields.encrypt')}
-            onChange={env => setEditor({ ...editor, env })} />
-        </>}
-
-        {groups.length > 0 && <div className="full">
-          <label htmlFor="mcp-scope">{t('ai.mcp.fields.scope')}</label>
-          <MiuixSelect id="mcp-scope" value={editor.groupId} disabled={locked}
-            options={[
-              { value: '', label: t('ai.skills.privateOnly') },
-              ...groups.map(g => ({ value: String(g.id), label: `${g.title || g.id} (${g.id})` })),
-            ]}
-            onChange={value => setEditor({ ...editor, groupId: value, schemaDigest: undefined })} />
-        </div>}
-      </div>
-
-      {editor.discovered && <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--line)' }}>
-        <div className="ai-pill-row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
-          <strong>{t('ai.mcp.discoveredTools', { count: editor.discovered.tools.length })}</strong>
-          <div className="ai-pill-row">
-            <button type="button" onClick={() => setEditor({ ...editor, tools: editor.discovered!.tools.map(item => item.name) })}>{t('ai.mcp.selectAllTools')}</button>
-            <button type="button" onClick={() => setEditor({ ...editor, readTools: [...editor.tools] })}>{t('ai.mcp.markAllReadOnly')}</button>
-          </div>
-        </div>
-        <div className="ai-card-list">
-          {editor.discovered.tools.map(tool => {
-            const allowed = editor.tools.includes(tool.name);
-            const readOnly = editor.readTools.includes(tool.name);
-            return <div key={tool.name} className="ai-card" style={{ padding: '8px 12px' }}>
-              <div className="ai-pill-row" style={{ justifyContent: 'space-between' }}>
-                <label className="checkbox-label">
-                  <input type="checkbox" checked={allowed} onChange={e => {
-                    const nextTools = e.target.checked ? [...editor.tools, tool.name] : editor.tools.filter(n => n !== tool.name);
-                    setEditor({ ...editor, tools: nextTools, readTools: editor.readTools.filter(n => nextTools.includes(n)) });
-                  }} />
-                  <strong className="mono">{tool.name}</strong>
-                </label>
-                {allowed && <label className="checkbox-label">
-                  <input type="checkbox" checked={readOnly} onChange={e => {
-                    const nextRead = e.target.checked ? [...editor.readTools, tool.name] : editor.readTools.filter(n => n !== tool.name);
-                    setEditor({ ...editor, readTools: nextRead });
-                  }} />
-                  <span>{t('ai.mcp.readOnlyTool')}</span>
-                </label>}
-              </div>
-              {tool.description && <p className="help" style={{ marginTop: 4 }}>{tool.description}</p>}
-            </div>;
-          })}
-        </div>
-      </div>}
-
-      <div className="ai-pill-row" style={{ marginTop: 14 }}>
-        <button type="button" disabled={locked || !editor.id.trim() || (editor.transport === 'stdio' ? !editor.command.trim() : !editor.endpoint.trim())}
-          onClick={() => { void saveDraftAndDiscover(editor); }}>
-          {t('ai.mcp.discoverTools')}
-        </button>
-        <button type="button" className="primary" disabled={locked || !editor.id.trim() || !editor.schemaDigest}
-          onClick={() => { void saveEditor(true); }}>
-          {t('ai.mcp.saveAndEnable')}
-        </button>
-        <button type="button" disabled={locked || !editor.id.trim() || (editor.transport === 'stdio' ? !editor.command.trim() : !editor.endpoint.trim())}
-          onClick={() => { void saveEditor(false); }}>
-          {t('ai.mcp.saveDraft')}
-        </button>
-      </div>
-    </div>}
 
     {servers.length === 0 ? <div className="empty-state">
       <span className="empty-mark" aria-hidden="true">[ ]</span>
@@ -819,20 +855,14 @@ export function McpPanel({
           <input type="checkbox" aria-label={t('ai.fields.enabled')} checked={profile.enabled} disabled={locked} onChange={() => { void toggleServer(profile); }} />
         </div>
         <div className="ai-overview-actions" style={{ marginTop: 12 }}>
-          <button type="button" disabled={locked} onClick={() => { setEditor(editorFromProfile(profile)); setShowJsonImport(false); }}>{t('ai.mcp.edit')}</button>
+          <button type="button" disabled={locked} onClick={() => { captureScroll(); setEditor(editorFromProfile(profile)); setShowJsonImport(false); setError(undefined); }}>{t('ai.mcp.edit')}</button>
           <button type="button" disabled={locked} onClick={() => exportServerJson(profile)}>{t('ai.mcp.exportJson')}</button>
           <button type="button" className="danger-text" disabled={locked} onClick={() => setDeleting(profile)}>{t('common:actions.delete')}</button>
         </div>
       </article>)}
     </div>}
 
-    {pendingDiscover && <ConfirmDialog title={t('ai.extensions.approveTitle')} danger busy={busy}
-      onCancel={() => setPendingDiscover(undefined)} onConfirm={() => { void confirmDiscover(); }}>
-      <p>{t(pendingDiscover.profile.transport === 'stdio' ? 'ai.extensions.stdioApproval' : 'ai.extensions.credentialTransfer')}</p>
-      <p><strong>{pendingDiscover.profile.id}</strong> ({(pendingDiscover.profile.transport ?? 'http').toUpperCase()})</p>
-      <p className="help mono" style={{ overflowWrap: 'anywhere' }}>{transportTargetSummary(pendingDiscover.profile)}</p>
-      <p className="help">{t('ai.confirmHelp')}</p>
-    </ConfirmDialog>}
+    {discoverDialog}
 
     {deleting && <ConfirmDialog title={t('ai.mcp.deleteTitle')} danger busy={busy} confirm={t('common:actions.delete')}
       onCancel={() => setDeleting(undefined)} onConfirm={() => { void removeServer(deleting); }}>

@@ -272,7 +272,7 @@ input[type='checkbox']:focus-visible {
   margin: 0;
   padding: 6px;
   list-style: none;
-  z-index: 130;
+  z-index: 140;
   border-radius: var(--radius-md);
   border: 1px solid var(--glass-border);
   background: var(--glass-bg);

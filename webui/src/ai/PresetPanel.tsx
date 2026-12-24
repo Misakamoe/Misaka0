@@ -5,6 +5,7 @@ import { aiProviderModelsResultSchema } from '../../../shared/schemas/ai-admin';
 import { errorCode, query } from '../api';
 import { MiuixSelect } from '../MiuixSelect';
 import { NumberInput } from '../NumberInput';
+import { SubpageHeader, useCaptureSubpageScroll } from '../Subpage';
 
 const inputCaps = ['text', 'image', 'audio', 'document'] as const;
 const outputCaps = ['text', 'image', 'audio', 'file'] as const;
@@ -51,6 +52,7 @@ export function PresetPanel({
   onSave(next: AiSettings): Promise<void>;
 }) {
   const { t } = useTranslation();
+  const captureScroll = useCaptureSubpageScroll();
   const [editing, setEditing] = useState<'new' | string | null>(null);
   const [id, setId] = useState('');
   const [providerId, setProviderId] = useState('');
@@ -76,6 +78,7 @@ export function PresetPanel({
   useEffect(() => { onDirty(editing !== null); }, [editing, onDirty]);
 
   function startNew() {
+    captureScroll();
     const defaultProvider = settings.providers[0];
     const budget = aiInteractiveBudget();
     setEditing('new');
@@ -99,6 +102,7 @@ export function PresetPanel({
   }
 
   function startEdit(preset: AiPreset) {
+    captureScroll();
     setEditing(preset.id);
     setId(preset.id);
     setProviderId(preset.providerId);
@@ -241,136 +245,142 @@ export function PresetPanel({
   }
 
   const chosenProvider = settings.providers.find(item => item.id === providerId);
+  const closeEditor = () => { setEditing(null); setFormError(undefined); };
+
+  if (editing !== null) {
+    const title = t(editing === 'new' ? 'ai.presets.createTitle' : 'ai.presets.editTitle');
+    return <section aria-label={title}>
+      <SubpageHeader title={title} disabled={disabled} onBack={closeEditor} />
+      <form className="ai-form-card" noValidate onSubmit={event => void submitEditor(event)}>
+        {formError && <p role="alert" className="notice error">{formError}</p>}
+        <div className="ai-form-grid">
+          <div>
+            <label htmlFor="ai-preset-id">{t('ai.presets.id')}</label>
+            <input id="ai-preset-id" value={id} disabled={disabled} placeholder="default" onChange={event => setId(event.target.value)} />
+          </div>
+          <div>
+            <label htmlFor="ai-preset-provider">{t('ai.presets.provider')}</label>
+            <MiuixSelect id="ai-preset-provider" value={providerId} disabled={disabled}
+              options={settings.providers.map(provider => ({ value: provider.id, label: `${provider.id} (${t(`ai.protocols.${provider.protocol}`)})` }))}
+              onChange={value => {
+                const nextProvider = settings.providers.find(provider => provider.id === value);
+                setProviderId(value);
+                if (nextProvider?.protocol !== 'google-generate-content' && nextProvider?.protocol !== 'openai-chat-completions') setInputs(current => current.filter(cap => cap !== 'audio'));
+                setAvailableModels([]); setModelsNotice(undefined);
+              }} />
+          </div>
+          <div className="full">
+            <label htmlFor="ai-preset-model">{t('ai.setup.model')}</label>
+            <div className="ai-test-bar" style={{ borderTop: 0, marginTop: 0, paddingTop: 0 }}>
+              <div>
+                <input id="ai-preset-model" value={model} disabled={disabled}
+                  placeholder={chosenProvider?.protocol === 'anthropic-messages' ? 'claude-sonnet-4-5' : chosenProvider?.protocol === 'google-generate-content' ? 'gemini-2.5-flash' : 'gpt-4.1-mini'}
+                  onChange={event => setModel(event.target.value)} />
+              </div>
+              <button type="button" disabled={disabled || loadingModels || !providerId} onClick={() => void fetchModels()}>
+                {loadingModels ? t('ai.presets.fetchingModels') : t('ai.presets.fetchModels')}
+              </button>
+            </div>
+            {modelsNotice && <p className="help" style={{ marginTop: 6, marginBottom: 0 }}>{modelsNotice}</p>}
+            {availableModels.length > 0 && <div style={{ marginTop: 8 }}>
+              <label htmlFor="ai-preset-model-select">{t('ai.presets.pickModel')}</label>
+              <MiuixSelect id="ai-preset-model-select" value={availableModels.includes(model) ? model : ''} disabled={disabled}
+                options={[
+                  { value: '', label: t('ai.presets.pickModelPlaceholder') },
+                  ...availableModels.map(item => ({ value: item, label: item })),
+                ]}
+                onChange={next => { if (next) setModel(next); }} />
+            </div>}
+          </div>
+          <div className="full">
+            <label htmlFor="ai-preset-system">{t('ai.presets.system')}</label>
+            <textarea id="ai-preset-system" rows={3} value={system} disabled={disabled} onChange={event => setSystem(event.target.value)} />
+          </div>
+          <div>
+            <label>{t('ai.presets.inputCaps')}</label>
+            <div className="ai-check-row">
+              {inputCaps.map(cap => <label key={cap}><input type="checkbox" checked={inputs.includes(cap)} disabled={disabled || cap === 'audio' && !inputs.includes(cap) && chosenProvider?.protocol !== 'google-generate-content' && chosenProvider?.protocol !== 'openai-chat-completions'} onChange={() => toggleCap(inputs, cap, setInputs)} />{t(`ai.presets.caps.${cap}`)}</label>)}
+            </div>
+          </div>
+          <div>
+            <label>{t('ai.presets.outputCaps')}</label>
+            <div className="ai-check-row">
+              {outputCaps.map(cap => <label key={cap}><input type="checkbox" checked={outputs.includes(cap)} disabled={disabled} onChange={() => toggleCap(outputs, cap, setOutputs)} />{t(`ai.presets.caps.${cap}`)}</label>)}
+            </div>
+          </div>
+          <div>
+            <label htmlFor="ai-preset-duration">{t('ai.presets.maxDurationSec')}</label>
+            <NumberInput id="ai-preset-duration" min={1} max={600} value={maxDurationSec} disabled={disabled} onValueChange={setMaxDurationSec} />
+          </div>
+          <div>
+            <label htmlFor="ai-preset-in-tokens">{t('ai.presets.maxInputTokens')}</label>
+            <input id="ai-preset-in-tokens" type="text" value={maxInputTokensText} disabled={disabled}
+              placeholder={t('ai.presets.tokenPlaceholder', { example: '128k' })} autoComplete="off"
+              onChange={event => setMaxInputTokensText(event.target.value)} />
+          </div>
+          <div>
+            <label htmlFor="ai-preset-out-tokens">{t('ai.presets.maxOutputTokens')}</label>
+            <input id="ai-preset-out-tokens" type="text" value={maxOutputTokensText} disabled={disabled}
+              placeholder={t('ai.presets.tokenPlaceholder', { example: '32k' })} autoComplete="off"
+              onChange={event => setMaxOutputTokensText(event.target.value)} />
+          </div>
+          <div>
+            <label htmlFor="ai-preset-reasoning">{t('ai.presets.reasoningEffort')}</label>
+            <MiuixSelect id="ai-preset-reasoning" value={reasoningEffort} disabled={disabled}
+              options={[
+                { value: '', label: t('ai.presets.reasoningLevels.default') },
+                { value: 'low', label: t('ai.presets.reasoningLevels.low') },
+                { value: 'medium', label: t('ai.presets.reasoningLevels.medium') },
+                { value: 'high', label: t('ai.presets.reasoningLevels.high') },
+                { value: 'xhigh', label: t('ai.presets.reasoningLevels.xhigh') },
+              ]}
+              onChange={value => setReasoningEffort(value as '' | AiReasoningEffort)} />
+          </div>
+          <div>
+            <label htmlFor="ai-preset-tool-calls">{t('ai.presets.maxToolCalls')}</label>
+            <NumberInput id="ai-preset-tool-calls" min={0} max={64} value={maxToolCalls} disabled={disabled} onValueChange={setMaxToolCalls} />
+          </div>
+          {chosenProvider?.protocol === 'openai-chat-completions' && <div>
+            <label htmlFor="ai-preset-token-field">{t('ai.presets.chatTokenLimit')}</label>
+            <MiuixSelect id="ai-preset-token-field" value={chatTokenLimit} disabled={disabled}
+              options={[
+                { value: '', label: t('ai.presets.tokenFieldDefault') },
+                { value: 'max_tokens', label: 'max_tokens' },
+                { value: 'max_completion_tokens', label: 'max_completion_tokens' },
+              ]}
+              onChange={value => setChatTokenLimit(value as '' | 'max_tokens' | 'max_completion_tokens')} />
+          </div>}
+          <div className="full">
+            <div className="ai-check-row">
+              <label><input type="checkbox" checked={callable} disabled={disabled} onChange={event => setCallable(event.target.checked)} />{t('ai.presets.callable')}</label>
+            </div>
+            {callable && <div style={{ marginTop: 10 }}>
+              <label htmlFor="ai-preset-callable-desc">{t('ai.presets.callableDescription')}</label>
+              <input id="ai-preset-callable-desc" value={callableDescription} disabled={disabled}
+                placeholder={t('ai.presets.callablePlaceholder')} onChange={event => setCallableDescription(event.target.value)} />
+            </div>}
+          </div>
+        </div>
+
+        <div className="form-footer" data-dirty="true">
+          <span className="help">{t('state.unsaved')}</span>
+          <div className="ai-pill-row">
+            <button type="button" disabled={disabled} onClick={closeEditor}>{t('common:actions.cancel')}</button>
+            <button type="submit" className="primary" disabled={disabled}>{t('common:actions.save')}</button>
+          </div>
+        </div>
+      </form>
+    </section>;
+  }
 
   return <section aria-labelledby="ai-presets-heading">
     <div className="section-tools">
       <h2 id="ai-presets-heading">{t('ai.presets.title')}</h2>
-      {editing === null && <button type="button" className="primary" disabled={disabled || !settings.providers.length || settings.presets.length >= 64} onClick={startNew}>{t('ai.presets.add')}</button>}
+      <button type="button" className="primary" disabled={disabled || !settings.providers.length || settings.presets.length >= 64} onClick={startNew}>{t('ai.presets.add')}</button>
     </div>
 
-    {formError && editing === null && <p role="alert" className="notice error">{formError}</p>}
+    {formError && <p role="alert" className="notice error">{formError}</p>}
     {!settings.providers.length && <p className="notice">{t('ai.presets.needProvider')}</p>}
-
-    {editing !== null && <form className="ai-form-card" noValidate onSubmit={event => void submitEditor(event)}>
-      <h3>{t(editing === 'new' ? 'ai.presets.createTitle' : 'ai.presets.editTitle')}</h3>
-      {formError && <p role="alert" className="notice error">{formError}</p>}
-      <div className="ai-form-grid">
-        <div>
-          <label htmlFor="ai-preset-id">{t('ai.presets.id')}</label>
-          <input id="ai-preset-id" value={id} disabled={disabled} placeholder="default" onChange={event => setId(event.target.value)} />
-        </div>
-        <div>
-          <label htmlFor="ai-preset-provider">{t('ai.presets.provider')}</label>
-          <MiuixSelect id="ai-preset-provider" value={providerId} disabled={disabled}
-            options={settings.providers.map(provider => ({ value: provider.id, label: `${provider.id} (${t(`ai.protocols.${provider.protocol}`)})` }))}
-            onChange={value => {
-              const nextProvider = settings.providers.find(provider => provider.id === value);
-              setProviderId(value);
-              if (nextProvider?.protocol !== 'google-generate-content' && nextProvider?.protocol !== 'openai-chat-completions') setInputs(current => current.filter(cap => cap !== 'audio'));
-              setAvailableModels([]); setModelsNotice(undefined);
-            }} />
-        </div>
-        <div className="full">
-          <label htmlFor="ai-preset-model">{t('ai.setup.model')}</label>
-          <div className="ai-test-bar" style={{ borderTop: 0, marginTop: 0, paddingTop: 0 }}>
-            <div>
-              <input id="ai-preset-model" value={model} disabled={disabled}
-                placeholder={chosenProvider?.protocol === 'anthropic-messages' ? 'claude-sonnet-4-5' : chosenProvider?.protocol === 'google-generate-content' ? 'gemini-2.5-flash' : 'gpt-4.1-mini'}
-                onChange={event => setModel(event.target.value)} />
-            </div>
-            <button type="button" disabled={disabled || loadingModels || !providerId} onClick={() => void fetchModels()}>
-              {loadingModels ? t('ai.presets.fetchingModels') : t('ai.presets.fetchModels')}
-            </button>
-          </div>
-          {modelsNotice && <p className="help" style={{ marginTop: 6, marginBottom: 0 }}>{modelsNotice}</p>}
-          {availableModels.length > 0 && <div style={{ marginTop: 8 }}>
-            <label htmlFor="ai-preset-model-select">{t('ai.presets.pickModel')}</label>
-            <MiuixSelect id="ai-preset-model-select" value={availableModels.includes(model) ? model : ''} disabled={disabled}
-              options={[
-                { value: '', label: t('ai.presets.pickModelPlaceholder') },
-                ...availableModels.map(item => ({ value: item, label: item })),
-              ]}
-              onChange={next => { if (next) setModel(next); }} />
-          </div>}
-        </div>
-        <div className="full">
-          <label htmlFor="ai-preset-system">{t('ai.presets.system')}</label>
-          <textarea id="ai-preset-system" rows={3} value={system} disabled={disabled} onChange={event => setSystem(event.target.value)} />
-        </div>
-        <div>
-          <label>{t('ai.presets.inputCaps')}</label>
-          <div className="ai-check-row">
-            {inputCaps.map(cap => <label key={cap}><input type="checkbox" checked={inputs.includes(cap)} disabled={disabled || cap === 'audio' && !inputs.includes(cap) && chosenProvider?.protocol !== 'google-generate-content' && chosenProvider?.protocol !== 'openai-chat-completions'} onChange={() => toggleCap(inputs, cap, setInputs)} />{t(`ai.presets.caps.${cap}`)}</label>)}
-          </div>
-        </div>
-        <div>
-          <label>{t('ai.presets.outputCaps')}</label>
-          <div className="ai-check-row">
-            {outputCaps.map(cap => <label key={cap}><input type="checkbox" checked={outputs.includes(cap)} disabled={disabled} onChange={() => toggleCap(outputs, cap, setOutputs)} />{t(`ai.presets.caps.${cap}`)}</label>)}
-          </div>
-        </div>
-        <div>
-          <label htmlFor="ai-preset-duration">{t('ai.presets.maxDurationSec')}</label>
-          <NumberInput id="ai-preset-duration" min={1} max={600} value={maxDurationSec} disabled={disabled} onValueChange={setMaxDurationSec} />
-        </div>
-        <div>
-          <label htmlFor="ai-preset-in-tokens">{t('ai.presets.maxInputTokens')}</label>
-          <input id="ai-preset-in-tokens" type="text" value={maxInputTokensText} disabled={disabled}
-            placeholder={t('ai.presets.tokenPlaceholder', { example: '128k' })} autoComplete="off"
-            onChange={event => setMaxInputTokensText(event.target.value)} />
-        </div>
-        <div>
-          <label htmlFor="ai-preset-out-tokens">{t('ai.presets.maxOutputTokens')}</label>
-          <input id="ai-preset-out-tokens" type="text" value={maxOutputTokensText} disabled={disabled}
-            placeholder={t('ai.presets.tokenPlaceholder', { example: '32k' })} autoComplete="off"
-            onChange={event => setMaxOutputTokensText(event.target.value)} />
-        </div>
-        <div>
-          <label htmlFor="ai-preset-reasoning">{t('ai.presets.reasoningEffort')}</label>
-          <MiuixSelect id="ai-preset-reasoning" value={reasoningEffort} disabled={disabled}
-            options={[
-              { value: '', label: t('ai.presets.reasoningLevels.default') },
-              { value: 'low', label: t('ai.presets.reasoningLevels.low') },
-              { value: 'medium', label: t('ai.presets.reasoningLevels.medium') },
-              { value: 'high', label: t('ai.presets.reasoningLevels.high') },
-              { value: 'xhigh', label: t('ai.presets.reasoningLevels.xhigh') },
-            ]}
-            onChange={value => setReasoningEffort(value as '' | AiReasoningEffort)} />
-        </div>
-        <div>
-          <label htmlFor="ai-preset-tool-calls">{t('ai.presets.maxToolCalls')}</label>
-          <NumberInput id="ai-preset-tool-calls" min={0} max={64} value={maxToolCalls} disabled={disabled} onValueChange={setMaxToolCalls} />
-        </div>
-        {chosenProvider?.protocol === 'openai-chat-completions' && <div>
-          <label htmlFor="ai-preset-token-field">{t('ai.presets.chatTokenLimit')}</label>
-          <MiuixSelect id="ai-preset-token-field" value={chatTokenLimit} disabled={disabled}
-            options={[
-              { value: '', label: t('ai.presets.tokenFieldDefault') },
-              { value: 'max_tokens', label: 'max_tokens' },
-              { value: 'max_completion_tokens', label: 'max_completion_tokens' },
-            ]}
-            onChange={value => setChatTokenLimit(value as '' | 'max_tokens' | 'max_completion_tokens')} />
-        </div>}
-        <div className="full">
-          <div className="ai-check-row">
-            <label><input type="checkbox" checked={callable} disabled={disabled} onChange={event => setCallable(event.target.checked)} />{t('ai.presets.callable')}</label>
-          </div>
-          {callable && <div style={{ marginTop: 10 }}>
-            <label htmlFor="ai-preset-callable-desc">{t('ai.presets.callableDescription')}</label>
-            <input id="ai-preset-callable-desc" value={callableDescription} disabled={disabled}
-              placeholder={t('ai.presets.callablePlaceholder')} onChange={event => setCallableDescription(event.target.value)} />
-          </div>}
-        </div>
-      </div>
-
-      <div className="form-footer" data-dirty="true">
-        <span className="help">{t('state.unsaved')}</span>
-        <div className="ai-pill-row">
-          <button type="button" disabled={disabled} onClick={() => setEditing(null)}>{t('common:actions.cancel')}</button>
-          <button type="submit" className="primary" disabled={disabled}>{t('common:actions.save')}</button>
-        </div>
-      </div>
-    </form>}
 
     {!settings.presets.length ? <div className="empty-state">
       <p>{t('ai.presets.empty')}</p>

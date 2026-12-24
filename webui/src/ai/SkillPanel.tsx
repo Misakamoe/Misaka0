@@ -9,6 +9,7 @@ import {
 import { action, ApiError, authorizedGroups, errorCode, query } from '../api';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { MiuixSelect } from '../MiuixSelect';
+import { SubpageHeader, useCaptureSubpageScroll } from '../Subpage';
 import { TransientStatus } from '../TransientStatus';
 import type { z } from 'zod';
 
@@ -40,6 +41,7 @@ export function SkillPanel({
   onActivate(next: AiSettings): Promise<void>;
 }) {
   const { t } = useTranslation();
+  const captureScroll = useCaptureSubpageScroll();
   const [status, setStatus] = useState<z.infer<typeof aiExtensionStatusSchema>>();
   const [groups, setGroups] = useState<GroupPage['items']>([]);
   const [version, setVersion] = useState(0);
@@ -211,6 +213,7 @@ export function SkillPanel({
 
   async function inspectSkill(skill: AiSkillSetting) {
     if (sending.current || locked) return;
+    captureScroll();
     sending.current = true; setBusy(true); setError(undefined);
     try {
       const res = await action<unknown>('/api/ai/admin/extensions/skills/review', 'POST', { id: skill.id, digest: skill.digest });
@@ -256,6 +259,128 @@ export function SkillPanel({
     reader.readAsArrayBuffer(file);
   }
 
+  const installDialog = pendingInstall && <ConfirmDialog title={t('ai.extensions.approveTitle')} danger busy={busy}
+    onCancel={() => setPendingInstall(undefined)} onConfirm={() => { void confirmInstall(); }}>
+    <p>{t('ai.extensions.installApproval')}</p>
+    <p><strong>{pendingInstall.preview.id}</strong> — {pendingInstall.preview.description}</p>
+    <p className="help">{t('ai.confirmHelp')}</p>
+  </ConfirmDialog>;
+
+  if (viewing) {
+    return <section className="ai-panel" aria-label={viewing.id}>
+      <SubpageHeader
+        title={viewing.id}
+        subtitle={viewing.description}
+        onBack={() => setViewing(undefined)}
+      />
+      <article className="ai-card">
+        <p className="help" style={{ marginBottom: 12 }}>
+          {t('ai.skills.fileCount', { count: viewing.manifest.length })}: {viewing.manifest.map(f => f.path).join(', ')}
+        </p>
+        <pre className="mono" style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: '.82rem', lineHeight: 1.55 }}>{viewing.body}</pre>
+      </article>
+    </section>;
+  }
+
+  if (showImport) {
+    return <section className="ai-panel" aria-label={t('ai.skills.importButton')}>
+      <SubpageHeader
+        title={t('ai.skills.importButton')}
+        subtitle={t('ai.skills.subtitle')}
+        disabled={busy || Boolean(pendingInstall)}
+        onBack={() => { setShowImport(false); setPreview(undefined); setError(undefined); }}
+      />
+      {error && <div role="alert" className="notice error"><p>{t(`common:errors.${error}`)}</p></div>}
+      <div className="ai-form-card">
+        <div className="ai-tabs" role="tablist" style={{ marginBottom: 12 }}>
+          {(['url', 'paste', 'file'] as const).map(mode => (
+            <button key={mode} type="button" role="tab" aria-selected={importMode === mode}
+              onClick={() => { setImportMode(mode); setPreview(undefined); setError(undefined); }}>
+              {t(`ai.skills.modes.${mode}`)}
+            </button>
+          ))}
+        </div>
+
+        {importMode === 'url' && <div className="ai-form-grid">
+          <div className="full">
+            <label htmlFor="skill-import-url">{t('ai.skills.urlLabel')}</label>
+            <input id="skill-import-url" type="url" value={urlInput} disabled={locked}
+              placeholder="https://github.com/owner/repo/blob/main/my-skill/SKILL.md"
+              onChange={e => { setUrlInput(e.target.value); setPreview(undefined); }} />
+            <p className="help">{t('ai.skills.urlHelp')}</p>
+          </div>
+          <div className="full">
+            <button type="button" className="primary" disabled={locked || !urlInput.trim()}
+              onClick={() => { void runParseUrl(urlInput); }}>{t('ai.skills.parse')}</button>
+          </div>
+        </div>}
+
+        {importMode === 'paste' && <div className="ai-form-grid">
+          <div className="full">
+            <label htmlFor="skill-import-md">{t('ai.skills.pasteLabel')}</label>
+            <textarea id="skill-import-md" className="mono" rows={10} value={pasteInput} disabled={locked}
+              placeholder={'---\nname: my-skill\ndescription: When and how to use this skill\n---\n\n# Instructions'}
+              onChange={e => { setPasteInput(e.target.value); setPreview(undefined); }} />
+          </div>
+          <div className="full">
+            <button type="button" className="primary" disabled={locked || !pasteInput.trim()}
+              onClick={() => {
+                const bytes = new TextEncoder().encode(pasteInput);
+                void runParseContent('SKILL.md', bytesToBase64(bytes), 'paste');
+              }}>{t('ai.skills.parse')}</button>
+          </div>
+        </div>}
+
+        {importMode === 'file' && <div className="ai-form-grid">
+          <div className="full">
+            <label htmlFor="skill-import-file">{t('ai.skills.fileLabel')}</label>
+            <input id="skill-import-file" type="file" accept=".md,.markdown,.skill,.zip,text/markdown,application/zip" disabled={locked}
+              onChange={e => handleFileChange(e.target.files?.[0])} />
+            <p className="help">{t('ai.skills.fileHelp')}</p>
+          </div>
+          {fileName && <div className="full">
+            <button type="button" className="primary" disabled={locked || !fileBase64}
+              onClick={() => { void runParseContent(fileName, fileBase64, 'file'); }}>
+              {t('ai.skills.parse')} ({fileName})
+            </button>
+          </div>}
+        </div>}
+
+        {preview && <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--line)' }}>
+          <div className="ai-card-head">
+            <div>
+              <strong>{preview.data.id}</strong>
+              <p className="help">{preview.data.description}</p>
+            </div>
+            <span className="ai-pill">{t('ai.skills.fileCount', { count: preview.data.files.length })}</span>
+          </div>
+          {groups.length > 0 && <div className="ai-form-grid" style={{ marginTop: 8, marginBottom: 8 }}>
+            <div className="full">
+              <label htmlFor="skill-scope-group">{t('ai.skills.extraGroupScope')}</label>
+              <MiuixSelect id="skill-scope-group" value={targetGroupId} disabled={locked}
+                options={[
+                  { value: '', label: t('ai.skills.privateOnly') },
+                  ...groups.map(g => ({ value: String(g.id), label: `${g.title || g.id} (${g.id})` })),
+                ]}
+                onChange={setTargetGroupId} />
+            </div>
+          </div>}
+          <details style={{ marginBottom: 10 }}>
+            <summary>{t('ai.skills.previewFiles')}</summary>
+            {preview.data.files.map(file => <details key={file.path} style={{ marginTop: 6 }}>
+              <summary><code>{file.path}</code></summary>
+              <pre className="mono" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '16rem', overflow: 'auto', fontSize: '.8rem' }}>{file.text}</pre>
+            </details>)}
+          </details>
+          <button type="button" className="primary" disabled={locked} onClick={() => { void beginInstall(preview.data, preview.source); }}>
+            {t('ai.skills.installAndEnable')}
+          </button>
+        </div>}
+      </div>
+      {installDialog}
+    </section>;
+  }
+
   return <section className="ai-panel" aria-labelledby="ai-skills-heading">
     <div className="section-tools" style={{ flexWrap: 'wrap', alignItems: 'flex-start', marginBottom: 18 }}>
       <div>
@@ -264,8 +389,8 @@ export function SkillPanel({
       </div>
       <div className="ai-pill-row">
         <button type="button" className="primary" disabled={locked} onClick={() => {
-          setShowImport(v => !v); setPreview(undefined); setError(undefined); setNotice(undefined);
-        }}>{showImport ? t('common:actions.cancel') : t('ai.skills.importButton')}</button>
+          captureScroll(); setShowImport(true); setPreview(undefined); setError(undefined); setNotice(undefined);
+        }}>{t('ai.skills.importButton')}</button>
       </div>
     </div>
 
@@ -275,93 +400,6 @@ export function SkillPanel({
     </div>}
     {notice && <TransientStatus>{notice}</TransientStatus>}
     {available && !status && !error && <p role="status" className="help">{t('state.loading')}</p>}
-
-    {showImport && <div className="ai-form-card">
-      <div className="ai-tabs" role="tablist" style={{ marginBottom: 12 }}>
-        {(['url', 'paste', 'file'] as const).map(mode => (
-          <button key={mode} type="button" role="tab" aria-selected={importMode === mode}
-            onClick={() => { setImportMode(mode); setPreview(undefined); setError(undefined); }}>
-            {t(`ai.skills.modes.${mode}`)}
-          </button>
-        ))}
-      </div>
-
-      {importMode === 'url' && <div className="ai-form-grid">
-        <div className="full">
-          <label htmlFor="skill-import-url">{t('ai.skills.urlLabel')}</label>
-          <input id="skill-import-url" type="url" value={urlInput} disabled={locked}
-            placeholder="https://github.com/owner/repo/blob/main/my-skill/SKILL.md"
-            onChange={e => { setUrlInput(e.target.value); setPreview(undefined); }} />
-          <p className="help">{t('ai.skills.urlHelp')}</p>
-        </div>
-        <div className="full">
-          <button type="button" className="primary" disabled={locked || !urlInput.trim()}
-            onClick={() => { void runParseUrl(urlInput); }}>{t('ai.skills.parse')}</button>
-        </div>
-      </div>}
-
-      {importMode === 'paste' && <div className="ai-form-grid">
-        <div className="full">
-          <label htmlFor="skill-import-md">{t('ai.skills.pasteLabel')}</label>
-          <textarea id="skill-import-md" className="mono" rows={10} value={pasteInput} disabled={locked}
-            placeholder={'---\nname: my-skill\ndescription: When and how to use this skill\n---\n\n# Instructions'}
-            onChange={e => { setPasteInput(e.target.value); setPreview(undefined); }} />
-        </div>
-        <div className="full">
-          <button type="button" className="primary" disabled={locked || !pasteInput.trim()}
-            onClick={() => {
-              const bytes = new TextEncoder().encode(pasteInput);
-              void runParseContent('SKILL.md', bytesToBase64(bytes), 'paste');
-            }}>{t('ai.skills.parse')}</button>
-        </div>
-      </div>}
-
-      {importMode === 'file' && <div className="ai-form-grid">
-        <div className="full">
-          <label htmlFor="skill-import-file">{t('ai.skills.fileLabel')}</label>
-          <input id="skill-import-file" type="file" accept=".md,.markdown,.skill,.zip,text/markdown,application/zip" disabled={locked}
-            onChange={e => handleFileChange(e.target.files?.[0])} />
-          <p className="help">{t('ai.skills.fileHelp')}</p>
-        </div>
-        {fileName && <div className="full">
-          <button type="button" className="primary" disabled={locked || !fileBase64}
-            onClick={() => { void runParseContent(fileName, fileBase64, 'file'); }}>
-            {t('ai.skills.parse')} ({fileName})
-          </button>
-        </div>}
-      </div>}
-
-      {preview && <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--line)' }}>
-        <div className="ai-card-head">
-          <div>
-            <strong>{preview.data.id}</strong>
-            <p className="help">{preview.data.description}</p>
-          </div>
-          <span className="ai-pill">{t('ai.skills.fileCount', { count: preview.data.files.length })}</span>
-        </div>
-        {groups.length > 0 && <div className="ai-form-grid" style={{ marginTop: 8, marginBottom: 8 }}>
-          <div className="full">
-            <label htmlFor="skill-scope-group">{t('ai.skills.extraGroupScope')}</label>
-            <MiuixSelect id="skill-scope-group" value={targetGroupId} disabled={locked}
-              options={[
-                { value: '', label: t('ai.skills.privateOnly') },
-                ...groups.map(g => ({ value: String(g.id), label: `${g.title || g.id} (${g.id})` })),
-              ]}
-              onChange={setTargetGroupId} />
-          </div>
-        </div>}
-        <details style={{ marginBottom: 10 }}>
-          <summary>{t('ai.skills.previewFiles')}</summary>
-          {preview.data.files.map(file => <details key={file.path} style={{ marginTop: 6 }}>
-            <summary><code>{file.path}</code></summary>
-            <pre className="mono" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '16rem', overflow: 'auto', fontSize: '.8rem' }}>{file.text}</pre>
-          </details>)}
-        </details>
-        <button type="button" className="primary" disabled={locked} onClick={() => { void beginInstall(preview.data, preview.source); }}>
-          {t('ai.skills.installAndEnable')}
-        </button>
-      </div>}
-    </div>}
 
     <div className="ai-card-list">
       <article className="ai-card">
@@ -399,18 +437,7 @@ export function SkillPanel({
       </article>)}
     </div>
 
-    {viewing && <ConfirmDialog title={viewing.id} confirm={t('common:actions.close')} onCancel={() => setViewing(undefined)} onConfirm={() => setViewing(undefined)}>
-      <p className="help">{viewing.description}</p>
-      <p className="help">{t('ai.skills.fileCount', { count: viewing.manifest.length })}: {viewing.manifest.map(f => f.path).join(', ')}</p>
-      <pre className="mono" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '45vh', overflow: 'auto', fontSize: '.8rem' }}>{viewing.body}</pre>
-    </ConfirmDialog>}
-
-    {pendingInstall && <ConfirmDialog title={t('ai.extensions.approveTitle')} danger busy={busy}
-      onCancel={() => setPendingInstall(undefined)} onConfirm={() => { void confirmInstall(); }}>
-      <p>{t('ai.extensions.installApproval')}</p>
-      <p><strong>{pendingInstall.preview.id}</strong> — {pendingInstall.preview.description}</p>
-      <p className="help">{t('ai.confirmHelp')}</p>
-    </ConfirmDialog>}
+    {installDialog}
 
     {deleting && <ConfirmDialog title={t('ai.skills.deleteTitle')} danger busy={busy} confirm={t('common:actions.delete')}
       onCancel={() => setDeleting(undefined)} onConfirm={() => { void removeSkill(deleting); }}>

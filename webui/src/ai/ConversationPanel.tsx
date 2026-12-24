@@ -7,6 +7,7 @@ import type { AiTurn } from '../../../shared/schemas/ai';
 import { DEFAULT_BOT_TIME_ZONE, formatDateTime } from '../../../shared/time';
 import { ApiError, errorCode, query } from '../api';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { SubpageHeader, useCaptureSubpageScroll } from '../Subpage';
 import { TransientStatus } from '../TransientStatus';
 
 type ScopeFilter = 'all' | 'private' | 'group';
@@ -55,6 +56,7 @@ export function ConversationPanel({
   onStorageChanged(): void;
 }) {
   const { t, i18n } = useTranslation();
+  const captureScroll = useCaptureSubpageScroll();
   const [filter, setFilter] = useState<ScopeFilter>('all');
   const [search, setSearch] = useState('');
   const [items, setItems] = useState<AiAdminConversationItem[]>([]);
@@ -149,6 +151,83 @@ export function ConversationPanel({
       ? t('ai.conversations.scopeGroupTopic', { chatId: item.scope.chatId, threadId: item.scope.threadId })
       : t('ai.conversations.scopeGroup', { chatId: item.scope.chatId });
 
+  function openConversation(item: AiAdminConversationItem) {
+    captureScroll();
+    setSelected(item);
+    setTurns([]);
+    setTurnsCursor(null);
+    setTurnsError(undefined);
+    void loadHistory(item, 0, false);
+  }
+
+  function closeConversation() {
+    historyReqRef.current++;
+    setSelected(undefined);
+    setTurns([]);
+    setTurnsCursor(null);
+    setTurnsError(undefined);
+  }
+
+  const modalDialog = modal && <ConfirmDialog
+    title={t(`ai.conversations.${modal.kind}Title`)}
+    danger={modal.kind !== 'rename'}
+    busy={mutating}
+    confirm={t(modal.kind === 'rename' ? 'common:actions.save' : `ai.conversations.${modal.kind}`)}
+    onCancel={() => setModal(undefined)}
+    onConfirm={() => { void runModal(); }}
+  >
+    {modal.kind === 'rename' ? <>
+      <label htmlFor="ai-conv-rename">{t('ai.conversations.renameLabel')}</label>
+      <input id="ai-conv-rename" type="text" maxLength={160} value={modal.title} disabled={mutating}
+        onChange={e => setModal({ ...modal, title: e.target.value })} />
+    </> : <p>{t(`ai.conversations.${modal.kind}Help`, { title: modal.item.title || t('ai.conversations.untitled') })}</p>}
+  </ConfirmDialog>;
+
+  if (selected) {
+    return <section aria-label={t('ai.conversations.historyTitle')}>
+      <SubpageHeader
+        title={selected.title || t('ai.conversations.untitled')}
+        badges={<>
+          <span className="state-badge">{formatScope(selected)}</span>
+          {selected.hasPendingRun && <span className="state-badge state-running">{t('ai.pendingRuns')}</span>}
+        </>}
+        actions={<>
+          <button type="button" disabled={disabled || mutating || selected.hasPendingRun} onClick={() => setModal({ kind: 'rename', item: selected, title: selected.title })}>{t('ai.conversations.rename')}</button>
+          <button type="button" className="danger-text" disabled={disabled || mutating || selected.hasPendingRun} onClick={() => setModal({ kind: 'delete', item: selected })}>{t('ai.conversations.delete')}</button>
+        </>}
+        onBack={closeConversation}
+      />
+      {error && <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p></div>}
+      {notice && <TransientStatus>{notice}</TransientStatus>}
+      <section className="ai-card ai-conv-viewer" aria-label={t('ai.conversations.historyTitle')}>
+        <div className="ai-card-meta" style={{ marginBottom: 14 }}>
+          <span className="mono">{selected.id}</span>
+          <span>{t('ai.conversations.turnsCount', { count: selected.turns })}</span>
+          <span>{t('ai.conversations.runsCount', { count: selected.runs })}</span>
+          <span className="mono">{formatDateTime(selected.updatedAt, i18n.language, timeZone)}</span>
+        </div>
+        {turnsError && <p className="notice error" role="alert">{t(`common:errors.${turnsError}`)}</p>}
+        {turnsLoading && !turns.length ? <p role="status" className="help">{t('state.loading')}</p>
+          : !turns.length ? <p className="help">{t('ai.conversations.emptyHistory')}</p>
+          : <div className="ai-turn-list">
+            {turns.map(turn => <article key={turn.id} className={`ai-turn ai-turn-${turn.role}`}>
+              <header className="ai-turn-head">
+                <span className="ai-turn-role">{t(`ai.conversations.roles.${turn.role}`)}</span>
+                <span className="ai-turn-meta mono">#{turn.actorId} · {formatDateTime(turn.createdAt, i18n.language, timeZone)}</span>
+              </header>
+              {turn.reasoning && <details className="ai-turn-reasoning"><summary>{t('ai.conversations.reasoning')}</summary><pre>{turn.reasoning}</pre></details>}
+              {turn.role === 'tool' ? renderToolTurn(turn.content, t('ai.conversations.emptyTurn'), t) : <div className="ai-turn-body">{turn.content || t('ai.conversations.emptyTurn')}</div>}
+              {turn.artifacts && turn.artifacts.length > 0 && <div className="ai-turn-foot mono">{t('ai.conversations.artifactsCount', { count: turn.artifacts.length })}</div>}
+            </article>)}
+          </div>}
+        {turnsCursor !== null && <div className="button-row" style={{ marginTop: 12 }}>
+          <button type="button" disabled={turnsLoading} onClick={() => void loadHistory(selected, turnsCursor, true)}>{t('ai.conversations.loadMore')}</button>
+        </div>}
+      </section>
+      {modalDialog}
+    </section>;
+  }
+
   return <section aria-label={t('ai.conversations.title')}>
     <div className="ai-conv-toolbar">
       <div className="ai-conv-filters" role="group" aria-label={t('ai.conversations.filterLabel')}>
@@ -169,50 +248,10 @@ export function ConversationPanel({
     {error && <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p><button type="button" onClick={() => void loadList(page)}>{t('common:actions.refresh')}</button></div>}
     {notice && <TransientStatus>{notice}</TransientStatus>}
 
-    {selected && <section className="ai-card ai-conv-viewer" aria-label={t('ai.conversations.historyTitle')}>
-      <div className="ai-card-head">
-        <div className="ai-card-title">
-          <h3>{selected.title || t('ai.conversations.untitled')}</h3>
-          <span className="state-badge">{formatScope(selected)}</span>
-          {selected.hasPendingRun && <span className="state-badge state-running">{t('ai.pendingRuns')}</span>}
-        </div>
-        <div className="button-row">
-          <button type="button" disabled={disabled || mutating || selected.hasPendingRun} onClick={() => setModal({ kind: 'rename', item: selected, title: selected.title })}>{t('ai.conversations.rename')}</button>
-          <button type="button" className="danger-text" disabled={disabled || mutating || selected.hasPendingRun} onClick={() => setModal({ kind: 'delete', item: selected })}>{t('ai.conversations.delete')}</button>
-          <button type="button" onClick={() => { setSelected(undefined); setTurns([]); setTurnsCursor(null); }}>{t('common:actions.close')}</button>
-        </div>
-      </div>
-      <div className="ai-card-meta" style={{ marginBottom: 12 }}>
-        <span className="mono">{selected.id}</span>
-        <span>{t('ai.conversations.turnsCount', { count: selected.turns })}</span>
-        <span>{t('ai.conversations.runsCount', { count: selected.runs })}</span>
-        <span className="mono">{formatDateTime(selected.updatedAt, i18n.language, timeZone)}</span>
-      </div>
-      {turnsError && <p className="notice error" role="alert">{t(`common:errors.${turnsError}`)}</p>}
-      {turnsLoading && !turns.length ? <p role="status" className="help">{t('state.loading')}</p>
-        : !turns.length ? <p className="help">{t('ai.conversations.emptyHistory')}</p>
-        : <div className="ai-turn-list">
-          {turns.map(turn => <article key={turn.id} className={`ai-turn ai-turn-${turn.role}`}>
-            <header className="ai-turn-head">
-              <span className="ai-turn-role">{t(`ai.conversations.roles.${turn.role}`)}</span>
-              <span className="ai-turn-meta mono">#{turn.actorId} · {formatDateTime(turn.createdAt, i18n.language, timeZone)}</span>
-            </header>
-            {turn.reasoning && <details className="ai-turn-reasoning"><summary>{t('ai.conversations.reasoning')}</summary><pre>{turn.reasoning}</pre></details>}
-            {turn.role === 'tool' ? renderToolTurn(turn.content, t('ai.conversations.emptyTurn'), t) : <div className="ai-turn-body">{turn.content || t('ai.conversations.emptyTurn')}</div>}
-            {turn.artifacts && turn.artifacts.length > 0 && <div className="ai-turn-foot mono">{t('ai.conversations.artifactsCount', { count: turn.artifacts.length })}</div>}
-          </article>)}
-        </div>}
-      {turnsCursor !== null && <div className="button-row" style={{ marginTop: 12 }}>
-        <button type="button" disabled={turnsLoading} onClick={() => void loadHistory(selected, turnsCursor, true)}>{t('ai.conversations.loadMore')}</button>
-      </div>}
-    </section>}
-
     {loading ? <p role="status">{t('state.loading')}</p>
       : !visible.length ? <div className="empty-state"><p>{t('ai.conversations.empty')}</p></div>
       : <div className="ai-card-list">
-        {visible.map(item => {
-          const active = selected && keyOf(selected) === keyOf(item);
-          return <article key={keyOf(item)} className={`ai-card${active ? ' ai-card-selected' : ''}`}>
+        {visible.map(item => <article key={keyOf(item)} className="ai-card">
             <div className="ai-card-head">
               <div className="ai-card-title">
                 <h3>{item.title || t('ai.conversations.untitled')}</h3>
@@ -220,7 +259,7 @@ export function ConversationPanel({
                 {item.hasPendingRun && <span className="state-badge state-running">{t('ai.pendingRuns')}</span>}
               </div>
               <div className="button-row">
-                <button type="button" className={active ? 'primary' : undefined} onClick={() => { setSelected(item); setTurns([]); setTurnsCursor(null); void loadHistory(item, 0, false); }}>{t('ai.conversations.viewHistory')}</button>
+                <button type="button" onClick={() => openConversation(item)}>{t('ai.conversations.viewHistory')}</button>
                 <button type="button" disabled={disabled || mutating || item.hasPendingRun} onClick={() => setModal({ kind: 'rename', item, title: item.title })}>{t('ai.conversations.rename')}</button>
                 <button type="button" className="danger-text" disabled={disabled || mutating || item.hasPendingRun} onClick={() => setModal({ kind: 'delete', item })}>{t('ai.conversations.delete')}</button>
               </div>
@@ -231,8 +270,7 @@ export function ConversationPanel({
               <span className="mono">{formatDateTime(item.updatedAt, i18n.language, timeZone)}</span>
               <span className="mono">{item.id}</span>
             </div>
-          </article>;
-        })}
+          </article>)}
       </div>}
 
     {Math.ceil(total / CONVERSATION_PAGE_SIZE) > 1 && <div className="pagination">
@@ -241,19 +279,6 @@ export function ConversationPanel({
       <button type="button" disabled={(page + 1) * CONVERSATION_PAGE_SIZE >= total || loading || mutating} onClick={() => setPage(current => current + 1)}>{t('common:actions.next')}</button>
     </div>}
 
-    {modal && <ConfirmDialog
-      title={t(`ai.conversations.${modal.kind}Title`)}
-      danger={modal.kind !== 'rename'}
-      busy={mutating}
-      confirm={t(modal.kind === 'rename' ? 'common:actions.save' : `ai.conversations.${modal.kind}`)}
-      onCancel={() => setModal(undefined)}
-      onConfirm={() => { void runModal(); }}
-    >
-      {modal.kind === 'rename' ? <>
-        <label htmlFor="ai-conv-rename">{t('ai.conversations.renameLabel')}</label>
-        <input id="ai-conv-rename" type="text" maxLength={160} value={modal.title} disabled={mutating}
-          onChange={e => setModal({ ...modal, title: e.target.value })} />
-      </> : <p>{t(`ai.conversations.${modal.kind}Help`, { title: modal.item.title || t('ai.conversations.untitled') })}</p>}
-    </ConfirmDialog>}
+    {modalDialog}
   </section>;
 }

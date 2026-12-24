@@ -344,6 +344,9 @@
 .bento-card.bento-railgun {
   overflow: visible;
 }
+.dialog-card {
+  background-color: rgba(6, 13, 24, .92);
+}
 
 
 .term-eyebrow {

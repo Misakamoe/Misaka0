@@ -4,6 +4,7 @@ import { resolveSearchEngine, type AiCredentialChange, type AiCredentialState, t
 import { aiProviderTestResultSchema, type AiProviderTestResult } from '../../../shared/schemas/ai-admin';
 import { action, errorCode } from '../api';
 import { MiuixSelect } from '../MiuixSelect';
+import { SubpageHeader, useCaptureSubpageScroll } from '../Subpage';
 import { TransientStatus } from '../TransientStatus';
 
 interface ProviderTemplate {
@@ -60,6 +61,7 @@ export function ProviderPanel({
   onSave(next: AiSettings, changes?: AiCredentialChange[]): Promise<void>;
 }) {
   const { t } = useTranslation();
+  const captureScroll = useCaptureSubpageScroll();
   const [editing, setEditing] = useState<'new' | string | null>(null);
   const [id, setId] = useState('');
   const [protocol, setProtocol] = useState<AiProtocol>('openai-responses');
@@ -103,6 +105,7 @@ export function ProviderPanel({
   }
 
   function startNew(template: ProviderTemplate = templates[0]!) {
+    captureScroll();
     const suggested = uniqueProviderId(template.suggestedId, settings.providers);
     setEditing('new');
     setId(suggested);
@@ -123,6 +126,7 @@ export function ProviderPanel({
   }
 
   function startEdit(provider: AiProvider) {
+    captureScroll();
     const origin = parseOrigin(provider.baseUrl);
     const extras = provider.allowedOrigins.filter(item => item !== origin);
     const isEnv = provider.credentialRef.startsWith('env:');
@@ -328,110 +332,115 @@ export function ProviderPanel({
   const currentCredRef = `${credMode}:${credName.trim() || id.trim()}`;
   const existingCred = credentialState(currentCredRef);
 
+  if (editing !== null) {
+    const title = t(editing === 'new' ? 'ai.providers.createTitle' : 'ai.providers.editTitle');
+    return <section aria-label={title}>
+      <SubpageHeader title={title} disabled={disabled || testing} onBack={closeEditor} />
+      <form className="ai-form-card" noValidate autoComplete="off" onSubmit={event => void submitEditor(event)}>
+        <div className="ai-preset-chips" role="group" aria-label={t('ai.setup.service')}>
+          {templates.map(item => <button key={item.key} type="button" disabled={disabled || testing} onClick={() => applyTemplate(item)}>{t(`ai.setup.services.${item.key}`)}</button>)}
+        </div>
+        {formError && <p role="alert" className="notice error">{formError}</p>}
+        <div className="ai-form-grid">
+          <div>
+            <label htmlFor="ai-provider-id">{t('ai.providers.id')}</label>
+            <input id="ai-provider-id" value={id} disabled={disabled || testing} placeholder="openai" onChange={event => {
+              const value = event.target.value;
+              setId(value);
+              if (editing === 'new' && credMode === 'vault') setCredName(value);
+            }} />
+          </div>
+          <div>
+            <label htmlFor="ai-provider-protocol">{t('ai.fields.protocol')}</label>
+            <MiuixSelect id="ai-provider-protocol" value={protocol} disabled={disabled || testing}
+              options={protocols.map(item => ({ value: item, label: t(`ai.protocols.${item}`) }))}
+              onChange={value => changeProtocol(value as AiProtocol)} />
+          </div>
+          <div className="full">
+            <label htmlFor="ai-provider-url">{t('ai.fields.baseUrl')}</label>
+            <input id="ai-provider-url" type="url" value={baseUrl} disabled={disabled || testing} placeholder="https://api.openai.com/v1" onChange={event => setBaseUrl(event.target.value)} />
+            <p className="help">{t('ai.providers.baseUrlHelp')}</p>
+          </div>
+          <div>
+            <label htmlFor="ai-provider-cred-mode">{t('ai.providers.credentialSource')}</label>
+            <MiuixSelect id="ai-provider-cred-mode" value={credMode} disabled={disabled || testing}
+              options={[
+                { value: 'vault', label: t('ai.vault') },
+                { value: 'env', label: t('ai.environment') },
+              ]}
+              onChange={value => { setCredMode(value as 'vault' | 'env'); setClearVaultKey(false); }} />
+          </div>
+          <div>
+            <label htmlFor="ai-provider-cred-name">{t(credMode === 'vault' ? 'ai.providers.vaultName' : 'ai.providers.envName')}</label>
+            <input id="ai-provider-cred-name" value={credName} autoComplete="off" spellCheck={false} disabled={disabled || testing} placeholder={credMode === 'vault' ? 'openai' : 'OPENAI'} onChange={event => setCredName(event.target.value)} />
+            <p className="help"><code>{currentCredRef}</code> {existingCred?.hasValue ? `· ${t('ai.present')}` : `· ${t('ai.absent')}`}</p>
+          </div>
+          {credMode === 'vault' && <div className="full">
+            <label htmlFor="ai-provider-key">{t('ai.setup.apiKey')}</label>
+            <input ref={apiKeyRef} id="ai-provider-key" type="password" maxLength={16_384} autoComplete="new-password" disabled={disabled || testing}
+              placeholder={existingCred?.hasValue ? t('ai.providers.keyKeepPlaceholder') : t('ai.providers.keyPlaceholder')}
+              onChange={event => { setHasTypedKey(Boolean(event.target.value.trim())); if (event.target.value) setClearVaultKey(false); }} />
+            {existingCred?.hasValue && !hasTypedKey && <label className="checkbox" style={{ marginTop: 8 }}>
+              <input type="checkbox" checked={clearVaultKey} disabled={disabled || testing} onChange={event => setClearVaultKey(event.target.checked)} />
+              {t('ai.deleteCredential')}
+            </label>}
+          </div>}
+        </div>
+
+        <details style={{ marginTop: 14 }}>
+          <summary className="help">{t('ai.providers.moreOptions')}</summary>
+          <div className="ai-form-grid" style={{ marginTop: 12 }}>
+            <div className="full">
+              <label htmlFor="ai-provider-headers">{t('ai.providers.customHeaders')}</label>
+              <textarea id="ai-provider-headers" rows={3} value={customHeadersText} disabled={disabled || testing}
+                placeholder={'HTTP-Referer: https://example.com\nX-Title: Misaka'} onChange={event => setCustomHeadersText(event.target.value)} />
+              <p className="help">{t('ai.providers.customHeadersHelp')}</p>
+            </div>
+            <div className="full">
+              <label htmlFor="ai-provider-origins">{t('ai.providers.extraOrigins')}</label>
+              <textarea id="ai-provider-origins" rows={2} value={extraOrigins} disabled={disabled || testing} placeholder="https://example.com" onChange={event => setExtraOrigins(event.target.value)} />
+            </div>
+            {protocol === 'anthropic-messages' && <div>
+              <label htmlFor="ai-provider-anth-ver">{t('ai.providers.anthropicVersion')}</label>
+              <input id="ai-provider-anth-ver" value={anthropicVersion} disabled={disabled || testing} placeholder="2023-06-01" onChange={event => setAnthropicVersion(event.target.value)} />
+            </div>}
+          </div>
+        </details>
+
+        <div className="ai-test-bar">
+          <div>
+            <label htmlFor="ai-provider-test-model">{t('ai.providers.testModel')}</label>
+            <input id="ai-provider-test-model" value={testModel} disabled={disabled || testing} placeholder={defaultModelFor(protocol)} onChange={event => setTestModel(event.target.value)} />
+          </div>
+          <button type="button" disabled={disabled || testing} onClick={() => void runConnectionTest()}>
+            {testing ? t('ai.providers.testing') : t('ai.providers.testConnection')}
+          </button>
+        </div>
+        {testResult && (testResult.ok
+          ? <TransientStatus style={{ marginTop: 12, marginBottom: 0 }}>{t('ai.providers.testOk', { ms: testResult.latencyMs })}</TransientStatus>
+          : <p role="alert" className="notice error" style={{ marginTop: 12, marginBottom: 0 }}>{t('ai.providers.testFailed', {
+              reason: t(`common:errors.${testResult.errorCode ?? 'UNAVAILABLE'}`),
+              status: testResult.status ? ` (HTTP ${testResult.status})` : '',
+            })}</p>)}
+
+        <div className="form-footer" data-dirty="true">
+          <span className="help">{t('state.unsaved')}</span>
+          <div className="ai-pill-row">
+            <button type="button" disabled={disabled || testing} onClick={closeEditor}>{t('common:actions.cancel')}</button>
+            <button type="submit" className="primary" disabled={disabled || testing}>{t('common:actions.save')}</button>
+          </div>
+        </div>
+      </form>
+    </section>;
+  }
+
   return <section aria-labelledby="ai-providers-heading">
     <div className="section-tools">
       <h2 id="ai-providers-heading">{t('ai.providers.title')}</h2>
-      {editing === null && <button type="button" className="primary" disabled={disabled || settings.providers.length >= 16} onClick={() => startNew()}>{t('ai.providers.add')}</button>}
+      <button type="button" className="primary" disabled={disabled || settings.providers.length >= 16} onClick={() => startNew()}>{t('ai.providers.add')}</button>
     </div>
 
-    {formError && editing === null && <p role="alert" className="notice error">{formError}</p>}
-
-    {editing !== null && <form className="ai-form-card" noValidate autoComplete="off" onSubmit={event => void submitEditor(event)}>
-      <h3>{t(editing === 'new' ? 'ai.providers.createTitle' : 'ai.providers.editTitle')}</h3>
-      <div className="ai-preset-chips" role="group" aria-label={t('ai.setup.service')}>
-        {templates.map(item => <button key={item.key} type="button" disabled={disabled || testing} onClick={() => applyTemplate(item)}>{t(`ai.setup.services.${item.key}`)}</button>)}
-      </div>
-      {formError && <p role="alert" className="notice error">{formError}</p>}
-      <div className="ai-form-grid">
-        <div>
-          <label htmlFor="ai-provider-id">{t('ai.providers.id')}</label>
-          <input id="ai-provider-id" value={id} disabled={disabled || testing} placeholder="openai" onChange={event => {
-            const value = event.target.value;
-            setId(value);
-            if (editing === 'new' && credMode === 'vault') setCredName(value);
-          }} />
-        </div>
-        <div>
-          <label htmlFor="ai-provider-protocol">{t('ai.fields.protocol')}</label>
-          <MiuixSelect id="ai-provider-protocol" value={protocol} disabled={disabled || testing}
-            options={protocols.map(item => ({ value: item, label: t(`ai.protocols.${item}`) }))}
-            onChange={value => changeProtocol(value as AiProtocol)} />
-        </div>
-        <div className="full">
-          <label htmlFor="ai-provider-url">{t('ai.fields.baseUrl')}</label>
-          <input id="ai-provider-url" type="url" value={baseUrl} disabled={disabled || testing} placeholder="https://api.openai.com/v1" onChange={event => setBaseUrl(event.target.value)} />
-          <p className="help">{t('ai.providers.baseUrlHelp')}</p>
-        </div>
-        <div>
-          <label htmlFor="ai-provider-cred-mode">{t('ai.providers.credentialSource')}</label>
-          <MiuixSelect id="ai-provider-cred-mode" value={credMode} disabled={disabled || testing}
-            options={[
-              { value: 'vault', label: t('ai.vault') },
-              { value: 'env', label: t('ai.environment') },
-            ]}
-            onChange={value => { setCredMode(value as 'vault' | 'env'); setClearVaultKey(false); }} />
-        </div>
-        <div>
-          <label htmlFor="ai-provider-cred-name">{t(credMode === 'vault' ? 'ai.providers.vaultName' : 'ai.providers.envName')}</label>
-          <input id="ai-provider-cred-name" value={credName} autoComplete="off" spellCheck={false} disabled={disabled || testing} placeholder={credMode === 'vault' ? 'openai' : 'OPENAI'} onChange={event => setCredName(event.target.value)} />
-          <p className="help"><code>{currentCredRef}</code> {existingCred?.hasValue ? `· ${t('ai.present')}` : `· ${t('ai.absent')}`}</p>
-        </div>
-        {credMode === 'vault' && <div className="full">
-          <label htmlFor="ai-provider-key">{t('ai.setup.apiKey')}</label>
-          <input ref={apiKeyRef} id="ai-provider-key" type="password" maxLength={16_384} autoComplete="new-password" disabled={disabled || testing}
-            placeholder={existingCred?.hasValue ? t('ai.providers.keyKeepPlaceholder') : t('ai.providers.keyPlaceholder')}
-            onChange={event => { setHasTypedKey(Boolean(event.target.value.trim())); if (event.target.value) setClearVaultKey(false); }} />
-          {existingCred?.hasValue && !hasTypedKey && <label className="checkbox" style={{ marginTop: 8 }}>
-            <input type="checkbox" checked={clearVaultKey} disabled={disabled || testing} onChange={event => setClearVaultKey(event.target.checked)} />
-            {t('ai.deleteCredential')}
-          </label>}
-        </div>}
-      </div>
-
-      <details style={{ marginTop: 14 }}>
-        <summary className="help">{t('ai.providers.moreOptions')}</summary>
-        <div className="ai-form-grid" style={{ marginTop: 12 }}>
-          <div className="full">
-            <label htmlFor="ai-provider-headers">{t('ai.providers.customHeaders')}</label>
-            <textarea id="ai-provider-headers" rows={3} value={customHeadersText} disabled={disabled || testing}
-              placeholder={'HTTP-Referer: https://example.com\nX-Title: Misaka'} onChange={event => setCustomHeadersText(event.target.value)} />
-            <p className="help">{t('ai.providers.customHeadersHelp')}</p>
-          </div>
-          <div className="full">
-            <label htmlFor="ai-provider-origins">{t('ai.providers.extraOrigins')}</label>
-            <textarea id="ai-provider-origins" rows={2} value={extraOrigins} disabled={disabled || testing} placeholder="https://example.com" onChange={event => setExtraOrigins(event.target.value)} />
-          </div>
-          {protocol === 'anthropic-messages' && <div>
-            <label htmlFor="ai-provider-anth-ver">{t('ai.providers.anthropicVersion')}</label>
-            <input id="ai-provider-anth-ver" value={anthropicVersion} disabled={disabled || testing} placeholder="2023-06-01" onChange={event => setAnthropicVersion(event.target.value)} />
-          </div>}
-        </div>
-      </details>
-
-      <div className="ai-test-bar">
-        <div>
-          <label htmlFor="ai-provider-test-model">{t('ai.providers.testModel')}</label>
-          <input id="ai-provider-test-model" value={testModel} disabled={disabled || testing} placeholder={defaultModelFor(protocol)} onChange={event => setTestModel(event.target.value)} />
-        </div>
-        <button type="button" disabled={disabled || testing} onClick={() => void runConnectionTest()}>
-          {testing ? t('ai.providers.testing') : t('ai.providers.testConnection')}
-        </button>
-      </div>
-      {testResult && (testResult.ok
-        ? <TransientStatus style={{ marginTop: 12, marginBottom: 0 }}>{t('ai.providers.testOk', { ms: testResult.latencyMs })}</TransientStatus>
-        : <p role="alert" className="notice error" style={{ marginTop: 12, marginBottom: 0 }}>{t('ai.providers.testFailed', {
-            reason: t(`common:errors.${testResult.errorCode ?? 'UNAVAILABLE'}`),
-            status: testResult.status ? ` (HTTP ${testResult.status})` : '',
-          })}</p>)}
-
-      <div className="form-footer" data-dirty="true">
-        <span className="help">{t('state.unsaved')}</span>
-        <div className="ai-pill-row">
-          <button type="button" disabled={disabled || testing} onClick={closeEditor}>{t('common:actions.cancel')}</button>
-          <button type="submit" className="primary" disabled={disabled || testing}>{t('common:actions.save')}</button>
-        </div>
-      </div>
-    </form>}
+    {formError && <p role="alert" className="notice error">{formError}</p>}
 
     {!settings.providers.length ? <div className="empty-state">
       <p>{t('ai.providers.empty')}</p>

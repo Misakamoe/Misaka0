@@ -4,6 +4,7 @@ import { aiMemoryNameSchema, aiMemoryPageSchema, aiMemorySchema, type AiMemory, 
 import { DEFAULT_BOT_TIME_ZONE, formatDateTime } from '../../../shared/time';
 import { ApiError, errorCode, query } from '../api';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { SubpageHeader, useCaptureSubpageScroll } from '../Subpage';
 import { TransientStatus } from '../TransientStatus';
 
 export function MemorySection({
@@ -16,6 +17,7 @@ export function MemorySection({
   onSaveSettings(next: AiSettings): Promise<void>;
 }) {
   const { t, i18n } = useTranslation();
+  const captureScroll = useCaptureSubpageScroll();
   const [scope, setScope] = useState<AiMemoryScope>('global');
   const [items, setItems] = useState<AiMemory[]>([]);
   const [nextCursor, setNextCursor] = useState<number | null>(null);
@@ -63,6 +65,7 @@ export function MemorySection({
   }, [scope, load]);
 
   function startNew() {
+    captureScroll();
     setEditing('new');
     setName(scope === 'global' && !items.some(item => item.name.toLowerCase() === 'global.md') ? 'global.md' : '');
     setText('');
@@ -71,6 +74,7 @@ export function MemorySection({
   }
 
   function startEdit(item: AiMemory) {
+    captureScroll();
     setEditing(item);
     setName(item.name);
     setText(item.text);
@@ -136,13 +140,56 @@ export function MemorySection({
 
   const allowDirectGlobalEdit = Boolean(settings.memory?.allowDirectGlobalEdit);
   const locked = disabled || mutating;
+  const closeEditor = () => { setEditing(null); setError(undefined); };
+
+  const errorBanner = error && <p role="alert" className="notice error">
+    {error === 'INVALID_NAME' ? t('ai.memory.invalidName')
+      : error === 'INVALID_TEXT' ? t('ai.memory.invalidText')
+      : t(`common:errors.${error}`)}
+  </p>;
+
+  if (editing !== null) {
+    const title = t(editing === 'new' ? 'ai.memory.createTitle' : 'ai.memory.editTitle');
+    return <section aria-label={title}>
+      <SubpageHeader
+        title={title}
+        badges={<span className="ai-pill">{t(`ai.memory.scopes.${scope}`)}</span>}
+        disabled={locked}
+        onBack={closeEditor}
+      />
+      {errorBanner}
+      <form className="ai-form-card" noValidate onSubmit={event => void submitEditor(event)}>
+        <div className="ai-form-grid">
+          <div className="full">
+            <label htmlFor="ai-memory-name">{t('ai.memory.name')}</label>
+            <input id="ai-memory-name" value={name} maxLength={64} disabled={locked}
+              placeholder={scope === 'global' ? 'global.md' : 'notes.md'}
+              onChange={event => setName(event.target.value)} />
+          </div>
+          <div className="full">
+            <label htmlFor="ai-memory-text">{t('ai.memory.content')}</label>
+            <textarea id="ai-memory-text" rows={12} maxLength={16_384} value={text} disabled={locked}
+              onChange={event => setText(event.target.value)} />
+            <p className="help">{t('ai.memory.charCount', { count: text.length, max: 16_384 })}</p>
+          </div>
+        </div>
+        <div className="form-footer" data-dirty="true">
+          <span className="help">{t('state.unsaved')}</span>
+          <div className="ai-pill-row">
+            <button type="button" disabled={locked} onClick={closeEditor}>{t('common:actions.cancel')}</button>
+            <button type="submit" className="primary" disabled={locked}>{t('common:actions.save')}</button>
+          </div>
+        </div>
+      </form>
+    </section>;
+  }
 
   return <section aria-labelledby="ai-memory-heading">
     <div className="section-tools">
       <h2 id="ai-memory-heading">{t('ai.memory.title')}</h2>
-      {editing === null && <button type="button" className="primary" disabled={locked || loading} onClick={startNew}>
+      <button type="button" className="primary" disabled={locked || loading} onClick={startNew}>
         {t('ai.memory.add')}
-      </button>}
+      </button>
     </div>
 
     <div className="ai-conv-filters" role="group" aria-label={t('ai.memory.scopeLabel')} style={{ marginBottom: 10 }}>
@@ -163,37 +210,8 @@ export function MemorySection({
       </label>
     </div>}
 
-    {error && <p role="alert" className="notice error">
-      {error === 'INVALID_NAME' ? t('ai.memory.invalidName')
-        : error === 'INVALID_TEXT' ? t('ai.memory.invalidText')
-        : t(`common:errors.${error}`)}
-    </p>}
+    {errorBanner}
     {notice && <TransientStatus>{notice}</TransientStatus>}
-
-    {editing !== null && <form className="ai-form-card" noValidate onSubmit={event => void submitEditor(event)}>
-      <h3>{t(editing === 'new' ? 'ai.memory.createTitle' : 'ai.memory.editTitle')}</h3>
-      <div className="ai-form-grid">
-        <div className="full">
-          <label htmlFor="ai-memory-name">{t('ai.memory.name')}</label>
-          <input id="ai-memory-name" value={name} maxLength={64} disabled={locked}
-            placeholder={scope === 'global' ? 'global.md' : 'notes.md'}
-            onChange={event => setName(event.target.value)} />
-        </div>
-        <div className="full">
-          <label htmlFor="ai-memory-text">{t('ai.memory.content')}</label>
-          <textarea id="ai-memory-text" rows={8} maxLength={16_384} value={text} disabled={locked}
-            onChange={event => setText(event.target.value)} />
-          <p className="help">{t('ai.memory.charCount', { count: text.length, max: 16_384 })}</p>
-        </div>
-      </div>
-      <div className="form-footer" data-dirty="true">
-        <span className="help">{t('state.unsaved')}</span>
-        <div className="ai-pill-row">
-          <button type="button" disabled={locked} onClick={() => { setEditing(null); setError(undefined); }}>{t('common:actions.cancel')}</button>
-          <button type="submit" className="primary" disabled={locked}>{t('common:actions.save')}</button>
-        </div>
-      </div>
-    </form>}
 
     {loading ? <p role="status" className="help">{t('state.loading')}</p>
       : !items.length ? <div className="empty-state"><p>{t('ai.memory.empty')}</p></div>

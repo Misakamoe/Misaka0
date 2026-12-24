@@ -20,6 +20,8 @@ import { MailPanel } from './MailPanel';
 import type { WeatherLocation, WeatherProviderConfig } from '../../shared/schemas/weather';
 import { action, ApiError, authorizedGroups, errorCode, query } from './api';
 import { ConfirmDialog } from './ConfirmDialog';
+import { ModalDialog } from './ModalDialog';
+import { SubpageHeader, SubpageHostProvider, useSubpageHost } from './Subpage';
 import { TransientStatus } from './TransientStatus';
 import { MiuixDateTimePicker } from './MiuixDateTimePicker';
 import { MiuixSelect } from './MiuixSelect';
@@ -166,9 +168,6 @@ function AliasConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
 
 function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   const { t } = useTranslation();
-  const dialogRef = useRef<HTMLFormElement>(null);
-  const dialogReturnFocusRef = useRef<HTMLElement | null>(null);
-  const busyRef = useRef(false);
   const [groups, setGroups] = useState<GroupPage['items']>([]);
   const [targetChatId, setTargetChatId] = useState<number | undefined>(undefined);
   const [page, setPage] = useState(0);
@@ -183,7 +182,6 @@ function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   const [editInclude, setEditInclude] = useState('');
   const [editExclude, setEditExclude] = useState('');
   const { busy, error, saved, setError, setSaved, run } = useActionState();
-  busyRef.current = busy;
 
   useEffect(() => {
     let active = true;
@@ -195,28 +193,6 @@ function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
     })();
     return () => { active = false; };
   }, []);
-
-  useEffect(() => {
-    if (!editing) return;
-    const dialog = dialogRef.current;
-    const focusable = () => [...(dialog?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), [tabindex]:not([tabindex="-1"])') ?? [])];
-    dialog?.querySelector<HTMLElement>('input')?.focus();
-    function handleKey(event: KeyboardEvent) {
-      if (event.key === 'Escape' && !busyRef.current) { event.preventDefault(); setEditing(undefined); }
-      if (event.key !== 'Tab') return;
-      const items = focusable();
-      const first = items[0];
-      const last = items.at(-1);
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
-    }
-    window.addEventListener('keydown', handleKey);
-    return () => {
-      window.removeEventListener('keydown', handleKey);
-      dialogReturnFocusRef.current?.focus();
-      dialogReturnFocusRef.current = null;
-    };
-  }, [editing]);
 
   const chatParam = targetChatId !== undefined ? `&chatId=${targetChatId}` : '';
   const chatBody = targetChatId !== undefined ? { chatId: targetChatId } : {};
@@ -320,17 +296,21 @@ function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
       </div>
     </div>}
 
-    {editing && <div className="dialog-backdrop" role="presentation" onClick={() => !busy && setEditing(undefined)}>
-      <form ref={dialogRef} className="dialog-card ai-form-grid" role="dialog" aria-modal="true" aria-labelledby="rss-filter-dialog-title" onClick={event => event.stopPropagation()} onSubmit={saveFilters}>
-        <div className="full"><h2 id="rss-filter-dialog-title">{t('moduleConfig.rss.editFilters', { title: editing.title || editing.url })}</h2></div>
+    {editing && <ModalDialog
+      title={t('moduleConfig.rss.editFilters', { title: editing.title || editing.url })}
+      busy={busy}
+      onClose={() => setEditing(undefined)}
+      onSubmit={saveFilters}
+      footer={<>
+        <button type="button" disabled={busy} onClick={() => setEditing(undefined)}>{t('common:actions.cancel')}</button>
+        <button type="submit" className="primary" disabled={busy}>{t('common:actions.save')}</button>
+      </>}
+    >
+      <div className="ai-form-grid">
         <div className="full"><label htmlFor="rss-edit-inc">{t('moduleConfig.rss.include')}</label><input id="rss-edit-inc" autoFocus value={editInclude} disabled={busy} onChange={event => setEditInclude(event.target.value)} /></div>
         <div className="full"><label htmlFor="rss-edit-exc">{t('moduleConfig.rss.exclude')}</label><input id="rss-edit-exc" value={editExclude} disabled={busy} onChange={event => setEditExclude(event.target.value)} /></div>
-        <div className="full dialog-actions">
-          <button type="button" disabled={busy} onClick={() => setEditing(undefined)}>{t('common:actions.cancel')}</button>
-          <button type="submit" className="primary" disabled={busy}>{t('common:actions.save')}</button>
-        </div>
-      </form>
-    </div>}
+      </div>
+    </ModalDialog>}
 
     {data.items.length ? <div className="table-scroll"><table>
       <thead><tr><th>{t('moduleConfig.rss.feed')}</th><th>{t('moduleConfig.rss.filters')}</th><th>{t('groups.actions')}</th></tr></thead>
@@ -342,7 +322,7 @@ function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
         <td data-label={t('groups.actions')}><div className="ai-pill-row">
           <button type="button" disabled={busy} onClick={() => toggleField(item, { paused: !item.paused })}>{t(item.paused ? 'moduleConfig.rss.resume' : 'moduleConfig.rss.pause')}</button>
           <button type="button" disabled={busy} onClick={() => toggleField(item, { silent: !item.silent })}>{t(item.silent ? 'moduleConfig.rss.unmute' : 'moduleConfig.rss.silent')}</button>
-          <button type="button" disabled={busy} onClick={event => { dialogReturnFocusRef.current = event.currentTarget; setEditing(item); setEditInclude((item.filters?.include ?? []).join(', ')); setEditExclude((item.filters?.exclude ?? []).join(', ')); }}>{t('moduleConfig.rss.filters')}</button>
+          <button type="button" disabled={busy} onClick={() => { setEditing(item); setEditInclude((item.filters?.include ?? []).join(', ')); setEditExclude((item.filters?.exclude ?? []).join(', ')); }}>{t('moduleConfig.rss.filters')}</button>
           <button type="button" className="danger-text" disabled={busy} onClick={() => removeFeed(item)}>{t('common:actions.delete')}</button>
         </div></td>
       </tr>)}</tbody>
@@ -591,6 +571,7 @@ function SubconvConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
 
 function RelayConfig({ onDirty, timeZone }: { onDirty(dirty: boolean): void; timeZone: string }) {
   const { t, i18n } = useTranslation();
+  const subpageHost = useSubpageHost();
   const [data, setData] = useState<RelaySettings>();
   const [enabled, setEnabled] = useState(false);
   const [contacts, setContacts] = useState<RelayContactList>();
@@ -636,38 +617,12 @@ function RelayConfig({ onDirty, timeZone }: { onDirty(dirty: boolean): void; tim
   };
 
   if (!data) return <LoadingGate error={error} onRetry={() => void load()} />;
-  return <div className="ai-panel">
-    <form onSubmit={save}>
-      <PanelHeader title={t('modules.relayName')} description={t('modules.relayDescription')} error={error} saved={saved} />
-      <div className="ai-check-row" style={{ marginBottom: 12 }}>
-        <label><input type="checkbox" checked={enabled} disabled={busy} onChange={event => { setEnabled(event.target.checked); setSaved(false); }} />{t('moduleConfig.relay.enabled')}</label>
-      </div>
-      <p className="help">{t(data.ownerBound ? 'moduleConfig.relay.ownerBound' : 'moduleConfig.relay.ownerUnbound')}</p>
-      <SaveFooter dirty={dirty} busy={busy} />
-    </form>
-    {data.ownerBound && <section className="log-line">
-      <h2>{t('moduleConfig.relay.contactsTitle')}</h2>
-      {contacts?.items.length ? <>
-        <div className="table-scroll"><table>
-          <thead><tr><th>{t('moduleConfig.relay.visitor')}</th><th>{t('status.state')}</th><th>{t('groups.actions')}</th></tr></thead>
-          <tbody>{contacts.items.map(item => <tr key={item.id}>
-            <th scope="row"><span>{item.visitor.name}</span>{item.visitor.username && <span className="help"> @{item.visitor.username}</span>} <code>{item.visitor.id}</code></th>
-            <td>{t(`moduleConfig.relay.states.${item.status}`)}</td>
-            <td><button type="button" onClick={() => { setSelectedId(item.id); setHistoryPage(0); }}>{t('moduleConfig.relay.viewHistory')}</button></td>
-          </tr>)}</tbody>
-        </table></div>
-        {contacts.totalPages > 1 && <div className="pagination">
-          <button type="button" disabled={contactPage === 0} onClick={() => setContactPage(value => Math.max(0, value - 1))}>{t('common:actions.previous')}</button>
-          <span>{t('groups.page', { page: contacts.page + 1, pages: contacts.totalPages })}</span>
-          <button type="button" disabled={contacts.page + 1 >= contacts.totalPages} onClick={() => setContactPage(value => value + 1)}>{t('common:actions.next')}</button>
-        </div>}
-      </> : <p className="help">{t('moduleConfig.relay.noContacts')}</p>}
-    </section>}
-    {selectedId && <section className="log-line">
-      <div className="section-tools">
-        <h2>{history ? `${t('moduleConfig.relay.historyTitle')} · ${history.contact.visitor.name}` : t('moduleConfig.relay.historyTitle')}</h2>
-        <button type="button" onClick={() => { setSelectedId(undefined); setHistory(undefined); }}>{t('common:actions.cancel')}</button>
-      </div>
+  return <SubpageHostProvider value={subpageHost.controller}>
+    {selectedId ? <section className="ai-panel" aria-label={t('moduleConfig.relay.historyTitle')}>
+      <SubpageHeader
+        title={history ? `${t('moduleConfig.relay.historyTitle')} · ${history.contact.visitor.name}` : t('moduleConfig.relay.historyTitle')}
+        onBack={() => { setSelectedId(undefined); setHistory(undefined); setHistoryError(undefined); }}
+      />
       {historyError && <p role="alert" className="notice error">{t(`common:errors.${historyError}`)}</p>}
       {history ? (history.items.length ? <>
         <div className="table-scroll"><table>
@@ -684,8 +639,35 @@ function RelayConfig({ onDirty, timeZone }: { onDirty(dirty: boolean): void; tim
           <button type="button" disabled={history.page + 1 >= history.totalPages} onClick={() => setHistoryPage(value => value + 1)}>{t('common:actions.next')}</button>
         </div>
       </> : <p className="help">{t('moduleConfig.relay.noHistory')}</p>) : !historyError && <p className="loading" role="status">{t('state.loading')}</p>}
-    </section>}
-  </div>;
+    </section> : <div className="ai-panel">
+      <form onSubmit={save}>
+        <PanelHeader title={t('modules.relayName')} description={t('modules.relayDescription')} error={error} saved={saved} />
+        <div className="ai-check-row" style={{ marginBottom: 12 }}>
+          <label><input type="checkbox" checked={enabled} disabled={busy} onChange={event => { setEnabled(event.target.checked); setSaved(false); }} />{t('moduleConfig.relay.enabled')}</label>
+        </div>
+        <p className="help">{t(data.ownerBound ? 'moduleConfig.relay.ownerBound' : 'moduleConfig.relay.ownerUnbound')}</p>
+        <SaveFooter dirty={dirty} busy={busy} />
+      </form>
+      {data.ownerBound && <section className="log-line">
+        <h2>{t('moduleConfig.relay.contactsTitle')}</h2>
+        {contacts?.items.length ? <>
+          <div className="table-scroll"><table>
+            <thead><tr><th>{t('moduleConfig.relay.visitor')}</th><th>{t('status.state')}</th><th>{t('groups.actions')}</th></tr></thead>
+            <tbody>{contacts.items.map(item => <tr key={item.id}>
+              <th scope="row"><span>{item.visitor.name}</span>{item.visitor.username && <span className="help"> @{item.visitor.username}</span>} <code>{item.visitor.id}</code></th>
+              <td>{t(`moduleConfig.relay.states.${item.status}`)}</td>
+              <td><button type="button" onClick={() => { subpageHost.captureScroll(); setHistory(undefined); setSelectedId(item.id); setHistoryPage(0); }}>{t('moduleConfig.relay.viewHistory')}</button></td>
+            </tr>)}</tbody>
+          </table></div>
+          {contacts.totalPages > 1 && <div className="pagination">
+            <button type="button" disabled={contactPage === 0} onClick={() => setContactPage(value => Math.max(0, value - 1))}>{t('common:actions.previous')}</button>
+            <span>{t('groups.page', { page: contacts.page + 1, pages: contacts.totalPages })}</span>
+            <button type="button" disabled={contacts.page + 1 >= contacts.totalPages} onClick={() => setContactPage(value => value + 1)}>{t('common:actions.next')}</button>
+          </div>}
+        </> : <p className="help">{t('moduleConfig.relay.noContacts')}</p>}
+      </section>}
+    </div>}
+  </SubpageHostProvider>;
 }
 
 function ModerationConfig({ onDirty }: { onDirty(dirty: boolean): void }) {

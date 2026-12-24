@@ -9,6 +9,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { PageActions, ToolbarTarget } from './PageActions';
 import { MiuixSelect } from './MiuixSelect';
 import { GroupsPage, ModulesPage, SettingsPage, StatusPage } from './pages';
+import { SubpageBackProvider, useSubpageBackController } from './Subpage';
 import { telegram, useTheme } from './platform';
 import i18n from './i18n';
 import type { AiTab } from './AiAdminPage';
@@ -100,6 +101,7 @@ export function App() {
   const [destination, setDestination] = useState<{ page: Page; moduleId?: string; aiTab?: AiTab }>();
   const [logout, setLogout] = useState(false);
   const [busy, setBusy] = useState(false);
+  const subpageBack = useSubpageBackController();
   useTheme();
 
   useEffect(() => {
@@ -179,6 +181,7 @@ export function App() {
   useEffect(() => {
     if (!telegram) return;
     const back = () => {
+      if (subpageBack.triggerBack()) return;
       const next: Page = moduleId ? 'modules' : 'status';
       if (dirty) setDestination({ page: next });
       else {
@@ -186,11 +189,11 @@ export function App() {
         writeRoute(next);
       }
     };
-    if (auth.state === 'authenticated' && (page !== 'status' || moduleId)) telegram.BackButton.show();
+    if (auth.state === 'authenticated' && (page !== 'status' || moduleId || subpageBack.hasHandler)) telegram.BackButton.show();
     else telegram.BackButton.hide();
     telegram.BackButton.onClick(back);
     return () => telegram?.BackButton.offClick(back);
-  }, [auth.state, page, moduleId, dirty]);
+  }, [auth.state, page, moduleId, dirty, subpageBack]);
 
   if (auth.state !== 'authenticated') return <><AcademyCityBackdrop /><div className="login-layout"><header className="login-header"><span className="brand"><BrandMark />{t('common:appName')}</span></header>
     <main className="login-main"><p className="eyebrow">{t(telegram ? 'auth.miniapp' : 'auth.browser')}</p><h1>{t('auth.title')}</h1><p className="login-description">{t('auth.description')}</p>
@@ -218,21 +221,30 @@ export function App() {
       <nav aria-label={t('nav.label')}>{pages.map((item) => <button key={item} aria-current={page === item ? 'page' : undefined} onClick={() => navigate(item)}><NavIcon page={item} /><span>{t(`nav.${item}`)}</span></button>)}</nav>
       <div className="sidebar-bottom"><span className="help">{t(telegram ? 'auth.miniapp' : 'auth.browser')}</span><span className="mono">{auth.me.user.id}</span></div>
     </aside>
+    <SubpageBackProvider value={subpageBack.value}>
     <ToolbarTarget value={toolbar}><main id="main" className="main-content" tabIndex={-1}>
       <div className="term-eyebrow mono" aria-hidden="true">{pageHeaders[page]}</div>
       {page === 'status' && <StatusPage timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} />}
       {page === 'groups' && <GroupsPage onDirty={setDirty} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} />}
       {page === 'settings' && <SettingsPage onDirty={setDirty} onSaved={(preference) => { setAuth({ state: 'authenticated', me: { ...auth.me, ...preference } }); void i18n.changeLanguage(preference.resolvedLanguage); }} />}
       {page === 'ai' && <Suspense fallback={<p role="status">{t('state.loading')}</p>}><AiAdminPage initialTab={aiTab} onTabChange={next => { setAiTab(next); writeRoute('ai', undefined, false, next); }} onDirty={setDirty} clearSensitive={logout || destination !== undefined} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} currentUser={auth.me.user} /></Suspense>}
-      {page === 'modules' && (moduleId ? <>
+      {page === 'modules' && (moduleId ? (
         <Suspense fallback={<p role="status">{t('state.loading')}</p>}><ModuleConfigPage moduleId={moduleId} onDirty={setDirty} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} /></Suspense>
-        <PageActions>
-          <button type="button" className="fab-btn" title={t('modules.back')} aria-label={t('modules.back')} onClick={() => navigate('modules')}>
-            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15.5 10h-11M9 5.5L4.5 10 9 14.5" /></svg>
-          </button>
-        </PageActions>
-      </> : <ModulesPage configure={openModule} restoreScrollY={modulesScrollY.current} onScrollRestored={() => { modulesScrollY.current = 0; }} />)}
+      ) : <ModulesPage configure={openModule} restoreScrollY={modulesScrollY.current} onScrollRestored={() => { modulesScrollY.current = 0; }} />)}
+      {(subpageBack.hasHandler || (page === 'modules' && Boolean(moduleId))) && <PageActions>
+        <button
+          type="button"
+          className="fab-btn"
+          disabled={subpageBack.hasHandler && subpageBack.disabled}
+          title={t(subpageBack.hasHandler ? 'common:actions.back' : 'modules.back')}
+          aria-label={t(subpageBack.hasHandler ? 'common:actions.back' : 'modules.back')}
+          onClick={() => { if (!subpageBack.triggerBack()) navigate('modules'); }}
+        >
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15.5 10h-11M9 5.5L4.5 10 9 14.5" /></svg>
+        </button>
+      </PageActions>}
     </main></ToolbarTarget>
+    </SubpageBackProvider>
     {destination && <ConfirmDialog title={t('state.leaveTitle')} confirm={t('state.discard')} onCancel={() => setDestination(undefined)} onConfirm={() => {
       const nextAiTab = destination.page === 'ai' ? (destination.aiTab ?? 'models') : 'models';
       setDirty(false); setPage(destination.page); setModuleId(destination.moduleId); setAiTab(nextAiTab);

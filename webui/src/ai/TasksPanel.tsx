@@ -17,6 +17,7 @@ import { action, authorizedGroups, errorCode, query } from '../api';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { MiuixDateTimePicker } from '../MiuixDateTimePicker';
 import { MiuixSelect } from '../MiuixSelect';
+import { SubpageHeader, useCaptureSubpageScroll } from '../Subpage';
 import { TransientStatus } from '../TransientStatus';
 
 type TriggerKind = AutomationTrigger['kind'];
@@ -156,6 +157,7 @@ export function TasksPanel({
   onDirty(dirty: boolean): void;
 }) {
   const { t, i18n } = useTranslation();
+  const captureScroll = useCaptureSubpageScroll();
   const [items, setItems] = useState<AutomationView[]>([]);
   const [nextCursor, setNextCursor] = useState<number | null>(null);
   const [groups, setGroups] = useState<GroupItem[]>([]);
@@ -349,138 +351,163 @@ export function TasksPanel({
   }));
   const eventOptions = aiModuleEvents.map(ev => ({ value: ev, label: ev }));
 
+  const closeDraft = () => { setDraft(null); setError(undefined); };
+
+  const confirmDialog = pendingMutation && <ConfirmDialog title={t(pendingMutation.confirmation.actionId === 'ai.admin.automations.remove' ? 'ai.tasks.deleteTitle' : 'common:actions.confirm')}
+    danger={pendingMutation.confirmation.actionId === 'ai.admin.automations.remove'} confirm={t('common:actions.confirm')}
+    onCancel={() => setPendingMutation(undefined)} onConfirm={() => {
+      if (busy) return;
+      setBusy(true); setError(undefined);
+      void query<unknown>('/api/confirm', 'POST', { token: pendingMutation.confirmation.token }).then(() => {
+        if (pendingMutation.successMsg) setNotice(pendingMutation.successMsg);
+        pendingMutation.onSuccess?.();
+        reload();
+      }).catch(failure => setError(errorCode(failure))).finally(() => { setPendingMutation(undefined); setBusy(false); });
+    }} busy={busy}>
+    <p>{pendingMutation.confirmation.actionId === 'ai.admin.automations.remove'
+      ? t('ai.tasks.deleteHelp', { title: pendingMutation.title })
+      : `${pendingMutation.title} · ${pendingMutation.confirmation.actionId} · ${pendingMutation.confirmation.target}`}</p>
+  </ConfirmDialog>;
+
+  if (draft) {
+    const title = draft.id ? t('ai.tasks.editTitle') : t('ai.tasks.newTitle');
+    return <section aria-label={title}>
+      <SubpageHeader title={title} disabled={busy} onBack={closeDraft} />
+      {error && <p className="notice error" role="alert">{error.startsWith('ai.') || error.includes(' ') || /[\u4e00-\u9fff]/.test(error) ? error : t(`common:errors.${error}`)}</p>}
+      <form className="ai-form-card" noValidate onSubmit={e => void handleSubmit(e)}>
+        <div className="ai-form-grid">
+          <div>
+            <label htmlFor="ai-task-name">{t('ai.tasks.nameLabel')}</label>
+            <input id="ai-task-name" type="text" required maxLength={80} value={draft.title} placeholder={t('ai.tasks.namePlaceholder')}
+              onChange={e => setDraft({ ...draft, title: e.target.value })} />
+          </div>
+          {!draft.id && <div>
+            <label htmlFor="ai-task-target">{t('ai.tasks.targetLabel')}</label>
+            <MiuixSelect id="ai-task-target" value={draft.targetKind === 'private' ? 'private' : draft.groupChatId} disabled={disabled || busy}
+              options={targetOptions}
+              onChange={next => {
+                if (next === 'private') setDraft({ ...draft, targetKind: 'private', groupChatId: '', threadId: '' });
+                else setDraft({ ...draft, targetKind: 'group', groupChatId: next });
+              }} />
+          </div>}
+          {!draft.id && draft.targetKind === 'group' && <div>
+            <label htmlFor="ai-task-topic">{t('ai.tasks.topicIdLabel')}</label>
+            <input id="ai-task-topic" type="text" inputMode="numeric" value={draft.threadId} placeholder={t('ai.tasks.optionalPlaceholder')}
+              onChange={e => setDraft({ ...draft, threadId: e.target.value })} />
+          </div>}
+
+          <div className="full">
+            <label htmlFor="ai-task-instruction">{t('ai.tasks.instructionLabel')}</label>
+            <textarea id="ai-task-instruction" rows={4} required maxLength={4000} value={draft.instruction} placeholder={t('ai.tasks.instructionPlaceholder')}
+              onChange={e => setDraft({ ...draft, instruction: e.target.value })} />
+          </div>
+
+          <div>
+            <label htmlFor="ai-task-kind">{t('ai.tasks.scheduleKind')}</label>
+            <MiuixSelect id="ai-task-kind" value={draft.triggerKind} disabled={disabled || busy} options={triggerOptions}
+              onChange={next => setDraft({ ...draft, triggerKind: next as TriggerKind })} />
+          </div>
+
+          {(draft.triggerKind === 'daily' || draft.triggerKind === 'weekly') && <div>
+            <label htmlFor="ai-task-time">{t('ai.tasks.timeLabel')}</label>
+            <MiuixDateTimePicker id="ai-task-time" mode="time" value={draft.time} disabled={disabled || busy}
+              onChange={next => setDraft({ ...draft, time: next })} />
+          </div>}
+
+          {draft.triggerKind === 'interval' && <div>
+            <label htmlFor="ai-task-interval">{t('ai.tasks.minutesLabel')}</label>
+            <input id="ai-task-interval" type="number" min={5} max={43200} required value={draft.minutes}
+              onChange={e => setDraft({ ...draft, minutes: e.target.value })} />
+          </div>}
+
+          {draft.triggerKind === 'cron' && <div>
+            <label htmlFor="ai-task-cron">{t('ai.tasks.cronLabel')}</label>
+            <input id="ai-task-cron" type="text" required value={draft.cron} placeholder="0 9 * * 1-5"
+              onChange={e => setDraft({ ...draft, cron: e.target.value })} />
+          </div>}
+
+          {draft.triggerKind === 'once' && <div>
+            <label htmlFor="ai-task-once">{t('ai.tasks.onceAtLabel')}</label>
+            <MiuixDateTimePicker id="ai-task-once" mode="datetime" value={draft.onceAt} disabled={disabled || busy}
+              onChange={next => setDraft({ ...draft, onceAt: next })} />
+          </div>}
+
+          {draft.triggerKind === 'event' && <>
+            <div>
+              <label htmlFor="ai-task-event">{t('ai.tasks.eventLabel')}</label>
+              <MiuixSelect id="ai-task-event" value={draft.event} disabled={disabled || busy} options={eventOptions}
+                onChange={next => setDraft({ ...draft, event: next as AiModuleEvent })} />
+            </div>
+            <div>
+              <label htmlFor="ai-task-cooldown">{t('ai.tasks.cooldownLabel')}</label>
+              <input id="ai-task-cooldown" type="number" min={5} max={43200} required value={draft.cooldownMinutes}
+                onChange={e => setDraft({ ...draft, cooldownMinutes: e.target.value })} />
+            </div>
+          </>}
+
+          <div>
+            <label htmlFor="ai-task-tz">{t('ai.tasks.timeZoneLabel')}</label>
+            <input id="ai-task-tz" type="text" required maxLength={64} value={draft.timeZone}
+              onChange={e => setDraft({ ...draft, timeZone: e.target.value })} />
+          </div>
+
+          {draft.triggerKind === 'weekly' && <div className="ai-check-row full">
+            {WEEKDAY_ORDER.map(day => <label key={day}>
+              <input type="checkbox" checked={draft.days.includes(day)} disabled={disabled || busy} onChange={() => {
+                const next = draft.days.includes(day) ? draft.days.filter(d => d !== day) : [...draft.days, day];
+                setDraft({ ...draft, days: next });
+              }} />
+              {t(`ai.tasks.wd${day}`)}
+            </label>)}
+          </div>}
+
+          <div>
+            <label htmlFor="ai-task-conv-mode">{t('ai.tasks.conversationModeLabel')}</label>
+            <MiuixSelect id="ai-task-conv-mode" value={draft.conversationMode} disabled={disabled || busy} options={[
+              { value: 'isolated', label: t('ai.tasks.conversationModeIsolated') },
+              { value: 'active', label: t('ai.tasks.conversationModeActive') },
+            ]} onChange={next => setDraft({ ...draft, conversationMode: next as AutomationConversationMode })} />
+          </div>
+
+          <div>
+            <label htmlFor="ai-task-max-runs">{t('ai.tasks.maxRunsLabel')}</label>
+            <input id="ai-task-max-runs" type="number" min={1} max={100000} value={draft.maxRuns} placeholder={t('ai.tasks.unlimitedPlaceholder')}
+              onChange={e => setDraft({ ...draft, maxRuns: e.target.value })} />
+          </div>
+
+          <div>
+            <label htmlFor="ai-task-expires">{t('ai.tasks.expiresAtLabel')}</label>
+            <MiuixDateTimePicker id="ai-task-expires" mode="datetime" optional placeholder={t('ai.tasks.unlimitedPlaceholder')} value={draft.expiresAt} disabled={disabled || busy}
+              onChange={next => setDraft({ ...draft, expiresAt: next })} />
+          </div>
+        </div>
+
+        <div className="form-footer" data-dirty="true">
+          <span className="help">{t('state.unsaved')}</span>
+          <div className="ai-pill-row">
+            <button type="button" disabled={busy} onClick={closeDraft}>{t('common:actions.cancel')}</button>
+            <button type="submit" className="primary" disabled={disabled || busy}>{t('common:actions.save')}</button>
+          </div>
+        </div>
+      </form>
+      {confirmDialog}
+    </section>;
+  }
+
   return <section aria-labelledby="ai-tasks-heading">
     <div className="section-tools">
       <div>
         <h2 id="ai-tasks-heading">{t('ai.tasks.title')}</h2>
         <p className="help" style={{ marginTop: 4 }}>{t('ai.tasks.help')}</p>
       </div>
-      {!draft && <button type="button" className="primary" disabled={disabled || busy || !settings.presets.length}
-        onClick={() => { setError(undefined); setNotice(undefined); setDraft(emptyDraft(timeZone)); }}>
+      <button type="button" className="primary" disabled={disabled || busy || !settings.presets.length}
+        onClick={() => { captureScroll(); setError(undefined); setNotice(undefined); setDraft(emptyDraft(timeZone)); }}>
         {t('ai.tasks.add')}
-      </button>}
+      </button>
     </div>
 
     {error && <p className="notice error" role="alert">{error.startsWith('ai.') || error.includes(' ') || /[\u4e00-\u9fff]/.test(error) ? error : t(`common:errors.${error}`)}</p>}
     {notice && <TransientStatus>{notice}</TransientStatus>}
-
-    {draft && <form className="ai-form-card" noValidate onSubmit={e => void handleSubmit(e)}>
-      <h3>{draft.id ? t('ai.tasks.editTitle') : t('ai.tasks.newTitle')}</h3>
-      <div className="ai-form-grid">
-        <div>
-          <label htmlFor="ai-task-name">{t('ai.tasks.nameLabel')}</label>
-          <input id="ai-task-name" type="text" required maxLength={80} value={draft.title} placeholder={t('ai.tasks.namePlaceholder')}
-            onChange={e => setDraft({ ...draft, title: e.target.value })} />
-        </div>
-        {!draft.id && <div>
-          <label htmlFor="ai-task-target">{t('ai.tasks.targetLabel')}</label>
-          <MiuixSelect id="ai-task-target" value={draft.targetKind === 'private' ? 'private' : draft.groupChatId} disabled={disabled || busy}
-            options={targetOptions}
-            onChange={next => {
-              if (next === 'private') setDraft({ ...draft, targetKind: 'private', groupChatId: '', threadId: '' });
-              else setDraft({ ...draft, targetKind: 'group', groupChatId: next });
-            }} />
-        </div>}
-        {!draft.id && draft.targetKind === 'group' && <div>
-          <label htmlFor="ai-task-topic">{t('ai.tasks.topicIdLabel')}</label>
-          <input id="ai-task-topic" type="text" inputMode="numeric" value={draft.threadId} placeholder={t('ai.tasks.optionalPlaceholder')}
-            onChange={e => setDraft({ ...draft, threadId: e.target.value })} />
-        </div>}
-
-        <div className="full">
-          <label htmlFor="ai-task-instruction">{t('ai.tasks.instructionLabel')}</label>
-          <textarea id="ai-task-instruction" rows={4} required maxLength={4000} value={draft.instruction} placeholder={t('ai.tasks.instructionPlaceholder')}
-            onChange={e => setDraft({ ...draft, instruction: e.target.value })} />
-        </div>
-
-        <div>
-          <label htmlFor="ai-task-kind">{t('ai.tasks.scheduleKind')}</label>
-          <MiuixSelect id="ai-task-kind" value={draft.triggerKind} disabled={disabled || busy} options={triggerOptions}
-            onChange={next => setDraft({ ...draft, triggerKind: next as TriggerKind })} />
-        </div>
-
-        {(draft.triggerKind === 'daily' || draft.triggerKind === 'weekly') && <div>
-          <label htmlFor="ai-task-time">{t('ai.tasks.timeLabel')}</label>
-          <MiuixDateTimePicker id="ai-task-time" mode="time" value={draft.time} disabled={disabled || busy}
-            onChange={next => setDraft({ ...draft, time: next })} />
-        </div>}
-
-        {draft.triggerKind === 'interval' && <div>
-          <label htmlFor="ai-task-interval">{t('ai.tasks.minutesLabel')}</label>
-          <input id="ai-task-interval" type="number" min={5} max={43200} required value={draft.minutes}
-            onChange={e => setDraft({ ...draft, minutes: e.target.value })} />
-        </div>}
-
-        {draft.triggerKind === 'cron' && <div>
-          <label htmlFor="ai-task-cron">{t('ai.tasks.cronLabel')}</label>
-          <input id="ai-task-cron" type="text" required value={draft.cron} placeholder="0 9 * * 1-5"
-            onChange={e => setDraft({ ...draft, cron: e.target.value })} />
-        </div>}
-
-        {draft.triggerKind === 'once' && <div>
-          <label htmlFor="ai-task-once">{t('ai.tasks.onceAtLabel')}</label>
-          <MiuixDateTimePicker id="ai-task-once" mode="datetime" value={draft.onceAt} disabled={disabled || busy}
-            onChange={next => setDraft({ ...draft, onceAt: next })} />
-        </div>}
-
-        {draft.triggerKind === 'event' && <>
-          <div>
-            <label htmlFor="ai-task-event">{t('ai.tasks.eventLabel')}</label>
-            <MiuixSelect id="ai-task-event" value={draft.event} disabled={disabled || busy} options={eventOptions}
-              onChange={next => setDraft({ ...draft, event: next as AiModuleEvent })} />
-          </div>
-          <div>
-            <label htmlFor="ai-task-cooldown">{t('ai.tasks.cooldownLabel')}</label>
-            <input id="ai-task-cooldown" type="number" min={5} max={43200} required value={draft.cooldownMinutes}
-              onChange={e => setDraft({ ...draft, cooldownMinutes: e.target.value })} />
-          </div>
-        </>}
-
-        <div>
-          <label htmlFor="ai-task-tz">{t('ai.tasks.timeZoneLabel')}</label>
-          <input id="ai-task-tz" type="text" required maxLength={64} value={draft.timeZone}
-            onChange={e => setDraft({ ...draft, timeZone: e.target.value })} />
-        </div>
-
-        {draft.triggerKind === 'weekly' && <div className="ai-check-row full">
-          {WEEKDAY_ORDER.map(day => <label key={day}>
-            <input type="checkbox" checked={draft.days.includes(day)} disabled={disabled || busy} onChange={() => {
-              const next = draft.days.includes(day) ? draft.days.filter(d => d !== day) : [...draft.days, day];
-              setDraft({ ...draft, days: next });
-            }} />
-            {t(`ai.tasks.wd${day}`)}
-          </label>)}
-        </div>}
-
-        <div>
-          <label htmlFor="ai-task-conv-mode">{t('ai.tasks.conversationModeLabel')}</label>
-          <MiuixSelect id="ai-task-conv-mode" value={draft.conversationMode} disabled={disabled || busy} options={[
-            { value: 'isolated', label: t('ai.tasks.conversationModeIsolated') },
-            { value: 'active', label: t('ai.tasks.conversationModeActive') },
-          ]} onChange={next => setDraft({ ...draft, conversationMode: next as AutomationConversationMode })} />
-        </div>
-
-        <div>
-          <label htmlFor="ai-task-max-runs">{t('ai.tasks.maxRunsLabel')}</label>
-          <input id="ai-task-max-runs" type="number" min={1} max={100000} value={draft.maxRuns} placeholder={t('ai.tasks.unlimitedPlaceholder')}
-            onChange={e => setDraft({ ...draft, maxRuns: e.target.value })} />
-        </div>
-
-        <div>
-          <label htmlFor="ai-task-expires">{t('ai.tasks.expiresAtLabel')}</label>
-          <MiuixDateTimePicker id="ai-task-expires" mode="datetime" optional placeholder={t('ai.tasks.unlimitedPlaceholder')} value={draft.expiresAt} disabled={disabled || busy}
-            onChange={next => setDraft({ ...draft, expiresAt: next })} />
-        </div>
-      </div>
-
-      <div className="form-footer" data-dirty="true">
-        <span className="help">{t('state.unsaved')}</span>
-        <div className="ai-pill-row">
-          <button type="button" disabled={busy} onClick={() => setDraft(null)}>{t('common:actions.cancel')}</button>
-          <button type="submit" className="primary" disabled={disabled || busy}>{t('common:actions.save')}</button>
-        </div>
-      </div>
-    </form>}
 
     {loading ? <p className="loading" role="status">{t('state.loading')}</p>
       : !items.length ? <div className="empty-state"><p>{t('ai.tasks.empty')}</p></div>
@@ -511,7 +538,7 @@ export function TasksPanel({
                       {t('ai.tasks.resume')}
                     </button>
                   : null}
-              <button type="button" disabled={disabled || busy} onClick={() => setDraft(draftFromView(item))}>{t('ai.providers.edit')}</button>
+              <button type="button" disabled={disabled || busy} onClick={() => { captureScroll(); setError(undefined); setNotice(undefined); setDraft(draftFromView(item)); }}>{t('ai.providers.edit')}</button>
               <button type="button" className="danger-text" disabled={disabled || busy} onClick={() => void runMutation('/api/ai/admin/automations/delete', 'POST', { id: item.id, revision: item.revision })}>{t('common:actions.delete')}</button>
             </div>
           </div>
@@ -527,20 +554,6 @@ export function TasksPanel({
       </div>}
     {!loading && nextCursor !== null && <button type="button" disabled={busy} onClick={() => void loadMore()}>{t('common:actions.next')}</button>}
 
-    {pendingMutation && <ConfirmDialog title={t(pendingMutation.confirmation.actionId === 'ai.admin.automations.remove' ? 'ai.tasks.deleteTitle' : 'common:actions.confirm')}
-      danger={pendingMutation.confirmation.actionId === 'ai.admin.automations.remove'} confirm={t('common:actions.confirm')}
-      onCancel={() => setPendingMutation(undefined)} onConfirm={() => {
-        if (busy) return;
-        setBusy(true); setError(undefined);
-        void query<unknown>('/api/confirm', 'POST', { token: pendingMutation.confirmation.token }).then(() => {
-          if (pendingMutation.successMsg) setNotice(pendingMutation.successMsg);
-          pendingMutation.onSuccess?.();
-          reload();
-        }).catch(failure => setError(errorCode(failure))).finally(() => { setPendingMutation(undefined); setBusy(false); });
-      }} busy={busy}>
-      <p>{pendingMutation.confirmation.actionId === 'ai.admin.automations.remove'
-        ? t('ai.tasks.deleteHelp', { title: pendingMutation.title })
-        : `${pendingMutation.title} · ${pendingMutation.confirmation.actionId} · ${pendingMutation.confirmation.target}`}</p>
-    </ConfirmDialog>}
+    {confirmDialog}
   </section>;
 }
