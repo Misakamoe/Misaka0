@@ -10,8 +10,6 @@ import { AsyncMutex, JSON_DOCUMENT_MAX_BYTES, JsonDocument, jsonDocumentByteLeng
 import { FEED_MAX_IMAGES, FEED_MAX_IMAGE_BYTES, FEED_MAX_IMAGE_POSITIONS, FEED_MAX_LINKS, FeedFetchError, contentLinkUrl, normalizeFeedUrl, type FeedEntry, type FeedFetcher, type FeedResponse } from './rss-contract.js';
 import { clipFeedContentFormat, feedContentFormatSchema, isValidFeedContentFormat } from './rss-format.js';
 
-export { rssMetadata } from './metadata.js';
-export { registerRssActions } from './module-actions.js';
 export interface RssTarget { chatId: number; kind: 'private' | 'group' | 'channel'; threadId?: number }
 export const RSS_IMAGES_PER_MESSAGE = 50;
 const RSS_MAX_LINK_BYTES = 4 * 1024;
@@ -188,7 +186,7 @@ export class RssService {
     if (this.closed) throw new AppError('CANCELLED');
     if (!targetSchema.safeParse(target).success || !this.options.allowed(target)) throw new AppError('FORBIDDEN');
   }
-  recommendations(target: RssTarget, includeParameterized = false): { items: { title: string; url: string }[] } {
+  recommendations(target: RssTarget): { items: { title: string; url: string }[] } {
     this.assertTarget(target);
     const state = this.snapshot();
     const subscribed = new Set(state.subscriptions.filter(sub => sameTarget(sub.target, target)).map(sub => sub.sourceId));
@@ -196,12 +194,9 @@ export class RssService {
     const items: { title: string; url: string }[] = [];
     for (const source of state.sources) {
       if (subscribed.has(source.id) || !activeElsewhere.has(source.id)) continue;
-      if (!includeParameterized) {
-        try {
-          const parsed = new URL(source.url);
-          if (parsed.search) continue;
-        } catch { continue; }
-      }
+      try {
+        if (new URL(source.url).search) continue;
+      } catch { continue; }
       items.push({ title: source.title || source.url, url: source.url });
       if (items.length >= 8) break;
     }

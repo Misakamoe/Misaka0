@@ -152,12 +152,10 @@ describe('Cloudflare Browser Run', () => {
     expect(cfPaths).toEqual(['https://relay.example.org/cf/v4/accounts/cf-account-123456/browser-run/markdown']);
     expect(httpCalls).toHaveLength(0);
 
-    // Direct image URL still uses HTTP so binary media is preserved.
     const imgRes = await retrieval.fetch({ url: 'https://example.com/logo.png' }, { signal: new AbortController().signal });
     expect(imgRes.fetchedMedia?.mimeType).toBe('image/png');
     expect(httpCalls).toEqual(['https://example.com/logo.png']);
 
-    // Custom headers never get forwarded to Cloudflare.
     const authedRes = await retrieval.fetch(
       { url: 'https://example.com/api', headers: { 'X-Custom-Auth': 'secret-value' } },
       { signal: new AbortController().signal },
@@ -235,7 +233,6 @@ describe('Cloudflare Browser Run', () => {
       lookup: PUBLIC_LOOKUP,
     });
 
-    // Screenshot with waitUntil, waitForTimeoutMs, waitForSelector, fullPage, selector, viewport, quality (omitted for png), omitBackground, userAgent
     await retrieval.fetch({
       url: 'https://example.com/app',
       render: 'screenshot',
@@ -265,7 +262,6 @@ describe('Cloudflare Browser Run', () => {
     });
     expect(cfRequests[0]?.timeoutMs).toBe(71_000);
 
-    // JPEG screenshot preserves quality
     await retrieval.fetch({
       url: 'https://example.com/app',
       render: 'screenshot',
@@ -277,7 +273,6 @@ describe('Cloudflare Browser Run', () => {
       quality: 85,
     });
 
-    // Auto mode with explicit waitForTimeoutMs routes directly to Browser Run markdown
     const md = await retrieval.fetch({
       url: 'https://example.com/lazy',
       waitForTimeoutMs: 3_000,

@@ -55,7 +55,6 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
   const [saved, setSaved] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string>();
 
-  // Settings form state
   const [enabled, setEnabled] = useState(false);
   const [domainsText, setDomainsText] = useState('');
   const [defaultDomain, setDefaultDomain] = useState('');
@@ -66,7 +65,6 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
   const [webhookSecret, setWebhookSecret] = useState('');
   const [clearWebhookSecret, setClearWebhookSecret] = useState(false);
 
-  // Create mailbox form state
   const [showCreateMailbox, setShowCreateMailbox] = useState(false);
   const [createKind, setCreateKind] = useState<MailboxKind>('temporary');
   const [createLocalPart, setCreateLocalPart] = useState('');

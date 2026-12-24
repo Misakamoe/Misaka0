@@ -13,7 +13,6 @@
     "system": "主机",
     "cgroup": "容器配额 (cgroup v2)",
     "cpu": "CPU",
-    "rss": "常驻内存 (RSS)",
     "heap": "JS 堆内存",
     "cpus": "逻辑核心",
     "load": "平均负载",

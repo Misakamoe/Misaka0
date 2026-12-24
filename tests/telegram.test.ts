@@ -6,13 +6,14 @@ import type { ActionExecutor, InvocationContext } from '../src/actions.js';
 import type { ConfigurationService } from '../src/configuration.js';
 import type { AccessService } from '../src/access.js';
 import type { StartupConfig } from '../src/config.js';
-import { createTelegramAdapter, createTelegramEffects, sessionKey } from '../src/telegram/index.js';
+import { createTelegramAdapter, createTelegramEffects } from '../src/telegram/index.js';
+import { sessionKey } from '../src/telegram/session.js';
 import { commands, helpMarkdown, menuCommands } from '../src/telegram/commands.js';
 import { aliasNameSchema } from '../shared/schemas/alias.js';
 import { subconvDefaults } from '../shared/schemas/subconv.js';
 import { normalizeLocale } from '../shared/locales/normalize.js';
 import { translator } from '../src/i18n.js';
-import { aliasMetadata } from '../src/modules/alias.js';
+import { aliasMetadata } from '../src/modules/metadata.js';
 import { buttonRows, callbacks, liveCallbacks, recordContent, richText, telegramMessage } from './support/telegram.js';
 import { offlineStickers } from './support/core.js';
 

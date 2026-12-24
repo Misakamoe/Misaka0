@@ -189,9 +189,9 @@ describe('AI Telegram routing and owned input', () => {
   });
 
   it.each([
-    ['image/png', '89504e470d0a1a0a0000000d49484452'],
-    ['image/jpeg', 'ffd8ffe000104a46494600'],
-    ['image/webp', '524946461000000057454250'],
+    ['image/png', '89504e470d0a1a0a0000000d4948445200000001000000010802000000907753de'],
+    ['image/jpeg', 'ffd8ffe000104a46494600010100000100010000ffc0000b080001000101011100'],
+    ['image/webp', '524946461600000057454250565038580a00000000000000000000000000'],
     ['image/gif', '47494638396101000100000000'],
   ] as const)('treats a document with %s as image input and validates its download header', async (mimeType, hex) => {
     const f = fixture(true); const bytes = Buffer.from(hex, 'hex');

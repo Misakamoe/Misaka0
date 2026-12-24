@@ -172,10 +172,11 @@ function parseRetryAfterMs(header: string | undefined): number | undefined {
   return undefined;
 }
 
-function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
-  if (signal.aborted) return Promise.reject(new AiProtocolError('CANCELLED'));
+export function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.reject(new AiProtocolError('CANCELLED', undefined, false));
+  if (ms <= 0) return Promise.resolve();
   return new Promise((resolve, reject) => {
-    const onAbort = () => { clearTimeout(timer); reject(new AiProtocolError('CANCELLED')); };
+    const onAbort = () => { clearTimeout(timer); reject(new AiProtocolError('CANCELLED', undefined, false)); };
     const timer = setTimeout(() => { signal.removeEventListener('abort', onAbort); resolve(); }, ms);
     timer.unref();
     signal.addEventListener('abort', onAbort, { once: true });
@@ -230,7 +231,7 @@ export function createAiTransport(dependencies: AiTransportDependencies = {}): A
       const lower = key.toLowerCase();
       const customHeader = Boolean(input.allowCustomHeaders) && /^[a-z0-9-]{1,64}$/.test(lower)
         && !['host', 'content-length', 'transfer-encoding', 'connection', 'cookie', 'content-type', 'accept-encoding'].includes(lower);
-      if (!uploadHeader && !mcpHeader && !customHeader && !['authorization', 'x-api-key', 'x-goog-api-key', 'x-subscription-token', 'anthropic-version', 'anthropic-beta'].includes(lower)
+      if (!uploadHeader && !mcpHeader && !customHeader && !['authorization', 'x-api-key', 'x-goog-api-key', 'x-subscription-token', 'anthropic-version'].includes(lower)
         || typeof value !== 'string' || value.length > 4096 || /[^\x20-\x7e]/.test(value)) throw new AiProtocolError('INVALID_INPUT', undefined, false);
       headers[lower] = value;
     }

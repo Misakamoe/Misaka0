@@ -26,11 +26,10 @@ const jobSchema = z.strictObject({
   version: z.literal(1),
   definition: automationDefinitionSchema,
   actor: actorSchema,
-  policyRevision: integer,
   grantId: opaqueId,
   presetId: opaqueId,
   generation: integer,
-  policyKey: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  policyKey: z.string().regex(/^[a-f0-9]{64}$/),
   completedRuns: integer,
   nextAt: integer.nullable(),
   lastRunAt: integer.nullable(),
@@ -343,10 +342,10 @@ export class AiAutomations {
     });
   }
 
-  private checkSelection(context: InvocationContext, definition: AutomationDefinition, job?: Job): AiSelection {
-    const selection = this.#options.select(job?.policyKey ? { ...context, aiSettingsRevision: undefined } : context);
+  private checkSelection(context: InvocationContext, definition: AutomationDefinition, job?: Job): AiSelection & { policyKey: string } {
+    const selection = this.#options.select(job ? { ...context, aiSettingsRevision: undefined } : context);
     const policyKey = selection.policyKey ?? this.store.policyKey(context);
-    if (job && ((job.policyKey ? policyKey !== job.policyKey : selection.snapshot.revision !== job.policyRevision)
+    if (job && (policyKey !== job.policyKey
       || selection.grant.id !== job.grantId || selection.preset.id !== job.presetId)) throw new AppError('FORBIDDEN');
     if (definition.tools.some(tool => !selection.preset.tools.includes(tool) || tool.startsWith('ai.automations.')
       || ['ai.memory.propose', 'ai.memory.revise', 'ai.memory.forget'].includes(tool))
@@ -357,7 +356,7 @@ export class AiAutomations {
     return { ...selection, policyKey };
   }
 
-  private async fresh(context: InvocationContext, definition: AutomationDefinition, job?: Job): Promise<AiSelection> {
+  private async fresh(context: InvocationContext, definition: AutomationDefinition, job?: Job): Promise<AiSelection & { policyKey: string }> {
     this.checkSelection(context, definition, job);
 
     if (context.chat.type !== 'private' && !await this.#options.isMember(context.chat.id, context.actorId, context.signal)) throw new AppError('FORBIDDEN');
@@ -365,7 +364,7 @@ export class AiAutomations {
     return this.checkSelection(context, definition, job);
   }
 
-  private createRecord(context: InvocationContext, selection: AiSelection, definition: AutomationDefinition, includeActor = false): AutomationView {
+  private createRecord(context: InvocationContext, selection: AiSelection & { policyKey: string }, definition: AutomationDefinition, includeActor = false): AutomationView {
     const nextAt = validateAutomation(definition, this.now());
     const scope = aiScope(context);
     if (this.store.recordList(scope, 'automation', { idPrefix: ownerPrefix(context.actorId), limit: MAX_JOBS_PER_OWNER }).items.length >= MAX_JOBS_PER_OWNER) {
@@ -374,7 +373,7 @@ export class AiAutomations {
     const job: Job = {
       version: 1, definition,
       actor: { botId: context.botId, actorId: context.actorId, chat: { ...context.chat }, language: context.language },
-      policyRevision: selection.snapshot.revision, policyKey: selection.policyKey, grantId: selection.grant.id, presetId: selection.preset.id,
+      policyKey: selection.policyKey, grantId: selection.grant.id, presetId: selection.preset.id,
       generation: 0, nextAt, completedRuns: 0, lastRunAt: null, occurrenceId: null,
     };
     const due = nextAt ?? expiresMs(definition) ?? undefined;
@@ -392,25 +391,25 @@ export class AiAutomations {
     return this.view(scope, paused, includeActor);
   }
 
-  private resumeRecord(scope: AiScope, record: AiRecord, job: Job, selection: AiSelection, includeActor = false): AutomationView {
+  private resumeRecord(scope: AiScope, record: AiRecord, job: Job, selection: AiSelection & { policyKey: string }, includeActor = false): AutomationView {
     if (job.definition.maxRuns != null && job.completedRuns >= job.definition.maxRuns) throw new AppError('INVALID_INPUT');
     const nextAt = validateAutomation(job.definition, this.now());
     const next: Job = {
       ...job, generation: job.generation + 1, occurrenceId: null, nextAt,
-      policyRevision: selection.snapshot.revision, policyKey: selection.policyKey, grantId: selection.grant.id, presetId: selection.preset.id,
+      policyKey: selection.policyKey, grantId: selection.grant.id, presetId: selection.preset.id,
     };
     const activated = this.write(scope, record, next, 'active');
     this.changed();
     return this.view(scope, activated, includeActor);
   }
 
-  private queueManualRun(scope: AiScope, record: AiRecord, job: Job, selection: AiSelection, includeActor = false): { queued: boolean; automation: AutomationView } {
+  private queueManualRun(scope: AiScope, record: AiRecord, job: Job, selection: AiSelection & { policyKey: string }, includeActor = false): { queued: boolean; automation: AutomationView } {
     if (record.state === 'working' || record.state === 'unknown' || (this.#active && this.#active.id === record.id)) throw new AppError('CONFLICT');
     const expires = expiresMs(job.definition);
     if (record.state === 'completed' || (expires !== null && expires <= this.now())
       || (job.definition.maxRuns != null && job.completedRuns >= job.definition.maxRuns)) throw new AppError('INVALID_INPUT');
     const refreshed: Job = {
-      ...job, policyRevision: selection.snapshot.revision, policyKey: selection.policyKey, grantId: selection.grant.id, presetId: selection.preset.id,
+      ...job, policyKey: selection.policyKey, grantId: selection.grant.id, presetId: selection.preset.id,
     };
     const updated = this.write(scope, record, refreshed, record.state ?? 'active');
     this.store.recordCreate(scope, 'outbox', `manual.${randomUUID()}`, {
@@ -438,7 +437,7 @@ export class AiAutomations {
     const scope = aiScope(context);
     const next: Job = {
       ...job, definition, generation: job.generation + 1, occurrenceId: null, nextAt: null,
-      actor: { ...job.actor, language: context.language }, policyRevision: selection.snapshot.revision, policyKey: selection.policyKey,
+      actor: { ...job.actor, language: context.language }, policyKey: selection.policyKey,
       grantId: selection.grant.id, presetId: selection.preset.id,
     };
     const revoked = this.write(scope, record, next, 'paused');
@@ -501,7 +500,7 @@ export class AiAutomations {
     const nextAt = validateAutomation(definition, this.now());
     const next: Job = {
       ...job, definition, generation: job.generation + 1, occurrenceId: null, nextAt: null,
-      policyRevision: selection.snapshot.revision, policyKey: selection.policyKey, grantId: selection.grant.id, presetId: selection.preset.id,
+      policyKey: selection.policyKey, grantId: selection.grant.id, presetId: selection.preset.id,
     };
     const revoked = this.write(scope, record, next, 'paused');
     await this.cancel(id, scope);
@@ -553,7 +552,7 @@ export class AiAutomations {
       if (record.state !== 'working' || job.occurrenceId !== active.occurrenceId
         || (job.definition.maxRuns != null && job.completedRuns >= job.definition.maxRuns)
         || (expires !== null && expires <= this.now()) || !job.definition.tools.includes(actionId)
-        || context.aiGrantId !== job.grantId || !job.policyKey && context.aiSettingsRevision !== job.policyRevision) return false;
+        || context.aiGrantId !== job.grantId) return false;
       this.checkSelection(context, job.definition, job);
       return true;
     } catch { return false; }
@@ -612,7 +611,7 @@ export class AiAutomations {
     }
   }
 
-  changed(): void {
+  private changed(): void {
     if (this.#timer) clearTimeout(this.#timer);
     this.#timer = undefined;
     const now = this.now();
@@ -764,7 +763,7 @@ export class AiAutomations {
         const initialDeadline = expires ?? (this.now() + 86_400_000);
         const context = createInvocation({
           ...job.actor, source: 'ai', automationId: record.id, aiGrantId: job.grantId,
-          aiSettingsRevision: job.policyKey ? this.store.getSettings().revision : job.policyRevision,
+          aiSettingsRevision: this.store.getSettings().revision,
           signal: active.controller.signal, deadline: initialDeadline,
         });
         const selected = await this.fresh(context, job.definition, job);

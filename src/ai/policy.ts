@@ -13,7 +13,7 @@ export function aiScopeId(scope: AiScope): string {
   return `${scope.botId}:${scope.chatId}:${scope.threadId ?? 0}:${scope.ownerId ?? 0}`;
 }
 
-export interface AiResolvedGrant {
+interface AiResolvedGrant {
   id: string;
   kind: 'private' | 'group';
   subjectId: number;
@@ -42,7 +42,7 @@ const aiConfigWriteToolSet = new Set(aiConfigWriteTools);
 
 export function aiPolicyParts(settings: AiSettings): Map<string, unknown> {
   const parts = new Map<string, unknown>([['enabled', settings.enabled], ['defaultPresetId', settings.defaultPresetId ?? null], ['limits', settings.limits],
-    ['search', settings.search ?? null], ['speech', settings.speech ?? null], ['memory', settings.memory ?? null], ['privacy', settings.privacy ?? null],
+    ['search', settings.search ?? null], ['browserRun', settings.browserRun ?? null], ['speech', settings.speech ?? null], ['memory', settings.memory ?? null], ['privacy', settings.privacy ?? null],
     ['conversationsMode', settings.conversations?.mode ?? 'rolling'],
     ['crossSessionTools', Boolean(settings.conversations?.crossSessionTools)],
     ['allowConfigWrite', Boolean(settings.tools?.allowConfigWrite)]]);

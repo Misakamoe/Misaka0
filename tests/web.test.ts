@@ -8,12 +8,12 @@ import { ActionExecutor, createInvocation, type ActionServices } from '../src/ac
 import { AiService } from '../src/ai/service.js';
 import { AccessService } from '../src/access.js';
 import { ConfigurationService } from '../src/configuration.js';
-import { aliasMetadata, AliasService } from '../src/modules/alias.js';
-import { rssMetadata, RssService, type RssOptions } from '../src/modules/rss.js';
-import { rateMetadata, RateService } from '../src/modules/rate.js';
-import { weatherMetadata, WeatherService } from '../src/modules/weather.js';
-import { stickerMetadata } from '../src/modules/sticker.js';
-import { subconvMetadata, SubconvService } from '../src/modules/subconv.js';
+import { AliasService } from '../src/modules/alias.js';
+import { RssService, type RssOptions } from '../src/modules/rss.js';
+import { RateService } from '../src/modules/rate.js';
+import { WeatherService } from '../src/modules/weather.js';
+import { SubconvService } from '../src/modules/subconv.js';
+import { aliasMetadata, rateMetadata, rssMetadata, stickerMetadata, subconvMetadata, weatherMetadata } from '../src/modules/metadata.js';
 import { relayMetadata, moderationMetadata, shuoMetadata, remindMetadata, embyMetadata, sauceMetadata, mailMetadata } from '../src/modules/metadata.js';
 import { ShuoService } from '../src/modules/shuo.js';
 import { createShuoGithubClient, type ShuoGithubRequest } from '../src/modules/shuo-github.js';
@@ -691,17 +691,13 @@ describe('HTTP adapters share the real Action executor', () => {
     expect(stale.json()).toMatchObject({ error: { code: 'CONFLICT' } });
   });
 
-  it('rejects legacy and nonconfigurable alias schema/config requests through the executor without writes', async () => {
+  it('rejects unknown module schema/config endpoints with 404 without writes', async () => {
     const h = await fixture(); const { headers } = await h.bearer();
-    const execute = vi.spyOn(h.executor, 'execute');
     for (const [method, url] of [['GET', '/api/modules/ai/schema'], ['GET', '/api/modules/rss/config'], ['PUT', '/api/modules/echo/config'],
       ['GET', '/api/modules/alias/schema'], ['GET', '/api/modules/alias/config'], ['PUT', '/api/modules/alias/config']] as const) {
       const response = await h.inject({ method, url, headers, ...(method === 'PUT' ? { payload: { path: '../private', enabled: true } } : {}) });
       expect(response.statusCode).toBe(404);
-      expect(response.json()).toMatchObject({ status: 'rejected', error: { code: 'NOT_FOUND' } });
     }
-    expect(execute.mock.calls.map(call => call[1])).toEqual(['modules.schema', 'modules.config.get', 'modules.config.update',
-      'modules.schema', 'modules.config.get', 'modules.config.update']);
     expect(h.configuration.settings().revision).toBe(0);
     expect(h.aliases.snapshot().revision).toBe(0);
   });

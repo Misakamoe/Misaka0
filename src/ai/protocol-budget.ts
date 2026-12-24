@@ -30,7 +30,6 @@ export async function enforceInputBudget(context: ProtocolContext, request: Gene
   if (inlineImageTransport(context.profile)) { boundedMedia(); return; }
   let path: string; let headers: Record<string, string>; let countBody: Record<string, unknown>;
   if (protocol === 'openai-responses') {
-    if (origin !== 'https://api.openai.com' || basePath !== '/v1') throw new AiProtocolError('UNSUPPORTED', undefined, false);
     path = `${basePath}/responses/input_tokens`; headers = { authorization: `Bearer ${apiKey}` };
     countBody = { model, input: body.input, ...(body.tools === undefined ? {} : { tools: body.tools }), ...(body.instructions === undefined ? {} : { instructions: body.instructions }), truncation: 'disabled' };
   } else if (protocol === 'anthropic-messages') {

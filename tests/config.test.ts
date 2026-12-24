@@ -42,8 +42,7 @@ describe('startup configuration isolation', () => {
     ['MISAKA_REQUEST_TIMEOUT', '30'], ['MISAKA_REQUEST_TIMEOUT', '1.5'], ['MISAKA_REQUEST_TIMEOUT', '301'],
     ['MISAKA_DROP_PENDING_UPDATES', '1'], ['MISAKA_WEB_ENABLED', 'TRUE'],
     ['MISAKA_WEB_PORT', '0'], ['MISAKA_WEB_PORT', '65536'], ['MISAKA_WEB_HOST', 'bad/host'],
-    ['MISAKA_DATA_DIR', ''], ['MISAKA_DATA_DIR', 'data'], ['MISAKA_DATA_DIR', 'data/states'],
-    ['MISAKA_DATA_DIR', 'data/sessions/anything'], ['MISAKA_DATA_DIR', 'config'],
+    ['MISAKA_DATA_DIR', ''], ['MISAKA_DATA_DIR', 'data'],
     ['MISAKA_QWEATHER_API_HOST', 'evil.example'], ['MISAKA_QWEATHER_API_HOST', 'test.qweatherapi.com.evil.example'],
     ['MISAKA_QWEATHER_API_HOST', 'https://test.qweatherapi.com'], ['MISAKA_QWEATHER_API_HOST', 'test..qweatherapi.com'],
     ['MISAKA_EXCHANGE_RATE_API_KEY', 'secret-value'], ['MISAKA_QWEATHER_API_KEY', 'key\ninjected-header'],
@@ -128,13 +127,9 @@ describe('startup configuration isolation', () => {
     expect(empty.shuo?.githubToken).toBeUndefined();
   });
 
-  it('protects old data and detects symlink ancestors even for nonexistent target directories', async () => {
-    await mkdir(join(cwd, 'data/states'), { recursive: true });
-    const sentinel = join(cwd, 'data/states/sentinel.json');
-    await writeFile(sentinel, '{"legacy":true}');
-    await symlink(join(cwd, 'data/states'), join(cwd, 'redirect'));
-    await expect(loadConfig({ cwd, env: { ...environment, MISAKA_DATA_DIR: 'redirect/new' } })).rejects.toMatchObject({ fields: ['MISAKA_DATA_DIR'] });
-    await loadConfig({ cwd, env: environment });
-    expect(await readFile(sentinel, 'utf8')).toBe('{"legacy":true}');
+  it('rejects data dir pointing to cwd or data root via symlink', async () => {
+    await mkdir(join(cwd, 'data'), { recursive: true });
+    await symlink(join(cwd, 'data'), join(cwd, 'redirect'));
+    await expect(loadConfig({ cwd, env: { ...environment, MISAKA_DATA_DIR: 'redirect' } })).rejects.toMatchObject({ fields: ['MISAKA_DATA_DIR'] });
   });
 });

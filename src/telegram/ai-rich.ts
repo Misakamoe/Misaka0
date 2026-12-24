@@ -265,98 +265,68 @@ function extractRichBlockTags(text: string): { source: string; sentinel: string;
         continue;
       }
 
-      const detailsOpen = /^<details(\s+open)?\s*>/i.exec(trimmed);
-      if (detailsOpen) {
-        const isOpen = Boolean(detailsOpen[1]);
-        let collected = trimmed.slice(detailsOpen[0].length);
-        let closeIdx = collected.search(/<\/details>/i);
+      const collectTag = (openLen: number, closeTag: string): { inner: string; endLine: number } | undefined => {
+        const closeRe = new RegExp(closeTag, 'i');
+        let collected = trimmed.slice(openLen);
+        let closeIdx = collected.search(closeRe);
         let endLine = i;
         while (closeIdx < 0 && endLine + 1 < lines.length) {
           endLine++;
           collected += '\n' + lines[endLine]!;
-          closeIdx = collected.search(/<\/details>/i);
+          closeIdx = collected.search(closeRe);
         }
-        if (closeIdx >= 0) {
-          const inner = collected.slice(0, closeIdx);
-          const after = collected.slice(closeIdx + '</details>'.length).trim();
-          const summaryMatch = /^\s*<summary>([\s\S]*?)<\/summary>/i.exec(inner);
-          if (summaryMatch && !after) {
-            const summary = summaryMatch[1]!.trim();
-            const body = inner.slice(summaryMatch[0].length).trim();
-            if (summary) {
-              pushEntry({ kind: 'details', summary, body: body || summary, isOpen });
-              i = endLine + 1;
-              continue;
-            }
+        if (closeIdx < 0 || collected.slice(closeIdx + closeTag.length).trim()) return undefined;
+        return { inner: collected.slice(0, closeIdx), endLine };
+      };
+
+      const detailsOpen = /^<details(\s+open)?\s*>/i.exec(trimmed);
+      if (detailsOpen) {
+        const matched = collectTag(detailsOpen[0].length, '</details>');
+        const summaryMatch = matched ? /^\s*<summary>([\s\S]*?)<\/summary>/i.exec(matched.inner) : null;
+        if (matched && summaryMatch) {
+          const summary = summaryMatch[1]!.trim();
+          const body = matched.inner.slice(summaryMatch[0].length).trim();
+          if (summary) {
+            pushEntry({ kind: 'details', summary, body: body || summary, isOpen: Boolean(detailsOpen[1]) });
+            i = matched.endLine + 1;
+            continue;
           }
         }
       }
 
       const asideOpen = /^<aside\s*>/i.exec(trimmed);
       if (asideOpen) {
-        let collected = trimmed.slice(asideOpen[0].length);
-        let closeIdx = collected.search(/<\/aside>/i);
-        let endLine = i;
-        while (closeIdx < 0 && endLine + 1 < lines.length) {
-          endLine++;
-          collected += '\n' + lines[endLine]!;
-          closeIdx = collected.search(/<\/aside>/i);
-        }
-        if (closeIdx >= 0) {
-          const inner = collected.slice(0, closeIdx);
-          const after = collected.slice(closeIdx + '</aside>'.length).trim();
-          if (!after) {
-            const { body, credit } = splitTrailingCite(inner);
-            if (body) {
-              pushEntry({ kind: 'pullquote', body, ...(credit ? { credit } : {}) });
-              i = endLine + 1;
-              continue;
-            }
+        const matched = collectTag(asideOpen[0].length, '</aside>');
+        if (matched) {
+          const { body, credit } = splitTrailingCite(matched.inner);
+          if (body) {
+            pushEntry({ kind: 'pullquote', body, ...(credit ? { credit } : {}) });
+            i = matched.endLine + 1;
+            continue;
           }
         }
       }
 
       const footerOpen = /^<footer\s*>/i.exec(trimmed);
       if (footerOpen) {
-        let collected = trimmed.slice(footerOpen[0].length);
-        let closeIdx = collected.search(/<\/footer>/i);
-        let endLine = i;
-        while (closeIdx < 0 && endLine + 1 < lines.length) {
-          endLine++;
-          collected += '\n' + lines[endLine]!;
-          closeIdx = collected.search(/<\/footer>/i);
-        }
-        if (closeIdx >= 0) {
-          const inner = collected.slice(0, closeIdx).trim();
-          const after = collected.slice(closeIdx + '</footer>'.length).trim();
-          if (inner && !after) {
-            pushEntry({ kind: 'footer', body: inner });
-            i = endLine + 1;
-            continue;
-          }
+        const matched = collectTag(footerOpen[0].length, '</footer>');
+        const inner = matched?.inner.trim();
+        if (matched && inner) {
+          pushEntry({ kind: 'footer', body: inner });
+          i = matched.endLine + 1;
+          continue;
         }
       }
 
       const expQuoteOpen = /^<blockquote\s+expandable\s*>/i.exec(trimmed);
       if (expQuoteOpen) {
-        let collected = trimmed.slice(expQuoteOpen[0].length);
-        let closeIdx = collected.search(/<\/blockquote>/i);
-        let endLine = i;
-        while (closeIdx < 0 && endLine + 1 < lines.length) {
-          endLine++;
-          collected += '\n' + lines[endLine]!;
-          closeIdx = collected.search(/<\/blockquote>/i);
-        }
-        if (closeIdx >= 0) {
-          const inner = collected.slice(0, closeIdx);
-          const after = collected.slice(closeIdx + '</blockquote>'.length).trim();
-          if (!after) {
-            const { body, credit } = splitTrailingCite(inner);
-            if (body) {
-              pushEntry({ kind: 'expandable_blockquote', body, ...(credit ? { credit } : {}) });
-              i = endLine + 1;
-              continue;
-            }
+        const matched = collectTag(expQuoteOpen[0].length, '</blockquote>');
+        if (matched) {
+          const { body, credit } = splitTrailingCite(matched.inner);
+          if (body) {
+            pushEntry({ kind: 'expandable_blockquote', body, ...(credit ? { credit } : {}) });
+            i = matched.endLine + 1;
+            continue;
           }
         }
       }

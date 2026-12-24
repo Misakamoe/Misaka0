@@ -225,11 +225,11 @@ describe('fresh personal setup transaction', () => {
 
   it('refuses existing configuration and denied owners while preserving orphan credentials', async () => {
     const f = await fixture();
-    f.store.credentialPut('instance', 'vault:orphan', 'PRESERVED_ORPHAN_TEST_VALUE');
-    f.store.updateSettings({ ...aiDefaults(), deniedUserIds: [1] }, 0);
-    expect(() => f.ai.personalSetup(admin(), { ...input, revision: 1 })).toThrow('FORBIDDEN');
-    f.store.updateSettings(aiDefaults(), 1);
-    const snapshot = f.ai.personalSetup(admin(), { ...input, revision: 2 });
+    f.store.changeCredential('instance', { operation: 'replace', ref: 'vault:orphan', value: 'PRESERVED_ORPHAN_TEST_VALUE' }, f.store.getSettings().revision);
+    f.store.updateSettings({ ...aiDefaults(), deniedUserIds: [1] }, f.store.getSettings().revision);
+    expect(() => f.ai.personalSetup(admin(), { ...input, revision: f.store.getSettings().revision })).toThrow('FORBIDDEN');
+    f.store.updateSettings(aiDefaults(), f.store.getSettings().revision);
+    const snapshot = f.ai.personalSetup(admin(), { ...input, revision: f.store.getSettings().revision });
     expect(f.store.credentialGet('instance', 'vault:orphan')).toBe('PRESERVED_ORPHAN_TEST_VALUE');
     expect(() => f.ai.personalSetup(admin(), { ...input, revision: snapshot.revision })).toThrow('CONFLICT');
     expect(f.store.getSettings().revision).toBe(snapshot.revision);

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { resolveSearchEngine, type AiCredentialChange, type AiCredentialState, type AiProtocol, type AiProvider, type AiSettings } from '../../../shared/schemas/ai';
 import { aiProviderTestResultSchema, type AiProviderTestResult } from '../../../shared/schemas/ai-admin';
-import { action, errorCode } from '../api';
+import { action, errorCode, uniqueSuffixedId, validHttps } from '../api';
 import { MiuixSelect } from '../MiuixSelect';
 import { SubpageHeader, useCaptureSubpageScroll } from '../Subpage';
 import { TransientStatus } from '../TransientStatus';
@@ -26,10 +26,8 @@ const templates: readonly ProviderTemplate[] = [
 const protocols: readonly AiProtocol[] = ['openai-responses', 'openai-chat-completions', 'anthropic-messages', 'google-generate-content'];
 
 function parseOrigin(url: string): string | undefined {
-  try {
-    const parsed = new URL(url.trim());
-    return parsed.protocol === 'https:' && !parsed.username && !parsed.password && !parsed.search && !parsed.hash ? parsed.origin : undefined;
-  } catch { return undefined; }
+  const trimmed = url.trim();
+  return validHttps(trimmed) ? new URL(trimmed).origin : undefined;
 }
 
 function defaultModelFor(protocol: AiProtocol): string {
@@ -41,13 +39,7 @@ function defaultModelFor(protocol: AiProtocol): string {
 
 function uniqueProviderId(base: string, existing: readonly AiProvider[]): string {
   const clean = base.replace(/[^a-zA-Z0-9_.-]/g, '') || 'provider';
-  const safe = /^[a-zA-Z]/.test(clean) ? clean : `p_${clean}`;
-  if (!existing.some(item => item.id === safe)) return safe;
-  for (let i = 2; i <= 99; i++) {
-    const candidate = `${safe}_${i}`;
-    if (!existing.some(item => item.id === candidate)) return candidate;
-  }
-  return safe;
+  return uniqueSuffixedId(/^[a-zA-Z]/.test(clean) ? clean : `p_${clean}`, existing.map(item => item.id));
 }
 
 export function ProviderPanel({
@@ -297,8 +289,6 @@ export function ProviderPanel({
         const parsed = aiProviderTestResultSchema.safeParse(result.data);
         if (parsed.success) setTestResult(parsed.data);
         else setFormError(t('common:errors.INVALID_OUTPUT'));
-      } else if (result.status === 'failed' || result.status === 'rejected') {
-        setFormError(t(`common:errors.${result.error.code}`));
       }
     } catch (failure) {
       setFormError(t(`common:errors.${errorCode(failure)}`));

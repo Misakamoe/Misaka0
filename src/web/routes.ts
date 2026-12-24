@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { backupExportInputSchema, backupInspectInputSchema, backupRestoreInputSchema, type ActionResult, type Me, type Preference } from '../../shared/schemas/index.js';
+import { backupArchiveInputSchema, backupExportInputSchema, type ActionResult, type Me, type Preference } from '../../shared/schemas/index.js';
 import { mailInboundPayloadSchema } from '../../shared/schemas/mail.js';
 import { resolveBotTimeZone } from '../../shared/time.js';
 import { createInvocation } from '../actions.js';
@@ -137,6 +137,9 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     ['/api/ai/admin/tools', 'ai.admin.tools'],
     ['/api/ai/admin/extensions/status', 'ai.extensions.status'],
     ['/api/alias', 'alias.list'],
+    ['/api/rate/provider', 'rate.provider.get'],
+    ['/api/weather/default', 'weather.default.get'],
+    ['/api/weather/provider', 'weather.provider.get'],
     ['/api/subconv/settings', 'subconv.settings.get'],
     ['/api/relay/settings', 'relay.settings.get'],
     ['/api/emby/config', 'emby.config.get'],
@@ -144,79 +147,50 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     ['/api/mail/config', 'mail.config.get'],
     ['/api/mail/mailboxes', 'mail.mailbox.list'],
     ['/api/sandbox/config', 'sandbox.config.get'],
+    ['/api/modules/shuo/schema', 'shuo.settings.schema'],
+    ['/api/modules/shuo/config', 'shuo.settings.get'],
   ]) {
     app.get(path!, async (request, reply) => sendResult(reply, await deps.executor.execute(context(request), action!, request.query)));
   }
-  app.get('/api/logs/export', async (request, reply) => {
-    const input = { ...(request.query as Record<string, unknown>) };
-    if (typeof input.limit === 'string' && /^[1-9]\d*$/.test(input.limit)) input.limit = Number(input.limit);
-    return sendResult(reply, await deps.executor.execute(context(request), 'core.logs.export', input));
-  });
-  app.get('/api/rss/recommendations', async (request, reply) => {
-    const input = { ...(request.query as Record<string, unknown>) };
-    if (typeof input.chatId === 'string' && /^-[1-9]\d*$/.test(input.chatId)) input.chatId = Number(input.chatId);
-    return sendResult(reply, await deps.executor.execute(context(request), 'rss.recommendations', input));
-  });
+  const intPatterns = { pos: /^[1-9]\d*$/, nonneg: /^(0|[1-9]\d*)$/, neg: /^-[1-9]\d*$/ } as const;
+  const coerceQueryInts = (query: unknown, fields: Record<string, keyof typeof intPatterns>): Record<string, unknown> => {
+    const input: Record<string, unknown> = { ...(query as Record<string, unknown>) };
+    for (const [key, kind] of Object.entries(fields)) {
+      if (typeof input[key] === 'string' && intPatterns[kind].test(input[key])) input[key] = Number(input[key]);
+    }
+    return input;
+  };
+  for (const [path, action, fields] of [
+    ['/api/logs/export', 'core.logs.export', { limit: 'pos' }],
+    ['/api/rss/recommendations', 'rss.recommendations', { chatId: 'neg' }],
+    ['/api/ai/admin/conversations', 'ai.admin.conversations.list', { offset: 'nonneg', limit: 'pos' }],
+    ['/api/ai/admin/memories', 'ai.admin.memories.list', { after: 'nonneg', limit: 'pos' }],
+    ['/api/groups', 'groups.list', { page: 'nonneg' }],
+    ['/api/rss', 'rss.list', { page: 'nonneg', chatId: 'neg' }],
+    ['/api/remind', 'remind.list', { page: 'nonneg' }],
+  ] as const) {
+    app.get(path, async (request, reply) => sendResult(reply, await deps.executor.execute(context(request), action, coerceQueryInts(request.query, fields))));
+  }
   app.get('/api/ai/admin/subjects', async (request, reply) => {
     const raw = (request.query as Record<string, unknown>).ids;
     const parts = typeof raw === 'string' && raw.trim() ? raw.split(',').map(v => v.trim()).filter(Boolean) : [];
     const ids = parts.map(v => (/^-?[1-9]\d*$/.test(v) ? Number(v) : NaN));
     return sendResult(reply, await deps.executor.execute(context(request), 'ai.admin.subjects.resolve', { ids }));
   });
-  app.get('/api/ai/admin/conversations', async (request, reply) => {
-    const input = { ...(request.query as Record<string, unknown>) };
-    if (typeof input.offset === 'string' && /^(0|[1-9]\d*)$/.test(input.offset)) input.offset = Number(input.offset);
-    if (typeof input.limit === 'string' && /^[1-9]\d*$/.test(input.limit)) input.limit = Number(input.limit);
-    return sendResult(reply, await deps.executor.execute(context(request), 'ai.admin.conversations.list', input));
-  });
-  app.get('/api/ai/admin/memories', async (request, reply) => {
-    const input = { ...(request.query as Record<string, unknown>) };
-    if (typeof input.after === 'string' && /^(0|[1-9]\d*)$/.test(input.after)) input.after = Number(input.after);
-    if (typeof input.limit === 'string' && /^[1-9]\d*$/.test(input.limit)) input.limit = Number(input.limit);
-    return sendResult(reply, await deps.executor.execute(context(request), 'ai.admin.memories.list', input));
-  });
   app.get('/api/ai/admin/automations', async (request, reply) => {
     const query = request.query as Record<string, unknown>;
-    const input = query.after === undefined ? {} : { after: typeof query.after === 'string' && /^(0|[1-9]\d*)$/.test(query.after) ? Number(query.after) : NaN };
+    const input = query.after === undefined ? {} : { after: typeof query.after === 'string' && intPatterns.nonneg.test(query.after) ? Number(query.after) : NaN };
     return sendResult(reply, await deps.executor.execute(context(request), 'ai.admin.automations.list', input));
   });
-  app.get('/api/groups', async (request, reply) => {
-
-    const query = request.query as Record<string, unknown>;
-    const input = { ...query };
-    if (typeof input.page === 'string' && /^(0|[1-9]\d*)$/.test(input.page)) input.page = Number(input.page);
-    return sendResult(reply, await deps.executor.execute(context(request), 'groups.list', input));
-  });
-  app.get('/api/rss', async (request, reply) => {
-    const input = { ...(request.query as Record<string, unknown>) };
-    if (typeof input.page === 'string' && /^(0|[1-9]\d*)$/.test(input.page)) input.page = Number(input.page);
-    if (typeof input.chatId === 'string' && /^-[1-9]\d*$/.test(input.chatId)) input.chatId = Number(input.chatId);
-    return sendResult(reply, await deps.executor.execute(context(request), 'rss.list', input));
-  });
-  app.get('/api/remind', async (request, reply) => {
-    const input = { ...(request.query as Record<string, unknown>) };
-    if (typeof input.page === 'string' && /^(0|[1-9]\d*)$/.test(input.page)) input.page = Number(input.page);
-    return sendResult(reply, await deps.executor.execute(context(request), 'remind.list', input));
-  });
-  app.get('/api/rate/currencies', async (request, reply) => {
-    const input = { ...(request.query as Record<string, unknown>) };
-    if (typeof input.page === 'string' && /^(0|[1-9]\d*)$/.test(input.page)) input.page = Number(input.page);
-    return sendResult(reply, await deps.executor.execute(context(request), 'rate.currencies', input));
-  });
-  app.get('/api/rate/provider', async (request, reply) => sendResult(reply, await deps.executor.execute(context(request), 'rate.provider.get', {})));
-  app.get('/api/weather/default', async (request, reply) => sendResult(reply, await deps.executor.execute(context(request), 'weather.default.get', {})));
-  app.get('/api/weather/provider', async (request, reply) => sendResult(reply, await deps.executor.execute(context(request), 'weather.provider.get', {})));
   for (const [method, path, action] of [
     ['PUT', '/api/groups', 'groups.authorize'], ['POST', '/api/groups/revoke', 'groups.revoke'],
     ['POST', '/api/groups/state', 'groups.state'], ['POST', '/api/groups/send', 'groups.send'],
     ['PUT', '/api/preferences', 'preferences.set'], ['PUT', '/api/settings/core', 'core.settings.update'],
     ['PUT', '/api/settings/mcp-server', 'core.mcp_server.update'],
-    ['PUT', '/api/ai/admin', 'ai.admin.update'], ['POST', '/api/ai/disable', 'ai.admin.disable'], ['POST', '/api/ai/runs/stop', 'ai.admin.runs.stop'],
+    ['PUT', '/api/ai/admin', 'ai.admin.update'], ['POST', '/api/ai/disable', 'ai.admin.disable'],
     ['POST', '/api/ai/setup', 'ai.admin.setup'],
-    ['POST', '/api/ai/credentials', 'ai.admin.secret.update'],
     ['POST', '/api/ai/admin/conversations/history', 'ai.admin.conversations.history'],
     ['POST', '/api/ai/admin/conversations/rename', 'ai.admin.conversations.rename'],
-    ['POST', '/api/ai/admin/conversations/clear', 'ai.admin.conversations.clear'],
     ['POST', '/api/ai/admin/conversations/delete', 'ai.admin.conversations.delete'],
     ['POST', '/api/ai/admin/memories/save', 'ai.admin.memories.save'],
     ['POST', '/api/ai/admin/memories/delete', 'ai.admin.memories.delete'],
@@ -235,7 +209,7 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     ['POST', '/api/ai/admin/extensions/mcp/discover', 'ai.mcp.discover'],
     ['POST', '/api/rss', 'rss.add'], ['PUT', '/api/rss', 'rss.update'], ['POST', '/api/rss/remove', 'rss.remove'],
     ['POST', '/api/remind', 'remind.create'], ['POST', '/api/remind/toggle', 'remind.toggle'], ['POST', '/api/remind/remove', 'remind.delete'],
-    ['POST', '/api/rate/convert', 'rate.convert'], ['PUT', '/api/rate/provider', 'rate.provider.set'], ['POST', '/api/weather/search', 'weather.search'], ['POST', '/api/weather/query', 'weather.query'], ['PUT', '/api/weather/default', 'weather.default.set'], ['PUT', '/api/weather/provider', 'weather.provider.set'],
+    ['PUT', '/api/rate/provider', 'rate.provider.set'], ['POST', '/api/weather/search', 'weather.search'], ['PUT', '/api/weather/default', 'weather.default.set'], ['PUT', '/api/weather/provider', 'weather.provider.set'],
     ['POST', '/api/alias/add', 'alias.add'], ['POST', '/api/alias/remove', 'alias.remove'],
     ['PUT', '/api/subconv/settings', 'subconv.settings.set'], ['POST', '/api/subconv/settings/reset', 'subconv.settings.reset'],
     ['PUT', '/api/relay/settings', 'relay.settings.set'],
@@ -247,14 +221,12 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     ['POST', '/api/mail/mailboxes/delete', 'mail.mailbox.delete'],
     ['POST', '/api/mail/messages/delete', 'mail.message.delete'],
     ['PUT', '/api/sandbox/config', 'sandbox.config.update'], ['POST', '/api/sandbox/test', 'sandbox.test'], ['POST', '/api/sandbox/ssh/keygen', 'sandbox.ssh.keygen'],
+    ['PUT', '/api/modules/shuo/config', 'shuo.settings.update'],
   ] as const) {
     app.route({ method, url: path, handler: async (request, reply) => sendResult(reply, await deps.executor.execute(context(request), action, request.body)) });
   }
   app.get('/api/mail/messages', async (request, reply) => {
-    const query = request.query as Record<string, unknown>;
-    const input: Record<string, unknown> = { ...query };
-    if (typeof input.page === 'string' && /^(0|[1-9]\d*)$/.test(input.page)) input.page = Number(input.page);
-    if (typeof input.pageSize === 'string' && /^[1-9]\d*$/.test(input.pageSize)) input.pageSize = Number(input.pageSize);
+    const input = coerceQueryInts(request.query, { page: 'nonneg', pageSize: 'pos' });
     if (input.unreadOnly === 'true') input.unreadOnly = true;
     else if (input.unreadOnly === 'false') input.unreadOnly = false;
     return sendResult(reply, await deps.executor.execute(context(request), 'mail.message.list', input));
@@ -352,7 +324,7 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
       config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
     }, async (request, reply) => {
       if (!deps.backup) throw new AppError('UNAVAILABLE');
-      const parsed = backupInspectInputSchema.safeParse(request.body);
+      const parsed = backupArchiveInputSchema.safeParse(request.body);
       if (!parsed.success) throw new AppError('INVALID_INPUT');
       const data = await deps.backup.inspectArchive(parsed.data);
       return reply.send({ status: 'succeeded', invocationId: request.id, data });
@@ -362,28 +334,13 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
       config: { rateLimit: { max: 5, timeWindow: '1 minute' } },
     }, async (request, reply) => {
       if (!deps.backup) throw new AppError('UNAVAILABLE');
-      const parsed = backupRestoreInputSchema.safeParse(request.body);
+      const parsed = backupArchiveInputSchema.safeParse(request.body);
       if (!parsed.success) throw new AppError('INVALID_INPUT');
       const data = await deps.backup.restoreArchive(parsed.data, request.invocationSignal);
       deps.logger?.info({ event: 'backup_restored', component: 'backup', actorId: request.webSession!.id, preRestoreDir: data.preRestoreDir, counts: data.summary.counts });
       return reply.send({ status: 'succeeded', invocationId: request.id, data });
     });
   });
-
-  for (const [method, path, action, shuoAction] of [
-    ['GET', '/api/modules/:id/schema', 'modules.schema', 'shuo.settings.schema'],
-    ['GET', '/api/modules/:id/config', 'modules.config.get', 'shuo.settings.get'],
-    ['PUT', '/api/modules/:id/config', 'modules.config.update', 'shuo.settings.update'],
-  ] as const) {
-    app.route({ method, url: path, handler: async (request, reply) => {
-      const { id } = request.params as { id: string };
-      if (id === 'shuo') {
-        return sendResult(reply, await deps.executor.execute(context(request), shuoAction, method === 'GET' ? request.query : request.body));
-      }
-      const input = method === 'GET' ? { ...(request.query as object), id } : { id, input: request.body };
-      return sendResult(reply, await deps.executor.execute(context(request), action, input));
-    } });
-  }
 
   await registerMcpServerRoutes(app, deps);
 }

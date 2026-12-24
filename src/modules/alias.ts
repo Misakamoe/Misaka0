@@ -7,8 +7,6 @@ import { revisionSchema } from '../../shared/schemas/index.js';
 import { AppError } from '../errors.js';
 import { JsonDocument, type JsonStorage } from '../storage.js';
 
-export { aliasMetadata } from './metadata.js';
-export { registerAliasActions } from './module-actions.js';
 
 type AliasDocument = AliasSnapshot & { schema_version: 1 };
 const emptyAliases: readonly string[] = Object.freeze([]);

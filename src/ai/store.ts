@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { z } from 'zod';
 import {
-  aiArtifactPayloadSchema, aiConversationNewInputSchema, aiConversationSchema, aiCredentialChangeSchema, aiCredentialValueSchema,
+  aiArtifactPayloadSchema, aiConversationNewInputSchema, aiConversationSchema, aiCredentialChangeSchema,
   aiDefaults, aiDefaultTools, aiInteractiveBudget, aiInteractiveDailyRuns, aiJsonValueSchema, aiMemoryNameSchema, aiMemoryPutInputSchema, aiMemorySchema,
   aiPageInputSchema, aiRecordKindSchema, aiRecordPutInputSchema, aiRecordSchema, aiRunCreateInputSchema,
   aiRunSchema, aiRunUpdateInputSchema, aiSafeStatusSchema, aiScopeSchema, aiSettingsSchema,
@@ -27,7 +27,7 @@ import type { ModerationContentRecord } from '../modules/moderation-port.js';
 const opened = new Set<string>();
 const GLOBAL_MEMORY_SCOPE = 'memory:global';
 const storedMemoryValueSchema = z.strictObject({
-  name: aiMemoryNameSchema.optional(),
+  name: aiMemoryNameSchema,
   text: z.string().min(1).max(16_384),
 });
 function defaultMemoryName(id: string): string {
@@ -47,29 +47,29 @@ const usageFields = { id: identifier, period: z.iso.date(),
   runId: identifier.optional(), reserved: usageAmountSchema, actual: usageAmountSchema.nullable(),
   state: z.enum(['reserved', 'settled', 'unknown']),
 };
-export const aiUsageReservationSchema = z.union([
+const aiUsageReservationSchema = z.union([
   z.strictObject({ ...usageFields, actorId: number.min(1) }),
   z.strictObject({ ...usageFields, principal: aiTaskPrincipalSchema.options[1], taskId: identifier }),
 ]);
 export type AiUsageAmount = z.infer<typeof usageAmountSchema>;
-export type AiUsageReservation = z.infer<typeof aiUsageReservationSchema>;
+type AiUsageReservation = z.infer<typeof aiUsageReservationSchema>;
 export interface AiStoreOptions {
   directory: string;
   masterKey: Uint8Array;
   maxStorageBytes?: number;
   now?: () => number;
 }
-export type AiRecordListInput = AiPageInput & { state?: string; dueBefore?: string; idPrefix?: string };
-export type AiRecordCreateInput = Omit<z.input<typeof aiRecordPutInputSchema>, 'id' | 'expectedRevision'>;
-export interface AiScopedRun { scope: AiScope; run: AiRun }
-export interface AiScopedRecord { scope: AiScope; record: AiRecord }
+type AiRecordListInput = AiPageInput & { state?: string; dueBefore?: string; idPrefix?: string };
+type AiRecordCreateInput = Omit<z.input<typeof aiRecordPutInputSchema>, 'id' | 'expectedRevision'>;
+interface AiScopedRun { scope: AiScope; run: AiRun }
+interface AiScopedRecord { scope: AiScope; record: AiRecord }
 export interface AiHistoryTarget { botId: number; chatId: number; ownerId?: number }
-export interface AiHistoryConversationItem extends AiConversation {
+interface AiHistoryConversationItem extends AiConversation {
   threadId?: number;
   turns: number;
   lastActivityAt: string;
 }
-export interface AiHistorySearchMatch {
+interface AiHistorySearchMatch {
   conversationId: string;
   conversationTitle: string;
   threadId?: number;
@@ -366,7 +366,7 @@ export class AiStore implements AiCredentialBackend {
         const stored = parse(storedMemoryValueSchema, value, 'STORAGE_ERROR');
         return parse(aiMemorySchema, {
           ...base,
-          name: stored.name ?? defaultMemoryName(row.id),
+          name: stored.name,
           scope: row.scope === GLOBAL_MEMORY_SCOPE ? 'global' : 'user',
           text: stored.text,
         }, 'STORAGE_ERROR');
@@ -575,7 +575,7 @@ export class AiStore implements AiCredentialBackend {
       const row = this.requiredRow(key, 'conversation', id, revision);
       if (this.hasPendingRun(scope, id)) throw new AppError('CONFLICT');
       const conversation = this.decode(row) as AiConversation;
-      this.statement("DELETE FROM entries WHERE scope=? AND parent=? AND (kind IN ('turn','summary') OR kind='run' AND state NOT IN ('queued','running','waiting-approval','unknown'))").run(key, id);
+      this.statement("DELETE FROM entries WHERE scope=? AND parent=? AND (kind='turn' OR kind='run' AND state NOT IN ('queued','running','waiting-approval','unknown'))").run(key, id);
       return this.decode(this.update(row, { title: conversation.title })) as AiConversation;
     });
   }
@@ -585,7 +585,7 @@ export class AiStore implements AiCredentialBackend {
     return this.transaction(() => {
       this.requiredRow(key, 'conversation', id, revision);
       if (this.hasPendingRun(scope, id)) throw new AppError('CONFLICT');
-      this.statement("DELETE FROM entries WHERE scope=? AND (id=? AND kind='conversation' OR parent=? AND kind IN ('turn','run','summary'))").run(key, id, id);
+      this.statement("DELETE FROM entries WHERE scope=? AND (id=? AND kind='conversation' OR parent=? AND kind IN ('turn','run'))").run(key, id, id);
       return true;
     });
   }
@@ -601,7 +601,7 @@ export class AiStore implements AiCredentialBackend {
         + "AND NOT EXISTS (SELECT 1 FROM entries r WHERE r.scope=c.scope AND r.parent=c.id AND r.kind='run' "
         + "AND r.state IN ('queued','running','waiting-approval','unknown')) ORDER BY c.updated_at,c.sequence LIMIT ?",
       ).all(`[${botId},%`, cutoff, limit) as Array<{ scope: string; id: string }>;
-      const remove = this.statement("DELETE FROM entries WHERE scope=? AND ((kind='conversation' AND id=?) OR (parent=? AND kind IN ('turn','run','summary')))");
+      const remove = this.statement("DELETE FROM entries WHERE scope=? AND ((kind='conversation' AND id=?) OR (parent=? AND kind IN ('turn','run')))");
       for (const item of candidates) remove.run(item.scope, item.id, item.id);
       return candidates.length;
     });
@@ -982,7 +982,6 @@ export class AiStore implements AiCredentialBackend {
     if (kind === 'artifact') valid.payload = artifactPayload(key, valid.payload);
     return this.transaction(() => {
       if (this.getRow(key, kind, id)) throw new AppError('CONFLICT');
-      if (kind === 'summary' && !valid.conversationId) throw new AppError('INVALID_INPUT');
       if (valid.conversationId) this.requiredRow(key, 'conversation', valid.conversationId);
       if (this.count(key, kind) >= 10_000) throw new AppError('CAPACITY');
       return this.decode(this.insert(key, kind, valid.payload, { id, state: valid.state ?? '', due_at: valid.dueAt ?? '', parent: valid.conversationId ?? '' })) as AiRecord;
@@ -996,7 +995,6 @@ export class AiStore implements AiCredentialBackend {
     const valid = parse(aiRecordPutInputSchema, input);
     if (kind === 'artifact') valid.payload = artifactPayload(key, valid.payload);
     return this.transaction(() => {
-      if (kind === 'summary' && !valid.conversationId) throw new AppError('INVALID_INPUT');
       if (valid.conversationId) this.requiredRow(key, 'conversation', valid.conversationId);
       const fields = { state: valid.state ?? '', due_at: valid.dueAt ?? '' };
       if (valid.id) {
@@ -1269,22 +1267,6 @@ export class AiStore implements AiCredentialBackend {
     });
   }
 
-  credentialPut(owner: string, ref: string, value: string): void {
-    const key = this.credentialScope(owner);
-    const id = this.credentialId(ref);
-    const valid = parse(aiCredentialValueSchema, value);
-    this.transaction(() => {
-      this.bumpPolicy(`credential:${ref}`);
-      const row = this.getRow(key, 'credential', id);
-      if (row) this.update(row, { value: valid });
-      else this.insert(key, 'credential', { value: valid }, { id });
-    });
-  }
-  credentialDelete(owner: string, ref: string): boolean {
-    const key = this.credentialScope(owner); const id = this.credentialId(ref);
-    return this.transaction(() => { this.bumpPolicy(`credential:${ref}`);
-      return this.statement('DELETE FROM entries WHERE scope=? AND kind=? AND id=?').run(key, 'credential', id).changes === 1; });
-  }
   private credentialScope(owner: string): string { return `credential:${parse(identifier, owner)}`; }
   private credentialId(ref: string): string { return parse(z.string().regex(/^vault:[A-Za-z][A-Za-z0-9_.-]{0,63}$/), ref); }
 
@@ -1447,7 +1429,7 @@ export class AiStore implements AiCredentialBackend {
       count(CASE WHEN kind='turn' THEN 1 END) AS turns,
       count(CASE WHEN kind='memory' THEN 1 END) AS memories,
       count(CASE WHEN kind='run' AND state IN ('queued','running','waiting-approval','unknown') THEN 1 END) AS pendingRuns,
-      count(CASE WHEN kind IN ('artifact','automation','outbox','summary','receipt') THEN 1 END) AS records FROM entries`).get()!;
+      count(CASE WHEN kind IN ('artifact','automation','outbox','receipt') THEN 1 END) AS records FROM entries`).get()!;
     const pages = Number(this.statement('PRAGMA page_count').get()!.page_count);
     const bytes = Number(this.statement('PRAGMA page_size').get()!.page_size);
     return parse(aiSafeStatusSchema, { available: true, schemaVersion: 2, ...counts, storageBytes: pages * bytes }, 'STORAGE_ERROR');
@@ -1468,7 +1450,7 @@ export class AiStore implements AiCredentialBackend {
     const settings = this.getSettings().settings;
     const allowedKinds = new Set<BackupAiEntry['kind']>(
       includeConversations
-        ? ['credential', 'memory', 'automation', 'conversation', 'turn', 'summary']
+        ? ['credential', 'memory', 'automation', 'conversation', 'turn']
         : ['credential', 'memory', 'automation'],
     );
     const entries: BackupAiEntry[] = [];
@@ -1504,7 +1486,7 @@ export class AiStore implements AiCredentialBackend {
         .run(nextRev, this.#cipher.seal(serialize(validSettings, 262_144), this.#databaseId, `settings:${nextRev}`), current.revision);
 
       const deleteKinds = payload.includesConversations
-        ? ['credential', 'memory', 'automation', 'conversation', 'turn', 'summary', 'run', 'outbox', 'artifact']
+        ? ['credential', 'memory', 'automation', 'conversation', 'turn', 'run', 'outbox', 'artifact']
         : ['credential', 'memory', 'automation'];
       const placeholders = deleteKinds.map(() => '?').join(',');
       this.statement(`DELETE FROM entries WHERE kind IN (${placeholders})`).run(...deleteKinds);

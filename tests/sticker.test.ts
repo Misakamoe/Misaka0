@@ -7,7 +7,9 @@ import { moduleMetadataSchema, type ActionResult } from '../shared/schemas/index
 import { stickerResultSchema, stickerViewSchema, type StickerConvertInput, type StickerKind } from '../shared/schemas/sticker.js';
 import type { ActionDefinition, ActionExecutor, InvocationContext } from '../src/actions.js';
 import { AppError } from '../src/errors.js';
-import { registerStickerActions, StickerService, stickerMetadata, type StickerCapture, type StickerFile, type StickerTransport } from '../src/modules/sticker.js';
+import { StickerService, type StickerCapture, type StickerFile, type StickerTransport } from '../src/modules/sticker.js';
+import { stickerMetadata } from '../src/modules/metadata.js';
+import { registerStickerActions } from '../src/modules/module-actions.js';
 import type { StickerConverter } from '../src/modules/sticker-media.js';
 import { coreFixture, invocation } from './support/core.js';
 import { ResourcePolicy } from '../src/resources.js';

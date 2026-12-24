@@ -315,7 +315,6 @@
     "approvalScope": "範圍：使用者 {{actorId}} · {{chatType}} {{chatId}} · 話題 {{threadId}}（Bot {{botId}}）",
     "approvalExpiry": "有效期至：",
     "approvalRevision": "v{{revision}}",
-    "title": "御坂ゼロ",
     "unavailable": "目前對話尚未接入御坂網路，御坂如此報告",
     "usage": "御坂ゼロ\n\n直接傳送文字、圖片、檔案或語音即可對話\n群聊中可用 `/ai` 提問，或 @提及、回覆御坂的訊息\n如需中斷目前生成，點擊停止按鈕或傳送 `/ai stop`",
     "blockedReply": "無法回覆該機器人訊息",
@@ -582,8 +581,7 @@
     "stale": "即時取得失敗，目前為快取匯率",
     "QUERY": "範例：/rate 100 JPY TWD",
     "AMOUNT": "金額格式有誤，請輸入正數（支援萬/k）",
-    "CURRENCY": "未識別幣別，範例：/rate 100 日圓 新台幣",
-    "ambiguous": "幣別名稱有歧義，請改用 ISO 幣別代碼，例如 JPY、TWD 或 BTC。"
+    "CURRENCY": "未識別幣別，範例：/rate 100 日圓 新台幣"
   },
   "weather": {
     "title": "天氣",
@@ -608,7 +606,6 @@
     "fallback": "主資料來源暫不可用，已切換備用源",
     "now": "即時天氣",
     "forecast": "未來預報",
-    "search": "切換地點",
     "save": "設為預設",
     "clear": "清除預設",
     "saved": "已設為預設地點",
@@ -856,7 +853,6 @@
   "fallback": "傳送 /help 檢視可用指令；如需直接對話，請先在 /settings 中啟用 AI",
   "expired": "面板已過期，請重新開啟",
   "outputTooLong": "內容過長，無法傳送",
-  "stats": "御坂ゼロ 運行狀態\n運行時長：{{uptime}} 秒\n已處理更新：{{updates}}\n授權群組：{{groups}}\n輪詢：{{polling}} · HTTP：{{http}}\n最近異常：{{apiError}}",
   "noError": "無",
   "groups": {
     "usage": "群內：直接傳送 /addgroup 授權本群\n私聊：`/addgroup -1001234567890`",

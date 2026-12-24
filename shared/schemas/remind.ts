@@ -1,9 +1,8 @@
 import { z } from 'zod';
+import { isValidTimeZone } from '../time.js';
 import { localeSchema, revisionSchema } from './index.js';
 
-const timeZoneSchema = z.string().min(1).max(64).refine(value => {
-  try { new Intl.DateTimeFormat('en', { timeZone: value }); return true; } catch { return false; }
-});
+const timeZoneSchema = z.string().min(1).max(64).refine(isValidTimeZone);
 const timestampSchema = z.iso.datetime({ offset: true });
 const timeOfDaySchema = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
 const weekdaySchema = z.number().int().min(0).max(6);

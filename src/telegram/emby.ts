@@ -14,7 +14,7 @@ import { translator } from '../i18n.js';
 import type { EmbyService } from '../modules/emby.js';
 import { telegramSignal } from './effects.js';
 import { usageContent } from './rich.js';
-import { anonymousSenderOf, effectiveActorId, sessionKey } from './session.js';
+import { anonymousSenderOf, effectiveActorId, messageTopicId, sessionKey } from './session.js';
 
 type RichContent = Parameters<Bot['api']['sendRichMessage']>[1];
 type RichBlocks = RichContent['blocks'];
@@ -71,7 +71,7 @@ export function createEmbyTelegramAdapter(bot: Bot, deps: {
       return undefined;
     }
     const msg = ctx.message ?? ctx.callbackQuery?.message;
-    const threadId = msg && 'is_topic_message' in msg && msg.is_topic_message ? msg.message_thread_id : undefined;
+    const threadId = msg ? messageTopicId(msg) : undefined;
     const anon = anonymousSenderOf(ctx);
     return createInvocation({
       actorId,
@@ -288,7 +288,7 @@ export function createEmbyTelegramAdapter(bot: Bot, deps: {
     const t = translator(languageOf(ctx));
     const answer = (text?: string) => ctx.answerCallbackQuery(text ? { text } : undefined).catch(() => undefined);
 
-    if (!panelId || !op || op === 'noop') { await answer(); return; }
+    if (!panelId || !op) { await answer(); return; }
 
     prune();
     const panel = panels.get(panelId);

@@ -127,20 +127,17 @@ describe('persistent automation Actions and standing authority', () => {
     expect((await list(f)).items[0]).toMatchObject({ id: job.id, state: 'paused', completedRuns: 1 });
   });
 
-  it('pauses only affected jobs on explicit invalidation and treats missing policy keys conservatively', async () => {
+  it('pauses only affected jobs on explicit invalidation', async () => {
     const f = await fixture(); const privateJob = await create(f); const groupJob = await create(f, group());
     const original = f.store.getSettings();
     f.store.updateSettings({ ...original.settings, grants: original.settings.grants.filter(grant => grant.kind !== 'private') }, original.revision);
     await f.automations.invalidatePolicy();
     expect((await list(f)).items[0]).toMatchObject({ id: privateJob.id, state: 'paused' });
     expect((await list(f, group())).items[0]).toMatchObject({ id: groupJob.id, state: 'active' });
-    const row = f.store.recordGet(aiScope(group()), 'automation', groupJob.id)!;
-    const payload = { ...row.payload as Record<string, never> }; delete payload.policyKey;
-    f.store.recordPut(aiScope(group()), 'automation', { id: row.id, expectedRevision: row.revision, payload, state: 'active', dueAt: row.dueAt! });
     const current = f.store.getSettings();
     f.store.updateSettings({ ...current.settings, deniedUserIds: [9] }, current.revision);
     await f.automations.invalidatePolicy();
-    expect((await list(f, group())).items[0]).toMatchObject({ id: groupJob.id, state: 'paused' });
+    expect((await list(f, group())).items[0]).toMatchObject({ id: groupJob.id, state: 'active' });
     expect(f.run).not.toHaveBeenCalled();
   });
 
@@ -159,7 +156,7 @@ describe('persistent automation Actions and standing authority', () => {
     expect((await list(f, group(3, 8))).items).toEqual([]);
     const record = f.store.recordGet(aiScope(context), 'automation', created.id)!;
     expect(record.payload).toMatchObject({ version: 1, actor: { actorId: 3, botId: 12345, language: 'en', chat: { id: -100, threadId: 7 } },
-      grantId: 'group_100', policyRevision: 1, presetId: 'fixed' });
+      grantId: 'group_100', presetId: 'fixed' });
     expect(JSON.stringify(record.payload)).not.toContain(pending.confirmation.token);
     expect(JSON.stringify(f.store.safeStatus())).not.toContain('PRIVATE_AUTOMATION');
     await f.restart();

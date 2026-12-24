@@ -114,7 +114,6 @@ export type MailboxUpdateInput = z.infer<typeof mailboxUpdateInputSchema>;
 export const mailboxDeleteInputSchema = z.strictObject({
   id: mailboxIdSchema,
 });
-export type MailboxDeleteInput = z.infer<typeof mailboxDeleteInputSchema>;
 
 export const mailboxDeleteResultSchema = z.strictObject({
   id: mailboxIdSchema,
@@ -174,13 +173,11 @@ export type MailMessageGetInput = z.infer<typeof mailMessageGetInputSchema>;
 export const mailMessageDeleteInputSchema = z.strictObject({
   id: mailMessageIdSchema,
 });
-export type MailMessageDeleteInput = z.infer<typeof mailMessageDeleteInputSchema>;
 
 export const mailMessageDeleteResultSchema = z.strictObject({
   id: mailMessageIdSchema,
   deleted: z.boolean(),
 });
-export type MailMessageDeleteResult = z.infer<typeof mailMessageDeleteResultSchema>;
 
 export const mailInboundPayloadSchema = z.strictObject({
   to: z.string().trim().min(3).max(320),

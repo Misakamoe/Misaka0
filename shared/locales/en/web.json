@@ -991,7 +991,6 @@
   },
   "preferences": {
     "title": "Preferences",
-    "description": "Synced with Telegram language settings.",
     "language": "Language",
     "languageHelp": "Auto follows Telegram or browser language.",
     "menuPending": "Saved; command menu sync delayed."
@@ -1220,7 +1219,6 @@
       "inbox": "Inbox",
       "noMailboxes": "No mailboxes yet.",
       "noMessages": "No messages.",
-      "selectMessage": "Select a message to read.",
       "from": "From",
       "to": "To",
       "receivedAt": "Received",
@@ -1228,8 +1226,6 @@
       "attachments": "Attachments",
       "notifyOn": "Notify On",
       "notifyOff": "Notify Off",
-      "delete": "Delete",
-      "refresh": "Refresh",
       "expiresAt": "Expires",
       "unread": "{{count}} unread",
       "messageCount": "{{count}} messages",

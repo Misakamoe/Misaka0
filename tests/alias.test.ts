@@ -8,7 +8,9 @@ import {
 } from '../shared/schemas/alias.js';
 import { inputJsonSchema, moduleMetadataSchema } from '../shared/schemas/index.js';
 import { createInvocation, type ActionDefinition, type ActionExecutor } from '../src/actions.js';
-import { aliasMetadata, AliasService, registerAliasActions } from '../src/modules/alias.js';
+import { AliasService } from '../src/modules/alias.js';
+import { aliasMetadata } from '../src/modules/metadata.js';
+import { registerAliasActions } from '../src/modules/module-actions.js';
 import { JsonStorage, type StorageOptions } from '../src/storage.js';
 import { coreFixture, invocation as coreInvocation } from './support/core.js';
 

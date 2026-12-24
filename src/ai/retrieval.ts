@@ -8,38 +8,36 @@ import { fileURLToPath } from 'node:url';
 import { decodeHTML } from 'entities';
 import { DomUtils, parseDocument } from 'htmlparser2';
 import { z } from 'zod';
-import { aiFetchInputSchema, aiFetchRenderSchema, MAX_AI_SEARCH_RESULTS, MAX_AI_UPLOAD_BYTES, type AiBrowserRunMode, type AiFetchInput, type AiFetchRender, type AiRetrievalProvider, type AiSearchEngine } from '../../shared/schemas/ai.js';
+import { aiFetchInputSchema, MAX_AI_SEARCH_RESULTS, MAX_AI_UPLOAD_BYTES, type AiBrowserRunMode, type AiFetchInput, type AiRetrievalProvider, type AiSearchEngine } from '../../shared/schemas/ai.js';
 import { abortable, networkGet, NetworkError, normalizePublicUrl, publicAddress, readBody, resolveFeedAddresses, type NetworkTransport } from '../network.js';
-import { AiProtocolError, createAiTransport, type AiTransport } from './transport.js';
+import { AiProtocolError, createAiTransport, sleepAbortable, type AiTransport } from './transport.js';
 import { detectImageMimeStrict } from './file-formats.js';
 
 export const deepSeekSearchInputSchema = z.strictObject({
   query: z.string().min(1).max(256).refine(value => [...value].length <= 128 && value.trim().length > 0 && !/[\p{Cc}\p{Cf}]/u.test(value)),
   count: z.number().int().min(1).max(MAX_AI_SEARCH_RESULTS).default(5), needContent: z.boolean().default(false),
 });
-export { aiFetchRenderSchema, type AiFetchRender };
-export const deepSeekFetchInputSchema = aiFetchInputSchema;
-export interface BrowserRunConfig {
+interface BrowserRunConfig {
   mode: AiBrowserRunMode;
   accountId: string;
   apiToken: string;
   baseUrl?: string;
   retryDelayMs?: number;
 }
-export type DeepSeekSearchInput = z.input<typeof deepSeekSearchInputSchema>;
-export type DeepSeekFetchInput = z.input<typeof deepSeekFetchInputSchema>;
-export interface RetrievalCitation { id: string; url: string; title: string }
-export interface RetrievalUsage { billable: boolean; requests: 1; provider: AiRetrievalProvider; operation: 'search' | 'fetch' }
-export interface FetchedMediaPayload { name: string; mimeType: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif'; bytes: Buffer }
-export interface RetrievalMediaSummary { reference?: string; name: string; mimeType: string; size: number; expiresAt?: string }
-export interface RetrievalResult {
+type DeepSeekSearchInput = z.input<typeof deepSeekSearchInputSchema>;
+type DeepSeekFetchInput = z.input<typeof aiFetchInputSchema>;
+interface RetrievalCitation { id: string; url: string; title: string }
+interface RetrievalUsage { billable: boolean; requests: 1; provider: AiRetrievalProvider; operation: 'search' | 'fetch' }
+interface FetchedMediaPayload { name: string; mimeType: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif'; bytes: Buffer }
+interface RetrievalMediaSummary { reference?: string; name: string; mimeType: string; size: number; expiresAt?: string }
+interface RetrievalResult {
   trust: 'untrusted'; citations: RetrievalCitation[]; truncated: boolean; usage: RetrievalUsage;
   results: { citationId: string; title: string; url: string; snippet: string; summary: string; content: string; images?: string[] }[];
   media?: RetrievalMediaSummary;
 
   fetchedMedia?: FetchedMediaPayload;
 }
-export interface WebRetrieval {
+interface WebRetrieval {
   search(input: DeepSeekSearchInput, options: { signal: AbortSignal }): Promise<RetrievalResult>;
   fetch(input: DeepSeekFetchInput, options: { signal: AbortSignal }): Promise<RetrievalResult>;
 }
@@ -705,17 +703,6 @@ const BROWSER_RUN_MIN_RETRY_MS = 1_500;
 const BROWSER_RUN_MAX_RETRY_MS = 12_000;
 const BROWSER_RUN_RETRY_CEILING_MS = 15_000;
 
-function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
-  if (signal.aborted) return Promise.reject(new AiProtocolError('CANCELLED', undefined, false));
-  if (ms <= 0) return Promise.resolve();
-  return new Promise((resolve, reject) => {
-    const onAbort = () => { clearTimeout(timer); reject(new AiProtocolError('CANCELLED', undefined, false)); };
-    const timer = setTimeout(() => { signal.removeEventListener('abort', onAbort); resolve(); }, ms);
-    timer.unref();
-    signal.addEventListener('abort', onAbort, { once: true });
-  });
-}
-
 async function runBrowserRunRequest<T>(
   stage: 'browser_run_markdown' | 'browser_run_screenshot',
   host: string,
@@ -909,7 +896,7 @@ async function fetchPublicPageDetailed(
   provider: AiSearchEngine,
   options: { signal: AbortSignal; http?: NetworkTransport; lookup?: (hostname: string, signal: AbortSignal) => Promise<LookupAddress[]>; timeoutMs?: number; onDiagnostic?: RetrievalDiagnostic },
 ): Promise<{ result: RetrievalResult; rawHtml?: string }> {
-  const parsed = deepSeekFetchInputSchema.safeParse(input);
+  const parsed = aiFetchInputSchema.safeParse(input);
   if (!parsed.success) throw new AiProtocolError('INVALID_INPUT', undefined, false);
   const { finalUrl, contentType, charset, body } = await safeHttpGet(parsed.data.url, {
     ...options,
@@ -978,7 +965,7 @@ async function fetchWithBrowserRunPolicy(
     browserRun?: BrowserRunConfig;
   },
 ): Promise<RetrievalResult> {
-  const parsed = deepSeekFetchInputSchema.safeParse(input);
+  const parsed = aiFetchInputSchema.safeParse(input);
   if (!parsed.success) throw new AiProtocolError('INVALID_INPUT', undefined, false);
   const { url, headers, render } = parsed.data;
   const hasCustomHeaders = Boolean(headers && Object.keys(headers).length > 0);
@@ -994,7 +981,6 @@ async function fetchWithBrowserRunPolicy(
     });
   }
 
-  // Never forward caller-supplied headers (which may carry host-scoped {{ENV:...}} secrets) to Cloudflare.
   if (hasCustomHeaders || !browserRun) {
     return fetchPublicPage(parsed.data, provider, {
       signal: options.signal,
@@ -1013,7 +999,6 @@ async function fetchWithBrowserRunPolicy(
     });
   }
 
-  // Auto mode (or always mode for a direct image URL): try fast pure-HTTP first.
   let httpResult: { result: RetrievalResult; rawHtml?: string } | undefined;
   let httpError: unknown;
   try {
@@ -1095,7 +1080,7 @@ export function createDeepSeekRetrieval(settings: {
       return project('deepseek', 'search', response.data.results, response.data.results.length > 0);
     },
     async fetch(input, { signal: caller }) {
-      const parsed = deepSeekFetchInputSchema.safeParse(input);
+      const parsed = aiFetchInputSchema.safeParse(input);
       if (!parsed.success) throw new AiProtocolError('INVALID_INPUT', undefined, false);
 
       if (parsed.data.headers && Object.keys(parsed.data.headers).length > 0) {

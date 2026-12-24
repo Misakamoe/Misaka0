@@ -21,7 +21,6 @@ import {
   type Challenge, type Claim, type Digest, type Group, type ModerationState, type Report,
 } from './moderation-state.js';
 
-export { registerModerationActions } from './moderation-actions.js';
 
 export interface ModerationOptions {
   botId: number; effects: ModerationEffects; ai: ModerationAiPort;
@@ -959,10 +958,10 @@ export class ModerationService {
       await this.capture({ ...message, date: record.createdAt }, signal, true);
     });
   }
-  async membership(input: { chatId: number; userId: number; actorId: number; updateId: number; status?: string }): Promise<void> {
+  async membership(input: { chatId: number; userId: number; actorId: number; updateId: number }): Promise<void> {
     return this.concurrent(undefined, () => this.recordMembership(input));
   }
-  private async recordMembership(input: { chatId: number; userId: number; actorId: number; updateId: number; status?: string }): Promise<void> {
+  private async recordMembership(input: { chatId: number; userId: number; actorId: number; updateId: number }): Promise<void> {
     this.live(); if (!this.group(input.chatId)) return;
     const previous = this.file.snapshot().members.find(item => item.chatId === input.chatId && item.userId === input.userId);
     if (previous && input.updateId <= previous.updateId) return;

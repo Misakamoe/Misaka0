@@ -78,7 +78,7 @@ describe('BackupService', () => {
     });
 
     const baseAi = aiDefaults();
-    srcStore.credentialPut('instance', 'vault:openai', 'sk-secret-provider-key-999');
+    srcStore.changeCredential('instance', { operation: 'replace', ref: 'vault:openai', value: 'sk-secret-provider-key-999' }, srcStore.getSettings().revision);
     srcStore.updateSettings({
       ...baseAi,
       enabled: true,
@@ -130,18 +130,15 @@ describe('BackupService', () => {
     expect(exported.summary.counts.turns).toBe(1);
     expect(exported.summary.counts.mailboxes).toBe(1);
     expect(exported.summary.counts.mailMessages).toBe(1);
-    expect(exported.summary.counts.credentials).toBeGreaterThanOrEqual(3); // vault:openai + emby + mail webhook
+    expect(exported.summary.counts.credentials).toBeGreaterThanOrEqual(3);
 
-    // Raw secrets must never appear in plaintext inside the encrypted archive
     expect(exported.archive).not.toContain('sk-secret-provider-key-999');
     expect(exported.archive).not.toContain('super-secret-emby-pass');
     expect(exported.archive).not.toContain('whsec_test_secret_123456');
 
-    // Wrong passphrase must fail with AUTH_INVALID
     await expect(srcBackup.inspectArchive({ passphrase: 'wrong-passphrase', archive: exported.archive }))
       .rejects.toMatchObject({ code: 'AUTH_INVALID' } satisfies Partial<AppError>);
 
-    // Restore onto a brand-new instance with a DIFFERENT master key!
     const dstStorage = new JsonStorage(dstDir);
     await dstStorage.initialize();
     const dstConfig = new ConfigurationService(dstStorage);
@@ -175,7 +172,6 @@ describe('BackupService', () => {
     const dstEntries = await readdir(dstDir);
     expect(dstEntries).toContain(restored.preRestoreDir);
 
-    // Verify all settings, re-sealed module secrets, AI vault secrets, memories, conversations, and mail
     expect(dstConfig.settings().effective.defaultLanguage).toBe('ja');
     expect(dstConfig.verifyMcpBearer(`Bearer ${mcpSetup.token!}`)).toEqual({ ok: true, mode: 'readwrite' });
     expect(dstStore.getSettings().settings.defaultPresetId).toBe('chat');

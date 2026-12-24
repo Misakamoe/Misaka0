@@ -9,7 +9,9 @@ import {
   subconvSourceSchema, subconvTargets, subconvTriStateFields, type SubconvCustomParam, type SubconvOptions,
 } from '../shared/schemas/subconv.js';
 import { createInvocation, type ActionDefinition, type InvocationContext } from '../src/actions.js';
-import { registerSubconvActions, subconvMetadata, SubconvService } from '../src/modules/subconv.js';
+import { SubconvService } from '../src/modules/subconv.js';
+import { subconvMetadata } from '../src/modules/metadata.js';
+import { registerSubconvActions } from '../src/modules/module-actions.js';
 import { JSON_DOCUMENT_MAX_BYTES, JsonStorage, type StorageOptions } from '../src/storage.js';
 import { coreFixture, invocation } from './support/core.js';
 

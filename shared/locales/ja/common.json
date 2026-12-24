@@ -13,7 +13,6 @@
     "system": "ホスト",
     "cgroup": "コンテナ上限 (cgroup v2)",
     "cpu": "CPU",
-    "rss": "常駐メモリ (RSS)",
     "heap": "JS ヒープ",
     "cpus": "論理コア",
     "load": "ロードアベレージ",

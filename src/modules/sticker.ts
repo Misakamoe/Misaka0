@@ -12,8 +12,6 @@ import type { StickerConverter } from './sticker-media.js';
 import { withStickerZip, type StickerZipFile } from './sticker-zip.js';
 import { defaultResourcePolicy, detectHardwareProfile, type ResourcePolicy } from '../resources.js';
 
-export { stickerMetadata } from './metadata.js';
-export { registerStickerActions } from './module-actions.js';
 
 export interface StickerFile {
   fileId: string;

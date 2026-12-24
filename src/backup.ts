@@ -3,11 +3,10 @@ import { copyFile, mkdir, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import {
+  backupArchiveInputSchema,
   backupEnvelopeSchema,
   backupExportInputSchema,
-  backupInspectInputSchema,
   backupPayloadSchema,
-  backupRestoreInputSchema,
   type BackupExportInput,
   type BackupExportResult,
   type BackupMailPayload,
@@ -49,9 +48,8 @@ const MODULE_SECRET_SPECS: readonly SecretFieldSpec[] = [
   { file: 'sauce.json', path: ['tracemoeKeyCipher'], owner: 'module:sauce', purpose: 'tracemoe_key' },
   { file: 'mail.json', path: ['webhookSecretCipher'], owner: 'module:mail', purpose: 'webhookSecret' },
   { file: 'shuo.json', path: ['githubTokenCipher'], owner: 'module:shuo', purpose: 'github_token' },
-  { file: 'sandbox.json', path: ['tokenCipher'], owner: 'module:sandbox', purpose: 'api_token' },
-  { file: 'sandbox.json', path: ['profiles', 'sprites', 'tokenCipher'], owner: 'module:sandbox', purpose: 'api_token' },
-  { file: 'sandbox.json', path: ['profiles', 'instabox', 'tokenCipher'], owner: 'module:sandbox', purpose: 'api_token' },
+  { file: 'sandbox.json', path: ['spritesProfile', 'tokenCipher'], owner: 'module:sandbox', purpose: 'api_token' },
+  { file: 'sandbox.json', path: ['instaboxProfile', 'tokenCipher'], owner: 'module:sandbox', purpose: 'api_token' },
   { file: 'sandbox.json', path: ['sshPasswordCipher'], owner: 'module:sandbox', purpose: 'ssh_password' },
   { file: 'sandbox.json', path: ['sshPassphraseCipher'], owner: 'module:sandbox', purpose: 'ssh_passphrase' },
   { file: 'sandbox.json', path: ['sshPrivateKeyCipher'], owner: 'module:sandbox', purpose: 'ssh_private_key' },
@@ -83,17 +81,17 @@ function setNestedValue(root: unknown, path: readonly string[], value: string | 
   else current[leaf] = value;
 }
 
-export interface BackupAiPort {
+interface BackupAiPort {
   exportBackup(options: { includeConversations?: boolean }): BackupAiPayload;
   importBackup(payload: BackupAiPayload): Promise<void>;
 }
 
-export interface BackupMailPort {
+interface BackupMailPort {
   exportBackup(): BackupMailPayload;
   importBackup(payload: BackupMailPayload): void;
 }
 
-export interface BackupServiceDependencies {
+interface BackupServiceDependencies {
   storage: JsonStorage;
   cipher?: SecretCipherPort;
   ai?: BackupAiPort;
@@ -103,7 +101,7 @@ export interface BackupServiceDependencies {
   now?: () => number;
 }
 
-export function summarizeBackupPayload(payload: BackupPayload): BackupSummary {
+function summarizeBackupPayload(payload: BackupPayload): BackupSummary {
   const aiEntries = payload.ai?.entries ?? [];
   let credentials = 0;
   let memories = 0;
@@ -138,7 +136,7 @@ export function summarizeBackupPayload(payload: BackupPayload): BackupSummary {
   };
 }
 
-export async function sealBackupArchive(payload: BackupPayload, passphrase: string): Promise<string> {
+async function sealBackupArchive(payload: BackupPayload, passphrase: string): Promise<string> {
   const salt = randomBytes(16);
   const nonce = randomBytes(12);
   const key = await deriveKey(passphrase, salt, { N: SCRYPT_N, r: SCRYPT_R, p: SCRYPT_P });
@@ -163,7 +161,7 @@ export async function sealBackupArchive(payload: BackupPayload, passphrase: stri
   }
 }
 
-export async function openBackupArchive(archiveText: string, passphrase: string): Promise<BackupPayload> {
+async function openBackupArchive(archiveText: string, passphrase: string): Promise<BackupPayload> {
   let raw: unknown;
   try {
     raw = JSON.parse(archiveText.trim());
@@ -244,7 +242,6 @@ export class BackupService {
           });
           setNestedValue(doc, spec.path, undefined);
         } catch {
-          // Leave unreadable legacy envelope untouched if present
         }
       }
     }
@@ -274,13 +271,13 @@ export class BackupService {
   }
 
   async inspectArchive(rawInput: { passphrase: string; archive: string }): Promise<BackupSummary> {
-    const input = backupInspectInputSchema.parse(rawInput);
+    const input = backupArchiveInputSchema.parse(rawInput);
     const payload = await openBackupArchive(input.archive, input.passphrase);
     return summarizeBackupPayload(payload);
   }
 
   async restoreArchive(rawInput: { passphrase: string; archive: string }, signal?: AbortSignal): Promise<BackupRestoreResult> {
-    const input = backupRestoreInputSchema.parse(rawInput);
+    const input = backupArchiveInputSchema.parse(rawInput);
     const payload = await openBackupArchive(input.archive, input.passphrase);
 
     const preparedDocs = structuredClone(payload.jsonDocuments);

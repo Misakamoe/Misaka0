@@ -306,7 +306,7 @@ export class MailService {
       this.pruneTimer = undefined;
     }
     if (this.db) {
-      try { this.db.close(); } catch { /* ignore */ }
+      try { this.db.close(); } catch {}
       this.db = undefined;
     }
   }
@@ -322,7 +322,6 @@ export class MailService {
         const plain = this.options.cipher.open(doc.webhookSecretCipher, CIPHER_OWNER, 'webhookSecret');
         if (plain) return { value: plain, source: 'saved' };
       } catch {
-        // Fall through to env fallback
       }
     }
     if (this.options.envWebhookSecret) return { value: this.options.envWebhookSecret, source: 'env' };
@@ -375,7 +374,7 @@ export class MailService {
     return this.config();
   }
 
-  pruneExpired(): number {
+  private pruneExpired(): number {
     if (!this.db) return 0;
     const nowIso = new Date(this.now()).toISOString();
     const result = this.db.prepare('DELETE FROM mailboxes WHERE expires_at IS NOT NULL AND expires_at <= ?').run(nowIso);
@@ -640,7 +639,6 @@ export class MailService {
       messageIdHeader, JSON.stringify(attachments), receivedAt,
     );
 
-    // Enforce per-mailbox retention limit
     db.prepare(`
       DELETE FROM messages
       WHERE mailbox_id = ?
@@ -720,7 +718,7 @@ export class MailService {
       db.exec('COMMIT');
     } catch (error) {
       if (db.isTransaction) {
-        try { db.exec('ROLLBACK'); } catch { /* ignore */ }
+        try { db.exec('ROLLBACK'); } catch {}
       }
       throw error instanceof AppError ? error : new AppError('STORAGE_ERROR');
     }

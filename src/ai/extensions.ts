@@ -13,7 +13,7 @@ import { createPinnedSseTransport, createPinnedTransport, McpService, type Exten
 import { BUILTIN_SKILL_AUTHORING, ExtensionError, extensionDigest, extensionJson, extensionScopeKey, SkillBundleStore, type ExtensionScope } from './skills.js';
 import type { AiTransportDependencies } from './transport.js';
 
-export interface AgentExtensionDependencies {
+interface AgentExtensionDependencies {
   dataDir: string;
   settings: () => AiSettingsSnapshot;
   credential: (reference: string) => string;
@@ -26,7 +26,7 @@ export interface AgentExtensionDependencies {
   network?: AiTransportDependencies;
 }
 
-export function invocationExtensionScope(context: InvocationContext): AiExtensionScope {
+function invocationExtensionScope(context: InvocationContext): AiExtensionScope {
   return aiExtensionScopeSchema.parse({ botId: context.botId, ownerId: context.actorId,
     audience: { ...(context.chat.type === 'private' ? { kind: 'private', userId: context.actorId } : { kind: 'group', chatId: context.chat.id }),
       ...(context.chat.threadId === undefined ? {} : { threadId: context.chat.threadId }) } });

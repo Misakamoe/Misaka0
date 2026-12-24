@@ -127,34 +127,43 @@ export function validateAndExtractSshPublicKey(privateKey: string, passphrase?: 
   return formatOpenSshPublicKey(key);
 }
 
-export async function defaultSshTransport(request: SshExecRequest): Promise<SshExecResponse> {
+interface SshBaseRequest {
+  host: string;
+  port: number;
+  username: string;
+  auth: SshAuthCredentials;
+  expectedFingerprint?: string;
+  timeoutMs: number;
+  signal: AbortSignal;
+}
+
+function withSshClient<T>(
+  request: SshBaseRequest,
+  handlers: {
+    onReady: (client: ssh2.Client, getFingerprint: () => string, resolve: (value: T) => void, reject: (error: unknown) => void) => void;
+    onTimeout: (client: ssh2.Client, getFingerprint: () => string, resolve: (value: T) => void, reject: (error: unknown) => void) => void;
+  },
+): Promise<T> {
   throwIfAborted(request.signal);
   const expectedFingerprint = request.expectedFingerprint ? normalizeSshFingerprint(request.expectedFingerprint) : '';
-  const maxOutputBytes = Math.max(1024, request.maxOutputBytes);
 
-  return new Promise<SshExecResponse>((resolve, reject) => {
+  return new Promise<T>((resolve, reject) => {
     const client = new Client();
     let settled = false;
-    let timedOut = false;
-    let truncated = false;
     let observedFingerprint = '';
     let fingerprintMismatch = false;
-    let totalBytes = 0;
-    const stdoutChunks: Buffer[] = [];
-    const stderrChunks: Buffer[] = [];
-    let activeStream: { signal?: (name: string) => void; close?: () => void } | undefined;
 
     const cleanup = () => {
-      clearTimeout(execTimer);
+      clearTimeout(timer);
       request.signal.removeEventListener('abort', onAbort);
     };
 
-    const finishResolve = (result: SshExecResponse) => {
+    const finishResolve = (value: T) => {
       if (settled) return;
       settled = true;
       cleanup();
       try { client.end(); } catch {}
-      resolve(result);
+      resolve(value);
     };
 
     const finishReject = (error: unknown) => {
@@ -165,58 +174,18 @@ export async function defaultSshTransport(request: SshExecRequest): Promise<SshE
       reject(error);
     };
 
-    const appendChunk = (target: Buffer[], chunk: Buffer | string) => {
-      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, 'utf8');
-      if (totalBytes >= maxOutputBytes) {
-        truncated = true;
-        return;
-      }
-      const remaining = maxOutputBytes - totalBytes;
-      if (buf.length > remaining) {
-        target.push(buf.subarray(0, remaining));
-        totalBytes += remaining;
-        truncated = true;
-      } else {
-        target.push(buf);
-        totalBytes += buf.length;
-      }
-    };
-
-    const onAbort = () => {
-      finishReject(new AppError('CANCELLED'));
-    };
+    const onAbort = () => finishReject(new AppError('CANCELLED'));
     request.signal.addEventListener('abort', onAbort, { once: true });
 
-    const execTimer = setTimeout(() => {
-      if (settled) return;
-      timedOut = true;
-      try { activeStream?.signal?.('TERM'); } catch {}
-      try { activeStream?.close?.(); } catch {}
-      try { client.destroy(); } catch {}
-      finishResolve({
-        exitCode: 124,
-        stdout: Buffer.concat(stdoutChunks).toString('utf8'),
-        stderr: Buffer.concat(stderrChunks).toString('utf8'),
-        truncated,
-        timedOut: true,
-        hostFingerprint: observedFingerprint,
-      });
+    const timer = setTimeout(() => {
+      if (!settled) handlers.onTimeout(client, () => observedFingerprint, finishResolve, finishReject);
     }, request.timeoutMs);
 
     client.on('error', (err: Error & { level?: string }) => {
       if (settled) return;
-      if (request.signal.aborted) {
-        finishReject(new AppError('CANCELLED'));
-        return;
-      }
-      if (fingerprintMismatch || err.level === 'client-authentication') {
-        finishReject(new AppError('FORBIDDEN'));
-        return;
-      }
-      if (err.level === 'client-timeout') {
-        finishReject(new AppError('TIMEOUT'));
-        return;
-      }
+      if (request.signal.aborted) { finishReject(new AppError('CANCELLED')); return; }
+      if (fingerprintMismatch || err.level === 'client-authentication') { finishReject(new AppError('FORBIDDEN')); return; }
+      if (err.level === 'client-timeout') { finishReject(new AppError('TIMEOUT')); return; }
       finishReject(new AppError('UNAVAILABLE'));
     });
 
@@ -229,29 +198,7 @@ export async function defaultSshTransport(request: SshExecRequest): Promise<SshE
     });
 
     client.on('ready', () => {
-      if (settled) return;
-      client.exec(request.command, (err, stream) => {
-        if (err) {
-          finishReject(new AppError('UNAVAILABLE'));
-          return;
-        }
-        activeStream = stream;
-        stream.on('data', (chunk: Buffer | string) => appendChunk(stdoutChunks, chunk));
-        stream.stderr.on('data', (chunk: Buffer | string) => appendChunk(stderrChunks, chunk));
-        stream.on('close', (code: number | null | undefined, signalName?: string) => {
-          const exitCode = typeof code === 'number' && Number.isFinite(code)
-            ? Math.trunc(code)
-            : signalName ? 128 : 0;
-          finishResolve({
-            exitCode,
-            stdout: Buffer.concat(stdoutChunks).toString('utf8'),
-            stderr: Buffer.concat(stderrChunks).toString('utf8'),
-            truncated,
-            timedOut,
-            hostFingerprint: observedFingerprint,
-          });
-        });
-      });
+      if (!settled) handlers.onReady(client, () => observedFingerprint, finishResolve, finishReject);
     });
 
     if (request.auth.type === 'password') {
@@ -289,6 +236,74 @@ export async function defaultSshTransport(request: SshExecRequest): Promise<SshE
     } catch {
       finishReject(new AppError('INVALID_INPUT'));
     }
+  });
+}
+
+export async function defaultSshTransport(request: SshExecRequest): Promise<SshExecResponse> {
+  const maxOutputBytes = Math.max(1024, request.maxOutputBytes);
+  let timedOut = false;
+  let truncated = false;
+  let totalBytes = 0;
+  const stdoutChunks: Buffer[] = [];
+  const stderrChunks: Buffer[] = [];
+  let activeStream: { signal?: (name: string) => void; close?: () => void } | undefined;
+
+  const appendChunk = (target: Buffer[], chunk: Buffer | string) => {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, 'utf8');
+    if (totalBytes >= maxOutputBytes) {
+      truncated = true;
+      return;
+    }
+    const remaining = maxOutputBytes - totalBytes;
+    if (buf.length > remaining) {
+      target.push(buf.subarray(0, remaining));
+      totalBytes += remaining;
+      truncated = true;
+    } else {
+      target.push(buf);
+      totalBytes += buf.length;
+    }
+  };
+
+  return withSshClient<SshExecResponse>(request, {
+    onTimeout: (client, getFingerprint, finishResolve) => {
+      timedOut = true;
+      try { activeStream?.signal?.('TERM'); } catch {}
+      try { activeStream?.close?.(); } catch {}
+      try { client.destroy(); } catch {}
+      finishResolve({
+        exitCode: 124,
+        stdout: Buffer.concat(stdoutChunks).toString('utf8'),
+        stderr: Buffer.concat(stderrChunks).toString('utf8'),
+        truncated,
+        timedOut: true,
+        hostFingerprint: getFingerprint(),
+      });
+    },
+    onReady: (client, getFingerprint, finishResolve, finishReject) => {
+      client.exec(request.command, (err, stream) => {
+        if (err) {
+          finishReject(new AppError('UNAVAILABLE'));
+          return;
+        }
+        activeStream = stream;
+        stream.on('data', (chunk: Buffer | string) => appendChunk(stdoutChunks, chunk));
+        stream.stderr.on('data', (chunk: Buffer | string) => appendChunk(stderrChunks, chunk));
+        stream.on('close', (code: number | null | undefined, signalName?: string) => {
+          const exitCode = typeof code === 'number' && Number.isFinite(code)
+            ? Math.trunc(code)
+            : signalName ? 128 : 0;
+          finishResolve({
+            exitCode,
+            stdout: Buffer.concat(stdoutChunks).toString('utf8'),
+            stderr: Buffer.concat(stderrChunks).toString('utf8'),
+            truncated,
+            timedOut,
+            hostFingerprint: getFingerprint(),
+          });
+        });
+      });
+    },
   });
 }
 
@@ -364,114 +379,20 @@ async function ensureSftpParentDirs(sftp: SFTPWrapper, filePath: string): Promis
 }
 
 async function withSftpSession<T>(
-  request: {
-    host: string;
-    port: number;
-    username: string;
-    auth: SshAuthCredentials;
-    expectedFingerprint?: string;
-    timeoutMs: number;
-    signal: AbortSignal;
-  },
+  request: SshBaseRequest,
   run: (sftp: SFTPWrapper, hostFingerprint: string) => Promise<T>,
 ): Promise<T> {
-  throwIfAborted(request.signal);
-  const expectedFingerprint = request.expectedFingerprint ? normalizeSshFingerprint(request.expectedFingerprint) : '';
-
-  return new Promise<T>((resolve, reject) => {
-    const client = new Client();
-    let settled = false;
-    let observedFingerprint = '';
-    let fingerprintMismatch = false;
-
-    const cleanup = () => {
-      clearTimeout(timer);
-      request.signal.removeEventListener('abort', onAbort);
-    };
-
-    const finishResolve = (value: T) => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      try { client.end(); } catch {}
-      resolve(value);
-    };
-
-    const finishReject = (error: unknown) => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      try { client.destroy(); } catch {}
-      reject(error);
-    };
-
-    const onAbort = () => finishReject(new AppError('CANCELLED'));
-    request.signal.addEventListener('abort', onAbort, { once: true });
-
-    const timer = setTimeout(() => finishReject(new AppError('TIMEOUT')), request.timeoutMs);
-
-    client.on('error', (err: Error & { level?: string }) => {
-      if (settled) return;
-      if (request.signal.aborted) { finishReject(new AppError('CANCELLED')); return; }
-      if (fingerprintMismatch || err.level === 'client-authentication') { finishReject(new AppError('FORBIDDEN')); return; }
-      if (err.level === 'client-timeout') { finishReject(new AppError('TIMEOUT')); return; }
-      finishReject(new AppError('UNAVAILABLE'));
-    });
-
-    client.on('close', () => {
-      if (!settled) {
-        if (request.signal.aborted) finishReject(new AppError('CANCELLED'));
-        else if (fingerprintMismatch) finishReject(new AppError('FORBIDDEN'));
-        else finishReject(new AppError('UNAVAILABLE'));
-      }
-    });
-
-    client.on('ready', () => {
-      if (settled) return;
+  return withSshClient<T>(request, {
+    onTimeout: (_client, _getFingerprint, _resolve, finishReject) => finishReject(new AppError('TIMEOUT')),
+    onReady: (client, getFingerprint, finishResolve, finishReject) => {
       client.sftp((err, sftp) => {
         if (err) {
           finishReject(new AppError('UNAVAILABLE'));
           return;
         }
-        run(sftp, observedFingerprint).then(finishResolve, error => finishReject(mapSftpError(error)));
+        run(sftp, getFingerprint()).then(finishResolve, error => finishReject(mapSftpError(error)));
       });
-    });
-
-    if (request.auth.type === 'password') {
-      const password = request.auth.password;
-      client.on('keyboard-interactive', (_name, _instructions, _lang, prompts, finish) => {
-        finish(prompts.map(() => password));
-      });
-    }
-
-    const connectConfig: ConnectConfig = {
-      host: request.host,
-      port: request.port,
-      username: request.username,
-      readyTimeout: Math.min(15_000, Math.max(3000, request.timeoutMs)),
-      keepaliveInterval: 10_000,
-      hostVerifier: (key: Buffer | string) => {
-        const raw = Buffer.isBuffer(key) ? key : Buffer.from(key, 'binary');
-        observedFingerprint = formatSshFingerprint(raw);
-        if (expectedFingerprint && observedFingerprint !== expectedFingerprint) {
-          fingerprintMismatch = true;
-          return false;
-        }
-        return true;
-      },
-      ...(request.auth.type === 'password'
-        ? { password: request.auth.password, tryKeyboard: true }
-        : {
-            privateKey: request.auth.privateKey,
-            ...(request.auth.passphrase ? { passphrase: request.auth.passphrase } : {}),
-          }),
-    };
-
-    try {
-      client.connect(connectConfig);
-    } catch {
-      finishReject(new AppError('INVALID_INPUT'));
-    }
+    },
   });
 }
 

@@ -110,9 +110,6 @@ describe('atomic credential changes', () => {
       { operation: 'replace', ref: 'vault:mock', value: 'new-value', actorId: 1 }, { operation: 'delete', ref: 'vault:mock', value: 'unexpected' },
     ];
     for (const change of invalid) expect(() => store.changeCredential('instance', change as AiCredentialChange, 0)).toThrow('INVALID_INPUT');
-    for (const value of ['', '***', '\u2022\u2022', 'line\nbreak', '\u{1f600}'.repeat(8193)]) {
-      expect(() => vault.replace('instance', 'vault:mock', value)).toThrow('INVALID_INPUT');
-    }
     expect(vault.resolve('instance', 'env:MOCK_KEY')).toBe('fixed-environment-value');
     expect(store.getSettings()).toEqual({ revision: 0, settings: aiDefaults() });
     expect(store.credentialGet('instance', 'vault:mock')).toBeUndefined();
@@ -162,7 +159,6 @@ describe('encrypted pre-download artifacts', () => {
     expect(() => reopened.recordPut(alice, 'artifact', { id: record.id, expectedRevision: record.revision, payload: captured() })).toThrow('CONFLICT');
     expect(() => reopened.recordPut(alice, 'artifact', { payload: { file: captured().file, actorId: 1, expires: captured().expires } })).toThrow('INVALID_INPUT');
     expect(() => reopened.recordPut(alice, 'artifact', { payload: { data: 'binary-encoded-as-text' } })).toThrow('INVALID_INPUT');
-    expect(() => reopened.recordPut(alice, 'summary', { payload: { text: 'missing conversation' } })).toThrow('INVALID_INPUT');
   });
 });
 

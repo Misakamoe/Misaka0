@@ -1,13 +1,12 @@
 import { z } from 'zod';
+import { isValidTimeZone } from '../time.js';
 
 const id = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const chatId = z.number().int().negative().min(-Number.MAX_SAFE_INTEGER);
 const revision = z.number().int().nonnegative();
 const key = z.string().regex(/^[A-Za-z0-9_.:-]{1,128}$/);
 const locale = z.enum(['zh-CN', 'zh-TW', 'en', 'ja']);
-const zone = z.string().min(1).max(100).refine(value => {
-  try { new Intl.DateTimeFormat('en', { timeZone: value }); return true; } catch { return false; }
-});
+const zone = z.string().min(1).max(100).refine(isValidTimeZone);
 
 export const moderationSettingsSchema = z.strictObject({
   listening: z.boolean().default(false),

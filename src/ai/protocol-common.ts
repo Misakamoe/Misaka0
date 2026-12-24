@@ -90,11 +90,6 @@ export function tryArgumentsObject(
   boundedJson(result, context.limits.toolArgumentsBytes);
   return { ok: true, value: result };
 }
-export function argumentsObject(value: unknown, context: ProtocolContext): Record<string, unknown> {
-  const parsed = tryArgumentsObject(value, context, false);
-  if (!parsed.ok) throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', parsed.reason);
-  return parsed.value;
-}
 export class OutputCollector {
   text = ''; textBytes = 0; artifactBytes = 0;
   calls: ProviderToolCall[] = []; artifacts: GeneratedArtifact[] = [];

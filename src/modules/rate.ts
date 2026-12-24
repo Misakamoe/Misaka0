@@ -7,8 +7,6 @@ import { JsonDocument, type JsonStorage } from '../storage.js';
 import type { CurrencyCatalog, CurrencyDefinition, CurrencyParse } from './currency.js';
 import { cancellable, createProviderJson, list, number, object, ProviderError, string, type ProviderJson } from './provider-http.js';
 
-export { rateMetadata } from './metadata.js';
-export { registerRateActions } from './module-actions.js';
 const codeSchema = z.string().regex(/^[A-Z]{3}$/);
 const fiatSchema = z.strictObject({ codes: z.array(z.tuple([codeSchema, z.string().max(160)])).max(400), rates: z.record(codeSchema, z.number().positive().max(1e15)), updatedAt: z.number().nonnegative(), nextAt: z.number().nonnegative() });
 const coinSchema = z.strictObject({ usd: z.number().min(1e-18).max(1e15), updatedAt: z.number().nonnegative(), fetchedAt: z.number().nonnegative() });

@@ -127,7 +127,6 @@ describe('Built-in Streamable HTTP MCP Server (/mcp)', () => {
     const { app, configuration } = await setupServer();
     const hostHeader = { host: 'bot.example.com' };
 
-    // Disabled by default -> 404
     const disabledRes = await app.inject({
       method: 'POST',
       url: '/mcp',
@@ -136,7 +135,6 @@ describe('Built-in Streamable HTTP MCP Server (/mcp)', () => {
     });
     expect(disabledRes.statusCode).toBe(404);
 
-    // Enable in readonly mode -> auto-generates token
     const enabled = await configuration.updateMcpServer({ enabled: true, mode: 'readonly' }, 'https://bot.example.com');
     expect(enabled.config.enabled).toBe(true);
     expect(enabled.config.hasToken).toBe(true);
@@ -144,7 +142,6 @@ describe('Built-in Streamable HTTP MCP Server (/mcp)', () => {
     const token = enabled.token!;
     expect(token).toMatch(/^msk_/);
 
-    // Wrong token -> 401
     const unauth = await app.inject({
       method: 'POST',
       url: '/mcp',
@@ -155,7 +152,6 @@ describe('Built-in Streamable HTTP MCP Server (/mcp)', () => {
 
     const authHeaders = { ...hostHeader, authorization: `Bearer ${token}` };
 
-    // initialize
     const initRes = await app.inject({
       method: 'POST',
       url: '/mcp',
@@ -165,7 +161,6 @@ describe('Built-in Streamable HTTP MCP Server (/mcp)', () => {
     expect(initRes.statusCode).toBe(200);
     expect(initRes.json().result.serverInfo.name).toBe('misaka0');
 
-    // notifications/initialized -> 202
     const notifRes = await app.inject({
       method: 'POST',
       url: '/mcp',
@@ -174,7 +169,6 @@ describe('Built-in Streamable HTTP MCP Server (/mcp)', () => {
     });
     expect(notifRes.statusCode).toBe(202);
 
-    // tools/list in readonly mode: has core_status, does NOT have weather_default_set or groups_send or misaka_confirm
     const listReadOnly = await app.inject({
       method: 'POST',
       url: '/mcp',
@@ -190,7 +184,6 @@ describe('Built-in Streamable HTTP MCP Server (/mcp)', () => {
     expect(readOnlyNames).not.toContain('misaka_confirm');
     expect(readOnlyNames).not.toContain('groups_revoke');
 
-    // tools/call core_status succeeds
     const statusCall = await app.inject({
       method: 'POST',
       url: '/mcp',
@@ -201,7 +194,6 @@ describe('Built-in Streamable HTTP MCP Server (/mcp)', () => {
     expect(statusCall.json().result.isError).toBe(false);
     expect(JSON.parse(statusCall.json().result.content[0].text)).toMatchObject({ uptimeSeconds: 42, updateCount: 7 });
 
-    // tools/call weather_default_set in readonly mode is rejected (-32601)
     const blockedWrite = await app.inject({
       method: 'POST',
       url: '/mcp',
@@ -210,7 +202,6 @@ describe('Built-in Streamable HTTP MCP Server (/mcp)', () => {
     });
     expect(blockedWrite.json().error.code).toBe(-32601);
 
-    // Switch to readwrite mode: exposes weather_default_set, groups_send and misaka_confirm, still blocks destructive/permission actions
     await configuration.updateMcpServer({ mode: 'readwrite' }, 'https://bot.example.com');
     const listRw = await app.inject({
       method: 'POST',
@@ -225,7 +216,6 @@ describe('Built-in Streamable HTTP MCP Server (/mcp)', () => {
     expect(rwNames).not.toContain('groups_revoke');
     expect(rwNames).not.toContain('core_settings_update');
 
-    // Revoke token -> disables MCP server -> 404
     await configuration.updateMcpServer({ revokeToken: true }, 'https://bot.example.com');
     const afterRevoke = await app.inject({
       method: 'POST',

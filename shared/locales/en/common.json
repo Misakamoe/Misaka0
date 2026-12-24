@@ -13,7 +13,6 @@
     "system": "Host",
     "cgroup": "Container quota (cgroup v2)",
     "cpu": "CPU",
-    "rss": "Resident memory (RSS)",
     "heap": "JS heap",
     "cpus": "Logical CPUs",
     "load": "Load average",

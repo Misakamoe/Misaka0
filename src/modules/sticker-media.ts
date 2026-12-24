@@ -205,21 +205,12 @@ function normalizeGifTiming(data: Buffer, width: number, height: number, fps: nu
   if (frameIndex !== expectedFrames) throw new AppError('INVALID_INPUT');
 }
 
-async function convertVideoToGif(request: StickerConversionRequest, video: NonNullable<RenderJob['video']>,
-  hardware: StickerHardwareProfile, maxOutputBytes: number, signal: AbortSignal): Promise<ConvertedSticker> {
-  const { width, height, count } = video;
-  const threads = String(hardware.ffmpegThreads);
-  const fps = hardware.vp9GifFps;
-  const vf = `fps=${fps},scale=${width}:${height}:flags=bicubic,setsar=1,split[s0][s1];`
-    + '[s0]palettegen=max_colors=128:reserve_transparent=1:stats_mode=single[p];'
-    + '[s1][p]paletteuse=new=1:dither=none:alpha_threshold=128';
-  const args = [
-    '-hide_banner', '-loglevel', 'error', '-nostdin', '-xerror', '-filter_threads', threads,
-    '-protocol_whitelist', 'pipe', '-f', 'matroska', '-c:v', 'libvpx-vp9', '-threads', threads,
-    '-max_pixels', '262144', '-probesize', '8388608', '-analyzeduration', '4000000',
-    '-i', 'pipe:0', '-map', '0:v:0', '-an', '-sn', '-dn', '-map_metadata', '-1', '-map_chapters', '-1',
-    '-vf', vf, '-frames:v', String(count + 1), '-gifflags', '-offsetting-transdiff', '-loop', '0', '-f', 'gif', 'pipe:1',
-  ];
+async function runFfmpegProcess(
+  args: readonly string[],
+  input: Buffer | undefined,
+  signal: AbortSignal,
+  onStdout: (chunk: Buffer) => Promise<void> | void,
+): Promise<void> {
   const child = spawn('ffmpeg', args, { shell: false, env: {}, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   let failure: AppError | undefined;
   const stop = (error: AppError) => { failure ??= error; child.kill('SIGKILL'); };
@@ -237,23 +228,18 @@ async function convertVideoToGif(request: StickerConversionRequest, video: NonNu
     });
   });
   signal.addEventListener('abort', abort, { once: true });
-  child.stdin.on('error', () => {   });
+  child.stdin.on('error', () => {});
   let stderrBytes = 0;
   child.stderr.on('data', (chunk: Buffer) => {
     stderrBytes += chunk.length;
     if (/Unknown decoder|Unknown encoder|Decoder .* not found|Error loading shared libraries/i.test(chunk.toString('utf8'))) failure ??= new AppError('UNAVAILABLE');
     if (stderrBytes > 64 * 1024) stop(new AppError('INVALID_INPUT'));
   });
-  const chunks: Buffer[] = [];
-  let bytes = 0;
   try {
     if (signal.aborted) abort();
-    else child.stdin.end(request.data);
+    else child.stdin.end(input);
     for await (const value of child.stdout) {
-      const chunk = value as Buffer;
-      bytes += chunk.length;
-      if (bytes > maxOutputBytes) throw new AppError('CAPACITY');
-      chunks.push(chunk);
+      await onStdout(value as Buffer);
     }
   } catch (error) {
     stop(error instanceof AppError ? error : new AppError('INVALID_INPUT'));
@@ -262,6 +248,35 @@ async function convertVideoToGif(request: StickerConversionRequest, video: NonNu
     signal.removeEventListener('abort', abort);
   }
   if (failure) throw failure;
+}
+
+async function convertVideoToGif(
+  request: StickerConversionRequest,
+  video: NonNullable<RenderJob['video']>,
+  hardware: StickerHardwareProfile,
+  maxOutputBytes: number,
+  signal: AbortSignal,
+): Promise<ConvertedSticker> {
+  const { width, height, count } = video;
+  const threads = String(hardware.ffmpegThreads);
+  const fps = hardware.vp9GifFps;
+  const vf = `fps=${fps},scale=${width}:${height}:flags=bicubic,setsar=1,split[s0][s1];`
+    + '[s0]palettegen=max_colors=128:reserve_transparent=1:stats_mode=single[p];'
+    + '[s1][p]paletteuse=new=1:dither=none:alpha_threshold=128';
+  const args = [
+    '-hide_banner', '-loglevel', 'error', '-nostdin', '-xerror', '-filter_threads', threads,
+    '-protocol_whitelist', 'pipe', '-f', 'matroska', '-c:v', 'libvpx-vp9', '-threads', threads,
+    '-max_pixels', '262144', '-probesize', '8388608', '-analyzeduration', '4000000',
+    '-i', 'pipe:0', '-map', '0:v:0', '-an', '-sn', '-dn', '-map_metadata', '-1', '-map_chapters', '-1',
+    '-vf', vf, '-frames:v', String(count + 1), '-gifflags', '-offsetting-transdiff', '-loop', '0', '-f', 'gif', 'pipe:1',
+  ];
+  const chunks: Buffer[] = [];
+  let bytes = 0;
+  await runFfmpegProcess(args, request.data, signal, chunk => {
+    bytes += chunk.length;
+    if (bytes > maxOutputBytes) throw new AppError('CAPACITY');
+    chunks.push(chunk);
+  });
   if (!bytes || bytes > maxOutputBytes) throw new AppError(bytes > maxOutputBytes ? 'CAPACITY' : 'INVALID_INPUT');
   const data = Buffer.concat(chunks, bytes);
   normalizeGifTiming(data, width, height, fps, count);
@@ -282,56 +297,21 @@ async function decodeVideo(request: StickerConversionRequest, video: NonNullable
     '-frames:v', '1', '-threads', '1', '-c:v', 'rawvideo',
     '-pix_fmt', 'rgba', '-f', 'rawvideo', 'pipe:1',
   ];
-  const child = spawn('ffmpeg', args, { shell: false, env: {}, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
-  let failure: AppError | undefined;
-  const stop = (error: AppError) => { failure ??= error; child.kill('SIGKILL'); };
-  const abort = () => stop(new AppError(signal.reason === 'TIMEOUT' ? 'TIMEOUT' : 'CANCELLED'));
-  const closed = new Promise<void>(resolve => {
-    let settled = false;
-    const done = () => { if (!settled) { settled = true; resolve(); } };
-    child.once('close', code => {
-      if (code !== 0) failure ??= new AppError('INVALID_INPUT');
-      done();
-    });
-    child.once('error', () => {
-      failure ??= new AppError('UNAVAILABLE');
-      done();
-    });
-  });
-  signal.addEventListener('abort', abort, { once: true });
-  child.stdin.on('error', () => {   });
-  let stderrBytes = 0;
-  child.stderr.on('data', (chunk: Buffer) => {
-    stderrBytes += chunk.length;
-    if (/Unknown decoder|Unknown encoder|Decoder .* not found|Error loading shared libraries/i.test(chunk.toString('utf8'))) failure ??= new AppError('UNAVAILABLE');
-    if (stderrBytes > 64 * 1024) stop(new AppError('INVALID_INPUT'));
-  });
-  try {
-    if (signal.aborted) abort();
-    else child.stdin.end(inspectVideo(request.data, true).firstFrame);
-    const pixels = Buffer.allocUnsafe(frameBytes);
-    let offset = 0;
-    let count = 0;
-    for await (const value of child.stdout) {
-      const chunk = value as Buffer;
-      for (let start = 0; start < chunk.length;) {
-        const size = Math.min(frameBytes - offset, chunk.length - start);
-        chunk.copy(pixels, offset, start, start + size); start += size; offset += size;
-        if (offset === frameBytes) {
-          if (++count > video.count) throw new AppError('INVALID_INPUT');
-          await frame(pixels);
-          offset = 0;
-        }
+  const pixels = Buffer.allocUnsafe(frameBytes);
+  let offset = 0;
+  let count = 0;
+  await runFfmpegProcess(args, inspectVideo(request.data, true).firstFrame, signal, async chunk => {
+    for (let start = 0; start < chunk.length;) {
+      const size = Math.min(frameBytes - offset, chunk.length - start);
+      chunk.copy(pixels, offset, start, start + size); start += size; offset += size;
+      if (offset === frameBytes) {
+        if (++count > video.count) throw new AppError('INVALID_INPUT');
+        await frame(pixels);
+        offset = 0;
       }
     }
-    if (offset || count !== video.count) failure ??= new AppError('INVALID_INPUT');
-  } catch (error) {
-    stop(error instanceof AppError ? error : new AppError('INVALID_INPUT'));
-  } finally {
-    await closed;
-    signal.removeEventListener('abort', abort);
-  }
-  if (failure) throw failure;
+  });
+  if (offset || count !== video.count) throw new AppError('INVALID_INPUT');
 }
 
 async function render(job: RenderJob, source: StickerConversionRequest, signal: AbortSignal, workerMaxOldSpaceMb?: number): Promise<ConvertedSticker> {

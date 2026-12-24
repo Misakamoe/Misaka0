@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { Confirmation, GroupPage, GroupState, LanguagePreference, Locale, LogExport, ModuleMetadata, Preference, RuntimeStatus, SettingsSnapshot } from '../../shared/schemas';
 import { groupMutationResultSchema, groupPageSchema, groupStateSchema, languagePreferences, logExportSchema, moduleListSchema, preferenceSchema, settingsSnapshotSchema, statusSchema, supportedLocales } from '../../shared/schemas';
 import { DEFAULT_BOT_TIME_ZONE, formatDateTime } from '../../shared/time';
-import { action, ApiError, errorCode, query } from './api';
+import { action, ApiError, downloadTextFile, errorCode, query } from './api';
 import { ConfirmDialog } from './ConfirmDialog';
 import { PageActions } from './PageActions';
 import { TransientStatus } from './TransientStatus';
@@ -13,7 +13,7 @@ import { McpServerPanel } from './McpServerPanel';
 import { telegram } from './platform';
 import { ResourceMetrics } from './ResourceMetrics';
 
-function useResource<T>(path: string, schema: import('zod').ZodType<T>, externalVersion = 0, refreshMs = 0) {
+function useResource<T>(path: string, schema: import('zod').ZodType<T>, refreshMs = 0) {
   const [data, setData] = useState<T>();
   const [error, setError] = useState<string>();
   const [version, setVersion] = useState(0);
@@ -24,7 +24,7 @@ function useResource<T>(path: string, schema: import('zod').ZodType<T>, external
     if (previousPath.current !== path) { previousPath.current = path; setData(undefined); }
     void query<T>(path, 'GET', undefined, schema).then((value) => { if (current) setData(value); }).catch((failure: unknown) => { if (current) setError(errorCode(failure)); });
     return () => { current = false; };
-  }, [path, version, externalVersion, schema]);
+  }, [path, version, schema]);
   useEffect(() => {
     if (!refreshMs) return;
     const timer = window.setInterval(() => setVersion(value => value + 1), refreshMs);
@@ -199,7 +199,7 @@ function RailgunArc({ totalTokens, active }: { totalTokens: number; active: bool
 
 export function StatusPage({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: string }) {
   const { t, i18n } = useTranslation();
-  const { data, error, refresh } = useResource<RuntimeStatus>('/api/status', statusSchema, 0, 15_000);
+  const { data, error, refresh } = useResource<RuntimeStatus>('/api/status', statusSchema, 15_000);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string>();
   const [exportedLog, setExportedLog] = useState<{ filename: string; content: string }>();
@@ -224,16 +224,7 @@ export function StatusPage({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: st
       if (telegram) {
         setExportedLog({ filename, content: exported.content });
       } else {
-        const blob = new Blob([exported.content], { type: 'text/plain;charset=utf-8' });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = filename;
-        link.rel = 'noopener';
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+        downloadTextFile(filename, exported.content);
       }
     } catch (failure) { setExportError(errorCode(failure)); }
     finally { setExporting(false); }

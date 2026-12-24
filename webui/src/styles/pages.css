@@ -393,6 +393,7 @@
   gap: 14px;
   padding: 20px 22px;
   border-radius: var(--radius-md);
+  min-width: 0;
 }
 .module-card:hover {
   border-color: var(--glass-border-hover);
@@ -514,8 +515,7 @@
 .fab-btn svg { width: 20px; height: 20px; }
 
 .status-bento > *, .modules-grid > * { min-width: 0; }
-.bento-hero-body, .bento-tile-head, .module-card-head { min-width: 0; }
-.module-card { min-width: 0; }
+.bento-hero-body, .bento-tile-head { min-width: 0; }
 
 
 details {
@@ -723,7 +723,7 @@ details > summary + * {
 }
 .settings-divider {
   border: 0;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--line);
   margin: 22px 0;
 }
 .settings-subsection { margin: 0; }

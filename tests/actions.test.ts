@@ -6,12 +6,7 @@ import { ActionExecutor, type ActionDefinition, type InvocationContext } from '.
 import { registerAiActions } from '../src/ai/actions.js';
 import type { AiService } from '../src/ai/service.js';
 import { AppError } from '../src/errors.js';
-import { aliasMetadata } from '../src/modules/alias.js';
-import { rssMetadata } from '../src/modules/rss.js';
-import { rateMetadata } from '../src/modules/rate.js';
-import { weatherMetadata } from '../src/modules/weather.js';
-import { stickerMetadata } from '../src/modules/sticker.js';
-import { subconvMetadata } from '../src/modules/subconv.js';
+import { aliasMetadata, rateMetadata, rssMetadata, stickerMetadata, subconvMetadata, weatherMetadata } from '../src/modules/metadata.js';
 import { relayMetadata, moderationMetadata, shuoMetadata, remindMetadata, embyMetadata, sauceMetadata, mailMetadata } from '../src/modules/metadata.js';
 import { modules } from '../src/modules/index.js';
 import { coreFixture, invocation } from './support/core.js';
@@ -713,8 +708,7 @@ describe('approval binding and effects', () => {
     const f = await fixture({ services: { aiEnabled: true } });
     let key = 'policy-a';
     const approvalPolicyKey = vi.fn(() => key);
-    const policyRevision = vi.fn(() => 999);
-    f.services.ai = { approvalPolicyKey, policyRevision } as unknown as AiService;
+    f.services.ai = { approvalPolicyKey } as unknown as AiService;
     const execute = vi.fn(() => true);
     f.executor.register({ ...fixturePolicy, id: 'fixture.policy_key', input: emptyInputSchema, output: z.boolean(), effect: 'write', execute });
     const approval = token(await f.executor.executeTool(invocation({ aiRunId: 'run-1', aiGrantId: 'grant-1', aiSettingsRevision: 7 }), 'fixture.policy_key', {}));
@@ -723,7 +717,6 @@ describe('approval binding and effects', () => {
     expect(result).toMatchObject(changed ? { error: { code: 'CONFIRMATION_EXPIRED' } } : { status: 'succeeded' });
     expect(execute).toHaveBeenCalledTimes(changed ? 0 : 1);
     expect(approvalPolicyKey).toHaveBeenCalledWith(expect.objectContaining({ source: 'ai', aiRunId: 'run-1', aiGrantId: 'grant-1', aiSettingsRevision: 7 }), 'fixture.policy_key');
-    expect(policyRevision).not.toHaveBeenCalled();
   });
 
   it('reserves bounded receipt capacity for controls without evicting ordinary replay records', async () => {

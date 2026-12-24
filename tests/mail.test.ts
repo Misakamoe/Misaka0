@@ -88,7 +88,6 @@ describe('mail module', () => {
 
       expect(() => service.createMailbox(42, { kind: 'permanent', localPart: 'admin' })).toThrow();
 
-      // Advance time past temporary TTL
       clock += 31 * 60_000;
       const list = service.listMailboxes({ kind: 'all' });
       expect(list.items.map(item => item.address)).toEqual(['admin@example.com']);
@@ -124,7 +123,6 @@ describe('mail module', () => {
       expect(service.verifyWebhookSignature(rawBody, ts, 'sha256=' + '0'.repeat(64))).toBe(false);
       expect(service.verifyWebhookSignature(rawBody, String(Math.floor(clock / 1000) - 600), `sha256=${sig}`)).toBe(false);
 
-      // Unmatched address is ignored
       const unmatched = service.ingestInbound({
         to: 'unknown@example.com',
         from: 'sender@external.test',
@@ -134,7 +132,6 @@ describe('mail module', () => {
       expect(unmatched).toEqual({ accepted: false, reason: 'unmatched' });
       expect(onInbound).not.toHaveBeenCalled();
 
-      // Matched address is stored, extracts OTP, deduplicates by messageId, and triggers notification
       const first = service.ingestInbound({
         to: 'Alerts <alerts@example.com>',
         from: 'Auth <auth@service.test>',

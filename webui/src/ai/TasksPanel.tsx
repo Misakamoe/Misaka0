@@ -11,7 +11,7 @@ import {
   type AutomationTrigger,
   type AutomationView,
 } from '../../../shared/schemas/ai-automation';
-import type { Confirmation } from '../../../shared/schemas';
+import type { Confirmation, GroupPage } from '../../../shared/schemas';
 import { DEFAULT_BOT_TIME_ZONE, formatDateTime, isValidTimeZone } from '../../../shared/time';
 import { action, authorizedGroups, errorCode, query } from '../api';
 import { ConfirmDialog } from '../ConfirmDialog';
@@ -22,11 +22,7 @@ import { TransientStatus } from '../TransientStatus';
 
 type TriggerKind = AutomationTrigger['kind'];
 
-interface GroupItem {
-  id: number;
-  title: string;
-  chatType?: 'group' | 'supergroup' | 'channel';
-}
+type GroupItem = GroupPage['items'][number];
 
 interface TaskDraft {
   id?: string;
@@ -373,7 +369,7 @@ export function TasksPanel({
     const title = draft.id ? t('ai.tasks.editTitle') : t('ai.tasks.newTitle');
     return <section aria-label={title}>
       <SubpageHeader title={title} disabled={busy} onBack={closeDraft} />
-      {error && <p className="notice error" role="alert">{error.startsWith('ai.') || error.includes(' ') || /[\u4e00-\u9fff]/.test(error) ? error : t(`common:errors.${error}`)}</p>}
+      {error && <p className="notice error" role="alert">{error.includes(' ') || /[\u4e00-\u9fff]/.test(error) ? error : t(`common:errors.${error}`)}</p>}
       <form className="ai-form-card" noValidate onSubmit={e => void handleSubmit(e)}>
         <div className="ai-form-grid">
           <div>
@@ -506,7 +502,7 @@ export function TasksPanel({
       </button>
     </div>
 
-    {error && <p className="notice error" role="alert">{error.startsWith('ai.') || error.includes(' ') || /[\u4e00-\u9fff]/.test(error) ? error : t(`common:errors.${error}`)}</p>}
+    {error && <p className="notice error" role="alert">{error.includes(' ') || /[\u4e00-\u9fff]/.test(error) ? error : t(`common:errors.${error}`)}</p>}
     {notice && <TransientStatus>{notice}</TransientStatus>}
 
     {loading ? <p className="loading" role="status">{t('state.loading')}</p>

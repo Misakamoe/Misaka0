@@ -26,6 +26,3 @@
 **/logs/
 **/*.log
 **/*.tmp
-tests/
-test-results/
-playwright-report/

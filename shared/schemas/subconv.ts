@@ -52,6 +52,8 @@ export const subconvSettingsSchema = z.strictObject({
   customParams: subconvCustomParamsSchema.optional(),
 });
 export const subconvSnapshotSchema = z.strictObject({ revision: revisionSchema, settings: subconvSettingsSchema });
+export const subconvUpdateSchema = z.strictObject({ revision: revisionSchema, settings: subconvSettingsSchema });
+export const subconvResetSchema = z.strictObject({ revision: revisionSchema });
 
 const nodeProtocols = new Set(['ss:', 'ssr:', 'ssd:', 'vmess:', 'vless:', 'trojan:', 'trojan-go:', 'hysteria:', 'hysteria2:', 'hy2:',
   'tuic:', 'snell:', 'socks:', 'socks4:', 'socks4a:', 'socks5:', 'socks5h:', 'wireguard:', 'wg:', 'anytls:', 'mieru:', 'naive+https:', 'juicity:', 'shadowtls:']);

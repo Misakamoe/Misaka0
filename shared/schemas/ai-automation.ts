@@ -1,9 +1,8 @@
 import { z } from 'zod';
+import { isValidTimeZone } from '../time.js';
 
 export const aiModuleEvents = ['rss.delivered', 'rate.converted', 'weather.queried', 'mail.received'] as const;
-const timeZone = z.string().min(1).max(64).refine(value => {
-  try { new Intl.DateTimeFormat('en', { timeZone: value }); return true; } catch { return false; }
-});
+const timeZone = z.string().min(1).max(64).refine(isValidTimeZone);
 const timestamp = z.iso.datetime({ offset: true });
 const hhmm = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
 const cronFieldPattern = /^(\*(?:\/[1-9]\d*)?|\d+(?:-\d+)?(?:\/[1-9]\d*)?)(?:,(\*(?:\/[1-9]\d*)?|\d+(?:-\d+)?(?:\/[1-9]\d*)?))*$/;

@@ -33,21 +33,18 @@ describe('reviewed skill bundles', () => {
     expect(loaded.declaredTools).toEqual(['Bash(*)', 'admin.grant']);
     expect(loaded.approvedTools).toEqual(['rate.convert']);
     expect(loaded.reviewedDigest).toBe(f.entry.reviewedDigest);
-    expect(await f.service.list(scope)).toEqual([{ id: 'useful-skill', description: 'Help with reviewed work.', reviewedDigest: f.entry.reviewedDigest }]);
     expect(loaded).not.toHaveProperty('path');
   });
 
   it.each([{ ownerId: 'user:2', audience: 'private:1' }, { ownerId: 'user:1', audience: 'group:1/topic:1' }, { ownerId: 'user:1', audience: 'private:1/topic:2' }])('denies foreign owner or audience %j', async (foreign) => {
     const f = await fixture();
     await expect(f.service.load('useful-skill', foreign)).rejects.toThrow('EXTENSION_FORBIDDEN');
-    expect(await f.service.list(foreign)).toEqual([]);
   });
 
-  it('does not discover arbitrary installed directories or unlisted resources', async () => {
+  it('does not discover arbitrary installed directories', async () => {
     const f = await fixture({ 'unreviewed.txt': 'not published' });
     f.entry.files = f.entry.files.filter((file) => file.path !== 'unreviewed.txt');
     f.entry.reviewedDigest = skillReviewDigest(f.entry);
-    await expect(f.service.readResource('useful-skill', 'unreviewed.txt', scope)).rejects.toThrow('EXTENSION_FORBIDDEN');
     await expect(f.service.load('other-skill', scope)).rejects.toThrow('EXTENSION_FORBIDDEN');
   });
 
@@ -72,11 +69,6 @@ describe('reviewed skill bundles', () => {
     f.entry.enabled = true;
     f.setCatalog([f.entry, f.entry]);
     await expect(f.service.load('useful-skill', scope)).rejects.toThrow('EXTENSION_FORBIDDEN');
-  });
-
-  it.each(['../outside', '/etc/passwd', 'dir/../../secret', 'dir//a', './SKILL.md', 'a\\b', 'a/%2e%2e/x'])('rejects unsafe resource path %s', async (path) => {
-    const f = await fixture();
-    await expect(f.service.readResource('useful-skill', path, scope)).rejects.toThrow('INVALID_EXTENSION');
   });
 
   it('rejects symlink files even if their target bytes have the approved hash', async () => {
@@ -106,7 +98,7 @@ describe('reviewed skill bundles', () => {
     const many = await fixture(Object.fromEntries(Array.from({ length: 5 }, (_, index) => [`file${index}`, 'x'.repeat(65536)])));
     await expect(many.service.load('useful-skill', scope)).rejects.toThrow('EXTENSION_LIMIT');
     f.setCatalog(Array.from({ length: 129 }, () => f.entry));
-    await expect(f.service.list(scope)).rejects.toThrow('EXTENSION_LIMIT');
+    await expect(f.service.load('useful-skill', scope)).rejects.toThrow('EXTENSION_LIMIT');
   });
 
   it('reauthorizes against the current catalog after asynchronous file reads', async () => {
@@ -114,11 +106,6 @@ describe('reviewed skill bundles', () => {
     const pending = f.service.load('useful-skill', scope);
     f.setCatalog([]);
     await expect(pending).rejects.toThrow('EXTENSION_FORBIDDEN');
-  });
-
-  it('returns approved resource bytes without executing or importing scripts', async () => {
-    const f = await fixture({ 'script.js': 'throw new Error("must never run");' });
-    expect(Buffer.from(await f.service.readResource('useful-skill', 'script.js', scope)).toString()).toContain('must never run');
   });
 });
 
@@ -160,8 +147,7 @@ describe('persona', () => {
     expect(buildMisakaSystemInstructions().startsWith(immutableAgentPolicy[0]!)).toBe(true);
     expect(buildMisakaSystemInstructions()).toContain('No exclusive owner');
     expect(misakaZeroPersona.reference).toContain('black kittens');
-    expect(misakaZeroPersona.fanNotice).toMatch(/^Misaka0 is an unofficial fan project\. .*Kazuma Kamachi/);
     expect(buildMisakaSystemInstructions()).toBe([...immutableAgentPolicy, misakaZeroPersona.expression, misakaZeroPersona.reference, agenticWorkflowGuidance].join('\n\n'));
-    expect(Object.keys(misakaZeroPersona)).toEqual(['name', 'expression', 'reference', 'fanNotice']);
+    expect(Object.keys(misakaZeroPersona)).toEqual(['name', 'expression', 'reference']);
   });
 });

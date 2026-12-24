@@ -5,7 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { relayCancelResultSchema, relaySourceInputSchema } from '../shared/schemas/relay.js';
 import { createInvocation, type InvocationContext, type InvocationInput } from '../src/actions.js';
-import { RelayService, RelayTransportError, registerRelayActions, type RelayCapture, type RelayTransport } from '../src/modules/relay.js';
+import { RelayService, RelayTransportError, type RelayCapture, type RelayTransport } from '../src/modules/relay.js';
+import { registerRelayActions } from '../src/modules/relay-actions.js';
 import { JsonStorage, type StorageOptions } from '../src/storage.js';
 import { coreFixture } from './support/core.js';
 

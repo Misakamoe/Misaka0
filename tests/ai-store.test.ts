@@ -149,18 +149,16 @@ describe('encrypted SQLite store', () => {
     expect(() => store.conversationRecent(alice, c.id, 201)).toThrow('INVALID_INPUT');
   });
 
-  it('revision checks rename/clear/delete and clears summaries without deleting explicit memory', async () => {
+  it('revision checks rename/clear/delete without deleting explicit memory', async () => {
     const { store } = await fixture();
     const c = store.conversationNew(alice);
     const renamed = store.conversationRename(alice, c.id, 'renamed', c.revision);
     expect(() => store.conversationClear(alice, c.id, c.revision)).toThrow('CONFLICT');
     store.turnAppend(alice, c.id, [{ actorId: 1, role: 'user', content: 'clear this' }]);
-    store.recordPut(alice, 'summary', { conversationId: c.id, payload: { text: 'clear summary' } });
     store.memoryPut(alice, { text: 'keep memory' });
     const cleared = store.conversationClear(alice, c.id, renamed.revision);
     expect(cleared.title).toBe('renamed');
     expect(store.conversationHistory(alice, c.id).items).toEqual([]);
-    expect(store.recordList(alice, 'summary').items).toEqual([]);
     expect(store.memoryList(alice).items).toHaveLength(1);
     expect(() => store.conversationDelete(alice, c.id, renamed.revision)).toThrow('CONFLICT');
     expect(store.conversationDelete(alice, c.id, cleared.revision)).toBe(true);
@@ -430,15 +428,16 @@ describe('authenticated write-only vault', () => {
     expect(vault.state('bot:100', 'env:MOCK_KEY')).toEqual({ ref: 'env:MOCK_KEY', source: 'environment', hasValue: true });
     expect(vault.resolve('bot:100', 'env:MOCK_KEY')).toBe('environment-mock-value');
     expect(() => vault.resolve('bot:100', 'env:PATH')).toThrow('UNAVAILABLE');
-    expect(() => vault.replace('bot:100', 'env:MOCK_KEY', 'no')).toThrow('INVALID_INPUT');
-    expect(() => vault.delete('bot:100', 'env:MOCK_KEY')).toThrow('INVALID_INPUT');
-    expect(() => vault.replace('bot:100', 'vault:test', '****')).toThrow('INVALID_INPUT');
-    const result = vault.replace('bot:100', 'vault:test', 'PRIVATE_CREDENTIAL_SENTINEL');
+    expect(() => store.changeCredential('bot:100', { operation: 'replace', ref: 'env:MOCK_KEY', value: 'no' }, store.getSettings().revision)).toThrow('INVALID_INPUT');
+    expect(() => store.changeCredential('bot:100', { operation: 'delete', ref: 'env:MOCK_KEY' }, store.getSettings().revision)).toThrow('INVALID_INPUT');
+    expect(() => store.changeCredential('bot:100', { operation: 'replace', ref: 'vault:test', value: '****' }, store.getSettings().revision)).toThrow('INVALID_INPUT');
+    store.changeCredential('bot:100', { operation: 'replace', ref: 'vault:test', value: 'PRIVATE_CREDENTIAL_SENTINEL' }, store.getSettings().revision);
+    const result = vault.state('bot:100', 'vault:test');
     expect(result).toEqual({ ref: 'vault:test', source: 'vault', hasValue: true });
     expect(JSON.stringify(vault)).toBe('{}');
     expect(JSON.stringify(result)).not.toContain('PRIVATE_');
     expect(vault.state('bot:101', 'vault:test').hasValue).toBe(false);
-    vault.replace('bot:101', 'vault:test', 'independent-credential');
+    store.changeCredential('bot:101', { operation: 'replace', ref: 'vault:test', value: 'independent-credential' }, store.getSettings().revision);
     expect(vault.resolve('bot:100', 'vault:test')).toBe('PRIVATE_CREDENTIAL_SENTINEL');
     expect(vault.resolve('bot:101', 'vault:test')).toBe('independent-credential');
     store.close();
@@ -446,7 +445,8 @@ describe('authenticated write-only vault', () => {
     const reopened = await fixture({ directory });
     const reloaded = new AiVault(reopened.store);
     expect(reloaded.resolve('bot:100', 'vault:test')).toBe('PRIVATE_CREDENTIAL_SENTINEL');
-    expect(reloaded.delete('bot:100', 'vault:test').hasValue).toBe(false);
+    reopened.store.changeCredential('bot:100', { operation: 'delete', ref: 'vault:test' }, reopened.store.getSettings().revision);
+    expect(reloaded.state('bot:100', 'vault:test').hasValue).toBe(false);
     expect(() => reloaded.resolve('bot:100', 'vault:test')).toThrow('UNAVAILABLE');
     expect(reloaded.resolve('bot:101', 'vault:test')).toBe('independent-credential');
   });

@@ -8,7 +8,7 @@ import {
   type BackupSummary,
 } from '../../shared/schemas';
 import { DEFAULT_BOT_TIME_ZONE, formatDateTime } from '../../shared/time';
-import { errorCode, query } from './api';
+import { downloadTextFile, errorCode, query } from './api';
 import { ConfirmDialog } from './ConfirmDialog';
 import { TransientStatus } from './TransientStatus';
 
@@ -58,15 +58,7 @@ export function BackupPanel({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: s
         backupExportResultSchema,
         120_000,
       );
-      const blob = new Blob([result.archive], { type: 'application/json;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = result.filename;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      downloadTextFile(result.filename, result.archive, 'application/json;charset=utf-8');
       setExportPassphrase('');
       setExportConfirmPassphrase('');
       setExportNotice(t('backup.exportDone', { filename: result.filename, credentials: result.summary.counts.credentials }));

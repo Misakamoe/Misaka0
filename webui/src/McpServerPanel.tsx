@@ -118,7 +118,7 @@ export function McpServerPanel({ onDirty }: { onDirty(dirty: boolean): void }) {
           <label htmlFor="mcp-server-endpoint">{t('mcpServer.endpoint')}</label>
           <div className="ai-pill-row">
             <input id="mcp-server-endpoint" type="text" readOnly value={endpoint} className="mono" />
-            <button type="button" onClick={() => copyText(endpoint)}>{t('common:actions.copy', { defaultValue: 'Copy' })}</button>
+            <button type="button" onClick={() => copyText(endpoint)}>{t('form.copy')}</button>
           </div>
           <p className="help" style={{ marginTop: 6 }}>
             {config.hasToken

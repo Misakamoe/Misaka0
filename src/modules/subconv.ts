@@ -3,17 +3,14 @@ import { z } from 'zod';
 import { revisionSchema } from '../../shared/schemas/index.js';
 import {
   subconvDefaults, subconvGenerateInputSchema, subconvOptionsSchema, subconvResultSchema,
-  subconvSnapshotSchema, subconvSourceCount, subconvSourceSchema, type SubconvResult, type SubconvSettings, type SubconvSnapshot,
+  subconvSnapshotSchema, subconvSourceCount, subconvSourceSchema, subconvUpdateSchema, type SubconvResult, type SubconvSettings, type SubconvSnapshot,
 } from '../../shared/schemas/subconv.js';
 import { subconvGenerateOwnedSchema, subconvOptionsUpdateSchema, type SubconvGenerateOwned, type SubconvOptionsUpdate,
   type SubconvOwnedReceipt, type SubconvSources } from '../../shared/schemas/ai-native.js';
 import type { InvocationContext } from '../actions.js';
-import { subconvUpdateSchema } from './subconv-schema.js';
 import { AppError, throwIfAborted } from '../errors.js';
 import { JsonDocument, type JsonStorage } from '../storage.js';
 
-export { subconvMetadata } from './metadata.js';
-export { registerSubconvActions } from './module-actions.js';
 const fileSchema = z.strictObject({ schema_version: z.literal(1), revision: revisionSchema,
 
   users: z.unknown().refine(value => value !== null && typeof value === 'object'

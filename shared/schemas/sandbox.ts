@@ -1,16 +1,16 @@
 import { z } from 'zod';
 import { revisionSchema } from './index.js';
 
-export const DEFAULT_SPRITES_API_BASE_URL = 'https://api.sprites.dev';
-export const DEFAULT_INSTABOX_API_BASE_URL = 'https://api.instabox.sh';
+const DEFAULT_SPRITES_API_BASE_URL = 'https://api.sprites.dev';
+const DEFAULT_INSTABOX_API_BASE_URL = 'https://api.instabox.sh';
 export const DEFAULT_SANDBOX_TIMEOUT_MS = 30_000;
 export const MAX_SANDBOX_TIMEOUT_MS = 110_000;
 export const MAX_SANDBOX_OUTPUT_CHARS = 24_576;
 export const MAX_SANDBOX_COMBINED_OUTPUT_BYTES = 20_000;
-export const MAX_SANDBOX_ENV_VARS = 32;
-export const MAX_SANDBOX_ARGV_ITEMS = 64;
+const MAX_SANDBOX_ENV_VARS = 32;
+const MAX_SANDBOX_ARGV_ITEMS = 64;
 export const MAX_SANDBOX_FILE_BYTES = 10 * 1024 * 1024;
-export const MAX_SANDBOX_PATH_CHARS = 1024;
+const MAX_SANDBOX_PATH_CHARS = 1024;
 
 export const DEFAULT_SSH_PORT = 22;
 export const MAX_SSH_HOST_CHARS = 253;
@@ -18,13 +18,13 @@ export const MAX_SSH_USERNAME_CHARS = 64;
 export const MAX_SSH_PASSWORD_CHARS = 1024;
 export const MAX_SSH_PRIVATE_KEY_CHARS = 16_384;
 export const MAX_SSH_PASSPHRASE_CHARS = 1024;
-export const MAX_SSH_PUBLIC_KEY_CHARS = 2048;
-export const MAX_SSH_FINGERPRINT_CHARS = 128;
+const MAX_SSH_PUBLIC_KEY_CHARS = 2048;
+const MAX_SSH_FINGERPRINT_CHARS = 128;
 
-export const sandboxProviderSchema = z.enum(['sprites', 'instabox', 'ssh']);
+const sandboxProviderSchema = z.enum(['sprites', 'instabox', 'ssh']);
 export type SandboxProvider = z.infer<typeof sandboxProviderSchema>;
 
-export const sshAuthTypeSchema = z.enum(['password', 'privateKey']);
+const sshAuthTypeSchema = z.enum(['password', 'privateKey']);
 export type SshAuthType = z.infer<typeof sshAuthTypeSchema>;
 
 export function defaultSandboxApiBaseUrl(provider: SandboxProvider): string {
@@ -103,7 +103,7 @@ const sshFingerprintSchema = z.string().trim().max(MAX_SSH_FINGERPRINT_CHARS).re
   { message: 'INVALID_INPUT' },
 );
 
-export const cloudSandboxProfileViewSchema = z.strictObject({
+const cloudSandboxProfileViewSchema = z.strictObject({
   name: z.string().max(64).default(''),
   apiBaseUrl: z.string().max(512).default(''),
   hasToken: z.boolean().default(false),
@@ -183,11 +183,8 @@ export const sandboxDocumentSchema = z.strictObject({
   revision: revisionSchema,
   provider: sandboxProviderSchema.default('sprites'),
   enabled: z.boolean(),
-  apiBaseUrl: z.string().max(512),
-  sandboxName: z.string().max(64),
   timeoutMs: z.number().int().min(1000).max(MAX_SANDBOX_TIMEOUT_MS),
   requireConfirmation: z.boolean(),
-  tokenCipher: z.string().max(8192).optional(),
   spritesProfile: cloudSandboxProfileDocumentSchema.optional(),
   instaboxProfile: cloudSandboxProfileDocumentSchema.optional(),
   sshName: z.string().max(64).optional(),

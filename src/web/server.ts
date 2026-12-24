@@ -35,7 +35,9 @@ export interface WebDependencies {
 export async function createWebServer(deps: WebDependencies): Promise<FastifyInstance> {
   throwIfAborted(deps.signal);
   const base = deps.config.web.publicBaseUrl;
-  if (!base || new URL(base).protocol !== 'https:' || new URL(base).origin !== base) throw new AppError('UNAVAILABLE');
+  let baseUrl: URL;
+  try { baseUrl = new URL(base ?? ''); } catch { throw new AppError('UNAVAILABLE'); }
+  if (!base || baseUrl.protocol !== 'https:' || baseUrl.origin !== base) throw new AppError('UNAVAILABLE');
   const root = resolve(deps.staticRoot ?? 'webui/dist');
   try { await fileAccess(resolve(root, 'index.html')); } catch { throw new AppError('UNAVAILABLE'); }
   throwIfAborted(deps.signal);
@@ -85,7 +87,7 @@ export async function createWebServer(deps: WebDependencies): Promise<FastifyIns
     } });
     reply.header('Cache-Control', 'no-store');
     reply.header('Referrer-Policy', 'no-referrer');
-    if (request.headers.host !== new URL(base).host) throw new AppError('INVALID_ORIGIN');
+    if (request.headers.host !== baseUrl.host) throw new AppError('INVALID_ORIGIN');
     throwIfAborted(request.invocationSignal);
   });
   app.addHook('onResponse', async request => { cleanupRequest(request); });
@@ -97,7 +99,7 @@ export async function createWebServer(deps: WebDependencies): Promise<FastifyIns
   });
   app.setErrorHandler((error, request, reply) => {
     const path = request.url.split('?')[0];
-    if (request.method === 'GET' && path === '/auth/callback' && request.headers.host === new URL(base).host) {
+    if (request.method === 'GET' && path === '/auth/callback' && request.headers.host === baseUrl.host) {
       const code = error instanceof AppError && ['FORBIDDEN', 'CAPACITY', 'RATE_LIMITED', 'CANCELLED'].includes(error.code) ? error.code : 'AUTH_INVALID';
       return reply.redirect(`/?auth_error=${code}`);
     }

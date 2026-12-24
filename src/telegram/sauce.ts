@@ -8,7 +8,7 @@ import { translator } from '../i18n.js';
 import type { SauceService } from '../modules/sauce.js';
 import { telegramSignal } from './effects.js';
 import { richInlineText, usageContent } from './rich.js';
-import { anonymousSenderOf, effectiveActorId, sessionKey } from './session.js';
+import { anonymousSenderOf, effectiveActorId, messageTopicId, sessionKey } from './session.js';
 
 type RichContent = Parameters<Bot['api']['sendRichMessage']>[1];
 type RichBlocks = RichContent['blocks'];
@@ -175,7 +175,7 @@ export function createSauceTelegramAdapter(bot: Bot, deps: {
       ? deps.configuration.resolveLanguage(actorId, ctx.from?.language_code)
       : deps.configuration.settings().effective.defaultLanguage;
     const t = translator(language);
-    const threadId = ctx.message?.is_topic_message ? ctx.message.message_thread_id : undefined;
+    const threadId = ctx.message ? messageTopicId(ctx.message) : undefined;
     const replyTo = ctx.message?.message_id;
     const sendOpts = {
       ...(threadId ? { message_thread_id: threadId } : {}),

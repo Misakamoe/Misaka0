@@ -1,18 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AiGrant, AiSettings } from '../../../shared/schemas/ai';
-import { errorCode, query } from '../api';
+import { errorCode, query, uniqueSuffixedId } from '../api';
 
 interface SubjectLabel { name?: string; username?: string }
 
 function uniqueGrantId(subjectId: number, existing: readonly AiGrant[]): string {
-  const base = `private_${Math.abs(subjectId)}`;
-  if (!existing.some(item => item.id === base)) return base;
-  for (let i = 2; i <= 99; i++) {
-    const candidate = `${base}_${i}`;
-    if (!existing.some(item => item.id === candidate)) return candidate;
-  }
-  return base;
+  return uniqueSuffixedId(`private_${Math.abs(subjectId)}`, existing.map(item => item.id));
 }
 
 function formatSubject(label: SubjectLabel | undefined): string {

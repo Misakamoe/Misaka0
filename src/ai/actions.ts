@@ -188,26 +188,16 @@ function buildAiDiagnostics(
     const cred = browserRun.credentialRef ? credMap.get(browserRun.credentialRef) : undefined;
     if (!browserRun.credentialRef || !cred?.hasValue) issues.push('Cloudflare Browser Run is enabled without an active API token credential.');
   }
-  const stt = settings.speech?.stt;
-  if (stt && stt.mode === 'preset') {
-    const p = stt.presetId ? settings.presets.find(item => item.id === stt.presetId) : undefined;
-    const prov = p ? providerMap.get(p.providerId) : undefined;
-    if (!p || !prov?.enabled) issues.push('Speech-to-text (STT) preset is missing or its provider is disabled.');
-  } else if (stt && stt.mode === 'openai-compatible') {
-    const prov = stt.providerId ? providerMap.get(stt.providerId) : undefined;
-    if (!stt.model || (stt.providerId ? !prov?.enabled : !stt.baseUrl)) {
-      issues.push('Speech-to-text (STT) dedicated speech endpoint requires a model and an enabled provider or baseUrl.');
-    }
-  }
-  const tts = settings.speech?.tts;
-  if (tts && tts.mode === 'preset') {
-    const p = tts.presetId ? settings.presets.find(item => item.id === tts.presetId) : undefined;
-    const prov = p ? providerMap.get(p.providerId) : undefined;
-    if (!p || !prov?.enabled) issues.push('Text-to-speech (TTS) preset is missing or its provider is disabled.');
-  } else if (tts && tts.mode === 'openai-compatible') {
-    const prov = tts.providerId ? providerMap.get(tts.providerId) : undefined;
-    if (!tts.model || (tts.providerId ? !prov?.enabled : !tts.baseUrl)) {
-      issues.push('Text-to-speech (TTS) dedicated speech endpoint requires a model and an enabled provider or baseUrl.');
+  for (const [label, cfg] of [['Speech-to-text (STT)', settings.speech?.stt], ['Text-to-speech (TTS)', settings.speech?.tts]] as const) {
+    if (cfg?.mode === 'preset') {
+      const p = cfg.presetId ? settings.presets.find(item => item.id === cfg.presetId) : undefined;
+      const prov = p ? providerMap.get(p.providerId) : undefined;
+      if (!p || !prov?.enabled) issues.push(`${label} preset is missing or its provider is disabled.`);
+    } else if (cfg?.mode === 'openai-compatible') {
+      const prov = cfg.providerId ? providerMap.get(cfg.providerId) : undefined;
+      if (!cfg.model || (cfg.providerId ? !prov?.enabled : !cfg.baseUrl)) {
+        issues.push(`${label} dedicated speech endpoint requires a model and an enabled provider or baseUrl.`);
+      }
     }
   }
   return issues.slice(0, 32);
@@ -256,7 +246,7 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
     modelOutput: output => compactAdminSnapshot(output),
     execute: (input, context) => {
       const current = service.admin(context, { allowAi: true }).settings;
-      if (input.enabled === undefined && input.defaultPresetId === undefined && !input.search
+      if (input.enabled === undefined && input.defaultPresetId === undefined && !input.search && !input.browserRun
         && !input.providerUpserts?.length && !input.providerRemoveIds?.length && !input.providerPatches?.length
         && !input.presetUpserts?.length && !input.presetRemoveIds?.length && !input.presetPatches?.length
         && !input.limits && !input.privacy && !input.conversations) {

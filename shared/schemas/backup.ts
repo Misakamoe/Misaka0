@@ -3,7 +3,7 @@ import { aiSettingsSchema } from './ai.js';
 
 const nonNegInt = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 
-export const backupPassphraseSchema = z.string().min(6).max(128)
+const backupPassphraseSchema = z.string().min(6).max(128)
   .refine(value => !/[\0\r\n]/.test(value), { message: 'INVALID_INPUT' });
 
 export const backupExportInputSchema = z.strictObject({
@@ -13,19 +13,12 @@ export const backupExportInputSchema = z.strictObject({
 });
 export type BackupExportInput = z.infer<typeof backupExportInputSchema>;
 
-export const backupInspectInputSchema = z.strictObject({
+export const backupArchiveInputSchema = z.strictObject({
   passphrase: backupPassphraseSchema,
   archive: z.string().min(32).max(48 * 1024 * 1024),
 });
-export type BackupInspectInput = z.infer<typeof backupInspectInputSchema>;
 
-export const backupRestoreInputSchema = z.strictObject({
-  passphrase: backupPassphraseSchema,
-  archive: z.string().min(32).max(48 * 1024 * 1024),
-});
-export type BackupRestoreInput = z.infer<typeof backupRestoreInputSchema>;
-
-export const backupCountsSchema = z.strictObject({
+const backupCountsSchema = z.strictObject({
   jsonFiles: nonNegInt,
   providers: nonNegInt,
   presets: nonNegInt,
@@ -37,7 +30,6 @@ export const backupCountsSchema = z.strictObject({
   mailboxes: nonNegInt,
   mailMessages: nonNegInt,
 });
-export type BackupCounts = z.infer<typeof backupCountsSchema>;
 
 export const backupSummarySchema = z.strictObject({
   formatVersion: z.literal(1),
@@ -64,10 +56,10 @@ export const backupRestoreResultSchema = z.strictObject({
 });
 export type BackupRestoreResult = z.infer<typeof backupRestoreResultSchema>;
 
-export const backupAiEntrySchema = z.strictObject({
+const backupAiEntrySchema = z.strictObject({
   id: z.string().min(1).max(128),
   scope: z.string().min(1).max(256),
-  kind: z.enum(['credential', 'memory', 'automation', 'conversation', 'turn', 'summary']),
+  kind: z.enum(['credential', 'memory', 'automation', 'conversation', 'turn']),
   parent: z.string().max(128),
   revision: nonNegInt,
   state: z.string().max(64),
@@ -79,14 +71,14 @@ export const backupAiEntrySchema = z.strictObject({
 });
 export type BackupAiEntry = z.infer<typeof backupAiEntrySchema>;
 
-export const backupAiPayloadSchema = z.strictObject({
+const backupAiPayloadSchema = z.strictObject({
   settings: aiSettingsSchema,
   includesConversations: z.boolean(),
   entries: z.array(backupAiEntrySchema),
 });
 export type BackupAiPayload = z.infer<typeof backupAiPayloadSchema>;
 
-export const backupMailMailboxSchema = z.strictObject({
+const backupMailMailboxSchema = z.strictObject({
   id: z.string().min(1).max(128),
   address: z.string().min(1).max(320),
   local_part: z.string().min(1).max(128),
@@ -99,7 +91,7 @@ export const backupMailMailboxSchema = z.strictObject({
   expires_at: z.string().max(64).nullable(),
 });
 
-export const backupMailMessageSchema = z.strictObject({
+const backupMailMessageSchema = z.strictObject({
   id: z.string().min(1).max(128),
   mailbox_id: z.string().min(1).max(128),
   mailbox_address: z.string().min(1).max(320),
@@ -117,13 +109,13 @@ export const backupMailMessageSchema = z.strictObject({
   is_read: z.number().int().min(0).max(1),
 });
 
-export const backupMailPayloadSchema = z.strictObject({
+const backupMailPayloadSchema = z.strictObject({
   mailboxes: z.array(backupMailMailboxSchema),
   messages: z.array(backupMailMessageSchema),
 });
 export type BackupMailPayload = z.infer<typeof backupMailPayloadSchema>;
 
-export const backupModuleSecretSchema = z.strictObject({
+const backupModuleSecretSchema = z.strictObject({
   file: z.string().min(1).max(64),
   path: z.array(z.string().min(1).max(64)).min(1).max(8),
   owner: z.string().min(1).max(64),
@@ -158,4 +150,3 @@ export const backupEnvelopeSchema = z.strictObject({
   tag: z.string().regex(/^[A-Za-z0-9_-]{16,32}$/),
   ciphertext: z.string().regex(/^[A-Za-z0-9_-]+$/),
 });
-export type BackupEnvelope = z.infer<typeof backupEnvelopeSchema>;

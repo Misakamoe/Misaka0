@@ -69,7 +69,6 @@ export async function loadConfig(options: { env?: NodeJS.ProcessEnv; cwd?: strin
   const adminIds = [...new Set(admins.map(Number))];
   const dataValue = text('DATA_DIR', 'data/misaka');
   const dataDir = resolve(cwd, dataValue);
-  const forbidden = ['config', 'data/states', 'data/sessions'].map(path => resolve(cwd, path));
   let actual = dataDir;
   const suffix: string[] = [];
   let ancestor = dataDir;
@@ -83,8 +82,7 @@ export async function loadConfig(options: { env?: NodeJS.ProcessEnv; cwd?: strin
       ancestor = dirname(ancestor);
     }
   }
-  if ([resolve(cwd), resolve(cwd, 'data'), sep].includes(actual)
-    || forbidden.some(path => actual === path || actual.startsWith(`${path}${sep}`))) invalid.push('MISAKA_DATA_DIR');
+  if ([resolve(cwd), resolve(cwd, 'data'), sep].includes(actual)) invalid.push('MISAKA_DATA_DIR');
   const logLevel = text('LOG_LEVEL', 'INFO').toLowerCase();
   if (!['trace', 'debug', 'info', 'warn', 'error', 'fatal', 'silent'].includes(logLevel)) invalid.push('MISAKA_LOG_LEVEL');
   const pollingTimeout = integer('POLLING_TIMEOUT', 30, 1, 50);

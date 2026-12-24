@@ -60,7 +60,7 @@ export function SubpageBackProvider({ value, children }: { value: SubpageBackCon
   return <SubpageBackContext.Provider value={value}>{children}</SubpageBackContext.Provider>;
 }
 
-export interface SubpageHostController {
+interface SubpageHostController {
   captureScroll(): void;
   enter(id: symbol): void;
   leave(id: symbol): void;

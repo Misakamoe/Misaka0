@@ -315,7 +315,6 @@
     "approvalScope": "範囲：ユーザー {{actorId}} · {{chatType}} {{chatId}} · トピック {{threadId}}（Bot {{botId}}）",
     "approvalExpiry": "期限：",
     "approvalRevision": "v{{revision}}",
-    "title": "御坂ゼロ",
     "unavailable": "このチャットはミサカネットワークに接続されていません、とミサカは報告します",
     "usage": "御坂ゼロ\n\nテキスト・画像・ファイル・音声をそのまま送って会話できます\nグループでは `/ai`・@メンション・返信で呼び出せます\n生成を止めるには停止ボタンか `/ai stop` を使ってください",
     "blockedReply": "その Bot メッセージには返信できません",
@@ -582,8 +581,7 @@
     "stale": "最新レート取得失敗のためキャッシュを表示中です",
     "QUERY": "例：/rate 100 USD JPY",
     "AMOUNT": "正の数値を入力してください",
-    "CURRENCY": "通貨を認識できません。例：/rate 100 USD JPY",
-    "ambiguous": "通貨名が複数の通貨に一致します。JPY、USD、BTC などの ISO 通貨コードを指定してください。"
+    "CURRENCY": "通貨を認識できません。例：/rate 100 USD JPY"
   },
   "weather": {
     "title": "天気",
@@ -608,7 +606,6 @@
     "fallback": "主データソース一時不可のため予備源を使用中",
     "now": "現在の天気",
     "forecast": "天気予報",
-    "search": "地域変更",
     "save": "既定に設定",
     "clear": "既定を解除",
     "saved": "既定の地域を保存しました",
@@ -856,7 +853,6 @@
   "fallback": "コマンド一覧は /help。直接会話するには /settings で AI を有効にしてください",
   "expired": "パネル期限切れです。開き直してください",
   "outputTooLong": "長すぎるため送信できません",
-  "stats": "御坂ゼロ 稼働状況\n稼働時間：{{uptime}} 秒\n処理更新：{{updates}}\n許可グループ：{{groups}}\nポーリング：{{polling}} · HTTP：{{http}}\n直近エラー：{{apiError}}",
   "noError": "なし",
   "groups": {
     "usage": "グループ内：/addgroup でこのグループを認可\n個人チャット：`/addgroup -1001234567890`",

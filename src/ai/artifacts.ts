@@ -1,6 +1,6 @@
 import { MAX_AI_UPLOAD_BYTES } from '../../shared/schemas/ai.js';
 import { AppError } from '../errors.js';
-import { decodeTextBuffer, EXTRACTABLE_DOCUMENT_MIMES, hasAvifSignature, hasBmpSignature, hasPdfSignature, hasRtfSignature, hasTiffSignature, hasZipSignature } from './file-formats.js';
+import { decodeTextBuffer, EXTRACTABLE_DOCUMENT_MIMES, hasAvifSignature, hasBmpSignature, hasMp3Signature, hasPdfSignature, hasRtfSignature, hasTiffSignature, hasZipSignature } from './file-formats.js';
 import type { AiCapturedFile } from './telegram-port.js';
 
 export function validateAiFile(file: AiCapturedFile, input: Uint8Array, maxBytes = MAX_AI_UPLOAD_BYTES): void {
@@ -57,7 +57,7 @@ export function validateAiFile(file: AiCapturedFile, input: Uint8Array, maxBytes
     valid = file.mimeType === 'audio/ogg' && starts('OggS') || file.mimeType === 'audio/flac' && starts('fLaC')
       || ['audio/wav', 'audio/x-wav'].includes(file.mimeType) && starts('RIFF') && starts('WAVE', 8)
       || file.mimeType === 'audio/mp4' && bytes.length >= 24 && starts('ftyp', 4)
-      || ['audio/mpeg', 'audio/mp3'].includes(file.mimeType) && (starts('ID3') || bytes[0] === 0xff && (bytes[1]! & 0xe0) === 0xe0)
+      || ['audio/mpeg', 'audio/mp3'].includes(file.mimeType) && hasMp3Signature(bytes)
       || file.mimeType === 'audio/aac' && bytes[0] === 0xff && (bytes[1]! & 0xf6) === 0xf0;
   } else if (file.mimeType === 'application/pdf') valid = hasPdfSignature(bytes);
   else if (file.mimeType === 'application/rtf') valid = hasRtfSignature(bytes);

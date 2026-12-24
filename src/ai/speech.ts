@@ -4,6 +4,7 @@ import { isIP } from 'node:net';
 import type { Locale } from '../../shared/schemas/index.js';
 import { AppError, throwIfAborted } from '../errors.js';
 import { abortable, normalizePublicUrl, publicAddress, resolveFeedAddresses } from '../network.js';
+import { hasMp3Signature } from './file-formats.js';
 
 const MAX_AUDIO_INPUT_BYTES = 10 * 1024 * 1024;
 const MAX_AUDIO_OUTPUT_BYTES = 10 * 1024 * 1024;
@@ -14,7 +15,7 @@ const EDGE_TRUSTED_CLIENT_TOKEN = '6A5AA1D4EAFF4E9FB37E23D68491D6F4';
 const EDGE_SEC_MS_GEC_VERSION = '1-130.0.2849.68';
 const WIN_EPOCH_SECONDS = 11_644_473_600;
 
-export interface SpeechTransportDeps {
+interface SpeechTransportDeps {
   fetch?: typeof fetch;
   lookup?: typeof resolveFeedAddresses;
   createWebSocket?: (url: string) => WebSocket;
@@ -90,10 +91,8 @@ function formatEdgeRate(speed?: number): string {
 function ffmpegInputArgs(mimeType: string, bytes: Uint8Array): string[] {
   const pcm = /^audio\/l16;codec=pcm;rate=(\d{4,6})$/i.exec(mimeType);
   if (pcm) return ['-f', 's16le', '-ar', pcm[1]!, '-ac', '1'];
-  if ((mimeType.toLowerCase() === 'audio/mpeg' || mimeType.toLowerCase() === 'audio/mp3') && bytes.byteLength >= 3) {
-    const isId3 = bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33;
-    const isMp3Frame = bytes[0] === 0xff && ((bytes[1]! & 0xe0) === 0xe0);
-    if (isId3 || isMp3Frame) return ['-f', 'mp3'];
+  if ((mimeType.toLowerCase() === 'audio/mpeg' || mimeType.toLowerCase() === 'audio/mp3') && hasMp3Signature(bytes)) {
+    return ['-f', 'mp3'];
   }
   return [];
 }
@@ -117,7 +116,7 @@ function runFfmpegPipe(
       clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);
       if (err) {
-        try { child.kill('SIGKILL'); } catch { /* ignore */ }
+        try { child.kill('SIGKILL'); } catch {}
         if (err instanceof AppError) {
           reject(err);
         } else {
@@ -157,7 +156,7 @@ function runFfmpegPipe(
       else finish(new Error(stderrText || `ffmpeg exited with code ${code ?? 'null'}`));
     });
 
-    child.stdin.on('error', () => { /* ignore EPIPE if ffmpeg exits early */ });
+    child.stdin.on('error', () => {});
     child.stdin.end(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
   });
 }
@@ -251,7 +250,6 @@ export async function transcribeOpenAiCompatible(
 
   let response: Response;
   if (isOpenRouterHost(parsedUrl)) {
-    // OpenRouter /api/v1/audio/transcriptions uses JSON with base64 input_audio
     const data = Buffer.from(audio.bytes.buffer, audio.bytes.byteOffset, audio.bytes.byteLength).toString('base64');
     response = await (deps?.fetch ?? fetch)(targetUrl, {
       method: 'POST',
@@ -367,7 +365,7 @@ export async function synthesizeEdgeTts(
       settled = true;
       clearTimeout(timer);
       signal.removeEventListener('abort', onAbort);
-      try { ws.close(); } catch { /* ignore */ }
+      try { ws.close(); } catch {}
       if (err) reject(err instanceof AppError ? err : new AppError('UNAVAILABLE'));
       else if (totalBytes === 0) reject(new AppError('UNAVAILABLE'));
       else resolve({ bytes: Buffer.concat(chunks, totalBytes), mimeType: 'audio/mpeg' });

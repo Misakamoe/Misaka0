@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
 import { link, lstat, mkdir, mkdtemp, open, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { aiCredentialRefSchema, aiCredentialValueSchema, type AiCredentialState } from '../../shared/schemas/ai.js';
+import { aiCredentialRefSchema, type AiCredentialState } from '../../shared/schemas/ai.js';
 import { AppError } from '../errors.js';
 
 export function parseAiMasterKey(value: string): Buffer {
@@ -100,10 +100,8 @@ export class AiCipher {
 
 export interface AiCredentialBackend {
   credentialGet(owner: string, ref: string): string | undefined;
-  credentialPut(owner: string, ref: string, value: string): void;
-  credentialDelete(owner: string, ref: string): boolean;
 }
-export type AiEnvironmentSecrets = Readonly<Record<string, string | (() => string | undefined)>>;
+type AiEnvironmentSecrets = Readonly<Record<string, string | (() => string | undefined)>>;
 export class AiVault {
   #backend: AiCredentialBackend;
   #environment: AiEnvironmentSecrets;
@@ -135,17 +133,5 @@ export class AiVault {
     const { source } = this.reference(ref);
     try { this.resolve(owner, ref); return { ref, source, hasValue: true }; }
     catch { return { ref, source, hasValue: false }; }
-  }
-
-  replace(owner: string, ref: string, value: string): AiCredentialState {
-    if (this.reference(ref).source !== 'vault' || !aiCredentialValueSchema.safeParse(value).success) throw new AppError('INVALID_INPUT');
-    this.#backend.credentialPut(owner, ref, value);
-    return this.state(owner, ref);
-  }
-
-  delete(owner: string, ref: string): AiCredentialState {
-    if (this.reference(ref).source !== 'vault') throw new AppError('INVALID_INPUT');
-    this.#backend.credentialDelete(owner, ref);
-    return { ref, source: 'vault', hasValue: false };
   }
 }

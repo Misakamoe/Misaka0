@@ -10,7 +10,7 @@ import type { FastifyInstance } from 'fastify';
 import { createBufferedLogger, LogBuffer } from './log-buffer.js';
 import type { RuntimeStatus } from '../shared/schemas/index.js';
 import { AccessService } from './access.js';
-import { ActionExecutor } from './actions.js';
+import { ActionExecutor, APP_VERSION } from './actions.js';
 import { BackupService } from './backup.js';
 import type { StartupConfig } from './config.js';
 import { ConfigurationService } from './configuration.js';
@@ -23,19 +23,14 @@ import { SubconvService } from './modules/subconv.js';
 import { RelayService } from './modules/relay.js';
 import { ModerationService } from './modules/moderation.js';
 import { ShuoService } from './modules/shuo.js';
-import type { ShuoGithubClient } from './modules/shuo-github.js';
 import { RemindService } from './modules/remind.js';
-import { EmbyService, type EmbyHttpTransport } from './modules/emby.js';
-import { SauceService, type SauceHttpTransport } from './modules/sauce.js';
+import { EmbyService } from './modules/emby.js';
+import { SauceService } from './modules/sauce.js';
 import { MailService } from './modules/mail.js';
-import { SandboxService, type SandboxHttpTransport } from './modules/sandbox.js';
-import type { SshTransport } from './modules/sandbox-ssh.js';
+import { SandboxService } from './modules/sandbox.js';
 import { createRemindTransport } from './telegram/remind.js';
 import { createMailNotifier } from './telegram/mail.js';
 import { createModerationEffects } from './telegram/moderation-effects.js';
-import type { StickerConverter } from './modules/sticker-media.js';
-import type { ProviderJson } from './modules/provider-http.js';
-import type { FeedFetcher } from './modules/rss-feed.js';
 import type { createRssSender } from './telegram/rss.js';
 import { createStickerTransport } from './telegram/sticker.js';
 import { commands } from './telegram/commands.js';
@@ -46,7 +41,6 @@ import { telegramSignal } from './telegram/effects.js';
 import { createRelayTransport } from './telegram/relay.js';
 import type { WebDependencies } from './web/server.js';
 import { AiService } from './ai/service.js';
-import type { AiProvider, ProviderProfile } from './ai/providers.js';
 import { detectHardwareProfile, ResourcePolicy } from './resources.js';
 import { resolveBotTimeZone } from '../shared/time.js';
 import { SystemMetrics } from './system-metrics.js';
@@ -69,19 +63,9 @@ export interface ApplicationOptions {
   storage?: StorageOptions;
   shutdownGraceMs?: number;
   onTransportClosed?: () => void;
-  rssFetcher?: FeedFetcher;
-  rateJson?: ProviderJson;
-  weatherJson?: ProviderJson;
   stickerTransport?: StickerTransport;
-  stickerConverter?: StickerConverter;
-  aiProvider?: (profile: ProviderProfile) => AiProvider;
   resources?: ResourcePolicy;
   statusMetrics?: Pick<SystemMetrics, 'start' | 'snapshot' | 'stop'>;
-  shuoGithub?: ShuoGithubClient;
-  embyTransport?: EmbyHttpTransport;
-  sauceTransport?: SauceHttpTransport;
-  sandboxTransport?: SandboxHttpTransport;
-  sshTransport?: SshTransport;
 }
 
 function apiCode(error: unknown): string {
@@ -104,7 +88,7 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
   const hardware = detectHardwareProfile();
   const resources = options.resources ?? new ResourcePolicy();
   const statusMetrics = options.statusMetrics ?? new SystemMetrics({ intervalMs: hardware.metricsIntervalMs });
-  const ai = new AiService({ config, access, resources, storageLock: storage.lock, logger, provider: options.aiProvider,
+  const ai = new AiService({ config, access, resources, storageLock: storage.lock, logger,
     stickerFile: async (context, reference) => {
       const { file, format, size } = await stickers.agentFile(context, reference);
       const mimeType = format === 'tgs' ? 'application/x-tgsticker' : format === 'webm' ? 'video/webm' : `image/${format}`;
@@ -116,14 +100,14 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
     } });
   const secretCipher = ai.secretCipher();
   const aliases = new AliasService(storage, commands.map(command => command.name));
-  const rate = new RateService(storage, { key: config.providers?.exchangeRateKey, coinGeckoKey: config.providers?.coinGeckoKey, json: options.rateJson, logger });
+  const rate = new RateService(storage, { key: config.providers?.exchangeRateKey, coinGeckoKey: config.providers?.coinGeckoKey, logger });
   const weather = new WeatherService(storage, { qweatherHost: config.providers?.qweatherHost, qweatherKey: config.providers?.qweatherKey,
-    openWeatherKey: config.providers?.openWeatherKey, openMeteo: config.providers?.openMeteo, json: options.weatherJson, logger });
-  const stickers = new StickerService({ transport: options.stickerTransport ?? createStickerTransport(bot, config.botToken), convert: options.stickerConverter,
+    openWeatherKey: config.providers?.openWeatherKey, openMeteo: config.providers?.openMeteo, logger });
+  const stickers = new StickerService({ transport: options.stickerTransport ?? createStickerTransport(bot, config.botToken),
     resources, tempDirectory: join(config.dataDir, 'tmp', 'sticker') });
   const subconv = new SubconvService(storage);
   const relay = new RelayService(storage, { transport: createRelayTransport(bot, configuration), isAdmin: id => access.isAdmin(id) });
-  const shuo = new ShuoService({ storage, github: options.shuoGithub, cipher: secretCipher, envToken: config.shuo?.githubToken });
+  const shuo = new ShuoService({ storage, cipher: secretCipher, envToken: config.shuo?.githubToken });
   let initialized = false;
   let ready = false;
   let stopping = false;
@@ -212,7 +196,6 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
           ...(target.kind === 'private' ? { ownerId: target.chatId } : {}) });
       } catch { logger.warn({ event: 'ai_event_capacity' }); }
     },
-    fetcher: options.rssFetcher,
     onError: error => {
       if (stopping) return;
       failure = error instanceof AppError ? error : new AppError('INTERNAL_ERROR');
@@ -247,8 +230,8 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
     transport: createRemindTransport(bot, metrics),
     onError: error => { if (!stopping) logger.warn({ event: 'remind_error', code: error instanceof AppError ? error.code : 'INTERNAL_ERROR' }); },
   });
-  const emby = new EmbyService(storage, { cipher: secretCipher, envPassword: config.emby?.password, transport: options.embyTransport, isAdmin: id => access.isAdmin(id) });
-  const sauce = new SauceService(storage, { cipher: secretCipher, envSaucenaoKey: config.sauce?.saucenaoKey, envTracemoeKey: config.sauce?.tracemoeKey, transport: options.sauceTransport, isAdmin: id => access.isAdmin(id) });
+  const emby = new EmbyService(storage, { cipher: secretCipher, envPassword: config.emby?.password, isAdmin: id => access.isAdmin(id) });
+  const sauce = new SauceService(storage, { cipher: secretCipher, envSaucenaoKey: config.sauce?.saucenaoKey, envTracemoeKey: config.sauce?.tracemoeKey, isAdmin: id => access.isAdmin(id) });
   const mailNotifier = createMailNotifier(bot, configuration, metrics, shutdown.signal);
   const mail = new MailService(storage, {
     cipher: secretCipher,
@@ -266,13 +249,13 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
     },
     onError: error => { if (!stopping) logger.warn({ event: 'mail_error', code: error instanceof AppError ? error.code : 'INTERNAL_ERROR' }); },
   });
-  const sandbox = new SandboxService({ storage, cipher: secretCipher, transport: options.sandboxTransport, sshTransport: options.sshTransport });
+  const sandbox = new SandboxService({ storage, cipher: secretCipher });
   const backup = new BackupService({
     storage,
     cipher: secretCipher,
     ai,
     mail,
-    appVersion: '3.0.0',
+    appVersion: APP_VERSION,
     onRestored: () => {
       rss.refreshSchedule();
     },
@@ -478,6 +461,6 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
     return stopTask;
   }
 
-  return { start, stop, done: completion.promise, status, bot, executor, access, configuration, rss, rate, weather, relay, shuo, remind, emby, sauce, mail, sandbox, ai,
+  return { start, stop, done: completion.promise, status, executor, access, configuration,
     get web() { return web; }, get runner() { return runner; } };
 }

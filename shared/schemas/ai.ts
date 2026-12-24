@@ -118,7 +118,7 @@ export function defaultPresetTools(
   if (isSpecialistPreset(preset)) return [];
   return [...(fallback ?? aiDefaultTools)];
 }
-export const aiLimitsSchema = z.strictObject({
+const aiLimitsSchema = z.strictObject({
   maxConcurrentRuns: integer.min(1).max(4), maxQueuedRuns: integer.max(16),
   maxConversationsPerScope: integer.min(1).max(10_000), maxTurnsPerConversation: integer.min(1).max(100_000),
   maxStorageBytes: integer.min(1_048_576).max(1_073_741_824),
@@ -133,11 +133,9 @@ export const aiBrowserRunModeSchema = z.enum(['auto', 'always']);
 export type AiBrowserRunMode = z.infer<typeof aiBrowserRunModeSchema>;
 export const aiFetchRenderSchema = z.enum(['auto', 'browser', 'screenshot']);
 export type AiFetchRender = z.infer<typeof aiFetchRenderSchema>;
-export const aiBrowserWaitUntilSchema = z.enum(['load', 'domcontentloaded', 'networkidle0', 'networkidle2']);
-export type AiBrowserWaitUntil = z.infer<typeof aiBrowserWaitUntilSchema>;
-export const aiScreenshotImageTypeSchema = z.enum(['png', 'jpeg', 'webp']);
-export type AiScreenshotImageType = z.infer<typeof aiScreenshotImageTypeSchema>;
-export const aiBrowserViewportSchema = z.strictObject({
+const aiBrowserWaitUntilSchema = z.enum(['load', 'domcontentloaded', 'networkidle0', 'networkidle2']);
+const aiScreenshotImageTypeSchema = z.enum(['png', 'jpeg', 'webp']);
+const aiBrowserViewportSchema = z.strictObject({
   width: integer.min(320).max(3840),
   height: integer.min(240).max(2160),
   deviceScaleFactor: z.number().min(1).max(3).optional(),
@@ -162,21 +160,20 @@ export const aiFetchInputSchema = z.strictObject({
 });
 export type AiFetchInput = z.infer<typeof aiFetchInputSchema>;
 export const aiBrowserRunAccountIdSchema = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
-export const aiBrowserRunSchema = z.strictObject({
+const aiBrowserRunSchema = z.strictObject({
   enabled: z.boolean(),
   mode: aiBrowserRunModeSchema.default('auto'),
   accountId: aiBrowserRunAccountIdSchema.optional(),
   baseUrl: aiEndpointSchema.optional(),
   credentialRef: aiCredentialRefSchema.optional(),
 });
-export type AiBrowserRunSettings = z.infer<typeof aiBrowserRunSchema>;
-export const aiSttModeSchema = z.enum(['disabled', 'preset', 'openai-compatible']);
+const aiSttModeSchema = z.enum(['disabled', 'preset', 'openai-compatible']);
 export type AiSttMode = z.infer<typeof aiSttModeSchema>;
-export const aiTtsModeSchema = z.enum(['disabled', 'edge', 'preset', 'openai-compatible']);
+const aiTtsModeSchema = z.enum(['disabled', 'edge', 'preset', 'openai-compatible']);
 export type AiTtsMode = z.infer<typeof aiTtsModeSchema>;
-export const aiTtsReplyPolicySchema = z.enum(['off', 'voice_input', 'always']);
+const aiTtsReplyPolicySchema = z.enum(['off', 'voice_input', 'always']);
 export type AiTtsReplyPolicy = z.infer<typeof aiTtsReplyPolicySchema>;
-export const aiSpeechSttSchema = z.strictObject({
+const aiSpeechSttSchema = z.strictObject({
   mode: aiSttModeSchema.default('disabled'),
   presetId: name.optional(),
   providerId: name.optional(),
@@ -185,7 +182,7 @@ export const aiSpeechSttSchema = z.strictObject({
   credentialRef: aiCredentialRefSchema.optional(),
   language: z.string().min(2).max(16).regex(/^[a-zA-Z]{2,8}(?:-[a-zA-Z0-9]{2,8})?$/).optional(),
 });
-export const aiSpeechTtsSchema = z.strictObject({
+const aiSpeechTtsSchema = z.strictObject({
   mode: aiTtsModeSchema.default('disabled'),
   replyPolicy: aiTtsReplyPolicySchema.default('voice_input'),
   presetId: name.optional(),
@@ -197,7 +194,7 @@ export const aiSpeechTtsSchema = z.strictObject({
   speed: z.number().min(0.5).max(2.0).optional(),
   instructions: z.string().max(512).optional(),
 });
-export const aiSpeechSettingsSchema = z.strictObject({
+const aiSpeechSettingsSchema = z.strictObject({
   stt: aiSpeechSttSchema.optional(),
   tts: aiSpeechTtsSchema.optional(),
 });
@@ -360,7 +357,7 @@ export const aiRunCreateInputSchema = z.strictObject({ conversationId: id, actor
   settingsRevision: integer, continuation: aiJsonValueSchema.default(null),
 });
 export const aiRunUpdateInputSchema = z.strictObject({ revision: integer, state: aiRunStateSchema, continuation: aiJsonValueSchema });
-export const aiRecordKindSchema = z.enum(['artifact', 'automation', 'outbox', 'summary', 'receipt', 'moderation']);
+export const aiRecordKindSchema = z.enum(['artifact', 'automation', 'outbox', 'receipt', 'moderation']);
 export type AiRecordKind = z.infer<typeof aiRecordKindSchema>;
 export const aiRecordSchema = z.strictObject({ ...row, kind: aiRecordKindSchema, payload: aiJsonValueSchema,
   state: name.nullable(), dueAt: timestamp.nullable(), conversationId: id.optional(),

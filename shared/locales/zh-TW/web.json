@@ -989,7 +989,6 @@
   },
   "preferences": {
     "title": "偏好設定",
-    "description": "介面語言與 Telegram 即時同步",
     "language": "語言",
     "languageHelp": "自動跟隨 Telegram 或瀏覽器語言",
     "menuPending": "已儲存，指令選單同步略有延遲"
@@ -1218,7 +1217,6 @@
       "inbox": "收件匣",
       "noMailboxes": "尚無信箱。",
       "noMessages": "尚無郵件。",
-      "selectMessage": "選擇一封郵件查看內容。",
       "from": "寄件人",
       "to": "收件人",
       "receivedAt": "接收時間",
@@ -1226,8 +1224,6 @@
       "attachments": "附件",
       "notifyOn": "推送開",
       "notifyOff": "推送關",
-      "delete": "刪除",
-      "refresh": "重新整理",
       "expiresAt": "過期",
       "unread": "{{count}} 未讀",
       "messageCount": "{{count}} 封郵件",

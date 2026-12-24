@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { aiExtensionScopeSchema, aiSkillInstallSchema, type AiExtensionScope } from '../../shared/schemas/ai-extensions.js';
 
 export interface ExtensionScope { ownerId: string; audience: string }
-export interface SkillFile { path: string; sha256: string }
+interface SkillFile { path: string; sha256: string }
 export interface InstalledSkill {
   id: string;
   path: string;
@@ -18,7 +18,7 @@ export interface InstalledSkill {
   scopes: readonly ExtensionScope[];
   reviewedDigest: string;
 }
-export interface SkillDocument {
+interface SkillDocument {
   name: string;
   description: string;
   license?: string;
@@ -27,7 +27,7 @@ export interface SkillDocument {
   declaredTools: readonly string[];
   body: string;
 }
-export interface LoadedSkill extends SkillDocument {
+interface LoadedSkill extends SkillDocument {
   id: string;
   reviewedDigest: string;
 
@@ -465,18 +465,6 @@ export class SkillService {
     return entry;
   }
 
-  async list(scope: ExtensionScope): Promise<Pick<LoadedSkill, 'id' | 'description' | 'reviewedDigest'>[]> {
-    const catalog = this.options.catalog();
-    if (catalog.length > 128) throw new ExtensionError('EXTENSION_LIMIT');
-    const result: Pick<LoadedSkill, 'id' | 'description' | 'reviewedDigest'>[] = [];
-    for (const item of catalog) {
-      if (!item.enabled || !item.scopes.some((s) => s.ownerId === scope.ownerId && s.audience === scope.audience)) continue;
-      const skill = await this.load(item.id, scope);
-      result.push({ id: skill.id, description: skill.description, reviewedDigest: skill.reviewedDigest });
-    }
-    return result;
-  }
-
   async load(id: string, scope: ExtensionScope): Promise<LoadedSkill> {
     const entry = this.entry(id, scope);
     const bytes = await this.readBundle(entry, 'SKILL.md');
@@ -484,15 +472,6 @@ export class SkillService {
     if (document.name !== id) throw new ExtensionError('INVALID_EXTENSION');
     if (this.entry(id, scope).reviewedDigest !== entry.reviewedDigest) throw new ExtensionError('REVIEW_REQUIRED');
     return { ...document, id, reviewedDigest: entry.reviewedDigest, approvedTools: Object.freeze([...entry.approvedTools]) };
-  }
-
-  async readResource(id: string, path: string, scope: ExtensionScope): Promise<Uint8Array> {
-    relativePath(path);
-    const entry = this.entry(id, scope);
-    if (!entry.files.some((file) => file.path === path)) throw new ExtensionError('EXTENSION_FORBIDDEN');
-    const bytes = await this.readBundle(entry, path);
-    if (this.entry(id, scope).reviewedDigest !== entry.reviewedDigest) throw new ExtensionError('REVIEW_REQUIRED');
-    return bytes;
   }
 
   private async readBundle(entry: InstalledSkill, requested: string): Promise<Uint8Array> {

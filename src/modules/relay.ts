@@ -10,7 +10,6 @@ import type { InvocationContext } from '../actions.js';
 import { AppError, throwIfAborted } from '../errors.js';
 import { AsyncMutex, JsonDocument, type JsonStorage } from '../storage.js';
 
-export { registerRelayActions } from './relay-actions.js';
 
 export interface RelayTarget { botId: number; chatId: number; threadId?: number; replyTo?: number; languageHint?: Locale; contact?: { id: string; name: string } }
 export interface RelayMessage { botId: number; chatId: number; threadId?: number; messageId: number }

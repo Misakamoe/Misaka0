@@ -7,7 +7,7 @@ import { ModerationEffectError } from '../modules/moderation.js';
 import { AppError, throwIfAborted } from '../errors.js';
 import { translator } from '../i18n.js';
 import { downloadModerationPhoto } from './ai-photo.js';
-import { telegramSignal, type ApiHealth } from './effects.js';
+import { isMessageNotModified, telegramSignal, type ApiHealth } from './effects.js';
 import { panelContent } from './rich.js';
 
 const permissions = [
@@ -23,7 +23,7 @@ function permissionValues(value: object): Record<string, boolean> {
     : key === 'can_manage_topics' && source.can_pin_messages === true]));
 }
 
-export function moderationMember(member: ChatMember): ModerationMember {
+function moderationMember(member: ChatMember): ModerationMember {
   const owner = member.status === 'creator';
   const admin = member.status === 'administrator' ? member : undefined;
   return {
@@ -154,7 +154,7 @@ export function createModerationEffects(bot: Bot, token: string, health: ApiHeal
           await bot.api.editMessageText(target.chatId, target.messageId, moderationNotice(notice, language),
             { reply_markup: { inline_keyboard: [] } }, telegramSignal(signal));
         } catch (error) {
-          if (!(error instanceof GrammyError && error.error_code === 400 && error.description.startsWith('Bad Request: message is not modified'))) throw error;
+          if (!isMessageNotModified(error)) throw error;
         }
       });
     },

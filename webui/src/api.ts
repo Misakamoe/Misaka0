@@ -112,3 +112,28 @@ export function validHttps(value: string): boolean {
 export function errorCode(error: unknown): ErrorCode {
   return error instanceof ApiError ? error.code : 'INTERNAL_ERROR';
 }
+
+export function downloadTextFile(filename: string, content: string, mimeType = 'text/plain;charset=utf-8'): void {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.rel = 'noopener';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+export function uniqueSuffixedId(base: string, existing: Iterable<string>, maxLen = 64): string {
+  const used = new Set(existing);
+  const clean = base.slice(0, maxLen);
+  if (!used.has(clean)) return clean;
+  for (let i = 2; i < 100; i++) {
+    const suffix = `_${i}`;
+    const candidate = `${clean.slice(0, maxLen - suffix.length)}${suffix}`;
+    if (!used.has(candidate)) return candidate;
+  }
+  return `${clean.slice(0, maxLen - 5)}_${Date.now().toString(36).slice(-4)}`;
+}

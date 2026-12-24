@@ -2,12 +2,8 @@ import { readFileSync } from 'node:fs';
 import { availableParallelism, freemem, totalmem } from 'node:os';
 import { AppError, throwIfAborted } from './errors.js';
 
-export type HardwareTier = 'constrained' | 'standard' | 'high';
-
 export interface HardwareProfile {
-  tier: HardwareTier;
   constrained: boolean;
-  cpus: number;
   vp9GifFps: 15 | 30;
   ffmpegThreads: number;
   sharpConcurrency: number;
@@ -49,11 +45,8 @@ export function resolveHardwareProfile(sample: { cpus: number; totalBytes: numbe
   const cpus = Math.max(1, Math.floor(sample.cpus));
   const constrained = sample.totalBytes <= 512 * 1024 * 1024 || sample.availableBytes <= 192 * 1024 * 1024;
   const high = !constrained && cpus >= 4 && sample.totalBytes >= 2 * 1024 * 1024 * 1024;
-  const tier: HardwareTier = constrained ? 'constrained' : high ? 'high' : 'standard';
   return {
-    tier,
     constrained,
-    cpus,
     vp9GifFps: constrained ? 15 : 30,
     ffmpegThreads: constrained ? 1 : Math.min(4, cpus),
     sharpConcurrency: constrained ? 1 : Math.min(4, cpus),
@@ -233,7 +226,7 @@ export class MemoryReclaimer {
   }
 }
 
-export const defaultMemoryReclaimer = new MemoryReclaimer();
+const defaultMemoryReclaimer = new MemoryReclaimer();
 
 export function maybeReclaimMemory(bytes: number): boolean {
   return defaultMemoryReclaimer.request(bytes);

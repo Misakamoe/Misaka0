@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { defaultPresetTools, isSpecialistPreset, aiInteractiveBudget, MAX_AI_INPUT_TOKENS, MAX_AI_OUTPUT_TOKENS, type AiPreset, type AiReasoningEffort, type AiSettings } from '../../../shared/schemas/ai';
 import { aiProviderModelsResultSchema } from '../../../shared/schemas/ai-admin';
-import { errorCode, query } from '../api';
+import { errorCode, query, uniqueSuffixedId } from '../api';
 import { MiuixSelect } from '../MiuixSelect';
 import { NumberInput } from '../NumberInput';
 import { SubpageHeader, useCaptureSubpageScroll } from '../Subpage';
@@ -14,7 +14,6 @@ function formatTokenCount(value: number | undefined): string {
   if (value === undefined) return '';
   if (value >= 1_000_000 && value % 1_000_000 === 0) return `${value / 1_000_000}m`;
   if (value >= 1000 && value % 1000 === 0) return `${value / 1000}k`;
-  if (value === 1_048_576) return '1048576';
   return String(value);
 }
 
@@ -34,13 +33,7 @@ function parseTokenInput(raw: string, max: number): number | undefined | null {
 
 function uniquePresetId(base: string, existing: readonly AiPreset[]): string {
   const clean = base.replace(/[^a-zA-Z0-9_.-]/g, '') || 'preset';
-  const safe = /^[a-zA-Z]/.test(clean) ? clean : `m_${clean}`;
-  if (!existing.some(item => item.id === safe)) return safe;
-  for (let i = 2; i <= 99; i++) {
-    const candidate = `${safe}_${i}`;
-    if (!existing.some(item => item.id === candidate)) return candidate;
-  }
-  return safe;
+  return uniqueSuffixedId(/^[a-zA-Z]/.test(clean) ? clean : `m_${clean}`, existing.map(item => item.id));
 }
 
 export function PresetPanel({

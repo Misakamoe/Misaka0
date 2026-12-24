@@ -5,7 +5,7 @@ import { rssAddInputSchema, rssGetInputSchema, rssListInputSchema, rssListSchema
 import { rateCurrenciesSchema, rateInputSchema, ratePageInputSchema, rateProviderConfigSchema, rateProviderUpdateSchema, rateResultSchema } from '../../shared/schemas/rate.js';
 import { weatherDefaultInputSchema, weatherDefaultSchema, weatherProviderConfigSchema, weatherProviderUpdateSchema, weatherQueryInputSchema, weatherResultSchema, weatherSearchInputSchema, weatherSearchSchema } from '../../shared/schemas/weather.js';
 import { STICKER_CONVERT_TIMEOUT_MS, stickerCancelInputSchema, stickerCancelResultSchema, stickerConvertInputSchema, stickerInspectInputSchema, stickerResultSchema, stickerViewSchema } from '../../shared/schemas/sticker.js';
-import { subconvGenerateInputSchema, subconvResultSchema, subconvSnapshotSchema } from '../../shared/schemas/subconv.js';
+import { subconvGenerateInputSchema, subconvResetSchema, subconvResultSchema, subconvSnapshotSchema, subconvUpdateSchema } from '../../shared/schemas/subconv.js';
 import { stickerSourcesSchema, subconvGenerateOwnedSchema, subconvOptionsUpdateSchema, subconvOwnedReceiptSchema,
   subconvSafeOptionsSchema, subconvSafeSettingsSchema, subconvSourcesSchema } from '../../shared/schemas/ai-native.js';
 import type { AccessService } from '../access.js';
@@ -17,7 +17,6 @@ import type { RateService } from './rate.js';
 import type { WeatherService } from './weather.js';
 import type { StickerService } from './sticker.js';
 import type { SubconvNativeDelivery, SubconvService } from './subconv.js';
-import { subconvResetSchema, subconvUpdateSchema } from './subconv-schema.js';
 
 export function registerAliasActions(executor: Pick<ActionExecutor, 'register'>, service: AliasService): void {
   const common = {
@@ -70,7 +69,7 @@ export function registerRssActions(executor: Pick<ActionExecutor, 'register'>, s
     aiOutput: rssListSchema.extend({ items: z.array(modelSubscription).max(5) }), modelOutput: output => ({ ...output, items: output.items.map(project) }),
     aiDescription: 'List scoped RSS IDs, titles, keyword filters and health. Private superadmins may pass optional chatId for an authorized group or channel. Source URLs are withheld from the model.', execute: (input, context) => service.list(resolveTarget(context, input.chatId), input.page) });
   executor.register({ ...common, sources: ['telegram', 'http'], aiVisible: false, id: 'rss.recommendations', input: rssRecommendationsInputSchema, output: rssRecommendationsSchema, effect: 'read',
-    execute: (input, context) => service.recommendations(resolveTarget(context, input.chatId), false) });
+    execute: (input, context) => service.recommendations(resolveTarget(context, input.chatId)) });
   executor.register({ ...common, id: 'rss.get', input: rssGetInputSchema, output: rssSubscriptionSchema, effect: 'read',
     aiOutput: modelSubscription, modelOutput: project,
     aiDescription: 'Read scoped RSS metadata, keyword filters and revision. Private superadmins may pass optional chatId for an authorized group or channel. Source URLs are withheld from the model.', execute: (input, context) => service.get(resolveTarget(context, input.chatId), input.id) });

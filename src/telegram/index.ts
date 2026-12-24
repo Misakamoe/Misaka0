@@ -1,4 +1,4 @@
-import { Bot, Context, GrammyError, InlineKeyboard, InputFile } from 'grammy';
+import { Bot, Context, InlineKeyboard, InputFile } from 'grammy';
 import type { ChatMember, InputRichMessage, Message, MessageEntity, ReplyKeyboardRemove, RichMessageButton, RichText } from 'grammy/types';
 import { sequentialize } from '@grammyjs/runner';
 import { languagePreferences, supportedLocales } from '../../shared/schemas/index.js';
@@ -23,7 +23,7 @@ import type { ConfigurationService } from '../configuration.js';
 import { AppError, safeError, throwIfAborted } from '../errors.js';
 import { translator } from '../i18n.js';
 import { commands, helpMarkdown, menuCommands, menuLanguages, suggestCommands, visibleCommands } from './commands.js';
-import { bestEffort, plainValue, telegramCall, telegramSignal, type ApiHealth } from './effects.js';
+import { bestEffort, isMessageNotModified, plainValue, telegramCall, telegramSignal, type ApiHealth } from './effects.js';
 import { PanelStore, type Panel, type PanelBinding } from './panels.js';
 import { pageBounds, pageSelectionKeyboard, paginate, paginationKeyboard, type PageBounds } from './pagination.js';
 import { SessionStore, anonymousSenderOf, channelSessionKey, effectiveActorId, isAnonymousActorId, messageTopicId, sessionKey, type SubconvInputField } from './session.js';
@@ -51,7 +51,6 @@ import type { MailService } from '../modules/mail.js';
 import type { RssService } from '../modules/rss.js';
 
 export { createTelegramEffects } from './effects.js';
-export { SessionStore, sessionKey } from './session.js';
 
 export interface TelegramDependencies {
   config: StartupConfig;
@@ -249,8 +248,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
   const edit = (operation: () => Promise<unknown>) => call(async () => {
     try { await operation(); }
     catch (error) {
-      if (!(error instanceof GrammyError && error.error_code === 400
-        && error.description.startsWith('Bad Request: message is not modified'))) throw error;
+      if (!isMessageNotModified(error)) throw error;
     }
   });
   const panels = new PanelStore<PanelValue>({ onClose: async (panel, reason) => {
@@ -2233,12 +2231,12 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       }
       const modWaiting = sessions.get(sessionKey(ctx));
       const modReply = message.reply_to_message?.message_id;
-      const modContent = message.text ?? message.caption;
-      const modLiteral = message.forward_origin || message.external_reply
+      const content = message.text ?? message.caption;
+      const literal = message.forward_origin || message.external_reply
         || (message.entities ?? message.caption_entities)?.some(entity => entity.offset === 0 && ['code', 'pre'].includes(entity.type));
       const modInput = modReply !== undefined && Object.values(modWaiting ?? {}).some(input => input?.promptMessageId === modReply);
 
-      if (!command && !(modContent?.startsWith('/') && !modLiteral) && !modInput && !(modWaiting && !message.reply_to_message)
+      if (!command && !(content?.startsWith('/') && !literal) && !modInput && !(modWaiting && !message.reply_to_message)
         && message.reply_to_message?.from?.id !== ctx.me.id
         && !(modReply !== undefined && panels.hasMessage(ctx.me.id, message.chat.id, modReply)) && !moderation.ownsReply(ctx)
         && !relay.ownsMessage(ctx) && !relay.ownsAlbum(ctx) && !ai.ownsAlbum(ctx)) {
@@ -2255,9 +2253,6 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         if (command.name !== 'contact') relay.suspend(ctx);
         await handleCommand(ctx, command.name, command.argument); return;
       }
-      const content = message.text ?? message.caption;
-      const literal = message.forward_origin || message.external_reply
-        || (message.entities ?? message.caption_entities)?.some(entity => entity.offset === 0 && ['code', 'pre'].includes(entity.type));
       if (content?.startsWith('/') && !literal) {
         ai.suspendInput(ctx);
         relay.suspend(ctx);

@@ -1067,7 +1067,7 @@ describe('usage limits and scoped policy invalidation', () => {
     selected.providers.push({ ...structuredClone(selected.providers[0]!), id: 'other', credentialRef: 'env:MOCK_PROVIDER' });
     selected.presets.push({ ...structuredClone(selected.presets[0]!), id: 'other-preset', providerId: 'other' });
     selected.grants.find(grant => grant.subjectId === 4)!.presetId = 'other-preset';
-    const f = await fixture({ settings: selected }); f.store.credentialPut('instance', 'vault:primary', 'old-isolated-secret');
+    const f = await fixture({ settings: selected }); f.store.changeCredential('instance', { operation: 'replace', ref: 'vault:primary', value: 'old-isolated-secret' }, f.store.getSettings().revision);
     const release = Promise.withResolvers<GenerationResult>(); f.generate.mockImplementationOnce(async () => release.promise);
     const affected = await start(f); await vi.waitFor(() => expect(f.generate).toHaveBeenCalledOnce());
     const other = await start(f, bob());
@@ -1893,7 +1893,7 @@ describe('search readiness, accounting and real model roundtrips', () => {
         },
       },
     });
-    f.store.credentialPut('instance', 'vault:env-demo-token', secret);
+    f.store.changeCredential('instance', { operation: 'replace', ref: 'vault:env-demo-token', value: secret }, f.store.getSettings().revision);
 
     const allowed = data<{ results: Array<{ content: string }> }>(await f.executor.execute(alice(), 'ai.fetch', {
       url: 'https://api.example.com/v1/check',
@@ -2235,7 +2235,6 @@ describe('search readiness, accounting and real model roundtrips', () => {
     expect(enabledDiscovered).toContain('core.settings.update');
     expect(enabledDiscovered).toContain('weather.provider.set');
 
-    // Preset upsert for a callable/image preset defaults to empty tools without polluting it
     const pending = await f.executor.execute(adminCtx, 'ai.admin.settings.update', {
       revision: f.store.getSettings().revision,
       presetUpserts: [{ id: 'img', providerId: base.providers[0]!.id, model: 'gpt-image-1', outputCapabilities: ['image'], callable: true }],
@@ -2258,7 +2257,6 @@ describe('search readiness, accounting and real model roundtrips', () => {
       .mockImplementationOnce(async req => {
         seenToolCounts.push(req.tools?.length ?? 0);
         seenSystems.push(req.system ?? '');
-        // core.status and alias.list should be deferred initially, not in step 1 tools
         const names = new Set((req.tools ?? []).map(t => t.name));
         expect(names.has(`action_${createHash('sha256').update('core.status').digest('hex').slice(0, 56)}`)).toBe(false);
         expect(names.has(`action_${createHash('sha256').update('alias.list').digest('hex').slice(0, 56)}`)).toBe(false);
@@ -2354,12 +2352,10 @@ describe('search readiness, accounting and real model roundtrips', () => {
     f.ai.startBackground();
     const ctx = alice();
 
-    // Seed prior turn in the active conversation
     f.generate.mockResolvedValueOnce(final('Noted your project context.'));
     const initial = await start(f, ctx, { text: 'Remember we are testing mailbox wake-up for project Orion.' });
     await settled(f, initial.runId, ctx, 'completed');
 
-    // Create a real automation with conversationMode: 'active' and maxInputTokens: 10000
     const created = await f.executor.execute<{ id: string; revision: number; conversationMode?: string }>(ctx, 'ai.automations.create', {
       definition: {
         title: 'Mail wake-up',
@@ -2376,8 +2372,6 @@ describe('search readiness, accounting and real model roundtrips', () => {
     const confirmed = data(await f.executor.confirm<{ id: string; revision: number; conversationMode?: string }>(ctx, created.confirmation.token));
     expect(confirmed.conversationMode).toBe('active');
 
-    // Automation runs inside the active conversation across 2 tool steps where cumulative inputTokens (7000 + 7500 = 14500)
-    // exceeds maxInputTokens (10000), but each individual request is within 10000.
     const seenMessages: string[] = [];
     const done = Promise.withResolvers<void>();
     f.generate
@@ -2414,7 +2408,6 @@ describe('search readiness, accounting and real model roundtrips', () => {
     const f = await fixture({ settings: selected });
     const ctx = alice();
 
-    // Populate a 60-turn conversation containing escaped JSON/newlines that would exceed 16_000 * 2.5 bytes if not trimmed accurately
     const conv = f.ai.current(ctx);
     for (let i = 0; i < 30; i++) {
       f.store.turnAppend(aiScope(ctx), conv.id, [

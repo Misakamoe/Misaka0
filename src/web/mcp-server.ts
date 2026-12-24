@@ -1,12 +1,12 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { createInvocation } from '../actions.js';
+import { APP_VERSION, createInvocation } from '../actions.js';
 import { AppError } from '../errors.js';
 import type { WebDependencies } from './server.js';
 
 const MCP_PROTOCOL_VERSION = '2025-03-26';
 const MCP_SERVER_NAME = 'misaka0';
-const MCP_SERVER_VERSION = '3.0.0';
+const MCP_SERVER_VERSION = APP_VERSION;
 
 const jsonRpcRequestSchema = z.object({
   jsonrpc: z.literal('2.0'),

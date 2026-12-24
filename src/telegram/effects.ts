@@ -36,6 +36,10 @@ export async function bestEffort(call: () => Promise<unknown>): Promise<boolean>
   }
 }
 
+export function isMessageNotModified(error: unknown): boolean {
+  return error instanceof GrammyError && error.error_code === 400 && /message is not modified/i.test(error.description);
+}
+
 export function plainValue(value: unknown, max = 128): string {
   return Array.from(String(value)).slice(0, max).map(character => {
     const point = character.codePointAt(0)!;

@@ -303,22 +303,15 @@ export async function convert(job: RenderJob, videoFrames?: AsyncIterable<Uint8A
       } finally { player.destroy(); }
     } else {
       const video = job.video;
-      if (!video || !videoFrames || !dimension(video.width) || !dimension(video.height) || !Number.isInteger(video.count)
-        || video.count < 1 || video.count > 90) return invalid();
+      if (request.format !== 'png' || !video || !videoFrames || !dimension(video.width) || !dimension(video.height) || video.count !== 1) return invalid();
       width = video.width;
       height = video.height;
       let count = 0;
-      const incoming = videoFrames;
-      async function* frames() {
-        for await (const frame of incoming) {
-          if (frame.length !== width * height * 4 || ++count > video!.count) return invalid();
-          yield { pixels: frame, delay: (Math.round(count * 100 / 30) - Math.round((count - 1) * 100 / 30)) * 10 };
-        }
-        if (count !== video!.count) return invalid();
-      }
-      if (request.format !== 'png') return invalid();
       pixels = Buffer.alloc(0);
-      for await (const frame of frames()) pixels = Buffer.from(frame.pixels.buffer, frame.pixels.byteOffset, frame.pixels.byteLength);
+      for await (const frame of videoFrames) {
+        if (frame.length !== width * height * 4 || ++count > 1) return invalid();
+        pixels = Buffer.from(frame.buffer, frame.byteOffset, frame.byteLength);
+      }
       if (count !== 1) return invalid();
     }
     image = sharp(pixels, { raw: { width, height, channels: 4 }, limitInputPixels: 262144 });

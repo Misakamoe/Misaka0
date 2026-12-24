@@ -43,8 +43,8 @@ import { registerMailActions } from './modules/mail-actions.js';
 import type { SandboxService } from './modules/sandbox.js';
 import { registerSandboxActions } from './modules/sandbox-actions.js';
 
-export type InvocationSource = 'telegram' | 'http' | 'ai' | 'policy';
-export interface InvocationAnonymousSender {
+type InvocationSource = 'telegram' | 'http' | 'ai' | 'policy';
+interface InvocationAnonymousSender {
   chatId: number;
   chatType: 'group' | 'supergroup' | 'channel';
   isGroupAdmin: boolean;
@@ -84,7 +84,7 @@ function resolvePackageVersion(): string {
   }
   return '0.0.0';
 }
-const APP_VERSION = resolvePackageVersion();
+export const APP_VERSION = resolvePackageVersion();
 
 const trustedContexts = new WeakSet<object>();
 
@@ -467,10 +467,10 @@ export class ActionExecutor {
             groupAdminAllowed = context.anonymousSender
               ? context.anonymousSender.isGroupAdmin && context.anonymousSender.chatId === context.chat.id
               : Boolean(this.services.groupAdmin && await this.services.groupAdmin(context.chat.id, context.actorId, context.signal));
+            this.basePolicy(action, aiContext);
           }
           if (!groupAdminAllowed) continue;
         }
-        this.basePolicy(action, aiContext);
         const schemas = this.toolSchemas.get(action.id) ?? {
           inputSchema: inputJsonSchema(action.input),
           outputSchema: z.toJSONSchema(action.aiOutput ?? action.output, { target: 'draft-7' }) as Record<string, unknown>,
@@ -893,14 +893,7 @@ export class ActionExecutor {
       effect: 'read', permission: 'superadmin', aiVisible: false,
       execute: async (input, context) => {
         const labels: Record<string, { name?: string; username?: string }> = {};
-        const storedGroups = new Map<number, string>();
-        let page = 0;
-        for (let i = 0; i < 50; i++) {
-          const listing = this.services.access.list(page);
-          for (const g of listing.items) storedGroups.set(g.id, g.title);
-          if ((page + 1) * listing.pageSize >= listing.total || !listing.items.length) break;
-          page++;
-        }
+        const storedGroups = new Map(Object.values(this.services.access.snapshot().groups).map(g => [g.id, g.title]));
         const uniqueIds = [...new Set(input.ids)];
         await Promise.all(uniqueIds.map(async id => {
           const fallbackName = id < 0 ? storedGroups.get(id) : undefined;

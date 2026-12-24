@@ -3,7 +3,6 @@ import { request as httpsRequest } from 'node:https';
 import { readProviderResponse } from './provider-http.js';
 import {
   DEFAULT_SANDBOX_TIMEOUT_MS,
-  DEFAULT_SPRITES_API_BASE_URL,
   DEFAULT_SSH_PORT,
   MAX_SANDBOX_COMBINED_OUTPUT_BYTES,
   MAX_SANDBOX_FILE_BYTES,
@@ -65,7 +64,7 @@ export interface SandboxHttpRequest {
   maxBytes?: number;
 }
 
-export interface SandboxHttpResponse {
+interface SandboxHttpResponse {
   status: number;
   headers: Record<string, string | string[] | undefined>;
   body: Buffer;
@@ -137,12 +136,8 @@ function normalizeBaseUrl(raw?: string, provider: SandboxProvider = 'sprites'): 
   return `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}`;
 }
 
-function redactSecret(text: string, secret: string): string {
-  if (!secret || !text) return text;
-  return text.replaceAll(secret, '[redacted]');
-}
-
 function redactSecrets(text: string, secrets: readonly string[]): string {
+  if (!text) return text;
   let out = text;
   for (const secret of secrets) {
     if (secret && secret.length >= 3) {
@@ -150,6 +145,15 @@ function redactSecrets(text: string, secrets: readonly string[]): string {
     }
   }
   return out;
+}
+
+function assertSandboxHttpOk(status: number, options: { invalidOn400?: boolean; invalidOn409?: boolean; capacityOn413?: boolean; capacityOn507?: boolean } = {}): void {
+  if (status >= 200 && status < 300) return;
+  if (status === 401 || status === 403) throw new AppError('FORBIDDEN');
+  if (status === 404) throw new AppError('NOT_FOUND');
+  if ((options.invalidOn400 && status === 400) || (options.invalidOn409 && status === 409)) throw new AppError('INVALID_INPUT');
+  if (status === 429 || (options.capacityOn413 && status === 413) || (options.capacityOn507 && status === 507)) throw new AppError('CAPACITY');
+  throw new AppError('UNAVAILABLE');
 }
 
 type CloudSandboxProvider = Exclude<SandboxProvider, 'ssh'>;
@@ -161,14 +165,6 @@ function readCloudProfile(doc: SandboxDocument, target: CloudSandboxProvider): C
       name: stored.name,
       apiBaseUrl: stored.apiBaseUrl || defaultSandboxApiBaseUrl(target),
       ...(stored.tokenCipher ? { tokenCipher: stored.tokenCipher } : {}),
-    };
-  }
-  const currentProvider: SandboxProvider = doc.provider ?? 'sprites';
-  if (currentProvider === target) {
-    return {
-      name: doc.sandboxName,
-      apiBaseUrl: doc.apiBaseUrl || defaultSandboxApiBaseUrl(target),
-      ...(doc.tokenCipher ? { tokenCipher: doc.tokenCipher } : {}),
     };
   }
   return {
@@ -360,8 +356,6 @@ export class SandboxService {
       revision: 0,
       provider: 'sprites',
       enabled: false,
-      apiBaseUrl: DEFAULT_SPRITES_API_BASE_URL,
-      sandboxName: '',
       timeoutMs: DEFAULT_SANDBOX_TIMEOUT_MS,
       requireConfirmation: true,
     });
@@ -373,7 +367,7 @@ export class SandboxService {
   }
 
   private view(doc: SandboxDocument): SandboxConfigView {
-    const provider: SandboxProvider = doc.provider ?? 'sprites';
+    const { provider } = doc;
     const spritesProfile = readCloudProfile(doc, 'sprites');
     const instaboxProfile = readCloudProfile(doc, 'instabox');
     const activeCloud = provider === 'instabox' ? instaboxProfile : spritesProfile;
@@ -418,7 +412,7 @@ export class SandboxService {
   }
 
   private assertSshHostPinned(doc: SandboxDocument): void {
-    if ((doc.provider ?? 'sprites') === 'ssh' && !doc.sshHostFingerprint) {
+    if (doc.provider === 'ssh' && !doc.sshHostFingerprint) {
       throw new AppError('SSH_HOST_KEY_UNPINNED');
     }
   }
@@ -437,7 +431,7 @@ export class SandboxService {
 
   async updateConfig(input: SandboxConfigUpdateInput): Promise<SandboxConfigView> {
     const current = this.doc.snapshot();
-    const provider: SandboxProvider = input.provider ?? current.provider ?? 'sprites';
+    const provider: SandboxProvider = input.provider ?? current.provider;
     const trimmedToken = input.token?.trim();
     if (trimmedToken && /[^\x21-\x7e]/.test(trimmedToken)) {
       throw new AppError('INVALID_INPUT');
@@ -531,11 +525,6 @@ export class SandboxService {
       candidate.enabled = input.enabled;
       candidate.spritesProfile = spritesProfile;
       candidate.instaboxProfile = instaboxProfile;
-      const mirrored = provider === 'instabox' ? instaboxProfile : spritesProfile;
-      candidate.sandboxName = mirrored.name;
-      candidate.apiBaseUrl = mirrored.apiBaseUrl;
-      if (mirrored.tokenCipher) candidate.tokenCipher = mirrored.tokenCipher;
-      else delete candidate.tokenCipher;
       candidate.timeoutMs = input.timeoutMs;
       candidate.requireConfirmation = input.requireConfirmation;
       if (nextSshName) candidate.sshName = nextSshName;
@@ -661,10 +650,7 @@ export class SandboxService {
         signal,
         timeoutMs: 15_000,
       });
-      if (response.status === 401 || response.status === 403) throw new AppError('FORBIDDEN');
-      if (response.status === 404) throw new AppError('NOT_FOUND');
-      if (response.status === 429) throw new AppError('CAPACITY');
-      if (response.status < 200 || response.status >= 300) throw new AppError('UNAVAILABLE');
+      assertSandboxHttpOk(response.status);
       let parsed: unknown;
       try { parsed = JSON.parse(response.body.toString('utf8')); } catch { throw new AppError('INVALID_OUTPUT'); }
       const root = asRecord(parsed);
@@ -691,10 +677,7 @@ export class SandboxService {
       signal,
       timeoutMs: 15_000,
     });
-    if (response.status === 401 || response.status === 403) throw new AppError('FORBIDDEN');
-    if (response.status === 404) throw new AppError('NOT_FOUND');
-    if (response.status === 429) throw new AppError('CAPACITY');
-    if (response.status < 200 || response.status >= 300) throw new AppError('UNAVAILABLE');
+    assertSandboxHttpOk(response.status);
     let parsed: unknown;
     try { parsed = JSON.parse(response.body.toString('utf8')); } catch { throw new AppError('INVALID_OUTPUT'); }
     const root = asRecord(parsed);
@@ -731,10 +714,7 @@ export class SandboxService {
       signal,
       timeoutMs: 15_000,
     });
-    if (response.status === 401 || response.status === 403) throw new AppError('FORBIDDEN');
-    if (response.status === 404) throw new AppError('NOT_FOUND');
-    if (response.status === 429) throw new AppError('CAPACITY');
-    if (response.status < 200 || response.status >= 300) throw new AppError('UNAVAILABLE');
+    assertSandboxHttpOk(response.status);
     let parsed: unknown;
     try { parsed = JSON.parse(response.body.toString('utf8')); } catch { throw new AppError('INVALID_OUTPUT'); }
     const root = asRecord(parsed);
@@ -758,11 +738,7 @@ export class SandboxService {
       timeoutMs: 50_000,
     });
     if (wakeRes.status >= 200 && wakeRes.status < 300) return;
-    if (wakeRes.status === 401 || wakeRes.status === 403) throw new AppError('FORBIDDEN');
-    if (wakeRes.status === 404) throw new AppError('NOT_FOUND');
-    if (wakeRes.status === 429) throw new AppError('CAPACITY');
-
-    if (wakeRes.status !== 409) throw new AppError('UNAVAILABLE');
+    if (wakeRes.status !== 409) assertSandboxHttpOk(wakeRes.status);
     const resolved = await this.resolveInstaboxMachineId(base, machineRef, token, signal);
     const startUrl = new URL(`${base}/v1/machines/${encodeURIComponent(resolved.id)}/start`);
     const startRes = await this.transport({
@@ -777,10 +753,7 @@ export class SandboxService {
       signal,
       timeoutMs: 20_000,
     });
-    if (startRes.status === 401 || startRes.status === 403) throw new AppError('FORBIDDEN');
-    if (startRes.status === 404) throw new AppError('NOT_FOUND');
-    if (startRes.status === 429) throw new AppError('CAPACITY');
-    if (startRes.status < 200 || startRes.status >= 300) throw new AppError('UNAVAILABLE');
+    assertSandboxHttpOk(startRes.status);
     let parsed: unknown;
     try { parsed = JSON.parse(startRes.body.toString('utf8')); } catch { return; }
     const op = asRecord(parsed);
@@ -837,10 +810,7 @@ export class SandboxService {
       response = await sendExec();
     }
     const durationMs = Math.max(0, Date.now() - startedAt);
-    if (response.status === 401 || response.status === 403) throw new AppError('FORBIDDEN');
-    if (response.status === 404) throw new AppError('NOT_FOUND');
-    if (response.status === 429) throw new AppError('CAPACITY');
-    if (response.status < 200 || response.status >= 300) throw new AppError('UNAVAILABLE');
+    assertSandboxHttpOk(response.status);
     let parsed: unknown;
     try { parsed = JSON.parse(response.body.toString('utf8')); } catch { throw new AppError('INVALID_OUTPUT'); }
     const data = asRecord(parsed);
@@ -851,8 +821,8 @@ export class SandboxService {
     const timedOut = data.timedOut === true;
     const apiTruncated = data.truncated === true;
     const clipped = clipExecOutput(
-      redactSecret(rawStdout, token),
-      redactSecret(rawStderr, token),
+      redactSecrets(rawStdout, [token]),
+      redactSecrets(rawStderr, [token]),
     );
     return {
       sandboxName: profile.name,
@@ -867,7 +837,7 @@ export class SandboxService {
 
   async testConnection(signal: AbortSignal): Promise<SandboxTestResult> {
     const doc = this.doc.snapshot();
-    const provider: SandboxProvider = doc.provider ?? 'sprites';
+    const { provider } = doc;
     if (provider === 'ssh') {
       const info = await this.probeSshHost(doc, signal, 15_000);
       return {
@@ -887,7 +857,7 @@ export class SandboxService {
 
   async status(signal: AbortSignal): Promise<SandboxStatusResult> {
     const doc = this.doc.snapshot();
-    const provider: SandboxProvider = doc.provider ?? 'sprites';
+    const { provider } = doc;
     const cloudProfile = provider === 'ssh' ? undefined : readCloudProfile(doc, provider);
     const configured = provider === 'ssh'
       ? this.isSshConfigured(doc)
@@ -917,7 +887,7 @@ export class SandboxService {
 
   async exec(context: InvocationContext, input: SandboxExecInput): Promise<SandboxExecResult> {
     const doc = this.doc.snapshot();
-    const provider: SandboxProvider = doc.provider ?? 'sprites';
+    const { provider } = doc;
     if (!doc.enabled) throw new AppError('UNAVAILABLE');
     if (provider === 'ssh') {
       return this.execSsh(doc, context, input);
@@ -953,10 +923,7 @@ export class SandboxService {
       timeoutMs: timeoutMs + 10_000,
     });
     const durationMs = Math.max(0, Date.now() - startedAt);
-    if (response.status === 401 || response.status === 403) throw new AppError('FORBIDDEN');
-    if (response.status === 404) throw new AppError('NOT_FOUND');
-    if (response.status === 429) throw new AppError('CAPACITY');
-    if (response.status < 200 || response.status >= 300) throw new AppError('UNAVAILABLE');
+    assertSandboxHttpOk(response.status);
 
     const rawText = response.body.toString('utf8');
     const events = parseNdjsonEvents(rawText);
@@ -966,11 +933,11 @@ export class SandboxService {
     if (streamError) {
       const errObj = asRecord(streamError.error);
       const code = asString(errObj?.code) ?? '';
-      const message = redactSecret(asString(errObj?.message) ?? 'Sprites execution error', token);
+      const message = redactSecrets(asString(errObj?.message) ?? 'Sprites execution error', [token]);
       if (code === 'exec_timeout') {
         const clipped = clipExecOutput(
-          redactSecret(stdoutAcc, token),
-          redactSecret(stderrAcc ? `${stderrAcc}\n${message}` : message, token),
+          redactSecrets(stdoutAcc, [token]),
+          redactSecrets(stderrAcc ? `${stderrAcc}\n${message}` : message, [token]),
         );
         return {
           sandboxName: profile.name,
@@ -991,8 +958,8 @@ export class SandboxService {
     const exitCode = asNumber(finalExec.exit_status) ?? asNumber(finalExec.exitCode) ?? 0;
     const apiTruncated = finalExec.truncated === true;
     const clipped = clipExecOutput(
-      redactSecret(rawStdout, token),
-      redactSecret(rawStderr, token),
+      redactSecrets(rawStdout, [token]),
+      redactSecrets(rawStderr, [token]),
     );
 
     return {
@@ -1034,10 +1001,7 @@ export class SandboxService {
       timeoutMs: timeoutMs + 10_000,
       maxBytes: SPRITES_DOWNLOAD_EXEC_MAX_BYTES + 2 * 1024 * 1024,
     });
-    if (response.status === 401 || response.status === 403) throw new AppError('FORBIDDEN');
-    if (response.status === 404) throw new AppError('NOT_FOUND');
-    if (response.status === 429) throw new AppError('CAPACITY');
-    if (response.status < 200 || response.status >= 300) throw new AppError('UNAVAILABLE');
+    assertSandboxHttpOk(response.status);
 
     const events = parseNdjsonEvents(response.body.toString('utf8'));
     if (!events.length) throw new AppError('INVALID_OUTPUT');
@@ -1054,13 +1018,36 @@ export class SandboxService {
     return { exitCode, stdout, stderr, truncated: finalExec.truncated === true };
   }
 
+  private async sendInstaboxMachineRequest(
+    base: string,
+    machineName: string,
+    token: string,
+    signal: AbortSignal,
+    sendForId: (machineId: string) => Promise<SandboxHttpResponse>,
+  ): Promise<SandboxHttpResponse> {
+    let resolved = await this.resolveInstaboxMachineId(base, machineName, token, signal);
+    let response = await sendForId(resolved.id);
+    if (response.status === 404 && resolved.fromCache) {
+      const refreshed = await this.resolveInstaboxMachineId(base, machineName, token, signal, true);
+      if (refreshed.id !== resolved.id) {
+        resolved = refreshed;
+        response = await sendForId(resolved.id);
+      }
+    }
+    if (isInstaboxNotRunningError(response)) {
+      await this.ensureInstaboxRunning(base, resolved.id, token, signal);
+      response = await sendForId(resolved.id);
+    }
+    return response;
+  }
+
   async uploadFile(
     context: InvocationContext,
     input: { path: string; bytes: Uint8Array; mkdirParents?: boolean },
   ): Promise<SandboxUploadResult> {
     throwIfAborted(context.signal);
     const doc = this.doc.snapshot();
-    const provider: SandboxProvider = doc.provider ?? 'sprites';
+    const { provider } = doc;
     if (!doc.enabled) throw new AppError('UNAVAILABLE');
     if (!input.bytes.byteLength || input.bytes.byteLength > MAX_SANDBOX_FILE_BYTES) {
       throw new AppError(input.bytes.byteLength > MAX_SANDBOX_FILE_BYTES ? 'CAPACITY' : 'INVALID_INPUT');
@@ -1112,24 +1099,8 @@ export class SandboxService {
           timeoutMs: timeoutMs + 10_000,
         });
       };
-      let resolved = await this.resolveInstaboxMachineId(base, profile.name, token, context.signal);
-      let response = await sendPutForId(resolved.id);
-      if (response.status === 404 && resolved.fromCache) {
-        const refreshed = await this.resolveInstaboxMachineId(base, profile.name, token, context.signal, true);
-        if (refreshed.id !== resolved.id) {
-          resolved = refreshed;
-          response = await sendPutForId(resolved.id);
-        }
-      }
-      if (isInstaboxNotRunningError(response)) {
-        await this.ensureInstaboxRunning(base, resolved.id, token, context.signal);
-        response = await sendPutForId(resolved.id);
-      }
-      if (response.status === 401 || response.status === 403) throw new AppError('FORBIDDEN');
-      if (response.status === 404) throw new AppError('NOT_FOUND');
-      if (response.status === 400 || response.status === 409) throw new AppError('INVALID_INPUT');
-      if (response.status === 413 || response.status === 429 || response.status === 507) throw new AppError('CAPACITY');
-      if (response.status < 200 || response.status >= 300) throw new AppError('UNAVAILABLE');
+      const response = await this.sendInstaboxMachineRequest(base, profile.name, token, context.signal, sendPutForId);
+      assertSandboxHttpOk(response.status, { invalidOn400: true, invalidOn409: true, capacityOn413: true, capacityOn507: true });
       let writtenPath = remotePath;
       try {
         const parsed = asRecord(JSON.parse(response.body.toString('utf8')));
@@ -1155,11 +1126,7 @@ export class SandboxService {
       signal: context.signal,
       timeoutMs: timeoutMs + 10_000,
     });
-    if (response.status === 401 || response.status === 403) throw new AppError('FORBIDDEN');
-    if (response.status === 404) throw new AppError('NOT_FOUND');
-    if (response.status === 400) throw new AppError('INVALID_INPUT');
-    if (response.status === 413 || response.status === 429) throw new AppError('CAPACITY');
-    if (response.status < 200 || response.status >= 300) throw new AppError('UNAVAILABLE');
+    assertSandboxHttpOk(response.status, { invalidOn400: true, capacityOn413: true });
     return { sandboxName: profile.name, path: input.path, bytes: bytes.byteLength, sha256 };
   }
 
@@ -1169,7 +1136,7 @@ export class SandboxService {
   ): Promise<{ sandboxName: string; path: string; bytes: Buffer; sha256: string }> {
     throwIfAborted(context.signal);
     const doc = this.doc.snapshot();
-    const provider: SandboxProvider = doc.provider ?? 'sprites';
+    const { provider } = doc;
     if (!doc.enabled) throw new AppError('UNAVAILABLE');
     const timeoutMs = Math.min(Math.max(doc.timeoutMs, 30_000), MAX_SANDBOX_TIMEOUT_MS);
 
@@ -1216,24 +1183,8 @@ export class SandboxService {
           maxBytes: MAX_SANDBOX_FILE_BYTES,
         });
       };
-      let resolved = await this.resolveInstaboxMachineId(base, profile.name, token, context.signal);
-      let response = await sendGetForId(resolved.id);
-      if (response.status === 404 && resolved.fromCache) {
-        const refreshed = await this.resolveInstaboxMachineId(base, profile.name, token, context.signal, true);
-        if (refreshed.id !== resolved.id) {
-          resolved = refreshed;
-          response = await sendGetForId(resolved.id);
-        }
-      }
-      if (isInstaboxNotRunningError(response)) {
-        await this.ensureInstaboxRunning(base, resolved.id, token, context.signal);
-        response = await sendGetForId(resolved.id);
-      }
-      if (response.status === 401 || response.status === 403) throw new AppError('FORBIDDEN');
-      if (response.status === 404) throw new AppError('NOT_FOUND');
-      if (response.status === 400 || response.status === 409) throw new AppError('INVALID_INPUT');
-      if (response.status === 413 || response.status === 429) throw new AppError('CAPACITY');
-      if (response.status < 200 || response.status >= 300) throw new AppError('UNAVAILABLE');
+      const response = await this.sendInstaboxMachineRequest(base, profile.name, token, context.signal, sendGetForId);
+      assertSandboxHttpOk(response.status, { invalidOn400: true, invalidOn409: true, capacityOn413: true });
       if (!response.body.byteLength || response.body.byteLength > MAX_SANDBOX_FILE_BYTES) {
         throw new AppError(response.body.byteLength > MAX_SANDBOX_FILE_BYTES ? 'CAPACITY' : 'INVALID_INPUT');
       }

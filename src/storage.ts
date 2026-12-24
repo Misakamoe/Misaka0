@@ -189,7 +189,6 @@ export class JsonStorage {
       try {
         out[filename] = structuredClone(doc.snapshot());
       } catch {
-        // Skip documents not yet loaded
       }
     }
     return out;

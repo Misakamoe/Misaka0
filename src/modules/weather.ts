@@ -10,8 +10,6 @@ import { JsonDocument, type JsonStorage } from '../storage.js';
 import { cancellable, createProviderJson, list, number, object, ProviderError, string, type ProviderJson } from './provider-http.js';
 import { hanToPinyin } from './weather-pinyin.js';
 
-export { weatherMetadata } from './metadata.js';
-export { registerWeatherActions } from './module-actions.js';
 const providerConfigFileSchema = z.strictObject({
   openWeatherKey: weatherProviderKeySchema.optional(),
   qweatherKey: weatherProviderKeySchema.optional(),

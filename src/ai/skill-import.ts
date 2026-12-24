@@ -1,6 +1,7 @@
 import { parseDocument, isMap, isPair, isScalar } from 'yaml';
 import { aiSkillImportPreviewSchema, type AiSkillSetting } from '../../shared/schemas/ai-extensions.js';
 import { normalizePublicUrl } from '../network.js';
+import { hasZipSignature } from './file-formats.js';
 import { ExtensionError, parseSkillDocument } from './skills.js';
 import type { AiTransportDependencies } from './transport.js';
 
@@ -12,7 +13,7 @@ const RELATIVE_PATH_RE = /^(?!.*(?:^|\/)\.{1,2}(?:\/|$))(?!\/)[A-Za-z0-9_.-]+(?:
 const NAME_RE = /^(?!.*--)[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const FORBIDDEN_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 
-export interface SkillImportPreview {
+interface SkillImportPreview {
   id: AiSkillSetting['id'];
   name: string;
   description: string;
@@ -21,7 +22,7 @@ export interface SkillImportPreview {
   sourceUrl?: string;
 }
 
-export function normalizeSkillId(raw: string): string {
+function normalizeSkillId(raw: string): string {
   const cleaned = raw
     .trim()
     .toLowerCase()
@@ -114,10 +115,6 @@ export function normalizeImportedSkillMarkdown(rawText: string, fallbackName?: s
   return { text: rebuilt, parsed };
 }
 
-function isZipBytes(bytes: Uint8Array): boolean {
-  return bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && (bytes[2] === 0x03 || bytes[2] === 0x05 || bytes[2] === 0x07);
-}
-
 function sanitizeArchivePath(raw: string): string | undefined {
   const cleaned = raw.replace(/\\/g, '/').replace(/^\/+/, '');
   if (!cleaned || cleaned.endsWith('/')) return undefined;
@@ -130,7 +127,7 @@ export async function unpackSkillFile(filename: string, bytes: Uint8Array, sourc
   if (bytes.byteLength === 0 || bytes.byteLength > MAX_ARCHIVE_BYTES) throw new ExtensionError('EXTENSION_LIMIT');
   const stem = filename.replace(/^.*[\\/]/, '').replace(/\.(?:zip|skill|md|markdown|txt)$/i, '');
 
-  if (isZipBytes(bytes) || /\.zip$/i.test(filename)) {
+  if (hasZipSignature(bytes) || /\.zip$/i.test(filename)) {
     const { unzipSync } = await import('fflate');
     let entries: Record<string, Uint8Array>;
     let rawEntries = 0;

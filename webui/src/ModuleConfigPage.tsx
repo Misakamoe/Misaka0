@@ -225,7 +225,7 @@ function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
         ...(include.length || exclude.length ? { filters: { include, exclude } } : {}),
         ...chatBody,
       });
-      setUrl(''); setTitle(''); setIncludeText(''); setExcludeText(''); onDirty(false);
+      setUrl(''); setTitle(''); setIncludeText(''); setExcludeText('');
       await load(0); setPage(0);
     });
   };

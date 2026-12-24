@@ -315,7 +315,6 @@
     "approvalScope": "Scope: user {{actorId}} · {{chatType}} {{chatId}} · topic {{threadId}} (bot {{botId}})",
     "approvalExpiry": "Expires: ",
     "approvalRevision": "v{{revision}}",
-    "title": "御坂ゼロ",
     "unavailable": "This chat is not connected to the Misaka Network, reports Misaka.",
     "usage": "Misaka0\n\nSend text, images, files, or voice directly to chat\nIn groups, start with `/ai`, @mention, or reply to a message\nTap Stop or send `/ai stop` to cancel a running reply",
     "blockedReply": "Cannot reply to that bot message.",
@@ -582,8 +581,7 @@
     "stale": "Live fetch failed; showing cached rate.",
     "QUERY": "Example: /rate 100 JPY USD",
     "AMOUNT": "Invalid amount; enter a positive number.",
-    "CURRENCY": "Unknown currency. Example: /rate 100 JPY USD",
-    "ambiguous": "Currency name is ambiguous. Use an ISO currency code such as JPY, USD, or BTC."
+    "CURRENCY": "Unknown currency. Example: /rate 100 JPY USD"
   },
   "weather": {
     "title": "Weather",
@@ -608,7 +606,6 @@
     "fallback": "Primary source unavailable; using fallback.",
     "now": "Current",
     "forecast": "Forecast",
-    "search": "Change city",
     "save": "Set default",
     "clear": "Clear default",
     "saved": "Default location saved.",
@@ -856,7 +853,6 @@
   "fallback": "Send /help for commands, or enable AI in /settings for direct chat.",
   "expired": "Panel expired; please reopen.",
   "outputTooLong": "Output too long to send.",
-  "stats": "御坂ゼロ Status\nUptime: {{uptime}}s\nUpdates: {{updates}}\nGroups: {{groups}}\nPolling: {{polling}} · HTTP: {{http}}\nLast error: {{apiError}}",
   "noError": "None",
   "groups": {
     "usage": "In a group: send /addgroup to authorize this group\nPrivate chat: `/addgroup -1001234567890`",

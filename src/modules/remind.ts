@@ -13,7 +13,6 @@ import { AppError, throwIfAborted } from '../errors.js';
 import { JsonDocument, type JsonStorage } from '../storage.js';
 import { nextWallTime } from '../../shared/time.js';
 
-export { remindMetadata } from './metadata.js';
 
 const MAX_ITEMS_PER_OWNER = 50;
 const MAX_TOTAL_ITEMS = 500;

@@ -315,7 +315,6 @@
     "approvalScope": "范围：用户 {{actorId}} · {{chatType}} {{chatId}} · 话题 {{threadId}}（Bot {{botId}}）",
     "approvalExpiry": "有效期至：",
     "approvalRevision": "v{{revision}}",
-    "title": "御坂ゼロ",
     "unavailable": "当前对话尚未接入御坂网络，御坂如此报告",
     "usage": "御坂ゼロ\n\n直接发送文字、图片、文件或语音即可对话\n群聊中可用 `/ai` 提问，或 @提及、回复御坂的消息\n如需中断当前生成，点击停止按钮或发送 `/ai stop`",
     "blockedReply": "无法回复该机器人消息",
@@ -582,8 +581,7 @@
     "stale": "实时获取失败，当前为缓存汇率",
     "QUERY": "示例：/rate 100 JPY CNY",
     "AMOUNT": "金额格式有误，请输入正数（支持万/k）",
-    "CURRENCY": "未识别币种，示例：/rate 100 日元 人民币",
-    "ambiguous": "币种名称有歧义，请改用 ISO 币种代码，例如 JPY、CNY 或 BTC。"
+    "CURRENCY": "未识别币种，示例：/rate 100 日元 人民币"
   },
   "weather": {
     "title": "天气",
@@ -608,7 +606,6 @@
     "fallback": "主数据源暂不可用，已切换备用源",
     "now": "实时天气",
     "forecast": "未来预报",
-    "search": "切换地点",
     "save": "设为默认",
     "clear": "清除默认",
     "saved": "已设为默认地点",
@@ -856,7 +853,6 @@
   "fallback": "发送 /help 查看可用指令；如需直接对话，请先在 /settings 中启用 AI",
   "expired": "面板已过期，请重新打开",
   "outputTooLong": "内容过长，无法发送",
-  "stats": "御坂ゼロ 运行状态\n运行时长：{{uptime}} 秒\n已处理更新：{{updates}}\n授权群聊：{{groups}}\n轮询：{{polling}} · HTTP：{{http}}\n最近异常：{{apiError}}",
   "noError": "无",
   "groups": {
     "usage": "群内：直接发送 /addgroup 授权本群\n私聊：`/addgroup -1001234567890`",

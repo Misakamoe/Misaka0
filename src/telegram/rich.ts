@@ -147,9 +147,6 @@ export function panelContent(text: string, entities: readonly MessageEntity[] = 
     switch (entity.type) {
       case 'bold': case 'italic': case 'code': content.push({ type: entity.type, text: value }); break;
       case 'bot_command': content.push({ type: 'bot_command', text: value, bot_command: value.slice(1) }); break;
-      case 'mention': content.push({ type: 'mention', text: value, username: value.replace(/^@/, '') }); break;
-      case 'url': content.push({ type: 'url', text: value, url: value }); break;
-      case 'email': content.push({ type: 'email_address', text: value, email_address: value.replace(/^mailto:/i, '') }); break;
       case 'date_time': content.push({ type: 'date_time', text: value, unix_time: entity.unix_time, date_time_format: entity.date_time_format }); break;
       default: throw new AppError('INVALID_OUTPUT');
     }

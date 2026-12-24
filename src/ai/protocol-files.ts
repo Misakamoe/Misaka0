@@ -92,11 +92,13 @@ function inspectMedia(context: ProtocolContext, records: Record<string, unknown>
     const item = object(value);
     if (inlineImageTransport(context.profile)) {
       const protocol = context.profile.protocol;
+      const resolveInlineRef = (value: unknown) => typeof value === 'string' && value.startsWith('misaka-inline:')
+        ? ids.get(value.slice('misaka-inline:'.length))
+        : undefined;
       if (protocol === 'openai-chat-completions') {
         if (item.type === 'input_audio') {
           const audio = object(item.input_audio);
-          const data = audio.data;
-          const ref = typeof data === 'string' && data.startsWith('misaka-inline:') ? ids.get(data.slice('misaka-inline:'.length)) : undefined;
+          const ref = resolveInlineRef(audio.data);
           if (!user || !ref || ref.storage !== 'inline' || ref.kind !== 'audio' || audio.format !== (ref.mimeType === 'audio/wav' ? 'wav' : 'mp3')
             || Object.keys(item).some(key => !['type', 'input_audio'].includes(key))
             || Object.keys(audio).some(key => !['format', 'data'].includes(key))) throw new AiProtocolError('CONTINUATION_MISMATCH', undefined, false);
@@ -104,8 +106,7 @@ function inspectMedia(context: ProtocolContext, records: Record<string, unknown>
         }
         if (item.type === 'image_url') {
           const source = item.image_url && typeof item.image_url === 'object' && !Array.isArray(item.image_url) ? object(item.image_url) : {};
-          const url = source.url;
-          const ref = typeof url === 'string' && url.startsWith('misaka-inline:') ? ids.get(url.slice('misaka-inline:'.length)) : undefined;
+          const ref = resolveInlineRef(source.url);
           if (!user || !ref || ref.storage !== 'inline' || ref.kind !== 'image'
             || Object.keys(item).some(key => !['type', 'image_url'].includes(key))
             || Object.keys(source).some(key => key !== 'url')) throw new AiProtocolError('CONTINUATION_MISMATCH', undefined, false);
@@ -113,8 +114,7 @@ function inspectMedia(context: ProtocolContext, records: Record<string, unknown>
         }
         if (item.type === 'file') {
           const fileObj = item.file && typeof item.file === 'object' && !Array.isArray(item.file) ? object(item.file) : {};
-          const data = fileObj.file_data;
-          const ref = typeof data === 'string' && data.startsWith('misaka-inline:') ? ids.get(data.slice('misaka-inline:'.length)) : undefined;
+          const ref = resolveInlineRef(fileObj.file_data);
           if (!user || !ref || ref.storage !== 'inline' || ref.kind !== 'file' || ref.mimeType !== 'application/pdf'
             || Object.keys(item).some(key => !['type', 'file'].includes(key))
             || Object.keys(fileObj).some(key => !['filename', 'file_data'].includes(key))) throw new AiProtocolError('CONTINUATION_MISMATCH', undefined, false);
@@ -122,16 +122,14 @@ function inspectMedia(context: ProtocolContext, records: Record<string, unknown>
         }
       } else if (protocol === 'openai-responses') {
         if (item.type === 'input_image') {
-          const url = item.image_url;
-          const ref = typeof url === 'string' && url.startsWith('misaka-inline:') ? ids.get(url.slice('misaka-inline:'.length)) : undefined;
+          const ref = resolveInlineRef(item.image_url);
           if (!user || !ref || ref.storage !== 'inline' || ref.kind !== 'image'
             || Object.keys(item).some(key => !['type', 'image_url', 'detail'].includes(key))
             || item.detail !== 'auto') throw new AiProtocolError('CONTINUATION_MISMATCH', undefined, false);
           used(ref); inline?.(item, ref); return;
         }
         if (item.type === 'input_file') {
-          const data = item.file_data;
-          const ref = typeof data === 'string' && data.startsWith('misaka-inline:') ? ids.get(data.slice('misaka-inline:'.length)) : undefined;
+          const ref = resolveInlineRef(item.file_data);
           if (!user || !ref || ref.storage !== 'inline' || ref.kind !== 'file' || ref.mimeType !== 'application/pdf'
             || Object.keys(item).some(key => !['type', 'filename', 'file_data'].includes(key))) throw new AiProtocolError('CONTINUATION_MISMATCH', undefined, false);
           used(ref); inline?.(item, ref); return;
@@ -139,8 +137,7 @@ function inspectMedia(context: ProtocolContext, records: Record<string, unknown>
       } else if (protocol === 'anthropic-messages') {
         if (item.type === 'image' || item.type === 'document') {
           const source = item.source && typeof item.source === 'object' && !Array.isArray(item.source) ? object(item.source) : {};
-          const data = source.data;
-          const ref = typeof data === 'string' && data.startsWith('misaka-inline:') ? ids.get(data.slice('misaka-inline:'.length)) : undefined;
+          const ref = resolveInlineRef(source.data);
           const expectedKind = item.type === 'image' ? 'image' : 'file';
           if (!user || !ref || ref.storage !== 'inline' || ref.kind !== expectedKind || source.type !== 'base64' || source.media_type !== ref.mimeType
             || Object.keys(item).some(key => !['type', 'source', 'cache_control'].includes(key))
@@ -150,8 +147,7 @@ function inspectMedia(context: ProtocolContext, records: Record<string, unknown>
       } else if (protocol === 'google-generate-content') {
         if (item.inlineData !== undefined) {
           const source = item.inlineData && typeof item.inlineData === 'object' && !Array.isArray(item.inlineData) ? object(item.inlineData) : {};
-          const data = source.data;
-          const ref = typeof data === 'string' && data.startsWith('misaka-inline:') ? ids.get(data.slice('misaka-inline:'.length)) : undefined;
+          const ref = resolveInlineRef(source.data);
           if (!user || !ref || ref.storage !== 'inline' || source.mimeType !== ref.mimeType
             || Object.keys(item).some(key => key !== 'inlineData')
             || Object.keys(source).some(key => !['mimeType', 'data'].includes(key))) throw new AiProtocolError('CONTINUATION_MISMATCH', undefined, false);

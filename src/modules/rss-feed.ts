@@ -14,7 +14,7 @@ import { contentLinkUrl, isGifImageUrl, FEED_MAX_BYTES, RSS_PHOTO_MAX_SOURCE_BYT
   FEED_MAX_IMAGE_BYTES, FEED_MAX_IMAGE_POSITIONS, type FeedLink, type FeedEntry, type ParsedFeed, type FeedFetcher, type RssPhotoFetcher } from './rss-contract.js';
 export { contentLinkUrl, isGifImageUrl, FEED_MAX_BYTES, RSS_PHOTO_MAX_SOURCE_BYTES, FEED_MAX_LINKS, FEED_MAX_IMAGES,
   FEED_MAX_IMAGE_BYTES, FEED_MAX_IMAGE_POSITIONS } from './rss-contract.js';
-export type { FeedLink, FeedEntry, ParsedFeed, FeedValidators, FeedResponse, FeedFetcher, RssPhotoFetcher } from './rss-contract.js';
+export type { FeedLink, FeedEntry, FeedResponse, FeedFetcher } from './rss-contract.js';
 let linkifyInstance: LinkifyIt | undefined;
 function getLinkify(): LinkifyIt {
   return linkifyInstance ??= new LinkifyIt({ fuzzyLink: true, fuzzyEmail: true, fuzzyIP: false, urlAuth: true, maxLength: 2048, tlds, '---': true });

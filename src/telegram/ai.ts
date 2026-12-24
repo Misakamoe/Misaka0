@@ -13,12 +13,13 @@ import { formatDateTime, resolveBotTimeZone } from '../../shared/time.js';
 import { createInvocation, type ActionExecutor, type InvocationContext } from '../actions.js';
 import type { AccessService } from '../access.js';
 import type { AiCapturedFile, AiChoiceOption, AiDelivery, AiDeliveryTarget, AiRunStatus, AiTelegramPort } from '../ai/telegram-port.js';
-import { decodeTextBuffer, EXTRACTABLE_DOCUMENT_MIMES, hasAvifSignature, hasBmpSignature, hasPdfSignature, hasRtfSignature, hasTiffSignature, hasZipSignature, isSupportedAudioMime, isSupportedDocumentMime, isSupportedImageMime, isTextDocumentFormat, normalizeInputMime } from '../ai/file-formats.js';
+import { validateAiFile } from '../ai/artifacts.js';
+import { isSupportedAudioMime, isSupportedDocumentMime, isSupportedImageMime, isTextDocumentFormat, normalizeInputMime } from '../ai/file-formats.js';
 import type { ConfigurationService } from '../configuration.js';
 import { AppError, safeError, throwIfAborted } from '../errors.js';
 import { translator } from '../i18n.js';
 import { detectHardwareProfile } from '../resources.js';
-import { plainValue, telegramSignal, type ApiHealth } from './effects.js';
+import { isMessageNotModified, plainValue, telegramSignal, type ApiHealth } from './effects.js';
 import { PanelStore, type Panel } from './panels.js';
 import { anonymousSenderOf, effectiveActorId, isAnonymousActorId, messageTopicId, sessionKey } from './session.js';
 import { panelContent, richInlineText, usageContent } from './rich.js';
@@ -334,34 +335,6 @@ function captureFile(message: Message): AiCapturedFile | undefined {
       : Array.from(fileName ?? 'attachment').map(c => c.charCodeAt(0) < 32 || '/\\'.includes(c) ? '_' : c).join('').slice(0, 128) };
 }
 
-function validateFile(file: AiCapturedFile, bytes: Uint8Array): void {
-  const header = Buffer.from(bytes.buffer, bytes.byteOffset, Math.min(bytes.byteLength, 32));
-  const starts = (text: string, offset = 0) => header.toString('ascii', offset, offset + text.length) === text;
-  if (file.mimeType === 'text/plain') {
-    if (decodeTextBuffer(bytes) === undefined) throw new AppError('INVALID_INPUT');
-    return;
-  }
-  const valid = file.mimeType === 'application/pdf' ? hasPdfSignature(bytes)
-    : file.mimeType === 'application/rtf' ? hasRtfSignature(bytes)
-    : EXTRACTABLE_DOCUMENT_MIMES.has(file.mimeType) ? hasZipSignature(bytes)
-    : file.mimeType === 'image/jpeg' ? header[0] === 255 && header[1] === 216 && header[2] === 255
-      : file.mimeType === 'image/png' ? header.subarray(0, 8).toString('hex') === '89504e470d0a1a0a'
-        : file.mimeType === 'image/gif' ? starts('GIF87a') || starts('GIF89a')
-      : file.mimeType === 'image/webp' ? starts('RIFF') && starts('WEBP', 8)
-      : file.mimeType === 'image/bmp' ? hasBmpSignature(bytes)
-      : file.mimeType === 'image/tiff' ? hasTiffSignature(bytes)
-      : file.mimeType === 'image/avif' ? hasAvifSignature(bytes)
-        : file.mimeType === 'application/x-tgsticker' ? header[0] === 31 && header[1] === 139 && header[2] === 8
-          : file.mimeType === 'video/webm' && file.kind === 'sticker' ? header.subarray(0, 4).toString('hex') === '1a45dfa3'
-            : file.mimeType === 'audio/ogg' ? starts('OggS')
-              : file.mimeType === 'audio/mp4' ? starts('ftyp', 4)
-                : file.mimeType === 'audio/mpeg' ? starts('ID3') || header[0] === 255 && (header[1]! & 224) === 224
-                  : file.mimeType === 'audio/flac' ? starts('fLaC')
-                    : file.mimeType === 'audio/aac' ? header[0] === 0xff && (header[1]! & 0xf6) === 0xf0
-                      : ['audio/wav', 'audio/x-wav'].includes(file.mimeType) && starts('RIFF') && starts('WAVE', 8);
-  if (!valid) throw new AppError('INVALID_INPUT');
-}
-
 export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
   const shutdown = new AbortController();
   const signal = AbortSignal.any([deps.signal, shutdown.signal]);
@@ -456,7 +429,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
           if (retry && !control && attempt < 2 && wait <= 60_000) continue;
           throw new AppError('RATE_LIMITED');
         }
-        if (error instanceof GrammyError && error.error_code === 400 && error.description.startsWith('Bad Request: message is not modified')) return true as T;
+        if (isMessageNotModified(error)) return true as T;
         if (persistent && (!(error instanceof GrammyError) || error.error_code >= 500)) throw new AppError('OUTCOME_UNKNOWN');
         throwIfAborted(requestSignal);
         throw new AppError(error instanceof GrammyError && error.error_code === 403 ? 'FORBIDDEN' : 'UNAVAILABLE');
@@ -1086,8 +1059,10 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
   };
 
   async function download(file: AiCapturedFile, turnSignal: AbortSignal): Promise<Uint8Array> {
+    const maxBytes = maxUploadBytes();
     return downloadTelegramAiFile(bot, deps.token, file, AbortSignal.any([signal, turnSignal]), {
-      fetch: deps.fetch, getFile: (id, request) => api(s => bot.api.getFile(id, s), request), validate: validateFile, maxBytes: maxUploadBytes(),
+      fetch: deps.fetch, getFile: (id, request) => api(s => bot.api.getFile(id, s), request),
+      validate: (item, data) => validateAiFile(item, data, maxBytes), maxBytes,
     });
   }
   deps.ai?.attachTelegram(delivery, (file, turnSignal) => track(download(file, turnSignal)));
@@ -1544,7 +1519,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
   }
 
   return {
-    command, input, context, observeChatActivity,
+    command, input, observeChatActivity,
     suspendInput(ctx: Context): void {
       const message = ctx.update.message ?? ctx.callbackQuery?.message;
       if (message && sessionKey(ctx) && message.chat.type !== 'channel' && (message.chat.type !== 'private' || message.chat.id === ctx.from?.id)) suspendInput(context(ctx));
@@ -1593,14 +1568,14 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       let invocation: InvocationContext | undefined;
       let code: string | undefined;
       let claimed = false;
+      const allowAnonymous = (value: Controls, owner: { userId: number }) => invocation!.chat.type !== 'private'
+        && deps.access.isAllowed(invocation!.chat.id) && isAnonymousActorId(owner.userId)
+        && (Boolean(value.choice) || value.items.every(item => !item.confirmation));
       try {
         invocation = context(ctx);
         const match = /^mk:ai:([a-f0-9]{24}):(\d{1,10}):(\d{1,2})$/.exec(ctx.callbackQuery.data);
         const message = ctx.callbackQuery.message;
         if (!match || !message || message.from?.id !== ctx.me.id) throw new AppError('CONFIRMATION_EXPIRED');
-        const allowAnonymous = (value: Controls, owner: { userId: number }) => invocation!.chat.type !== 'private'
-          && deps.access.isAllowed(invocation!.chat.id) && isAnonymousActorId(owner.userId)
-          && (Boolean(value.choice) || value.items.every(item => !item.confirmation));
         panel = panels.get(match[1]!, { ...binding(invocation), messageId: message.message_id }, allowAnonymous);
         if (panel.value.signal?.aborted) throw new AppError('CONFIRMATION_EXPIRED');
         if ((panel.value.generation ?? 0) !== Number(match[2])) throw new AppError('CONFIRMATION_EXPIRED');
@@ -1616,9 +1591,6 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       }, s), signal, false, true).catch(() => undefined);
       if (code || !claimed || !panel || !control || !invocation) return true;
       try {
-        const allowAnonymous = (value: Controls, owner: { userId: number }) => invocation!.chat.type !== 'private'
-          && deps.access.isAllowed(invocation!.chat.id) && isAnonymousActorId(owner.userId)
-          && (Boolean(value.choice) || value.items.every(item => !item.confirmation));
         panels.get(panel.id, { ...binding(invocation), messageId: ctx.callbackQuery.message!.message_id }, allowAnonymous);
         if (panel.value.signal?.aborted || !panel.value.items.includes(control)) return true;
         if (panel.value.choice) {

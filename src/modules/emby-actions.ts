@@ -58,6 +58,13 @@ export function registerEmbyActions(
     execute: (_input, context) => service.testConnection(context.signal),
   });
 
+  const cachePoster = async (context: InvocationContext, posterUrl: string | undefined) => {
+    if (context.source !== 'ai' || !options.cacheArtifact || !posterUrl) return undefined;
+    const poster = await service.fetchPoster(posterUrl, context.signal);
+    if (!poster) return undefined;
+    try { return await options.cacheArtifact(context, poster); } catch { return undefined; }
+  };
+
   executor.register({
     ...member,
     id: 'emby.search',
@@ -68,16 +75,7 @@ export function registerEmbyActions(
     aiDescription: 'Search movies and TV shows on the configured Emby request portal. Returns title, year, type, rating, posterUrl, and status: "not_in_library" means NOT in Emby yet and CAN be requested via emby.subscribe; "in_library" means already in Emby; "requested" means already queued; "partial" means some TV seasons are missing (check emby.seasons). When called by AI, caches the top match poster as an owned reference (poster) and attaches it for visual inspection when supported—call ai.files.deliver with poster.reference to send it to the chat.',
     execute: async (input, context) => {
       const result = await service.search(context, input.keyword, input.limit);
-      let cachedPoster: { reference: string; name: string; mimeType: string; size: number; expiresAt?: string } | undefined;
-      if (context.source === 'ai' && options.cacheArtifact) {
-        const posterUrl = result.items.find(item => item.posterUrl)?.posterUrl;
-        if (posterUrl) {
-          const poster = await service.fetchPoster(posterUrl, context.signal);
-          if (poster) {
-            try { cachedPoster = await options.cacheArtifact(context, poster); } catch { cachedPoster = undefined; }
-          }
-        }
-      }
+      const cachedPoster = await cachePoster(context, result.items.find(item => item.posterUrl)?.posterUrl);
       return cachedPoster ? { ...result, poster: cachedPoster } : result;
     },
   });
@@ -92,16 +90,7 @@ export function registerEmbyActions(
     aiDescription: 'Fetch currently popular/recommended movies and TV series from the Emby request portal, including posterUrl and status ("not_in_library" = not yet in Emby, can request; "in_library" = already in Emby; "requested" = already queued; "partial" = missing some seasons). When called by AI, caches the lead poster as an owned reference (poster) and attaches it for visual inspection when supported—call ai.files.deliver with poster.reference to send it to the chat.',
     execute: async (input, context) => {
       const result = await service.recommend(context, input.limit);
-      let cachedPoster: { reference: string; name: string; mimeType: string; size: number; expiresAt?: string } | undefined;
-      if (context.source === 'ai' && options.cacheArtifact) {
-        const posterUrl = result.movies.find(item => item.posterUrl)?.posterUrl ?? result.tvs.find(item => item.posterUrl)?.posterUrl;
-        if (posterUrl) {
-          const poster = await service.fetchPoster(posterUrl, context.signal);
-          if (poster) {
-            try { cachedPoster = await options.cacheArtifact(context, poster); } catch { cachedPoster = undefined; }
-          }
-        }
-      }
+      const cachedPoster = await cachePoster(context, result.movies.find(item => item.posterUrl)?.posterUrl ?? result.tvs.find(item => item.posterUrl)?.posterUrl);
       return cachedPoster ? { ...result, poster: cachedPoster } : result;
     },
   });

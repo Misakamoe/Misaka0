@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { GrammyError, InlineKeyboard, InputFile, type Bot, type Context } from 'grammy';
+import { InlineKeyboard, InputFile, type Bot, type Context } from 'grammy';
 import type { Message } from 'grammy/types';
 import { z } from 'zod';
 import type { ActionResult, Confirmation, Locale } from '../../shared/schemas/index.js';
@@ -12,7 +12,7 @@ import { AppError, safeError } from '../errors.js';
 import { translator } from '../i18n.js';
 import type { ModerationService } from '../modules/moderation.js';
 import type { ModerationMessage } from '../modules/moderation-port.js';
-import { telegramCall, telegramSignal, type ApiHealth } from './effects.js';
+import { isMessageNotModified, telegramCall, telegramSignal, type ApiHealth } from './effects.js';
 import { moderationReceiptText } from './moderation-effects.js';
 import { PanelStore, type Panel, type PanelBinding } from './panels.js';
 import { panelContent, richButtonRows } from './rich.js';
@@ -159,7 +159,7 @@ export function createModerationAdapter(bot: Bot, options: {
       await panels.render(panel, async () => {
         try { await telegramCall(health, signal, () => bot.api.editMessageText(panel.binding.chatId, panel.messageId!, rich,
           { reply_markup: { inline_keyboard: [] } }, telegramSignal(signal))); }
-        catch (error) { if (!(error instanceof GrammyError && error.error_code === 400 && error.description.startsWith('Bad Request: message is not modified'))) throw error; }
+        catch (error) { if (!isMessageNotModified(error)) throw error; }
       });
     } else {
       const message = await telegramCall(health, signal, () => bot.api.sendRichMessage(panel.binding.chatId, rich, {
@@ -406,7 +406,7 @@ export function createModerationAdapter(bot: Bot, options: {
         if (membership.chat.type !== 'supergroup') return true;
         if (!access.isAllowed(membership.chat.id)) await service.invalidateGroup(membership.chat.id);
         else await service.membership({ chatId: membership.chat.id, userId: membership.new_chat_member.user.id,
-          actorId: membership.from.id, updateId: ctx.update.update_id, status: membership.new_chat_member.status });
+          actorId: membership.from.id, updateId: ctx.update.update_id });
         return true;
       }
       const request = ctx.update.chat_join_request;
@@ -446,6 +446,5 @@ export function createModerationAdapter(bot: Bot, options: {
       if (ctx.from && !ctx.from.is_bot && ctx.chat?.type === 'supergroup') await panels.closeOwned(binding(ctx).key, 'cancelled');
     },
     async stop(): Promise<void> { stopped = true; await panels.stop(); },
-    panels,
   };
 }

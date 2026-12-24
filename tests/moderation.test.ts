@@ -189,7 +189,7 @@ describe('moderation authority and manual management', () => {
     const f = await fixture(); await f.service.manage(f.actor(), { operation: 'mute', userId: 10, seconds: 300 });
     const mute = (await f.disk()).mutes[0]!;
     f.members.set(10, { id: 10, bot: false, status: 'restricted', present: true, rights: noRights, permissions: mute.permissions, untilDate: mute.untilDate });
-    await f.service.membership({ chatId: -100, userId: 10, actorId: 999, updateId: 90, status: 'restricted' });
+    await f.service.membership({ chatId: -100, userId: 10, actorId: 999, updateId: 90 });
     expect(await f.service.manage(f.actor(), { operation: 'unmute', userId: 10 })).toMatchObject({ result: 'done' });
     expect(f.effects.restrict.mock.calls[1]?.[2]).toEqual({ can_send_messages: true, can_send_photos: true });
   });
@@ -250,7 +250,7 @@ describe('literal rules and one-shot policy effects', () => {
   it('does not disable unrelated features when only bot pin rights change', async () => {
     const f = await fixture(); await f.configure({ listening: true, rules: { enabled: true, keywordGroups: [['spam']] } });
     f.members.get(999)!.rights = { ...allRights, pin: false };
-    await f.service.membership({ chatId: -100, userId: 999, actorId: 2, updateId: 100, status: 'administrator' });
+    await f.service.membership({ chatId: -100, userId: 999, actorId: 2, updateId: 100 });
     expect(f.service.snapshot(-100).paused).toBe(false); await f.service.observe(f.message({ text: 'spam' })); expect(f.effects.kick).toHaveBeenCalledTimes(1);
   });
   it('keeps a durable policy grant stable across locale-only settings changes', async () => {
