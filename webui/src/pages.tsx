@@ -236,7 +236,7 @@ export function StatusPage({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: st
   const aiTotalTokens = data.ai ? data.ai.inputTokens + data.ai.outputTokens : 0;
   const errorCount = data.apiErrorCount ?? (data.lastApiError ? 1 : 0);
   return <>
-    {exportError && <p className="notice error" role="alert">{t(`common:errors.${exportError}`)}</p>}
+    {exportError && <TransientStatus variant="error" onDismiss={() => setExportError(undefined)}>{t(`common:errors.${exportError}`)}</TransientStatus>}
     <section className={`status-bento${data.ai ? '' : ' status-bento-compact'}`} aria-label={t('nav.status')}>
       <div className="bento-card bento-hero">
         <div className="term-head">
@@ -369,7 +369,10 @@ export function GroupsPage({ onDirty, timeZone = DEFAULT_BOT_TIME_ZONE }: { onDi
   }
   if (!data) return <Loading error={loadError} retry={refresh} />;
   return <>
-    {error && <div className="notice error" role="alert"><p>{t(error === 'chatId' ? 'groups.invalidId' : `common:errors.${error}`)}</p>{error === 'CONFLICT' && <button onClick={() => { setError(undefined); refresh(); }}>{t('state.reload')}</button>}</div>}
+    {error && <TransientStatus variant="error" onDismiss={() => setError(undefined)}
+      action={error === 'CONFLICT' ? <button type="button" onClick={() => { setError(undefined); refresh(); }}>{t('state.reload')}</button> : undefined}>
+      {t(error === 'chatId' ? 'groups.invalidId' : `common:errors.${error}`)}
+    </TransientStatus>}
     {notice && <TransientStatus delay={notice === 'groups.partial' ? 8000 : 5000}>{t(notice)}</TransientStatus>}
     <form className="authorize-form" noValidate onSubmit={(event) => {
       event.preventDefault();
@@ -552,7 +555,10 @@ function LanguageSettings({ onDirty, onSaved }: { onDirty(value: boolean): void;
         <h2 id="language-settings-title">{t('settings.languageCardTitle')}</h2>
         <p className="help">{t('settings.languageCardDescription')}</p>
       </div>
-      {error && <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p>{error === 'CONFLICT' && <button type="button" onClick={() => setVersion(v => v + 1)}>{t('common:actions.refresh')}</button>}</div>}
+      {error && <TransientStatus variant="error" onDismiss={() => setError(undefined)}
+        action={error === 'CONFLICT' ? <button type="button" onClick={() => setVersion(v => v + 1)}>{t('common:actions.refresh')}</button> : undefined}>
+        {t(`common:errors.${error}`)}
+      </TransientStatus>}
       {saved && <TransientStatus delay={8000}>{t(preference.menuSynced ? 'state.saved' : 'preferences.menuPending')}</TransientStatus>}
       <div className="ai-form-grid">
         <div>

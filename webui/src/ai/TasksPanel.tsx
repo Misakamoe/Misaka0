@@ -369,7 +369,7 @@ export function TasksPanel({
     const title = draft.id ? t('ai.tasks.editTitle') : t('ai.tasks.newTitle');
     return <section aria-label={title}>
       <SubpageHeader title={title} disabled={busy} onBack={closeDraft} />
-      {error && <p className="notice error" role="alert">{error.includes(' ') || /[\u4e00-\u9fff]/.test(error) ? error : t(`common:errors.${error}`)}</p>}
+      {error && <TransientStatus variant="error" onDismiss={() => setError(undefined)}>{error.includes(' ') || /[\u4e00-\u9fff]/.test(error) ? error : t(`common:errors.${error}`)}</TransientStatus>}
       <form className="ai-form-card" noValidate onSubmit={e => void handleSubmit(e)}>
         <div className="ai-form-grid">
           <div>
@@ -478,13 +478,27 @@ export function TasksPanel({
           </div>
         </div>
 
-        <div className="form-footer" data-dirty="true">
-          <span className="help">{t('state.unsaved')}</span>
-          <div className="ai-pill-row">
-            <button type="button" disabled={busy} onClick={closeDraft}>{t('common:actions.cancel')}</button>
-            <button type="submit" className="primary" disabled={disabled || busy}>{t('common:actions.save')}</button>
-          </div>
-        </div>
+        {(() => {
+          const triggerReady = draft.triggerKind === 'daily'
+            ? Boolean(draft.time.trim())
+            : draft.triggerKind === 'weekly'
+              ? Boolean(draft.time.trim() && draft.days.length)
+              : draft.triggerKind === 'interval'
+                ? Boolean(draft.minutes.trim())
+                : draft.triggerKind === 'cron'
+                  ? Boolean(draft.cron.trim())
+                  : draft.triggerKind === 'once'
+                    ? Boolean(draft.onceAt.trim())
+                    : Boolean(draft.cooldownMinutes.trim());
+          const taskReady = Boolean(draft.title.trim() && draft.instruction.trim() && triggerReady);
+          return <div className="form-footer" data-dirty={taskReady ? 'true' : undefined}>
+            <span className="help">{taskReady ? t('state.unsaved') : ''}</span>
+            <div className="ai-pill-row">
+              <button type="button" disabled={busy} onClick={closeDraft}>{t('common:actions.cancel')}</button>
+              <button type="submit" className="primary" disabled={disabled || busy}>{t('common:actions.save')}</button>
+            </div>
+          </div>;
+        })()}
       </form>
       {confirmDialog}
     </section>;
@@ -502,7 +516,7 @@ export function TasksPanel({
       </button>
     </div>
 
-    {error && <p className="notice error" role="alert">{error.includes(' ') || /[\u4e00-\u9fff]/.test(error) ? error : t(`common:errors.${error}`)}</p>}
+    {error && <TransientStatus variant="error" onDismiss={() => setError(undefined)}>{error.includes(' ') || /[\u4e00-\u9fff]/.test(error) ? error : t(`common:errors.${error}`)}</TransientStatus>}
     {notice && <TransientStatus>{notice}</TransientStatus>}
 
     {loading ? <p className="loading" role="status">{t('state.loading')}</p>

@@ -1,15 +1,65 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 
-export function TransientStatus({ children, delay = 5000, style }: {
-  children: string;
+function ensureToastRoot(): HTMLElement {
+  let root = document.getElementById('misaka-toast-stack');
+  if (!root) {
+    root = document.createElement('div');
+    root.id = 'misaka-toast-stack';
+    root.className = 'toast-stack';
+    document.body.appendChild(root);
+  }
+  return root;
+}
+
+export function TransientStatus({
+  children,
+  delay,
+  variant = 'info',
+  action,
+  onDismiss,
+}: {
+  children: ReactNode;
   delay?: number;
-  style?: CSSProperties;
+  variant?: 'info' | 'error';
+  action?: ReactNode;
+  onDismiss?(): void;
 }) {
   const [visible, setVisible] = useState(true);
+  const timeoutMs = delay ?? (variant === 'error' ? 7500 : 5000);
+  const contentKey = typeof children === 'string' ? children : undefined;
+
   useEffect(() => {
     setVisible(true);
-    const timer = window.setTimeout(() => setVisible(false), delay);
+    if (timeoutMs <= 0) return;
+    const timer = window.setTimeout(() => {
+      setVisible(false);
+      onDismiss?.();
+    }, timeoutMs);
     return () => window.clearTimeout(timer);
-  }, [children, delay]);
-  return visible ? <p role="status" className="notice" style={style}>{children}</p> : null;
+  }, [contentKey, children, timeoutMs, variant, onDismiss]);
+
+  if (!visible || typeof document === 'undefined') return null;
+
+  return createPortal(
+    <div
+      role={variant === 'error' ? 'alert' : 'status'}
+      className={variant === 'error' ? 'toast error' : 'toast'}
+    >
+      <div className="toast-body">{children}</div>
+      {action && <div className="toast-action">{action}</div>}
+      <button
+        type="button"
+        className="toast-close"
+        aria-label="Close"
+        onClick={() => {
+          setVisible(false);
+          onDismiss?.();
+        }}
+      >
+        ×
+      </button>
+    </div>,
+    ensureToastRoot(),
+  );
 }

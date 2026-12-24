@@ -6,6 +6,7 @@ import { errorCode, query, uniqueSuffixedId } from '../api';
 import { MiuixSelect } from '../MiuixSelect';
 import { NumberInput } from '../NumberInput';
 import { SubpageHeader, useCaptureSubpageScroll } from '../Subpage';
+import { TransientStatus } from '../TransientStatus';
 
 const inputCaps = ['text', 'image', 'audio', 'document'] as const;
 const outputCaps = ['text', 'image', 'audio', 'file'] as const;
@@ -245,7 +246,7 @@ export function PresetPanel({
     return <section aria-label={title}>
       <SubpageHeader title={title} disabled={disabled} onBack={closeEditor} />
       <form className="ai-form-card" noValidate onSubmit={event => void submitEditor(event)}>
-        {formError && <p role="alert" className="notice error">{formError}</p>}
+        {formError && <TransientStatus variant="error" onDismiss={() => setFormError(undefined)}>{formError}</TransientStatus>}
         <div className="ai-form-grid">
           <div>
             <label htmlFor="ai-preset-id">{t('ai.presets.id')}</label>
@@ -355,13 +356,16 @@ export function PresetPanel({
           </div>
         </div>
 
-        <div className="form-footer" data-dirty="true">
-          <span className="help">{t('state.unsaved')}</span>
-          <div className="ai-pill-row">
-            <button type="button" disabled={disabled} onClick={closeEditor}>{t('common:actions.cancel')}</button>
-            <button type="submit" className="primary" disabled={disabled}>{t('common:actions.save')}</button>
-          </div>
-        </div>
+        {(() => {
+          const presetReady = Boolean(id.trim() && providerId.trim() && model.trim());
+          return <div className="form-footer" data-dirty={presetReady ? 'true' : undefined}>
+            <span className="help">{presetReady ? t('state.unsaved') : ''}</span>
+            <div className="ai-pill-row">
+              <button type="button" disabled={disabled} onClick={closeEditor}>{t('common:actions.cancel')}</button>
+              <button type="submit" className="primary" disabled={disabled}>{t('common:actions.save')}</button>
+            </div>
+          </div>;
+        })()}
       </form>
     </section>;
   }
@@ -372,7 +376,7 @@ export function PresetPanel({
       <button type="button" className="primary" disabled={disabled || !settings.providers.length || settings.presets.length >= 64} onClick={startNew}>{t('ai.presets.add')}</button>
     </div>
 
-    {formError && <p role="alert" className="notice error">{formError}</p>}
+    {formError && <TransientStatus variant="error" onDismiss={() => setFormError(undefined)}>{formError}</TransientStatus>}
     {!settings.providers.length && <p className="notice">{t('ai.presets.needProvider')}</p>}
 
     {!settings.presets.length ? <div className="empty-state">

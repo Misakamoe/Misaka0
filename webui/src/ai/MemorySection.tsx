@@ -142,11 +142,11 @@ export function MemorySection({
   const locked = disabled || mutating;
   const closeEditor = () => { setEditing(null); setError(undefined); };
 
-  const errorBanner = error && <p role="alert" className="notice error">
+  const errorBanner = error && <TransientStatus variant="error" onDismiss={() => setError(undefined)}>
     {error === 'INVALID_NAME' ? t('ai.memory.invalidName')
       : error === 'INVALID_TEXT' ? t('ai.memory.invalidText')
       : t(`common:errors.${error}`)}
-  </p>;
+  </TransientStatus>;
 
   if (editing !== null) {
     const title = t(editing === 'new' ? 'ai.memory.createTitle' : 'ai.memory.editTitle');
@@ -173,13 +173,16 @@ export function MemorySection({
             <p className="help">{t('ai.memory.charCount', { count: text.length, max: 16_384 })}</p>
           </div>
         </div>
-        <div className="form-footer" data-dirty="true">
-          <span className="help">{t('state.unsaved')}</span>
-          <div className="ai-pill-row">
-            <button type="button" disabled={locked} onClick={closeEditor}>{t('common:actions.cancel')}</button>
-            <button type="submit" className="primary" disabled={locked}>{t('common:actions.save')}</button>
-          </div>
-        </div>
+        {(() => {
+          const memoryReady = Boolean(name.trim() && text.trim());
+          return <div className="form-footer" data-dirty={memoryReady ? 'true' : undefined}>
+            <span className="help">{memoryReady ? t('state.unsaved') : ''}</span>
+            <div className="ai-pill-row">
+              <button type="button" disabled={locked} onClick={closeEditor}>{t('common:actions.cancel')}</button>
+              <button type="submit" className="primary" disabled={locked}>{t('common:actions.save')}</button>
+            </div>
+          </div>;
+        })()}
       </form>
     </section>;
   }

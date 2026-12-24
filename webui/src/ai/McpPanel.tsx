@@ -633,7 +633,7 @@ export function McpPanel({
         disabled={busy}
         onBack={() => { setShowJsonImport(false); setParsedImport(undefined); setJsonError(undefined); setError(undefined); }}
       />
-      {error && <div role="alert" className="notice error"><p>{t(`common:errors.${error}`)}</p></div>}
+      {error && <TransientStatus variant="error" onDismiss={() => setError(undefined)}>{t(`common:errors.${error}`)}</TransientStatus>}
       {notice && <TransientStatus>{notice}</TransientStatus>}
       <div className="ai-form-card">
         <textarea className="mono" rows={10} value={jsonText} disabled={locked}
@@ -673,7 +673,7 @@ export function McpPanel({
         disabled={busy || Boolean(pendingDiscover)}
         onBack={() => { setEditor(undefined); setError(undefined); }}
       />
-      {error && <div role="alert" className="notice error"><p>{t(`common:errors.${error}`)}</p></div>}
+      {error && <TransientStatus variant="error" onDismiss={() => setError(undefined)}>{t(`common:errors.${error}`)}</TransientStatus>}
       {notice && <TransientStatus>{notice}</TransientStatus>}
       <div className="ai-form-card">
         <div className="ai-form-grid">
@@ -808,12 +808,18 @@ export function McpPanel({
           </div>
         </div>}
 
-        <div className="form-footer" data-dirty="true">
-          <span className="help">{t('state.unsaved')}</span>
+        <div className="ai-pill-row" style={{ marginTop: 14 }}>
+          <button type="button" disabled={locked || !editor.id.trim() || (editor.transport === 'stdio' ? !editor.command.trim() : !editor.endpoint.trim())}
+            onClick={() => { void saveDraftAndDiscover(editor); }}>
+            {t('ai.mcp.discoverTools')}
+          </button>
+        </div>
+
+        <div className="form-footer" data-dirty={editor.id.trim() && (editor.transport === 'stdio' ? editor.command.trim() : editor.endpoint.trim()) ? 'true' : undefined}>
+          <span className="help">{editor.id.trim() && (editor.transport === 'stdio' ? editor.command.trim() : editor.endpoint.trim()) ? t('state.unsaved') : ''}</span>
           <div className="ai-pill-row">
-            <button type="button" disabled={locked || !editor.id.trim() || (editor.transport === 'stdio' ? !editor.command.trim() : !editor.endpoint.trim())}
-              onClick={() => { void saveDraftAndDiscover(editor); }}>
-              {t('ai.mcp.discoverTools')}
+            <button type="button" disabled={locked} onClick={() => { setEditor(undefined); setError(undefined); }}>
+              {t('common:actions.cancel')}
             </button>
             <button type="button" disabled={locked || !editor.id.trim() || (editor.transport === 'stdio' ? !editor.command.trim() : !editor.endpoint.trim())}
               onClick={() => { void saveEditor(false); }}>
@@ -846,10 +852,10 @@ export function McpPanel({
       </div>
     </div>
 
-    {error && <div role="alert" className="notice error">
-      <p>{t(`common:errors.${error}`)}</p>
-      {!status && available && <button type="button" onClick={() => setVersion(v => v + 1)}>{t('common:actions.retry')}</button>}
-    </div>}
+    {error && <TransientStatus variant="error" onDismiss={() => setError(undefined)}
+      action={!status && available ? <button type="button" onClick={() => setVersion(v => v + 1)}>{t('common:actions.retry')}</button> : undefined}>
+      {t(`common:errors.${error}`)}
+    </TransientStatus>}
     {notice && <TransientStatus>{notice}</TransientStatus>}
     {available && !status && !error && <p role="status" className="help">{t('state.loading')}</p>}
 

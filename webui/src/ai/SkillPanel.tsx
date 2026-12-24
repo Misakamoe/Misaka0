@@ -290,7 +290,7 @@ export function SkillPanel({
         disabled={busy || Boolean(pendingInstall)}
         onBack={() => { setShowImport(false); setPreview(undefined); setError(undefined); }}
       />
-      {error && <div role="alert" className="notice error"><p>{t(`common:errors.${error}`)}</p></div>}
+      {error && <TransientStatus variant="error" onDismiss={() => setError(undefined)}>{t(`common:errors.${error}`)}</TransientStatus>}
       <div className="ai-form-card">
         <div className="ai-tabs" role="tablist" style={{ marginBottom: 12 }}>
           {(['url', 'paste', 'file'] as const).map(mode => (
@@ -394,10 +394,10 @@ export function SkillPanel({
       </div>
     </div>
 
-    {error && <div role="alert" className="notice error">
-      <p>{t(`common:errors.${error}`)}</p>
-      {!status && available && <button type="button" onClick={() => setVersion(v => v + 1)}>{t('common:actions.retry')}</button>}
-    </div>}
+    {error && <TransientStatus variant="error" onDismiss={() => setError(undefined)}
+      action={!status && available ? <button type="button" onClick={() => setVersion(v => v + 1)}>{t('common:actions.retry')}</button> : undefined}>
+      {t(`common:errors.${error}`)}
+    </TransientStatus>}
     {notice && <TransientStatus>{notice}</TransientStatus>}
     {available && !status && !error && <p role="status" className="help">{t('state.loading')}</p>}
 

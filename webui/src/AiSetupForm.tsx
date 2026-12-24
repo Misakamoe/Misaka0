@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { aiProtocolSchema, type AiProtocol } from '../../shared/schemas/ai';
 import { aiPersonalSetupSchema, type AiPersonalSetup } from '../../shared/schemas/ai-admin';
 import { MiuixSelect } from './MiuixSelect';
+import { TransientStatus } from './TransientStatus';
 
 const services = {
   openai: { protocol: 'openai-responses', baseUrl: 'https://api.openai.com/v1' },
@@ -75,7 +76,7 @@ export function AiSetupForm({ revision, disabled, clearSensitive, onDirty, onSav
         <div className="schema-field"><label htmlFor="ai-setup-key">{t('ai.setup.apiKey')}</label><input ref={secret} id="ai-setup-key" type="password" maxLength={16_384} autoComplete="new-password" aria-describedby="ai-setup-key-help" onChange={event => { setSecretDirty(Boolean(event.target.value)); setInvalid([]); }} /><p id="ai-setup-key-help" className="help">{t('ai.writeOnly')}</p></div>
         <div className="schema-field"><label htmlFor="ai-setup-model">{t('ai.setup.model')}</label><input id="ai-setup-model" value={model} maxLength={256} onChange={event => { setModel(event.target.value); setInvalid([]); }} /><p className="help">{t('ai.setup.modelHelp')}</p></div>
         <p className="help">{t('ai.setup.consent')}</p>
-        {invalid.length > 0 && <p role="alert" className="notice error">{t('state.validation')} {invalid.map(field => t(`ai.setup.validation.${field}`, { defaultValue: t('state.fieldError') })).join(', ')}</p>}
+        {invalid.length > 0 && <TransientStatus variant="error" onDismiss={() => setInvalid([])}>{t('state.validation')} {invalid.map(field => t(`ai.setup.validation.${field}`, { defaultValue: t('state.fieldError') })).join(', ')}</TransientStatus>}
         <div className="button-row"><button type="button" disabled={!dirty} onClick={() => { choose('openai'); setModelsByService({}); }}>{t('ai.setup.reset')}</button><button type="submit" className="primary" disabled={!model || !secretDirty || !baseUrl}>{t('ai.setup.save')}</button></div>
       </fieldset>
     </form>

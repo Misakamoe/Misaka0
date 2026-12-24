@@ -331,7 +331,7 @@ export function ProviderPanel({
         <div className="ai-preset-chips" role="group" aria-label={t('ai.setup.service')}>
           {templates.map(item => <button key={item.key} type="button" disabled={disabled || testing} onClick={() => applyTemplate(item)}>{t(`ai.setup.services.${item.key}`)}</button>)}
         </div>
-        {formError && <p role="alert" className="notice error">{formError}</p>}
+        {formError && <TransientStatus variant="error" onDismiss={() => setFormError(undefined)}>{formError}</TransientStatus>}
         <div className="ai-form-grid">
           <div>
             <label htmlFor="ai-provider-id">{t('ai.providers.id')}</label>
@@ -416,19 +416,26 @@ export function ProviderPanel({
           </button>
         </div>
         {testResult && (testResult.ok
-          ? <TransientStatus style={{ marginTop: 12, marginBottom: 0 }}>{t('ai.providers.testOk', { ms: testResult.latencyMs })}</TransientStatus>
-          : <p role="alert" className="notice error" style={{ marginTop: 12, marginBottom: 0 }}>{t('ai.providers.testFailed', {
+          ? <TransientStatus>{t('ai.providers.testOk', { ms: testResult.latencyMs })}</TransientStatus>
+          : <TransientStatus variant="error" onDismiss={() => setTestResult(undefined)}>{t('ai.providers.testFailed', {
               reason: t(`common:errors.${testResult.errorCode ?? 'UNAVAILABLE'}`),
               status: testResult.status ? ` (HTTP ${testResult.status})` : '',
-            })}</p>)}
+            })}</TransientStatus>)}
 
-        <div className="form-footer" data-dirty="true">
-          <span className="help">{t('state.unsaved')}</span>
-          <div className="ai-pill-row">
-            <button type="button" disabled={disabled || testing} onClick={closeEditor}>{t('common:actions.cancel')}</button>
-            <button type="submit" className="primary" disabled={disabled || testing}>{t('common:actions.save')}</button>
-          </div>
-        </div>
+        {(() => {
+          const providerReady = Boolean(
+            id.trim()
+            && baseUrl.trim()
+            && (credMode === 'env' ? (credName.trim() || id.trim()) : (hasTypedKey || Boolean(existingCred?.hasValue) || clearVaultKey)),
+          );
+          return <div className="form-footer" data-dirty={providerReady ? 'true' : undefined}>
+            <span className="help">{providerReady ? t('state.unsaved') : ''}</span>
+            <div className="ai-pill-row">
+              <button type="button" disabled={disabled || testing} onClick={closeEditor}>{t('common:actions.cancel')}</button>
+              <button type="submit" className="primary" disabled={disabled || testing}>{t('common:actions.save')}</button>
+            </div>
+          </div>;
+        })()}
       </form>
     </section>;
   }
@@ -439,7 +446,7 @@ export function ProviderPanel({
       <button type="button" className="primary" disabled={disabled || settings.providers.length >= 16} onClick={() => startNew()}>{t('ai.providers.add')}</button>
     </div>
 
-    {formError && <p role="alert" className="notice error">{formError}</p>}
+    {formError && <TransientStatus variant="error" onDismiss={() => setFormError(undefined)}>{formError}</TransientStatus>}
 
     {!settings.providers.length ? <div className="empty-state">
       <p>{t('ai.providers.empty')}</p>

@@ -711,6 +711,68 @@ details > summary + * {
 }
 .notice p:last-child { margin-bottom: 0; }
 .notice.error { background: var(--danger-soft); border-color: rgba(194, 79, 71, .28); }
+.toast-stack {
+  position: fixed;
+  top: calc(14px + var(--safe-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 70;
+  width: min(520px, calc(100vw - 24px - var(--safe-left) - var(--safe-right)));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+.toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 4px 14px 4px 14px;
+  border: 1px solid var(--glass-border-hover);
+  border-left: 3px solid var(--accent-hi);
+  background: rgba(6, 20, 38, .94);
+  color: var(--text);
+  font-size: .85rem;
+  line-height: 1.45;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .48), 0 0 18px rgba(62, 168, 255, .18);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+  animation: toast-in .22s cubic-bezier(.22, 1, .36, 1) both;
+}
+.toast.error {
+  border-color: rgba(240, 108, 108, .55);
+  border-left-color: var(--danger);
+  background: rgba(36, 10, 16, .95);
+  color: #ffdce0;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .52), 0 0 18px rgba(240, 108, 108, .22);
+}
+.toast-body { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.toast-action { flex-shrink: 0; display: flex; align-items: center; }
+.toast-action button { min-height: 30px; padding: 4px 10px; font-size: .78rem; }
+.toast-close {
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  box-shadow: none;
+  font-size: 1.1rem;
+  line-height: 1;
+}
+.toast-close:hover { background: rgba(255, 255, 255, .08); color: var(--text); transform: none; box-shadow: none; }
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(-10px) scale(.98); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast { animation: none; }
+}
 .error-text { color: var(--danger); font-size: .83rem; }
 .loading { padding: 48px 0; color: var(--muted); }
 

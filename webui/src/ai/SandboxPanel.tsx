@@ -471,10 +471,10 @@ export function SandboxPanel({
       </div>
     </div>
 
-    {error && <div className="notice error" role="alert">
-      <p>{t(`common:errors.${error}`)}</p>
-      {error === 'CONFLICT' && <button type="button" onClick={() => setVersion(v => v + 1)}>{t('common:actions.refresh')}</button>}
-    </div>}
+    {error && <TransientStatus variant="error" onDismiss={() => setError(undefined)}
+      action={error === 'CONFLICT' ? <button type="button" onClick={() => setVersion(v => v + 1)}>{t('common:actions.refresh')}</button> : undefined}>
+      {t(`common:errors.${error}`)}
+    </TransientStatus>}
     {saved && <TransientStatus>{t('state.saved')}</TransientStatus>}
     {keyGenerated && <TransientStatus>{t('ai.sandbox.sshKeyGenerated')}</TransientStatus>}
     {pubKeyCopied && <TransientStatus>{t('ai.sandbox.sshPublicKeyCopied')}</TransientStatus>}
@@ -496,7 +496,7 @@ export function SandboxPanel({
     </div>}
 
     <form className="ai-form-card" onSubmit={e => void save(e)}>
-      {formError && <p className="notice error" role="alert">{formError}</p>}
+      {formError && <TransientStatus variant="error" onDismiss={() => setFormError(undefined)}>{formError}</TransientStatus>}
       <div className="ai-form-grid">
         <div className="full">
           <div className="ai-check-row">
@@ -703,13 +703,24 @@ export function SandboxPanel({
         </div>
       </details>}
 
-      {dirty && <div className="form-footer" data-dirty="true">
-        <span className="help">{t('state.unsaved')}</span>
-        <div className="ai-pill-row">
-          <button type="button" disabled={locked} onClick={() => applyConfig(config)}>{t('common:actions.cancel')}</button>
-          <button type="submit" className="primary" disabled={locked}>{t('common:actions.save')}</button>
-        </div>
-      </div>}
+      {dirty && (() => {
+        const sandboxReady = !enabled || (isSsh
+          ? Boolean(
+            sshHost.trim()
+            && sshUsername.trim()
+            && (sshAuthType === 'password'
+              ? (sshPassword.length > 0 || (config.hasSshPassword && !clearSshPassword))
+              : (sshPrivateKey.trim().length > 0 || (config.hasSshPrivateKey && !clearSshPrivateKey))),
+          )
+          : Boolean(sandboxName.trim() && (token.trim().length > 0 || (hasSavedTokenForProvider && !clearToken))));
+        return <div className="form-footer" data-dirty={sandboxReady ? 'true' : undefined}>
+          <span className="help">{sandboxReady ? t('state.unsaved') : ''}</span>
+          <div className="ai-pill-row">
+            <button type="button" disabled={locked} onClick={() => applyConfig(config)}>{t('common:actions.cancel')}</button>
+            <button type="submit" className="primary" disabled={locked}>{t('common:actions.save')}</button>
+          </div>
+        </div>;
+      })()}
     </form>
 
     {pending && <ConfirmDialog title={t('ai.confirmTitle')} danger busy={busy}

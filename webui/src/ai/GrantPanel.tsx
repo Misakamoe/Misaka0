@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AiGrant, AiSettings } from '../../../shared/schemas/ai';
 import { errorCode, query, uniqueSuffixedId } from '../api';
+import { TransientStatus } from '../TransientStatus';
 
 interface SubjectLabel { name?: string; username?: string }
 
@@ -106,7 +107,7 @@ export function GrantPanel({
   return <section aria-labelledby="ai-grants-heading">
     <h2 id="ai-grants-heading">{t('ai.grants.title')}</h2>
     <p className="help" style={{ marginBottom: 14 }}>{t('ai.grants.groupFollowHelp')}</p>
-    {formError && <p role="alert" className="notice error">{formError}</p>}
+    {formError && <TransientStatus variant="error" onDismiss={() => setFormError(undefined)}>{formError}</TransientStatus>}
 
     <form className="ai-form-card" noValidate onSubmit={event => void addGrant(event)}>
       <div className="ai-form-grid">

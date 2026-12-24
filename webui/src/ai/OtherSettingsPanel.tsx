@@ -9,6 +9,7 @@ import { errorCode, validHttps } from '../api';
 import { MiuixSelect } from '../MiuixSelect';
 import { NumberInput } from '../NumberInput';
 import { SecretClearButton } from '../SecretClearButton';
+import { TransientStatus } from '../TransientStatus';
 
 const CUSTOM_ENDPOINT = '__custom__';
 
@@ -318,7 +319,7 @@ export function OtherSettingsPanel({
 
   return <form noValidate onSubmit={event => void submit(event)}>
     <h2>{t('ai.other.title')}</h2>
-    {formError && <p role="alert" className="notice error">{formError}</p>}
+    {formError && <TransientStatus variant="error" onDismiss={() => setFormError(undefined)}>{formError}</TransientStatus>}
 
     <div className="ai-form-grid">
       <div>

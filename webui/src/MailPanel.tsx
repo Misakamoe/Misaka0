@@ -361,7 +361,7 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
             }
             onBack={() => setSelectedMessage(undefined)}
           />
-          {error && <p role="alert" className="notice error">{t(`common:errors.${error}`)}{errorFields?.length ? ` (${errorFields.join(', ')})` : ''}</p>}
+          {error && <TransientStatus variant="error" onDismiss={() => setError(undefined)}>{t(`common:errors.${error}`)}{errorFields?.length ? ` (${errorFields.join(', ')})` : ''}</TransientStatus>}
           <article className="ai-card">
             <div className="ai-card-meta" style={{ marginBottom: 14 }}>
               <span>{t('moduleConfig.mail.from')}: {selectedMessage.fromName ? `${selectedMessage.fromName} <${selectedMessage.fromAddress}>` : selectedMessage.fromAddress}</span>
@@ -400,7 +400,7 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
 
           <h2>{t('modules.mailName')}</h2>
           <p className="help">{t('moduleConfig.mail.help')}</p>
-          {error && <p role="alert" className="notice error">{t(`common:errors.${error}`)}{errorFields?.length ? ` (${errorFields.join(', ')})` : ''}</p>}
+          {error && <TransientStatus variant="error" onDismiss={() => setError(undefined)}>{t(`common:errors.${error}`)}{errorFields?.length ? ` (${errorFields.join(', ')})` : ''}</TransientStatus>}
           {saved && <TransientStatus>{t('state.saved')}</TransientStatus>}
 
           <div className="ai-tabs" role="tablist">

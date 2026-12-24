@@ -8,6 +8,7 @@ import { errorCode, validHttps } from '../api';
 import { MiuixSelect } from '../MiuixSelect';
 import { NumberInput } from '../NumberInput';
 import { SecretClearButton } from '../SecretClearButton';
+import { TransientStatus } from '../TransientStatus';
 
 const searchEngines: readonly { id: AiSearchEngine; needsKey: boolean; optionalKey?: boolean; needsUrl?: boolean; optionalUrl?: boolean; urlPlaceholder?: string }[] = [
   { id: 'duckduckgo', needsKey: false },
@@ -293,7 +294,7 @@ export function LimitsSearchPanel({
       <h2>{t('ai.limits.title')}</h2>
       <button type="button" disabled={disabled || isDefaultLimits} onClick={resetDefaultLimits}>{t('ai.limits.resetDefaults')}</button>
     </div>
-    {formError && <p role="alert" className="notice error">{formError}</p>}
+    {formError && <TransientStatus variant="error" onDismiss={() => setFormError(undefined)}>{formError}</TransientStatus>}
     <div className="ai-form-grid">
       <div>
         <label htmlFor="ai-limit-concurrent">{t('ai.limits.maxConcurrentRuns')}</label>

@@ -328,10 +328,10 @@ export function AiAdminPage({
   ] as const;
 
   return <div className="ai-panel">
-    {error && <div className="notice error" role="alert">
-      <p>{t(`common:errors.${error}`)}</p>
-      {error === 'CONFLICT' && <button type="button" onClick={() => navigate('reload')}>{t('common:actions.refresh')}</button>}
-    </div>}
+    {error && <TransientStatus variant="error" onDismiss={() => setError(undefined)}
+      action={error === 'CONFLICT' ? <button type="button" onClick={() => navigate('reload')}>{t('common:actions.refresh')}</button> : undefined}>
+      {t(`common:errors.${error}`)}
+    </TransientStatus>}
     {saved && <TransientStatus>{t('state.saved')}</TransientStatus>}
     {!data.status.available && <p className="notice error">{t('ai.storageUnavailable')}</p>}
 

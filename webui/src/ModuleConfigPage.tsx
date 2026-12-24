@@ -69,7 +69,7 @@ function PanelHeader({ title, description, error, errorFields, saved }: { title:
   return <>
     <h2>{title}</h2>
     <p className="help">{description}</p>
-    {error && <p role="alert" className="notice error">{t(`common:errors.${error}`)}{errorFields?.length ? ` (${errorFields.join(', ')})` : ''}</p>}
+    {error && <TransientStatus variant="error">{t(`common:errors.${error}`)}{errorFields?.length ? ` (${errorFields.join(', ')})` : ''}</TransientStatus>}
     {saved && <TransientStatus>{t('state.saved')}</TransientStatus>}
   </>;
 }
@@ -636,7 +636,7 @@ function RelayConfig({ onDirty, timeZone }: { onDirty(dirty: boolean): void; tim
         title={history ? `${t('moduleConfig.relay.historyTitle')} · ${history.contact.visitor.name}` : t('moduleConfig.relay.historyTitle')}
         onBack={() => { setSelectedId(undefined); setHistory(undefined); setHistoryError(undefined); }}
       />
-      {historyError && <p role="alert" className="notice error">{t(`common:errors.${historyError}`)}</p>}
+      {historyError && <TransientStatus variant="error">{t(`common:errors.${historyError}`)}</TransientStatus>}
       {history ? (history.items.length ? <>
         <div className="table-scroll"><table>
           <thead><tr><th>{t('moduleConfig.relay.sender')}</th><th>{t('moduleConfig.relay.message')}</th><th>{t('moduleConfig.relay.time')}</th></tr></thead>
@@ -1203,7 +1203,7 @@ function EmbyConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
           </div> : <p className="help">{t('moduleConfig.emby.noGroups')}</p>}
         </div>}
       </div>
-      {testResult && <p className="help" role="status">{t('moduleConfig.emby.testOk', { username: testResult.username ?? config.username })}</p>}
+      {testResult && <TransientStatus>{t('moduleConfig.emby.testOk', { username: testResult.username ?? config.username })}</TransientStatus>}
       <SaveFooter dirty={dirty} busy={busy} left={
         <button type="button" disabled={busy || !config.hasPassword || !config.baseUrl} onClick={runTest}>{t('moduleConfig.emby.test')}</button>
       } />

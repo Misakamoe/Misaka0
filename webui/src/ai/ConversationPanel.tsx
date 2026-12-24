@@ -197,7 +197,7 @@ export function ConversationPanel({
         </>}
         onBack={closeConversation}
       />
-      {error && <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p></div>}
+      {error && <TransientStatus variant="error" onDismiss={() => setError(undefined)}>{t(`common:errors.${error}`)}</TransientStatus>}
       {notice && <TransientStatus>{notice}</TransientStatus>}
       <section className="ai-card ai-conv-viewer" aria-label={t('ai.conversations.historyTitle')}>
         <div className="ai-card-meta" style={{ marginBottom: 14 }}>
@@ -206,7 +206,7 @@ export function ConversationPanel({
           <span>{t('ai.conversations.runsCount', { count: selected.runs })}</span>
           <span className="mono">{formatDateTime(selected.updatedAt, i18n.language, timeZone)}</span>
         </div>
-        {turnsError && <p className="notice error" role="alert">{t(`common:errors.${turnsError}`)}</p>}
+        {turnsError && <TransientStatus variant="error" onDismiss={() => setTurnsError(undefined)}>{t(`common:errors.${turnsError}`)}</TransientStatus>}
         {turnsLoading && !turns.length ? <p role="status" className="help">{t('state.loading')}</p>
           : !turns.length ? <p className="help">{t('ai.conversations.emptyHistory')}</p>
           : <div className="ai-turn-list">

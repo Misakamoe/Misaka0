@@ -89,7 +89,7 @@ export function McpServerPanel({ onDirty }: { onDirty(dirty: boolean): void }) {
         <h2 id="mcp-server-card-title">{t('mcpServer.title')}</h2>
         <p className="help">{t('mcpServer.description')}</p>
       </div>
-      {error && <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p></div>}
+      {error && <TransientStatus variant="error" onDismiss={() => setError(undefined)}>{t(`common:errors.${error}`)}</TransientStatus>}
       {saved && <TransientStatus>{t('state.saved')}</TransientStatus>}
 
       <div className="ai-check-row">
@@ -139,15 +139,17 @@ export function McpServerPanel({ onDirty }: { onDirty(dirty: boolean): void }) {
         </div>
       </div>}
 
+      <div className="ai-pill-row" style={{ marginTop: 14 }}>
+        <button type="button" disabled={busy} onClick={() => { void apply({ enabled, mode, rotateToken: true }); }}>
+          {t(config.hasToken ? 'mcpServer.rotateToken' : 'mcpServer.generateToken')}
+        </button>
+        {config.hasToken && <button type="button" className="danger-text" disabled={busy} onClick={() => setConfirmRevoke(true)}>
+          {t('mcpServer.revokeToken')}
+        </button>}
+      </div>
+
       <div className="form-footer" data-dirty={dirty ? 'true' : undefined} style={{ marginTop: 16 }}>
-        <div className="ai-pill-row">
-          <button type="button" disabled={busy} onClick={() => { void apply({ enabled, mode, rotateToken: true }); }}>
-            {t(config.hasToken ? 'mcpServer.rotateToken' : 'mcpServer.generateToken')}
-          </button>
-          {config.hasToken && <button type="button" className="danger-text" disabled={busy} onClick={() => setConfirmRevoke(true)}>
-            {t('mcpServer.revokeToken')}
-          </button>}
-        </div>
+        <span className="help">{dirty ? t('state.unsaved') : ''}</span>
         <div className="ai-pill-row">
           {dirty && <button type="button" disabled={busy} onClick={() => { setEnabled(config.enabled); setMode(config.mode); setError(undefined); }}>
             {t('common:actions.cancel')}
