@@ -5,7 +5,6 @@ import { aiConfigWriteTools, aiCrossSessionTools, aiDefaultTools, isSpecialistPr
 import { aiAdminSnapshotSchema, aiToolCatalogSchema, type AiAdminSnapshot, type AiToolCatalog } from '../../shared/schemas/ai-admin';
 import { DEFAULT_BOT_TIME_ZONE } from '../../shared/time';
 import { action, ApiError, errorCode, query, readCached, writeCached } from './api';
-import { haptic } from './platform';
 import { AiSetupForm } from './AiSetupForm';
 import { AiToolSelector, type AiToolPickerState } from './AiToolPicker';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -293,7 +292,6 @@ export function AiAdminPage({
   }
 
   function reload() {
-    haptic.selection();
     manualStartedAt.current = Date.now();
     setRefreshing(true);
     setChildDirty(false);
@@ -313,7 +311,6 @@ export function AiAdminPage({
     if (dirty && !discard) { setDestination(next); return; }
     setDestination(undefined);
     if (next === 'reload') { reload(); return; }
-    haptic.selection();
     setChildDirty(false);
     setProviderDirty(false);
     setPresetDirty(false);

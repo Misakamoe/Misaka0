@@ -32,7 +32,7 @@ function formatByteSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
 }
 
-export function BackupPanel({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: string }) {
+export function BackupPanel({ timeZone = DEFAULT_BOT_TIME_ZONE, onDirty }: { timeZone?: string; onDirty?(dirty: boolean): void }) {
   const { t, i18n } = useTranslation();
   const miniApp = isTelegramMiniApp();
   const [tab, setTab] = useState<'export' | 'import'>('export');
@@ -132,6 +132,11 @@ export function BackupPanel({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: s
     || webdavIncludeConversations !== webdav.includeConversations
     || webdavIncludeMail !== webdav.includeMail
   ));
+
+  useEffect(() => {
+    onDirty?.(webdavDirty);
+    return () => onDirty?.(false);
+  }, [webdavDirty, onDirty]);
 
   async function runExport(delivery: 'download' | 'telegram') {
     if (exportBusy) return;

@@ -10,6 +10,8 @@
   background: var(--map-base);
   pointer-events: none;
   overflow: hidden;
+  contain: strict;
+  transform: translateZ(0);
 }
 .city-map-backdrop svg {
   position: absolute;
@@ -314,13 +316,19 @@
   z-index: 0;
 }
 
-.bento-card:hover,
-.module-card:hover,
-.ai-card:hover,
-.telemetry-card:hover,
 .ai-tool-group.is-open {
   border-color: var(--accent-hi);
   box-shadow: var(--scr-shadow-hover);
+}
+@media (hover: hover) {
+  .bento-card:hover,
+  .module-card:hover,
+  .ai-card:hover,
+  .telemetry-card:hover {
+    border-color: var(--accent-hi);
+    box-shadow: var(--scr-shadow-hover);
+    transform: translateY(-1.5px);
+  }
 }
 .ai-form-card .ai-card,
 .ai-tool-picker .ai-tool-group {
@@ -335,12 +343,6 @@
 .log-line .authorize-form::after,
 .ai-tool-picker .ai-tool-group::before,
 .ai-tool-picker .ai-tool-group::after { display: none; }
-.bento-card:hover,
-.module-card:hover,
-.ai-card:hover,
-.telemetry-card:hover {
-  transform: translateY(-1.5px);
-}
 .bento-card.bento-railgun {
   overflow: visible;
 }
@@ -1040,9 +1042,16 @@ nav button[aria-current='page'] {
 }
 
 @media (max-width: 800px), (hover: none), (pointer: coarse) {
-  :root {
-    --glass-card: linear-gradient(152deg, rgba(10, 19, 34, .78) 0%, rgba(4, 9, 18, .68) 100%);
-    --glass-control: rgba(9, 20, 36, .66);
+  .city-map-reactive,
+  .cursor-field,
+  .map-scan-wave {
+    display: none;
+  }
+  .highway-pulse,
+  .highway-pulse.alt,
+  .node-ripple {
+    filter: none;
+    animation: none;
   }
   .bento-card,
   .module-card,
@@ -1056,13 +1065,8 @@ nav button[aria-current='page'] {
   .ai-tool-group,
   .login-main,
   .telemetry-card {
-    overflow: visible;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-  .table-scroll {
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
+    -webkit-backface-visibility: hidden;
+    backface-visibility: hidden;
   }
   .topbar,
   .sidebar,

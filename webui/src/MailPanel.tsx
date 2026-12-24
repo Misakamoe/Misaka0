@@ -12,7 +12,6 @@ import type {
 import { mailboxListResultSchema, mailboxSchema, mailConfigViewSchema, mailMessageDetailSchema, mailMessageListResultSchema } from '../../shared/schemas/mail';
 import { formatDateTime } from '../../shared/time';
 import { action, ApiError, errorCode, query, readCached, writeCached } from './api';
-import { haptic } from './platform';
 import { ConfirmDialog } from './ConfirmDialog';
 import { LoadingSkeleton } from './LoadingSkeleton';
 import { MiuixSelect } from './MiuixSelect';
@@ -133,7 +132,6 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
   }, [loadInboxData]);
 
   const refresh = useCallback(() => {
-    haptic.selection();
     if (spinTimerRef.current !== undefined) {
       window.clearTimeout(spinTimerRef.current);
       spinTimerRef.current = undefined;
@@ -462,10 +460,10 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
           {saved && <TransientStatus>{t('state.saved')}</TransientStatus>}
 
           <div className="ai-tabs" role="tablist">
-            <button type="button" role="tab" aria-selected={tab === 'settings'} onClick={() => { if (tab !== 'settings') haptic.selection(); setTab('settings'); }}>
+            <button type="button" role="tab" aria-selected={tab === 'settings'} onClick={() => setTab('settings')}>
               {t('moduleConfig.mail.tabSettings')}
             </button>
-            <button type="button" role="tab" aria-selected={tab === 'inbox'} onClick={() => { if (tab !== 'inbox') haptic.selection(); setTab('inbox'); }}>
+            <button type="button" role="tab" aria-selected={tab === 'inbox'} onClick={() => setTab('inbox')}>
               {t('moduleConfig.mail.tabInbox')}
             </button>
           </div>

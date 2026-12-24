@@ -50,9 +50,6 @@ export function useTelegramFullscreen(): boolean {
 }
 
 export const haptic = {
-  selection() {
-    try { telegram?.HapticFeedback?.selectionChanged(); } catch {}
-  },
   impact(style: 'light' | 'medium' | 'heavy' | 'rigid' | 'soft' = 'soft') {
     try { telegram?.HapticFeedback?.impactOccurred(style); } catch {}
   },
@@ -346,8 +343,68 @@ export function useTheme() {
       onViewportChange();
     }
 
+    const BOUNCE_LIMIT = 110;
+    const BOUNCE_FACTOR = 0.52;
     let touchStartX = 0;
     let touchStartY = 0;
+    let bouncePull = 0;
+    let bounceTarget: HTMLElement | null = null;
+    let bounceResetTimer: number | undefined;
+
+    function dampPull(raw: number): number {
+      const abs = Math.abs(raw);
+      const damped = (BOUNCE_LIMIT * abs * BOUNCE_FACTOR) / (BOUNCE_LIMIT + abs * BOUNCE_FACTOR);
+      return raw >= 0 ? damped : -damped;
+    }
+
+    function clearBounceImmediate() {
+      if (bounceResetTimer !== undefined) {
+        window.clearTimeout(bounceResetTimer);
+        bounceResetTimer = undefined;
+      }
+      if (bounceTarget) {
+        bounceTarget.style.transition = '';
+        bounceTarget.style.transform = '';
+        bounceTarget = null;
+      }
+      bouncePull = 0;
+    }
+
+    function releaseBounce() {
+      if (!bounceTarget || bouncePull === 0) {
+        bouncePull = 0;
+        return;
+      }
+      const target = bounceTarget;
+      bouncePull = 0;
+      target.style.transition = 'transform 360ms cubic-bezier(.22, 1, .36, 1)';
+      target.style.transform = 'translate3d(0, 0, 0)';
+      if (bounceResetTimer !== undefined) window.clearTimeout(bounceResetTimer);
+      bounceResetTimer = window.setTimeout(() => {
+        bounceResetTimer = undefined;
+        target.style.transition = '';
+        target.style.transform = '';
+        if (bounceTarget === target) bounceTarget = null;
+      }, 380);
+    }
+
+    function applyBounce(nextPull: number) {
+      if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+      const target = document.querySelector<HTMLElement>('.main-content') ?? document.querySelector<HTMLElement>('.login-layout');
+      if (!target) return;
+      if (bounceResetTimer !== undefined) {
+        window.clearTimeout(bounceResetTimer);
+        bounceResetTimer = undefined;
+      }
+      bounceTarget = target;
+      bouncePull = nextPull;
+      if (Math.abs(nextPull) < 0.5) {
+        clearBounceImmediate();
+        return;
+      }
+      target.style.transition = 'none';
+      target.style.transform = `translate3d(0, ${dampPull(nextPull).toFixed(2)}px, 0)`;
+    }
 
     function findVerticalScroller(target: EventTarget | null): HTMLElement | null {
       const root = scrollContainer();
@@ -364,6 +421,7 @@ export function useTheme() {
     }
 
     function onTouchStart(event: TouchEvent) {
+      if (bounceResetTimer !== undefined) clearBounceImmediate();
       if (event.touches.length !== 1) return;
       const touch = event.touches[0]!;
       touchStartX = touch.clientX;
@@ -377,6 +435,16 @@ export function useTheme() {
       const dy = touch.clientY - touchStartY;
       touchStartX = touch.clientX;
       touchStartY = touch.clientY;
+      if (bouncePull !== 0) {
+        const nextPull = bouncePull + dy;
+        if ((bouncePull > 0 && nextPull <= 0) || (bouncePull < 0 && nextPull >= 0)) {
+          clearBounceImmediate();
+          return;
+        }
+        event.preventDefault();
+        applyBounce(nextPull);
+        return;
+      }
       if (Math.abs(dy) <= Math.abs(dx) || Math.abs(dy) < 0.5) return;
       const scroller = findVerticalScroller(event.target);
       if (!scroller) return;
@@ -385,6 +453,9 @@ export function useTheme() {
       const atBottom = scroller.scrollTop >= maxScroll - 1;
       if (maxScroll <= 1 || (dy > 0 && atTop) || (dy < 0 && atBottom)) {
         event.preventDefault();
+        if (scroller === scrollContainer() && !document.querySelector('dialog[open], .miuix-select-menu, .miuix-dt-popover')) {
+          applyBounce(dy);
+        }
       }
     }
 
@@ -392,6 +463,8 @@ export function useTheme() {
     document.addEventListener('pointerdown', onPointerDown, { passive: true, capture: true });
     document.addEventListener('touchstart', onTouchStart, { passive: true });
     document.addEventListener('touchmove', onTouchMove, { passive: false });
+    document.addEventListener('touchend', releaseBounce, { passive: true });
+    document.addEventListener('touchcancel', releaseBounce, { passive: true });
     document.addEventListener('focusin', onFocusIn);
     document.addEventListener('focusout', onFocusOut);
     document.addEventListener('click', onClick, true);
@@ -404,11 +477,14 @@ export function useTheme() {
       clearScrollTimers();
       clearPendingTimer();
       clearBlurSettleTimer();
+      clearBounceImmediate();
       if (focusBlurTimer !== undefined) window.clearTimeout(focusBlurTimer);
       setKeyboardAttr(false);
       document.removeEventListener('pointerdown', onPointerDown, true);
       document.removeEventListener('touchstart', onTouchStart);
       document.removeEventListener('touchmove', onTouchMove);
+      document.removeEventListener('touchend', releaseBounce);
+      document.removeEventListener('touchcancel', releaseBounce);
       document.removeEventListener('focusin', onFocusIn);
       document.removeEventListener('focusout', onFocusOut);
       document.removeEventListener('click', onClick, true);

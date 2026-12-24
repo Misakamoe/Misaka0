@@ -473,7 +473,8 @@ export function GroupsPage({ onDirty, timeZone = DEFAULT_BOT_TIME_ZONE }: { onDi
 export function SettingsPage({ onDirty, onSaved, timeZone = DEFAULT_BOT_TIME_ZONE }: { onDirty(value: boolean): void; onSaved(preference: Preference): void; timeZone?: string }) {
   const [languageDirty, setLanguageDirty] = useState(false);
   const [mcpDirty, setMcpDirty] = useState(false);
-  useEffect(() => { onDirty(languageDirty || mcpDirty); }, [languageDirty, mcpDirty, onDirty]);
+  const [backupDirty, setBackupDirty] = useState(false);
+  useEffect(() => { onDirty(languageDirty || mcpDirty || backupDirty); }, [languageDirty, mcpDirty, backupDirty, onDirty]);
   return <div className="settings-stack">
     <section aria-labelledby="language-settings-title">
       <LanguageSettings onDirty={setLanguageDirty} onSaved={onSaved} />
@@ -482,7 +483,7 @@ export function SettingsPage({ onDirty, onSaved, timeZone = DEFAULT_BOT_TIME_ZON
       <McpServerPanel onDirty={setMcpDirty} />
     </section>
     <section aria-labelledby="backup-card-title">
-      <BackupPanel timeZone={timeZone} />
+      <BackupPanel timeZone={timeZone} onDirty={setBackupDirty} />
     </section>
   </div>;
 }
