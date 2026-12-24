@@ -13,11 +13,9 @@
 
 ---
 
-## 快速部署（推荐：Cloudflare 网页直连 Git，免装 CLI）
+## 快速部署（推荐：Cloudflare Dashboard 关联 Git）
 
-全程在浏览器内完成，只需填写 **2 个 Secret**：
-
-### 第 1 步：在 Misaka0 获取 Webhook 地址与密钥
+### 1. 在 Misaka0 获取 Webhook 地址与密钥
 
 打开 Telegram `/settings` → 模块配置 → **邮箱**（或 WebUI → 模块管理 → **邮件收件箱** → 配置）：
 
@@ -25,7 +23,7 @@
 2. 点击**随机生成密钥**并复制（作为 `MISAKA_MAIL_WEBHOOK_SECRET`）；
 3. 复制页面显示的 **Webhook 地址**（形如 `https://<你的WebUI域名>/webhooks/mail/inbound`，作为 `MISAKA_MAIL_WEBHOOK_URL`）。
 
-### 第 2 步：在 Cloudflare 导入本目录部署
+### 2. 在 Cloudflare 导入本目录部署
 
 1. 打开 Cloudflare Dashboard → **Workers & Pages** → **Create** → **Import a repository**，关联本项目仓库；
 2. 展开 **Build configuration** 并按如下填写：
@@ -34,7 +32,7 @@
    - **Deploy command**：`npx wrangler deploy`
 3. 点击 **Save and Deploy** 等待部署完成（Worker 名称默认为 `misaka-mail-inbound`）。
 
-### 第 3 步：配置 2 个 Secret 环境变量
+### 3. 配置 Secret 环境变量
 
 进入刚创建的 Worker → **Settings** → **Variables and Secrets** → **Add**，添加以下两项（**类型务必选择 Secret / 密钥**，否则后续 `wrangler deploy` 会覆盖普通变量）：
 
@@ -43,9 +41,9 @@
 | `MISAKA_MAIL_WEBHOOK_URL` | **Secret** | 第 1 步复制的 `https://<你的WebUI域名>/webhooks/mail/inbound` |
 | `MISAKA_MAIL_WEBHOOK_SECRET` | **Secret** | 第 1 步生成的 Webhook 密钥 |
 
-> **小建议**：在 Worker 的 **Settings → Builds → Build watch paths → Include paths** 填入 `cloudflare/mail-worker/**`，这样主仓库更新其他代码时不会重复触发 Worker 构建。
+> 可选：在 Worker 的 **Settings → Builds → Build watch paths → Include paths** 填入 `cloudflare/mail-worker/**`，避免主仓库改动其他代码时重复构建。
 
-### 第 4 步：绑定 Cloudflare Email Routing
+### 4. 绑定 Cloudflare Email Routing
 
 1. 打开 Cloudflare Dashboard → 选择你的收件域名 → **Email** → **Email Routing** → **Routing rules**；
 2. 启用 **Catch-all address**，Action 选择 **Send to a Worker** → 选择 **`misaka-mail-inbound`** 并保存。

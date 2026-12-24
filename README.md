@@ -18,21 +18,19 @@
 
 ## 特性一览
 
-- **极简轻量部署**：官方 Docker 镜像内置 Node.js 24 与 `ffmpeg`，非 root + 只读文件系统运行，常态内存约 **50–60 MiB**，1 CPU / 256 MiB 机器即可流畅托管。
-- **多协议 AI 与语音交互**：原生支持 **OpenAI Responses / Chat Completions**、**Anthropic Messages**、**Google Gemini** 与任意 HTTPS 中转站；支持思考等级、子预设调用（如专用生图模型）、纯 HTTP 联网搜索（默认 DuckDuckGo / Bing RSS，可选 Cloudflare Browser Run 渲染动态页/截图），以及语音转文字（STT）与语音回复（免密钥 Edge TTS / 预设模型 / 专用语音 API）。
-- **13 个原生模块 + 远程沙箱与扩展**：内置 RSS、天气、汇率、贴纸转换、订阅转换、替身联系、群管理、GitHub 说说、命令别名、定时提醒、Emby 求片、以图搜图、自建域收件箱；支持 Fly Sprites / InstaBox / SSH 远程 Linux 沙箱、Skills 扩展、外部 MCP 客户端（HTTP / SSE / stdio）以及内置 **MCP Server**（`/mcp`）。
-- **全端同源 WebUI + 加密备份**：响应式学园都市终端界面，适配桌面、移动端与 Telegram Mini App；支持一键导出/恢复口令加密全量备份包，迁移零门槛。
-- **四语界面**：机器人回复与 WebUI 完整支持 **简体中文**、**繁体中文**、**English** 与 **日本語**。
+- **容器部署**：官方 Docker 镜像内置 Node.js 24 与 `ffmpeg`，以非 root、只读文件系统运行，常态内存约 **100–130 MiB**，1 CPU / 256 MiB 实例即可运行。
+- **多协议 AI 与语音**：原生支持 **OpenAI Responses / Chat Completions**、**Anthropic Messages**、**Google Gemini** 及自定义 HTTPS 中转站；支持思考等级、子预设调用（如专用生图模型）、纯 HTTP 联网搜索（默认 DuckDuckGo / Bing RSS，可选 Cloudflare Browser Run 渲染动态页与截图），以及语音转文字（STT）与语音回复（Edge TTS / 预设模型 / 专用语音 API）。
+- **原生模块与扩展**：内置 13 个模块（RSS、天气、汇率、贴纸转换、订阅转换、替身联系、群管理、GitHub 说说、命令别名、定时提醒、Emby、以图搜图、自建域收件箱）；支持 Fly Sprites / InstaBox / SSH 远程 Linux 沙箱、Skills、外部 MCP 客户端（HTTP / SSE / stdio）及内置 **MCP Server**（`/mcp`）。
+- **同源 WebUI 与加密备份**：适配桌面、移动端与 Telegram Mini App；支持导出/恢复口令加密全量备份包（`.misaka-backup`）。
+- **四语界面**：机器人回复与 WebUI 均支持 **简体中文**、**繁体中文**、**English** 与 **日本語**。
 
 ---
 
 ## 快速部署（推荐 Docker）
 
-只需准备 2 个文件，约 2 分钟即可跑起来。
+### 1. 创建 `.env`
 
-### 第 1 步：创建 `.env`
-
-新建一个空目录，在目录中创建 `.env`：
+新建部署目录并创建 `.env`：
 
 ```env
 # 必填：从 https://t.me/BotFather 获取 Bot Token
@@ -46,11 +44,11 @@ MISAKA_WEB_ENABLED=true
 MISAKA_PUBLIC_BASE_URL=https://bot.example.com
 ```
 
-> 仅需机器人本体（不开启 Web 后台）时，把后两行删掉或将 `MISAKA_WEB_ENABLED` 设为 `false` 即可；其余模块密钥均可在启动后于 WebUI 或 `/settings` 面板中配置。
+> 不启用 Web 后台时可删去后两行或设 `MISAKA_WEB_ENABLED=false`；其余模块密钥可在启动后通过 WebUI 或 `/settings` 配置。
 
-### 第 2 步：创建 `docker-compose.yml`
+### 2. 创建 `docker-compose.yml`
 
-在同一目录创建 `docker-compose.yml`（直接拉取 [Docker Hub 官方镜像](https://hub.docker.com/r/misakamoe/misaka0)）：
+同目录创建 `docker-compose.yml`（拉取 [Docker Hub 镜像](https://hub.docker.com/r/misakamoe/misaka0)）：
 
 ```yaml
 services:
@@ -84,22 +82,20 @@ volumes:
   core_data:
 ```
 
-### 第 3 步：启动、更新与验证
+### 3. 启动与更新
 
 ```sh
-# 启动服务
+# 启动
 docker compose up -d
 
-# 查看启动日志（看到 application_ready 即就绪）
+# 查看日志（出现 application_ready 即就绪）
 docker compose logs -f
 
-# 日常升级到最新版本
+# 更新镜像
 docker compose pull && docker compose up -d
 ```
 
-启动后，用管理员账号私聊你的机器人：
-- 发送 `/help` 查看可用命令；
-- 如已开启 WebUI 并配好 HTTPS 反代，直接发送 `/webui` 即可在 Telegram 内免配置打开管理后台。
+启动后私聊机器人：发送 `/help` 查看命令；已开启 WebUI 与 HTTPS 反代时，发送 `/webui` 即可在 Telegram 内打开管理后台。
 
 <details>
 <summary>从源码本地部署（Node.js 24 LTS）</summary>
@@ -190,9 +186,9 @@ server {
 
 ### 常用命令
 
-- **私聊 / 通用**：`/help`、`/ai`、`/weather`、`/rate`、`/rss`、`/remind`、`/subconv`、`/sauce`、`/emby`、`/settings`、`/cancel`（完整列表见 `/commands`）
-- **超管私聊**：`/webui`（管理后台）、`/stats`（运行与资源状态）、`/mail`（邮件收件箱）、`/relay`（替身收件箱）、`/shuo`（说说发布）、`/addgroup`、`/listgroups`、`/alias`
-- **群聊**（需先由超管在群内或后台授权）：`/ai`（或 `@机器人` / 回复触发）、`/mod`、`/report`、`/rss`、`/remind`、`/weather`、`/rate`、`/emby`、`/sauce`
+- **私聊 / 通用**： `/help` `/ai` `/weather` `/rate` `/rss` `/remind` `/subconv` `/sauce` `/emby` `/settings` `/cancel`（完整列表见 `/commands`）
+- **超管私聊**： `/webui`（管理后台） `/stats`（运行与资源状态） `/mail`（邮件收件箱） `/relay`（替身收件箱） `/shuo`（说说发布） `/addgroup` `/listgroups` `/alias`
+- **群聊**（需先由超管授权）： `/ai`（或 `@机器人` / 回复触发） `/mod` `/report` `/rss` `/remind` `/weather` `/rate` `/emby` `/sauce`
 
 ### 13 个原生模块
 
@@ -267,13 +263,13 @@ server {
 
 ## 备份、迁移与常见问题
 
-- **推荐备份方式（WebUI 一键加密备份）**：在 WebUI **设置 → 备份与恢复** 中输入口令即可导出单个 `.misaka-backup` 加密归档（包含所有配置、模块数据、AI 密钥库、记忆、自动化任务及可选对话与邮件），新机器启动后直接导入恢复即可无痛迁移，恢复前会自动在数据目录生成 `.pre-restore-*` 快照。
-- **卷级备份**：所有持久化文件（JSON 配置、`ai.sqlite`、`mail.sqlite` 与自动生成的 `ai-master.key`）均存放在 `MISAKA_DATA_DIR`（Compose 中为 `core_data` 卷）。迁移整个卷时请保留原 `ai-master.key`，并**切勿让多个实例同时挂载同一数据目录**。
+- **加密备份**：在 WebUI **设置 → 备份与恢复** 中输入口令导出 `.misaka-backup` 归档（含配置、模块数据、AI 密钥库、记忆、自动化任务及可选对话/邮件）；恢复前会自动生成 `.pre-restore-*` 快照。
+- **卷级备份**：所有持久化文件（JSON、`ai.sqlite`、`mail.sqlite` 与自动生成的 `ai-master.key`）均位于 `MISAKA_DATA_DIR`（Compose 中为 `core_data` 卷）。迁移卷时保留原 `ai-master.key`，勿让多个实例同时挂载同一数据目录。
 - **常见问题**：
-  - **打开 WebUI 提示来源无效（`INVALID_ORIGIN`）**：检查 `MISAKA_PUBLIC_BASE_URL` 是否与浏览器地址栏的 `https://域名` 完全一致，且反代已正确透传 `Host` 请求头。
-  - **上传备份恢复时反代返回 413**：在 Nginx 中添加 `client_max_body_size 50m;`。
-  - **SSH 沙箱提示未钉扎主机指纹**：先在 WebUI 沙箱配置页点击**测试连接**获取并保存服务器 `SHA256:...` 主机指纹后再启用。
-  - **配置邮箱收件**：需已开启 WebUI 公网 HTTPS，按 [Cloudflare Email Worker 部署指南](cloudflare/mail-worker/README.md) 几步即可接入。
+  - **WebUI 返回 `INVALID_ORIGIN`**：确认 `MISAKA_PUBLIC_BASE_URL` 与浏览器访问的 `https://域名` 一致，且反代正确透传 `Host` 请求头。
+  - **上传备份返回 `413`**：在 Nginx 中添加 `client_max_body_size 50m;`。
+  - **SSH 沙箱提示未钉扎主机指纹**：先在 WebUI 沙箱配置页点击**测试连接**获取并保存 `SHA256:...` 指纹后再启用。
+  - **邮箱收件接入**：需先开启 WebUI 公网 HTTPS，参考 [Cloudflare Email Worker 部署指南](cloudflare/mail-worker/README.md)。
 
 ---
 
