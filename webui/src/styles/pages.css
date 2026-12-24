@@ -1609,7 +1609,9 @@ dialog::backdrop {
   padding: 18px 20px;
   border-radius: 4px 18px 4px 18px;
   border: 1px solid var(--glass-outline);
-  background: var(--surface);
+  background: var(--glass-card);
+  -webkit-backdrop-filter: blur(var(--scr-blur)) saturate(155%);
+  backdrop-filter: blur(var(--scr-blur)) saturate(155%);
   box-shadow: var(--glass-rim);
 }
 .skeleton-hero {
@@ -1640,20 +1642,8 @@ dialog::backdrop {
 @keyframes fab-spin {
   to { transform: rotate(360deg); }
 }
-@keyframes view-enter {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-@keyframes view-slide-next {
-  from { opacity: 0; transform: translateX(14px); }
-  to { opacity: 1; transform: none; }
-}
-@keyframes view-slide-prev {
-  from { opacity: 0; transform: translateX(-14px); }
-  to { opacity: 1; transform: none; }
-}
 @keyframes subpage-enter {
-  from { opacity: 0; transform: translateX(18px); }
+  from { opacity: 0; transform: translateX(14px); }
   to { opacity: 1; transform: none; }
 }
 
@@ -1688,18 +1678,8 @@ dialog::backdrop {
   .skeleton-line {
     animation: skeleton-shimmer 1.6s ease-in-out infinite;
   }
-  .view-stage-fade {
-    animation: view-enter .16s ease-out backwards;
-  }
-  .view-stage-next {
-    animation: view-slide-next .18s cubic-bezier(.22, 1, .36, 1) backwards;
-  }
-  .view-stage-prev {
-    animation: view-slide-prev .18s cubic-bezier(.22, 1, .36, 1) backwards;
-  }
-  .view-stage-subpage,
-  section:has(> .subpage-header) {
-    animation: subpage-enter .22s cubic-bezier(.22, 1, .36, 1) backwards;
+  .subpage-header {
+    animation: subpage-enter .18s cubic-bezier(.22, 1, .36, 1) backwards;
   }
   @media (max-width: 800px) {
     dialog[open] {

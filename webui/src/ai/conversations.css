@@ -16,13 +16,6 @@
   border: 1px solid var(--control-line);
 }
 
-@media (max-width: 800px), (hover: none), (pointer: coarse) {
-  .ai-tool-picker {
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-}
-
 .ai-conv-toolbar {
   display: flex;
   flex-wrap: wrap;

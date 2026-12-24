@@ -40,7 +40,6 @@ function NavIcon({ page }: { page: Page }) {
 }
 
 type Page = 'status' | 'groups' | 'ai' | 'modules' | 'settings';
-type ViewTransition = 'fade' | 'next' | 'prev' | 'subpage';
 type PendingDestination =
   | { kind: 'subpage-back' }
   | { kind: 'route'; page: Page; moduleId?: string; aiTab?: AiTab };
@@ -104,7 +103,6 @@ export function App() {
   const modulesScrollY = useRef(0);
   const [dirty, setDirty] = useState(false);
   const [destination, setDestination] = useState<PendingDestination>();
-  const [transition, setTransition] = useState<ViewTransition>('fade');
   const [logout, setLogout] = useState(false);
   const [busy, setBusy] = useState(false);
   const subpageBack = useSubpageBackController();
@@ -167,18 +165,14 @@ export function App() {
 
   function openModule(id: string) {
     modulesScrollY.current = getScrollTop();
-    setTransition('subpage');
     setModuleId(id);
     writeRoute('modules', id);
     scrollToTop(0, 'instant');
   }
 
-  function navigate(next: Page, dir?: ViewTransition) {
+  function navigate(next: Page) {
     if (next === page && !moduleId) return;
     if (dirty) { setDestination({ kind: 'route', page: next, aiTab: next === 'ai' ? 'models' : undefined }); return; }
-    const fromIdx = pages.indexOf(page);
-    const toIdx = pages.indexOf(next);
-    setTransition(dir ?? (moduleId ? 'prev' : toIdx > fromIdx ? 'next' : toIdx < fromIdx ? 'prev' : 'fade'));
     setPage(next); setModuleId(undefined);
     if (next === 'ai') setAiTab('models');
     writeRoute(next, undefined, false, next === 'ai' ? 'models' : undefined);
@@ -199,7 +193,6 @@ export function App() {
       setDestination({ kind: 'route', page: next });
       return;
     }
-    setTransition('prev');
     setPage(next); setModuleId(undefined); setAiTab('models');
     writeRoute(next);
   }
@@ -212,7 +205,6 @@ export function App() {
         writeRoute(page, moduleId, true, aiTab);
         return;
       }
-      setTransition('prev');
       setPage(route.page);
       setModuleId(route.moduleId);
       setAiTab(route.aiTab);
@@ -225,7 +217,6 @@ export function App() {
     if (page !== 'modules') modulesScrollY.current = 0;
   }, [page]);
 
-  const swipeRef = useRef<{ x: number; y: number; at: number; blocked: boolean }>({ x: 0, y: 0, at: 0, blocked: true });
   const backRef = useRef(handleBack);
   backRef.current = handleBack;
   const navigateRef = useRef(navigate);
@@ -233,55 +224,19 @@ export function App() {
 
   useEffect(() => {
     if (auth.state !== 'authenticated') return;
-    function hasHorizontalScroll(target: EventTarget | null): boolean {
-      let node = target instanceof Element ? target : null;
-      while (node && node !== document.body) {
-        if (node.matches('input, textarea, select, pre, dialog, .miuix-select-menu, .miuix-dt-popover, [contenteditable="true"]')) return true;
-        if (node instanceof HTMLElement && node.scrollWidth > node.clientWidth + 4) {
-          const ox = window.getComputedStyle(node).overflowX;
-          if (ox === 'auto' || ox === 'scroll') return true;
-        }
-        node = node.parentElement;
-      }
-      return false;
-    }
-    function onTouchStart(event: TouchEvent) {
-      if (event.touches.length !== 1 || document.querySelector('dialog[open], .miuix-select-menu, .miuix-dt-popover')) {
-        swipeRef.current.blocked = true;
-        return;
-      }
-      const touch = event.touches[0]!;
-      swipeRef.current = {
-        x: touch.clientX,
-        y: touch.clientY,
-        at: Date.now(),
-        blocked: hasHorizontalScroll(event.target),
-      };
-    }
-    function onTouchEnd(event: TouchEvent) {
-      const start = swipeRef.current;
-      swipeRef.current.blocked = true;
-      if (start.blocked || event.changedTouches.length !== 1) return;
-      const touch = event.changedTouches[0]!;
-      const dx = touch.clientX - start.x;
-      const dy = touch.clientY - start.y;
-      const dt = Date.now() - start.at;
-      if (dt > 650 || Math.abs(dx) < 64 || Math.abs(dx) < Math.abs(dy) * 1.6) return;
+    function onSwipe(event: Event) {
+      const direction = (event as CustomEvent<'left' | 'right'>).detail;
       const inSubpage = subpageBack.hasHandler || (page === 'modules' && Boolean(moduleId));
       if (inSubpage) {
-        if (dx > 0) backRef.current();
+        if (direction === 'right') backRef.current();
         return;
       }
       const idx = pages.indexOf(page);
-      if (dx < 0 && idx < pages.length - 1) navigateRef.current(pages[idx + 1]!, 'next');
-      else if (dx > 0 && idx > 0) navigateRef.current(pages[idx - 1]!, 'prev');
+      if (direction === 'left' && idx < pages.length - 1) navigateRef.current(pages[idx + 1]!);
+      else if (direction === 'right' && idx > 0) navigateRef.current(pages[idx - 1]!);
     }
-    document.addEventListener('touchstart', onTouchStart, { passive: true });
-    document.addEventListener('touchend', onTouchEnd, { passive: true });
-    return () => {
-      document.removeEventListener('touchstart', onTouchStart);
-      document.removeEventListener('touchend', onTouchEnd);
-    };
+    window.addEventListener('misaka:swipe', onSwipe);
+    return () => window.removeEventListener('misaka:swipe', onSwipe);
   }, [auth.state, page, moduleId, subpageBack.hasHandler]);
 
   useEffect(() => {
@@ -325,7 +280,6 @@ export function App() {
         <div className="term-eyebrow mono" aria-hidden="true">{pageHeaders[page]}</div>
         {tgFullscreen && <div className="page-actions page-actions-inline" ref={setToolbar} />}
       </div>
-      <div key={`${page}:${moduleId ?? ''}`} className={`view-stage view-stage-${transition}`}>
       {page === 'status' && <StatusPage timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} />}
       {page === 'groups' && <GroupsPage onDirty={setDirty} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} />}
       {page === 'settings' && <SettingsPage onDirty={setDirty} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} onSaved={(preference) => { setAuth({ state: 'authenticated', me: { ...auth.me, ...preference } }); void i18n.changeLanguage(preference.resolvedLanguage); }} />}
@@ -333,7 +287,6 @@ export function App() {
       {page === 'modules' && (moduleId ? (
         <Suspense fallback={<LoadingSkeleton />}><ModuleConfigPage moduleId={moduleId} onDirty={setDirty} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} /></Suspense>
       ) : <ModulesPage configure={openModule} restoreScrollY={modulesScrollY.current} onScrollRestored={() => { modulesScrollY.current = 0; }} />)}
-      </div>
       {!telegram && (subpageBack.hasHandler || (page === 'modules' && Boolean(moduleId))) && <PageActions>
         <button
           type="button"
@@ -357,7 +310,6 @@ export function App() {
         return;
       }
       const nextAiTab = target.page === 'ai' ? (target.aiTab ?? 'models') : 'models';
-      setTransition('prev');
       setPage(target.page); setModuleId(target.moduleId); setAiTab(nextAiTab);
       writeRoute(target.page, target.moduleId, false, target.page === 'ai' ? nextAiTab : undefined);
     }}><p>{t('state.leaveHelp')}</p></ConfirmDialog>}

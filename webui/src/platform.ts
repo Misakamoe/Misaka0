@@ -343,12 +343,19 @@ export function useTheme() {
       onViewportChange();
     }
 
-    const BOUNCE_LIMIT = 110;
-    const BOUNCE_FACTOR = 0.52;
-    let touchStartX = 0;
-    let touchStartY = 0;
+    const BOUNCE_LIMIT = 100;
+    const BOUNCE_FACTOR = 0.5;
+    let startX = 0;
+    let startY = 0;
+    let lastX = 0;
+    let lastY = 0;
+    let startAt = 0;
+    let axis: 'none' | 'x' | 'y' = 'none';
+    let allowSwipeX = false;
+    let activeScroller: HTMLElement | null = null;
     let bouncePull = 0;
     let bounceTarget: HTMLElement | null = null;
+    let bounceRaf: number | undefined;
     let bounceResetTimer: number | undefined;
 
     function dampPull(raw: number): number {
@@ -357,12 +364,21 @@ export function useTheme() {
       return raw >= 0 ? damped : -damped;
     }
 
+    function cancelBounceRaf() {
+      if (bounceRaf !== undefined) {
+        window.cancelAnimationFrame(bounceRaf);
+        bounceRaf = undefined;
+      }
+    }
+
     function clearBounceImmediate() {
+      cancelBounceRaf();
       if (bounceResetTimer !== undefined) {
         window.clearTimeout(bounceResetTimer);
         bounceResetTimer = undefined;
       }
       if (bounceTarget) {
+        bounceTarget.style.willChange = '';
         bounceTarget.style.transition = '';
         bounceTarget.style.transform = '';
         bounceTarget = null;
@@ -371,39 +387,66 @@ export function useTheme() {
     }
 
     function releaseBounce() {
+      cancelBounceRaf();
       if (!bounceTarget || bouncePull === 0) {
         bouncePull = 0;
         return;
       }
       const target = bounceTarget;
       bouncePull = 0;
-      target.style.transition = 'transform 360ms cubic-bezier(.22, 1, .36, 1)';
+      target.style.transition = 'transform 280ms cubic-bezier(.2, .9, .3, 1)';
       target.style.transform = 'translate3d(0, 0, 0)';
       if (bounceResetTimer !== undefined) window.clearTimeout(bounceResetTimer);
       bounceResetTimer = window.setTimeout(() => {
         bounceResetTimer = undefined;
+        target.style.willChange = '';
         target.style.transition = '';
         target.style.transform = '';
         if (bounceTarget === target) bounceTarget = null;
-      }, 380);
+      }, 300);
+    }
+
+    function scheduleBouncePaint() {
+      if (bounceRaf !== undefined) return;
+      bounceRaf = window.requestAnimationFrame(() => {
+        bounceRaf = undefined;
+        if (!bounceTarget || bouncePull === 0) return;
+        bounceTarget.style.transform = `translate3d(0, ${dampPull(bouncePull).toFixed(1)}px, 0)`;
+      });
     }
 
     function applyBounce(nextPull: number) {
       if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-      const target = document.querySelector<HTMLElement>('.main-content') ?? document.querySelector<HTMLElement>('.login-layout');
+      const target = bounceTarget ?? document.querySelector<HTMLElement>('.main-content') ?? document.querySelector<HTMLElement>('.login-layout');
       if (!target) return;
       if (bounceResetTimer !== undefined) {
         window.clearTimeout(bounceResetTimer);
         bounceResetTimer = undefined;
       }
-      bounceTarget = target;
+      if (bounceTarget !== target) {
+        bounceTarget = target;
+        target.style.willChange = 'transform';
+        target.style.transition = 'none';
+      }
       bouncePull = nextPull;
       if (Math.abs(nextPull) < 0.5) {
         clearBounceImmediate();
         return;
       }
-      target.style.transition = 'none';
-      target.style.transform = `translate3d(0, ${dampPull(nextPull).toFixed(2)}px, 0)`;
+      scheduleBouncePaint();
+    }
+
+    function hasHorizontalScroll(target: EventTarget | null): boolean {
+      let node = target instanceof Element ? target : null;
+      while (node && node !== document.body) {
+        if (node.matches('input, textarea, select, pre, dialog, .miuix-select-menu, .miuix-dt-popover, [contenteditable="true"]')) return true;
+        if (node instanceof HTMLElement && node.scrollWidth > node.clientWidth + 4) {
+          const ox = window.getComputedStyle(node).overflowX;
+          if (ox === 'auto' || ox === 'scroll') return true;
+        }
+        node = node.parentElement;
+      }
+      return false;
     }
 
     function findVerticalScroller(target: EventTarget | null): HTMLElement | null {
@@ -422,19 +465,41 @@ export function useTheme() {
 
     function onTouchStart(event: TouchEvent) {
       if (bounceResetTimer !== undefined) clearBounceImmediate();
-      if (event.touches.length !== 1) return;
+      axis = 'none';
+      activeScroller = null;
+      if (event.touches.length !== 1) {
+        allowSwipeX = false;
+        return;
+      }
       const touch = event.touches[0]!;
-      touchStartX = touch.clientX;
-      touchStartY = touch.clientY;
+      startX = lastX = touch.clientX;
+      startY = lastY = touch.clientY;
+      startAt = Date.now();
+      const overlayOpen = Boolean(document.querySelector('dialog[open], .miuix-select-menu, .miuix-dt-popover'));
+      allowSwipeX = !overlayOpen && !hasHorizontalScroll(event.target);
+      activeScroller = findVerticalScroller(event.target);
     }
 
     function onTouchMove(event: TouchEvent) {
-      if (event.touches.length !== 1 || !event.cancelable) return;
+      if (event.touches.length !== 1) return;
       const touch = event.touches[0]!;
-      const dx = touch.clientX - touchStartX;
-      const dy = touch.clientY - touchStartY;
-      touchStartX = touch.clientX;
-      touchStartY = touch.clientY;
+      const dy = touch.clientY - lastY;
+      lastX = touch.clientX;
+      lastY = touch.clientY;
+      const totalDx = touch.clientX - startX;
+      const totalDy = touch.clientY - startY;
+
+      if (axis === 'none') {
+        if (Math.hypot(totalDx, totalDy) < 8) return;
+        axis = allowSwipeX && Math.abs(totalDx) > Math.abs(totalDy) * 1.15 ? 'x' : 'y';
+      }
+
+      if (axis === 'x') {
+        if (event.cancelable) event.preventDefault();
+        return;
+      }
+
+      if (!event.cancelable) return;
       if (bouncePull !== 0) {
         const nextPull = bouncePull + dy;
         if ((bouncePull > 0 && nextPull <= 0) || (bouncePull < 0 && nextPull >= 0)) {
@@ -445,8 +510,8 @@ export function useTheme() {
         applyBounce(nextPull);
         return;
       }
-      if (Math.abs(dy) <= Math.abs(dx) || Math.abs(dy) < 0.5) return;
-      const scroller = findVerticalScroller(event.target);
+
+      const scroller = activeScroller;
       if (!scroller) return;
       const maxScroll = scroller.scrollHeight - scroller.clientHeight;
       const atTop = scroller.scrollTop <= 0;
@@ -459,12 +524,32 @@ export function useTheme() {
       }
     }
 
+    function onTouchEnd() {
+      if (axis === 'x') {
+        const dx = lastX - startX;
+        const dt = Date.now() - startAt;
+        if (dt < 800 && Math.abs(dx) >= 48) {
+          window.dispatchEvent(new CustomEvent<'left' | 'right'>('misaka:swipe', { detail: dx > 0 ? 'right' : 'left' }));
+        }
+      } else {
+        releaseBounce();
+      }
+      axis = 'none';
+      activeScroller = null;
+    }
+
+    function onTouchCancel() {
+      releaseBounce();
+      axis = 'none';
+      activeScroller = null;
+    }
+
     sync();
     document.addEventListener('pointerdown', onPointerDown, { passive: true, capture: true });
     document.addEventListener('touchstart', onTouchStart, { passive: true });
     document.addEventListener('touchmove', onTouchMove, { passive: false });
-    document.addEventListener('touchend', releaseBounce, { passive: true });
-    document.addEventListener('touchcancel', releaseBounce, { passive: true });
+    document.addEventListener('touchend', onTouchEnd, { passive: true });
+    document.addEventListener('touchcancel', onTouchCancel, { passive: true });
     document.addEventListener('focusin', onFocusIn);
     document.addEventListener('focusout', onFocusOut);
     document.addEventListener('click', onClick, true);
@@ -483,8 +568,8 @@ export function useTheme() {
       document.removeEventListener('pointerdown', onPointerDown, true);
       document.removeEventListener('touchstart', onTouchStart);
       document.removeEventListener('touchmove', onTouchMove);
-      document.removeEventListener('touchend', releaseBounce);
-      document.removeEventListener('touchcancel', releaseBounce);
+      document.removeEventListener('touchend', onTouchEnd);
+      document.removeEventListener('touchcancel', onTouchCancel);
       document.removeEventListener('focusin', onFocusIn);
       document.removeEventListener('focusout', onFocusOut);
       document.removeEventListener('click', onClick, true);

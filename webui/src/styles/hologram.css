@@ -229,11 +229,11 @@
     var(--glass-card);
   background-size:
     calc(100% - 44px) 1.5px,
-    2.5px calc(100% - 44px),
-    18px 2px,
-    2px 18px,
-    18px 2px,
-    2px 18px,
+    1.5px calc(100% - 44px),
+    16px 1.25px,
+    1.25px 16px,
+    16px 1.25px,
+    1.25px 16px,
     36px 3px,
     100% 100%,
     100% 100%,
@@ -1008,7 +1008,11 @@ nav button[aria-current='page'] {
     border: 1px solid var(--glass-border);
     border-radius: 4px 16px 4px 16px;
     background: var(--glass-card);
+    -webkit-backdrop-filter: blur(var(--scr-blur)) saturate(155%);
+    backdrop-filter: blur(var(--scr-blur)) saturate(155%);
     box-shadow: var(--scr-shadow);
+    -webkit-backface-visibility: hidden;
+    backface-visibility: hidden;
   }
 }
 
