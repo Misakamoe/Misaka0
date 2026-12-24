@@ -170,6 +170,35 @@ export const aiBrowserRunSchema = z.strictObject({
   credentialRef: aiCredentialRefSchema.optional(),
 });
 export type AiBrowserRunSettings = z.infer<typeof aiBrowserRunSchema>;
+export const aiSttModeSchema = z.enum(['disabled', 'preset', 'openai-compatible']);
+export type AiSttMode = z.infer<typeof aiSttModeSchema>;
+export const aiTtsModeSchema = z.enum(['disabled', 'edge', 'preset', 'openai-compatible']);
+export type AiTtsMode = z.infer<typeof aiTtsModeSchema>;
+export const aiTtsReplyPolicySchema = z.enum(['off', 'voice_input', 'always']);
+export type AiTtsReplyPolicy = z.infer<typeof aiTtsReplyPolicySchema>;
+export const aiSpeechSttSchema = z.strictObject({
+  mode: aiSttModeSchema.default('disabled'),
+  presetId: name.optional(),
+  baseUrl: aiEndpointSchema.optional(),
+  model: z.string().min(1).max(256).regex(/^[^\s\p{Cc}]+$/u).optional(),
+  credentialRef: aiCredentialRefSchema.optional(),
+  language: z.string().min(2).max(16).regex(/^[a-zA-Z]{2,8}(?:-[a-zA-Z0-9]{2,8})?$/).optional(),
+});
+export const aiSpeechTtsSchema = z.strictObject({
+  mode: aiTtsModeSchema.default('disabled'),
+  replyPolicy: aiTtsReplyPolicySchema.default('voice_input'),
+  presetId: name.optional(),
+  baseUrl: aiEndpointSchema.optional(),
+  model: z.string().min(1).max(256).regex(/^[^\s\p{Cc}]+$/u).optional(),
+  credentialRef: aiCredentialRefSchema.optional(),
+  voice: z.string().min(1).max(128).regex(/^[A-Za-z0-9_.:-]+$/).optional(),
+  speed: z.number().min(0.5).max(2.0).optional(),
+});
+export const aiSpeechSettingsSchema = z.strictObject({
+  stt: aiSpeechSttSchema.optional(),
+  tts: aiSpeechTtsSchema.optional(),
+});
+export type AiSpeechSettings = z.infer<typeof aiSpeechSettingsSchema>;
 export function resolveSearchEngine(search?: { engine?: AiSearchEngine; providerId?: string }): AiSearchEngine {
   return search?.engine ?? (search?.providerId ? 'deepseek' : 'duckduckgo');
 }
@@ -186,6 +215,7 @@ export const aiSettingsSchema = z.strictObject({
     maxResults: integer.min(1).max(MAX_AI_SEARCH_RESULTS),
   }).optional(),
   browserRun: aiBrowserRunSchema.optional(),
+  speech: aiSpeechSettingsSchema.optional(),
   skills: z.array(aiSkillSettingSchema).max(32).optional(),
   mcp: z.array(aiMcpSettingSchema).max(16).optional(),
   memory: z.strictObject({
@@ -219,6 +249,8 @@ export const aiSettingsSchema = z.strictObject({
     || !unique((settings.envVars ?? []).map(item => item.name))
     || settings.presets.some(item => !providers.has(item.providerId))
     || Boolean(settings.defaultPresetId && !presets.has(settings.defaultPresetId))
+    || Boolean(settings.speech?.stt?.presetId && !presets.has(settings.speech.stt.presetId))
+    || Boolean(settings.speech?.tts?.presetId && !presets.has(settings.speech.tts.presetId))
     || settings.grants.some(item => Boolean(item.presetId && !presets.has(item.presetId)))
     || (searchEngine === 'deepseek' && settings.search?.providerId && !providers.has(settings.search.providerId))) context.addIssue({ code: 'custom', message: 'INVALID_INPUT' });
   for (const preset of settings.presets) {
@@ -248,7 +280,7 @@ export const aiOutputTextLimits = Object.freeze({ characters: 30_720, bytes: 60_
 export const aiTotalOutputTextLimits = Object.freeze({ characters: 120_000, bytes: 240_000 });
 export const aiInteractiveDailyRuns = 0;
 export const aiDefaultTools: readonly string[] = Object.freeze([
-  'ai.search', 'ai.fetch', 'ai.preset.invoke', 'ai.files.deliver', 'ai.ui.choices', 'ai.extensions.list',
+  'ai.search', 'ai.fetch', 'ai.preset.invoke', 'ai.files.deliver', 'ai.speech.speak', 'ai.ui.choices', 'ai.extensions.list',
   'ai.memory.read', 'ai.memory.propose', 'ai.memory.revise', 'ai.memory.forget',
   'ai.skills.list', 'ai.skills.load', 'ai.skills.save', 'ai.skills.remove',
   'ai.mcp.list', 'ai.mcp.read', 'ai.mcp.call', 'ai.mcp.resource',

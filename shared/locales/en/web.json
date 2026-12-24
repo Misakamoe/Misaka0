@@ -393,7 +393,8 @@
         "mail_message_get": "Read message",
         "mail_message_delete": "Delete message",
         "mail_config_get": "Get mail config",
-        "mail_config_update": "Update mail config"
+        "mail_config_update": "Update mail config",
+        "ai_speech_speak": "Speak voice note (TTS)"
       }
     },
     "searchStatus": {
@@ -576,7 +577,7 @@
     "conversations": {
       "title": "Conversations",
       "result": "Result",
-      "reasoning": "Reasoning",
+      "reasoning": "Reasoning summary",
       "filterLabel": "Filter by scope",
       "filter": {
         "all": "All",
@@ -605,7 +606,6 @@
       "emptyHistory": "No messages.",
       "emptyTurn": "(empty)",
       "loadMore": "Load more",
-      "reasoning": "Reasoning summary",
       "artifactsCount": "Attachments: {{count}}",
       "roles": {
         "user": "User",
@@ -830,6 +830,40 @@
       "conversationModeLabel": "Conversation context",
       "conversationModeIsolated": "Dedicated thread (isolated)",
       "conversationModeActive": "Current active conversation"
+    },
+    "speech": {
+      "title": "Speech Input & Output (STT / TTS)",
+      "help": "Bind an existing model preset (such as OpenRouter free audio models or Gemini), an OpenAI-compatible speech endpoint (Groq Whisper / SiliconFlow SenseVoice), or use keyless Edge TTS as a free fallback.",
+      "sttMode": "Speech-to-Text (STT)",
+      "sttModes": {
+        "disabled": "Disabled (native audio presets only)",
+        "preset": "Bind existing model preset (OpenRouter / Gemini)",
+        "openai-compatible": "OpenAI-compatible API (/audio/transcriptions)"
+      },
+      "ttsMode": "Text-to-Speech (TTS)",
+      "ttsModes": {
+        "disabled": "Disabled",
+        "edge": "Edge TTS (Keyless · Free fallback)",
+        "preset": "Bind existing model preset (e.g. Gemini TTS)",
+        "openai-compatible": "OpenAI-compatible API (/audio/speech)"
+      },
+      "ttsReplyPolicy": "Voice reply trigger",
+      "ttsPolicies": {
+        "voice_input": "Auto-reply with voice when user sends voice (Recommended)",
+        "off": "Only when the AI calls the speech tool",
+        "always": "Always attach a voice reply"
+      },
+      "boundPreset": "Bound model preset",
+      "sttPresetHelp": "Telegram OGG voice notes are automatically transcoded to WAV via built-in ffmpeg for OpenAI-compatible chat presets.",
+      "baseUrl": "Endpoint Base URL (HTTPS)",
+      "model": "Model ID",
+      "apiKey": "API Key (optional, encrypted in vault)",
+      "languageHint": "Language hint (optional)",
+      "voice": "Voice name (optional)",
+      "edgeVoiceHelp": "Leave empty to match chat language automatically (e.g. en-US-JennyNeural, zh-CN-XiaoxiaoNeural, ja-JP-NanamiNeural).",
+      "voiceHelp": "Leave empty to use default voice (e.g. OpenAI alloy or preset voice).",
+      "speed": "Speed (0.5–2.0)",
+      "presetRequired": "Select a model preset to bind first."
     }
   },
   "auth": {
@@ -1186,5 +1220,65 @@
       "deleteMailboxTitle": "Delete mailbox",
       "deleteMessageTitle": "Delete message"
     }
+  },
+  "backup": {
+    "title": "Full Backup & Restore",
+    "description": "Export a passphrase-encrypted full backup of all settings, module states, AI vault credentials, memories, and automations for seamless migration.",
+    "exportTitle": "Export Encrypted Backup",
+    "exportHelp": "All stored secrets (AI API keys, module passwords, SSH keys) are re-encrypted under your backup passphrase so restores work on any host without re-entering keys.",
+    "passphrase": "Backup passphrase",
+    "passphrasePlaceholder": "At least 6 characters",
+    "passphraseConfirm": "Confirm passphrase",
+    "passphraseConfirmPlaceholder": "Re-enter passphrase",
+    "importPassphrasePlaceholder": "Enter the passphrase used when exporting",
+    "includeConversations": "Include AI conversation history",
+    "includeMail": "Include mail inbox data",
+    "encryptionHint": "Compressed & encrypted with scrypt + AES-256-GCM",
+    "exportAction": "Export Full Backup",
+    "exporting": "Encrypting…",
+    "exportDone": "Exported {{filename}} ({{credentials}} encrypted secrets included)",
+    "importTitle": "Import & Restore Backup",
+    "importHelp": "Upload a backup archive and enter its passphrase to inspect contents before restoring. A pre-restore snapshot is automatically saved in the data directory.",
+    "fileLabel": "Backup file (.misaka-backup)",
+    "restoreSafetyHint": "Automatically creates a .pre-restore snapshot before overwriting",
+    "inspectAction": "Verify & Preview",
+    "inspecting": "Decrypting…",
+    "restoreAction": "Restore Backup",
+    "summaryTitle": "Backup Preview",
+    "summaryMeta": "App v{{version}} · Exported {{time}}",
+    "summaryCounts": "{{jsonFiles}} JSON configs · {{providers}} AI providers / {{presets}} presets · {{credentials}} secrets · {{memories}} memories · {{automations}} automations · {{conversations}} conversations · {{mailboxes}} mailboxes / {{mailMessages}} messages",
+    "confirmTitle": "Overwrite all current configuration and data?",
+    "confirmHelp": "Restoring will replace current settings, secrets, memories, and included tables with the backup contents. A .pre-restore snapshot will be saved automatically. Restarting the bot afterward is recommended.",
+    "restoreDone": "Backup restored (previous state saved to {{snapshot}}). Restart the service to ensure all background timers reload cleanly.",
+    "passphraseTooShort": "Passphrase must be at least 6 characters",
+    "passphraseMismatch": "Passphrases do not match",
+    "fileRequired": "Please select a backup file first",
+    "wrongPassphrase": "Incorrect passphrase or corrupted backup file"
+  },
+  "mcpServer": {
+    "title": "Built-in MCP Server",
+    "description": "Expose controlled Misaka0 management tools over standard Streamable HTTP (/mcp) for external agents like Claude Code or Cursor.",
+    "enable": "Enable built-in MCP Server",
+    "mode": "Access mode",
+    "modes": {
+      "readonly": "Read-only (Recommended · status, logs, memories, queries)",
+      "readwrite": "Read-write (adds safe mutations; destructive/permission actions stay blocked)"
+    },
+    "modeHelp": {
+      "readonly": "Exposes read-only actions for diagnostics, monitoring, memory lookup, and RSS/module inspection.",
+      "readwrite": "Also allows safe write actions (RSS, reminders, memories). Actions requiring confirmation return a confirmation token."
+    },
+    "endpoint": "MCP Endpoint URL",
+    "tokenConfigured": "API Key configured (prefix {{prefix}})",
+    "tokenNotSet": "No API Key yet (auto-generated when enabled)",
+    "newTokenTitle": "New MCP API Key (shown once)",
+    "newTokenHelp": "Copy it now and send it as Authorization: Bearer <Key> from your MCP client.",
+    "copyToken": "Copy Key",
+    "copied": "Copied",
+    "generateToken": "Generate API Key",
+    "rotateToken": "Rotate API Key",
+    "revokeToken": "Revoke Key",
+    "revokeTitle": "Revoke current MCP API Key?",
+    "revokeHelp": "This disables the built-in MCP Server immediately and invalidates access for all clients using the previous key."
   }
 }

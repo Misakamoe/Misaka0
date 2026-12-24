@@ -65,7 +65,9 @@ export class JsonDocument<T extends Versioned> {
     private readonly owner: JsonStorage,
     readonly filename: 'access.json' | 'settings.json' | 'preferences.json' | 'aliases.json' | 'rss.json' | 'rates.json' | 'weather.json' | 'subconv.json' | 'relay.json' | 'moderation.json' | 'shuo.json' | 'remind.json' | 'emby.json' | 'sauce.json' | 'mail.json' | 'sandbox.json',
     private readonly schema: z.ZodType<T>,
-  ) {}
+  ) {
+    this.owner.register(this as unknown as JsonDocument<Versioned>);
+  }
 
   async load(initial: T): Promise<void> {
     await this.owner.lockFor(this.filename).run(async () => {
@@ -118,6 +120,22 @@ export class JsonDocument<T extends Versioned> {
     }, options.signal);
   }
 
+  validateRaw(raw: unknown): T {
+    const parsed = this.schema.safeParse(raw);
+    if (!parsed.success) throw new AppError('INVALID_INPUT');
+    return parsed.data;
+  }
+
+  async replaceRaw(raw: unknown, signal?: AbortSignal): Promise<T> {
+    return this.owner.lockFor(this.filename).run(async () => {
+      this.owner.assertOpen();
+      const parsed = this.validateRaw(raw);
+      await this.write(parsed, signal);
+      this.value = freeze(parsed);
+      return this.value;
+    }, signal);
+  }
+
   private async write(candidate: T, signal?: AbortSignal, sizeError: 'CAPACITY' | 'STORAGE_ERROR' = 'STORAGE_ERROR'): Promise<void> {
     const path = join(this.owner.directory, this.filename);
     const temporary = join(this.owner.directory, `.${this.filename}.${randomUUID()}.tmp`);
@@ -156,9 +174,41 @@ export class JsonDocument<T extends Versioned> {
 export class JsonStorage {
   readonly lock = new AsyncMutex();
   private readonly fileLocks = new Map<string, AsyncMutex>();
+  private readonly documents = new Map<string, JsonDocument<Versioned>>();
   private closed = false;
 
   constructor(readonly directory: string, readonly options: StorageOptions = {}) {}
+
+  register(document: JsonDocument<Versioned>): void {
+    this.documents.set(document.filename, document);
+  }
+
+  snapshotDocuments(): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    for (const [filename, doc] of this.documents) {
+      try {
+        out[filename] = structuredClone(doc.snapshot());
+      } catch {
+        // Skip documents not yet loaded
+      }
+    }
+    return out;
+  }
+
+  async restoreDocuments(rawDocs: Record<string, unknown>, signal?: AbortSignal): Promise<string[]> {
+    const validated: [JsonDocument<Versioned>, unknown][] = [];
+    for (const [filename, raw] of Object.entries(rawDocs)) {
+      const doc = this.documents.get(filename);
+      if (!doc) continue;
+      validated.push([doc, doc.validateRaw(raw)]);
+    }
+    const restored: string[] = [];
+    for (const [doc, parsed] of validated) {
+      await doc.replaceRaw(parsed, signal);
+      restored.push(doc.filename);
+    }
+    return restored;
+  }
 
   lockFor(filename: string): AsyncMutex {
     let mutex = this.fileLocks.get(filename);

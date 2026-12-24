@@ -26,6 +26,7 @@ import {
 import { AppError } from '../errors.js';
 import { JsonDocument, type JsonStorage } from '../storage.js';
 import type { SecretCipherPort } from './emby.js';
+import type { BackupMailPayload } from '../../shared/schemas/backup.js';
 
 const CIPHER_OWNER = 'module:mail';
 const MAX_TEXT_BODY_CHARS = 65_536;
@@ -672,5 +673,56 @@ export class MailService {
     }
 
     return { accepted: true, mailboxId: mailbox.id, messageId: id };
+  }
+
+  exportBackup(): BackupMailPayload {
+    const db = this.database();
+    const mailboxes = db.prepare(
+      'SELECT id, address, local_part, domain, kind, label, notify, created_by, created_at, expires_at FROM mailboxes ORDER BY created_at ASC',
+    ).all() as BackupMailPayload['mailboxes'];
+    const messages = db.prepare(
+      `SELECT id, mailbox_id, mailbox_address, from_address, from_name, to_address,
+              subject, snippet, text_body, html_body, verification_code,
+              message_id_header, attachments_json, received_at, is_read
+       FROM messages ORDER BY received_at ASC`,
+    ).all() as BackupMailPayload['messages'];
+    return { mailboxes, messages };
+  }
+
+  importBackup(payload: BackupMailPayload): void {
+    const db = this.database();
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.exec('DELETE FROM messages; DELETE FROM mailboxes;');
+      const insertBox = db.prepare(
+        'INSERT INTO mailboxes (id, address, local_part, domain, kind, label, notify, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      );
+      for (const box of payload.mailboxes) {
+        insertBox.run(
+          box.id, box.address, box.local_part, box.domain, box.kind,
+          box.label, box.notify, box.created_by, box.created_at, box.expires_at,
+        );
+      }
+      const insertMsg = db.prepare(
+        `INSERT INTO messages (
+          id, mailbox_id, mailbox_address, from_address, from_name, to_address,
+          subject, snippet, text_body, html_body, verification_code,
+          message_id_header, attachments_json, received_at, is_read
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const msg of payload.messages) {
+        insertMsg.run(
+          msg.id, msg.mailbox_id, msg.mailbox_address, msg.from_address, msg.from_name, msg.to_address,
+          msg.subject, msg.snippet, msg.text_body, msg.html_body, msg.verification_code,
+          msg.message_id_header, msg.attachments_json, msg.received_at, msg.is_read,
+        );
+      }
+      db.exec('COMMIT');
+    } catch (error) {
+      if (db.isTransaction) {
+        try { db.exec('ROLLBACK'); } catch { /* ignore */ }
+      }
+      throw error instanceof AppError ? error : new AppError('STORAGE_ERROR');
+    }
   }
 }

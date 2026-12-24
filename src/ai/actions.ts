@@ -188,6 +188,22 @@ function buildAiDiagnostics(
     const cred = browserRun.credentialRef ? credMap.get(browserRun.credentialRef) : undefined;
     if (!browserRun.credentialRef || !cred?.hasValue) issues.push('Cloudflare Browser Run is enabled without an active API token credential.');
   }
+  const stt = settings.speech?.stt;
+  if (stt && stt.mode === 'preset') {
+    const p = stt.presetId ? settings.presets.find(item => item.id === stt.presetId) : undefined;
+    const prov = p ? providerMap.get(p.providerId) : undefined;
+    if (!p || !prov?.enabled) issues.push('Speech-to-text (STT) preset is missing or its provider is disabled.');
+  } else if (stt && stt.mode === 'openai-compatible' && (!stt.baseUrl || !stt.model)) {
+    issues.push('Speech-to-text (STT) OpenAI-compatible endpoint requires baseUrl and model.');
+  }
+  const tts = settings.speech?.tts;
+  if (tts && tts.mode === 'preset') {
+    const p = tts.presetId ? settings.presets.find(item => item.id === tts.presetId) : undefined;
+    const prov = p ? providerMap.get(p.providerId) : undefined;
+    if (!p || !prov?.enabled) issues.push('Text-to-speech (TTS) preset is missing or its provider is disabled.');
+  } else if (tts && tts.mode === 'openai-compatible' && (!tts.baseUrl || !tts.model)) {
+    issues.push('Text-to-speech (TTS) OpenAI-compatible endpoint requires baseUrl and model.');
+  }
   return issues.slice(0, 32);
 }
 
@@ -775,6 +791,27 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
   const choiceOutputSchema = z.strictObject({
     delivered: z.literal(true),
     optionCount: z.number().int().min(2).max(8),
+  });
+  const speechOutputSchema = z.strictObject({
+    delivered: z.literal(true),
+    mimeType: z.string().min(1).max(64),
+    size: z.number().int().positive(),
+  });
+  executor.register({
+    id: 'ai.speech.speak',
+    input: z.strictObject({
+      text: z.string().min(1).max(2000),
+      voice: z.string().min(1).max(128).regex(/^[A-Za-z0-9_.:-]+$/).optional(),
+    }),
+    output: speechOutputSchema,
+    permission: 'self',
+    scopes: ['private', 'group'],
+    sources: ['ai'],
+    effect: 'read',
+    timeoutMs: 45_000,
+    aiVisible: true,
+    aiDescription: 'Synthesize speech from text using the configured TTS engine (Edge TTS, preset, or OpenAI-compatible speech API) and send it as a native Telegram voice note to the current chat.',
+    execute: async (input, context) => speechOutputSchema.parse(await service.speakText(context, input)),
   });
   executor.register({
     id: 'ai.ui.choices',

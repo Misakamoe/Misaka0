@@ -393,7 +393,8 @@
         "mail_message_get": "メール閲覧",
         "mail_message_delete": "メール削除",
         "mail_config_get": "メール設定取得",
-        "mail_config_update": "メール設定更新"
+        "mail_config_update": "メール設定更新",
+        "ai_speech_speak": "音声読み上げ (TTS)"
       }
     },
     "searchStatus": {
@@ -576,7 +577,7 @@
     "conversations": {
       "title": "会話履歴",
       "result": "実行結果",
-      "reasoning": "推論の要約",
+      "reasoning": "思考要約",
       "filterLabel": "範囲フィルタ",
       "filter": {
         "all": "すべて",
@@ -605,7 +606,6 @@
       "emptyHistory": "メッセージはありません",
       "emptyTurn": "（本文なし）",
       "loadMore": "さらに読み込む",
-      "reasoning": "思考要約",
       "artifactsCount": "添付：{{count}}",
       "roles": {
         "user": "ユーザー",
@@ -830,6 +830,40 @@
       "conversationModeLabel": "会話コンテキスト",
       "conversationModeIsolated": "専用スレッド（分離・デフォルト）",
       "conversationModeActive": "現在のアクティブ会話（文脈を継続）"
+    },
+    "speech": {
+      "title": "音声入力・出力（STT / TTS）",
+      "help": "既存モデルプリセット（OpenRouter 無料音声モデル / Gemini など）、OpenAI 互換 API（Groq Whisper / SiliconFlow SenseVoice）、およびキー不要の無料 Edge TTS に対応します。",
+      "sttMode": "音声認識（STT）",
+      "sttModes": {
+        "disabled": "無効（音声対応のメインモデルのみ）",
+        "preset": "既存プリセットを紐付け（OpenRouter / Gemini）",
+        "openai-compatible": "OpenAI 互換 API（/audio/transcriptions）"
+      },
+      "ttsMode": "音声合成（TTS）",
+      "ttsModes": {
+        "disabled": "無効",
+        "edge": "Edge TTS（キー不要・無料フォールバック）",
+        "preset": "既存プリセットを紐付け（Gemini TTS など）",
+        "openai-compatible": "OpenAI 互換 API（/audio/speech）"
+      },
+      "ttsReplyPolicy": "音声返信トリガー",
+      "ttsPolicies": {
+        "voice_input": "音声メッセージ受信時に自動返信（推奨）",
+        "off": "AI が音声ツールを呼んだ時のみ送信",
+        "always": "常に音声返信を添付"
+      },
+      "boundPreset": "紐付けるプリセット",
+      "sttPresetHelp": "Telegram の OGG 音声は、OpenAI 互換チャットプリセット呼び出し時に内蔵 ffmpeg で自動的に WAV 変換されます。",
+      "baseUrl": "エンドポイント URL (HTTPS)",
+      "model": "モデル ID",
+      "apiKey": "API Key（任意・暗号化保存）",
+      "languageHint": "言語ヒント（任意）",
+      "voice": "話者・ボイス名（任意）",
+      "edgeVoiceHelp": "空欄時は会話言語に合わせて自動選択されます（例: ja-JP-NanamiNeural / zh-CN-XiaoxiaoNeural / en-US-JennyNeural）。",
+      "voiceHelp": "空欄時はデフォルト話者を使用します（例: OpenAI alloy またはプリセット設定）。",
+      "speed": "読み上げ速度 (0.5–2.0)",
+      "presetRequired": "紐付けるモデルプリセットを選択してください"
     }
   },
   "auth": {
@@ -1184,5 +1218,65 @@
       "deleteMailboxTitle": "メールボックスを削除",
       "deleteMessageTitle": "メールを削除"
     }
+  },
+  "backup": {
+    "title": "完全バックアップと復元",
+    "description": "すべての設定、モジュール状態、AI 認証情報、メモリ、自動化タスクをパスフレーズで暗号化してエクスポート・復元できます。",
+    "exportTitle": "暗号化バックアップをエクスポート",
+    "exportHelp": "API キー、モジュールパスワード、SSH 秘密鍵などの認証情報もすべてパスフレーズで再暗号化して含めるため、別サーバーへ移行しても再入力不要です。",
+    "passphrase": "バックアップ用パスフレーズ",
+    "passphrasePlaceholder": "6 文字以上（大切に保管してください）",
+    "passphraseConfirm": "パスフレーズ確認",
+    "passphraseConfirmPlaceholder": "もう一度入力してください",
+    "importPassphrasePlaceholder": "エクスポート時に設定したパスフレーズを入力",
+    "includeConversations": "AI 会話履歴を含める",
+    "includeMail": "メール受信トレイを含める",
+    "encryptionHint": "scrypt + AES-256-GCM で圧縮・暗号化",
+    "exportAction": "完全バックアップを出力",
+    "exporting": "暗号化中…",
+    "exportDone": "{{filename}} を出力しました（暗号化認証情報 {{credentials}} 件を含む）",
+    "importTitle": "バックアップをインポート・復元",
+    "importHelp": "ファイルとパスフレーズで内容を検証・プレビューしてから復元します。上書き前にデータディレクトリへ自動スナップショットを作成します。",
+    "fileLabel": "バックアップファイル（.misaka-backup）",
+    "restoreSafetyHint": "上書き前に .pre-restore スナップショットを自動保存",
+    "inspectAction": "検証してプレビュー",
+    "inspecting": "復号検証中…",
+    "restoreAction": "バックアップを復元",
+    "summaryTitle": "バックアップ内容プレビュー",
+    "summaryMeta": "バージョン v{{version}} ・ 出力日時 {{time}}",
+    "summaryCounts": "JSON 設定 {{jsonFiles}} 件 ・ AI プロバイダー {{providers}} / プリセット {{presets}} ・ 認証情報 {{credentials}} ・ メモリ {{memories}} ・ 自動化 {{automations}} ・ 会話 {{conversations}} ・ メールボックス {{mailboxes}} / メール {{mailMessages}}",
+    "confirmTitle": "現在の設定とデータをすべて上書きしますか？",
+    "confirmHelp": "現在の設定、認証情報、メモリおよび含まれるデータがバックアップで上書きされます（.pre-restore に退避されます）。復元後はサービスの再起動を推奨します。",
+    "restoreDone": "バックアップを復元しました（退避先: {{snapshot}}）。すべてのスケジュールを反映するためサービスを再起動してください。",
+    "passphraseTooShort": "パスフレーズは 6 文字以上で入力してください",
+    "passphraseMismatch": "パスフレーズが一致しません",
+    "fileRequired": "バックアップファイルを選択してください",
+    "wrongPassphrase": "パスフレーズが誤っているか、ファイルが破損しています"
+  },
+  "mcpServer": {
+    "title": "内蔵 MCP Server",
+    "description": "標準 Streamable HTTP（/mcp）経由で Claude Code や Cursor などの外部エージェントに御坂ゼロの管理ツールを公開します。",
+    "enable": "内蔵 MCP Server を有効化",
+    "mode": "アクセス権限モード",
+    "modes": {
+      "readonly": "読み取り専用（推奨・状態/ログ/メモリ/照会のみ）",
+      "readwrite": "読み書き可能（安全な書き込みを許可・高リスク操作は除外）"
+    },
+    "modeHelp": {
+      "readonly": "状態確認・ログ取得・メモリ検索などの読み取り専用アクションのみ公開します。",
+      "readwrite": "RSS・リマインダー・メモリ編集などの安全な書き込みも許可します（確認が必要な操作はトークンを返します）。"
+    },
+    "endpoint": "MCP エンドポイント URL",
+    "tokenConfigured": "API Key 設定済み（接頭辞 {{prefix}}）",
+    "tokenNotSet": "API Key 未作成（有効化時に自動生成されます）",
+    "newTokenTitle": "新しい MCP API Key（一度のみ表示）",
+    "newTokenHelp": "今すぐコピーし、クライアントの Authorization: Bearer <Key> ヘッダーに設定してください。",
+    "copyToken": "Key をコピー",
+    "copied": "コピー済み",
+    "generateToken": "API Key を生成",
+    "rotateToken": "API Key を再生成",
+    "revokeToken": "Key を失効",
+    "revokeTitle": "現在の MCP API Key を失効させますか？",
+    "revokeHelp": "失効すると内蔵 MCP Server は無効化され、旧 Key を使用している外部クライアントは直ちにアクセスできなくなります。"
   }
 }

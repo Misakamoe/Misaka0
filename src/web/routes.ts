@@ -1,11 +1,12 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { ActionResult, Me, Preference } from '../../shared/schemas/index.js';
+import { backupExportInputSchema, backupInspectInputSchema, backupRestoreInputSchema, type ActionResult, type Me, type Preference } from '../../shared/schemas/index.js';
 import { mailInboundPayloadSchema } from '../../shared/schemas/mail.js';
 import { resolveBotTimeZone } from '../../shared/time.js';
 import { createInvocation } from '../actions.js';
 import { AppError, httpStatus } from '../errors.js';
 import { LOGIN_COOKIE, SESSION_COOKIE, authFailureDetail, authFailureStage, secretEqual, type Session, type WebAuth } from './auth.js';
+import { registerMcpServerRoutes } from './mcp-server.js';
 import type { WebDependencies } from './server.js';
 
 declare module 'fastify' {
@@ -131,6 +132,7 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
   for (const [path, action] of [
     ['/api/status', 'core.status'], ['/api/preferences', 'preferences.get'],
     ['/api/settings/core', 'core.settings.get'], ['/api/settings/core/schema', 'core.settings.schema'],
+    ['/api/settings/mcp-server', 'core.mcp_server.get'],
     ['/api/modules', 'modules.list'], ['/api/ai/admin', 'ai.admin.get'],
     ['/api/ai/admin/tools', 'ai.admin.tools'],
     ['/api/ai/admin/extensions/status', 'ai.extensions.status'],
@@ -208,6 +210,7 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     ['PUT', '/api/groups', 'groups.authorize'], ['POST', '/api/groups/revoke', 'groups.revoke'],
     ['POST', '/api/groups/state', 'groups.state'], ['POST', '/api/groups/send', 'groups.send'],
     ['PUT', '/api/preferences', 'preferences.set'], ['PUT', '/api/settings/core', 'core.settings.update'],
+    ['PUT', '/api/settings/mcp-server', 'core.mcp_server.update'],
     ['PUT', '/api/ai/admin', 'ai.admin.update'], ['POST', '/api/ai/disable', 'ai.admin.disable'], ['POST', '/api/ai/runs/stop', 'ai.admin.runs.stop'],
     ['POST', '/api/ai/setup', 'ai.admin.setup'],
     ['POST', '/api/ai/credentials', 'ai.admin.secret.update'],
@@ -323,6 +326,50 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     return sendResult(reply, await deps.executor.confirm(invocation, input.data.token));
   });
 
+  await app.register(async backupPlugin => {
+    const backupLimit = 48 * 1024 * 1024;
+    backupPlugin.removeContentTypeParser('application/json');
+    backupPlugin.addContentTypeParser('application/json', { parseAs: 'string', bodyLimit: backupLimit }, (_req, body, done) => {
+      try {
+        done(null, JSON.parse(typeof body === 'string' ? body : body.toString('utf8')));
+      } catch (error) {
+        done(error as Error, undefined);
+      }
+    });
+    backupPlugin.post('/api/backup/export', {
+      bodyLimit: 64 * 1024,
+      config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
+    }, async (request, reply) => {
+      if (!deps.backup) throw new AppError('UNAVAILABLE');
+      const parsed = backupExportInputSchema.safeParse(request.body);
+      if (!parsed.success) throw new AppError('INVALID_INPUT');
+      const data = await deps.backup.exportArchive(parsed.data);
+      deps.logger?.info({ event: 'backup_exported', component: 'backup', actorId: request.webSession!.id, counts: data.summary.counts });
+      return reply.send({ status: 'succeeded', invocationId: request.id, data });
+    });
+    backupPlugin.post('/api/backup/inspect', {
+      bodyLimit: backupLimit,
+      config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
+    }, async (request, reply) => {
+      if (!deps.backup) throw new AppError('UNAVAILABLE');
+      const parsed = backupInspectInputSchema.safeParse(request.body);
+      if (!parsed.success) throw new AppError('INVALID_INPUT');
+      const data = await deps.backup.inspectArchive(parsed.data);
+      return reply.send({ status: 'succeeded', invocationId: request.id, data });
+    });
+    backupPlugin.post('/api/backup/restore', {
+      bodyLimit: backupLimit,
+      config: { rateLimit: { max: 5, timeWindow: '1 minute' } },
+    }, async (request, reply) => {
+      if (!deps.backup) throw new AppError('UNAVAILABLE');
+      const parsed = backupRestoreInputSchema.safeParse(request.body);
+      if (!parsed.success) throw new AppError('INVALID_INPUT');
+      const data = await deps.backup.restoreArchive(parsed.data, request.invocationSignal);
+      deps.logger?.info({ event: 'backup_restored', component: 'backup', actorId: request.webSession!.id, preRestoreDir: data.preRestoreDir, counts: data.summary.counts });
+      return reply.send({ status: 'succeeded', invocationId: request.id, data });
+    });
+  });
+
   for (const [method, path, action, shuoAction] of [
     ['GET', '/api/modules/:id/schema', 'modules.schema', 'shuo.settings.schema'],
     ['GET', '/api/modules/:id/config', 'modules.config.get', 'shuo.settings.get'],
@@ -337,4 +384,6 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
       return sendResult(reply, await deps.executor.execute(context(request), action, input));
     } });
   }
+
+  await registerMcpServerRoutes(app, deps);
 }

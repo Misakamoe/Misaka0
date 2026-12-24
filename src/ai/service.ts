@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { aiArtifactMetadataSchema, aiConfigWriteTools, aiCoreTools, aiDefaults, aiJsonValueSchema, aiSettingsSchema, aiTotalOutputTextLimits, MAX_AI_INPUT_TOKENS, MAX_AI_OUTPUT_TOKENS, MAX_AI_UPLOAD_BYTES, resolveSearchEngine, type AiConversation, type AiJsonValue, type AiMemory, type AiMemoryScope, type AiPage, type AiRun, type AiScope, type AiSearchEngine, type AiSettings } from '../../shared/schemas/ai.js';
 import { aiPersonalSetupSchema, type AiAdminSnapshot, type AiPersonalSetup } from '../../shared/schemas/ai-admin.js';
 import { aiRunStartSchema, type AiRunStart, type AiRunView } from '../../shared/schemas/ai-control.js';
-import { localeSchema, type ActionResult } from '../../shared/schemas/index.js';
+import { localeSchema, type ActionResult, type BackupAiPayload } from '../../shared/schemas/index.js';
 import { resolveBotTimeZone } from '../../shared/time.js';
 import type { AccessService } from '../access.js';
 import { createInvocation, type ActionExecutor, type Effect, type InvocationContext } from '../actions.js';
@@ -67,6 +67,7 @@ const checkpointSchema = z.strictObject({
   budget: z.strictObject({ maxInputTokens: z.number().int().positive().optional(), maxOutputTokens: z.number().int().positive().optional() }).optional(),
   inputDigests: z.array(z.strictObject({ reference: z.string().max(128), sha256: z.string().regex(/^[a-f0-9]{64}$/) })).max(16).optional(),
   pendingToolMedia: z.array(z.string().max(128)).max(8).optional(),
+  voiceInput: z.boolean().optional(),
 });
 type Checkpoint = z.infer<typeof checkpointSchema>;
 const prefixSchema = z.strictObject({ system: z.string().max(65_536), tools: z.array(z.strictObject({
@@ -352,6 +353,7 @@ interface ActiveRun {
   promise: Promise<void>;
   generatedArtifacts?: string[];
   deliveredFiles?: number;
+  deliveredVoice?: boolean;
   deliveredChoices?: { prompt: string; messageId?: number };
   interruptReason?: 'interject' | 'user';
   resolvedSecrets?: Map<string, string>;
@@ -1887,13 +1889,17 @@ export class AiService implements AiTelegramPort {
     if (!conversation) throw new AppError('NOT_FOUND');
     if (this.conversationEdits.has(`${aiScopeId(scope)}:${conversation.id}`) || store.hasBlockingRun(scope, conversation.id)) throw new AppError('CONFLICT');
     let bytes = 0;
+    let hasVoiceInput = false;
+    const sttConfigured = this.hasConfiguredStt(selected.snapshot.settings);
     const maxFileBytes = detectHardwareProfile().aiMaxFileBytes;
     for (const id of input.attachments) {
       const capture = this.ownedCapture(context, id);
       bytes += capture.size;
       if (bytes > maxFileBytes) throw new AppError('CAPACITY');
       const kind = capture.kind === 'sticker' ? 'image' : capture.kind;
-      if (!(capture.kind === 'sticker' && !capture.mimeType.startsWith('image/')) && !selected.preset.inputCapabilities.includes(kind)) throw new AppError('AI_INPUT_DISABLED');
+      if (kind === 'audio') hasVoiceInput = true;
+      const allowViaStt = kind === 'audio' && sttConfigured;
+      if (!(capture.kind === 'sticker' && !capture.mimeType.startsWith('image/')) && !allowViaStt && !selected.preset.inputCapabilities.includes(kind)) throw new AppError('AI_INPUT_DISABLED');
     }
     if (this.isSecretRedactionEnabled(selected.snapshot.settings)) {
       effectiveText = this.redactForScope(scope, effectiveText, context.chat.type === 'private');
@@ -1902,7 +1908,7 @@ export class AiService implements AiTelegramPort {
     const checkpoint: Checkpoint = { version: 1, actor: { actorId: context.actorId, botId: context.botId, chat: { ...context.chat }, language: context.language },
       grantId: selected.grant.id, inputTurnId: turn!.id, remainingMs: selected.preset.budget.maxDurationMs, calls: 0, steps: 0,
       inputTokens: 0, outputTokens: 0, started: false, pending: [], results: [], toolIndex: 0,
-      policyKey: selected.policyKey };
+      policyKey: selected.policyKey, ...(hasVoiceInput ? { voiceInput: true } : {}) };
     if (automation) {
       checkpoint.automationId = automation.id;
       checkpoint.allowedTools = [...automation.allowedTools];
@@ -2105,6 +2111,186 @@ export class AiService implements AiTelegramPort {
         return this.store.openModuleSecret(envelope, owner, purpose);
       },
     };
+  }
+
+  exportBackup(options: { includeConversations?: boolean } = {}): BackupAiPayload {
+    if (!this.store) throw new AppError('UNAVAILABLE');
+    return this.store.exportBackup(options);
+  }
+
+  async importBackup(payload: BackupAiPayload): Promise<void> {
+    if (!this.store) throw new AppError('UNAVAILABLE');
+    await this.cancelAll();
+    this.store.importBackup(payload);
+    await this.automations?.invalidatePolicy().catch(() => undefined);
+  }
+
+  private hasConfiguredStt(settings: AiSettings): boolean {
+    const stt = settings.speech?.stt;
+    if (!stt || stt.mode === 'disabled') return false;
+    if (stt.mode === 'preset') {
+      if (!stt.presetId) return false;
+      const preset = settings.presets.find(item => item.id === stt.presetId);
+      if (!preset) return false;
+      return settings.providers.some(item => item.id === preset.providerId && item.enabled);
+    }
+    return Boolean(stt.baseUrl && stt.model);
+  }
+
+  private hasConfiguredTts(settings: AiSettings): boolean {
+    const tts = settings.speech?.tts;
+    if (!tts || tts.mode === 'disabled') return false;
+    if (tts.mode === 'edge') return true;
+    if (tts.mode === 'preset') {
+      if (!tts.presetId) return false;
+      const preset = settings.presets.find(item => item.id === tts.presetId);
+      if (!preset) return false;
+      return settings.providers.some(item => item.id === preset.providerId && item.enabled);
+    }
+    return Boolean(tts.baseUrl && tts.model);
+  }
+
+  private async transcribeInputAudio(
+    settings: AiSettings,
+    audio: { bytes: Uint8Array; mimeType: string; name: string },
+    signal: AbortSignal,
+  ): Promise<string> {
+    const stt = settings.speech?.stt;
+    if (!stt || stt.mode === 'disabled') throw new AppError('AI_INPUT_DISABLED');
+    const { transcodeAudio, transcribeOpenAiCompatible } = await import('./speech.js');
+
+    if (stt.mode === 'openai-compatible') {
+      if (!stt.baseUrl || !stt.model) throw new AppError('UNAVAILABLE');
+      const apiKey = stt.credentialRef ? this.credential(stt.credentialRef) : undefined;
+      return transcribeOpenAiCompatible(
+        { bytes: audio.bytes, mimeType: audio.mimeType, filename: audio.name },
+        { baseUrl: stt.baseUrl, model: stt.model, apiKey, language: stt.language },
+        signal,
+      );
+    }
+
+    if (!stt.presetId) throw new AppError('UNAVAILABLE');
+    const targetPreset = settings.presets.find(item => item.id === stt.presetId);
+    const targetProvider = targetPreset && settings.providers.find(item => item.id === targetPreset.providerId && item.enabled);
+    if (!targetPreset || !targetProvider) throw new AppError('UNAVAILABLE');
+    const { createAiProvider } = await import('./providers.js');
+    const profile = this.profile({ preset: targetPreset, provider: targetProvider });
+    const provider = this.options.provider ? this.options.provider(profile) : createAiProvider(profile);
+
+    let payloadBytes = audio.bytes;
+    let payloadMime = audio.mimeType;
+    let payloadName = audio.name;
+    if (targetProvider.protocol === 'openai-chat-completions' && !['audio/wav', 'audio/mpeg', 'audio/mp3'].includes(audio.mimeType)) {
+      const converted = await transcodeAudio(audio.bytes, audio.mimeType, 'wav', signal);
+      payloadBytes = converted.bytes;
+      payloadMime = converted.mimeType;
+      payloadName = `${audio.name.replace(/\.[^.]+$/, '').slice(0, 120)}.wav`;
+    }
+
+    const langHint = stt.language ? ` Spoken language hint: ${stt.language}.` : '';
+    const generated = await provider.generate({
+      system: `Transcribe the attached audio accurately and verbatim in its original language.${langHint} Output only the transcript text without commentary or formatting.`,
+      messages: [{
+        role: 'user',
+        content: [
+          { type: 'text', text: 'Transcribe this audio.' },
+          { type: 'audio', mimeType: payloadMime, bytes: payloadBytes, filename: payloadName },
+        ],
+      }],
+      maxOutputTokens: Math.min(2048, targetPreset.budget.maxOutputTokens ?? 2048),
+    }, { signal });
+    return generated.text.trim();
+  }
+
+  private async synthesizeSpeechAudio(
+    settings: AiSettings,
+    text: string,
+    language: 'zh-CN' | 'zh-TW' | 'en' | 'ja',
+    signal: AbortSignal,
+    voiceOverride?: string,
+  ): Promise<{ bytes: Uint8Array; mimeType: string; name: string; asVoice: boolean }> {
+    const tts = settings.speech?.tts;
+    if (!tts || tts.mode === 'disabled') throw new AppError('UNAVAILABLE');
+    const { defaultEdgeVoice, synthesizeEdgeTts, synthesizeOpenAiCompatible, transcodeAudio } = await import('./speech.js');
+
+    let raw: { bytes: Uint8Array; mimeType: string };
+    if (tts.mode === 'edge') {
+      const voice = voiceOverride?.trim() || tts.voice || defaultEdgeVoice(language);
+      raw = await synthesizeEdgeTts(text, { voice, speed: tts.speed }, signal);
+    } else if (tts.mode === 'openai-compatible') {
+      if (!tts.baseUrl || !tts.model) throw new AppError('UNAVAILABLE');
+      const apiKey = tts.credentialRef ? this.credential(tts.credentialRef) : undefined;
+      raw = await synthesizeOpenAiCompatible(text, {
+        baseUrl: tts.baseUrl,
+        model: tts.model,
+        voice: voiceOverride?.trim() || tts.voice || 'alloy',
+        apiKey,
+        speed: tts.speed,
+      }, signal);
+    } else {
+      if (!tts.presetId) throw new AppError('UNAVAILABLE');
+      const targetPreset = settings.presets.find(item => item.id === tts.presetId);
+      const targetProvider = targetPreset && settings.providers.find(item => item.id === targetPreset.providerId && item.enabled);
+      if (!targetPreset || !targetProvider) throw new AppError('UNAVAILABLE');
+      const { createAiProvider } = await import('./providers.js');
+      const baseProfile = this.profile({ preset: targetPreset, provider: targetProvider });
+      const effectiveVoice = voiceOverride?.trim() || tts.voice || baseProfile.audioVoice;
+      const profile = effectiveVoice ? { ...baseProfile, audioVoice: effectiveVoice } : baseProfile;
+      const provider = this.options.provider ? this.options.provider(profile) : createAiProvider(profile);
+      const generated = await provider.generate({
+        system: 'Read the user text aloud naturally and verbatim without adding extra commentary.',
+        messages: [{ role: 'user', content: [{ type: 'text', text }] }],
+        maxOutputTokens: Math.min(4096, targetPreset.budget.maxOutputTokens ?? 4096),
+      }, { signal });
+      const audioArtifact = generated.artifacts?.find(item => item.type === 'audio' || item.mimeType.startsWith('audio/'));
+      if (!audioArtifact || !audioArtifact.bytes.byteLength) throw new AppError('INVALID_OUTPUT');
+      raw = { bytes: audioArtifact.bytes, mimeType: audioArtifact.mimeType };
+    }
+
+    if (raw.mimeType === 'audio/ogg') {
+      return { bytes: raw.bytes, mimeType: 'audio/ogg', name: 'voice.ogg', asVoice: true };
+    }
+    try {
+      const ogg = await transcodeAudio(raw.bytes, raw.mimeType, 'ogg', signal);
+      return { bytes: ogg.bytes, mimeType: 'audio/ogg', name: 'voice.ogg', asVoice: true };
+    } catch {
+      const ext = raw.mimeType === 'audio/mpeg' || raw.mimeType === 'audio/mp3' ? 'mp3' : 'wav';
+      return { bytes: raw.bytes, mimeType: raw.mimeType === 'audio/mp3' ? 'audio/mpeg' : raw.mimeType, name: `voice.${ext}`, asVoice: false };
+    }
+  }
+
+  async speakText(context: InvocationContext, input: { text: string; voice?: string }): Promise<{
+    delivered: true;
+    mimeType: string;
+    size: number;
+  }> {
+    this.authorize(context, 'ai.speech.speak', 'read');
+    const active = context.aiRunId ? this.activeRuns.get(context.aiRunId) : undefined;
+    if (!active || !this.delivery) throw new AppError('UNAVAILABLE');
+    const selection = this.selection(context);
+    if (!this.hasConfiguredTts(selection.snapshot.settings)) throw new AppError('UNAVAILABLE');
+    const { cleanTextForSpeech } = await import('./speech.js');
+    const clean = cleanTextForSpeech(input.text, 2000);
+    if (!clean) throw new AppError('INVALID_INPUT');
+    const effective = context.signal ? AbortSignal.any([context.signal, active.controller.signal]) : active.controller.signal;
+    const synthesized = await this.synthesizeSpeechAudio(
+      selection.snapshot.settings,
+      clean,
+      active.checkpoint.actor.language,
+      effective,
+      input.voice,
+    );
+    const sentId = await this.delivery.file(this.target(active), {
+      name: synthesized.name,
+      mimeType: synthesized.mimeType,
+      bytes: synthesized.bytes,
+      asVoice: synthesized.asVoice,
+      protectContent: false,
+    }, effective);
+    this.recordDeliveredMessage(active, sentId);
+    active.deliveredVoice = true;
+    active.deliveredFiles = (active.deliveredFiles ?? 0) + 1;
+    return { delivered: true, mimeType: synthesized.mimeType, size: synthesized.bytes.byteLength };
   }
 
   async readOwnedImage(context: InvocationContext, reference: string, signal: AbortSignal): Promise<{ bytes: Uint8Array; mimeType: string; name: string }> {
@@ -2687,6 +2873,26 @@ export class AiService implements AiTelegramPort {
             const png = await transcodeImageToPng(loaded.bytes);
             (active.checkpoint.inputDigests ??= []).push({ reference: ref, sha256: createHash('sha256').update(png).digest('hex') });
             content.push({ type: 'image', mimeType: 'image/png', bytes: png, filename: `${safeName.slice(0, 120)}.png` });
+          } else if (loaded.kind === 'audio') {
+            const currentSelection = this.selection(context);
+            const settingsNow = currentSelection.snapshot.settings;
+            const sttReady = this.hasConfiguredStt(settingsNow);
+            const nativeAudio = currentSelection.preset.inputCapabilities.includes('audio');
+            if (!nativeAudio && sttReady) {
+              const transcript = await this.transcribeInputAudio(settingsNow, { bytes: loaded.bytes, mimeType: loaded.mimeType, name: safeName }, context.signal);
+              const safeTranscript = this.isSecretRedactionEnabled(settingsNow)
+                ? this.redactForScope(active.scope, transcript, active.scope.ownerId !== undefined)
+                : transcript;
+              content.push({ type: 'text', text: `[Voice message transcript (${safeName})]:\n${safeTranscript || '(empty)'}` });
+            } else if (nativeAudio && currentSelection.provider.protocol === 'openai-chat-completions' && !['audio/wav', 'audio/mpeg', 'audio/mp3'].includes(loaded.mimeType)) {
+              const { transcodeAudio } = await import('./speech.js');
+              const converted = await transcodeAudio(loaded.bytes, loaded.mimeType, 'wav', context.signal);
+              (active.checkpoint.inputDigests ??= []).push({ reference: ref, sha256: createHash('sha256').update(converted.bytes).digest('hex') });
+              content.push({ type: 'audio', mimeType: converted.mimeType, bytes: converted.bytes, filename: `${safeName.replace(/\.[^.]+$/, '').slice(0, 120)}.wav` });
+            } else {
+              (active.checkpoint.inputDigests ??= []).push({ reference: ref, sha256: createHash('sha256').update(loaded.bytes).digest('hex') });
+              content.push({ type: 'audio', mimeType: loaded.mimeType, bytes: loaded.bytes, filename: safeName });
+            }
           } else {
             (active.checkpoint.inputDigests ??= []).push({ reference: ref, sha256: createHash('sha256').update(loaded.bytes).digest('hex') });
             content.push({ type: loaded.kind === 'document' ? 'file' : loaded.kind === 'sticker' ? 'image' : loaded.kind,
@@ -2773,7 +2979,9 @@ export class AiService implements AiTelegramPort {
           .filter(item => item.enabled && this.vault?.state('instance', item.credentialRef).hasValue)
           .map(item => `- ${item.name}${item.allowedHosts?.length ? ` (allowed hosts: ${item.allowedHosts.join(', ')})` : ''}${item.description ? `: ${item.description}` : ''}`)
           .join('\n');
+        const ttsReady = this.hasConfiguredTts(selection.snapshot.settings);
         const discovered = (await this.executor!.discoverTools(this.context(active))).flatMap(({ id, description, inputSchema }) => {
+          if (id === 'ai.speech.speak' && !ttsReady) return [];
           if (id !== 'ai.preset.invoke') return [{ id, description, inputSchema }];
           if (!callableList.length) return [];
           const summary = callableList
@@ -3583,6 +3791,35 @@ export class AiService implements AiTelegramPort {
           payload: { conversationId: active.run.conversationId, runId: active.run.id, ...(excerpt ? { excerpt } : {}) },
           state: 'delivered',
         });
+      }
+      const settingsNow = this.store!.getSettings().settings;
+      const ttsCfg = settingsNow.speech?.tts;
+      const policy = ttsCfg?.replyPolicy ?? 'voice_input';
+      const shouldAutoSpeak = !active.deliveredVoice
+        && this.hasConfiguredTts(settingsNow)
+        && (policy === 'always' || (policy === 'voice_input' && Boolean(active.checkpoint.voiceInput)));
+      if (shouldAutoSpeak && deliveredText.trim()) {
+        try {
+          const { cleanTextForSpeech } = await import('./speech.js');
+          const speakable = cleanTextForSpeech(deliveredText, 1500);
+          if (speakable) {
+            const synthesized = await this.synthesizeSpeechAudio(settingsNow, speakable, active.checkpoint.actor.language, signal);
+            const voiceMsgId = await this.delivery!.file(target, {
+              name: synthesized.name,
+              mimeType: synthesized.mimeType,
+              bytes: synthesized.bytes,
+              asVoice: synthesized.asVoice,
+              protectContent: false,
+            }, signal);
+            this.recordDeliveredMessage(active, voiceMsgId);
+          }
+        } catch (ttsError) {
+          this.options.logger?.warn({
+            event: 'ai.tts.failed',
+            component: 'ai',
+            code: ttsError instanceof AppError ? ttsError.code : 'UNAVAILABLE',
+          });
+        }
       }
     } catch (error) {
       this.options.logger?.warn({

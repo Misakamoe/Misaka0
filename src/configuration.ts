@@ -1,16 +1,33 @@
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import {
-  coreSettingsSchema, languagePreferenceSchema, revisionSchema,
-  type CoreSettings, type LanguagePreference, type Locale, type Preference, type SettingsSnapshot,
+  coreSettingsSchema, languagePreferenceSchema, mcpServerStoredSchema, revisionSchema,
+  type CoreSettings, type LanguagePreference, type Locale, type McpServerConfig, type McpServerMode,
+  type McpServerStored, type McpServerUpdateInput, type McpServerUpdateResult, type Preference, type SettingsSnapshot,
 } from '../shared/schemas/index.js';
 import { normalizeLanguage } from './i18n.js';
 import { JsonDocument, type JsonStorage } from './storage.js';
 
-const settingsFileSchema = z.strictObject({ schema_version: z.literal(1), revision: revisionSchema, core: coreSettingsSchema });
+const settingsFileSchema = z.strictObject({
+  schema_version: z.literal(1),
+  revision: revisionSchema,
+  core: coreSettingsSchema,
+  mcpServer: mcpServerStoredSchema.optional(),
+});
 const preferencesFileSchema = z.strictObject({
   schema_version: z.literal(1), revision: revisionSchema,
   users: z.record(z.string().regex(/^[1-9]\d*$/), z.strictObject({ language: languagePreferenceSchema })),
 });
+
+function sha256Hex(value: string): string {
+  return createHash('sha256').update(value, 'utf8').digest('hex');
+}
+
+function hashEqual(leftHex: string, rightHex: string): boolean {
+  const left = Buffer.from(leftHex, 'utf8');
+  const right = Buffer.from(rightHex, 'utf8');
+  return left.length === right.length && timingSafeEqual(left, right);
+}
 
 export class ConfigurationService {
   private readonly settingsFile: JsonDocument<z.infer<typeof settingsFileSchema>>;
@@ -56,5 +73,54 @@ export class ConfigurationService {
       else candidate.users[String(userId)] = { language };
     }, { signal });
     return this.getPreference(userId, hint);
+  }
+
+  mcpServerConfig(publicBaseUrl?: string): McpServerConfig {
+    const stored: McpServerStored = this.settingsFile.snapshot().mcpServer ?? { enabled: false, mode: 'readonly' };
+    return {
+      enabled: stored.enabled,
+      mode: stored.mode,
+      hasToken: Boolean(stored.tokenHash),
+      ...(stored.tokenPrefix ? { tokenPrefix: stored.tokenPrefix } : {}),
+      ...(stored.updatedAt ? { updatedAt: stored.updatedAt } : {}),
+      ...(publicBaseUrl ? { endpointUrl: `${publicBaseUrl.replace(/\/+$/, '')}/mcp` } : {}),
+    };
+  }
+
+  async updateMcpServer(input: McpServerUpdateInput, publicBaseUrl?: string, signal?: AbortSignal): Promise<McpServerUpdateResult> {
+    let generatedToken: string | undefined;
+    await this.settingsFile.update(candidate => {
+      const current: McpServerStored = candidate.mcpServer ?? { enabled: false, mode: 'readonly' };
+      const next: McpServerStored = { ...current };
+      if (input.mode !== undefined) next.mode = input.mode;
+      if (input.revokeToken) {
+        delete next.tokenHash;
+        delete next.tokenPrefix;
+        next.enabled = false;
+      } else if (input.rotateToken || (input.enabled === true && !next.tokenHash)) {
+        generatedToken = `msk_${randomBytes(24).toString('base64url')}`;
+        next.tokenHash = sha256Hex(generatedToken);
+        next.tokenPrefix = `${generatedToken.slice(0, 10)}...`;
+      }
+      if (input.enabled !== undefined && !input.revokeToken) {
+        next.enabled = input.enabled;
+      }
+      next.updatedAt = new Date().toISOString();
+      candidate.mcpServer = next;
+    }, { signal });
+    return {
+      config: this.mcpServerConfig(publicBaseUrl),
+      ...(generatedToken ? { token: generatedToken } : {}),
+    };
+  }
+
+  verifyMcpBearer(authHeader?: string): { ok: true; mode: McpServerMode } | { ok: false; reason: 'disabled' | 'unauthorized' } {
+    const stored = this.settingsFile.snapshot().mcpServer;
+    if (!stored?.enabled || !stored.tokenHash) return { ok: false, reason: 'disabled' };
+    if (!authHeader || !authHeader.startsWith('Bearer ')) return { ok: false, reason: 'unauthorized' };
+    const token = authHeader.slice(7).trim();
+    if (!token || token.length > 256) return { ok: false, reason: 'unauthorized' };
+    if (!hashEqual(sha256Hex(token), stored.tokenHash)) return { ok: false, reason: 'unauthorized' };
+    return { ok: true, mode: stored.mode };
   }
 }

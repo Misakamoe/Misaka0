@@ -11,6 +11,7 @@ import { createBufferedLogger, LogBuffer } from './log-buffer.js';
 import type { RuntimeStatus } from '../shared/schemas/index.js';
 import { AccessService } from './access.js';
 import { ActionExecutor } from './actions.js';
+import { BackupService } from './backup.js';
 import type { StartupConfig } from './config.js';
 import { ConfigurationService } from './configuration.js';
 import { AliasService } from './modules/alias.js';
@@ -266,8 +267,19 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
     onError: error => { if (!stopping) logger.warn({ event: 'mail_error', code: error instanceof AppError ? error.code : 'INTERNAL_ERROR' }); },
   });
   const sandbox = new SandboxService({ storage, cipher: secretCipher, transport: options.sandboxTransport, sshTransport: options.sshTransport });
+  const backup = new BackupService({
+    storage,
+    cipher: secretCipher,
+    ai,
+    mail,
+    appVersion: '3.0.0',
+    onRestored: () => {
+      rss.refreshSchedule();
+    },
+  });
   const executor: ActionExecutor = new ActionExecutor({
     access, configuration, aliases, rss, rate, weather, stickers, subconv, relay, moderation, shuo, remind, emby, sauce, mail, sandbox, ai, effects: createTelegramEffects(bot, configuration, metrics, config.adminIds), status,
+    publicBaseUrl: config.web.publicBaseUrl,
     logs: filter => logBuffer.exportText(undefined, filter),
     aiPolicy: { available: context => ai.available(context), authorize: (context, id, effect) => ai.authorize(context, id, effect),
       approvalExempt: (context, id) => ai.approvalExempt(context, id) },
@@ -417,7 +429,7 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
           health.http = 'starting';
           const createWebServer = options.webFactory ?? (await import('./web/server.js')).createWebServer;
           throwIfAborted(shutdown.signal);
-          web = await createWebServer({ config, executor, configuration, access, mail, botId: () => bot.botInfo.id, status, signal: shutdown.signal, logger });
+          web = await createWebServer({ config, executor, configuration, access, mail, backup, botId: () => bot.botInfo.id, status, signal: shutdown.signal, logger });
         }
         await bot.init(telegramSignal(shutdown.signal));
         if (bot.botInfo.id !== Number(config.botToken.split(':')[0])) throw new AppError('UNAUTHORIZED');

@@ -226,7 +226,7 @@ export function App() {
       <div className="term-eyebrow mono" aria-hidden="true">{pageHeaders[page]}</div>
       {page === 'status' && <StatusPage timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} />}
       {page === 'groups' && <GroupsPage onDirty={setDirty} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} />}
-      {page === 'settings' && <SettingsPage onDirty={setDirty} onSaved={(preference) => { setAuth({ state: 'authenticated', me: { ...auth.me, ...preference } }); void i18n.changeLanguage(preference.resolvedLanguage); }} />}
+      {page === 'settings' && <SettingsPage onDirty={setDirty} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} onSaved={(preference) => { setAuth({ state: 'authenticated', me: { ...auth.me, ...preference } }); void i18n.changeLanguage(preference.resolvedLanguage); }} />}
       {page === 'ai' && <Suspense fallback={<p role="status">{t('state.loading')}</p>}><AiAdminPage initialTab={aiTab} onTabChange={next => { setAiTab(next); writeRoute('ai', undefined, false, next); }} onDirty={setDirty} clearSensitive={logout || destination !== undefined} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} currentUser={auth.me.user} /></Suspense>}
       {page === 'modules' && (moduleId ? (
         <Suspense fallback={<p role="status">{t('state.loading')}</p>}><ModuleConfigPage moduleId={moduleId} onDirty={setDirty} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} /></Suspense>

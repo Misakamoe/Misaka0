@@ -8,6 +8,8 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { PageActions } from './PageActions';
 import { TransientStatus } from './TransientStatus';
 import { MiuixSelect } from './MiuixSelect';
+import { BackupPanel } from './BackupPanel';
+import { McpServerPanel } from './McpServerPanel';
 import { telegram } from './platform';
 import { ResourceMetrics } from './ResourceMetrics';
 
@@ -469,16 +471,23 @@ export function GroupsPage({ onDirty, timeZone = DEFAULT_BOT_TIME_ZONE }: { onDi
   </>;
 }
 
-export function SettingsPage({ onDirty, onSaved }: { onDirty(value: boolean): void; onSaved(preference: Preference): void }) {
+export function SettingsPage({ onDirty, onSaved, timeZone = DEFAULT_BOT_TIME_ZONE }: { onDirty(value: boolean): void; onSaved(preference: Preference): void; timeZone?: string }) {
   const [preferencesDirty, setPreferencesDirty] = useState(false);
   const [coreDirty, setCoreDirty] = useState(false);
-  useEffect(() => { onDirty(preferencesDirty || coreDirty); }, [preferencesDirty, coreDirty, onDirty]);
+  const [mcpDirty, setMcpDirty] = useState(false);
+  useEffect(() => { onDirty(preferencesDirty || coreDirty || mcpDirty); }, [preferencesDirty, coreDirty, mcpDirty, onDirty]);
   return <div className="settings-stack">
     <section aria-labelledby="preferences-card-title">
       <PreferencesPage onDirty={setPreferencesDirty} onSaved={onSaved} />
     </section>
     <section aria-labelledby="core-card-title">
       <CoreSettings onDirty={setCoreDirty} />
+    </section>
+    <section aria-labelledby="mcp-server-card-title">
+      <McpServerPanel onDirty={setMcpDirty} />
+    </section>
+    <section aria-labelledby="backup-card-title">
+      <BackupPanel timeZone={timeZone} />
     </section>
   </div>;
 }

@@ -5,9 +5,9 @@ import { aiToolCatalogSchema, type AiToolCatalog } from '../shared/schemas/ai-ad
 import {
   chatSendInputSchema, chatSendResultSchema, confirmationSubjectSchema, coreSettingsMetadata, coreSettingsSchema, emptyInputSchema, groupMutationResultSchema,
   groupMutationSchema, groupPageInputSchema, groupPageSchema, groupStateInputSchema, groupStateSchema, infoSchema, inputJsonSchema,
-  localeSchema, logExportInputSchema, logExportSchema, moduleListSchema, preferenceInputSchema, preferenceSchema, settingsSnapshotSchema,
+  localeSchema, logExportInputSchema, logExportSchema, mcpServerConfigSchema, mcpServerUpdateInputSchema, mcpServerUpdateResultSchema, moduleListSchema, preferenceInputSchema, preferenceSchema, settingsSnapshotSchema,
   settingsUpdateSchema, statusSchema, telegramBotSettingsSchema, telegramBotSettingsUpdateSchema, userIdSchema,
-  type ActionResult, type Confirmation, type ConfirmationSubject, type Locale, type LogExport, type LogExportInput, type RuntimeStatus,
+  type ActionResult, type Confirmation, type ConfirmationSubject, type Locale, type LogExport, type LogExportInput, type McpServerMode, type RuntimeStatus,
   type TelegramBotSettings, type TelegramBotSettingsUpdate,
 } from '../shared/schemas/index.js';
 import type { AccessService } from './access.js';
@@ -181,6 +181,7 @@ export interface ActionServices {
   effects: TelegramEffects;
   status: () => RuntimeStatus;
   logs?: (filter?: LogExportInput) => LogExport;
+  publicBaseUrl?: string;
   aiEnabled?: boolean;
   ai?: AiService;
   aiNativeDelivery?: (context: InvocationContext, file: { bytes: Uint8Array; name: string; mimeType: string }) => Promise<void>;
@@ -426,6 +427,27 @@ export class ActionExecutor {
     const result = aiToolCatalogSchema.safeParse({ items });
     if (!result.success) throw new AppError('INVALID_OUTPUT');
     return result.data;
+  }
+
+  listMcpTools(mode: McpServerMode): { name: string; actionId: string; description: string; inputSchema: Record<string, unknown>; effect: Effect }[] {
+    const allowExtraAdmin = new Set(['ai.admin.memories.list', 'ai.admin.memories.save', 'ai.admin.memories.delete', 'ai.admin.automations.list']);
+    const tools: { name: string; actionId: string; description: string; inputSchema: Record<string, unknown>; effect: Effect }[] = [];
+    for (const action of this.registry.values()) {
+      if (!action.sources.includes('http')) continue;
+      if (!action.aiVisible && !allowExtraAdmin.has(action.id)) continue;
+      if (action.effect === 'destructive' || action.effect === 'permission') continue;
+      if (mode === 'readonly' && action.effect !== 'read') continue;
+      if (!action.scopes.includes('private')) continue;
+      tools.push({
+        name: action.id.replaceAll('.', '_'),
+        actionId: action.id,
+        description: action.aiDescription ?? `Execute ${action.id}`,
+        inputSchema: inputJsonSchema(action.input),
+        effect: action.effect,
+      });
+    }
+    tools.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    return tools;
   }
 
   async discoverTools(context: InvocationContext): Promise<{ id: string; description: string; effect: Effect; inputSchema: Record<string, unknown>; outputSchema: Record<string, unknown> }[]> {
@@ -842,6 +864,10 @@ export class ActionExecutor {
     this.register({ ...aiAdmin, id: 'core.settings.update', input: settingsUpdateSchema, output: settingsSnapshotSchema, effect: 'permission',
       aiDescription: 'Modify core bot settings (language, timezone, access mode) at the current revision (distinct from AI settings in ai.admin.settings.update). Private superadmin only; requires explicit confirmation.',
       execute: (input, context) => this.services.configuration.updateSettings(input.settings, input.revision, context.signal) });
+    this.register({ ...humanAdmin, sources: ['http'], id: 'core.mcp_server.get', input: emptyInputSchema, output: mcpServerConfigSchema, effect: 'read',
+      execute: () => this.services.configuration.mcpServerConfig(this.services.publicBaseUrl) });
+    this.register({ ...humanAdmin, sources: ['http'], id: 'core.mcp_server.update', input: mcpServerUpdateInputSchema, output: mcpServerUpdateResultSchema, effect: 'personal_write',
+      execute: (input, context) => this.services.configuration.updateMcpServer(input, this.services.publicBaseUrl, context.signal) });
     this.register({ ...aiAdmin, id: 'core.settings.schema', input: emptyInputSchema,
       output: z.strictObject({ id: z.string(), schema_version: z.number().int(), nameKey: z.string(), descriptionKey: z.string(),
         schema: z.record(z.string(), z.unknown()), fields: z.record(z.string(), z.unknown()), order: z.array(z.string()) }),

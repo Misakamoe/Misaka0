@@ -21,6 +21,7 @@ import { aiPersonalSetupSchema, type AiPersonalSetup } from '../../shared/schema
 import type { InvocationContext } from '../actions.js';
 import { aiPolicyDependencies, aiPolicyParts } from './policy.js';
 import { aiModerationContentSchema, aiStatelessTaskSchema, aiTaskPrincipalSchema, type AiStatelessTask } from '../../shared/schemas/ai-moderation.js';
+import type { BackupAiEntry, BackupAiPayload } from '../../shared/schemas/backup.js';
 import type { ModerationContentRecord } from '../modules/moderation-port.js';
 
 const opened = new Set<string>();
@@ -1460,6 +1461,86 @@ export class AiStore implements AiCredentialBackend {
   openModuleSecret(envelope: string, owner: string, purpose: string): string {
     if (this.#closed) throw new AppError('STORAGE_ERROR');
     return this.#cipher.open(envelope, owner, purpose);
+  }
+
+  exportBackup(options: { includeConversations?: boolean } = {}): BackupAiPayload {
+    const includeConversations = options.includeConversations !== false;
+    const settings = this.getSettings().settings;
+    const allowedKinds = new Set<BackupAiEntry['kind']>(
+      includeConversations
+        ? ['credential', 'memory', 'automation', 'conversation', 'turn', 'summary']
+        : ['credential', 'memory', 'automation'],
+    );
+    const entries: BackupAiEntry[] = [];
+    for (const raw of this.statement('SELECT * FROM entries ORDER BY sequence ASC').iterate()) {
+      const row = parse(rowSchema, raw, 'STORAGE_ERROR');
+      if (!allowedKinds.has(row.kind as BackupAiEntry['kind'])) continue;
+      const value: unknown = JSON.parse(this.#cipher.open(row.ciphertext, row.scope, this.purpose(row)));
+      entries.push({
+        id: row.id,
+        scope: row.scope,
+        kind: row.kind as BackupAiEntry['kind'],
+        parent: row.parent,
+        revision: row.revision,
+        state: row.state,
+        dueAt: row.due_at,
+        amount: row.amount,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+        value,
+      });
+    }
+    return { settings, includesConversations: includeConversations, entries };
+  }
+
+  importBackup(payload: BackupAiPayload): void {
+    const validSettings = parse(aiSettingsSchema, payload.settings);
+    serialize(validSettings, 262_144);
+    this.transaction(() => {
+      const current = this.getSettings();
+      this.changePolicy(current.settings, validSettings);
+      const nextRev = current.revision + 1;
+      this.statement('UPDATE settings SET revision=?,ciphertext=? WHERE id=1 AND revision=?')
+        .run(nextRev, this.#cipher.seal(serialize(validSettings, 262_144), this.#databaseId, `settings:${nextRev}`), current.revision);
+
+      const deleteKinds = payload.includesConversations
+        ? ['credential', 'memory', 'automation', 'conversation', 'turn', 'summary', 'run', 'outbox', 'artifact']
+        : ['credential', 'memory', 'automation'];
+      const placeholders = deleteKinds.map(() => '?').join(',');
+      this.statement(`DELETE FROM entries WHERE kind IN (${placeholders})`).run(...deleteKinds);
+      if (payload.includesConversations) {
+        this.statement("DELETE FROM entries WHERE kind='receipt' AND scope!='policy:instance'").run();
+      }
+
+      const insertStmt = this.statement(
+        'INSERT INTO entries(id,scope,kind,parent,revision,state,due_at,amount,created_at,updated_at,ciphertext) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+      );
+      const credentialRefs = new Set<string>();
+      for (const entry of payload.entries) {
+        const data: RowData = {
+          id: entry.id,
+          scope: entry.scope,
+          kind: entry.kind,
+          parent: entry.parent,
+          revision: entry.revision,
+          state: entry.state,
+          due_at: entry.dueAt,
+          amount: entry.amount,
+          created_at: entry.createdAt,
+          updated_at: entry.updatedAt,
+        };
+        const plaintext = serialize(entry.value, rowMaxBytes(entry.kind, entry.id, entry.state));
+        const ciphertext = this.#cipher.seal(plaintext, entry.scope, this.purpose(data));
+        insertStmt.run(
+          data.id, data.scope, data.kind, data.parent, data.revision,
+          data.state, data.due_at, data.amount, data.created_at, data.updated_at, ciphertext,
+        );
+        if (entry.kind === 'credential') credentialRefs.add(entry.id);
+      }
+      for (const ref of credentialRefs) this.bumpPolicy(`credential:${ref}`);
+    });
+    try { this.setPageLimit(validSettings.limits.maxStorageBytes); }
+    catch { this.close(); throw new AppError('OUTCOME_UNKNOWN'); }
   }
 
   close(): void {

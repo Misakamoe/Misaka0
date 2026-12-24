@@ -1073,8 +1073,9 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       try {
         const sent = await track(api<Message>(s => !file.asDocument && (file.mimeType === 'image/jpeg' || file.mimeType === 'image/png')
           ? bot.api.sendPhoto(target.chat.id, input, options, s)
-          : !file.asDocument && file.mimeType === 'audio/mpeg' ? bot.api.sendAudio(target.chat.id, input, options, s)
-            : bot.api.sendDocument(target.chat.id, input, { ...options, disable_content_type_detection: true }, s), run.signal, true));
+          : !file.asDocument && file.asVoice && file.mimeType === 'audio/ogg' ? bot.api.sendVoice(target.chat.id, input, options, s)
+            : !file.asDocument && file.mimeType === 'audio/mpeg' ? bot.api.sendAudio(target.chat.id, input, options, s)
+              : bot.api.sendDocument(target.chat.id, input, { ...options, disable_content_type_detection: true }, s), run.signal, true));
         if (target.chat.type !== 'private') observeChatActivity(target.chat.id, target.chat.threadId, sent.message_id);
         return sent.message_id;
       } catch (error) { run.uncertain = safeError(error).code === 'OUTCOME_UNKNOWN'; throw error; }

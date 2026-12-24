@@ -173,9 +173,9 @@ describe('real AI service and Action executor boundary', () => {
       automation: ['ai.automations.create', 'ai.automations.list', 'ai.automations.pause', 'ai.automations.remove', 'ai.automations.resume', 'ai.automations.run', 'ai.automations.update'],
       skills: ['ai.skills.list', 'ai.skills.load', 'ai.skills.remove', 'ai.skills.save'],
       mcp: ['ai.mcp.call', 'ai.mcp.list', 'ai.mcp.read', 'ai.mcp.resource'],
-      ai: ['ai.admin.inspect', 'ai.admin.settings.update', 'ai.extensions.list', 'ai.files.deliver', 'ai.files.from_sticker', 'ai.history.list', 'ai.history.read', 'ai.history.search', 'ai.preset.invoke', 'ai.ui.choices'],
+      ai: ['ai.admin.inspect', 'ai.admin.settings.update', 'ai.extensions.list', 'ai.files.deliver', 'ai.files.from_sticker', 'ai.history.list', 'ai.history.read', 'ai.history.search', 'ai.preset.invoke', 'ai.speech.speak', 'ai.ui.choices'],
     });
-    expect(catalog.items).toHaveLength(69);
+    expect(catalog.items).toHaveLength(70);
     for (const locale of Object.values(locales)) for (const item of catalog.items) {
       const copy = locale.web.ai.toolPicker;
       expect(Object.hasOwn(copy.names, item.id.replaceAll('.', '_')), item.id).toBe(true);

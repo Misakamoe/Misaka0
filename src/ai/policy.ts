@@ -42,7 +42,7 @@ const aiConfigWriteToolSet = new Set(aiConfigWriteTools);
 
 export function aiPolicyParts(settings: AiSettings): Map<string, unknown> {
   const parts = new Map<string, unknown>([['enabled', settings.enabled], ['defaultPresetId', settings.defaultPresetId ?? null], ['limits', settings.limits],
-    ['search', settings.search ?? null], ['memory', settings.memory ?? null], ['privacy', settings.privacy ?? null],
+    ['search', settings.search ?? null], ['speech', settings.speech ?? null], ['memory', settings.memory ?? null], ['privacy', settings.privacy ?? null],
     ['conversationsMode', settings.conversations?.mode ?? 'rolling'],
     ['crossSessionTools', Boolean(settings.conversations?.crossSessionTools)],
     ['allowConfigWrite', Boolean(settings.tools?.allowConfigWrite)]]);
@@ -87,6 +87,13 @@ export function aiPolicyDependencies(context: Pick<InvocationContext, 'actorId' 
     }
   }
   if (tools.some(tool => tool.startsWith('ai.memory.'))) keys.push('memory');
+  if (settings.speech) {
+    keys.push('speech');
+    if (settings.speech.stt?.credentialRef) keys.push(`credential:${settings.speech.stt.credentialRef}`);
+    if (settings.speech.tts?.credentialRef) keys.push(`credential:${settings.speech.tts.credentialRef}`);
+    if (settings.speech.stt?.presetId) keys.push(`preset:${settings.speech.stt.presetId}`);
+    if (settings.speech.tts?.presetId) keys.push(`preset:${settings.speech.tts.presetId}`);
+  }
   if (tools.some(tool => tool.startsWith('ai.history.'))) keys.push('crossSessionTools');
   if (tools.some(tool => aiConfigWriteToolSet.has(tool))) keys.push('allowConfigWrite');
   if (tools.some(tool => tool.startsWith('ai.skills.'))) {

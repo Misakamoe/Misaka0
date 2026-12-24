@@ -393,7 +393,8 @@
         "mail_message_get": "读取邮件",
         "mail_message_delete": "删除邮件",
         "mail_config_get": "获取邮箱配置",
-        "mail_config_update": "更新邮箱配置"
+        "mail_config_update": "更新邮箱配置",
+        "ai_speech_speak": "语音播报 (TTS)"
       }
     },
     "searchStatus": {
@@ -576,7 +577,7 @@
     "conversations": {
       "title": "对话记录",
       "result": "执行结果",
-      "reasoning": "推理摘要",
+      "reasoning": "思考摘要",
       "filterLabel": "筛选范围",
       "filter": {
         "all": "全部",
@@ -605,7 +606,6 @@
       "emptyHistory": "暂无消息",
       "emptyTurn": "（无文本内容）",
       "loadMore": "载入更多",
-      "reasoning": "思考摘要",
       "artifactsCount": "附件：{{count}}",
       "roles": {
         "user": "用户",
@@ -830,6 +830,40 @@
       "conversationModeLabel": "会话上下文",
       "conversationModeIsolated": "独立新会话（默认）",
       "conversationModeActive": "当前活跃会话（继承上下文）"
+    },
+    "speech": {
+      "title": "语音输入与输出（STT / TTS）",
+      "help": "支持绑定已有模型预设（如 OpenRouter 免费音频模型 / Gemini）、OpenAI 兼容接口（如 Groq Whisper / SiliconFlow SenseVoice），以及免密钥的 Edge TTS 免费兜底。",
+      "sttMode": "语音转文字（STT）",
+      "sttModes": {
+        "disabled": "关闭（仅原生支持音频的主模型可听语音）",
+        "preset": "绑定已有模型预设（如 OpenRouter / Gemini）",
+        "openai-compatible": "OpenAI 兼容接口（/audio/transcriptions）"
+      },
+      "ttsMode": "文字转语音（TTS）",
+      "ttsModes": {
+        "disabled": "关闭",
+        "edge": "Edge TTS（免密钥・免费兜底）",
+        "preset": "绑定已有模型预设（如 Gemini TTS）",
+        "openai-compatible": "OpenAI 兼容接口（/audio/speech）"
+      },
+      "ttsReplyPolicy": "语音回复触发策略",
+      "ttsPolicies": {
+        "voice_input": "用户发语音时自动语音回复（推荐）",
+        "off": "仅在 AI 主动调用语音工具时发送",
+        "always": "总是附带语音回复"
+      },
+      "boundPreset": "绑定模型预设",
+      "sttPresetHelp": "Telegram 语音条（OGG）在调用 OpenAI 兼容协议预设时会自动经内置 ffmpeg 转码为 WAV",
+      "baseUrl": "接口地址 (HTTPS)",
+      "model": "模型 ID",
+      "apiKey": "API Key（可选，加密保存）",
+      "languageHint": "语言提示（可选）",
+      "voice": "音色名称（可选）",
+      "edgeVoiceHelp": "留空将按对话语言自动选择（如 zh-CN-XiaoxiaoNeural / ja-JP-NanamiNeural / en-US-JennyNeural）",
+      "voiceHelp": "留空使用默认音色（如 OpenAI alloy 或预设配置的音色）",
+      "speed": "语速 (0.5–2.0)",
+      "presetRequired": "请先选择要绑定的模型预设"
     }
   },
   "auth": {
@@ -1184,5 +1218,65 @@
       "deleteMailboxTitle": "删除邮箱",
       "deleteMessageTitle": "删除邮件"
     }
+  },
+  "backup": {
+    "title": "完整备份与恢复",
+    "description": "使用口令加密导出全部配置、模块状态、AI 密钥库、记忆与自动化任务，支持跨实例完整迁移。",
+    "exportTitle": "导出加密备份",
+    "exportHelp": "所有凭据（AI API Key、模块密码、SSH 私钥等）都会解密后统一用下方口令重新加密打包，恢复时无需重新填写任何密钥。",
+    "passphrase": "备份加密口令",
+    "passphrasePlaceholder": "至少 6 位，请妥善保管",
+    "passphraseConfirm": "确认加密口令",
+    "passphraseConfirmPlaceholder": "再次输入备份口令",
+    "importPassphrasePlaceholder": "输入导出该备份时设置的口令",
+    "includeConversations": "包含 AI 对话历史",
+    "includeMail": "包含邮件收件箱数据",
+    "encryptionHint": "采用 scrypt + AES-256-GCM 加密压缩",
+    "exportAction": "导出完整备份",
+    "exporting": "打包加密中…",
+    "exportDone": "已导出 {{filename}}（含 {{credentials}} 项加密凭据）",
+    "importTitle": "导入并恢复备份",
+    "importHelp": "先选择备份文件并输入口令校验内容，确认无误后再执行恢复。恢复前会自动在数据目录保留当前状态快照。",
+    "fileLabel": "选择备份文件（.misaka-backup）",
+    "restoreSafetyHint": "覆盖前自动生成 .pre-restore 回滚快照",
+    "inspectAction": "校验并预览",
+    "inspecting": "解密校验中…",
+    "restoreAction": "确认恢复备份",
+    "summaryTitle": "备份内容预览",
+    "summaryMeta": "导出版本 v{{version}} · 导出时间 {{time}}",
+    "summaryCounts": "JSON 配置 {{jsonFiles}} 项 · AI 供应商 {{providers}} / 预设 {{presets}} · 凭据 {{credentials}} · 记忆 {{memories}} · 自动化 {{automations}} · 对话 {{conversations}} · 邮箱 {{mailboxes}} / 邮件 {{mailMessages}}",
+    "confirmTitle": "覆盖当前全部配置与数据？",
+    "confirmHelp": "恢复操作将用备份中的数据覆盖当前配置、凭据、记忆与勾选的数据表，并自动在数据目录保留 .pre-restore 备份。恢复后建议重启实例以刷新全部后台定时任务。",
+    "restoreDone": "备份已恢复完成（覆盖前快照已保存至数据目录 {{snapshot}}），建议重启服务以确保全部定时任务生效。",
+    "passphraseTooShort": "备份口令至少需要 6 个字符",
+    "passphraseMismatch": "两次输入的口令不一致",
+    "fileRequired": "请先选择一个备份文件",
+    "wrongPassphrase": "口令不正确或备份文件已损坏"
+  },
+  "mcpServer": {
+    "title": "内置 MCP Server",
+    "description": "通过标准 Streamable HTTP（/mcp）向 Claude Code、Cursor 等外部 Agent 暴露御坂ゼロ的受控管理工具。",
+    "enable": "启用内置 MCP Server",
+    "mode": "暴露权限模式",
+    "modes": {
+      "readonly": "只读模式（推荐・仅查询状态/日志/记忆/订阅）",
+      "readwrite": "读写模式（允许安全写入，高危/权限变更仍受保护）"
+    },
+    "modeHelp": {
+      "readonly": "仅暴露只读类 Action，适合外部 Agent 巡检状态、读取日志与检索记忆。",
+      "readwrite": "额外开放安全写入类 Action（如管理 RSS、定时提醒、记忆）；需确认的操作将返回 confirmation token。"
+    },
+    "endpoint": "MCP 端点地址",
+    "tokenConfigured": "已配置 API Key（前缀 {{prefix}}）",
+    "tokenNotSet": "尚未生成 API Key（启用时将自动生成）",
+    "newTokenTitle": "新的 MCP API Key（仅此一次显示）",
+    "newTokenHelp": "请立即复制保存，以 Bearer Token 形式放入客户端请求头 Authorization: Bearer <Key>。",
+    "copyToken": "复制 Key",
+    "copied": "已复制",
+    "generateToken": "生成 API Key",
+    "rotateToken": "重置 API Key",
+    "revokeToken": "吊销 Key",
+    "revokeTitle": "吊销当前 MCP API Key？",
+    "revokeHelp": "吊销后将同时停用内置 MCP Server，所有使用旧 Key 的外部客户端将立即失去访问权限。"
   }
 }

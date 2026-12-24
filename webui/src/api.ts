@@ -25,11 +25,11 @@ export function establishSession(me: Me) {
   csrf = me.csrfToken;
 }
 
-export async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+export async function request<T>(path: string, method = 'GET', body?: unknown, timeoutMs = 20_000): Promise<T> {
   const controller = new AbortController();
   const started = generation;
   active.add(controller);
-  const timeout = window.setTimeout(() => controller.abort(), 20_000);
+  const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
@@ -73,8 +73,8 @@ export async function exchangeMiniApp(initData: string) {
   bearer = result.token;
 }
 
-export async function action<T>(path: string, method = 'GET', body?: unknown): Promise<ActionResult<T>> {
-  const raw = await request<unknown>(path, method, body);
+export async function action<T>(path: string, method = 'GET', body?: unknown, timeoutMs = 20_000): Promise<ActionResult<T>> {
+  const raw = await request<unknown>(path, method, body, timeoutMs);
   const parsed = actionResultSchema.safeParse(raw);
   if (!parsed.success) throw new ApiError('INVALID_OUTPUT');
   const result = parsed.data as ActionResult<T>;
@@ -84,8 +84,8 @@ export async function action<T>(path: string, method = 'GET', body?: unknown): P
   return result;
 }
 
-export async function query<T>(path: string, method = 'GET', body?: unknown, schema?: z.ZodType<T>): Promise<T> {
-  const result = await action<T>(path, method, body);
+export async function query<T>(path: string, method = 'GET', body?: unknown, schema?: z.ZodType<T>, timeoutMs = 20_000): Promise<T> {
+  const result = await action<T>(path, method, body, timeoutMs);
   if (result.status !== 'succeeded') throw new ApiError('CONFIRMATION_REQUIRED');
   if (!schema) return result.data;
   const parsed = schema.safeParse(result.data);

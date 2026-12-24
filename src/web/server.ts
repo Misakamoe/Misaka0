@@ -11,6 +11,7 @@ import type { ActionExecutor } from '../actions.js';
 import type { AccessService } from '../access.js';
 import type { ConfigurationService } from '../configuration.js';
 import type { MailService } from '../modules/mail.js';
+import type { BackupService } from '../backup.js';
 import type { StartupConfig } from '../config.js';
 import { AppError, httpStatus, safeError, throwIfAborted } from '../errors.js';
 import { WebAuth, type OidcAdapter } from './auth.js';
@@ -18,10 +19,11 @@ import { registerWebRoutes } from './routes.js';
 
 export interface WebDependencies {
   config: StartupConfig;
-  executor: Pick<ActionExecutor, 'execute' | 'confirm'>;
-  configuration: Pick<ConfigurationService, 'resolveLanguage'>;
+  executor: Pick<ActionExecutor, 'execute' | 'confirm' | 'listMcpTools'>;
+  configuration: Pick<ConfigurationService, 'resolveLanguage' | 'verifyMcpBearer'>;
   access: Pick<AccessService, 'isAdmin'>;
   mail?: Pick<MailService, 'verifyWebhookSignature' | 'ingestInbound'>;
+  backup?: Pick<BackupService, 'exportArchive' | 'inspectArchive' | 'restoreArchive'>;
   botId: () => number;
   status: () => RuntimeStatus;
   signal?: AbortSignal;

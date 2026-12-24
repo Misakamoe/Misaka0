@@ -250,3 +250,6 @@ export interface SettingsDescriptor {
   fields: Record<string, SettingFieldMetadata>;
   order: string[];
 }
+
+export * from './backup.js';
+export * from './mcp-server.js';

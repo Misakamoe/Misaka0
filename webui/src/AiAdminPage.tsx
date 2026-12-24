@@ -422,8 +422,8 @@ export function AiAdminPage({
       {tab === 'limits' && <LimitsSearchPanel key={`limits-${data.revision}-${version}`} settings={data.settings} credentials={data.credentials}
         disabled={locked} clearSensitive={clearSensitive} onDirty={setChildDirty} onSave={saveSettings} />}
 
-      {tab === 'other' && <OtherSettingsPanel key={`other-${data.revision}-${version}`} settings={data.settings}
-        disabled={locked} onDirty={setChildDirty} onSave={next => saveSettings(next)} />}
+      {tab === 'other' && <OtherSettingsPanel key={`other-${data.revision}-${version}`} settings={data.settings} credentials={data.credentials}
+        disabled={locked} clearSensitive={clearSensitive} onDirty={setChildDirty} onSave={saveSettings} />}
 
       {tab === 'conversations' && <ConversationPanel key={`conversations-${version}`} disabled={locked} timeZone={timeZone} onStorageChanged={reload} />}
 
