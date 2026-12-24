@@ -232,3 +232,22 @@ export const backupWebdavRunResultSchema = z.strictObject({
   summary: backupSummarySchema,
 });
 export type BackupWebdavRunResult = z.infer<typeof backupWebdavRunResultSchema>;
+
+export const backupWebdavEntrySchema = z.strictObject({
+  filename: z.string().min(1).max(128),
+  sizeBytes: nonNegInt.optional(),
+  lastModified: z.string().max(128).optional(),
+});
+export type BackupWebdavEntry = z.infer<typeof backupWebdavEntrySchema>;
+
+export const backupWebdavListResultSchema = z.strictObject({
+  directory: z.string().min(1).max(1024),
+  items: z.array(backupWebdavEntrySchema),
+});
+export type BackupWebdavListResult = z.infer<typeof backupWebdavListResultSchema>;
+
+export const backupWebdavFileInputSchema = z.strictObject({
+  filename: z.string().regex(/^[A-Za-z0-9._-]{1,114}\.misaka-backup$/),
+  passphrase: backupPassphraseSchema.optional(),
+});
+export type BackupWebdavFileInput = z.infer<typeof backupWebdavFileInputSchema>;

@@ -59,7 +59,6 @@ export function SandboxPanel({
   const [tokensByProvider, setTokensByProvider] = useState<Partial<Record<CloudSandboxProvider, string>>>({});
   const [timeoutSec, setTimeoutSec] = useState(Math.round(DEFAULT_SANDBOX_TIMEOUT_MS / 1000));
   const [requireConfirmation, setRequireConfirmation] = useState(true);
-  const [clearToken, setClearToken] = useState(false);
 
   const [sshName, setSshName] = useState('');
   const [sshHost, setSshHost] = useState('');
@@ -67,11 +66,8 @@ export function SandboxPanel({
   const [sshUsername, setSshUsername] = useState('');
   const [sshAuthType, setSshAuthType] = useState<SshAuthType>('privateKey');
   const [sshPassword, setSshPassword] = useState('');
-  const [clearSshPassword, setClearSshPassword] = useState(false);
   const [sshPrivateKey, setSshPrivateKey] = useState('');
-  const [clearSshPrivateKey, setClearSshPrivateKey] = useState(false);
   const [sshPassphrase, setSshPassphrase] = useState('');
-  const [clearSshPassphrase, setClearSshPassphrase] = useState(false);
   const [sshHostFingerprint, setSshHostFingerprint] = useState('');
 
   const [busy, setBusy] = useState(false);
@@ -102,7 +98,6 @@ export function SandboxPanel({
     setTokensByProvider({});
     setTimeoutSec(Math.round(view.timeoutMs / 1000));
     setRequireConfirmation(view.requireConfirmation);
-    setClearToken(false);
 
     setSshName(view.sshName);
     setSshHost(view.sshHost);
@@ -110,11 +105,8 @@ export function SandboxPanel({
     setSshUsername(view.sshUsername);
     setSshAuthType(view.sshAuthType);
     setSshPassword('');
-    setClearSshPassword(false);
     setSshPrivateKey('');
-    setClearSshPrivateKey(false);
     setSshPassphrase('');
-    setClearSshPassphrase(false);
     setSshHostFingerprint(view.sshHostFingerprint);
 
     setFormError(undefined);
@@ -123,7 +115,6 @@ export function SandboxPanel({
 
   function changeProvider(next: SandboxProvider) {
     setProvider(next);
-    setClearToken(false);
     setFormError(undefined);
     setTestResult(undefined);
     setKeyGenerated(false);
@@ -172,7 +163,6 @@ export function SandboxPanel({
       sandboxName.trim().toLowerCase() !== (savedCloudProfile?.name ?? '')
       || (apiBaseUrl.trim() || defaultSandboxApiBaseUrl(cloudProvider)) !== (savedCloudProfile?.apiBaseUrl || defaultSandboxApiBaseUrl(cloudProvider))
       || token.trim().length > 0
-      || clearToken
     ))
     || (isSsh && (
       sshName.trim().toLowerCase() !== config.sshName
@@ -181,11 +171,8 @@ export function SandboxPanel({
       || sshUsername.trim() !== config.sshUsername
       || sshAuthType !== config.sshAuthType
       || sshPassword.length > 0
-      || clearSshPassword
       || sshPrivateKey.trim().length > 0
-      || clearSshPrivateKey
       || sshPassphrase.length > 0
-      || clearSshPassphrase
       || (sshHostFingerprint.trim() !== '' && !isValidSshFingerprint(sshHostFingerprint))
       || normalizedFingerprint !== config.sshHostFingerprint
     ))
@@ -244,8 +231,8 @@ export function SandboxPanel({
         setFormError(t('ai.sandbox.invalidSshFingerprint'));
         return;
       }
-      const effectiveHasPassword = clearSshPassword ? false : Boolean(sshPassword.length > 0 || config.hasSshPassword);
-      const effectiveHasKey = clearSshPrivateKey ? false : Boolean(cleanPrivateKey.length > 0 || config.hasSshPrivateKey);
+      const effectiveHasPassword = Boolean(sshPassword.length > 0 || config.hasSshPassword);
+      const effectiveHasKey = Boolean(cleanPrivateKey.length > 0 || config.hasSshPrivateKey);
       const hasEffectiveAuth = sshAuthType === 'password' ? effectiveHasPassword : effectiveHasKey;
       if (enabled && (!cleanHost || !cleanUser || !hasEffectiveAuth)) {
         setFormError(t('ai.sandbox.sshRequiredWhenEnabled'));
@@ -265,17 +252,14 @@ export function SandboxPanel({
         sshAuthType,
         sshHostFingerprint: cleanFingerprint ? normalizeSshFingerprint(cleanFingerprint) : '',
         ...(sshPassword.length > 0 ? { sshPassword } : {}),
-        ...(clearSshPassword ? { clearSshPassword: true } : {}),
         ...(cleanPrivateKey.length > 0 ? { sshPrivateKey: cleanPrivateKey } : {}),
-        ...(clearSshPrivateKey ? { clearSshPrivateKey: true } : {}),
         ...(sshPassphrase.length > 0 ? { sshPassphrase } : {}),
-        ...(clearSshPassphrase ? { clearSshPassphrase: true } : {}),
       };
     } else {
       const cleanName = sandboxName.trim().toLowerCase();
       const cleanUrl = (apiBaseUrl.trim() || defaultSandboxApiBaseUrl(provider)).replace(/\/+$/, '');
       const cleanToken = token.trim();
-      const effectiveHasToken = clearToken ? false : Boolean(cleanToken || hasSavedTokenForProvider);
+      const effectiveHasToken = Boolean(cleanToken || hasSavedTokenForProvider);
 
       if (cleanName && (!SANDBOX_NAME_RE.test(cleanName) || cleanName.includes('--'))) {
         setFormError(t('ai.sandbox.invalidName'));
@@ -299,7 +283,6 @@ export function SandboxPanel({
         timeoutMs,
         requireConfirmation,
         ...(cleanToken ? { token: cleanToken } : {}),
-        ...(clearToken ? { clearToken: true } : {}),
       };
     }
 
@@ -311,6 +294,60 @@ export function SandboxPanel({
         setSaved(true);
       } else if (result.status === 'pending_confirmation') {
         setPending(result.confirmation);
+      } else {
+        throw new ApiError('INVALID_OUTPUT');
+      }
+    } catch (failure) {
+      setError(errorCode(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function clearSandboxSecret(field: 'token' | 'sshPassword' | 'sshPrivateKey' | 'sshPassphrase') {
+    if (!config || locked) return;
+    setFormError(undefined);
+    setError(undefined);
+    setSaved(false);
+    setTestResult(undefined);
+    const savedProfile = config.provider === 'instabox' ? config.instaboxProfile : config.spritesProfile;
+    const payload: Record<string, unknown> = config.provider === 'ssh' || field !== 'token'
+      ? {
+        revision: config.revision,
+        provider: field === 'token' ? provider : 'ssh',
+        enabled: config.enabled,
+        timeoutMs: config.timeoutMs,
+        requireConfirmation: config.requireConfirmation,
+        sshName: config.sshName,
+        sshHost: config.sshHost,
+        sshPort: config.sshPort,
+        sshUsername: config.sshUsername,
+        sshAuthType: config.sshAuthType,
+        sshHostFingerprint: config.sshHostFingerprint,
+        ...(field === 'sshPassword' ? { clearSshPassword: true } : {}),
+        ...(field === 'sshPrivateKey' ? { clearSshPrivateKey: true } : {}),
+        ...(field === 'sshPassphrase' ? { clearSshPassphrase: true } : {}),
+      }
+      : {
+        revision: config.revision,
+        provider,
+        enabled: config.enabled,
+        apiBaseUrl: (provider === 'instabox' ? config.instaboxProfile.apiBaseUrl : config.spritesProfile.apiBaseUrl) || defaultSandboxApiBaseUrl(provider as CloudSandboxProvider),
+        sandboxName: (provider === 'instabox' ? config.instaboxProfile.name : savedProfile.name),
+        timeoutMs: config.timeoutMs,
+        requireConfirmation: config.requireConfirmation,
+        clearToken: true,
+      };
+    setBusy(true);
+    try {
+      const result = await action<unknown>('/api/sandbox/config', 'PUT', payload);
+      if (result.status === 'succeeded') {
+        applyConfig(parseConfig(result.data));
+        setSaved(true);
+      } else if (result.status === 'pending_confirmation') {
+        const value = await query<unknown>('/api/confirm', 'POST', { token: result.confirmation.token });
+        applyConfig(parseConfig(value));
+        setSaved(true);
       } else {
         throw new ApiError('INVALID_OUTPUT');
       }
@@ -370,9 +407,7 @@ export function SandboxPanel({
       setConfig(updated);
       setSshAuthType('privateKey');
       setSshPrivateKey('');
-      setClearSshPrivateKey(false);
       setSshPassphrase('');
-      setClearSshPassphrase(false);
       setKeyGenerated(true);
     } catch (failure) {
       setError(errorCode(failure));
@@ -397,7 +432,6 @@ export function SandboxPanel({
         return;
       }
       setSshPrivateKey(trimmed);
-      setClearSshPrivateKey(false);
     }).catch(() => {
       setFormError(t('common:errors.INVALID_INPUT'));
     });
@@ -531,18 +565,16 @@ export function SandboxPanel({
           <div>
             <label htmlFor="ai-sandbox-token">{t(provider === 'instabox' ? 'ai.sandbox.apiKey' : 'ai.sandbox.token')}</label>
             <div className="ai-pill-row secret-input-row">
-              <input id="ai-sandbox-token" type="password" maxLength={2048} value={token} disabled={locked || clearToken}
+              <input id="ai-sandbox-token" type="password" maxLength={2048} value={token} disabled={locked}
                 autoComplete="new-password"
-                placeholder={clearToken ? t('moduleConfig.clearPending') : t(hasSavedTokenForProvider ? 'ai.sandbox.tokenKeepPlaceholder' : provider === 'instabox' ? 'ai.sandbox.apiKeyPlaceholder' : 'ai.sandbox.tokenPlaceholder')}
+                placeholder={t(hasSavedTokenForProvider ? 'ai.sandbox.tokenKeepPlaceholder' : provider === 'instabox' ? 'ai.sandbox.apiKeyPlaceholder' : 'ai.sandbox.tokenPlaceholder')}
                 onChange={e => setToken(e.target.value)} />
               {hasSavedTokenForProvider && !token && (
                 <SecretClearButton
                   fieldLabel={t(provider === 'instabox' ? 'ai.sandbox.apiKey' : 'ai.sandbox.token')}
-                  label={t('ai.sandbox.clearToken')}
-                  pending={clearToken}
                   disabled={locked}
-                  onConfirm={() => { setClearToken(true); setToken(''); }}
-                  onCancel={() => setClearToken(false)}
+                  autoDisableNote={config.enabled && config.provider === provider}
+                  onConfirm={() => { void clearSandboxSecret('token'); }}
                 />
               )}
             </div>
@@ -586,18 +618,16 @@ export function SandboxPanel({
           {sshAuthType === 'password' && <div className="full">
             <label htmlFor="ai-sandbox-ssh-password">{t('ai.sandbox.sshPassword')}</label>
             <div className="ai-pill-row secret-input-row">
-              <input id="ai-sandbox-ssh-password" type="password" maxLength={MAX_SSH_PASSWORD_CHARS} value={sshPassword} disabled={locked || clearSshPassword}
+              <input id="ai-sandbox-ssh-password" type="password" maxLength={MAX_SSH_PASSWORD_CHARS} value={sshPassword} disabled={locked}
                 autoComplete="new-password"
-                placeholder={clearSshPassword ? t('moduleConfig.clearPending') : t(config.hasSshPassword ? 'ai.sandbox.sshPasswordKeepPlaceholder' : 'ai.sandbox.sshPasswordPlaceholder')}
+                placeholder={t(config.hasSshPassword ? 'ai.sandbox.sshPasswordKeepPlaceholder' : 'ai.sandbox.sshPasswordPlaceholder')}
                 onChange={e => setSshPassword(e.target.value)} />
               {config.hasSshPassword && !sshPassword && (
                 <SecretClearButton
                   fieldLabel={t('ai.sandbox.sshPassword')}
-                  label={t('ai.sandbox.clearSshPassword')}
-                  pending={clearSshPassword}
                   disabled={locked}
-                  onConfirm={() => { setClearSshPassword(true); setSshPassword(''); }}
-                  onCancel={() => setClearSshPassword(false)}
+                  autoDisableNote={config.enabled && config.provider === 'ssh' && config.sshAuthType === 'password'}
+                  onConfirm={() => { void clearSandboxSecret('sshPassword'); }}
                 />
               )}
             </div>
@@ -620,7 +650,7 @@ export function SandboxPanel({
               </div>
             </div>
 
-            {config.sshPublicKey && !clearSshPrivateKey && <div className="full">
+            {config.sshPublicKey && <div className="full">
               <label htmlFor="ai-sandbox-ssh-pubkey">{t('ai.sandbox.sshPublicKey')}</label>
               <input id="ai-sandbox-ssh-pubkey" className="mono" type="text" readOnly value={config.sshPublicKey} />
               <div className="ai-pill-row" style={{ marginTop: 8 }}>
@@ -633,19 +663,17 @@ export function SandboxPanel({
             <div className="full">
               <label htmlFor="ai-sandbox-ssh-key">{t('ai.sandbox.sshPrivateKey')}</label>
               <textarea id="ai-sandbox-ssh-key" className="mono" rows={4} maxLength={MAX_SSH_PRIVATE_KEY_CHARS}
-                value={sshPrivateKey} disabled={locked || clearSshPrivateKey}
-                placeholder={clearSshPrivateKey ? t('moduleConfig.clearPending') : t(config.hasSshPrivateKey ? 'ai.sandbox.sshPrivateKeyKeepPlaceholder' : 'ai.sandbox.sshPrivateKeyPlaceholder')}
+                value={sshPrivateKey} disabled={locked}
+                placeholder={t(config.hasSshPrivateKey ? 'ai.sandbox.sshPrivateKeyKeepPlaceholder' : 'ai.sandbox.sshPrivateKeyPlaceholder')}
                 onChange={e => setSshPrivateKey(e.target.value)} />
               <div className="ai-pill-row" style={{ marginTop: 8, justifyContent: 'space-between' }}>
                 <p className="help" style={{ margin: 0 }}>{t('ai.writeOnly')}</p>
                 {config.hasSshPrivateKey && !sshPrivateKey && (
                   <SecretClearButton
                     fieldLabel={t('ai.sandbox.sshPrivateKey')}
-                    label={t('ai.sandbox.clearSshPrivateKey')}
-                    pending={clearSshPrivateKey}
                     disabled={locked}
-                    onConfirm={() => { setClearSshPrivateKey(true); setSshPrivateKey(''); }}
-                    onCancel={() => setClearSshPrivateKey(false)}
+                    autoDisableNote={config.enabled && config.provider === 'ssh' && config.sshAuthType === 'privateKey'}
+                    onConfirm={() => { void clearSandboxSecret('sshPrivateKey'); }}
                   />
                 )}
               </div>
@@ -674,18 +702,15 @@ export function SandboxPanel({
             <label htmlFor="ai-sandbox-ssh-passphrase">{t('ai.sandbox.sshPassphrase')}</label>
             <div className="ai-pill-row secret-input-row">
               <input id="ai-sandbox-ssh-passphrase" type="password" maxLength={MAX_SSH_PASSPHRASE_CHARS}
-                value={sshPassphrase} disabled={locked || clearSshPrivateKey || clearSshPassphrase}
+                value={sshPassphrase} disabled={locked}
                 autoComplete="new-password"
-                placeholder={clearSshPassphrase ? t('moduleConfig.clearPending') : t(config.hasSshPassphrase ? 'ai.sandbox.sshPassphraseKeepPlaceholder' : 'ai.sandbox.sshPassphrasePlaceholder')}
+                placeholder={t(config.hasSshPassphrase ? 'ai.sandbox.sshPassphraseKeepPlaceholder' : 'ai.sandbox.sshPassphrasePlaceholder')}
                 onChange={e => setSshPassphrase(e.target.value)} />
-              {config.hasSshPassphrase && !clearSshPrivateKey && !sshPassphrase && (
+              {config.hasSshPassphrase && !sshPassphrase && (
                 <SecretClearButton
                   fieldLabel={t('ai.sandbox.sshPassphrase')}
-                  label={t('ai.sandbox.clearSshPassphrase')}
-                  pending={clearSshPassphrase}
                   disabled={locked}
-                  onConfirm={() => { setClearSshPassphrase(true); setSshPassphrase(''); }}
-                  onCancel={() => setClearSshPassphrase(false)}
+                  onConfirm={() => { void clearSandboxSecret('sshPassphrase'); }}
                 />
               )}
             </div>
@@ -709,10 +734,10 @@ export function SandboxPanel({
             sshHost.trim()
             && sshUsername.trim()
             && (sshAuthType === 'password'
-              ? (sshPassword.length > 0 || (config.hasSshPassword && !clearSshPassword))
-              : (sshPrivateKey.trim().length > 0 || (config.hasSshPrivateKey && !clearSshPrivateKey))),
+              ? (sshPassword.length > 0 || config.hasSshPassword)
+              : (sshPrivateKey.trim().length > 0 || config.hasSshPrivateKey)),
           )
-          : Boolean(sandboxName.trim() && (token.trim().length > 0 || (hasSavedTokenForProvider && !clearToken))));
+          : Boolean(sandboxName.trim() && (token.trim().length > 0 || hasSavedTokenForProvider)));
         return <div className="form-footer" data-dirty={sandboxReady ? 'true' : undefined}>
           <span className="help">{sandboxReady ? t('state.unsaved') : ''}</span>
           <div className="ai-pill-row">

@@ -225,7 +225,7 @@ export function AiAdminPage({
     setError(undefined);
   }
 
-  async function mutate(path: string, method: string, body: unknown) {
+  async function mutate(path: string, method: string, body: unknown, autoConfirm = false) {
     if (busy || pending) throw new ApiError('CANCELLED');
     setBusy(true);
     setSaved(false);
@@ -234,8 +234,12 @@ export function AiAdminPage({
       const result = await action<unknown>(path, method, body);
       if (result.status === 'succeeded') accept(result.data);
       else if (result.status === 'pending_confirmation') {
-        setBusy(false);
-        await new Promise<void>((resolve, reject) => setPending({ confirmation: result.confirmation, resolve, reject }));
+        if (autoConfirm) {
+          accept(await query<unknown>('/api/confirm', 'POST', { token: result.confirmation.token }));
+        } else {
+          setBusy(false);
+          await new Promise<void>((resolve, reject) => setPending({ confirmation: result.confirmation, resolve, reject }));
+        }
       } else throw new ApiError('INVALID_OUTPUT');
     } catch (failure) {
       setError(errorCode(failure));
@@ -278,13 +282,13 @@ export function AiAdminPage({
     else selectTab(next);
   }
 
-  async function saveSettings(next: AiSettings, credentials?: AiCredentialChange[]) {
+  async function saveSettings(next: AiSettings, credentials?: AiCredentialChange[], autoConfirm = false) {
     if (!data) return;
     await mutate('/api/ai/admin', 'PUT', {
       revision: data.revision,
       settings: next,
       ...(credentials?.length ? { credentials } : {}),
-    });
+    }, autoConfirm);
   }
 
   if (!data) {
@@ -441,7 +445,7 @@ export function AiAdminPage({
       {tab === 'mcp' && <Suspense fallback={<p role="status">{t('state.loading')}</p>}>
         <McpPanel key={`mcp-${version}`} settings={data.settings} available={data.status.available}
           disabled={locked} onDirty={setChildDirty} onBusy={setExtensionBusy} onReload={reload}
-          onActivate={(next, credentials) => saveSettings(next, credentials)} />
+          onActivate={(next, credentials, autoConfirm) => saveSettings(next, credentials, autoConfirm)} />
       </Suspense>}
       </div>
       </SubpageHostProvider>

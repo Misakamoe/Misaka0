@@ -1,7 +1,7 @@
 {
   "shuo": {
     "name": "说说动态",
-    "description": "通过私聊 /shuo 发布 GitHub 说说 JSON（需配置 MISAKA_SHUO_GITHUB_TOKEN）",
+    "description": "通过私聊 /shuo 发布与管理 GitHub 说说 JSON",
     "fields": {
       "enabled": "启用发布",
       "repository": "GitHub 仓库（owner/repo）",
@@ -9,10 +9,9 @@
       "path": "JSON 文件路径",
       "author": "默认作者",
       "avatar": "默认头像 HTTPS 地址",
-      "githubToken": "GitHub Token（可选）",
+      "githubToken": "GitHub Token",
       "githubTokenPlaceholder": "Fine-grained PAT（仅需目标仓库 Contents 读写权限）",
-      "githubTokenHelp": "加密保存于本地，留空保持不变；清除已保存覆盖后会回退至环境变量 MISAKA_SHUO_GITHUB_TOKEN",
-      "clearGithubToken": "清除已保存 Token"
+      "githubTokenHelp": "加密保存于本地，留空保持不变；也可通过环境变量 MISAKA_SHUO_GITHUB_TOKEN 提供"
     }
   },
   "subconv": {
@@ -478,7 +477,6 @@
       "token": "Sprites Token",
       "tokenPlaceholder": "输入 Fly Sprites 组织或受限 Token",
       "tokenKeepPlaceholder": "已加密保存（留空则保持不变）",
-      "clearToken": "清除已保存的 Token",
       "apiBaseUrl": "API 地址",
       "apiBaseUrlHelp": "默认使用所选服务商官方地址，一般无需修改",
       "timeoutSec": "默认命令超时（秒）",
@@ -519,15 +517,12 @@
       "sshPassword": "SSH 密码",
       "sshPasswordPlaceholder": "输入 SSH 登录密码",
       "sshPasswordKeepPlaceholder": "已加密保存（留空则保持不变）",
-      "clearSshPassword": "清除已保存的密码",
       "sshPrivateKey": "SSH 私钥",
       "sshPrivateKeyPlaceholder": "粘贴 OpenSSH / PEM 私钥，或通过上方按钮生成 / 导入",
       "sshPrivateKeyKeepPlaceholder": "私钥已加密保存（留空则保持不变，粘贴则替换）",
-      "clearSshPrivateKey": "清除已保存的私钥",
       "sshPassphrase": "私钥口令（可选）",
       "sshPassphrasePlaceholder": "仅在私钥加密时填写",
       "sshPassphraseKeepPlaceholder": "已加密保存（留空则保持不变）",
-      "clearSshPassphrase": "清除已保存的口令",
       "sshGenerateKey": "生成 Ed25519 密钥",
       "sshGeneratingKey": "生成中…",
       "sshKeyGenerated": "已生成并加密保存新的 Ed25519 私钥，请将下方公钥添加到目标主机",
@@ -626,7 +621,6 @@
     "environment": "环境变量",
     "vault": "加密密钥库",
     "writeOnly": "加密存储，不回显原值",
-    "deleteCredential": "删除密钥",
     "confirmTitle": "确认保存？",
     "confirmHelp": "请确认应用此项变更",
     "fields": {
@@ -737,7 +731,7 @@
         "argsHelp": "每行一个参数，或单行空格分隔",
         "cwd": "工作目录（可选）",
         "env": "环境变量",
-        "addRow": "+ 添加一项",
+        "addRow": "添加一项",
         "encrypt": "加密存储",
         "scope": "生效作用域"
       },
@@ -1037,7 +1031,6 @@
       "none": "未配置"
     },
     "providerKeepPlaceholder": "已配置（留空保持不变）",
-    "providerClearSaved": "清除已保存覆盖",
     "rate": {
       "help": "可选配置 ExchangeRate-API 与 CoinGecko Key，留空清除时回退环境变量；未配置时法币自动使用免费接口",
       "apiKey": "ExchangeRate-API Key（可选）",
@@ -1171,7 +1164,6 @@
       "username": "用户名",
       "password": "密码",
       "passwordSaved": "已保存（留空保持不变）",
-      "clearPassword": "清除密码",
       "allowAllGroups": "允许所有授权群聊使用",
       "allowedGroups": "指定群聊",
       "noGroups": "暂无授权群聊",
@@ -1186,9 +1178,7 @@
       "engineAuto": "自动（推荐）",
       "saucenaoKey": "SauceNAO API 密钥（可选）",
       "tracemoeKey": "trace.moe API 密钥（可选）",
-      "keySaved": "已保存（留空保持不变）",
-      "clearSaucenaoKey": "清除 SauceNAO 密钥",
-      "clearTracemoeKey": "清除 trace.moe 密钥"
+      "keySaved": "已保存（留空保持不变）"
     },
     "mail": {
       "help": "配置 Cloudflare Email Worker 收件域名与 Webhook 密钥，并直接管理固定/临时邮箱与收件箱。",
@@ -1204,7 +1194,6 @@
       "webhookUrl": "收件 Webhook 地址",
       "webhookSecret": "Webhook 密钥（HMAC-SHA256）",
       "secretSaved": "已保存（留空则保持不变）",
-      "clearWebhookSecret": "清除已保存的 Webhook 密钥",
       "generateSecret": "随机生成",
       "copy": "复制",
       "copied": "已复制",
@@ -1238,11 +1227,10 @@
       "domainPlaceholder": "输入域名，如 example.com",
       "noDomains": "暂未添加域名，请先在上方输入并添加收件域名"
     },
-    "clearPending": "将在保存后清除",
-    "cancelClear": "取消清除",
+    "clearSecret": "清除",
     "clearConfirmTitle": "确认清除已保存密钥？",
     "clearConfirmImmediateHelp": "确认立即清除「{{field}}」？已保存的密钥会被立即移除。",
-    "clearConfirmDeferredHelp": "确认清除「{{field}}」？点击底部保存后将永久移除已保存的密钥。"
+    "clearConfirmAutoDisableHelp": "确认立即清除「{{field}}」？已保存的密钥会被立即移除，且当前启用开关将自动关闭。"
   },
   "backup": {
     "title": "完整备份与恢复",
@@ -1269,22 +1257,22 @@
       "advancedTitle": "高级选项：WebDAV 定时自动备份",
       "statusEnabled": "已启用",
       "statusDisabled": "未启用",
-      "help": "按设定间隔自动打包并用独立口令加密后上传至 HTTPS WebDAV 目录（文件名以 misaka0-auto- 开头）。",
+      "help": "按设定间隔自动打包并用独立口令加密后上传至 WebDAV 下的 Misaka0/ 子目录。",
       "enable": "启用 WebDAV 定时自动备份",
-      "url": "WebDAV 目录地址（HTTPS）",
-      "urlHelp": "请填写已存在的 HTTPS WebDAV 目录地址，例如 https://example.com/dav/",
+      "url": "WebDAV 根目录地址（HTTPS）",
+      "urlHelp": "填写 HTTPS WebDAV 根目录（如 https://example.com/dav/），备份将自动保存在其 Misaka0/ 子目录中",
       "urlRequired": "请先填写 WebDAV 目录地址",
       "username": "用户名",
       "password": "密码 / 应用密码",
-      "clearPassword": "清除密码",
-      "passphrase": "自动备份加密口令（必填）",
+      "passphrase": "自动备份加密口令",
       "passphraseSaved": "已设置",
       "passphraseMissing": "必填 · 未设置",
-      "passphraseHelp": "必填（至少 6 位）：用于加密上传到 WebDAV 的备份文件，未设置前无法启用定时备份或执行立即备份。",
-      "passphrasePendingBanner": "尚未设置自动备份加密口令：请填写并保存下方加密口令后，定时备份与「立即备份」才会生效。",
+      "passphraseHelp": "至少 6 位，用于加密上传至 WebDAV 的备份文件（恢复时使用此口令）。",
       "passphraseRequired": "请先填写并保存自动备份加密口令（至少 6 位）",
-      "savedMissingPassphrase": "已保存连接信息；请继续填写并保存「自动备份加密口令」后方可启用自动备份或立即备份。",
-      "clearPassphrase": "清除口令",
+      "savedMissingPassphrase": "已保存连接信息；请继续填写并保存加密口令后方可启用或立即备份。",
+      "selectFile": "选择 WebDAV 备份文件（Misaka0/）",
+      "emptyList": "Misaka0/ 目录下暂无备份文件",
+      "importPassphraseOptionalPlaceholder": "留空则使用已保存的 WebDAV 加密口令",
       "interval": "备份周期",
       "intervals": {
         "6": "每 6 小时",
@@ -1306,7 +1294,9 @@
       "lastOk": "上次自动备份成功（{{time}}）：{{filename}}（{{size}}）",
       "lastError": "上次自动备份失败（{{time}}）：{{reason}}"
     },
-    "importHelp": "先选择备份文件并输入口令校验内容，确认无误后再执行恢复。恢复前会自动在数据目录保留当前状态快照。",
+    "importSourceLocal": "本地文件",
+    "importSourceWebdav": "从 WebDAV 导入",
+    "importHelp": "选择本地备份文件或 WebDAV 备份并输入口令校验内容，确认无误后再执行恢复。恢复前会自动保留当前状态快照。",
     "fileLabel": "选择备份文件（.misaka-backup）",
     "restoreSafetyHint": "覆盖前自动生成 .pre-restore 回滚快照",
     "inspectAction": "校验并预览",

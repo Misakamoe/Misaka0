@@ -1,7 +1,7 @@
 {
   "shuo": {
     "name": "Shuo Posts",
-    "description": "Publish GitHub Shuo JSON posts via DM /shuo (requires MISAKA_SHUO_GITHUB_TOKEN).",
+    "description": "Publish and manage GitHub Shuo JSON posts via DM /shuo.",
     "fields": {
       "enabled": "Enable publishing",
       "repository": "GitHub repository (owner/repo)",
@@ -9,10 +9,9 @@
       "path": "JSON file path",
       "author": "Default author",
       "avatar": "Default avatar HTTPS URL",
-      "githubToken": "GitHub Token (optional)",
+      "githubToken": "GitHub Token",
       "githubTokenPlaceholder": "Fine-grained PAT (Contents read/write on target repo)",
-      "githubTokenHelp": "Stored encrypted locally; leave blank to keep current token. Clearing falls back to MISAKA_SHUO_GITHUB_TOKEN.",
-      "clearGithubToken": "Clear saved token"
+      "githubTokenHelp": "Stored encrypted locally; leave blank to keep current token. Can also be supplied via MISAKA_SHUO_GITHUB_TOKEN."
     }
   },
   "subconv": {
@@ -478,7 +477,6 @@
       "token": "Sprites Token",
       "tokenPlaceholder": "Enter Fly Sprites org or scoped token",
       "tokenKeepPlaceholder": "Encrypted and saved (leave blank to keep)",
-      "clearToken": "Clear saved token",
       "apiBaseUrl": "API Base URL",
       "apiBaseUrlHelp": "Defaults to the selected provider endpoint; usually no change needed.",
       "timeoutSec": "Default Command Timeout (s)",
@@ -519,15 +517,12 @@
       "sshPassword": "SSH Password",
       "sshPasswordPlaceholder": "Enter SSH login password",
       "sshPasswordKeepPlaceholder": "Encrypted and saved (leave blank to keep)",
-      "clearSshPassword": "Clear saved password",
       "sshPrivateKey": "SSH Private Key",
       "sshPrivateKeyPlaceholder": "Paste an OpenSSH / PEM private key, or generate / import one above",
       "sshPrivateKeyKeepPlaceholder": "Encrypted and saved (leave blank to keep, paste to replace)",
-      "clearSshPrivateKey": "Clear saved private key",
       "sshPassphrase": "Key Passphrase (Optional)",
       "sshPassphrasePlaceholder": "Only needed if the private key is encrypted",
       "sshPassphraseKeepPlaceholder": "Encrypted and saved (leave blank to keep)",
-      "clearSshPassphrase": "Clear saved passphrase",
       "sshGenerateKey": "Generate Ed25519 Key",
       "sshGeneratingKey": "Generating…",
       "sshKeyGenerated": "Generated and encrypted a new Ed25519 key pair. Add the public key below to the target host.",
@@ -626,7 +621,6 @@
     "environment": "Environment",
     "vault": "Encrypted Vault",
     "writeOnly": "Stored encrypted and never shown again.",
-    "deleteCredential": "Delete key",
     "confirmTitle": "Confirm changes?",
     "confirmHelp": "Confirm to apply these settings.",
     "fields": {
@@ -737,7 +731,7 @@
         "argsHelp": "One argument per line, or space-separated on a single line",
         "cwd": "Working Directory (optional)",
         "env": "Environment Variables",
-        "addRow": "+ Add row",
+        "addRow": "Add row",
         "encrypt": "Encrypt",
         "scope": "Scope"
       },
@@ -1039,7 +1033,6 @@
       "none": "Not configured"
     },
     "providerKeepPlaceholder": "Configured (leave blank to keep)",
-    "providerClearSaved": "Clear saved override",
     "rate": {
       "help": "Optional ExchangeRate-API and CoinGecko keys; falls back to env vars or free API.",
       "apiKey": "ExchangeRate-API Key (optional)",
@@ -1173,7 +1166,6 @@
       "username": "Username",
       "password": "Password",
       "passwordSaved": "Saved (leave blank to keep)",
-      "clearPassword": "Clear password",
       "allowAllGroups": "Allow all authorized groups",
       "allowedGroups": "Allowed groups",
       "noGroups": "No authorized groups.",
@@ -1188,9 +1180,7 @@
       "engineAuto": "Auto (recommended)",
       "saucenaoKey": "SauceNAO API key (optional)",
       "tracemoeKey": "trace.moe API key (optional)",
-      "keySaved": "Saved (leave blank to keep)",
-      "clearSaucenaoKey": "Clear SauceNAO key",
-      "clearTracemoeKey": "Clear trace.moe key"
+      "keySaved": "Saved (leave blank to keep)"
     },
     "mail": {
       "help": "Configure inbound Cloudflare Email Worker domains, webhook secret, and manage mailboxes & inbox.",
@@ -1206,7 +1196,6 @@
       "webhookUrl": "Inbound Webhook URL",
       "webhookSecret": "Webhook secret (HMAC-SHA256)",
       "secretSaved": "Saved (leave blank to keep)",
-      "clearWebhookSecret": "Clear saved webhook secret",
       "generateSecret": "Generate",
       "copy": "Copy",
       "copied": "Copied",
@@ -1240,11 +1229,10 @@
       "domainPlaceholder": "Enter domain, e.g. example.com",
       "noDomains": "No domains added yet. Enter and add an inbound domain above."
     },
-    "clearPending": "Will be cleared on save",
-    "cancelClear": "Undo clear",
+    "clearSecret": "Clear",
     "clearConfirmTitle": "Clear saved secret?",
     "clearConfirmImmediateHelp": "Clear \"{{field}}\" now? The saved secret will be removed immediately.",
-    "clearConfirmDeferredHelp": "Clear \"{{field}}\"? The saved secret will be permanently removed when you click Save."
+    "clearConfirmAutoDisableHelp": "Clear \"{{field}}\" now? The saved secret will be removed immediately and the feature will be disabled."
   },
   "backup": {
     "title": "Full Backup & Restore",
@@ -1271,22 +1259,22 @@
       "advancedTitle": "Advanced: Scheduled WebDAV Auto-Backup",
       "statusEnabled": "Enabled",
       "statusDisabled": "Disabled",
-      "help": "Periodically encrypt and upload full backups (misaka0-auto-*.misaka-backup) to an HTTPS WebDAV directory.",
+      "help": "Periodically encrypt and upload full backups into the Misaka0/ subfolder of your HTTPS WebDAV root.",
       "enable": "Enable scheduled WebDAV auto-backup",
-      "url": "WebDAV directory URL (HTTPS)",
-      "urlHelp": "Enter an existing HTTPS WebDAV directory URL, e.g. https://example.com/dav/",
+      "url": "WebDAV root URL (HTTPS)",
+      "urlHelp": "Enter your HTTPS WebDAV root URL (e.g. https://example.com/dav/); backups are automatically stored in its Misaka0/ subfolder",
       "urlRequired": "Please enter the WebDAV directory URL first",
       "username": "Username",
       "password": "Password / App password",
-      "clearPassword": "Clear password",
-      "passphrase": "Auto-backup encryption passphrase (required)",
+      "passphrase": "Auto-backup encryption passphrase",
       "passphraseSaved": "Configured",
       "passphraseMissing": "Required · Not set",
-      "passphraseHelp": "Required (at least 6 characters): encrypts archives uploaded to WebDAV. Auto-backup and manual WebDAV upload stay inactive until saved.",
-      "passphrasePendingBanner": "Auto-backup encryption passphrase not set yet: enter and save it below before enabling scheduled backups or running a manual upload.",
+      "passphraseHelp": "At least 6 characters; encrypts archives uploaded to WebDAV (used when restoring).",
       "passphraseRequired": "Please enter and save the auto-backup encryption passphrase (at least 6 characters) first",
-      "savedMissingPassphrase": "Connection saved. Set and save the auto-backup encryption passphrase to activate scheduled or manual WebDAV backups.",
-      "clearPassphrase": "Clear passphrase",
+      "savedMissingPassphrase": "Connection saved. Set and save the encryption passphrase to activate scheduled or manual WebDAV backups.",
+      "selectFile": "Select WebDAV backup file (Misaka0/)",
+      "emptyList": "No backup files found in Misaka0/",
+      "importPassphraseOptionalPlaceholder": "Leave blank to use saved WebDAV passphrase",
       "interval": "Backup interval",
       "intervals": {
         "6": "Every 6 hours",
@@ -1308,7 +1296,9 @@
       "lastOk": "Last auto-backup succeeded ({{time}}): {{filename}} ({{size}})",
       "lastError": "Last auto-backup failed ({{time}}): {{reason}}"
     },
-    "importHelp": "Upload a backup archive and enter its passphrase to inspect contents before restoring. A pre-restore snapshot is automatically saved in the data directory.",
+    "importSourceLocal": "Local file",
+    "importSourceWebdav": "Import from WebDAV",
+    "importHelp": "Choose a local backup file or a WebDAV backup and enter its passphrase to verify before restoring. A pre-restore snapshot is saved automatically.",
     "fileLabel": "Backup file (.misaka-backup)",
     "restoreSafetyHint": "Automatically creates a .pre-restore snapshot before overwriting",
     "inspectAction": "Verify & Preview",

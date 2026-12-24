@@ -95,7 +95,10 @@ export class ShuoService {
     const willHaveCredential = parsed.data.clearGithubToken
       ? Boolean(this.envToken)
       : Boolean(rawToken || this.github.credentialReady);
-    this.validateSettings(parsed.data.settings, true, willHaveCredential);
+    const effectiveSettings = parsed.data.clearGithubToken && !willHaveCredential
+      ? { ...parsed.data.settings, enabled: false }
+      : parsed.data.settings;
+    this.validateSettings(effectiveSettings, true, willHaveCredential);
     return this.run(context, signal => this.mutex.run(async () => {
       await this.document.update(candidate => {
         if (candidate.settingsRevision !== parsed.data.revision) throw new AppError('CONFLICT');
@@ -107,9 +110,9 @@ export class ShuoService {
           candidate.githubTokenCipher = this.cipher.seal(rawToken, 'module:shuo', 'github_token');
           tokenChanged = true;
         }
-        const settingsChanged = JSON.stringify(candidate.settings) !== JSON.stringify(parsed.data.settings);
+        const settingsChanged = JSON.stringify(candidate.settings) !== JSON.stringify(effectiveSettings);
         if (!settingsChanged && !tokenChanged) return false;
-        candidate.settings = parsed.data.settings;
+        candidate.settings = effectiveSettings;
         candidate.settingsRevision++;
       }, { signal });
       this.pruneDrafts();

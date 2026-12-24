@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { aiDefaults, aiInteractiveBudget } from '../shared/schemas/ai.js';
 import { AiStore } from '../src/ai/store.js';
 import { BackupService } from '../src/backup.js';
-import { normalizeWebdavUrl, parseWebdavAutoBackupNames, type WebdavTransport } from '../src/backup-webdav.js';
+import { normalizeWebdavUrl, parseWebdavAutoBackupNames, resolveWebdavBackupDir, type WebdavTransport } from '../src/backup-webdav.js';
 import { ConfigurationService } from '../src/configuration.js';
 import { AppError } from '../src/errors.js';
 import { EmbyService } from '../src/modules/emby.js';
@@ -195,6 +195,8 @@ describe('BackupService', () => {
     expect(() => normalizeWebdavUrl('https://localhost/misaka/')).toThrow('INVALID_INPUT');
     expect(() => normalizeWebdavUrl('https://user:pass@dav.public.net/misaka/')).toThrow('INVALID_INPUT');
     expect(normalizeWebdavUrl('https://dav.public.net:5244/misaka').href).toBe('https://dav.public.net:5244/misaka/');
+    expect(resolveWebdavBackupDir('https://dav.public.net/dav').href).toBe('https://dav.public.net/dav/Misaka0/');
+    expect(resolveWebdavBackupDir('https://dav.public.net/dav/Misaka0/').href).toBe('https://dav.public.net/dav/Misaka0/');
 
     expect(parseWebdavAutoBackupNames(`
       <d:multistatus xmlns:d="DAV:">
@@ -219,22 +221,30 @@ describe('BackupService', () => {
     };
 
     const requests: { method: string; url: string; auth?: string; body?: string }[] = [];
+    let storedArchive = '';
     const transport: WebdavTransport = async req => {
       requests.push({ method: req.method, url: req.url.href, auth: req.headers.Authorization, body: req.body?.toString('utf8') });
+      if (req.method === 'MKCOL') {
+        return { status: 201, body: '' };
+      }
       if (req.method === 'PROPFIND' && req.headers.Depth === '0') {
         return { status: 207, body: '<d:multistatus/>' };
       }
       if (req.method === 'PUT') {
+        storedArchive = req.body?.toString('utf8') ?? '';
         return { status: 201, body: '' };
+      }
+      if (req.method === 'GET') {
+        return { status: 200, body: storedArchive };
       }
       if (req.method === 'PROPFIND' && req.headers.Depth === '1') {
         const uploadedName = requests.find(r => r.method === 'PUT')!.url.split('/').pop()!;
         return {
           status: 207,
           body: `<d:multistatus>
-            <d:response><d:href>/misaka/${uploadedName}</d:href></d:response>
-            <d:response><d:href>/misaka/misaka0-auto-20261223-000000Z.misaka-backup</d:href></d:response>
-            <d:response><d:href>/misaka/misaka0-auto-20261222-000000Z.misaka-backup</d:href></d:response>
+            <d:response><d:href>/dav/Misaka0/${uploadedName}</d:href><d:propstat><d:prop><d:getcontentlength>${storedArchive.length}</d:getcontentlength></d:prop></d:propstat></d:response>
+            <d:response><d:href>/dav/Misaka0/misaka0-auto-20261223-000000Z.misaka-backup</d:href></d:response>
+            <d:response><d:href>/dav/Misaka0/misaka0-auto-20261222-000000Z.misaka-backup</d:href></d:response>
           </d:multistatus>`,
         };
       }
@@ -255,7 +265,7 @@ describe('BackupService', () => {
     const updated = await service.updateWebdavConfig({
       revision: 0,
       enabled: true,
-      url: 'https://dav.public.net/misaka',
+      url: 'https://dav.public.net/dav',
       username: 'misaka',
       password: 'dav-app-password',
       passphrase: 'webdav-backup-passphrase',
@@ -265,7 +275,7 @@ describe('BackupService', () => {
       includeMail: false,
     });
     expect(updated.enabled).toBe(true);
-    expect(updated.url).toBe('https://dav.public.net/misaka/');
+    expect(updated.url).toBe('https://dav.public.net/dav/');
     expect(updated.hasPassword).toBe(true);
     expect(updated.hasPassphrase).toBe(true);
 
@@ -275,19 +285,31 @@ describe('BackupService', () => {
     const runResult = await service.runWebdavBackup();
     expect(runResult.filename).toMatch(/^misaka0-auto-.*\.misaka-backup$/);
     expect(runResult.pruned).toBe(1);
+    expect(requests.some(r => r.method === 'MKCOL' && r.url === 'https://dav.public.net/dav/Misaka0/')).toBe(true);
     const putReq = requests.find(r => r.method === 'PUT')!;
+    expect(putReq.url).toBe(`https://dav.public.net/dav/Misaka0/${runResult.filename}`);
     expect(putReq.auth).toBe(`Basic ${Buffer.from('misaka:dav-app-password').toString('base64')}`);
     const inspected = await service.inspectArchive({ passphrase: 'webdav-backup-passphrase', archive: putReq.body! });
     expect(inspected.counts.jsonFiles).toBeGreaterThanOrEqual(2);
-    expect(requests.some(r => r.method === 'DELETE' && r.url.endsWith('misaka0-auto-20261222-000000Z.misaka-backup'))).toBe(true);
+    expect(requests.some(r => r.method === 'DELETE' && r.url === 'https://dav.public.net/dav/Misaka0/misaka0-auto-20261222-000000Z.misaka-backup')).toBe(true);
+
+    const viewAfterUpload = service.getWebdavConfig();
+    expect(viewAfterUpload.lastStatus).toBe('ok');
+    expect(viewAfterUpload.lastFilename).toBe(runResult.filename);
+
+    const listed = await service.listWebdavBackups();
+    expect(listed.directory).toBe('https://dav.public.net/dav/Misaka0/');
+    expect(listed.items[0]?.filename).toBe(runResult.filename);
+    const remoteSummary = await service.inspectWebdavBackup({ filename: runResult.filename });
+    expect(remoteSummary.counts.jsonFiles).toBeGreaterThanOrEqual(2);
+    const remoteRestored = await service.restoreWebdavBackup({ filename: runResult.filename });
+    expect(remoteRestored.summary.counts.jsonFiles).toBeGreaterThanOrEqual(2);
 
     const viewAfter = service.getWebdavConfig();
-    expect(viewAfter.lastStatus).toBe('ok');
-    expect(viewAfter.lastFilename).toBe(runResult.filename);
 
     const cleared = await service.updateWebdavConfig({
       revision: viewAfter.revision,
-      enabled: false,
+      enabled: true,
       url: viewAfter.url,
       username: viewAfter.username,
       clearPassword: true,
@@ -297,6 +319,7 @@ describe('BackupService', () => {
       includeConversations: true,
       includeMail: false,
     });
+    expect(cleared.enabled).toBe(false);
     expect(cleared.hasPassword).toBe(false);
     expect(cleared.hasPassphrase).toBe(false);
 

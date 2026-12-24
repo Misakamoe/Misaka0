@@ -1,7 +1,7 @@
 {
   "shuo": {
     "name": "Shuo 投稿",
-    "description": "DM の /shuo から GitHub Shuo JSON を管理・公開（MISAKA_SHUO_GITHUB_TOKEN が必要）",
+    "description": "DM の /shuo から GitHub Shuo JSON を管理・公開します",
     "fields": {
       "enabled": "配信を有効化",
       "repository": "GitHub リポジトリ (owner/repo)",
@@ -9,10 +9,9 @@
       "path": "JSON パス",
       "author": "デフォルト著者",
       "avatar": "デフォルトアバター HTTPS URL",
-      "githubToken": "GitHub Token（任意）",
+      "githubToken": "GitHub Token",
       "githubTokenPlaceholder": "Fine-grained PAT（対象リポジトリの Contents 読み書き権限）",
-      "githubTokenHelp": "ローカルに暗号化保存されます。空欄で現在の値を維持し、クリアすると環境変数 MISAKA_SHUO_GITHUB_TOKEN にフォールバックします",
-      "clearGithubToken": "保存済みトークンをクリア"
+      "githubTokenHelp": "ローカルに暗号化保存されます。空欄で現在の値を維持し、環境変数 MISAKA_SHUO_GITHUB_TOKEN でも指定できます"
     }
   },
   "subconv": {
@@ -478,7 +477,6 @@
       "token": "Sprites トークン",
       "tokenPlaceholder": "Fly Sprites 組織または制限付きトークンを入力",
       "tokenKeepPlaceholder": "暗号化保存済み（空欄で維持）",
-      "clearToken": "保存済みトークンを削除",
       "apiBaseUrl": "API ベース URL",
       "apiBaseUrlHelp": "選択したプロバイダーの公式エンドポイントが既定値です",
       "timeoutSec": "既定タイムアウト（秒）",
@@ -519,15 +517,12 @@
       "sshPassword": "SSH パスワード",
       "sshPasswordPlaceholder": "SSH ログインパスワードを入力",
       "sshPasswordKeepPlaceholder": "暗号化保存済み（空欄で維持）",
-      "clearSshPassword": "保存済みパスワードを削除",
       "sshPrivateKey": "SSH 秘密鍵",
       "sshPrivateKeyPlaceholder": "OpenSSH / PEM 形式の秘密鍵を貼り付けるか、上から生成・インポート",
       "sshPrivateKeyKeepPlaceholder": "暗号化保存済み（空欄で維持、入力で上書き）",
-      "clearSshPrivateKey": "保存済み秘密鍵を削除",
       "sshPassphrase": "パスフレーズ（任意）",
       "sshPassphrasePlaceholder": "秘密鍵が暗号化されている場合のみ入力",
       "sshPassphraseKeepPlaceholder": "暗号化保存済み（空欄で維持）",
-      "clearSshPassphrase": "保存済みパスフレーズを削除",
       "sshGenerateKey": "Ed25519 鍵を生成",
       "sshGeneratingKey": "生成中…",
       "sshKeyGenerated": "新しい Ed25519 秘密鍵を生成して暗号化保存しました。下の公開鍵を接続先ホストに追加してください",
@@ -626,7 +621,6 @@
     "environment": "環境変数",
     "vault": "暗号化 Vault",
     "writeOnly": "暗号化保存され、再表示されません",
-    "deleteCredential": "キーを削除",
     "confirmTitle": "変更を保存しますか？",
     "confirmHelp": "確認して適用してください",
     "fields": {
@@ -737,7 +731,7 @@
         "argsHelp": "1 行 1 引数、または単一行スペース区切り",
         "cwd": "作業ディレクトリ（任意）",
         "env": "環境変数",
-        "addRow": "+ 行を追加",
+        "addRow": "行を追加",
         "encrypt": "暗号化保存",
         "scope": "スコープ"
       },
@@ -1037,7 +1031,6 @@
       "none": "未設定"
     },
     "providerKeepPlaceholder": "設定済み（空欄のまま維持）",
-    "providerClearSaved": "保存済みの上書きを解除",
     "rate": {
       "help": "任意の ExchangeRate-API / CoinGecko キー。未設定時は環境変数または無料 API にフォールバックします",
       "apiKey": "ExchangeRate-API Key（任意）",
@@ -1171,7 +1164,6 @@
       "username": "ユーザー名",
       "password": "パスワード",
       "passwordSaved": "保存済み（空欄で維持）",
-      "clearPassword": "パスワードを削除",
       "allowAllGroups": "全許可グループに開放",
       "allowedGroups": "指定グループ",
       "noGroups": "許可済みグループはありません",
@@ -1186,9 +1178,7 @@
       "engineAuto": "自動（推奨）",
       "saucenaoKey": "SauceNAO API キー（任意）",
       "tracemoeKey": "trace.moe API キー（任意）",
-      "keySaved": "保存済み（空欄で維持）",
-      "clearSaucenaoKey": "SauceNAO キーを消去",
-      "clearTracemoeKey": "trace.moe キーを消去"
+      "keySaved": "保存済み（空欄で維持）"
     },
     "mail": {
       "help": "Cloudflare Email Worker の受信ドメインと Webhook シークレットを設定し、メールボックスと受信トレイを管理します。",
@@ -1204,7 +1194,6 @@
       "webhookUrl": "受信 Webhook URL",
       "webhookSecret": "Webhook シークレット（HMAC-SHA256）",
       "secretSaved": "保存済み（空欄で維持）",
-      "clearWebhookSecret": "保存済みシークレットを削除",
       "generateSecret": "生成",
       "copy": "コピー",
       "copied": "コピーしました",
@@ -1238,11 +1227,10 @@
       "domainPlaceholder": "ドメインを入力（例：example.com）",
       "noDomains": "ドメインが未登録です。上から受信ドメインを追加してください"
     },
-    "clearPending": "保存時に削除されます",
-    "cancelClear": "削除を取り消す",
+    "clearSecret": "削除",
     "clearConfirmTitle": "保存済みキーを削除しますか？",
     "clearConfirmImmediateHelp": "「{{field}}」を今すぐ削除しますか？保存済みの認証情報が直ちに削除されます。",
-    "clearConfirmDeferredHelp": "「{{field}}」を削除しますか？下部の「保存」を押すと保存済みの認証情報が完全に削除されます。"
+    "clearConfirmAutoDisableHelp": "「{{field}}」を今すぐ削除しますか？保存済みの認証情報が直ちに削除され、有効スイッチは自動的にオフになります。"
   },
   "backup": {
     "title": "完全バックアップと復元",
@@ -1269,22 +1257,22 @@
       "advancedTitle": "詳細設定：WebDAV 定期自動バックアップ",
       "statusEnabled": "有効",
       "statusDisabled": "無効",
-      "help": "指定間隔で暗号化バックアップ（misaka0-auto-*.misaka-backup）を作成し、HTTPS WebDAV ディレクトリへ自動アップロードします。",
+      "help": "指定間隔で暗号化バックアップを作成し、HTTPS WebDAV 配下の Misaka0/ サブディレクトリへ自動アップロードします。",
       "enable": "WebDAV 定期自動バックアップを有効にする",
-      "url": "WebDAV ディレクトリ URL（HTTPS）",
-      "urlHelp": "既存の HTTPS WebDAV ディレクトリ URL を入力（例：https://example.com/dav/）",
+      "url": "WebDAV ルート URL（HTTPS）",
+      "urlHelp": "HTTPS WebDAV ルート URL を入力（例：https://example.com/dav/）。バックアップは自動的に Misaka0/ サブディレクトリへ保存されます",
       "urlRequired": "先に WebDAV ディレクトリ URL を入力してください",
       "username": "ユーザー名",
       "password": "パスワード / アプリパスワード",
-      "clearPassword": "パスワードを削除",
-      "passphrase": "自動バックアップ用パスフレーズ（必須）",
+      "passphrase": "自動バックアップ用パスフレーズ",
       "passphraseSaved": "設定済み",
       "passphraseMissing": "必須・未設定",
-      "passphraseHelp": "必須（6 文字以上）：WebDAV へアップロードするファイルの暗号化に使用します。未設定のままでは自動・即時バックアップは動作しません。",
-      "passphrasePendingBanner": "自動バックアップ用パスフレーズが未設定です。下のパスフレーズを入力して保存するまで、定期バックアップおよび即時バックアップは有効になりません。",
+      "passphraseHelp": "6 文字以上：WebDAV へアップロードするファイルの暗号化と復元に使用します。",
       "passphraseRequired": "先に自動バックアップ用パスフレーズ（6 文字以上）を入力して保存してください",
-      "savedMissingPassphrase": "接続情報を保存しました。自動バックアップまたは即時バックアップを使うには、続けて自動バックアップ用パスフレーズを保存してください。",
-      "clearPassphrase": "パスフレーズを削除",
+      "savedMissingPassphrase": "接続情報を保存しました。自動または即時バックアップを使うには、続けて暗号化パスフレーズを保存してください。",
+      "selectFile": "WebDAV バックアップファイルを選択（Misaka0/）",
+      "emptyList": "Misaka0/ ディレクトリにバックアップがありません",
+      "importPassphraseOptionalPlaceholder": "空欄で保存済み WebDAV パスフレーズを使用",
       "interval": "バックアップ間隔",
       "intervals": {
         "6": "6 時間ごと",
@@ -1306,7 +1294,9 @@
       "lastOk": "前回の自動バックアップ成功（{{time}}）：{{filename}}（{{size}}）",
       "lastError": "前回の自動バックアップ失敗（{{time}}）：{{reason}}"
     },
-    "importHelp": "ファイルとパスフレーズで内容を検証・プレビューしてから復元します。上書き前にデータディレクトリへ自動スナップショットを作成します。",
+    "importSourceLocal": "ローカルファイル",
+    "importSourceWebdav": "WebDAV から復元",
+    "importHelp": "ローカルファイルまたは WebDAV のバックアップを選択してパスフレーズで検証してから復元します。上書き前に自動スナップショットを保存します。",
     "fileLabel": "バックアップファイル（.misaka-backup）",
     "restoreSafetyHint": "上書き前に .pre-restore スナップショットを自動保存",
     "inspectAction": "検証してプレビュー",

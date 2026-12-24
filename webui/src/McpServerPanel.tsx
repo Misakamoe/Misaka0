@@ -20,7 +20,7 @@ export function McpServerPanel({ onDirty }: { onDirty(dirty: boolean): void }) {
   const [error, setError] = useState<string>();
   const [saved, setSaved] = useState(false);
   const [revealedToken, setRevealedToken] = useState<string>();
-  const [copied, setCopied] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<'endpoint' | 'token'>();
   const [confirmRevoke, setConfirmRevoke] = useState(false);
   const [version, setVersion] = useState(0);
 
@@ -65,10 +65,10 @@ export function McpServerPanel({ onDirty }: { onDirty(dirty: boolean): void }) {
     }
   }
 
-  function copyText(text: string) {
+  function copyText(key: 'endpoint' | 'token', text: string) {
     void navigator.clipboard?.writeText(text).then(() => {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2500);
+      setCopiedKey(key);
+      window.setTimeout(() => setCopiedKey(cur => cur === key ? undefined : cur), 2500);
     }).catch(() => undefined);
   }
 
@@ -116,9 +116,11 @@ export function McpServerPanel({ onDirty }: { onDirty(dirty: boolean): void }) {
         </div>
         <div>
           <label htmlFor="mcp-server-endpoint">{t('mcpServer.endpoint')}</label>
-          <div className="ai-pill-row">
+          <div className="ai-pill-row secret-input-row">
             <input id="mcp-server-endpoint" type="text" readOnly value={endpoint} className="mono" />
-            <button type="button" onClick={() => copyText(endpoint)}>{t('form.copy')}</button>
+            <button type="button" onClick={() => copyText('endpoint', endpoint)}>
+              {copiedKey === 'endpoint' ? t('mcpServer.copied') : t('form.copy')}
+            </button>
           </div>
           <p className="help" style={{ marginTop: 6 }}>
             {config.hasToken
@@ -133,8 +135,8 @@ export function McpServerPanel({ onDirty }: { onDirty(dirty: boolean): void }) {
         <p className="help">{t('mcpServer.newTokenHelp')}</p>
         <div className="ai-pill-row" style={{ marginTop: 8 }}>
           <code className="mono" style={{ wordBreak: 'break-all' }}>{revealedToken}</code>
-          <button type="button" onClick={() => copyText(revealedToken)}>
-            {copied ? t('mcpServer.copied') : t('mcpServer.copyToken')}
+          <button type="button" onClick={() => copyText('token', revealedToken)}>
+            {copiedKey === 'token' ? t('mcpServer.copied') : t('mcpServer.copyToken')}
           </button>
         </div>
       </div>}

@@ -505,24 +505,29 @@ export class SandboxService {
         candidate.sshPublicKey = validateAndExtractSshPublicKey(existingKey, effectivePassphrase);
       }
 
-      if (input.enabled) {
+      let nextEnabled = input.enabled;
+      if (nextEnabled) {
         if (provider === 'ssh') {
           const hasAuth = nextSshAuthType === 'password'
             ? Boolean(candidate.sshPasswordCipher)
             : Boolean(candidate.sshPrivateKeyCipher);
-          if (!nextSshHost || !nextSshUsername || !hasAuth) {
+          if (!hasAuth && ((nextSshAuthType === 'password' && input.clearSshPassword) || (nextSshAuthType === 'privateKey' && input.clearSshPrivateKey))) {
+            nextEnabled = false;
+          } else if (!nextSshHost || !nextSshUsername || !hasAuth) {
             throw new AppError('INVALID_INPUT');
           }
         } else {
           const activeProfile = provider === 'instabox' ? instaboxProfile : spritesProfile;
-          if (!activeProfile.name || !activeProfile.tokenCipher) {
+          if (!activeProfile.tokenCipher && input.clearToken) {
+            nextEnabled = false;
+          } else if (!activeProfile.name || !activeProfile.tokenCipher) {
             throw new AppError('INVALID_INPUT');
           }
         }
       }
 
       candidate.provider = provider;
-      candidate.enabled = input.enabled;
+      candidate.enabled = nextEnabled;
       candidate.spritesProfile = spritesProfile;
       candidate.instaboxProfile = instaboxProfile;
       candidate.timeoutMs = input.timeoutMs;

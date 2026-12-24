@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   backupArchiveInputSchema,
   backupExportInputSchema,
+  backupWebdavFileInputSchema,
   backupWebdavTestInputSchema,
   backupWebdavUpdateInputSchema,
   type ActionResult,
@@ -376,6 +377,34 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
       if (!deps.backup) throw new AppError('UNAVAILABLE');
       const data = await deps.backup.runWebdavBackup(request.invocationSignal);
       deps.logger?.info({ event: 'backup_webdav_uploaded', component: 'backup', actorId: request.webSession!.id, filename: data.filename, sizeBytes: data.sizeBytes, pruned: data.pruned });
+      return reply.send({ status: 'succeeded', invocationId: request.id, data });
+    });
+    backupPlugin.get('/api/backup/webdav/list', {
+      config: { rateLimit: { max: 15, timeWindow: '1 minute' } },
+    }, async (request, reply) => {
+      if (!deps.backup) throw new AppError('UNAVAILABLE');
+      const data = await deps.backup.listWebdavBackups(request.invocationSignal);
+      return reply.send({ status: 'succeeded', invocationId: request.id, data });
+    });
+    backupPlugin.post('/api/backup/webdav/inspect', {
+      bodyLimit: 16 * 1024,
+      config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
+    }, async (request, reply) => {
+      if (!deps.backup) throw new AppError('UNAVAILABLE');
+      const parsed = backupWebdavFileInputSchema.safeParse(request.body);
+      if (!parsed.success) throw new AppError('INVALID_INPUT');
+      const data = await deps.backup.inspectWebdavBackup(parsed.data, request.invocationSignal);
+      return reply.send({ status: 'succeeded', invocationId: request.id, data });
+    });
+    backupPlugin.post('/api/backup/webdav/restore', {
+      bodyLimit: 16 * 1024,
+      config: { rateLimit: { max: 5, timeWindow: '1 minute' } },
+    }, async (request, reply) => {
+      if (!deps.backup) throw new AppError('UNAVAILABLE');
+      const parsed = backupWebdavFileInputSchema.safeParse(request.body);
+      if (!parsed.success) throw new AppError('INVALID_INPUT');
+      const data = await deps.backup.restoreWebdavBackup(parsed.data, request.invocationSignal);
+      deps.logger?.info({ event: 'backup_webdav_restored', component: 'backup', actorId: request.webSession!.id, filename: parsed.data.filename, preRestoreDir: data.preRestoreDir });
       return reply.send({ status: 'succeeded', invocationId: request.id, data });
     });
     backupPlugin.post('/api/backup/inspect', {

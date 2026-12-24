@@ -51,7 +51,7 @@ export function ProviderPanel({
   disabled: boolean;
   clearSensitive: boolean;
   onDirty(dirty: boolean): void;
-  onSave(next: AiSettings, changes?: AiCredentialChange[]): Promise<void>;
+  onSave(next: AiSettings, changes?: AiCredentialChange[], autoConfirm?: boolean): Promise<void>;
 }) {
   const { t } = useTranslation();
   const captureScroll = useCaptureSubpageScroll();
@@ -65,7 +65,6 @@ export function ProviderPanel({
   const [anthropicVersion, setAnthropicVersion] = useState('');
   const [credMode, setCredMode] = useState<'vault' | 'env'>('vault');
   const [credName, setCredName] = useState('');
-  const [clearVaultKey, setClearVaultKey] = useState(false);
   const [hasTypedKey, setHasTypedKey] = useState(false);
   const apiKeyRef = useRef<HTMLInputElement>(null);
   const [formError, setFormError] = useState<string>();
@@ -91,7 +90,6 @@ export function ProviderPanel({
   function closeEditor() {
     if (apiKeyRef.current) apiKeyRef.current.value = '';
     setHasTypedKey(false);
-    setClearVaultKey(false);
     setFormError(undefined);
     setTestResult(undefined);
     setEditing(null);
@@ -110,7 +108,6 @@ export function ProviderPanel({
     setAnthropicVersion('');
     setCredMode('vault');
     setCredName(suggested);
-    setClearVaultKey(false);
     setHasTypedKey(false);
     setFormError(undefined);
     setTestModelsByProtocol({ [template.protocol]: template.defaultModel });
@@ -134,7 +131,6 @@ export function ProviderPanel({
     setAnthropicVersion(provider.anthropicVersion ?? '');
     setCredMode(isEnv ? 'env' : 'vault');
     setCredName(provider.credentialRef.slice(isEnv ? 4 : 6));
-    setClearVaultKey(false);
     setHasTypedKey(false);
     setFormError(undefined);
     setTestModelsByProtocol({ [provider.protocol]: linkedPreset?.model ?? defaultModelFor(provider.protocol) });
@@ -214,9 +210,8 @@ export function ProviderPanel({
     const credentialRef = `${credMode}:${keyName}`;
     const rawKey = apiKeyRef.current?.value.trim() ?? '';
     const changes: AiCredentialChange[] = [];
-    if (credMode === 'vault') {
-      if (rawKey) changes.push({ operation: 'replace', ref: credentialRef, value: rawKey });
-      else if (clearVaultKey) changes.push({ operation: 'delete', ref: credentialRef });
+    if (credMode === 'vault' && rawKey) {
+      changes.push({ operation: 'replace', ref: credentialRef, value: rawKey });
     }
     const headers = parseCustomHeaders();
     if (!headers) return undefined;
@@ -259,6 +254,22 @@ export function ProviderPanel({
       closeEditor();
     } catch (failure) {
       setFormError(t(`common:errors.${errorCode(failure)}`));
+    }
+  }
+
+  async function clearVaultKeyNow() {
+    if (disabled || testing || credMode !== 'vault') return;
+    setFormError(undefined);
+    const keyName = credName.trim() || id.trim() || 'openai';
+    const ref = `vault:${keyName}`;
+    const nextProviders = settings.providers.map(item => item.credentialRef === ref ? { ...item, enabled: false } : item);
+    try {
+      await onSave({ ...settings, providers: nextProviders }, [{ operation: 'delete', ref }], true);
+      if (apiKeyRef.current) apiKeyRef.current.value = '';
+      setHasTypedKey(false);
+      setEnabled(false);
+    } catch (failure) {
+      if (errorCode(failure) !== 'CANCELLED') setFormError(t(`common:errors.${errorCode(failure)}`));
     }
   }
 
@@ -359,7 +370,7 @@ export function ProviderPanel({
                 { value: 'vault', label: t('ai.vault') },
                 { value: 'env', label: t('ai.environment') },
               ]}
-              onChange={value => { setCredMode(value as 'vault' | 'env'); setClearVaultKey(false); }} />
+              onChange={value => setCredMode(value as 'vault' | 'env')} />
           </div>
           <div>
             <label htmlFor="ai-provider-cred-name">{t(credMode === 'vault' ? 'ai.providers.vaultName' : 'ai.providers.envName')}</label>
@@ -369,17 +380,15 @@ export function ProviderPanel({
           {credMode === 'vault' && <div className="full">
             <label htmlFor="ai-provider-key">{t('ai.setup.apiKey')}</label>
             <div className="ai-pill-row secret-input-row">
-              <input ref={apiKeyRef} id="ai-provider-key" type="password" maxLength={16_384} autoComplete="new-password" disabled={disabled || testing || clearVaultKey}
-                placeholder={clearVaultKey ? t('moduleConfig.clearPending') : existingCred?.hasValue ? t('ai.providers.keyKeepPlaceholder') : t('ai.providers.keyPlaceholder')}
-                onChange={event => { setHasTypedKey(Boolean(event.target.value.trim())); if (event.target.value) setClearVaultKey(false); }} />
+              <input ref={apiKeyRef} id="ai-provider-key" type="password" maxLength={16_384} autoComplete="new-password" disabled={disabled || testing}
+                placeholder={existingCred?.hasValue ? t('ai.providers.keyKeepPlaceholder') : t('ai.providers.keyPlaceholder')}
+                onChange={event => setHasTypedKey(Boolean(event.target.value.trim()))} />
               {existingCred?.hasValue && !hasTypedKey && (
                 <SecretClearButton
                   fieldLabel={t('ai.setup.apiKey')}
-                  label={t('ai.deleteCredential')}
-                  pending={clearVaultKey}
                   disabled={disabled || testing}
-                  onConfirm={() => setClearVaultKey(true)}
-                  onCancel={() => setClearVaultKey(false)}
+                  autoDisableNote={settings.providers.some(item => item.credentialRef === currentCredRef && item.enabled)}
+                  onConfirm={() => { void clearVaultKeyNow(); }}
                 />
               )}
             </div>
@@ -426,7 +435,7 @@ export function ProviderPanel({
           const providerReady = Boolean(
             id.trim()
             && baseUrl.trim()
-            && (credMode === 'env' ? (credName.trim() || id.trim()) : (hasTypedKey || Boolean(existingCred?.hasValue) || clearVaultKey)),
+            && (credMode === 'env' ? (credName.trim() || id.trim()) : (hasTypedKey || Boolean(existingCred?.hasValue))),
           );
           return <div className="form-footer" data-dirty={providerReady ? 'true' : undefined}>
             <span className="help">{providerReady ? t('state.unsaved') : ''}</span>

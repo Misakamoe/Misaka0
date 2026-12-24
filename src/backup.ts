@@ -8,6 +8,7 @@ import {
   backupExportInputSchema,
   backupPayloadSchema,
   backupWebdavDocumentSchema,
+  backupWebdavFileInputSchema,
   backupWebdavTestInputSchema,
   backupWebdavUpdateInputSchema,
   type BackupExportInput,
@@ -19,10 +20,13 @@ import {
   type BackupAiPayload,
   type BackupWebdavConfigView,
   type BackupWebdavDocument,
+  type BackupWebdavListResult,
   type BackupWebdavRunResult,
   type BackupWebdavTestResult,
 } from '../shared/schemas/backup.js';
 import {
+  downloadWebdavBackup,
+  listWebdavBackups,
   normalizeWebdavUrl,
   testWebdavConnection,
   uploadWebdavBackup,
@@ -369,10 +373,11 @@ export class BackupService {
       const nextPasswordCipher = input.password !== undefined
         ? this.deps.cipher!.seal(input.password, 'module:backup', 'webdav_password')
         : input.clearPassword ? undefined : candidate.passwordCipher;
-      if (input.enabled && (!normalizedUrl || !nextPassphraseCipher)) {
+      const nextEnabled = input.clearPassphrase && !input.passphrase ? false : input.enabled;
+      if (nextEnabled && (!normalizedUrl || !nextPassphraseCipher)) {
         throw new AppError('INVALID_INPUT');
       }
-      candidate.enabled = input.enabled;
+      candidate.enabled = nextEnabled;
       candidate.url = normalizedUrl;
       candidate.username = input.username.trim();
       candidate.intervalHours = input.intervalHours;
@@ -414,6 +419,76 @@ export class BackupService {
       signal: combined,
       transport: this.deps.webdavTransport,
     });
+  }
+
+  private resolveWebdavCredentials(passphraseOverride?: string): { url: string; username: string; password?: string; passphrase?: string } {
+    const current = this.doc.snapshot();
+    if (!current.url) throw new AppError('INVALID_INPUT');
+    let password: string | undefined;
+    let passphrase = passphraseOverride;
+    if (current.passwordCipher) {
+      if (!this.deps.cipher) throw new AppError('UNAVAILABLE');
+      try { password = this.deps.cipher.open(current.passwordCipher, 'module:backup', 'webdav_password'); }
+      catch { throw new AppError('STORAGE_ERROR'); }
+    }
+    if (passphrase === undefined && current.passphraseCipher) {
+      if (!this.deps.cipher) throw new AppError('UNAVAILABLE');
+      try { passphrase = this.deps.cipher.open(current.passphraseCipher, 'module:backup', 'webdav_passphrase'); }
+      catch { throw new AppError('STORAGE_ERROR'); }
+    }
+    return { url: current.url, username: current.username, password, passphrase };
+  }
+
+  async listWebdavBackups(signal?: AbortSignal): Promise<BackupWebdavListResult> {
+    if (!this.initialized) await this.initialize();
+    const { url, username, password } = this.resolveWebdavCredentials();
+    const timeoutSignal = AbortSignal.timeout(30_000);
+    const combined = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+    return listWebdavBackups({
+      url,
+      username,
+      password,
+      signal: combined,
+      transport: this.deps.webdavTransport,
+    });
+  }
+
+  async inspectWebdavBackup(rawInput: unknown, signal?: AbortSignal): Promise<BackupSummary> {
+    if (!this.initialized) await this.initialize();
+    const parsed = backupWebdavFileInputSchema.safeParse(rawInput);
+    if (!parsed.success) throw new AppError('INVALID_INPUT');
+    const { url, username, password, passphrase } = this.resolveWebdavCredentials(parsed.data.passphrase);
+    if (!passphrase) throw new AppError('INVALID_INPUT');
+    const timeoutSignal = AbortSignal.timeout(120_000);
+    const combined = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+    const archive = await downloadWebdavBackup({
+      url,
+      username,
+      password,
+      filename: parsed.data.filename,
+      signal: combined,
+      transport: this.deps.webdavTransport,
+    });
+    return this.inspectArchive({ passphrase, archive });
+  }
+
+  async restoreWebdavBackup(rawInput: unknown, signal?: AbortSignal): Promise<BackupRestoreResult> {
+    if (!this.initialized) await this.initialize();
+    const parsed = backupWebdavFileInputSchema.safeParse(rawInput);
+    if (!parsed.success) throw new AppError('INVALID_INPUT');
+    const { url, username, password, passphrase } = this.resolveWebdavCredentials(parsed.data.passphrase);
+    if (!passphrase) throw new AppError('INVALID_INPUT');
+    const timeoutSignal = AbortSignal.timeout(120_000);
+    const combined = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+    const archive = await downloadWebdavBackup({
+      url,
+      username,
+      password,
+      filename: parsed.data.filename,
+      signal: combined,
+      transport: this.deps.webdavTransport,
+    });
+    return this.restoreArchive({ passphrase, archive }, signal);
   }
 
   async runWebdavBackup(signal?: AbortSignal): Promise<BackupWebdavRunResult> {

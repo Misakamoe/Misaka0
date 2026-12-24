@@ -313,10 +313,11 @@ export class EmbyService {
         if (!this.cipher) throw new AppError('UNAVAILABLE');
         candidate.passwordCipher = this.cipher.seal(input.password, CIPHER_OWNER, CIPHER_PURPOSE);
       }
-      if (input.enabled && (!baseUrl || !username || !this.hasEffectivePassword(candidate))) {
+      const nextEnabled = input.clearPassword && !this.hasEffectivePassword(candidate) ? false : input.enabled;
+      if (nextEnabled && (!baseUrl || !username || !this.hasEffectivePassword(candidate))) {
         throw new AppError('INVALID_INPUT');
       }
-      candidate.enabled = input.enabled;
+      candidate.enabled = nextEnabled;
       candidate.baseUrl = baseUrl;
       candidate.username = username;
       candidate.allowAllAuthorizedGroups = input.allowAllAuthorizedGroups;

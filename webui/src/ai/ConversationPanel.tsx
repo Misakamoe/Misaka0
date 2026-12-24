@@ -228,7 +228,11 @@ export function ConversationPanel({
     </section>;
   }
 
-  return <section aria-label={t('ai.conversations.title')}>
+  return <section aria-labelledby="ai-conv-heading">
+    <div className="section-tools" style={{ marginBottom: 12 }}>
+      <h2 id="ai-conv-heading" style={{ margin: 0 }}>{t('ai.conversations.title')}</h2>
+      <span className="help mono">{t('ai.conversations.total', { count: total })}</span>
+    </div>
     <div className="ai-conv-toolbar">
       <div className="ai-conv-filters" role="group" aria-label={t('ai.conversations.filterLabel')}>
         {(['all', 'private', 'group'] as const).map(kind => (
@@ -241,7 +245,6 @@ export function ConversationPanel({
       <div className="ai-conv-search">
         <input type="search" value={search} placeholder={t('ai.conversations.searchPlaceholder')}
           aria-label={t('ai.conversations.searchPlaceholder')} onChange={e => setSearch(e.target.value)} />
-        <span className="help mono">{t('ai.conversations.total', { count: total })}</span>
       </div>
     </div>
     <p className="help" style={{ marginBottom: 14 }}>{t('ai.conversations.privacyNote')}</p>

@@ -65,7 +65,6 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
   const [maxMessagesPerMailbox, setMaxMessagesPerMailbox] = useState(100);
   const [notifyByDefault, setNotifyByDefault] = useState(true);
   const [webhookSecret, setWebhookSecret] = useState('');
-  const [clearWebhookSecret, setClearWebhookSecret] = useState(false);
 
   const [showCreateMailbox, setShowCreateMailbox] = useState(false);
   const [createKind, setCreateKind] = useState<MailboxKind>('temporary');
@@ -100,7 +99,6 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
     setMaxMessagesPerMailbox(cfg.maxMessagesPerMailbox);
     setNotifyByDefault(cfg.notifyByDefault);
     setWebhookSecret('');
-    setClearWebhookSecret(false);
     setCreateDomain(current => (current && cfg.domains.includes(current)) ? current : (cfg.defaultDomain ?? cfg.domains[0] ?? ''));
     setCreateTtl(cfg.defaultTempTtlMinutes);
   };
@@ -166,7 +164,6 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
     || maxMessagesPerMailbox !== config.maxMessagesPerMailbox
     || notifyByDefault !== config.notifyByDefault
     || webhookSecret.trim() !== ''
-    || clearWebhookSecret
   ));
 
   useEffect(() => {
@@ -192,7 +189,33 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
         maxMessagesPerMailbox,
         notifyByDefault,
         ...(webhookSecret.trim() ? { webhookSecret: webhookSecret.trim() } : {}),
-        ...(clearWebhookSecret ? { clearWebhookSecret: true } : {}),
+      }, mailConfigViewSchema);
+      applyConfig(updated);
+      setSaved(true);
+    } catch (failure) {
+      applyError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function clearWebhookSecretNow() {
+    if (!config || busy) return;
+    setBusy(true);
+    setError(undefined);
+    setErrorFields(undefined);
+    setSaved(false);
+    try {
+      const updated = await query<MailConfigView>('/api/mail/config', 'PUT', {
+        revision: config.revision,
+        enabled: config.enabled,
+        domains: config.domains,
+        ...(config.defaultDomain ? { defaultDomain: config.defaultDomain } : {}),
+        defaultTempTtlMinutes: config.defaultTempTtlMinutes,
+        maxMailboxes: config.maxMailboxes,
+        maxMessagesPerMailbox: config.maxMessagesPerMailbox,
+        notifyByDefault: config.notifyByDefault,
+        clearWebhookSecret: true,
       }, mailConfigViewSchema);
       applyConfig(updated);
       setSaved(true);
@@ -513,11 +536,11 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
                       autoComplete="off"
                       value={webhookSecret}
                       maxLength={256}
-                      disabled={busy || clearWebhookSecret}
-                      placeholder={clearWebhookSecret ? t('moduleConfig.clearPending') : config.hasWebhookSecret ? t('moduleConfig.mail.secretSaved') : ''}
-                      onChange={e => { setWebhookSecret(e.target.value); setClearWebhookSecret(false); setSaved(false); }}
+                      disabled={busy}
+                      placeholder={config.hasWebhookSecret ? t('moduleConfig.mail.secretSaved') : ''}
+                      onChange={e => { setWebhookSecret(e.target.value); setSaved(false); }}
                     />
-                    <button type="button" disabled={busy} onClick={() => { setWebhookSecret(generateHexSecret(24)); setClearWebhookSecret(false); setSaved(false); }}>
+                    <button type="button" disabled={busy} onClick={() => { setWebhookSecret(generateHexSecret(24)); setSaved(false); }}>
                       {t('moduleConfig.mail.generateSecret')}
                     </button>
                     {webhookSecret && (
@@ -528,11 +551,9 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
                     {config.webhookSecretSource === 'saved' && !webhookSecret && (
                       <SecretClearButton
                         fieldLabel={t('moduleConfig.mail.webhookSecret')}
-                        label={t('moduleConfig.mail.clearWebhookSecret')}
-                        pending={clearWebhookSecret}
                         disabled={busy}
-                        onConfirm={() => { setClearWebhookSecret(true); setWebhookSecret(''); setSaved(false); }}
-                        onCancel={() => { setClearWebhookSecret(false); setSaved(false); }}
+                        autoDisableNote={config.enabled}
+                        onConfirm={() => { void clearWebhookSecretNow(); }}
                       />
                     )}
                   </div>

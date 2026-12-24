@@ -21,7 +21,7 @@ export function OtherSettingsPanel({
   disabled: boolean;
   clearSensitive: boolean;
   onDirty(dirty: boolean): void;
-  onSave(next: AiSettings, credentials?: AiCredentialChange[]): Promise<void>;
+  onSave(next: AiSettings, credentials?: AiCredentialChange[], autoConfirm?: boolean): Promise<void>;
 }) {
   const { t } = useTranslation();
   const initialBusyPolicy: AiBusyPolicy = settings.limits.busyPolicy ?? 'queue';
@@ -68,7 +68,6 @@ export function OtherSettingsPanel({
   const [sttModel, setSttModel] = useState(initialSttModel);
   const [sttLanguage, setSttLanguage] = useState(initialSttLanguage);
   const [hasTypedSttKey, setHasTypedSttKey] = useState(false);
-  const [clearSttKey, setClearSttKey] = useState(false);
   const sttKeyRef = useRef<HTMLInputElement>(null);
 
   const [ttsMode, setTtsMode] = useState<AiTtsMode>(initialTtsMode);
@@ -81,7 +80,6 @@ export function OtherSettingsPanel({
   const [ttsSpeed, setTtsSpeed] = useState(initialTtsSpeed);
   const [ttsInstructions, setTtsInstructions] = useState(initialTtsInstructions);
   const [hasTypedTtsKey, setHasTypedTtsKey] = useState(false);
-  const [clearTtsKey, setClearTtsKey] = useState(false);
   const [speechOpen, setSpeechOpen] = useState(false);
   const ttsKeyRef = useRef<HTMLInputElement>(null);
 
@@ -103,7 +101,6 @@ export function OtherSettingsPanel({
   const speechDirty = Boolean(
     sttMode !== initialSttMode
     || hasTypedSttKey
-    || clearSttKey
     || (sttMode === 'preset' && (sttPresetId !== (initialStt?.presetId ?? '') || sttLanguage.trim() !== initialSttLanguage))
     || (sttMode === 'openai-compatible' && (
       sttProviderChoice !== (initialStt?.providerId ?? (initialStt?.baseUrl ? CUSTOM_ENDPOINT : ''))
@@ -113,7 +110,6 @@ export function OtherSettingsPanel({
     ))
     || ttsMode !== initialTtsMode
     || hasTypedTtsKey
-    || clearTtsKey
     || (ttsMode !== 'disabled' && (
       ttsPolicy !== initialTtsPolicy
       || ttsVoice.trim() !== initialTtsVoice
@@ -140,6 +136,24 @@ export function OtherSettingsPanel({
 
   useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
 
+  async function clearSpeechKeyNow(kind: 'stt' | 'tts') {
+    if (disabled) return;
+    setFormError(undefined);
+    const ref = kind === 'stt' ? sttCredRef : ttsCredRef;
+    const nextSpeech = settings.speech ? structuredClone(settings.speech) : undefined;
+    if (nextSpeech) {
+      if (kind === 'stt' && nextSpeech.stt?.credentialRef === ref) delete nextSpeech.stt.credentialRef;
+      if (kind === 'tts' && nextSpeech.tts?.credentialRef === ref) delete nextSpeech.tts.credentialRef;
+    }
+    try {
+      await onSave({ ...settings, ...(nextSpeech ? { speech: nextSpeech } : {}) }, [{ operation: 'delete', ref }], true);
+      if (kind === 'stt' && sttKeyRef.current) { sttKeyRef.current.value = ''; setHasTypedSttKey(false); }
+      if (kind === 'tts' && ttsKeyRef.current) { ttsKeyRef.current.value = ''; setHasTypedTtsKey(false); }
+    } catch (failure) {
+      if (errorCode(failure) !== 'CANCELLED') setFormError(t(`common:errors.${errorCode(failure)}`));
+    }
+  }
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setFormError(undefined);
@@ -165,8 +179,6 @@ export function OtherSettingsPanel({
       }
       if (sttUsesCustom && rawSttKey) {
         changes.push({ operation: 'replace', ref: sttCredRef, value: rawSttKey });
-      } else if (sttUsesCustom && clearSttKey && hasSavedSttKey) {
-        changes.push({ operation: 'delete', ref: sttCredRef });
       }
     }
     if (trimmedSttLang && !/^[a-zA-Z]{2,8}(?:-[a-zA-Z0-9]{2,8})?$/.test(trimmedSttLang)) {
@@ -196,8 +208,6 @@ export function OtherSettingsPanel({
       }
       if (ttsUsesCustom && rawTtsKey) {
         changes.push({ operation: 'replace', ref: ttsCredRef, value: rawTtsKey });
-      } else if (ttsUsesCustom && clearTtsKey && hasSavedTtsKey) {
-        changes.push({ operation: 'delete', ref: ttsCredRef });
       }
     }
     if (trimmedTtsVoice && !/^[A-Za-z0-9_.:-]+$/.test(trimmedTtsVoice)) {
@@ -216,7 +226,7 @@ export function OtherSettingsPanel({
             ...(sttUsesCustom
               ? {
                 baseUrl: trimmedSttUrl,
-                ...(rawSttKey || (hasSavedSttKey && !clearSttKey) ? { credentialRef: sttCredRef } : {}),
+                ...(rawSttKey || hasSavedSttKey ? { credentialRef: sttCredRef } : {}),
               }
               : { providerId: sttProviderChoice }),
             ...(trimmedSttLang ? { language: trimmedSttLang } : {}),
@@ -245,7 +255,7 @@ export function OtherSettingsPanel({
               ...(ttsUsesCustom
                 ? {
                   baseUrl: trimmedTtsUrl,
-                  ...(rawTtsKey || (hasSavedTtsKey && !clearTtsKey) ? { credentialRef: ttsCredRef } : {}),
+                  ...(rawTtsKey || hasSavedTtsKey ? { credentialRef: ttsCredRef } : {}),
                 }
                 : { providerId: ttsProviderChoice }),
               ...(trimmedTtsVoice ? { voice: trimmedTtsVoice } : {}),
@@ -296,9 +306,7 @@ export function OtherSettingsPanel({
     try {
       await onSave(next, changes.length ? changes : undefined);
       if (sttKeyRef.current) { sttKeyRef.current.value = ''; setHasTypedSttKey(false); }
-      setClearSttKey(false);
       if (ttsKeyRef.current) { ttsKeyRef.current.value = ''; setHasTypedTtsKey(false); }
-      setClearTtsKey(false);
     } catch (failure) {
       setFormError(t(`common:errors.${errorCode(failure)}`));
     }
@@ -403,17 +411,14 @@ export function OtherSettingsPanel({
             <div>
               <label htmlFor="ai-speech-stt-key">{t('ai.speech.apiKey')}</label>
               <div className="ai-pill-row secret-input-row">
-                <input ref={sttKeyRef} id="ai-speech-stt-key" type="password" autoComplete="off" disabled={disabled || clearSttKey}
-                  placeholder={clearSttKey ? t('moduleConfig.clearPending') : hasSavedSttKey ? t('ai.providers.keyKeepPlaceholder') : t('ai.providers.keyPlaceholder')}
-                  onChange={event => { setHasTypedSttKey(event.target.value.trim().length > 0); if (event.target.value) setClearSttKey(false); }} />
+                <input ref={sttKeyRef} id="ai-speech-stt-key" type="password" autoComplete="off" disabled={disabled}
+                  placeholder={hasSavedSttKey ? t('ai.providers.keyKeepPlaceholder') : t('ai.providers.keyPlaceholder')}
+                  onChange={event => setHasTypedSttKey(event.target.value.trim().length > 0)} />
                 {hasSavedSttKey && !hasTypedSttKey && (
                   <SecretClearButton
                     fieldLabel={t('ai.speech.apiKey')}
-                    label={t('ai.deleteCredential')}
-                    pending={clearSttKey}
                     disabled={disabled}
-                    onConfirm={() => { setClearSttKey(true); if (sttKeyRef.current) sttKeyRef.current.value = ''; setHasTypedSttKey(false); }}
-                    onCancel={() => setClearSttKey(false)}
+                    onConfirm={() => { void clearSpeechKeyNow('stt'); }}
                   />
                 )}
               </div>
@@ -474,17 +479,14 @@ export function OtherSettingsPanel({
             <div>
               <label htmlFor="ai-speech-tts-key">{t('ai.speech.apiKey')}</label>
               <div className="ai-pill-row secret-input-row">
-                <input ref={ttsKeyRef} id="ai-speech-tts-key" type="password" autoComplete="off" disabled={disabled || clearTtsKey}
-                  placeholder={clearTtsKey ? t('moduleConfig.clearPending') : hasSavedTtsKey ? t('ai.providers.keyKeepPlaceholder') : t('ai.providers.keyPlaceholder')}
-                  onChange={event => { setHasTypedTtsKey(event.target.value.trim().length > 0); if (event.target.value) setClearTtsKey(false); }} />
+                <input ref={ttsKeyRef} id="ai-speech-tts-key" type="password" autoComplete="off" disabled={disabled}
+                  placeholder={hasSavedTtsKey ? t('ai.providers.keyKeepPlaceholder') : t('ai.providers.keyPlaceholder')}
+                  onChange={event => setHasTypedTtsKey(event.target.value.trim().length > 0)} />
                 {hasSavedTtsKey && !hasTypedTtsKey && (
                   <SecretClearButton
                     fieldLabel={t('ai.speech.apiKey')}
-                    label={t('ai.deleteCredential')}
-                    pending={clearTtsKey}
                     disabled={disabled}
-                    onConfirm={() => { setClearTtsKey(true); if (ttsKeyRef.current) ttsKeyRef.current.value = ''; setHasTypedTtsKey(false); }}
-                    onCancel={() => setClearTtsKey(false)}
+                    onConfirm={() => { void clearSpeechKeyNow('tts'); }}
                   />
                 )}
               </div>
@@ -583,7 +585,6 @@ export function OtherSettingsPanel({
           setSttLanguage(initialSttLanguage);
           if (sttKeyRef.current) sttKeyRef.current.value = '';
           setHasTypedSttKey(false);
-          setClearSttKey(false);
           setTtsMode(initialTtsMode);
           setTtsPolicy(initialTtsPolicy);
           setTtsPresetId(initialTtsPreset);
@@ -595,7 +596,6 @@ export function OtherSettingsPanel({
           setTtsInstructions(initialTtsInstructions);
           if (ttsKeyRef.current) ttsKeyRef.current.value = '';
           setHasTypedTtsKey(false);
-          setClearTtsKey(false);
           setFormError(undefined);
         }}>{t('common:actions.cancel')}</button>}
         <button type="submit" className="primary" disabled={disabled || !dirty}>{t('common:actions.save')}</button>

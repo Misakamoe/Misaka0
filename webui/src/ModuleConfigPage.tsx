@@ -91,13 +91,12 @@ function ProviderSourceBadge({ source }: { source: 'saved' | 'env' | 'none' }) {
 }
 
 function ProviderKeyField({
-  id, label, source, value, placeholder, help, busy, full, password = true, maxLength, clearPending = false, immediate = false, clearLabel, onChange, onClear,
+  id, label, source, value, placeholder, help, busy, full, password = true, maxLength, autoDisableNote = false, onChange, onClear,
 }: {
   id: string; label: string; source: 'saved' | 'env' | 'none'; value: string; placeholder: string;
   help?: string; busy: boolean; full?: boolean; password?: boolean; maxLength?: number;
-  clearPending?: boolean; immediate?: boolean; clearLabel?: string; onChange(value: string): void; onClear?(): void;
+  autoDisableNote?: boolean; onChange(value: string): void; onClear?(): void;
 }) {
-  const { t } = useTranslation();
   return <div className={full ? 'full' : undefined}>
     <label className="field-label-row" htmlFor={id}>
       <span>{label}</span>
@@ -105,18 +104,15 @@ function ProviderKeyField({
     </label>
     <div className="ai-pill-row secret-input-row">
       <input id={id} type={password ? 'password' : 'text'} autoComplete={password ? 'new-password' : undefined}
-        maxLength={maxLength} value={value} disabled={busy || clearPending}
-        placeholder={clearPending ? t('moduleConfig.clearPending') : placeholder}
+        maxLength={maxLength} value={value} disabled={busy}
+        placeholder={placeholder}
         onChange={event => onChange(event.target.value)} />
       {onClear && source === 'saved' && !value && (
         <SecretClearButton
           fieldLabel={label}
-          label={clearLabel}
-          pending={clearPending}
           disabled={busy}
-          immediate={immediate}
+          autoDisableNote={autoDisableNote}
           onConfirm={onClear}
-          onCancel={onClear}
         />
       )}
     </div>
@@ -395,10 +391,10 @@ function RateConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
     <PanelHeader title={t('rate.name')} description={t('moduleConfig.rate.help')} error={error} saved={saved} />
     <form noValidate onSubmit={save}>
       <div className="ai-form-grid">
-        <ProviderKeyField id="rate-api-key" label={t('moduleConfig.rate.apiKey')} source={config.exchangeRateSource} value={keyInput} busy={busy} full immediate
+        <ProviderKeyField id="rate-api-key" label={t('moduleConfig.rate.apiKey')} source={config.exchangeRateSource} value={keyInput} busy={busy} full
           placeholder={config.exchangeRateConfigured ? t('moduleConfig.providerKeepPlaceholder') : 'ExchangeRate-API Key'}
           help={t('moduleConfig.rate.apiKeyHelp')} onChange={v => { setKeyInput(v); setSaved(false); }} onClear={() => clearSaved('exchangeRate')} />
-        <ProviderKeyField id="rate-coingecko-key" label={t('moduleConfig.rate.coinGeckoKey')} source={config.coinGeckoSource} value={coinGeckoInput} busy={busy} full immediate
+        <ProviderKeyField id="rate-coingecko-key" label={t('moduleConfig.rate.coinGeckoKey')} source={config.coinGeckoSource} value={coinGeckoInput} busy={busy} full
           placeholder={config.coinGeckoConfigured ? t('moduleConfig.providerKeepPlaceholder') : 'CoinGecko Demo API Key'}
           help={t('moduleConfig.rate.coinGeckoKeyHelp')} onChange={v => { setCoinGeckoInput(v); setSaved(false); }} onClear={() => clearSaved('coinGecko')} />
       </div>
@@ -493,12 +489,12 @@ function WeatherConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
     <p className="help">{t('moduleConfig.weather.providersHelp')}</p>
     <form noValidate onSubmit={saveProvider}>
       <div className="ai-form-grid">
-        <ProviderKeyField id="weather-qw-host" label={t('moduleConfig.weather.qweatherHost')} source={provider.qweatherHostSource} value={qweatherHost} busy={busy} password={false} immediate
+        <ProviderKeyField id="weather-qw-host" label={t('moduleConfig.weather.qweatherHost')} source={provider.qweatherHostSource} value={qweatherHost} busy={busy} password={false}
           placeholder="abc.re.qweatherapi.com" onChange={v => { setQweatherHost(v); setSaved(false); }} onClear={() => clearProviderField('qweatherHost')} />
-        <ProviderKeyField id="weather-qw-key" label={t('moduleConfig.weather.qweatherKey')} source={provider.qweatherKeySource} value={qweatherKey} busy={busy} immediate
+        <ProviderKeyField id="weather-qw-key" label={t('moduleConfig.weather.qweatherKey')} source={provider.qweatherKeySource} value={qweatherKey} busy={busy}
           placeholder={provider.qweatherKeyConfigured ? t('moduleConfig.providerKeepPlaceholder') : 'QWeather API Key'}
           onChange={v => { setQweatherKey(v); setSaved(false); }} onClear={() => clearProviderField('qweatherKey')} />
-        <ProviderKeyField id="weather-ow-key" label={t('moduleConfig.weather.openWeatherKey')} source={provider.openWeatherSource} value={openWeatherKey} busy={busy} full immediate
+        <ProviderKeyField id="weather-ow-key" label={t('moduleConfig.weather.openWeatherKey')} source={provider.openWeatherSource} value={openWeatherKey} busy={busy} full
           placeholder={provider.openWeatherConfigured ? t('moduleConfig.providerKeepPlaceholder') : 'OpenWeatherMap API Key'}
           onChange={v => { setOpenWeatherKey(v); setSaved(false); }} onClear={() => clearProviderField('openWeatherKey')} />
       </div>
@@ -841,7 +837,6 @@ function ShuoConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   const [snapshot, setSnapshot] = useState<ShuoSettingsSnapshot>();
   const [draft, setDraft] = useState<ShuoSettings>();
   const [githubToken, setGithubToken] = useState('');
-  const [clearGithubToken, setClearGithubToken] = useState(false);
   const [pending, setPending] = useState<Confirmation>();
   const { busy, error, saved, setError, setSaved, run } = useActionState();
 
@@ -849,7 +844,6 @@ function ShuoConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
     setSnapshot(value);
     setDraft(structuredClone(value.saved));
     setGithubToken('');
-    setClearGithubToken(false);
   };
   const load = useCallback(async () => {
     setError(undefined);
@@ -861,7 +855,6 @@ function ShuoConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   const dirty = Boolean(snapshot && draft && (
     JSON.stringify(snapshot.saved) !== JSON.stringify(draft)
     || githubToken.trim() !== ''
-    || clearGithubToken
   ));
   useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
 
@@ -873,11 +866,25 @@ function ShuoConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
         revision: snapshot.revision,
         settings: draft,
         ...(githubToken.trim() ? { githubToken: githubToken.trim() } : {}),
-        ...(clearGithubToken ? { clearGithubToken: true } : {}),
       });
       if (result.status === 'succeeded') { apply(result.data); setSaved(true); }
       else if (result.status === 'pending_confirmation') setPending(result.confirmation);
     }, { markSaved: false });
+  };
+
+  const clearTokenNow = () => {
+    if (!snapshot || busy) return;
+    void run(async () => {
+      const result = await action<ShuoSettingsSnapshot>('/api/modules/shuo/config', 'PUT', {
+        revision: snapshot.revision,
+        settings: snapshot.saved,
+        clearGithubToken: true,
+      });
+      if (result.status === 'succeeded') apply(result.data);
+      else if (result.status === 'pending_confirmation') {
+        apply(await query<ShuoSettingsSnapshot>('/api/confirm', 'POST', { token: result.confirmation.token }));
+      }
+    });
   };
 
   const confirmSave = () => {
@@ -907,12 +914,11 @@ function ShuoConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
         maxLength={255}
         busy={busy}
         full
+        autoDisableNote={snapshot.saved.enabled}
         placeholder={tokenSource !== 'none' ? t('moduleConfig.providerKeepPlaceholder') : t('shuo.fields.githubTokenPlaceholder')}
         help={t('shuo.fields.githubTokenHelp')}
-        clearPending={clearGithubToken}
-        clearLabel={t('shuo.fields.clearGithubToken')}
-        onChange={v => { setGithubToken(v); setClearGithubToken(false); setSaved(false); }}
-        onClear={() => { setClearGithubToken(v => !v); setGithubToken(''); setSaved(false); }}
+        onChange={v => { setGithubToken(v); setSaved(false); }}
+        onClear={clearTokenNow}
       />
       <div><label htmlFor="shuo-author">{t('shuo.fields.author')}</label><input id="shuo-author" value={draft.author} disabled={busy} onChange={event => setField('author', event.target.value)} /></div>
       <div><label htmlFor="shuo-avatar">{t('shuo.fields.avatar')}</label><input id="shuo-avatar" type="url" value={draft.avatar} disabled={busy} placeholder="https://example.com/avatar.png" onChange={event => setField('avatar', event.target.value)} /></div>
@@ -1084,11 +1090,20 @@ function EmbyConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   const [baseUrl, setBaseUrl] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [clearPassword, setClearPassword] = useState(false);
   const [allowAllGroups, setAllowAllGroups] = useState(false);
   const [allowedGroupIds, setAllowedGroupIds] = useState<number[]>([]);
   const [testResult, setTestResult] = useState<EmbyTestResult>();
   const { busy, error, saved, setError, setSaved, run } = useActionState();
+
+  const applyEmby = (cfg: EmbyConfigView) => {
+    setConfig(cfg);
+    setEnabled(cfg.enabled);
+    setBaseUrl(cfg.baseUrl);
+    setUsername(cfg.username);
+    setPassword('');
+    setAllowAllGroups(cfg.allowAllAuthorizedGroups);
+    setAllowedGroupIds(cfg.allowedGroupIds);
+  };
 
   const load = useCallback(async () => {
     setError(undefined);
@@ -1097,14 +1112,7 @@ function EmbyConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
         query<EmbyConfigView>('/api/emby/config'),
         authorizedGroups().catch(() => undefined),
       ]);
-      setConfig(cfg);
-      setEnabled(cfg.enabled);
-      setBaseUrl(cfg.baseUrl);
-      setUsername(cfg.username);
-      setPassword('');
-      setClearPassword(false);
-      setAllowAllGroups(cfg.allowAllAuthorizedGroups);
-      setAllowedGroupIds(cfg.allowedGroupIds);
+      applyEmby(cfg);
       if (groupPage) setGroups(groupPage);
     } catch (err) { setError(errorCode(err)); }
   }, [setError]);
@@ -1116,7 +1124,6 @@ function EmbyConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
     || baseUrl.trim() !== config.baseUrl
     || username.trim() !== config.username
     || password !== ''
-    || clearPassword
     || allowAllGroups !== config.allowAllAuthorizedGroups
     || JSON.stringify([...allowedGroupIds].sort((a, b) => a - b)) !== JSON.stringify([...config.allowedGroupIds].sort((a, b) => a - b))
   ));
@@ -1138,18 +1145,27 @@ function EmbyConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
         baseUrl: baseUrl.trim(),
         username: username.trim(),
         ...(password ? { password } : {}),
-        ...(clearPassword ? { clearPassword: true } : {}),
         allowAllAuthorizedGroups: allowAllGroups,
         allowedGroupIds,
       });
-      setConfig(updated);
-      setEnabled(updated.enabled);
-      setBaseUrl(updated.baseUrl);
-      setUsername(updated.username);
-      setPassword('');
-      setClearPassword(false);
-      setAllowAllGroups(updated.allowAllAuthorizedGroups);
-      setAllowedGroupIds(updated.allowedGroupIds);
+      applyEmby(updated);
+    });
+  }
+
+  function clearPasswordNow() {
+    if (!config || busy) return;
+    setTestResult(undefined);
+    void run(async () => {
+      const updated = await query<EmbyConfigView>('/api/emby/config', 'PUT', {
+        revision: config.revision,
+        enabled: config.enabled,
+        baseUrl: config.baseUrl,
+        username: config.username,
+        clearPassword: true,
+        allowAllAuthorizedGroups: config.allowAllAuthorizedGroups,
+        allowedGroupIds: config.allowedGroupIds,
+      });
+      applyEmby(updated);
     });
   }
 
@@ -1184,11 +1200,10 @@ function EmbyConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
           value={password}
           maxLength={256}
           busy={busy}
+          autoDisableNote={config.enabled}
           placeholder={config.hasPassword ? t('moduleConfig.emby.passwordSaved') : ''}
-          clearPending={clearPassword}
-          clearLabel={t('moduleConfig.emby.clearPassword')}
-          onChange={v => { setPassword(v); setClearPassword(false); setSaved(false); }}
-          onClear={() => { setClearPassword(v => !v); setPassword(''); setSaved(false); }}
+          onChange={v => { setPassword(v); setSaved(false); }}
+          onClear={clearPasswordNow}
         />
         <div className="full">
           <label className="checkbox"><input type="checkbox" checked={allowAllGroups} disabled={busy} onChange={event => { setAllowAllGroups(event.target.checked); setSaved(false); }} />{t('moduleConfig.emby.allowAllGroups')}</label>
@@ -1218,21 +1233,22 @@ function SauceConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   const [defaultEngine, setDefaultEngine] = useState<SauceEngineMode>('auto');
   const [allowGroups, setAllowGroups] = useState(true);
   const [saucenaoKey, setSaucenaoKey] = useState('');
-  const [clearSaucenaoKey, setClearSaucenaoKey] = useState(false);
   const [tracemoeKey, setTracemoeKey] = useState('');
-  const [clearTracemoeKey, setClearTracemoeKey] = useState(false);
   const { busy, error, saved, setError, setSaved, run } = useActionState();
+
+  const applySauce = (cfg: SauceConfigView) => {
+    setConfig(cfg);
+    setEnabled(cfg.enabled);
+    setDefaultEngine(cfg.defaultEngine);
+    setAllowGroups(cfg.allowGroups);
+    setSaucenaoKey('');
+    setTracemoeKey('');
+  };
 
   const load = useCallback(async () => {
     setError(undefined);
     try {
-      const cfg = await query<SauceConfigView>('/api/sauce/config');
-      setConfig(cfg);
-      setEnabled(cfg.enabled);
-      setDefaultEngine(cfg.defaultEngine);
-      setAllowGroups(cfg.allowGroups);
-      setSaucenaoKey(''); setClearSaucenaoKey(false);
-      setTracemoeKey(''); setClearTracemoeKey(false);
+      applySauce(await query<SauceConfigView>('/api/sauce/config'));
     } catch (err) { setError(errorCode(err)); }
   }, [setError]);
 
@@ -1243,9 +1259,7 @@ function SauceConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
     || defaultEngine !== config.defaultEngine
     || allowGroups !== config.allowGroups
     || saucenaoKey.trim() !== ''
-    || clearSaucenaoKey
     || tracemoeKey.trim() !== ''
-    || clearTracemoeKey
   ));
   useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
 
@@ -1259,16 +1273,23 @@ function SauceConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
         defaultEngine,
         allowGroups,
         ...(saucenaoKey.trim() ? { saucenaoKey: saucenaoKey.trim() } : {}),
-        ...(clearSaucenaoKey ? { clearSaucenaoKey: true } : {}),
         ...(tracemoeKey.trim() ? { tracemoeKey: tracemoeKey.trim() } : {}),
-        ...(clearTracemoeKey ? { clearTracemoeKey: true } : {}),
       });
-      setConfig(updated);
-      setEnabled(updated.enabled);
-      setDefaultEngine(updated.defaultEngine);
-      setAllowGroups(updated.allowGroups);
-      setSaucenaoKey(''); setClearSaucenaoKey(false);
-      setTracemoeKey(''); setClearTracemoeKey(false);
+      applySauce(updated);
+    });
+  }
+
+  function clearKeyNow(kind: 'saucenao' | 'tracemoe') {
+    if (!config || busy) return;
+    void run(async () => {
+      const updated = await query<SauceConfigView>('/api/sauce/config', 'PUT', {
+        revision: config.revision,
+        enabled: config.enabled,
+        defaultEngine: config.defaultEngine,
+        allowGroups: config.allowGroups,
+        ...(kind === 'saucenao' ? { clearSaucenaoKey: true } : { clearTracemoeKey: true }),
+      });
+      applySauce(updated);
     });
   }
 
@@ -1301,10 +1322,8 @@ function SauceConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
           busy={busy}
           full
           placeholder={config.hasSaucenaoKey ? t('moduleConfig.sauce.keySaved') : ''}
-          clearPending={clearSaucenaoKey}
-          clearLabel={t('moduleConfig.sauce.clearSaucenaoKey')}
-          onChange={v => { setSaucenaoKey(v); setClearSaucenaoKey(false); setSaved(false); }}
-          onClear={() => { setClearSaucenaoKey(v => !v); setSaucenaoKey(''); setSaved(false); }}
+          onChange={v => { setSaucenaoKey(v); setSaved(false); }}
+          onClear={() => clearKeyNow('saucenao')}
         />
         <ProviderKeyField
           id="sauce-tracemoe-key"
@@ -1315,10 +1334,8 @@ function SauceConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
           busy={busy}
           full
           placeholder={config.hasTracemoeKey ? t('moduleConfig.sauce.keySaved') : ''}
-          clearPending={clearTracemoeKey}
-          clearLabel={t('moduleConfig.sauce.clearTracemoeKey')}
-          onChange={v => { setTracemoeKey(v); setClearTracemoeKey(false); setSaved(false); }}
-          onClear={() => { setClearTracemoeKey(v => !v); setTracemoeKey(''); setSaved(false); }}
+          onChange={v => { setTracemoeKey(v); setSaved(false); }}
+          onClear={() => clearKeyNow('tracemoe')}
         />
       </div>
       <SaveFooter dirty={dirty} busy={busy} />

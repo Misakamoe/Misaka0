@@ -31,7 +31,6 @@ interface EditorState {
   endpoint: string;
   credentialRef: string;
   newToken: string;
-  clearToken?: boolean;
   headers: KeyValueRow[];
   command: string;
   argsText: string;
@@ -295,7 +294,7 @@ export function McpPanel({
   onDirty(dirty: boolean): void;
   onBusy(busy: boolean): void;
   onReload(): void;
-  onActivate(next: AiSettings, credentials?: AiCredentialChange[]): Promise<void>;
+  onActivate(next: AiSettings, credentials?: AiCredentialChange[], autoConfirm?: boolean): Promise<void>;
 }) {
   const { t } = useTranslation();
   const captureScroll = useCaptureSubpageScroll();
@@ -381,11 +380,6 @@ export function McpPanel({
     if (state.newToken.trim()) {
       credentialRef = credentialRef && credentialRef.startsWith('vault:') ? credentialRef : vaultRefFor(id, 'token');
       credentials.push({ operation: 'replace', ref: credentialRef, value: state.newToken.trim() });
-    } else if (state.clearToken) {
-      if (credentialRef && credentialRef.startsWith('vault:')) {
-        credentials.push({ operation: 'delete', ref: credentialRef });
-      }
-      credentialRef = undefined;
     }
     const headers = encodeKeyValueRows(state.headers, id, 'hdr', true, credentials);
     const profile = aiMcpSettingSchema.parse({
@@ -478,6 +472,32 @@ export function McpPanel({
       await onActivate(aiSettingsSchema.parse(next), credentials.length ? credentials : undefined);
       if (mounted.current) {
         setEditor(undefined);
+        setNotice(t('state.saved'));
+      }
+    } catch (failure) {
+      if (mounted.current) setError(mcpErrorCode(failure));
+    } finally {
+      sending.current = false; if (mounted.current) setBusy(false);
+    }
+  }
+
+  async function clearMcpTokenNow() {
+    if (!editor || !editor.credentialRef || sending.current || locked) return;
+    sending.current = true; setBusy(true); setError(undefined); setNotice(undefined);
+    try {
+      const ref = editor.credentialRef;
+      const next = structuredClone(settings);
+      const targetId = editor.originalId ?? editor.id.trim();
+      next.mcp = (next.mcp ?? []).map(item => {
+        if (item.id !== targetId) return item;
+        const copy = { ...item };
+        delete copy.credentialRef;
+        return copy;
+      });
+      const creds: AiCredentialChange[] = ref.startsWith('vault:') ? [{ operation: 'delete', ref }] : [];
+      await onActivate(aiSettingsSchema.parse(next), creds.length ? creds : undefined, true);
+      if (mounted.current) {
+        setEditor(cur => cur ? { ...cur, credentialRef: '', newToken: '' } : undefined);
         setNotice(t('state.saved'));
       }
     } catch (failure) {
@@ -709,17 +729,14 @@ export function McpPanel({
             <div>
               <label htmlFor="mcp-token">{t('ai.mcp.fields.bearerToken')}</label>
               <div className="ai-pill-row secret-input-row">
-                <input id="mcp-token" type="password" value={editor.newToken} disabled={locked || Boolean(editor.clearToken)}
-                  placeholder={editor.clearToken ? t('moduleConfig.clearPending') : editor.credentialRef ? t('ai.mcp.fields.tokenSaved') : 'sk-...'}
-                  onChange={e => setEditor({ ...editor, newToken: e.target.value, clearToken: false })} />
+                <input id="mcp-token" type="password" value={editor.newToken} disabled={locked}
+                  placeholder={editor.credentialRef ? t('ai.mcp.fields.tokenSaved') : 'sk-...'}
+                  onChange={e => setEditor({ ...editor, newToken: e.target.value })} />
                 {editor.credentialRef && !editor.newToken && (
                   <SecretClearButton
                     fieldLabel={t('ai.mcp.fields.bearerToken')}
-                    label={t('ai.deleteCredential')}
-                    pending={Boolean(editor.clearToken)}
                     disabled={locked}
-                    onConfirm={() => setEditor({ ...editor, newToken: '', clearToken: true })}
-                    onCancel={() => setEditor({ ...editor, clearToken: false })}
+                    onConfirm={() => { void clearMcpTokenNow(); }}
                   />
                 )}
               </div>
@@ -815,22 +832,25 @@ export function McpPanel({
           </button>
         </div>
 
-        <div className="form-footer" data-dirty={editor.id.trim() && (editor.transport === 'stdio' ? editor.command.trim() : editor.endpoint.trim()) ? 'true' : undefined}>
-          <span className="help">{editor.id.trim() && (editor.transport === 'stdio' ? editor.command.trim() : editor.endpoint.trim()) ? t('state.unsaved') : ''}</span>
-          <div className="ai-pill-row">
-            <button type="button" disabled={locked} onClick={() => { setEditor(undefined); setError(undefined); }}>
-              {t('common:actions.cancel')}
-            </button>
-            <button type="button" disabled={locked || !editor.id.trim() || (editor.transport === 'stdio' ? !editor.command.trim() : !editor.endpoint.trim())}
-              onClick={() => { void saveEditor(false); }}>
-              {t('ai.mcp.saveDraft')}
-            </button>
-            <button type="button" className="primary" disabled={locked || !editor.id.trim() || !editor.schemaDigest}
-              onClick={() => { void saveEditor(true); }}>
-              {t('ai.mcp.saveAndEnable')}
-            </button>
-          </div>
-        </div>
+        {(() => {
+          const canSaveDraft = Boolean(editor.id.trim() && (editor.transport === 'stdio' ? editor.command.trim() : editor.endpoint.trim()));
+          return <div className="form-footer" data-dirty={canSaveDraft ? 'true' : undefined}>
+            <span className="help">{canSaveDraft ? t('state.unsaved') : ''}</span>
+            <div className="ai-pill-row">
+              <button type="button" disabled={locked} onClick={() => { setEditor(undefined); setError(undefined); }}>
+                {t('common:actions.cancel')}
+              </button>
+              <button type="button" className={editor.schemaDigest ? undefined : 'primary'} disabled={locked || !canSaveDraft}
+                onClick={() => { void saveEditor(false); }}>
+                {t('ai.mcp.saveDraft')}
+              </button>
+              {editor.schemaDigest && <button type="button" className="primary" disabled={locked || !canSaveDraft}
+                onClick={() => { void saveEditor(true); }}>
+                {t('ai.mcp.saveAndEnable')}
+              </button>}
+            </div>
+          </div>;
+        })()}
       </div>
       {discoverDialog}
     </section>;

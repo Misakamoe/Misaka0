@@ -363,6 +363,7 @@ export class MailService {
       candidate.notifyByDefault = input.notifyByDefault;
       if (input.clearWebhookSecret) {
         delete candidate.webhookSecretCipher;
+        if (!this.options.envWebhookSecret) candidate.enabled = false;
       } else if (input.webhookSecret !== undefined && input.webhookSecret.trim()) {
         if (!this.options.cipher) throw new AppError('UNAVAILABLE');
         const trimmed = input.webhookSecret.trim();

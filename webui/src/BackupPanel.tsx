@@ -5,11 +5,13 @@ import {
   backupRestoreResultSchema,
   backupSummarySchema,
   backupWebdavConfigViewSchema,
+  backupWebdavListResultSchema,
   backupWebdavRunResultSchema,
   backupWebdavTestResultSchema,
   type BackupRestoreResult,
   type BackupSummary,
   type BackupWebdavConfigView,
+  type BackupWebdavEntry,
 } from '../../shared/schemas';
 import { DEFAULT_BOT_TIME_ZONE, formatDateTime } from '../../shared/time';
 import { downloadTextFile, errorCode, query } from './api';
@@ -34,6 +36,7 @@ export function BackupPanel({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: s
   const { t, i18n } = useTranslation();
   const miniApp = isTelegramMiniApp();
   const [tab, setTab] = useState<'export' | 'import'>('export');
+  const [importSource, setImportSource] = useState<'local' | 'webdav'>('local');
 
   const [exportPassphrase, setExportPassphrase] = useState('');
   const [exportConfirmPassphrase, setExportConfirmPassphrase] = useState('');
@@ -48,9 +51,7 @@ export function BackupPanel({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: s
   const [webdavUrl, setWebdavUrl] = useState('');
   const [webdavUsername, setWebdavUsername] = useState('');
   const [webdavPassword, setWebdavPassword] = useState('');
-  const [clearWebdavPassword, setClearWebdavPassword] = useState(false);
   const [webdavPassphrase, setWebdavPassphrase] = useState('');
-  const [clearWebdavPassphrase, setClearWebdavPassphrase] = useState(false);
   const [webdavIntervalHours, setWebdavIntervalHours] = useState(24);
   const [webdavRetentionCount, setWebdavRetentionCount] = useState(7);
   const [webdavIncludeConversations, setWebdavIncludeConversations] = useState(true);
@@ -60,6 +61,10 @@ export function BackupPanel({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: s
   const [webdavRunning, setWebdavRunning] = useState(false);
   const [webdavError, setWebdavError] = useState<string>();
   const [webdavNotice, setWebdavNotice] = useState<string>();
+
+  const [webdavList, setWebdavList] = useState<BackupWebdavEntry[]>();
+  const [webdavListLoading, setWebdavListLoading] = useState(false);
+  const [selectedWebdavFile, setSelectedWebdavFile] = useState('');
 
   const [archiveText, setArchiveText] = useState('');
   const [archiveName, setArchiveName] = useState('');
@@ -77,9 +82,7 @@ export function BackupPanel({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: s
     setWebdavUrl(cfg.url);
     setWebdavUsername(cfg.username);
     setWebdavPassword('');
-    setClearWebdavPassword(false);
     setWebdavPassphrase('');
-    setClearWebdavPassphrase(false);
     setWebdavIntervalHours(cfg.intervalHours);
     setWebdavRetentionCount(cfg.retentionCount);
     setWebdavIncludeConversations(cfg.includeConversations);
@@ -98,14 +101,32 @@ export function BackupPanel({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: s
     void loadWebdav();
   }, [loadWebdav]);
 
+  const loadWebdavFiles = useCallback(async () => {
+    setWebdavListLoading(true);
+    setImportError(undefined);
+    try {
+      const res = await query('/api/backup/webdav/list', 'GET', undefined, backupWebdavListResultSchema, 35_000);
+      setWebdavList(res.items);
+      setSelectedWebdavFile(current => (current && res.items.some(i => i.filename === current)) ? current : (res.items[0]?.filename ?? ''));
+    } catch (failure) {
+      setImportError(t(`common:errors.${errorCode(failure)}`));
+    } finally {
+      setWebdavListLoading(false);
+    }
+  }, [t]);
+
+  useEffect(() => {
+    if (tab === 'import' && importSource === 'webdav' && webdav?.url && webdavList === undefined && !webdavListLoading) {
+      void loadWebdavFiles();
+    }
+  }, [tab, importSource, webdav?.url, webdavList, webdavListLoading, loadWebdavFiles]);
+
   const webdavDirty = Boolean(webdav && (
     webdavEnabled !== webdav.enabled
     || webdavUrl.trim() !== webdav.url
     || webdavUsername.trim() !== webdav.username
     || webdavPassword !== ''
-    || clearWebdavPassword
     || webdavPassphrase !== ''
-    || clearWebdavPassphrase
     || webdavIntervalHours !== webdav.intervalHours
     || webdavRetentionCount !== webdav.retentionCount
     || webdavIncludeConversations !== webdav.includeConversations
@@ -166,7 +187,7 @@ export function BackupPanel({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: s
       setWebdavError(t('backup.passphraseTooShort'));
       return;
     }
-    const effectiveHasPassphrase = Boolean(webdavPassphrase || (webdav.hasPassphrase && !clearWebdavPassphrase));
+    const effectiveHasPassphrase = Boolean(webdavPassphrase || webdav.hasPassphrase);
     if (webdavEnabled && (!webdavUrl.trim() || !effectiveHasPassphrase)) {
       setWebdavError(t('backup.webdav.enableRequiresFields'));
       return;
@@ -182,9 +203,7 @@ export function BackupPanel({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: s
           url: webdavUrl.trim(),
           username: webdavUsername.trim(),
           ...(webdavPassword ? { password: webdavPassword } : {}),
-          ...(clearWebdavPassword ? { clearPassword: true } : {}),
           ...(webdavPassphrase ? { passphrase: webdavPassphrase } : {}),
-          ...(clearWebdavPassphrase ? { clearPassphrase: true } : {}),
           intervalHours: webdavIntervalHours,
           retentionCount: webdavRetentionCount,
           includeConversations: webdavIncludeConversations,
@@ -193,9 +212,41 @@ export function BackupPanel({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: s
         backupWebdavConfigViewSchema,
       );
       applyWebdav(updated);
+      setWebdavList(undefined);
       setWebdavNotice(updated.url && !updated.hasPassphrase
         ? t('backup.webdav.savedMissingPassphrase')
         : t('state.saved'));
+    } catch (failure) {
+      setWebdavError(t(`common:errors.${errorCode(failure)}`));
+    } finally {
+      setWebdavBusy(false);
+    }
+  }
+
+  async function clearWebdavSecretNow(kind: 'password' | 'passphrase') {
+    if (!webdav || webdavBusy || webdavTesting || webdavRunning) return;
+    setWebdavError(undefined);
+    setWebdavNotice(undefined);
+    setWebdavBusy(true);
+    try {
+      const updated = await query(
+        '/api/backup/webdav',
+        'PUT',
+        {
+          revision: webdav.revision,
+          enabled: kind === 'passphrase' ? false : webdav.enabled,
+          url: webdav.url,
+          username: webdav.username,
+          ...(kind === 'password' ? { clearPassword: true } : { clearPassphrase: true }),
+          intervalHours: webdav.intervalHours,
+          retentionCount: webdav.retentionCount,
+          includeConversations: webdav.includeConversations,
+          includeMail: webdav.includeMail,
+        },
+        backupWebdavConfigViewSchema,
+      );
+      applyWebdav(updated);
+      setWebdavNotice(t('state.saved'));
     } catch (failure) {
       setWebdavError(t(`common:errors.${errorCode(failure)}`));
     } finally {
@@ -254,6 +305,7 @@ export function BackupPanel({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: s
         130_000,
       );
       await loadWebdav();
+      setWebdavList(undefined);
       setWebdavNotice(t('backup.webdav.runOk', {
         filename: result.filename,
         size: formatByteSize(result.sizeBytes),
@@ -297,6 +349,42 @@ export function BackupPanel({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: s
     setImportError(undefined);
     setInspected(undefined);
     setRestored(undefined);
+
+    if (importSource === 'webdav') {
+      if (!selectedWebdavFile) {
+        setImportError(t('backup.fileRequired'));
+        return;
+      }
+      if (importPassphrase && importPassphrase.length < 6) {
+        setImportError(t('backup.passphraseTooShort'));
+        return;
+      }
+      if (!importPassphrase && !webdav?.hasPassphrase) {
+        setImportError(t('backup.passphraseTooShort'));
+        return;
+      }
+      setImportBusy(true);
+      try {
+        const summary = await query(
+          '/api/backup/webdav/inspect',
+          'POST',
+          {
+            filename: selectedWebdavFile,
+            ...(importPassphrase ? { passphrase: importPassphrase } : {}),
+          },
+          backupSummarySchema,
+          120_000,
+        );
+        setInspected(summary);
+      } catch (failure) {
+        const code = errorCode(failure);
+        setImportError(code === 'AUTH_INVALID' ? t('backup.wrongPassphrase') : t(`common:errors.${code}`));
+      } finally {
+        setImportBusy(false);
+      }
+      return;
+    }
+
     if (!archiveText) {
       setImportError(t('backup.fileRequired'));
       return;
@@ -324,17 +412,30 @@ export function BackupPanel({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: s
   }
 
   async function handleRestoreConfirmed() {
-    if (importBusy || !archiveText) return;
+    if (importBusy) return;
+    if (importSource === 'local' && !archiveText) return;
+    if (importSource === 'webdav' && !selectedWebdavFile) return;
     setImportBusy(true);
     setImportError(undefined);
     try {
-      const result = await query(
-        '/api/backup/restore',
-        'POST',
-        { passphrase: importPassphrase, archive: archiveText },
-        backupRestoreResultSchema,
-        120_000,
-      );
+      const result = importSource === 'webdav'
+        ? await query(
+          '/api/backup/webdav/restore',
+          'POST',
+          {
+            filename: selectedWebdavFile,
+            ...(importPassphrase ? { passphrase: importPassphrase } : {}),
+          },
+          backupRestoreResultSchema,
+          120_000,
+        )
+        : await query(
+          '/api/backup/restore',
+          'POST',
+          { passphrase: importPassphrase, archive: archiveText },
+          backupRestoreResultSchema,
+          120_000,
+        );
       setConfirmRestore(false);
       setRestored(result);
       setInspected(undefined);
@@ -363,7 +464,7 @@ export function BackupPanel({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: s
     intervalOptions.push({ value: String(webdavIntervalHours), label: t('backup.webdav.intervals.custom', { hours: webdavIntervalHours }) });
   }
   const webdavLocked = webdavBusy || webdavTesting || webdavRunning;
-  const webdavMissingPassphrase = Boolean(webdav && (!webdav.hasPassphrase || clearWebdavPassphrase) && !webdavPassphrase);
+  const webdavMissingPassphrase = Boolean(webdav && !webdav.hasPassphrase && !webdavPassphrase);
 
   return <>
     <div className="preferences-form">
@@ -442,19 +543,50 @@ export function BackupPanel({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: s
         {restored && <div className="notice" role="status">
           <p>{t('backup.restoreDone', { snapshot: restored.preRestoreDir })}</p>
         </div>}
+        {webdav?.url && <div className="ai-pill-row" style={{ marginBottom: 14 }}>
+          <button type="button" className={importSource === 'local' ? 'primary' : undefined} disabled={importBusy}
+            onClick={() => { setImportSource('local'); setInspected(undefined); setImportError(undefined); }}>
+            {t('backup.importSourceLocal')}
+          </button>
+          <button type="button" className={importSource === 'webdav' ? 'primary' : undefined} disabled={importBusy}
+            onClick={() => { setImportSource('webdav'); setInspected(undefined); setImportError(undefined); }}>
+            {t('backup.importSourceWebdav')}
+          </button>
+          {importSource === 'webdav' && <button type="button" disabled={importBusy || webdavListLoading} onClick={() => { void loadWebdavFiles(); }}>
+            {t(webdavListLoading ? 'state.loading' : 'common:actions.refresh')}
+          </button>}
+        </div>}
         <div className="ai-form-grid">
-          <div>
-            <label htmlFor="backup-import-file">{t('backup.fileLabel')}</label>
-            <input
-              ref={fileInputRef}
-              id="backup-import-file"
-              type="file"
-              accept=".misaka-backup,.json,application/json"
-              disabled={importBusy}
-              onChange={event => { void handleFileSelect(event); }}
-            />
-            {archiveName && <p className="help mono" style={{ marginTop: 4 }}>{archiveName}</p>}
-          </div>
+          {importSource === 'local' ? (
+            <div>
+              <label htmlFor="backup-import-file">{t('backup.fileLabel')}</label>
+              <input
+                ref={fileInputRef}
+                id="backup-import-file"
+                type="file"
+                accept=".misaka-backup,.json,application/json"
+                disabled={importBusy}
+                onChange={event => { void handleFileSelect(event); }}
+              />
+              {archiveName && <p className="help mono">{archiveName}</p>}
+            </div>
+          ) : (
+            <div>
+              <label htmlFor="backup-import-webdav-file">{t('backup.webdav.selectFile')}</label>
+              <MiuixSelect
+                id="backup-import-webdav-file"
+                value={selectedWebdavFile}
+                disabled={importBusy || webdavListLoading || !webdavList?.length}
+                options={webdavList?.length
+                  ? webdavList.map(item => ({
+                    value: item.filename,
+                    label: item.sizeBytes !== undefined ? `${item.filename} (${formatByteSize(item.sizeBytes)})` : item.filename,
+                  }))
+                  : [{ value: '', label: t(webdavListLoading ? 'state.loading' : 'backup.webdav.emptyList') }]}
+                onChange={value => { setSelectedWebdavFile(value); setInspected(undefined); }}
+              />
+            </div>
+          )}
           <div>
             <label htmlFor="backup-import-passphrase">{t('backup.passphrase')}</label>
             <input
@@ -463,7 +595,9 @@ export function BackupPanel({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: s
               autoComplete="current-password"
               value={importPassphrase}
               disabled={importBusy}
-              placeholder={t('backup.importPassphrasePlaceholder')}
+              placeholder={importSource === 'webdav' && webdav?.hasPassphrase
+                ? t('backup.webdav.importPassphraseOptionalPlaceholder')
+                : t('backup.importPassphrasePlaceholder')}
               onChange={event => setImportPassphrase(event.target.value)}
             />
           </div>
@@ -471,7 +605,7 @@ export function BackupPanel({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: s
         <div className="form-footer" style={{ marginTop: 14 }}>
           <span className="help">{t('backup.restoreSafetyHint')}</span>
           <div className="ai-pill-row">
-            <button type="submit" disabled={importBusy || !archiveText}>
+            <button type="submit" disabled={importBusy || (importSource === 'local' ? !archiveText : !selectedWebdavFile)}>
               {t(importBusy ? 'backup.inspecting' : 'backup.inspectAction')}
             </button>
             {inspected && <button type="button" className="danger" disabled={importBusy} onClick={() => setConfirmRestore(true)}>
@@ -515,9 +649,6 @@ export function BackupPanel({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: s
           <p className="help">{t('backup.webdav.help')}</p>
           {webdavError && <TransientStatus variant="error" onDismiss={() => setWebdavError(undefined)}>{webdavError}</TransientStatus>}
           {webdavNotice && <TransientStatus delay={8000} onDismiss={() => setWebdavNotice(undefined)}>{webdavNotice}</TransientStatus>}
-          {webdav.url && !webdav.hasPassphrase && !webdavPassphrase && <div className="notice" style={{ marginBottom: 14 }}>
-            <p className="help" style={{ margin: 0 }}>{t('backup.webdav.passphrasePendingBanner')}</p>
-          </div>}
           {webdav.lastRunAt && <div className="notice" style={{ marginBottom: 14 }}>
             <p className="help" style={{ margin: 0 }}>
               {webdav.lastStatus === 'ok'
@@ -575,17 +706,14 @@ export function BackupPanel({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: s
                   maxLength={512}
                   autoComplete="new-password"
                   value={webdavPassword}
-                  disabled={webdavLocked || clearWebdavPassword}
-                  placeholder={clearWebdavPassword ? t('moduleConfig.clearPending') : webdav.hasPassword ? t('moduleConfig.providerKeepPlaceholder') : ''}
-                  onChange={event => { setWebdavPassword(event.target.value); setClearWebdavPassword(false); setWebdavNotice(undefined); }}
+                  disabled={webdavLocked}
+                  placeholder={webdav.hasPassword ? t('moduleConfig.providerKeepPlaceholder') : ''}
+                  onChange={event => { setWebdavPassword(event.target.value); setWebdavNotice(undefined); }}
                 />
                 {webdav.hasPassword && !webdavPassword && <SecretClearButton
                   fieldLabel={t('backup.webdav.password')}
-                  label={t('backup.webdav.clearPassword')}
-                  pending={clearWebdavPassword}
                   disabled={webdavLocked}
-                  onConfirm={() => { setClearWebdavPassword(true); setWebdavPassword(''); setWebdavNotice(undefined); }}
-                  onCancel={() => { setClearWebdavPassword(false); setWebdavNotice(undefined); }}
+                  onConfirm={() => { void clearWebdavSecretNow('password'); }}
                 />}
               </div>
             </div>
@@ -603,17 +731,15 @@ export function BackupPanel({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: s
                   maxLength={128}
                   autoComplete="new-password"
                   value={webdavPassphrase}
-                  disabled={webdavLocked || clearWebdavPassphrase}
-                  placeholder={clearWebdavPassphrase ? t('moduleConfig.clearPending') : webdav.hasPassphrase ? t('moduleConfig.providerKeepPlaceholder') : t('backup.passphrasePlaceholder')}
-                  onChange={event => { setWebdavPassphrase(event.target.value); setClearWebdavPassphrase(false); setWebdavNotice(undefined); }}
+                  disabled={webdavLocked}
+                  placeholder={webdav.hasPassphrase ? t('moduleConfig.providerKeepPlaceholder') : t('backup.passphrasePlaceholder')}
+                  onChange={event => { setWebdavPassphrase(event.target.value); setWebdavNotice(undefined); }}
                 />
                 {webdav.hasPassphrase && !webdavPassphrase && <SecretClearButton
                   fieldLabel={t('backup.webdav.passphrase')}
-                  label={t('backup.webdav.clearPassphrase')}
-                  pending={clearWebdavPassphrase}
                   disabled={webdavLocked}
-                  onConfirm={() => { setClearWebdavPassphrase(true); setWebdavPassphrase(''); setWebdavNotice(undefined); }}
-                  onCancel={() => { setClearWebdavPassphrase(false); setWebdavNotice(undefined); }}
+                  autoDisableNote={webdav.enabled}
+                  onConfirm={() => { void clearWebdavSecretNow('passphrase'); }}
                 />}
               </div>
               <p className="help">{t('backup.webdav.passphraseHelp')}</p>
@@ -663,7 +789,7 @@ export function BackupPanel({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: s
           </div>
           {(() => {
             const webdavReady = !webdavEnabled || Boolean(
-              webdavUrl.trim() && (webdavPassphrase.length >= 6 || (webdav.hasPassphrase && !clearWebdavPassphrase)),
+              webdavUrl.trim() && (webdavPassphrase.length >= 6 || webdav.hasPassphrase),
             );
             const webdavShowDirty = webdavDirty && webdavReady;
             return <div className="form-footer" data-dirty={webdavShowDirty ? 'true' : undefined} style={{ marginTop: 14 }}>

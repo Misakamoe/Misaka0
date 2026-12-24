@@ -4,42 +4,31 @@ import { ConfirmDialog } from './ConfirmDialog';
 
 export function SecretClearButton({
   fieldLabel,
-  label,
-  pending = false,
   disabled = false,
-  immediate = false,
+  autoDisableNote = false,
   onConfirm,
-  onCancel,
 }: {
   fieldLabel: string;
-  label?: string;
-  pending?: boolean;
   disabled?: boolean;
-  immediate?: boolean;
+  autoDisableNote?: boolean;
   onConfirm(): void;
-  onCancel?(): void;
 }) {
   const { t } = useTranslation();
   const [confirming, setConfirming] = useState(false);
+  const label = t('moduleConfig.clearSecret');
 
   return <>
     <button
       type="button"
-      className={pending ? undefined : 'danger-text'}
+      className="danger-text"
       disabled={disabled}
-      onClick={() => {
-        if (pending) {
-          onCancel?.();
-        } else {
-          setConfirming(true);
-        }
-      }}
+      onClick={() => setConfirming(true)}
     >
-      {pending ? t('moduleConfig.cancelClear') : (label ?? t('moduleConfig.providerClearSaved'))}
+      {label}
     </button>
     {confirming && <ConfirmDialog
       title={t('moduleConfig.clearConfirmTitle')}
-      confirm={label ?? t('moduleConfig.providerClearSaved')}
+      confirm={label}
       danger
       busy={disabled}
       onCancel={() => setConfirming(false)}
@@ -48,7 +37,7 @@ export function SecretClearButton({
         onConfirm();
       }}
     >
-      <p>{t(immediate ? 'moduleConfig.clearConfirmImmediateHelp' : 'moduleConfig.clearConfirmDeferredHelp', { field: fieldLabel })}</p>
+      <p>{t(autoDisableNote ? 'moduleConfig.clearConfirmAutoDisableHelp' : 'moduleConfig.clearConfirmImmediateHelp', { field: fieldLabel })}</p>
     </ConfirmDialog>}
   </>;
 }

@@ -726,27 +726,27 @@ details > summary + * {
 .toast {
   pointer-events: auto;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 10px;
-  padding: 12px 14px;
+  padding: 11px 14px;
   border-radius: 4px 14px 4px 14px;
-  border: 1px solid var(--glass-border-hover);
+  border: 1px solid rgba(104, 232, 255, .42);
   border-left: 3px solid var(--accent-hi);
-  background: rgba(6, 20, 38, .94);
-  color: var(--text);
+  background: rgba(16, 48, 84, .88);
+  color: #edf7ff;
   font-size: .85rem;
   line-height: 1.45;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, .48), 0 0 18px rgba(62, 168, 255, .18);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .38), 0 0 18px rgba(62, 168, 255, .24);
   -webkit-backdrop-filter: blur(18px) saturate(160%);
   backdrop-filter: blur(18px) saturate(160%);
   animation: toast-in .22s cubic-bezier(.22, 1, .36, 1) both;
 }
 .toast.error {
-  border-color: rgba(240, 108, 108, .55);
-  border-left-color: var(--danger);
-  background: rgba(36, 10, 16, .95);
-  color: #ffdce0;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, .52), 0 0 18px rgba(240, 108, 108, .22);
+  border-color: rgba(255, 136, 144, .54);
+  border-left-color: #ff7a85;
+  background: rgba(86, 22, 34, .90);
+  color: #ffebee;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .42), 0 0 18px rgba(240, 108, 108, .26);
 }
 .toast-body { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .toast-action { flex-shrink: 0; display: flex; align-items: center; }
@@ -1022,6 +1022,7 @@ input[type='file']::file-selector-button:hover {
 .ai-tool-picker legend { font-size: .9rem; font-weight: 600; padding: 0 8px; }
 .ai-tool-search { display: flex; align-items: end; gap: 10px; }
 .ai-tool-search > div { flex: 1; min-width: 0; }
+.ai-tool-search input { width: 100%; }
 .ai-tool-search button { flex-shrink: 0; }
 .ai-tool-scope { display: grid; gap: 6px; margin-bottom: 12px; }
 .ai-tool-selection { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-block: 12px; }
@@ -1137,8 +1138,8 @@ input[type='file']::file-selector-button:hover {
   justify-content: space-between;
   gap: 16px;
   border-top: 1px solid var(--line);
-  padding-top: 18px;
-  margin-top: 24px;
+  padding-top: 16px;
+  margin-top: 18px;
 }
 .form-footer[data-dirty='true'] {
   position: sticky;
@@ -1246,6 +1247,8 @@ input[type='file']::file-selector-button:hover {
 .ai-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .ai-form-grid > * { min-width: 0; }
 .ai-form-grid .full { grid-column: 1 / -1; }
+.ai-form-grid .help { margin: 6px 0 0; }
+.ai-form-grid > div > p:last-child { margin-bottom: 0; }
 .ai-form-grid input:not([type='checkbox']), .ai-form-grid select, .ai-form-grid textarea { width: 100%; }
 .ai-check-row {
   display: grid;
