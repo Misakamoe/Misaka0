@@ -5,7 +5,12 @@ import { OutputCollector, cleanToolSchema, list, object, parseJson, safeTag, str
 import { enforceInputBudget } from './protocol-budget.js';
 
 export async function generate(context: ProtocolContext, request: GenerationRequest, options: GenerationOptions): Promise<GenerationResult> {
-  const output = new OutputCollector(context, options, new Set(request.tools?.map(tool => tool.name)));
+  const output = new OutputCollector(
+    context,
+    options,
+    new Set(request.tools?.map(tool => tool.name)),
+    Boolean(request.allowUnadvertisedTools && request.tools?.length),
+  );
   const records: Record<string, unknown>[] = [...request.continuation?.records ?? []];
   const providerIds = new Set((Array.isArray(records.at(-1)?.parts) ? records.at(-1)!.parts as unknown[] : [])
     .map(part => object(part).functionCall).filter(call => call !== undefined).map(call => object(call).id).filter(id => typeof id === 'string'));
@@ -89,6 +94,7 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
             if (Object.keys(call).some(key => !['id', 'name', 'args'].includes(key))) throw new AiProtocolError('UNSUPPORTED');
 
             output.call(call.id ?? `local-google-${randomUUID()}`, call.name, call.args);
+            if (output.calls.at(-1)?.invalidArguments) call.args = {};
           } else if (part.inlineData) {
             const inline = object(part.inlineData); output.artifact(inline.mimeType, inline.data);
           } else if (part.text !== undefined) {

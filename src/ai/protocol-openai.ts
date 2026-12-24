@@ -12,7 +12,12 @@ function content(part: PreparedContent, assistant: boolean, chat: boolean, conte
 }
 export async function generate(context: ProtocolContext, request: GenerationRequest, options: GenerationOptions): Promise<GenerationResult> {
   const chat = context.profile.protocol === 'openai-chat-completions';
-  const output = new OutputCollector(context, options, new Set(request.tools?.map(tool => tool.name)));
+  const output = new OutputCollector(
+    context,
+    options,
+    new Set(request.tools?.map(tool => tool.name)),
+    Boolean(request.allowUnadvertisedTools && request.tools?.length),
+  );
   const records: Record<string, unknown>[] = [...request.continuation?.records ?? []];
   if (chat && !request.continuation && request.system) records.push({ role: 'system', content: request.system });
   for (const result of request.toolResults ?? []) records.push(chat ? { role: 'tool', tool_call_id: result.id, content: JSON.stringify(result.result) }
@@ -86,6 +91,7 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
           if (item.type === 'function_call') {
             if (item.async === true || item.namespace !== undefined || item.caller && object(item.caller).type !== 'direct') throw new AiProtocolError('UNSUPPORTED');
             output.call(item.call_id, item.name, item.arguments);
+            if (output.calls.at(-1)?.invalidArguments) item.arguments = '{}';
           }
           else if (item.type === 'message') {
             for (const block of list(item.content).map(object)) {
@@ -244,7 +250,7 @@ async function generateChat(context: ProtocolContext, request: GenerationRequest
         if (Object.entries(fn).some(([key, value]) => !['name', 'arguments'].includes(key) && value !== undefined && value !== null && value !== '')) throw new AiProtocolError('UNSUPPORTED');
         if (fn.name !== undefined && fn.name !== null) call.name += string(fn.name);
         if (fn.arguments !== undefined && fn.arguments !== null) { const text = string(fn.arguments); call.bytes += Buffer.byteLength(text); call.arguments += text; }
-        if (call.id.length > 256 || call.name.length > 64 || call.bytes > context.limits.toolArgumentsBytes) throw new AiProtocolError('TOO_LARGE');
+        if (call.id.length > 256 || call.name.length > 128 || call.bytes > context.limits.toolArgumentsBytes) throw new AiProtocolError('TOO_LARGE');
       }
       if (finishReason !== undefined) {
         const normalizedFinish = finishReason.toLowerCase();
@@ -256,10 +262,14 @@ async function generateChat(context: ProtocolContext, request: GenerationRequest
     },
   });
   if (!done || !finish) throw new AiProtocolError('INCOMPLETE');
-  if (finish === 'tool_calls' && !calls.size) throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', 'chat.missing_tool_calls');
-  for (const [, call] of [...calls].sort(([left], [right]) => left - right)) output.call(call.id, call.name, call.arguments);
+  if (finish === 'tool_calls' && !calls.size && !output.text.trim()) throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', 'chat.missing_tool_calls');
+  const sortedCalls = [...calls].sort(([left], [right]) => left - right);
+  for (const [, call] of sortedCalls) {
+    output.call(call.id, call.name, call.arguments);
+    if (output.calls.at(-1)?.invalidArguments) call.arguments = '{}';
+  }
   const message = { role: 'assistant', content: output.text || null,
     ...(reasoning ? { reasoning_content: reasoning } : {}),
-    ...(calls.size ? { tool_calls: [...calls].sort(([left], [right]) => left - right).map(([, call]) => ({ id: call.id, type: 'function', function: { name: call.name, arguments: call.arguments } })) } : {}) };
+    ...(sortedCalls.length ? { tool_calls: sortedCalls.map(([, call]) => ({ id: call.id, type: 'function', function: { name: call.name, arguments: call.arguments } })) } : {}) };
   return output.finish([...records, message]);
 }

@@ -556,6 +556,47 @@ describe('independent DeepSeek retrieval', () => {
     expect(result.usage).toMatchObject({ inputTokens: 10, outputTokens: 4, totalTokens: 14, billable: true });
   });
 
+  it('degrades tool_calls/tool_use finish reason with text and zero calls to a text reply, while still rejecting empty mismatch', async () => {
+    const chatText = event({ choices: [{ index: 0, delta: { role: 'assistant', content: 'Answer without calling tools.' }, finish_reason: 'tool_calls' }] }) + 'data: [DONE]\n\n';
+    const chatRes = await createAiProvider(profile('openai-chat-completions'), { transport: mockTransport(chatText).transport })
+      .generate(initial, { signal: signal() });
+    expect(chatRes.text).toBe('Answer without calling tools.');
+    expect(chatRes.toolCalls).toEqual([]);
+
+    const chatEmpty = event({ choices: [{ index: 0, delta: { role: 'assistant', content: '   ' }, finish_reason: 'tool_calls' }] }) + 'data: [DONE]\n\n';
+    await expect(createAiProvider(profile('openai-chat-completions'), { transport: mockTransport(chatEmpty).transport })
+      .generate(initial, { signal: signal() })).rejects.toMatchObject({ code: 'INVALID_RESPONSE', detail: 'chat.missing_tool_calls' });
+
+    const anthropicText = anthropic('message_start', { message: {} })
+      + anthropic('content_block_start', { index: 0, content_block: { type: 'text', text: 'Direct text reply.' } })
+      + anthropic('content_block_stop', { index: 0 })
+      + anthropic('message_delta', { delta: { stop_reason: 'tool_use' } })
+      + anthropic('message_stop');
+    const anthropicRes = await createAiProvider(profile('anthropic-messages'), { transport: mockTransport(anthropicText).transport })
+      .generate(initial, { signal: signal() });
+    expect(anthropicRes.text).toBe('Direct text reply.');
+    expect(anthropicRes.toolCalls).toEqual([]);
+  });
+
+  it.each([
+    ['openai-responses', event({ type: 'response.completed', response: { status: 'completed', output: [{ type: 'function_call', call_id: 'call_bad', name: tool.name, arguments: '{"city": "Tokyo' }] } })],
+    ['openai-chat-completions', event({ choices: [{ index: 0, delta: { role: 'assistant', tool_calls: [{ index: 0, id: 'call_bad', type: 'function', function: { name: tool.name, arguments: '{"city": "Tokyo' } }] }, finish_reason: 'tool_calls' }] }) + 'data: [DONE]\n\n'],
+    ['anthropic-messages', anthropic('message_start', { message: {} })
+      + anthropic('content_block_start', { index: 0, content_block: { type: 'tool_use', id: 'call_bad', name: tool.name, input: {} } })
+      + anthropic('content_block_delta', { index: 0, delta: { type: 'input_json_delta', partial_json: '{"city": "Tokyo' } })
+      + anthropic('content_block_stop', { index: 0 })
+      + anthropic('message_delta', { delta: { stop_reason: 'tool_use' } })
+      + anthropic('message_stop')],
+  ] as const)('passes malformed tool arguments to service recovery when allowUnadvertisedTools is set (%s)', async (protocol, wire) => {
+    await expect(createAiProvider(profile(protocol), { transport: mockTransport(wire).transport })
+      .generate(initial, { signal: signal() })).rejects.toMatchObject({ code: 'INVALID_RESPONSE', detail: 'tool_args_json' });
+
+    const recovered = await createAiProvider(profile(protocol), { transport: mockTransport(wire).transport })
+      .generate({ ...initial, allowUnadvertisedTools: true }, { signal: signal() });
+    expect(recovered.toolCalls).toEqual([{ id: 'call_bad', name: tool.name, arguments: {}, invalidArguments: 'tool_args_json' }]);
+    expect(recovered.continuation?.pending).toEqual([{ id: 'call_bad', name: tool.name }]);
+  });
+
   it('preserves sanitized AiProtocolError.detail across createAiProvider for OpenAI, Anthropic, and Google stream errors', async () => {
     const anthropicMock = mockTransport(
       'event: error\ndata: {"type":"error","error":{"type":"overloaded_error","message":"sensitive raw text"}}\n\n',

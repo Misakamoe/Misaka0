@@ -31,7 +31,7 @@ export interface ProviderProfile {
   headers?: Record<string, string>;
 }
 export interface ProviderTool { name: string; description: string; inputSchema: Record<string, unknown> }
-export interface ProviderToolCall { id: string; name: string; arguments: Record<string, unknown> }
+export interface ProviderToolCall { id: string; name: string; arguments: Record<string, unknown>; invalidArguments?: string }
 export interface ProviderToolResult { id: string; name: string; result: unknown }
 export interface NativeContinuation {
   version: 1; protocol: ProviderProtocol; origin: string; model: string; binding: string; basePath?: string;
@@ -64,6 +64,8 @@ export interface GenerationRequest {
   cacheKey?: string;
 
   toolCatalogDigest?: string;
+
+  allowUnadvertisedTools?: boolean;
 }
 export interface GenerationUsage { inputTokens?: number; outputTokens?: number; totalTokens?: number; cachedInputTokens?: number; billable: boolean | 'unknown' }
 export interface GeneratedArtifact { type: 'image' | 'audio' | 'file'; mimeType: string; bytes: Uint8Array }
@@ -127,12 +129,13 @@ export function createAiProvider(input: ProviderProfile, dependencies: AiProvide
   if (rehydrateMedia !== undefined && typeof rehydrateMedia !== 'function') throw new AiProtocolError('INVALID_INPUT', undefined, false);
   const contextFor = (binding: string): ProtocolContext => ({ profile, limits, binding, transport, fileScope, files: [], media: new Map(), countMedia: new Map(), inferenceStarted: false });
   return { async generate(request, options) {
-    keys(request, ['system', 'messages', 'tools', 'toolResults', 'continuation', 'maxOutputTokens', 'maxInputTokens', 'toolChoice', 'cacheKey', 'toolCatalogDigest']);
+    keys(request, ['system', 'messages', 'tools', 'toolResults', 'continuation', 'maxOutputTokens', 'maxInputTokens', 'toolChoice', 'cacheKey', 'toolCatalogDigest', 'allowUnadvertisedTools']);
     if (options.signal.aborted) throw new AiProtocolError('CANCELLED', undefined, false);
     if (request.maxInputTokens !== undefined && (!Number.isSafeInteger(request.maxInputTokens) || request.maxInputTokens < 0 || request.maxInputTokens > MAX_AI_INPUT_TOKENS)
       || request.toolChoice !== undefined && request.toolChoice !== 'none'
       || request.cacheKey !== undefined && (typeof request.cacheKey !== 'string' || !/^[A-Za-z0-9_.:-]{1,128}$/.test(request.cacheKey))
-      || request.toolCatalogDigest !== undefined && (typeof request.toolCatalogDigest !== 'string' || !/^[a-f0-9]{64}$/.test(request.toolCatalogDigest))) throw new AiProtocolError('INVALID_INPUT', undefined, false);
+      || request.toolCatalogDigest !== undefined && (typeof request.toolCatalogDigest !== 'string' || !/^[a-f0-9]{64}$/.test(request.toolCatalogDigest))
+      || request.allowUnadvertisedTools !== undefined && typeof request.allowUnadvertisedTools !== 'boolean') throw new AiProtocolError('INVALID_INPUT', undefined, false);
     if (request.maxInputTokens === 0) throw new AiProtocolError('INPUT_LIMIT', undefined, false);
     if (!Array.isArray(request.messages) || request.messages.length > 128 || (request.tools?.length ?? 0) > 128
       || (request.toolResults?.length ?? 0) > limits.toolCalls) throw new AiProtocolError('TOO_LARGE', undefined, false);

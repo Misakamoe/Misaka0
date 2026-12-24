@@ -1,6 +1,6 @@
 import { AiProtocolError, boundedJson } from './transport.js';
 import type { GenerationOptions, GenerationRequest, GenerationResult, PreparedContent, ProtocolContext } from './providers.js';
-import { OutputCollector, argumentsObject, cleanToolSchema, index, object, parseJson, safeTag, string, token } from './protocol-common.js';
+import { OutputCollector, cleanToolSchema, index, object, parseJson, safeTag, string, token, tryArgumentsObject } from './protocol-common.js';
 import { enforceInputBudget } from './protocol-budget.js';
 
 function content(part: PreparedContent, context: ProtocolContext): Record<string, unknown> {
@@ -10,7 +10,12 @@ function content(part: PreparedContent, context: ProtocolContext): Record<string
   return reference;
 }
 export async function generate(context: ProtocolContext, request: GenerationRequest, options: GenerationOptions): Promise<GenerationResult> {
-  const output = new OutputCollector(context, options, new Set(request.tools?.map(tool => tool.name)));
+  const output = new OutputCollector(
+    context,
+    options,
+    new Set(request.tools?.map(tool => tool.name)),
+    Boolean(request.allowUnadvertisedTools && request.tools?.length),
+  );
   const records: Record<string, unknown>[] = [...request.continuation?.records ?? []];
   const toolResultBlocks = request.toolResults?.length
     ? request.toolResults.map(result => ({ type: 'tool_result', tool_use_id: result.id, content: JSON.stringify(result.result) }))
@@ -133,8 +138,9 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
         const block = blocks.get(index(data.index));
         if (!block || block.stopped) throw new AiProtocolError('INVALID_RESPONSE');
         if (block.value.type === 'tool_use') {
-          block.value.input = argumentsObject(block.args || block.value.input, context);
-          output.call(block.value.id, block.value.name, block.value.input);
+          const parsed = tryArgumentsObject(block.args || block.value.input, context, output.allowUnadvertised);
+          block.value.input = parsed.ok ? parsed.value : {};
+          output.call(block.value.id, block.value.name, block.value.input, parsed.ok ? undefined : parsed.reason);
         }
         if (block.value.type === 'thinking' && !string(block.value.signature)) throw new AiProtocolError('INCOMPLETE');
         block.stopped = true; return;
@@ -150,7 +156,9 @@ export async function generate(context: ProtocolContext, request: GenerationRequ
         if (finish === 'max_tokens') throw new AiProtocolError('OUTPUT_LIMIT');
         if ([...blocks.values()].some(block => !block.stopped) || !finish) throw new AiProtocolError('INCOMPLETE');
         if (!['end_turn', 'tool_use', 'stop_sequence'].includes(finish)) throw new AiProtocolError('UNSUPPORTED', undefined, 'unknown', `anthropic.finish:${safeTag(finish) ?? 'unknown'}`);
-        if (Boolean(output.calls.length) !== (finish === 'tool_use')) throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', 'anthropic.tool_use_mismatch');
+        if (Boolean(output.calls.length) !== (finish === 'tool_use') && !(finish === 'tool_use' && !output.calls.length && output.text.trim())) {
+          throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', 'anthropic.tool_use_mismatch');
+        }
         if (output.usage.inputTokens !== undefined && output.usage.outputTokens !== undefined) output.usage.totalTokens = output.usage.inputTokens + output.usage.outputTokens;
         completed = true; output.usage.billable = true; return;
       }

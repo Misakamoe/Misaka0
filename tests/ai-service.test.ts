@@ -417,13 +417,27 @@ describe('real AI service and Action executor boundary', () => {
     expect(f.store.conversationHistory(aiScope(group()), ticket.conversationId).items.map(turn => turn.role)).toEqual(['user', 'tool', 'tool', 'assistant']);
   });
 
-  it.each(['core.info', 'core_info', 'action_core_info', 'action_636f72652e696e666f00'])('rejects non-advertised model tool name %s', async name => {
+  it.each(['core.info', 'core_info', 'action_core_info', 'action_636f72652e696e666f00'])('rejects non-advertised model tool name %s via tool error without executing it', async name => {
     const f = await fixture();
-    f.generate.mockImplementation(async request => { const result = calls(request, [{ action: 'core.info' }]); result.toolCalls[0]!.name = name; return result; });
+    let seenResult: unknown;
+    f.generate
+      .mockImplementationOnce(async request => {
+        const result = calls(request, [{ action: 'core.info' }]);
+        result.toolCalls[0]!.name = name;
+        return result;
+      })
+      .mockImplementationOnce(async request => {
+        seenResult = request.toolResults?.[0];
+        return final('Recovered after unadvertised tool rejection.');
+      });
     const ticket = await start(f);
-    await settled(f, ticket.runId, alice(), 'failed');
-    expect(f.ai.runView(alice(), ticket.runId).error).toBe('FORBIDDEN');
-    expect(f.generate).toHaveBeenCalledTimes(1);
+    await settled(f, ticket.runId, alice(), 'completed');
+    expect(f.generate).toHaveBeenCalledTimes(2);
+    expect(seenResult).toMatchObject({
+      id: 'call-0',
+      name,
+      result: { status: 'rejected', error: { code: 'TOOL_UNADVERTISED' } },
+    });
     expect(f.audit.mock.calls.some(([entry]) => entry.source === 'ai' && entry.actionId === 'core.info')).toBe(false);
   });
 
@@ -532,8 +546,27 @@ describe('real AI service and Action executor boundary', () => {
     f.generate.mockImplementation(async request => calls(request, [{ action: 'fixture.read' }]));
     const ticket = await start(f); await settled(f, ticket.runId, alice(), 'failed');
     expect(f.ai.runView(alice(), ticket.runId).error).toBe('AI_TOOL_LIMIT');
-    expect(native).toHaveBeenCalledTimes(1); expect(f.generate).toHaveBeenCalledTimes(2);
+    expect(native).toHaveBeenCalledTimes(1); expect(f.generate).toHaveBeenCalledTimes(3);
     expect(f.generate.mock.calls[1]![0].toolChoice).toBe('none');
+    expect(f.generate.mock.calls[2]![0].toolChoice).toBe('none');
+    expect(f.generate.mock.calls[2]![0].toolResults?.[0]?.result).toMatchObject({ status: 'rejected', error: { code: 'AI_TOOL_LIMIT' } });
+  });
+
+  it('recovers when a model ignores toolChoice=none once after exhausting tool budget', async () => {
+    const selected = settings(['fixture.read']); selected.presets[0]!.budget.maxToolCalls = 1;
+    const f = await fixture({ settings: selected }); const native = vi.fn(() => true); register(f, 'fixture.read', native);
+    f.generate
+      .mockImplementationOnce(async request => calls(request, [{ action: 'fixture.read' }]))
+      .mockImplementationOnce(async request => calls(request, [{ action: 'fixture.read' }]))
+      .mockImplementationOnce(async request => {
+        expect(request.toolChoice).toBe('none');
+        expect(request.toolResults?.[0]?.result).toMatchObject({ status: 'rejected', error: { code: 'AI_TOOL_LIMIT' } });
+        return final('Final answer after budget limit notice.');
+      });
+    const ticket = await start(f); await settled(f, ticket.runId, alice(), 'completed');
+    expect(native).toHaveBeenCalledTimes(1);
+    expect(f.generate).toHaveBeenCalledTimes(3);
+    expect(f.delivery.completed).toHaveBeenCalledWith(expect.anything(), 'Final answer after budget limit notice.', expect.any(AbortSignal));
   });
 
   it.each(['default-off', 'denied', 'missing-grant', 'expired-grant', 'provider-disabled', 'group-revoked'] as const)('prevents provider work for %s', async kind => {
@@ -996,15 +1029,15 @@ describe('usage limits and scoped policy invalidation', () => {
     const f = await fixture({ settings: selected }); const native = vi.fn(() => true); register(f, 'fixture.read', native);
     f.generate.mockImplementation(async request => ({ ...calls(request, [{ action: 'fixture.read' }]), usage: { billable: 'unknown' } }));
     const ticket = await start(f); await settled(f, ticket.runId, alice(), 'failed');
-    expect(f.generate).toHaveBeenCalledTimes(2); expect(native).toHaveBeenCalledOnce();
+    expect(f.generate).toHaveBeenCalledTimes(3); expect(native).toHaveBeenCalledOnce();
     expect(f.ai.runView(alice(), ticket.runId).error).toBe('AI_TOOL_LIMIT');
     f.generate.mockImplementationOnce(async request => ({ ...final('x'.repeat(request.maxOutputTokens! * 4 + 1)), usage: { billable: 'unknown' } }));
     await settled(f, (await start(f)).runId);
-    expect(f.delivery.completed).toHaveBeenCalledOnce(); expect(f.generate).toHaveBeenCalledTimes(3);
+    expect(f.delivery.completed).toHaveBeenCalledOnce(); expect(f.generate).toHaveBeenCalledTimes(4);
     f.generate.mockImplementationOnce(async request => ({ ...final(), usage: { inputTokens: 20, outputTokens: request.maxOutputTokens! + 1, billable: true } }));
     const over = await start(f); await settled(f, over.runId, alice(), 'failed');
     expect(f.ai.runView(alice(), over.runId).error).toBe('AI_OUTPUT_LIMIT');
-    expect(f.delivery.completed).toHaveBeenCalledOnce(); expect(f.generate).toHaveBeenCalledTimes(4);
+    expect(f.delivery.completed).toHaveBeenCalledOnce(); expect(f.generate).toHaveBeenCalledTimes(5);
   });
 
   it('preserves active and queued runs across no-op saves and unrelated provider, grant and credential changes', async () => {
@@ -1547,6 +1580,46 @@ describe('search readiness, accounting and real model roundtrips', () => {
     await settled(f, ticket.runId, alice(), 'failed');
     expect(f.delivery.completed).not.toHaveBeenCalled();
     expect(f.delivery.failed).toHaveBeenCalledWith(expect.objectContaining({ runId: ticket.runId }), 'AI_RESPONSE_INCOMPLETE', expect.any(AbortSignal), '   ');
+  });
+
+  it('retries once with a user nudge when a continuation turn produces an empty reply', async () => {
+    const selected = settings(['fixture.read']);
+    const f = await fixture({ settings: selected }); const native = vi.fn(() => true); register(f, 'fixture.read', native);
+    const emptyContinuation = { version: 1 as const, protocol: 'openai-responses' as const, origin: 'https://api.openai.com', model: 'gpt-5', binding: 'b', records: [], pending: [] };
+    f.generate
+      .mockImplementationOnce(async request => calls(request, [{ action: 'fixture.read' }]))
+      .mockResolvedValueOnce({ text: '   ', toolCalls: [], usage: { inputTokens: 20, outputTokens: 2, billable: true }, continuation: emptyContinuation })
+      .mockImplementationOnce(async request => {
+        expect(request.toolChoice).toBe('none');
+        expect(request.messages.at(-1)).toMatchObject({ role: 'user', content: [{ type: 'text', text: expect.stringContaining('final answer') }] });
+        return final('The gathered value is 42.');
+      });
+    const ticket = await start(f, alice(), { text: 'read value' });
+    await settled(f, ticket.runId, alice(), 'completed');
+    expect(native).toHaveBeenCalledTimes(1);
+    expect(f.generate).toHaveBeenCalledTimes(3);
+    expect(f.delivery.completed).toHaveBeenCalledWith(expect.anything(), 'The gathered value is 42.', expect.any(AbortSignal));
+  });
+
+  it('returns INVALID_INPUT tool error without executing native code when tool arguments fail JSON parsing', async () => {
+    const selected = settings(['fixture.read']);
+    const f = await fixture({ settings: selected }); const native = vi.fn(() => true); register(f, 'fixture.read', native);
+    f.generate
+      .mockImplementationOnce(async request => {
+        const result = calls(request, [{ action: 'fixture.read' }]);
+        result.toolCalls[0]!.invalidArguments = 'tool_args_json';
+        return result;
+      })
+      .mockImplementationOnce(async request => {
+        expect(request.toolResults?.[0]?.result).toMatchObject({ status: 'rejected', error: { code: 'INVALID_INPUT' } });
+        return calls(request, [{ action: 'fixture.read', arguments: {} }]);
+      })
+      .mockResolvedValueOnce(final('Succeeded after fixing JSON arguments.'));
+    const ticket = await start(f, alice(), { text: 'run fixture' });
+    await settled(f, ticket.runId, alice(), 'completed');
+    expect(native).toHaveBeenCalledTimes(1);
+    expect(f.generate).toHaveBeenCalledTimes(3);
+    expect(f.delivery.completed).toHaveBeenCalledWith(expect.anything(), 'Succeeded after fixing JSON arguments.', expect.any(AbortSignal));
   });
 
   it('executes more than 4 parallel tool calls in one turn without hitting CAPACITY', async () => {
@@ -2220,6 +2293,50 @@ describe('search readiness, accounting and real model roundtrips', () => {
           expect.objectContaining({ id: 'core.status' }),
           expect.objectContaining({ id: 'alias.list' }),
         ]),
+      },
+    });
+  });
+
+  it('auto-loads an authorized deferred tool and recovers when the model calls it before ai.tools.load', async () => {
+    const { aiDefaultTools } = await import('../shared/schemas/ai.js');
+    const base = settings([...aiDefaultTools]);
+    base.grants.push({ id: 'g-admin', kind: 'private', subjectId: 1, presetId: base.presets[0]!.id, expiresAt: '2099-01-01T00:00:00.000Z' });
+    const f = await fixture({ settings: base });
+    const adminCtx = invocation();
+    const coreStatusWire = `action_${createHash('sha256').update('core.status').digest('hex').slice(0, 56)}`;
+    let autoLoadResult: unknown;
+
+    f.generate
+      .mockImplementationOnce(async req => {
+        expect(req.allowUnadvertisedTools).toBe(true);
+        expect((req.tools ?? []).some(t => t.name === coreStatusWire)).toBe(false);
+        return {
+          text: '',
+          toolCalls: [{ id: 'call-jump', name: 'core.status', arguments: {} }],
+          usage: { billable: true },
+          continuation: { version: 1, protocol: 'openai-responses', origin: 'https://api.openai.com', model: 'gpt-5', binding: 'b', records: [], pending: [{ id: 'call-jump', name: 'core.status' }] },
+        };
+      })
+      .mockImplementationOnce(async req => {
+        autoLoadResult = req.toolResults?.[0];
+        expect((req.tools ?? []).some(t => t.name === coreStatusWire)).toBe(true);
+        return calls(req, [{ action: 'core.status', arguments: {} }]);
+      })
+      .mockImplementationOnce(async req => {
+        expect(req.toolResults?.[0]?.result).toMatchObject({ status: 'succeeded' });
+        return final('Recovered and checked status.');
+      });
+
+    const ticket = await start(f, adminCtx, { text: 'Check bot status directly' });
+    await settled(f, ticket.runId, adminCtx, 'completed');
+    expect(f.generate).toHaveBeenCalledTimes(3);
+    expect(autoLoadResult).toMatchObject({
+      id: 'call-jump',
+      name: 'core.status',
+      result: {
+        status: 'rejected',
+        error: { code: 'TOOL_NOT_LOADED' },
+        autoLoaded: { id: 'core.status', toolName: coreStatusWire },
       },
     });
   });

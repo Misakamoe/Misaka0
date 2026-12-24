@@ -308,6 +308,81 @@ describe('fresh personal setup transaction', () => {
     expect(delivery.completed).toHaveBeenCalledWith(expect.anything(), reply, expect.any(AbortSignal));
   });
 
+  it.each(['openai-responses', 'openai-chat-completions', 'anthropic-messages', 'google-generate-content'] as const)(
+    'recovers and auto-loads deferred tool when model calls it directly through real createAiProvider: %s',
+    async protocol => {
+      const f = await fixture();
+      const requests: GenerationRequest[] = [];
+      const jumpCall = { id: 'jump-1', name: 'core.status', arguments: {} };
+      const statusCall = { id: 'status-1', name: providerToolName('core.status'), arguments: {} };
+      const reply = 'Recovered after deferred tool auto-load.';
+      const post = vi.fn<AiTransport['post']>(async (_request, options) => {
+        const step = requests.length;
+        const emitCalls = step === 1 ? [jumpCall] : step === 2 ? [statusCall] : undefined;
+        if (protocol === 'openai-responses') {
+          await options.onEvent!({ event: 'message', data: JSON.stringify({ type: 'response.completed', response: { status: 'completed', model: input.model,
+            output: emitCalls
+              ? emitCalls.map(call => ({ type: 'function_call', call_id: call.id, name: call.name, arguments: JSON.stringify(call.arguments) }))
+              : [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: reply }] }],
+          } }) });
+        } else if (protocol === 'openai-chat-completions') {
+          await options.onEvent!({ event: 'message', data: JSON.stringify({ choices: [{ index: 0, delta: emitCalls
+            ? { role: 'assistant', tool_calls: emitCalls.map((call, index) => ({ index, id: call.id, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.arguments) } })) }
+            : { role: 'assistant', content: reply }, finish_reason: emitCalls ? 'tool_calls' : 'stop' }] }) });
+          await options.onEvent!({ event: 'message', data: '[DONE]' });
+        } else if (protocol === 'anthropic-messages') {
+          await options.onEvent!({ event: 'message_start', data: JSON.stringify({ type: 'message_start', message: { model: input.model } }) });
+          if (emitCalls) {
+            for (const [idx, call] of emitCalls.entries()) {
+              await options.onEvent!({ event: 'content_block_start', data: JSON.stringify({ type: 'content_block_start', index: idx, content_block: { type: 'tool_use', id: call.id, name: call.name, input: call.arguments } }) });
+              await options.onEvent!({ event: 'content_block_stop', data: JSON.stringify({ type: 'content_block_stop', index: idx }) });
+            }
+            await options.onEvent!({ event: 'message_delta', data: JSON.stringify({ type: 'message_delta', delta: { stop_reason: 'tool_use' } }) });
+          } else {
+            await options.onEvent!({ event: 'content_block_start', data: JSON.stringify({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: reply } }) });
+            await options.onEvent!({ event: 'content_block_stop', data: JSON.stringify({ type: 'content_block_stop', index: 0 }) });
+            await options.onEvent!({ event: 'message_delta', data: JSON.stringify({ type: 'message_delta', delta: { stop_reason: 'end_turn' } }) });
+          }
+          await options.onEvent!({ event: 'message_stop', data: JSON.stringify({ type: 'message_stop' }) });
+        } else {
+          await options.onEvent!({ event: 'message', data: JSON.stringify({ candidates: [{ index: 0, content: { role: 'model', parts: emitCalls
+            ? emitCalls.map(call => ({ functionCall: { id: call.id, name: call.name, args: call.arguments } }))
+            : [{ text: reply }] }, finishReason: 'STOP' }] }) });
+        }
+      });
+      f.provider.mockImplementation(profile => {
+        const native = createAiProvider(profile, { transport: { post } });
+        return { ...native, generate: (request, options) => { requests.push(structuredClone(request)); return native.generate(request, options); } };
+      });
+      const delivery = { started: vi.fn<AiDelivery['started']>(async () => {}), progress: vi.fn<AiDelivery['progress']>(async () => {}),
+        approval: vi.fn<AiDelivery['approval']>(async () => {}), completed: vi.fn<AiDelivery['completed']>(async () => 42),
+        failed: vi.fn<AiDelivery['failed']>(async () => {}), file: vi.fn<AiDelivery['file']>(async () => {}), retire: vi.fn<AiDelivery['retire']>(async () => {}) };
+      f.ai.attachTelegram(delivery, async () => { throw new Error('No downloads'); });
+      const baseUrl = protocol === 'anthropic-messages' ? 'https://api.anthropic.com/v1'
+        : protocol === 'google-generate-content' ? 'https://generativelanguage.googleapis.com/v1beta'
+          : 'https://api.openai.com/v1';
+      f.ai.personalSetup(admin(), { ...input, protocol, baseUrl });
+
+      const context = invocation();
+      const ticket = await f.executor.execute(context, 'ai.run.start', { text: 'Check bot runtime status directly.' });
+      expect(ticket.status).toBe('succeeded');
+      if (ticket.status !== 'succeeded') throw new Error('Expected admitted run');
+      const { runId } = ticket.data as { runId: string };
+      await vi.waitFor(() => expect(['queued', 'running']).not.toContain(f.ai.runView(context, runId).state), { timeout: 5000 });
+      expect(f.ai.runView(context, runId)).toMatchObject({ state: 'completed' });
+      expect(requests).toHaveLength(3);
+      expect(requests[0]!.tools!.some(tool => tool.name === providerToolName('core.status'))).toBe(false);
+      expect(requests[1]!.tools!.some(tool => tool.name === providerToolName('core.status'))).toBe(true);
+      expect(requests[1]!.toolResults?.[0]).toMatchObject({
+        id: 'jump-1',
+        name: 'core.status',
+        result: { status: 'rejected', error: { code: 'TOOL_NOT_LOADED' }, autoLoaded: { id: 'core.status', toolName: providerToolName('core.status') } },
+      });
+      expect(delivery.failed).not.toHaveBeenCalled();
+      expect(delivery.completed).toHaveBeenCalledWith(expect.anything(), reply, expect.any(AbortSignal));
+    },
+  );
+
   it('rejects unsafe directory permissions rather than weakening key protection', async () => {
     const dir = await directory(); await chmod(dir, 0o755);
     await expect(loadAiMasterKey(dir)).rejects.toMatchObject({ code: 'STORAGE_ERROR' });

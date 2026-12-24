@@ -39,11 +39,27 @@ const checkpointSchema = z.strictObject({
   remainingMs: z.number().nonnegative(), calls: z.number().int().nonnegative(), steps: z.number().int().nonnegative(),
   inputTokens: z.number().int().nonnegative(), outputTokens: z.number().int().nonnegative(),
   started: z.boolean(), system: z.string().optional(), native: aiJsonValueSchema.optional(),
-  pending: z.array(z.strictObject({ id: z.string(), name: z.string(), arguments: z.record(z.string(), aiJsonValueSchema), skippedByLimit: z.boolean().optional() })).max(64),
-  results: z.array(z.strictObject({ id: z.string(), name: z.string(), result: aiJsonValueSchema })).max(64),
+  pending: z.array(z.strictObject({
+    id: z.string(),
+    name: z.string(),
+    providerName: z.string().max(128).optional(),
+    unadvertised: z.boolean().optional(),
+    invalidArguments: z.string().max(64).optional(),
+    arguments: z.record(z.string(), aiJsonValueSchema),
+    skippedByLimit: z.boolean().optional(),
+  })).max(64),
+  results: z.array(z.strictObject({
+    id: z.string(),
+    name: z.string(),
+    providerName: z.string().max(128).optional(),
+    result: aiJsonValueSchema,
+  })).max(64),
   toolIndex: z.number().int().nonnegative(), error: z.string().optional(), automationId: z.string().optional(),
   allowedTools: z.array(z.string()).max(48).optional(),
   loadedTools: z.array(z.string().max(64)).max(128).optional(),
+  limitRecoveryUsed: z.boolean().optional(),
+  emptyRetryUsed: z.boolean().optional(),
+  emptyRetryPending: z.boolean().optional(),
   files: z.array(aiJsonValueSchema).max(8).optional(),
   prefixId: z.string().max(128).optional(),
   policyKey: z.string().regex(/^[a-f0-9]{64}$/),
@@ -2905,7 +2921,109 @@ export class AiService implements AiTelegramPort {
             checkpoint.results.push({
               id: call.id,
               name: call.name,
+              ...(call.providerName ? { providerName: call.providerName } : {}),
               result: { status: 'rejected', error: { code: 'AI_TOOL_LIMIT' }, note: 'Tool call budget reached for this run. Summarize gathered results and answer now.' },
+            });
+            checkpoint.toolIndex += 1;
+            this.save(active, 'running');
+            continue;
+          }
+          if (call.invalidArguments) {
+            this.options.logger?.warn({
+              event: 'ai.tool.invalid_arguments',
+              component: 'ai',
+              stage: 'tool',
+              steps: checkpoint.steps,
+              detail: `${call.invalidArguments}:${call.name}`,
+            });
+            checkpoint.results.push({
+              id: call.id,
+              name: call.name,
+              ...(call.providerName ? { providerName: call.providerName } : {}),
+              result: {
+                status: 'rejected',
+                error: { code: 'INVALID_INPUT' },
+                note: call.invalidArguments === 'tool_args_json'
+                  ? 'Tool arguments were not valid JSON. Fix the JSON syntax and retry the tool call.'
+                  : 'Tool arguments must be a JSON object matching the tool schema. Retry with a valid JSON object.',
+              },
+            });
+            checkpoint.toolIndex += 1;
+            this.save(active, 'running');
+            continue;
+          }
+          if (call.unadvertised) {
+            const loadedList = checkpoint.loadedTools ? [...checkpoint.loadedTools] : [];
+            const loadedSet = new Set(loadedList);
+            const lookupDeferred = new Map<string, string>();
+            for (const def of prefix.tools) {
+              if (!deferredSet.has(def.id)) continue;
+              lookupDeferred.set(def.id, def.id);
+              lookupDeferred.set(def.id.replaceAll('.', '_'), def.id);
+              lookupDeferred.set(providerToolName(def.id), def.id);
+            }
+            const activeAliasLookup = new Map<string, string>();
+            for (const def of resolveActiveTools()) {
+              activeAliasLookup.set(def.id, def.id);
+              activeAliasLookup.set(def.id.replaceAll('.', '_'), def.id);
+            }
+            const trimmedName = call.name.trim();
+            const deferredId = lookupDeferred.get(trimmedName);
+            const activeId = activeAliasLookup.get(trimmedName);
+            let rejection: Record<string, AiJsonValue>;
+            if (deferredId && !loadedSet.has(deferredId)) {
+              loadedSet.add(deferredId);
+              loadedList.push(deferredId);
+              checkpoint.loadedTools = loadedList;
+              const advertisedName = providerToolName(deferredId);
+              this.options.logger?.warn({
+                event: 'ai.tool.unadvertised',
+                component: 'ai',
+                stage: 'tool',
+                steps: checkpoint.steps,
+                detail: `auto_loaded:${deferredId}`,
+              });
+              rejection = {
+                status: 'rejected',
+                error: { code: 'TOOL_NOT_LOADED' },
+                autoLoaded: { id: deferredId, toolName: advertisedName },
+                note: `Tool "${deferredId}" was deferred and has now been automatically loaded into your active tools. Inspect its schema and call "${advertisedName}" in your next step.`,
+              };
+            } else if (activeId || (deferredId && loadedSet.has(deferredId))) {
+              const resolvedActive = activeId ?? deferredId!;
+              const advertisedName = providerToolName(resolvedActive);
+              this.options.logger?.warn({
+                event: 'ai.tool.unadvertised',
+                component: 'ai',
+                stage: 'tool',
+                steps: checkpoint.steps,
+                detail: `alias:${resolvedActive}`,
+              });
+              rejection = {
+                status: 'rejected',
+                error: { code: 'TOOL_UNADVERTISED' },
+                activeTool: { id: resolvedActive, toolName: advertisedName },
+                note: `Tool "${resolvedActive}" is already active under function name "${advertisedName}". Call "${advertisedName}" directly in your next step.`,
+              };
+            } else {
+              this.options.logger?.warn({
+                event: 'ai.tool.unadvertised',
+                component: 'ai',
+                stage: 'tool',
+                steps: checkpoint.steps,
+                detail: 'unknown',
+              });
+              rejection = {
+                status: 'rejected',
+                error: { code: 'TOOL_UNADVERTISED' },
+                note: `Tool "${call.name}" is not available in this run. Only call tools currently advertised in your tool definitions${deferredSet.size ? ' (or load an authorized deferred tool via ai.tools.load)' : ''}.`,
+              };
+            }
+            checkpoint.results.push({
+              id: call.id,
+              name: call.name,
+              ...(call.providerName ? { providerName: call.providerName } : {}),
+              result: rejection,
             });
             checkpoint.toolIndex += 1;
             this.save(active, 'running');
@@ -3021,7 +3139,8 @@ export class AiService implements AiTelegramPort {
           this.acceptToolResult(active, call, result);
           activeTool = undefined;
         }
-        if (++checkpoint.steps > requestLimit) throw new AppError('AI_TOOL_LIMIT');
+        const recoveryStepAllowance = (checkpoint.limitRecoveryUsed ? 1 : 0) + (checkpoint.emptyRetryUsed ? 1 : 0);
+        if (++checkpoint.steps > requestLimit + recoveryStepAllowance) throw new AppError('AI_TOOL_LIMIT');
         if (checkpoint.steps > 1) {
           await this.delivery!.status?.(target, { phase: 'generating' }, active.controller.signal).catch(() => undefined);
         }
@@ -3043,17 +3162,23 @@ export class AiService implements AiTelegramPort {
         const contextBudget = Math.max(1024, Math.min(hardwareContextBytes, effectiveInputBytes - protocolOverhead));
         const { inlineImageTransport } = await import('./providers.js');
         const inlineTextFiles = selection.provider.protocol === 'openai-chat-completions' || inlineImageTransport(profile) || !selection.preset.inputCapabilities.includes('document');
-        const messages = checkpoint.native
+        const emptyRetryNudge = Boolean(checkpoint.emptyRetryPending);
+        const baseMessages = checkpoint.native
           ? await this.toolMediaMessages(active, selection, workSignal)
           : await this.initialMessages(active, contextBudget, inlineTextFiles);
+        const messages = emptyRetryNudge
+          ? [...baseMessages, { role: 'user' as const, content: [{ type: 'text' as const, text: 'Your previous reply had no visible text. Provide your complete final answer to the user now based on the gathered results.' }] }]
+          : baseMessages;
+        if (emptyRetryNudge) checkpoint.emptyRetryPending = undefined;
         const toolBudgetExhausted = tools.length > 0 && checkpoint.calls >= selection.preset.budget.maxToolCalls;
+        const forceNoTools = toolBudgetExhausted || (tools.length > 0 && emptyRetryNudge);
         const providerToolResults = checkpoint.native
           ? checkpoint.results.map((result, index) => {
             const isLast = index === checkpoint.results.length - 1;
             const payload = toolBudgetExhausted && isLast && result.result && typeof result.result === 'object' && !Array.isArray(result.result)
               ? { ...result.result, _notice: 'Tool call budget reached for this run. Do not call any more tools; provide your complete final answer based on the gathered results.' }
               : result.result;
-            return { ...result, name: providerToolName(result.name), result: payload };
+            return { id: result.id, name: result.providerName ?? providerToolName(result.name), result: payload };
           }) as ProviderToolResult[]
           : undefined;
         const cacheKey = `misaka_${createHash('sha256').update(`${aiScopeId(active.scope)}:${active.run.conversationId}:${selection.preset.id}`).digest('hex').slice(0, 32)}`;
@@ -3061,11 +3186,12 @@ export class AiService implements AiTelegramPort {
           || Boolean((checkpoint.native as { files?: unknown[] } | undefined)?.files?.length);
         const request: GenerationRequest = { system: prefix.system, messages, tools, cacheKey,
           ...(toolCatalogDigest ? { toolCatalogDigest } : {}),
+          ...(tools.length > 0 ? { allowUnadvertisedTools: true } : {}),
           ...(configuredInput !== undefined ? { maxInputTokens: configuredInput } : hasMedia ? { maxInputTokens: MAX_AI_INPUT_TOKENS } : {}),
           ...(configuredOutput !== undefined ? { maxOutputTokens: configuredOutput } : {}),
           ...(checkpoint.native ? { continuation: checkpoint.native as unknown as NativeContinuation,
             toolResults: providerToolResults } : {}),
-          ...(toolBudgetExhausted ? { toolChoice: 'none' as const } : {}) };
+          ...(forceNoTools ? { toolChoice: 'none' as const } : {}) };
         this.save(active, 'running');
         stepStartedAt = this.now();
         const generated = await provider.generate(request, { signal: workSignal,
@@ -3101,14 +3227,56 @@ export class AiService implements AiTelegramPort {
         checkpoint.outputTokens += generated.usage.outputTokens ?? 0;
         if (generated.toolCalls.length) {
           const remainingCalls = selection.preset.budget.maxToolCalls - checkpoint.calls;
-          if (remainingCalls <= 0) throw new AppError('AI_TOOL_LIMIT');
           if (!generated.continuation) throw new AppError('INVALID_OUTPUT');
+          if (remainingCalls <= 0) {
+            if (checkpoint.limitRecoveryUsed) throw new AppError('AI_TOOL_LIMIT');
+            checkpoint.limitRecoveryUsed = true;
+            this.options.logger?.warn({
+              event: 'ai.tool.limit_recovery',
+              component: 'ai',
+              stage: 'tool',
+              steps: checkpoint.steps,
+              toolCalls: checkpoint.calls,
+            });
+            checkpoint.native = json(generated.continuation, detectHardwareProfile().aiMaxContinuationBytes);
+            checkpoint.pending = generated.toolCalls.map(call => {
+              const name = toolNames.get(call.name);
+              return {
+                id: call.id,
+                name: name ?? call.name,
+                ...(name ? {} : { providerName: call.name }),
+                arguments: {},
+                skippedByLimit: true,
+              };
+            });
+            checkpoint.results = []; checkpoint.toolIndex = 0;
+            this.save(active, 'running'); continue;
+          }
           const allowedCount = Math.min(remainingCalls, generated.toolCalls.length);
           checkpoint.calls += allowedCount;
           checkpoint.native = json(generated.continuation, detectHardwareProfile().aiMaxContinuationBytes);
           checkpoint.pending = generated.toolCalls.map((call, index) => {
             const name = toolNames.get(call.name);
-            if (!name) throw new AppError('FORBIDDEN');
+            if (!name) {
+              return {
+                id: call.id,
+                name: call.name,
+                providerName: call.name,
+                unadvertised: true,
+                ...(call.invalidArguments ? { invalidArguments: call.invalidArguments } : {}),
+                arguments: {},
+                ...(index >= allowedCount ? { skippedByLimit: true } : {}),
+              };
+            }
+            if (call.invalidArguments) {
+              return {
+                id: call.id,
+                name,
+                invalidArguments: call.invalidArguments,
+                arguments: {},
+                ...(index >= allowedCount ? { skippedByLimit: true } : {}),
+              };
+            }
             return {
               ...call,
               name,
@@ -3121,6 +3289,20 @@ export class AiService implements AiTelegramPort {
         }
         const deliveredCandidate = sanitizeAssistantOutput(generated.text, { group: !active.scope.ownerId });
         if (!deliveredCandidate.trim() && !(generated.artifacts?.length) && !(active.deliveredFiles) && !active.deliveredChoices) {
+          if (!checkpoint.emptyRetryUsed && generated.continuation) {
+            checkpoint.emptyRetryUsed = true;
+            checkpoint.emptyRetryPending = true;
+            this.options.logger?.warn({
+              event: 'ai.empty_reply.retry',
+              component: 'ai',
+              stage: 'generate',
+              steps: checkpoint.steps,
+              toolCalls: checkpoint.calls,
+            });
+            checkpoint.native = json(generated.continuation, detectHardwareProfile().aiMaxContinuationBytes);
+            checkpoint.pending = []; checkpoint.results = []; checkpoint.toolIndex = 0;
+            this.save(active, 'running'); continue;
+          }
           throw new AppError('AI_RESPONSE_INCOMPLETE');
         }
         await this.finishDelivery(active, generated, compactReasoningSummary(runReasoning));

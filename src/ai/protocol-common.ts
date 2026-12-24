@@ -69,22 +69,42 @@ function sanitizeSchemaNode(value: unknown): unknown {
 export function cleanToolSchema(schema: Record<string, unknown>): Record<string, unknown> {
   return sanitizeSchemaNode(schema) as Record<string, unknown>;
 }
-export function argumentsObject(value: unknown, context: ProtocolContext): Record<string, unknown> {
+export function tryArgumentsObject(
+  value: unknown,
+  context: ProtocolContext,
+  allowInvalid = false,
+): { ok: true; value: Record<string, unknown> } | { ok: false; reason: 'tool_args_json' | 'tool_args_object' } {
   if (typeof value === 'string') {
     if (Buffer.byteLength(value) > context.limits.toolArgumentsBytes) throw new AiProtocolError('TOO_LARGE');
     try { value = value.trim() ? JSON.parse(value) as unknown : {}; }
-    catch { throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', 'tool_args_json'); }
+    catch {
+      if (allowInvalid) return { ok: false, reason: 'tool_args_json' };
+      throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', 'tool_args_json');
+    }
   }
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', 'tool_args_object');
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    if (allowInvalid) return { ok: false, reason: 'tool_args_object' };
+    throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', 'tool_args_object');
+  }
   const result = value as Record<string, unknown>;
   boundedJson(result, context.limits.toolArgumentsBytes);
-  return result;
+  return { ok: true, value: result };
+}
+export function argumentsObject(value: unknown, context: ProtocolContext): Record<string, unknown> {
+  const parsed = tryArgumentsObject(value, context, false);
+  if (!parsed.ok) throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', parsed.reason);
+  return parsed.value;
 }
 export class OutputCollector {
   text = ''; textBytes = 0; artifactBytes = 0;
   calls: ProviderToolCall[] = []; artifacts: GeneratedArtifact[] = [];
   usage: GenerationUsage = { billable: 'unknown' };
-  constructor(readonly context: ProtocolContext, readonly options: GenerationOptions, readonly toolNames: Set<string>) {}
+  constructor(
+    readonly context: ProtocolContext,
+    readonly options: GenerationOptions,
+    readonly toolNames: Set<string>,
+    readonly allowUnadvertised = false,
+  ) {}
   async append(value: unknown): Promise<void> {
     const text = string(value);
     if (!text) return;
@@ -100,10 +120,20 @@ export class OutputCollector {
     this.options.signal.throwIfAborted();
     await this.options.onReasoning?.(text, this.options.signal);
   }
-  call(id: unknown, name: unknown, args: unknown): void {
-    const call = { id: string(id), name: string(name), arguments: argumentsObject(args, this.context) };
+  call(id: unknown, name: unknown, args: unknown, invalidReason?: 'tool_args_json' | 'tool_args_object'): void {
+    const parsed = invalidReason
+      ? { ok: false as const, reason: invalidReason }
+      : tryArgumentsObject(args, this.context, this.allowUnadvertised);
+    const call: ProviderToolCall = {
+      id: string(id),
+      name: string(name),
+      arguments: parsed.ok ? parsed.value : {},
+      ...(parsed.ok ? {} : { invalidArguments: parsed.reason }),
+    };
     if (!/^[\x21-\x7e]{1,256}$/.test(call.id)) throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', 'tool_call_id');
-    if (!this.toolNames.has(call.name)) throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', 'tool_unadvertised');
+    if (!this.toolNames.has(call.name) && (!this.allowUnadvertised || !/^[\x21-\x7e]{1,128}$/.test(call.name))) {
+      throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', 'tool_unadvertised');
+    }
     if (this.calls.some(item => item.id === call.id)) throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', 'tool_call_duplicate');
     if (this.calls.length >= this.context.limits.toolCalls) throw new AiProtocolError('TOO_LARGE');
     this.calls.push(call);
