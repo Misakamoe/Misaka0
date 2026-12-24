@@ -698,7 +698,12 @@ export function BackupPanel({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: s
               />
             </div>
             <div>
-              <label htmlFor="backup-webdav-password">{t('backup.webdav.password')}</label>
+              <label className="field-label-row" htmlFor="backup-webdav-password">
+                <span>{t('backup.webdav.password')}</span>
+                <span className={`state-badge ${webdav.hasPassword ? 'state-running' : ''}`}>
+                  {t(webdav.hasPassword ? 'moduleConfig.providerSource.saved' : 'moduleConfig.providerSource.none')}
+                </span>
+              </label>
               <div className="ai-pill-row secret-input-row">
                 <input
                   id="backup-webdav-password"

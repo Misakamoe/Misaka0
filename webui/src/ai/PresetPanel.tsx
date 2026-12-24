@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { defaultPresetTools, isSpecialistPreset, aiInteractiveBudget, MAX_AI_INPUT_TOKENS, MAX_AI_OUTPUT_TOKENS, type AiPreset, type AiReasoningEffort, type AiSettings } from '../../../shared/schemas/ai';
 import { aiProviderModelsResultSchema } from '../../../shared/schemas/ai-admin';
 import { errorCode, query, uniqueSuffixedId } from '../api';
+import { ConfirmDialog } from '../ConfirmDialog';
 import { MiuixSelect } from '../MiuixSelect';
 import { NumberInput } from '../NumberInput';
 import { SubpageHeader, useCaptureSubpageScroll } from '../Subpage';
@@ -43,7 +44,7 @@ export function PresetPanel({
   settings: AiSettings;
   disabled: boolean;
   onDirty(dirty: boolean): void;
-  onSave(next: AiSettings): Promise<void>;
+  onSave(next: AiSettings, autoConfirm?: boolean): Promise<void>;
 }) {
   const { t } = useTranslation();
   const captureScroll = useCaptureSubpageScroll();
@@ -68,28 +69,47 @@ export function PresetPanel({
   const [loadingModels, setLoadingModels] = useState(false);
   const [modelsNotice, setModelsNotice] = useState<string>();
   const [formError, setFormError] = useState<string>();
+  const [initialSnapshot, setInitialSnapshot] = useState('');
+  const [deletingPreset, setDeletingPreset] = useState<AiPreset>();
 
-  useEffect(() => { onDirty(editing !== null); }, [editing, onDirty]);
+  const currentSnapshot = JSON.stringify({
+    id, providerId, model, system, inputs, outputs,
+    maxInputTokensText, maxOutputTokensText, maxToolCalls, maxDurationSec,
+    chatTokenLimit, reasoningEffort, callable, callableDescription,
+  });
+  const presetDirty = Boolean(editing !== null && currentSnapshot !== initialSnapshot);
+
+  useEffect(() => { onDirty(presetDirty); }, [presetDirty, onDirty]);
 
   function startNew() {
     captureScroll();
     const defaultProvider = settings.providers[0];
     const budget = aiInteractiveBudget();
+    const nextId = uniquePresetId('default', settings.presets);
+    const nextProviderId = defaultProvider?.id ?? '';
+    const nextInText = formatTokenCount(budget.maxInputTokens);
+    const nextOutText = formatTokenCount(budget.maxOutputTokens);
+    const nextDurationSec = Math.round(budget.maxDurationMs / 1000);
     setEditing('new');
-    setId(uniquePresetId('default', settings.presets));
-    setProviderId(defaultProvider?.id ?? '');
+    setId(nextId);
+    setProviderId(nextProviderId);
     setModelsByProvider({});
     setSystem('');
     setInputs(['text']);
     setOutputs(['text']);
-    setMaxInputTokensText(formatTokenCount(budget.maxInputTokens));
-    setMaxOutputTokensText(formatTokenCount(budget.maxOutputTokens));
+    setMaxInputTokensText(nextInText);
+    setMaxOutputTokensText(nextOutText);
     setMaxToolCalls(budget.maxToolCalls);
-    setMaxDurationSec(Math.round(budget.maxDurationMs / 1000));
+    setMaxDurationSec(nextDurationSec);
     setChatTokenLimit('');
     setReasoningEffort('');
     setCallable(false);
     setCallableDescription('');
+    setInitialSnapshot(JSON.stringify({
+      id: nextId, providerId: nextProviderId, model: '', system: '', inputs: ['text'], outputs: ['text'],
+      maxInputTokensText: nextInText, maxOutputTokensText: nextOutText, maxToolCalls: budget.maxToolCalls,
+      maxDurationSec: nextDurationSec, chatTokenLimit: '', reasoningEffort: '', callable: false, callableDescription: '',
+    }));
     setAvailableModels([]);
     setModelsNotice(undefined);
     setFormError(undefined);
@@ -97,21 +117,37 @@ export function PresetPanel({
 
   function startEdit(preset: AiPreset) {
     captureScroll();
+    const nextInText = formatTokenCount(preset.budget.maxInputTokens);
+    const nextOutText = formatTokenCount(preset.budget.maxOutputTokens);
+    const nextDurationSec = Math.round(preset.budget.maxDurationMs / 1000);
+    const nextSystem = preset.system ?? '';
+    const nextInputs = [...preset.inputCapabilities];
+    const nextOutputs = [...preset.outputCapabilities];
+    const nextChatTokenLimit = preset.chatTokenLimit ?? '';
+    const nextReasoningEffort = preset.reasoningEffort ?? '';
+    const nextCallable = Boolean(preset.callable);
+    const nextCallableDesc = preset.callableDescription ?? '';
     setEditing(preset.id);
     setId(preset.id);
     setProviderId(preset.providerId);
     setModelsByProvider({ [preset.providerId]: preset.model });
-    setSystem(preset.system ?? '');
-    setInputs([...preset.inputCapabilities]);
-    setOutputs([...preset.outputCapabilities]);
-    setMaxInputTokensText(formatTokenCount(preset.budget.maxInputTokens));
-    setMaxOutputTokensText(formatTokenCount(preset.budget.maxOutputTokens));
+    setSystem(nextSystem);
+    setInputs(nextInputs);
+    setOutputs(nextOutputs);
+    setMaxInputTokensText(nextInText);
+    setMaxOutputTokensText(nextOutText);
     setMaxToolCalls(preset.budget.maxToolCalls);
-    setMaxDurationSec(Math.round(preset.budget.maxDurationMs / 1000));
-    setChatTokenLimit(preset.chatTokenLimit ?? '');
-    setReasoningEffort(preset.reasoningEffort ?? '');
-    setCallable(Boolean(preset.callable));
-    setCallableDescription(preset.callableDescription ?? '');
+    setMaxDurationSec(nextDurationSec);
+    setChatTokenLimit(nextChatTokenLimit);
+    setReasoningEffort(nextReasoningEffort);
+    setCallable(nextCallable);
+    setCallableDescription(nextCallableDesc);
+    setInitialSnapshot(JSON.stringify({
+      id: preset.id, providerId: preset.providerId, model: preset.model, system: nextSystem,
+      inputs: nextInputs, outputs: nextOutputs, maxInputTokensText: nextInText, maxOutputTokensText: nextOutText,
+      maxToolCalls: preset.budget.maxToolCalls, maxDurationSec: nextDurationSec, chatTokenLimit: nextChatTokenLimit,
+      reasoningEffort: nextReasoningEffort, callable: nextCallable, callableDescription: nextCallableDesc,
+    }));
     setAvailableModels([]);
     setModelsNotice(undefined);
     setFormError(undefined);
@@ -233,7 +269,7 @@ export function PresetPanel({
     const nextSettings: AiSettings = { ...settings, presets: nextPresets, grants: nextGrants };
     if (nextDefault) nextSettings.defaultPresetId = nextDefault;
     else delete nextSettings.defaultPresetId;
-    await onSave(nextSettings).catch(failure => {
+    await onSave(nextSettings, true).catch(failure => {
       setFormError(t(`common:errors.${errorCode(failure)}`));
     });
   }
@@ -358,11 +394,12 @@ export function PresetPanel({
 
         {(() => {
           const presetReady = Boolean(id.trim() && providerId.trim() && model.trim());
-          return <div className="form-footer" data-dirty={presetReady ? 'true' : undefined}>
-            <span className="help">{presetReady ? t('state.unsaved') : ''}</span>
+          const showDirty = presetDirty && presetReady;
+          return <div className="form-footer" data-dirty={showDirty ? 'true' : undefined}>
+            <span className="help">{showDirty ? t('state.unsaved') : ''}</span>
             <div className="ai-pill-row">
               <button type="button" disabled={disabled} onClick={closeEditor}>{t('common:actions.cancel')}</button>
-              <button type="submit" className="primary" disabled={disabled}>{t('common:actions.save')}</button>
+              <button type="submit" className="primary" disabled={disabled || !presetDirty}>{t('common:actions.save')}</button>
             </div>
           </div>;
         })()}
@@ -397,7 +434,7 @@ export function PresetPanel({
             <div className="ai-overview-actions">
               {!isPrimary && <button type="button" disabled={disabled} onClick={() => void setPrimaryPreset(preset.id)}>{t('ai.presets.setPrimary')}</button>}
               <button type="button" disabled={disabled} onClick={() => startEdit(preset)}>{t('ai.providers.edit')}</button>
-              <button type="button" className="danger-text" disabled={disabled} onClick={() => void removePreset(preset)}>{t('common:actions.delete')}</button>
+              <button type="button" className="danger-text" disabled={disabled} onClick={() => setDeletingPreset(preset)}>{t('common:actions.delete')}</button>
             </div>
           </div>
           <div className="ai-card-meta">
@@ -410,5 +447,15 @@ export function PresetPanel({
         </article>;
       })}
     </div>}
+    {deletingPreset && <ConfirmDialog
+      title={t('moduleConfig.confirmDeleteTitle')}
+      confirm={t('common:actions.delete')}
+      danger
+      busy={disabled}
+      onCancel={() => setDeletingPreset(undefined)}
+      onConfirm={() => { const target = deletingPreset; setDeletingPreset(undefined); void removePreset(target); }}
+    >
+      <p>{t('moduleConfig.confirmDeleteItem', { item: deletingPreset.id })}</p>
+    </ConfirmDialog>}
   </section>;
 }

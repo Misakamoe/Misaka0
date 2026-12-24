@@ -9,7 +9,6 @@ export interface AiToolPickerState {
   loading: boolean;
   error?: ErrorCode;
   searchConfigured: boolean;
-  reload(): void;
 }
 
 const groupOrder = [
@@ -91,7 +90,6 @@ export function AiToolSelector({ id, value, onChange, disabled, state }: AiToolS
     <div className="ai-tool-search">
       <div><label htmlFor={`${id}-search`}>{t('ai.toolPicker.search')}</label>
         <input id={`${id}-search`} type="search" value={search} onChange={event => setSearch(event.target.value)} autoComplete="off" /></div>
-      <button type="button" disabled={locked || state?.loading || !state} onClick={() => state?.reload()}>{t('ai.toolPicker.reload')}</button>
     </div>
     <div className="ai-tool-selection">
       <label><input type="checkbox" checked={selectedOnly} onChange={event => setSelectedOnly(event.target.checked)} />{t('ai.toolPicker.selectedOnly')}</label>

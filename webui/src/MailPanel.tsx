@@ -537,7 +537,7 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
                       value={webhookSecret}
                       maxLength={256}
                       disabled={busy}
-                      placeholder={config.hasWebhookSecret ? t('moduleConfig.mail.secretSaved') : ''}
+                      placeholder={config.hasWebhookSecret ? t('moduleConfig.providerKeepPlaceholder') : ''}
                       onChange={e => { setWebhookSecret(e.target.value); setSaved(false); }}
                     />
                     <button type="button" disabled={busy} onClick={() => { setWebhookSecret(generateHexSecret(24)); setSaved(false); }}>

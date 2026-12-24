@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AiCredentialChange, AiCredentialState, AiEnvVar, AiSettings } from '../../../shared/schemas/ai';
 import { ConfirmDialog } from '../ConfirmDialog';
-import { ModalDialog } from '../ModalDialog';
+import { SubpageHeader, useCaptureSubpageScroll } from '../Subpage';
+import { TransientStatus } from '../TransientStatus';
 
 const ENV_NAME_RE = /^[A-Z][A-Z0-9_]{0,63}$/;
 const HOST_RE = /^(\*\.)?[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/;
@@ -21,24 +22,37 @@ export function EnvVarPanel({
   disabled: boolean;
   clearSensitive: boolean;
   onDirty(dirty: boolean): void;
-  onSave(next: AiSettings, credentials?: AiCredentialChange[]): Promise<void>;
+  onSave(next: AiSettings, credentials?: AiCredentialChange[], autoConfirm?: boolean): Promise<void>;
 }) {
   const { t } = useTranslation();
+  const captureScroll = useCaptureSubpageScroll();
   const list = settings.envVars ?? [];
   const credMap = new Map(credentials.map(item => [item.ref, item]));
   const [search, setSearch] = useState('');
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [initialDraftJson, setInitialDraftJson] = useState('');
   const [formError, setFormError] = useState<string>();
   const [deleteTarget, setDeleteTarget] = useState<AiEnvVar>();
 
+  const draftDirty = Boolean(draft && JSON.stringify(draft) !== initialDraftJson);
+
   useEffect(() => { if (clearSensitive) setDraft(d => d ? { ...d, value: '' } : null); }, [clearSensitive]);
-  useEffect(() => { onDirty(draft !== null); }, [draft, onDirty]);
+  useEffect(() => { onDirty(draftDirty); }, [draftDirty, onDirty]);
 
   const openEditor = (item?: AiEnvVar) => {
+    captureScroll();
     setFormError(undefined);
-    setDraft(item
+    const next: Draft = item
       ? { mode: item.name, name: item.name, value: '', description: item.description ?? '', hosts: (item.allowedHosts ?? []).join(', '), enabled: item.enabled }
-      : { mode: 'new', name: '', value: '', description: '', hosts: '', enabled: true });
+      : { mode: 'new', name: '', value: '', description: '', hosts: '', enabled: true };
+    setInitialDraftJson(JSON.stringify(next));
+    setDraft(next);
+  };
+
+  const closeEditor = () => {
+    setDraft(null);
+    setInitialDraftJson('');
+    setFormError(undefined);
   };
 
   async function submitForm(event: React.FormEvent) {
@@ -63,8 +77,68 @@ export function EnvVarPanel({
     const nextList = isNew ? [...list, entry] : list.map(item => item.name === draft.mode ? entry : item);
     try {
       await onSave({ ...settings, envVars: nextList }, secret ? [{ operation: 'replace', ref, value: secret }] : undefined);
-      setDraft(null);
+      closeEditor();
     } catch {}
+  }
+
+  if (draft) {
+    const isNew = draft.mode === 'new';
+    const existing = isNew ? undefined : list.find(item => item.name === draft.mode);
+    const hasSavedValue = Boolean(existing && credMap.get(existing.credentialRef)?.hasValue);
+    const draftReady = Boolean(draft.name.trim() && (draft.value.trim() || hasSavedValue));
+    const showDirty = draftDirty && draftReady;
+    const title = isNew ? t('ai.envVars.createTitle') : t('ai.envVars.editTitle', { name: draft.mode });
+    return <section aria-label={title}>
+      <SubpageHeader title={title} disabled={disabled} onBack={closeEditor} />
+      {formError && <TransientStatus variant="error" onDismiss={() => setFormError(undefined)}>{formError}</TransientStatus>}
+      <form className="ai-form-card" noValidate onSubmit={e => void submitForm(e)}>
+        <div className="ai-form-grid">
+          <div>
+            <label htmlFor="ai-env-name">{t('ai.envVars.name')}</label>
+            <input id="ai-env-name" className="mono" type="text" maxLength={64} value={draft.name} disabled={disabled || !isNew}
+              autoFocus={isNew}
+              placeholder="GITHUB_TOKEN" autoComplete="off" autoCapitalize="characters" spellCheck={false}
+              onChange={e => setDraft({ ...draft, name: e.target.value })}
+              onBlur={e => setDraft({ ...draft, name: e.target.value.trim().toUpperCase() })} />
+            <p className="help">{t('ai.envVars.nameHelp')}</p>
+          </div>
+          <div>
+            <label className="field-label-row" htmlFor="ai-env-value">
+              <span>{t('ai.envVars.value')}</span>
+              <span className={`state-badge ${hasSavedValue ? 'state-running' : ''}`}>
+                {t(hasSavedValue ? 'moduleConfig.providerSource.saved' : 'moduleConfig.providerSource.none')}
+              </span>
+            </label>
+            <input id="ai-env-value" type="password" value={draft.value} disabled={disabled} autoComplete="new-password"
+              autoFocus={!isNew}
+              placeholder={t(hasSavedValue ? 'moduleConfig.providerKeepPlaceholder' : 'ai.envVars.valuePlaceholder')}
+              onChange={e => setDraft({ ...draft, value: e.target.value })} />
+          </div>
+          <div className="full">
+            <label htmlFor="ai-env-desc">{t('ai.envVars.description')}</label>
+            <input id="ai-env-desc" type="text" maxLength={200} value={draft.description} disabled={disabled}
+              placeholder={t('ai.envVars.descriptionPlaceholder')} onChange={e => setDraft({ ...draft, description: e.target.value })} />
+          </div>
+          <div className="full">
+            <label htmlFor="ai-env-hosts">{t('ai.envVars.allowedHosts')}</label>
+            <input id="ai-env-hosts" className="mono" type="text" value={draft.hosts} disabled={disabled}
+              placeholder="api.github.com, *.example.com" onChange={e => setDraft({ ...draft, hosts: e.target.value })} />
+            <p className="help">{t('ai.envVars.allowedHostsHelp')}</p>
+          </div>
+          <div className="full"><div className="ai-check-row"><label>
+            <input type="checkbox" checked={draft.enabled} disabled={disabled} onChange={e => setDraft({ ...draft, enabled: e.target.checked })} />
+            {t('ai.envVars.enabled')}
+          </label></div></div>
+        </div>
+        <div className="form-footer" data-dirty={showDirty ? 'true' : undefined}>
+          <span className="help">{showDirty ? t('state.unsaved') : ''}</span>
+          <div className="ai-pill-row">
+            <button type="button" disabled={disabled} onClick={closeEditor}>{t('common:actions.cancel')}</button>
+            <button type="submit" className="primary" disabled={disabled || !draftDirty}>{t('common:actions.save')}</button>
+          </div>
+        </div>
+      </form>
+    </section>;
   }
 
   const needle = search.trim().toLowerCase();
@@ -85,54 +159,6 @@ export function EnvVarPanel({
         <button type="button" className="primary" disabled={disabled || list.length >= 64} onClick={() => openEditor()}>{t('ai.envVars.add')}</button>
       </div>
     </div>
-
-    {draft && <ModalDialog
-      title={draft.mode === 'new' ? t('ai.envVars.createTitle') : t('ai.envVars.editTitle', { name: draft.mode })}
-      wide
-      busy={disabled}
-      onClose={() => { setDraft(null); setFormError(undefined); }}
-      onSubmit={e => void submitForm(e)}
-      footer={<>
-        <button type="button" disabled={disabled} onClick={() => { setDraft(null); setFormError(undefined); }}>{t('common:actions.cancel')}</button>
-        <button type="submit" className="primary" disabled={disabled}>{t('common:actions.save')}</button>
-      </>}
-    >
-      {formError && <p className="notice error" role="alert">{formError}</p>}
-      <div className="ai-form-grid">
-        <div>
-          <label htmlFor="ai-env-name">{t('ai.envVars.name')}</label>
-          <input id="ai-env-name" className="mono" type="text" maxLength={64} value={draft.name} disabled={disabled || draft.mode !== 'new'}
-            autoFocus={draft.mode === 'new'}
-            placeholder="GITHUB_TOKEN" autoComplete="off" autoCapitalize="characters" spellCheck={false}
-            onChange={e => setDraft({ ...draft, name: e.target.value })}
-            onBlur={e => setDraft({ ...draft, name: e.target.value.trim().toUpperCase() })} />
-          <p className="help">{t('ai.envVars.nameHelp')}</p>
-        </div>
-        <div>
-          <label htmlFor="ai-env-value">{t('ai.envVars.value')}</label>
-          <input id="ai-env-value" type="password" value={draft.value} disabled={disabled} autoComplete="new-password"
-            autoFocus={draft.mode !== 'new'}
-            placeholder={t(draft.mode === 'new' ? 'ai.envVars.valuePlaceholder' : 'ai.envVars.valueKeepPlaceholder')}
-            onChange={e => setDraft({ ...draft, value: e.target.value })} />
-          <p className="help">{t('ai.writeOnly')}</p>
-        </div>
-        <div className="full">
-          <label htmlFor="ai-env-desc">{t('ai.envVars.description')}</label>
-          <input id="ai-env-desc" type="text" maxLength={200} value={draft.description} disabled={disabled}
-            placeholder={t('ai.envVars.descriptionPlaceholder')} onChange={e => setDraft({ ...draft, description: e.target.value })} />
-        </div>
-        <div className="full">
-          <label htmlFor="ai-env-hosts">{t('ai.envVars.allowedHosts')}</label>
-          <input id="ai-env-hosts" className="mono" type="text" value={draft.hosts} disabled={disabled}
-            placeholder="api.github.com, *.example.com" onChange={e => setDraft({ ...draft, hosts: e.target.value })} />
-          <p className="help">{t('ai.envVars.allowedHostsHelp')}</p>
-        </div>
-        <div className="full"><div className="ai-check-row"><label>
-          <input type="checkbox" checked={draft.enabled} disabled={disabled} onChange={e => setDraft({ ...draft, enabled: e.target.checked })} />
-          {t('ai.envVars.enabled')}
-        </label></div></div>
-      </div>
-    </ModalDialog>}
 
     {!visible.length ? <div className="empty-state"><p>{t('ai.envVars.empty')}</p></div> : <div className="ai-card-list">
       {visible.map(item => {
@@ -167,7 +193,7 @@ export function EnvVarPanel({
         const target = deleteTarget; setDeleteTarget(undefined);
         const nextList = list.filter(i => i.name !== target.name);
         const changes: AiCredentialChange[] = target.credentialRef.startsWith('vault:') ? [{ operation: 'delete', ref: target.credentialRef }] : [];
-        void onSave({ ...settings, envVars: nextList.length ? nextList : undefined }, changes.length ? changes : undefined).catch(() => {});
+        void onSave({ ...settings, envVars: nextList.length ? nextList : undefined }, changes.length ? changes : undefined, true).catch(() => {});
       }}><p>{t('ai.envVars.deleteHelp', { name: deleteTarget.name })}</p></ConfirmDialog>}
   </section>;
 }

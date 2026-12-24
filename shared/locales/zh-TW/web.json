@@ -1,7 +1,7 @@
 {
   "shuo": {
     "name": "說說動態",
-    "description": "透過私聊 /shuo 發布與管理 GitHub 說說 JSON",
+    "description": "私聊 /shuo 發布與管理 GitHub 說說",
     "fields": {
       "enabled": "啟用發佈",
       "repository": "GitHub 儲存庫（owner/repo）",
@@ -11,7 +11,7 @@
       "avatar": "預設頭像 HTTPS 網址",
       "githubToken": "GitHub Token",
       "githubTokenPlaceholder": "Fine-grained PAT（僅需目標倉庫 Contents 讀寫權限）",
-      "githubTokenHelp": "加密儲存於本機，留空保持不變；亦可透過環境變數 MISAKA_SHUO_GITHUB_TOKEN 提供"
+      "githubTokenHelp": "本機加密儲存，亦可透過 MISAKA_SHUO_GITHUB_TOKEN 提供"
     }
   },
   "subconv": {
@@ -24,11 +24,11 @@
   },
   "weather": {
     "name": "天氣查詢",
-    "description": "查詢天氣與預報，支援設定私聊預設城市（/weather）"
+    "description": "查詢即時天氣與預報（/weather）"
   },
   "rss": {
     "name": "RSS 訂閱",
-    "description": "依聊天/話題管理 RSS/Atom 訂閱與關鍵詞過濾（/rss）"
+    "description": "管理 RSS/Atom 訂閱與關鍵字過濾（/rss）"
   },
   "tagline": "學園都市演算終端",
   "nav": {
@@ -71,10 +71,9 @@
       "vaultName": "金鑰名稱",
       "envName": "環境變數名稱",
       "keyPlaceholder": "輸入 API Key（加密儲存，不回顯）",
-      "keyKeepPlaceholder": "留空保持不變，輸入則替換",
       "moreOptions": "進階選項（自訂標頭 / 允許來源 / Anthropic 版本）",
       "customHeaders": "自訂請求標頭（每行一筆 Name: Value，可選）",
-      "customHeadersHelp": "例如 HTTP-Referer 或中繼站附加標頭，最多 16 筆",
+      "customHeadersHelp": "如 HTTP-Referer 或中繼站附加標頭，最多 16 筆",
       "invalidHeaders": "自訂請求標頭格式有誤（須為 Name: Value，不可包含系統保留標頭）",
       "extraOrigins": "額外允許的 HTTPS 來源（每行一個，可選）",
       "anthropicVersion": "Anthropic 版本日期（可選）",
@@ -153,7 +152,7 @@
     },
     "grants": {
       "title": "存取授權",
-      "groupFollowHelp": "已授權群組預設跟隨全域群組授權開放 AI；此處僅管理私聊使用者授權與全域使用者黑名單。",
+      "groupFollowHelp": "已授權群組自動開放 AI；此處僅管理私聊白名單與黑名單",
       "private": "私聊使用者",
       "userId": "Telegram 使用者 ID",
       "add": "新增授權",
@@ -180,7 +179,6 @@
       "searchUrlRequired": "SearXNG 需要填寫 HTTPS 服務網址",
       "searchUrlHelpRequired": "填寫自建 SearXNG 的 HTTPS 網址，例如 https://search.example.com",
       "searchUrlHelpOptional": "留空使用官方預設網址，也可填寫自建或中轉 HTTPS 網址",
-      "searchKeyHelp": "填寫對應搜尋服務商的 API Key，僅加密儲存在本地金鑰庫",
       "engines": {
         "duckduckgo": "DuckDuckGo（免設定・免費）",
         "searxng": "SearXNG（自建・免費）",
@@ -192,7 +190,7 @@
       },
       "browserRun": {
         "title": "Cloudflare Browser Run（雲端無頭瀏覽器）",
-        "help": "選填。透過 Cloudflare Quick Actions REST API 渲染 JS/SPA 動態網頁與網頁截圖，無需本機瀏覽器。",
+        "help": "選用：透過 Cloudflare 渲染動態 SPA 頁面與截圖，無需本機瀏覽器",
         "enable": "啟用 Cloudflare Browser Run",
         "mode": "使用模式",
         "modes": {
@@ -207,10 +205,10 @@
         "accountIdPlaceholder": "32 位 Cloudflare Account ID",
         "accountIdRequired": "請填寫有效的 Cloudflare Account ID（8–64 位英數）",
         "baseUrl": "API 網址 (HTTPS，選填)",
-        "baseUrlHelp": "留空使用官方 https://api.cloudflare.com/client/v4，也可填寫自建中轉 HTTPS 網址",
+        "baseUrlHelp": "留空使用官方位址，可填自訂 HTTPS 中繼位址",
         "apiToken": "Cloudflare API Token",
         "tokenRequired": "請填寫 Cloudflare API Token（需具備 Browser Run - Edit 權限）",
-        "tokenHelp": "填寫具備 Browser Run - Edit 權限的 API Token，僅加密儲存在本地金鑰庫"
+        "tokenHelp": "需具備 Browser Run - Edit 權限"
       },
       "busyPolicy": "回覆中收到新訊息",
       "busyPolicies": {
@@ -218,21 +216,20 @@
         "interject": "插話打斷"
       },
       "privacyTitle": "本機敏感值去識別化",
-      "privacyHelp": "預設關閉。啟用後，對話訊息與文字附件中的 API Key、Token、密碼及敏感 URL 參數會在寫入歷史與傳送給上游 AI 前於本機自動替換為加密佔位符（{{SECRET:...}}）；私聊中 AI 呼叫本機工具時自動於本機還原，明文不經過上游模型。",
+      "privacyHelp": "開啟後自動於本機遮罩訊息與附件中的金鑰/密碼，工具呼叫時本機還原，明文不送往模型",
       "redactSecrets": "傳送給 AI 前啟用本機敏感值去識別化"
     },
     "toolPicker": {
       "title": "工具",
-      "help": "勾選此預設允許呼叫的工具。高頻核心工具預設常駐，其餘低頻工具會在執行期自動按需載入以節省上下文 Token。",
+      "help": "勾選允許呼叫的工具；核心工具常駐，其餘按需載入",
       "search": "搜尋工具",
-      "reload": "重新整理列表",
       "selectedOnly": "僅看已選",
       "selected": "已選 {{selected}} / {{limit}}",
       "selectCore": "僅選高頻核心",
       "resetDefaults": "恢復預設",
       "clearAll": "清空",
       "targetPreset": "套用範圍",
-      "targetPresetHelp": "預設僅套用於一般對話預設，不會給可呼叫子預設或純出圖預設注入工具；也可切換為單一預設單獨調整。",
+      "targetPresetHelp": "預設套用於一般對話預設，亦可切換單一預設調整",
       "allChatPresets": "全部一般對話預設（{{count}} 個）",
       "presetToolCount": "{{count}} 個工具",
       "specialistTag": "專用子預設",
@@ -402,7 +399,7 @@
     },
     "searchStatus": {
       "title": "書庫檢索（聯網搜尋）",
-      "help": "預設使用免費免設定的 DuckDuckGo 純 HTTP 搜尋，無需瀏覽器依賴"
+      "help": "預設使用免設定的 DuckDuckGo 純 HTTP 搜尋"
     },
     "setup": {
       "title": "快速接入御坂網路",
@@ -447,17 +444,17 @@
       "title": "其他設定",
       "sessionMode": "會話處理方式",
       "autoDeleteDays": "會話閒置幾天後自動清理",
-      "autoDeleteDaysHelp": "設為 0 會關閉自動清理。仍有執行中、待確認或結果未明任務的會話會略過。",
+      "autoDeleteDaysHelp": "設為 0 關閉自動清理；進行中或待確認的對話會略過",
       "sessionModes": {
         "rolling": "滾動視窗（預設）",
         "daily": "每天自動新開（自動命名）"
       },
-      "sessionModeHelp": "滾動視窗會持續沿用目前會話並自動截取近期上下文；每天自動新開會在跨日首則訊息時新建以當天日期（YYYY-MM-DD）命名的會話。",
+      "sessionModeHelp": "滾動視窗持續複用目前對話；每日新開會在跨日首則訊息建立新對話",
       "crossSessionTitle": "跨會話讀取與搜尋",
-      "crossSessionHelp": "預設關閉。開啟後，AI 可呼叫工具列出、搜尋並讀取歷史會話內容；私聊僅限本人會話，群聊僅限本群會話，不會跨使用者或跨群組存取。",
+      "crossSessionHelp": "開啟後 AI 可檢索歷史對話（私聊限本人，群組限本群）",
       "crossSessionToggle": "允許 AI 跨會話讀取 / 搜尋歷史會話",
       "configWriteTitle": "AI 修改設定權限",
-      "configWriteHelp": "預設關閉，與「工具」頁雙向同步。開啟後會自動勾選設定修改類工具（AI 設定、核心設定、Bot 設定、沙箱、天氣/匯率資料來源、Emby、搜圖、說說、中繼與別名修改；高風險寫入仍需人工確認）；關閉則會同步取消勾選。",
+      "configWriteHelp": "與「工具」頁雙向同步，一鍵開關設定修改類工具（高風險操作仍需確認）",
       "configWriteToggle": "允許 AI 呼叫設定修改類工具"
     },
     "title": "御坂網路 AI",
@@ -466,17 +463,16 @@
     "storageBytes": "儲存佔用",
     "sandbox": {
       "title": "遠端沙箱",
-      "help": "透過 Fly Sprites、InstaBox 或 SSH 接入遠端 Linux / macOS 執行環境",
+      "help": "接入 Fly Sprites、InstaBox 或 SSH 遠端沙箱執行指令",
       "test": "測試連線",
       "testing": "測試中…",
       "testOk": "連線正常：{{name}} · {{status}}{{backend}}",
       "enabled": "啟用遠端沙箱",
       "scopeNote": "僅限管理員私聊使用，需在工具列表中勾選對應工具",
       "spriteName": "Sprite 名稱",
-      "spriteNameHelp": "已在 Fly 控制台建立的 Sprite 名稱（如 misaka-box），不可包含 --",
+      "spriteNameHelp": "Fly 主控台中的 Sprite 名稱（如 misaka-box），不含 --",
       "token": "Sprites Token",
       "tokenPlaceholder": "輸入 Fly Sprites 組織或受限 Token",
-      "tokenKeepPlaceholder": "已加密儲存（留空則保持不變）",
       "apiBaseUrl": "API 位址",
       "apiBaseUrlHelp": "預設使用所選服務商官方位址，一般無需修改",
       "timeoutSec": "預設命令逾時（秒）",
@@ -499,14 +495,14 @@
         "ssh": "直連開啟 SSH 的 Linux 伺服器或 Apple Silicon Mac（支援公網、區網與宿主機 Tailscale 網段）"
       },
       "machineName": "Machine ID 或名稱",
-      "machineNameHelp": "已在 InstaBox 建立的機器 ID（m_...）或機器名稱（如 mybox）",
+      "machineNameHelp": "InstaBox 機器 ID（m_...）或名稱",
       "apiKey": "InstaBox API Key",
       "apiKeyPlaceholder": "輸入 InstaBox API Key（ibk_...）",
       "sshName": "顯示名稱（選填）",
       "sshNameHelp": "用於識別這台主機，留空則預設顯示 使用者名稱@主機",
       "sshMoreOptions": "進階選項（連接埠 / 顯示名稱 / 密碼片語 / 主機指紋 / 逾時與確認）",
       "sshHost": "主機位址",
-      "sshHostHelp": "公網 IP、網域、區網 IP（如 192.168.1.20）或宿主機 Tailscale IP",
+      "sshHostHelp": "公網 IP、網域、區域網路或 Tailscale IP",
       "sshPort": "連接埠",
       "sshUsername": "使用者名稱",
       "sshAuthType": "登入方式",
@@ -516,25 +512,22 @@
       },
       "sshPassword": "SSH 密碼",
       "sshPasswordPlaceholder": "輸入 SSH 登入密碼",
-      "sshPasswordKeepPlaceholder": "已加密儲存（留空則保持不變）",
       "sshPrivateKey": "SSH 私鑰",
       "sshPrivateKeyPlaceholder": "貼上 OpenSSH / PEM 私鑰，或透過上方按鈕產生 / 匯入",
-      "sshPrivateKeyKeepPlaceholder": "私鑰已加密儲存（留空則保持不變，貼上則替換）",
       "sshPassphrase": "私鑰密碼片語（選填）",
       "sshPassphrasePlaceholder": "僅在私鑰有加密時填寫",
-      "sshPassphraseKeepPlaceholder": "已加密儲存（留空則保持不變）",
       "sshGenerateKey": "產生 Ed25519 金鑰",
       "sshGeneratingKey": "產生中…",
       "sshKeyGenerated": "已產生並加密儲存新的 Ed25519 私鑰，請將下方公鑰加入目標主機",
       "sshReplaceKeyTitle": "替換已儲存的 SSH 私鑰？",
-      "sshReplaceKeyHelp": "將立即產生新的 Ed25519 金鑰對並覆蓋目前儲存的私鑰，你需要將新公鑰更新至目標主機。",
+      "sshReplaceKeyHelp": "產生新 Ed25519 金鑰對並覆寫目前私鑰，需同步更新目標主機公鑰",
       "sshImportKey": "匯入金鑰檔案…",
       "sshKeyFileTooLarge": "金鑰檔案過大（最大 16 KB）",
       "sshPublicKey": "目前公鑰（加入目標主機 ~/.ssh/authorized_keys）",
       "sshCopyPublicKey": "複製公鑰",
       "sshPublicKeyCopied": "已複製公鑰",
       "sshHostFingerprint": "主機金鑰指紋（SHA256）",
-      "sshHostFingerprintHelp": "無需手動輸入：先測試連線，確認顯示的指紋後點擊固定。固定前不會執行命令或傳輸檔案",
+      "sshHostFingerprintHelp": "先測試連線再釘選顯示的指紋；未釘選前不會執行指令",
       "sshObservedFingerprint": "遠端主機指紋：{{fingerprint}}",
       "sshPinFingerprint": "確認並固定此指紋",
       "invalidSshHost": "主機位址格式無效（支援 IPv4、IPv6 或網域）",
@@ -545,7 +538,7 @@
     },
     "envVars": {
       "title": "環境變數",
-      "help": "加密儲存，僅在伺服端發請求時替換 {{placeholder}} 並自動脫敏，AI 不可讀取原值",
+      "help": "本機加密儲存，請求時自動替換 {{placeholder}} 並遮罩，AI 無法讀取原值",
       "search": "搜尋環境變數",
       "searchPlaceholder": "依名稱、說明或網域篩選",
       "add": "新增變數",
@@ -555,7 +548,6 @@
       "nameHelp": "僅限大寫字母、數字與底線（例如 GITHUB_TOKEN）",
       "value": "值",
       "valuePlaceholder": "輸入密鑰值（不回顯）",
-      "valueKeepPlaceholder": "留空保持不變",
       "description": "說明（AI 可見）",
       "descriptionPlaceholder": "例如：呼叫 GitHub API 的唯讀存取權杖",
       "allowedHosts": "允許網域（選填）",
@@ -585,7 +577,7 @@
       },
       "searchPlaceholder": "搜尋標題或 ID",
       "total": "共 {{count}} 個對話",
-      "privacyNote": "僅顯示目前管理員私聊與授權群聊。清空或刪除不影響 24h Token 統計",
+      "privacyNote": "僅顯示本人私聊與授權群組；刪除不影響 24h Token 統計",
       "historyTitle": "歷史紀錄",
       "untitled": "未命名對話",
       "scopePrivate": "私聊",
@@ -620,7 +612,6 @@
     "absent": "未設定金鑰",
     "environment": "環境變數",
     "vault": "加密金鑰庫",
-    "writeOnly": "加密儲存，不回顯原值",
     "confirmTitle": "確認儲存？",
     "confirmHelp": "請確認套用此項變更",
     "fields": {
@@ -662,7 +653,7 @@
     },
     "skills": {
       "title": "技能管理",
-      "subtitle": "匯入技能包，或在對話中讓御坂ゼロ使用內建技能直接撰寫",
+      "subtitle": "匯入技能包，或讓御坂ゼロ直接編寫",
       "importButton": "匯入技能",
       "modes": {
         "url": "URL 匯入",
@@ -670,7 +661,7 @@
         "file": "上傳檔案"
       },
       "urlLabel": "GitHub 連結或直連網址",
-      "urlHelp": "支援 GitHub SKILL.md / 資料夾連結，或 HTTPS .md / .skill / .zip 直連",
+      "urlHelp": "支援 GitHub 連結或 HTTPS .md / .skill / .zip 直連",
       "pasteLabel": "貼上 SKILL.md 內容",
       "fileLabel": "選擇檔案（.md / .skill / .zip）",
       "fileHelp": "單一壓縮檔上限 256 KiB，解壓後最多 16 個文字檔",
@@ -698,10 +689,10 @@
     },
     "mcp": {
       "title": "MCP 伺服器",
-      "subtitle": "支援 Streamable HTTP、SSE 與 STDIO，相容標準 mcpServers JSON 匯入",
+      "subtitle": "接入外部 Streamable HTTP / SSE / STDIO MCP 服務",
       "addButton": "新增 MCP",
       "importJson": "貼上 JSON 匯入",
-      "importJsonHelp": "支援 Claude Desktop / Cursor / OpenMinis 的 mcpServers JSON 格式；敏感 Header/環境變數將自動加密存入金鑰庫",
+      "importJsonHelp": "相容 mcpServers JSON 格式，敏感欄位自動加密存入金鑰庫",
       "parseJson": "解析預覽",
       "commitImport": "匯入 {{count}} 個伺服器",
       "importedCount": "已匯入 {{count}} 個 MCP 伺服器，請點擊編輯完成工具探索後啟用",
@@ -722,7 +713,6 @@
         "transport": "傳輸方式",
         "endpoint": "伺服器 URL（HTTPS）",
         "bearerToken": "Bearer Token（選填）",
-        "tokenSaved": "已加密儲存，留空保持不變",
         "timeout": "請求逾時（秒）",
         "startupTimeout": "啟動逾時（秒）",
         "headers": "自訂 Headers",
@@ -758,7 +748,7 @@
     },
     "tasks": {
       "title": "自動化任務",
-      "help": "按排程或模組事件自動觸發御坂ゼロ執行指令，支援每日、每週、固定間隔、Cron 與單次任務，也可在 Telegram 中直接請 AI 建立",
+      "help": "依排程或模組事件自動觸發御坂ゼロ執行指令",
       "add": "新建任務",
       "newTitle": "新建自動化任務",
       "editTitle": "編輯自動化任務",
@@ -831,7 +821,7 @@
     },
     "speech": {
       "title": "語音輸入與輸出（STT / TTS）",
-      "help": "支援綁定現有模型預設（如 OpenRouter 免費音訊模型 / Gemini）、OpenAI 相容介面（如 Groq Whisper / SiliconFlow SenseVoice），以及免金鑰的 Edge TTS 免費備援。",
+      "help": "支援模型預設、OpenAI 相容介面及免金鑰 Edge TTS",
       "sttMode": "語音轉文字（STT）",
       "sttModes": {
         "disabled": "關閉（僅原生支援音訊的主模型可聽語音）",
@@ -852,22 +842,22 @@
         "always": "總是附帶語音回覆"
       },
       "boundPreset": "綁定模型預設",
-      "sttPresetHelp": "Telegram 語音訊息（OGG）在呼叫 OpenAI 相容協定預設時會自動透過內建 ffmpeg 轉碼為 WAV",
+      "sttPresetHelp": "OGG 語音訊息呼叫 OpenAI 相容預設時會自動轉碼為 WAV",
       "baseUrl": "介面位址 (HTTPS)",
       "model": "模型 ID",
       "apiKey": "API Key（選填，加密儲存）",
       "languageHint": "語言提示（選填）",
       "voice": "音色名稱（選填）",
-      "edgeVoiceHelp": "留空將依對話語言自動選擇（如 zh-TW-HsiaoChenNeural / ja-JP-NanamiNeural / en-US-JennyNeural）",
-      "voiceHelp": "Fish Audio 留空會每次隨機音色；如需固定音色請填 fish.audio 音色 ID（32 位字元）。OpenAI 預設 alloy，Gemini 如 Kore。",
+      "edgeVoiceHelp": "留空依對話語言自動選擇預設音色",
+      "voiceHelp": "Fish Audio 填 32 位音色 ID（留空隨機）；OpenAI 預設 alloy，Gemini 如 Kore",
       "speed": "語速 (0.5–2.0)",
       "presetRequired": "請先選擇要綁定的模型預設",
       "source": "供應商 / 介面來源",
       "customEndpoint": "自訂獨立位址與金鑰（如 Groq / SiliconFlow）",
-      "providerHint": "自動共用該供應商的位址、API Key 與自訂標頭，只需填寫模型 ID",
+      "providerHint": "複用該供應商的網址、API Key 與標頭，僅需填寫模型 ID",
       "instructions": "預設語氣 / 情緒指令（選填）",
       "instructionsPlaceholder": "例如：平靜克制、略帶好奇的少女聲線",
-      "instructionsHelp": "用於 Fish Audio S3 Pro / OpenAI / Gemini TTS 控制整體情緒與語調；AI 主動發語音時亦可依語境動態覆寫，Fish Audio 亦支援在台詞中加入 [soft tone] / [curious] 等標籤。",
+      "instructionsHelp": "控制 TTS 語氣與風格；AI 主動發語音時亦可依語境覆寫",
       "moreOptions": "進階選項（語言提示 / 語速 / 語氣與情緒指令）",
       "expand": "展開設定",
       "collapse": "收合",
@@ -983,7 +973,7 @@
     "sauceName": "以圖搜圖",
     "sauceDescription": "透過 trace.moe、SauceNAO 與 IQDB 搜尋番劇與插畫出處",
     "mailName": "信箱",
-    "mailDescription": "透過 Cloudflare Email Worker 接收固定與臨時信箱郵件（僅收件）。"
+    "mailDescription": "搭配 Cloudflare Email Worker 接收固定與臨時信箱郵件"
   },
   "preferences": {
     "title": "偏好設定",
@@ -1032,7 +1022,7 @@
     },
     "providerKeepPlaceholder": "已設定（留空維持不變）",
     "rate": {
-      "help": "選填 ExchangeRate-API 與 CoinGecko Key，留空清除時回退環境變數；未設定時法幣自動使用免費介面",
+      "help": "選用匯率 Key（未設定時自動使用免費來源）",
       "apiKey": "ExchangeRate-API Key（可選）",
       "apiKeyHelp": "16–128 位字元，加密儲存不回顯",
       "coinGeckoKey": "CoinGecko API Key（可選）",
@@ -1047,7 +1037,7 @@
       "searchButton": "搜尋",
       "setDefault": "設為預設",
       "providersTitle": "資料來源與 API 金鑰",
-      "providersHelp": "設定和風天氣 / OpenWeatherMap 金鑰或開關免費源 Open-Meteo",
+      "providersHelp": "設定和風天氣 / OpenWeather 金鑰或開關免費源 Open-Meteo",
       "qweatherHost": "和風天氣 API Host",
       "qweatherKey": "和風天氣 API Key",
       "openWeatherKey": "OpenWeatherMap API Key"
@@ -1074,7 +1064,8 @@
         "newName": "Clash 新欄位名",
         "surgeDoh": "Surge DoH",
         "clashDoh": "Clash DoH"
-      }
+      },
+      "resetConfirmHelp": "確認將訂閱轉換參數重設為預設值？"
     },
     "relay": {
       "enabled": "啟用訊息中繼",
@@ -1163,7 +1154,6 @@
       "baseUrl": "服務網址 (HTTPS)",
       "username": "使用者名稱",
       "password": "密碼",
-      "passwordSaved": "已儲存（留空保持不變）",
       "allowAllGroups": "允許所有授權群組使用",
       "allowedGroups": "指定群組",
       "noGroups": "暫無授權群組",
@@ -1177,11 +1167,10 @@
       "defaultEngine": "預設引擎",
       "engineAuto": "自動（推薦）",
       "saucenaoKey": "SauceNAO API 金鑰（選填）",
-      "tracemoeKey": "trace.moe API 金鑰（選填）",
-      "keySaved": "已儲存（留空保持不變）"
+      "tracemoeKey": "trace.moe API 金鑰（選填）"
     },
     "mail": {
-      "help": "設定 Cloudflare Email Worker 收件網域與 Webhook 金鑰，並直接管理固定/臨時信箱與收件匣。",
+      "help": "設定收件網域與 Webhook 金鑰，管理信箱與收件匣",
       "tabInbox": "信箱與收件匣",
       "tabSettings": "設定",
       "enabled": "啟用信箱模組",
@@ -1193,7 +1182,6 @@
       "notifyByDefault": "預設開啟 Telegram 新郵件推送",
       "webhookUrl": "收件 Webhook 位址",
       "webhookSecret": "Webhook 金鑰（HMAC-SHA256）",
-      "secretSaved": "已儲存（留空則維持不變）",
       "generateSecret": "隨機產生",
       "copy": "複製",
       "copied": "已複製",
@@ -1229,15 +1217,17 @@
     },
     "clearSecret": "清除",
     "clearConfirmTitle": "確認清除已儲存金鑰？",
-    "clearConfirmImmediateHelp": "確認立即清除「{{field}}」？已儲存的金鑰會立即移除。",
-    "clearConfirmAutoDisableHelp": "確認立即清除「{{field}}」？已儲存的金鑰會立即移除，且目前啟用開關將自動關閉。"
+    "clearConfirmImmediateHelp": "確認清除「{{field}}」？已儲存金鑰會立即移除。",
+    "clearConfirmAutoDisableHelp": "確認清除「{{field}}」？金鑰將立即移除並自動關閉對應開關。",
+    "confirmDeleteTitle": "確認刪除？",
+    "confirmDeleteItem": "確認刪除「{{item}}」？"
   },
   "backup": {
     "title": "完整備份與還原",
-    "description": "使用口令加密匯出全部設定、模組狀態、AI 金鑰庫、記憶與自動化任務，支援跨執行個體完整遷移。",
+    "description": "口令加密匯出或還原全量設定、憑證、記憶與自動化任務",
     "tabExport": "匯出備份",
     "tabImport": "匯入還原",
-    "exportHelp": "所有憑證（AI API Key、模組密碼、SSH 私鑰等）都會解密後統一以口令重新加密打包，還原時無須重填任何金鑰。",
+    "exportHelp": "所有金鑰將統一以口令重新加密打包，遷移還原無須重填",
     "passphrase": "備份加密口令",
     "passphrasePlaceholder": "至少 6 個字元，請妥善保管",
     "passphraseConfirm": "確認加密口令",
@@ -1257,17 +1247,17 @@
       "advancedTitle": "進階選項：WebDAV 定時自動備份",
       "statusEnabled": "已啟用",
       "statusDisabled": "未啟用",
-      "help": "依設定間隔自動打包並以獨立口令加密後上傳至 WebDAV 下的 Misaka0/ 子目錄。",
+      "help": "依週期加密上傳至 WebDAV 的 Misaka0/ 子目錄",
       "enable": "啟用 WebDAV 定時自動備份",
       "url": "WebDAV 根目錄網址（HTTPS）",
-      "urlHelp": "填寫 HTTPS WebDAV 根目錄（如 https://example.com/dav/），備份會自動儲存在其 Misaka0/ 子目錄中",
+      "urlHelp": "填寫 HTTPS 根目錄（如 https://example.com/dav/），自動存入 Misaka0/ 子目錄",
       "urlRequired": "請先填寫 WebDAV 目錄網址",
       "username": "使用者名稱",
       "password": "密碼 / 應用程式密碼",
       "passphrase": "自動備份加密口令",
       "passphraseSaved": "已設定",
       "passphraseMissing": "必填 · 未設定",
-      "passphraseHelp": "至少 6 個字元，用於加密上傳至 WebDAV 的備份檔案（還原時使用此口令）。",
+      "passphraseHelp": "至少 6 個字元，用於加密及還原 WebDAV 備份",
       "passphraseRequired": "請先填寫並儲存自動備份加密口令（至少 6 個字元）",
       "savedMissingPassphrase": "已儲存連線設定；請繼續填寫並儲存加密口令後方可啟用或立即備份。",
       "selectFile": "選擇 WebDAV 備份檔案（Misaka0/）",
@@ -1283,7 +1273,7 @@
         "custom": "每 {{hours}} 小時"
       },
       "retention": "保留份數",
-      "retentionHelp": "僅清理舊的 misaka0-auto-*.misaka-backup 檔案；填 0 表示全部保留。",
+      "retentionHelp": "僅清理舊的自動備份檔案；填 0 表示全部保留",
       "enableRequiresFields": "啟用前請先填寫 WebDAV 目錄網址與自動備份加密口令",
       "testAction": "測試連線",
       "testing": "測試中…",
@@ -1296,7 +1286,7 @@
     },
     "importSourceLocal": "本機檔案",
     "importSourceWebdav": "從 WebDAV 匯入",
-    "importHelp": "選擇本機備份檔案或 WebDAV 備份並輸入口令校驗內容，確認無誤後再執行還原。還原前會自動保留目前狀態快照。",
+    "importHelp": "選擇本機或 WebDAV 備份校驗預覽後還原（覆寫前自動快照）",
     "fileLabel": "選擇備份檔案（.misaka-backup）",
     "restoreSafetyHint": "覆寫前自動建立 .pre-restore 回滾快照",
     "inspectAction": "校驗並預覽",
@@ -1306,7 +1296,7 @@
     "summaryMeta": "匯出版本 v{{version}} · 匯出時間 {{time}}",
     "summaryCounts": "JSON 設定 {{jsonFiles}} 項 · AI 供應商 {{providers}} / 預設 {{presets}} · 憑證 {{credentials}} · 記憶 {{memories}} · 自動化 {{automations}} · 對話 {{conversations}} · 信箱 {{mailboxes}} / 郵件 {{mailMessages}}",
     "confirmTitle": "覆寫目前全部設定與資料？",
-    "confirmHelp": "還原作業將以備份中的資料覆寫目前設定、憑證、記憶與勾選的資料表，並自動於資料目錄保留 .pre-restore 備份。還原後建議重新啟動服務以重新載入排程任務。",
+    "confirmHelp": "將以備份覆寫目前設定與資料（自動保留 .pre-restore 快照），還原後建議重啟服務",
     "restoreDone": "備份還原完成（覆寫前快照已儲存至資料目錄 {{snapshot}}），建議重新啟動服務以確保全部排程生效。",
     "passphraseTooShort": "備份口令至少需要 6 個字元",
     "passphraseMismatch": "兩次輸入的口令不一致",
@@ -1315,7 +1305,7 @@
   },
   "mcpServer": {
     "title": "內建 MCP Server",
-    "description": "透過標準 Streamable HTTP（/mcp）向 Claude Code、Cursor 等外部 Agent 暴露御坂ゼロ的受控管理工具。",
+    "description": "透過 Streamable HTTP（/mcp）向外部 Agent 暴露管理工具",
     "enable": "啟用內建 MCP Server",
     "mode": "暴露權限模式",
     "modes": {
@@ -1330,13 +1320,13 @@
     "tokenConfigured": "已設定 API Key（前綴 {{prefix}}）",
     "tokenNotSet": "尚未產生 API Key（啟用時將自動產生）",
     "newTokenTitle": "新的 MCP API Key（僅顯示一次）",
-    "newTokenHelp": "請立即複製保存，並以 Bearer Token 形式加入客戶端標頭 Authorization: Bearer <Key>。",
+    "newTokenHelp": "請立即保存，以 Authorization: Bearer <Key> 形式驗證",
     "copyToken": "複製 Key",
     "copied": "已複製",
     "generateToken": "產生 API Key",
     "rotateToken": "重設 API Key",
     "revokeToken": "撤銷 Key",
     "revokeTitle": "撤銷目前的 MCP API Key？",
-    "revokeHelp": "撤銷後將同時停用內建 MCP Server，所有使用舊 Key 的外部客戶端將立即失去存取權限。"
+    "revokeHelp": "撤銷後將停用內建 MCP Server，舊 Key 立即失效"
   }
 }

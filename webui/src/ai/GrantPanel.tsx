@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AiGrant, AiSettings } from '../../../shared/schemas/ai';
 import { errorCode, query, uniqueSuffixedId } from '../api';
+import { ConfirmDialog } from '../ConfirmDialog';
 import { TransientStatus } from '../TransientStatus';
 
 interface SubjectLabel { name?: string; username?: string }
@@ -24,13 +25,14 @@ export function GrantPanel({
   settings: AiSettings;
   disabled: boolean;
   currentUser?: { id: number; name: string };
-  onSave(next: AiSettings): Promise<void>;
+  onSave(next: AiSettings, autoConfirm?: boolean): Promise<void>;
 }) {
   const { t } = useTranslation();
   const [labels, setLabels] = useState<Record<string, SubjectLabel>>({});
   const [subjectId, setSubjectId] = useState('');
   const [deniedInput, setDeniedInput] = useState('');
   const [formError, setFormError] = useState<string>();
+  const [confirmRemove, setConfirmRemove] = useState<{ kind: 'grant'; id: string; label: string } | { kind: 'denied'; userId: number; label: string }>();
 
   const visibleGrants = useMemo(
     () => settings.grants.filter(grant => !(currentUser && grant.subjectId === currentUser.id)),
@@ -80,7 +82,7 @@ export function GrantPanel({
   }
 
   async function removeGrant(id: string) {
-    await onSave({ ...settings, grants: settings.grants.filter(item => item.id !== id) }).catch(() => {});
+    await onSave({ ...settings, grants: settings.grants.filter(item => item.id !== id) }, true).catch(() => {});
   }
 
   async function addDenied(event: React.FormEvent) {
@@ -101,7 +103,7 @@ export function GrantPanel({
   }
 
   async function removeDenied(userId: number) {
-    await onSave({ ...settings, deniedUserIds: settings.deniedUserIds.filter(item => item !== userId) }).catch(() => {});
+    await onSave({ ...settings, deniedUserIds: settings.deniedUserIds.filter(item => item !== userId) }, true).catch(() => {});
   }
 
   return <section aria-labelledby="ai-grants-heading">
@@ -135,7 +137,7 @@ export function GrantPanel({
               </> : <strong><code>{grant.subjectId}</code></strong>}
             </div>
             <div className="ai-overview-actions">
-              <button type="button" className="danger-text" disabled={disabled} onClick={() => void removeGrant(grant.id)}>{t('common:actions.delete')}</button>
+              <button type="button" className="danger-text" disabled={disabled} onClick={() => setConfirmRemove({ kind: 'grant', id: grant.id, label: name ? `${name} (${grant.subjectId})` : String(grant.subjectId) })}>{t('common:actions.delete')}</button>
             </div>
           </div>
         </article>;
@@ -154,11 +156,26 @@ export function GrantPanel({
       {settings.deniedUserIds.length ? <div className="ai-preset-chips">
         {settings.deniedUserIds.map(userId => {
           const name = displayLabel(userId);
-          return <button key={userId} type="button" disabled={disabled} onClick={() => void removeDenied(userId)}>
+          return <button key={userId} type="button" disabled={disabled} onClick={() => setConfirmRemove({ kind: 'denied', userId, label: name ? `${name} (${userId})` : String(userId) })}>
             × {name ? `${name} (${userId})` : userId}
           </button>;
         })}
       </div> : <p className="help">{t('ai.grants.noDenied')}</p>}
     </div>
+    {confirmRemove && <ConfirmDialog
+      title={t('moduleConfig.confirmDeleteTitle')}
+      confirm={t('common:actions.delete')}
+      danger
+      busy={disabled}
+      onCancel={() => setConfirmRemove(undefined)}
+      onConfirm={() => {
+        const target = confirmRemove;
+        setConfirmRemove(undefined);
+        if (target.kind === 'grant') void removeGrant(target.id);
+        else void removeDenied(target.userId);
+      }}
+    >
+      <p>{t('moduleConfig.confirmDeleteItem', { item: confirmRemove.label })}</p>
+    </ConfirmDialog>}
   </section>;
 }

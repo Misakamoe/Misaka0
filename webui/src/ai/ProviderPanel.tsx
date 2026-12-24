@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { resolveSearchEngine, type AiCredentialChange, type AiCredentialState, type AiProtocol, type AiProvider, type AiSettings } from '../../../shared/schemas/ai';
 import { aiProviderTestResultSchema, type AiProviderTestResult } from '../../../shared/schemas/ai-admin';
 import { action, errorCode, uniqueSuffixedId, validHttps } from '../api';
+import { ConfirmDialog } from '../ConfirmDialog';
 import { MiuixSelect } from '../MiuixSelect';
 import { SecretClearButton } from '../SecretClearButton';
 import { SubpageHeader, useCaptureSubpageScroll } from '../Subpage';
@@ -66,6 +67,8 @@ export function ProviderPanel({
   const [credMode, setCredMode] = useState<'vault' | 'env'>('vault');
   const [credName, setCredName] = useState('');
   const [hasTypedKey, setHasTypedKey] = useState(false);
+  const [initialSnapshot, setInitialSnapshot] = useState('');
+  const [deletingProvider, setDeletingProvider] = useState<AiProvider>();
   const apiKeyRef = useRef<HTMLInputElement>(null);
   const [formError, setFormError] = useState<string>();
   const [testModelsByProtocol, setTestModelsByProtocol] = useState<Partial<Record<AiProtocol, string>>>({});
@@ -74,7 +77,12 @@ export function ProviderPanel({
   const testModel = testModelsByProtocol[protocol] ?? '';
   const setTestModel = (value: string) => setTestModelsByProtocol(current => ({ ...current, [protocol]: value }));
 
-  useEffect(() => { onDirty(editing !== null); }, [editing, onDirty]);
+  const currentSnapshot = JSON.stringify({
+    id, protocol, baseUrl, extraOrigins, customHeadersText, enabled, anthropicVersion, credMode, credName,
+  });
+  const providerDirty = Boolean(editing !== null && (currentSnapshot !== initialSnapshot || hasTypedKey));
+
+  useEffect(() => { onDirty(providerDirty); }, [providerDirty, onDirty]);
   useEffect(() => {
     if (clearSensitive && apiKeyRef.current) { apiKeyRef.current.value = ''; setHasTypedKey(false); }
   }, [clearSensitive]);
@@ -90,6 +98,7 @@ export function ProviderPanel({
   function closeEditor() {
     if (apiKeyRef.current) apiKeyRef.current.value = '';
     setHasTypedKey(false);
+    setInitialSnapshot('');
     setFormError(undefined);
     setTestResult(undefined);
     setEditing(null);
@@ -109,6 +118,10 @@ export function ProviderPanel({
     setCredMode('vault');
     setCredName(suggested);
     setHasTypedKey(false);
+    setInitialSnapshot(JSON.stringify({
+      id: suggested, protocol: template.protocol, baseUrl: template.baseUrl,
+      extraOrigins: '', customHeadersText: '', enabled: true, anthropicVersion: '', credMode: 'vault', credName: suggested,
+    }));
     setFormError(undefined);
     setTestModelsByProtocol({ [template.protocol]: template.defaultModel });
     setTestResult(undefined);
@@ -121,17 +134,27 @@ export function ProviderPanel({
     const extras = provider.allowedOrigins.filter(item => item !== origin);
     const isEnv = provider.credentialRef.startsWith('env:');
     const linkedPreset = settings.presets.find(preset => preset.providerId === provider.id);
+    const nextExtraOrigins = extras.join('\n');
+    const nextCustomHeaders = Object.entries(provider.headers ?? {}).map(([k, v]) => `${k}: ${v}`).join('\n');
+    const nextAnthropicVersion = provider.anthropicVersion ?? '';
+    const nextCredMode: 'vault' | 'env' = isEnv ? 'env' : 'vault';
+    const nextCredName = provider.credentialRef.slice(isEnv ? 4 : 6);
     setEditing(provider.id);
     setId(provider.id);
     setProtocol(provider.protocol);
     setBaseUrl(provider.baseUrl);
-    setExtraOrigins(extras.join('\n'));
-    setCustomHeadersText(Object.entries(provider.headers ?? {}).map(([k, v]) => `${k}: ${v}`).join('\n'));
+    setExtraOrigins(nextExtraOrigins);
+    setCustomHeadersText(nextCustomHeaders);
     setEnabled(provider.enabled);
-    setAnthropicVersion(provider.anthropicVersion ?? '');
-    setCredMode(isEnv ? 'env' : 'vault');
-    setCredName(provider.credentialRef.slice(isEnv ? 4 : 6));
+    setAnthropicVersion(nextAnthropicVersion);
+    setCredMode(nextCredMode);
+    setCredName(nextCredName);
     setHasTypedKey(false);
+    setInitialSnapshot(JSON.stringify({
+      id: provider.id, protocol: provider.protocol, baseUrl: provider.baseUrl,
+      extraOrigins: nextExtraOrigins, customHeadersText: nextCustomHeaders, enabled: provider.enabled,
+      anthropicVersion: nextAnthropicVersion, credMode: nextCredMode, credName: nextCredName,
+    }));
     setFormError(undefined);
     setTestModelsByProtocol({ [provider.protocol]: linkedPreset?.model ?? defaultModelFor(provider.protocol) });
     setTestResult(undefined);
@@ -317,18 +340,22 @@ export function ProviderPanel({
     await onSave(next).catch(() => {});
   }
 
-  async function removeProvider(provider: AiProvider) {
+  function requestRemoveProvider(provider: AiProvider) {
     const usedByPreset = settings.presets.some(preset => preset.providerId === provider.id);
     const usedBySearch = Boolean(settings.search && resolveSearchEngine(settings.search) === 'deepseek' && !settings.search.credentialRef && settings.search.providerId === provider.id);
     if (usedByPreset || usedBySearch) {
       setFormError(t('ai.providers.inUse'));
       return;
     }
+    setDeletingProvider(provider);
+  }
+
+  async function removeProvider(provider: AiProvider) {
     const next: AiSettings = {
       ...settings,
       providers: settings.providers.filter(item => item.id !== provider.id),
     };
-    await onSave(next).catch(() => {});
+    await onSave(next, undefined, true).catch(() => {});
   }
 
   const currentCredRef = `${credMode}:${credName.trim() || id.trim()}`;
@@ -375,13 +402,17 @@ export function ProviderPanel({
           <div>
             <label htmlFor="ai-provider-cred-name">{t(credMode === 'vault' ? 'ai.providers.vaultName' : 'ai.providers.envName')}</label>
             <input id="ai-provider-cred-name" value={credName} autoComplete="off" spellCheck={false} disabled={disabled || testing} placeholder={credMode === 'vault' ? 'openai' : 'OPENAI'} onChange={event => setCredName(event.target.value)} />
-            <p className="help"><code>{currentCredRef}</code> {existingCred?.hasValue ? `· ${t('ai.present')}` : `· ${t('ai.absent')}`}</p>
           </div>
           {credMode === 'vault' && <div className="full">
-            <label htmlFor="ai-provider-key">{t('ai.setup.apiKey')}</label>
+            <label className="field-label-row" htmlFor="ai-provider-key">
+              <span>{t('ai.setup.apiKey')}</span>
+              <span className={`state-badge ${existingCred?.hasValue ? 'state-running' : ''}`}>
+                {t(existingCred?.hasValue ? 'moduleConfig.providerSource.saved' : 'moduleConfig.providerSource.none')}
+              </span>
+            </label>
             <div className="ai-pill-row secret-input-row">
               <input ref={apiKeyRef} id="ai-provider-key" type="password" maxLength={16_384} autoComplete="new-password" disabled={disabled || testing}
-                placeholder={existingCred?.hasValue ? t('ai.providers.keyKeepPlaceholder') : t('ai.providers.keyPlaceholder')}
+                placeholder={existingCred?.hasValue ? t('moduleConfig.providerKeepPlaceholder') : t('ai.providers.keyPlaceholder')}
                 onChange={event => setHasTypedKey(Boolean(event.target.value.trim()))} />
               {existingCred?.hasValue && !hasTypedKey && (
                 <SecretClearButton
@@ -437,11 +468,12 @@ export function ProviderPanel({
             && baseUrl.trim()
             && (credMode === 'env' ? (credName.trim() || id.trim()) : (hasTypedKey || Boolean(existingCred?.hasValue))),
           );
-          return <div className="form-footer" data-dirty={providerReady ? 'true' : undefined}>
-            <span className="help">{providerReady ? t('state.unsaved') : ''}</span>
+          const showDirty = providerDirty && providerReady;
+          return <div className="form-footer" data-dirty={showDirty ? 'true' : undefined}>
+            <span className="help">{showDirty ? t('state.unsaved') : ''}</span>
             <div className="ai-pill-row">
               <button type="button" disabled={disabled || testing} onClick={closeEditor}>{t('common:actions.cancel')}</button>
-              <button type="submit" className="primary" disabled={disabled || testing}>{t('common:actions.save')}</button>
+              <button type="submit" className="primary" disabled={disabled || testing || !providerDirty}>{t('common:actions.save')}</button>
             </div>
           </div>;
         })()}
@@ -474,7 +506,7 @@ export function ProviderPanel({
             <div className="ai-overview-actions">
               <button type="button" disabled={disabled} onClick={() => startEdit(provider)}>{t('ai.providers.edit')}</button>
               <button type="button" disabled={disabled} onClick={() => void toggleEnabled(provider)}>{t(provider.enabled ? 'ai.providers.turnOff' : 'ai.providers.turnOn')}</button>
-              <button type="button" className="danger-text" disabled={disabled} onClick={() => void removeProvider(provider)}>{t('common:actions.delete')}</button>
+              <button type="button" className="danger-text" disabled={disabled} onClick={() => requestRemoveProvider(provider)}>{t('common:actions.delete')}</button>
             </div>
           </div>
           <div className="ai-card-meta">
@@ -484,5 +516,15 @@ export function ProviderPanel({
         </article>;
       })}
     </div>}
+    {deletingProvider && <ConfirmDialog
+      title={t('moduleConfig.confirmDeleteTitle')}
+      confirm={t('common:actions.delete')}
+      danger
+      busy={disabled}
+      onCancel={() => setDeletingProvider(undefined)}
+      onConfirm={() => { const target = deletingProvider; setDeletingProvider(undefined); void removeProvider(target); }}
+    >
+      <p>{t('moduleConfig.confirmDeleteItem', { item: deletingProvider.id })}</p>
+    </ConfirmDialog>}
   </section>;
 }

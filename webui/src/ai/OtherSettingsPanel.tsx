@@ -409,10 +409,15 @@ export function OtherSettingsPanel({
                 onChange={event => setSttBaseUrl(event.target.value)} />
             </div>
             <div>
-              <label htmlFor="ai-speech-stt-key">{t('ai.speech.apiKey')}</label>
+              <label className="field-label-row" htmlFor="ai-speech-stt-key">
+                <span>{t('ai.speech.apiKey')}</span>
+                <span className={`state-badge ${hasSavedSttKey ? 'state-running' : ''}`}>
+                  {t(hasSavedSttKey ? 'moduleConfig.providerSource.saved' : 'moduleConfig.providerSource.none')}
+                </span>
+              </label>
               <div className="ai-pill-row secret-input-row">
                 <input ref={sttKeyRef} id="ai-speech-stt-key" type="password" autoComplete="off" disabled={disabled}
-                  placeholder={hasSavedSttKey ? t('ai.providers.keyKeepPlaceholder') : t('ai.providers.keyPlaceholder')}
+                  placeholder={hasSavedSttKey ? t('moduleConfig.providerKeepPlaceholder') : t('ai.providers.keyPlaceholder')}
                   onChange={event => setHasTypedSttKey(event.target.value.trim().length > 0)} />
                 {hasSavedSttKey && !hasTypedSttKey && (
                   <SecretClearButton
@@ -477,10 +482,15 @@ export function OtherSettingsPanel({
                 onChange={event => setTtsBaseUrl(event.target.value)} />
             </div>
             <div>
-              <label htmlFor="ai-speech-tts-key">{t('ai.speech.apiKey')}</label>
+              <label className="field-label-row" htmlFor="ai-speech-tts-key">
+                <span>{t('ai.speech.apiKey')}</span>
+                <span className={`state-badge ${hasSavedTtsKey ? 'state-running' : ''}`}>
+                  {t(hasSavedTtsKey ? 'moduleConfig.providerSource.saved' : 'moduleConfig.providerSource.none')}
+                </span>
+              </label>
               <div className="ai-pill-row secret-input-row">
                 <input ref={ttsKeyRef} id="ai-speech-tts-key" type="password" autoComplete="off" disabled={disabled}
-                  placeholder={hasSavedTtsKey ? t('ai.providers.keyKeepPlaceholder') : t('ai.providers.keyPlaceholder')}
+                  placeholder={hasSavedTtsKey ? t('moduleConfig.providerKeepPlaceholder') : t('ai.providers.keyPlaceholder')}
                   onChange={event => setHasTypedTtsKey(event.target.value.trim().length > 0)} />
                 {hasSavedTtsKey && !hasTypedTtsKey && (
                   <SecretClearButton

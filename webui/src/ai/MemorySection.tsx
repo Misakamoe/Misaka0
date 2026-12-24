@@ -28,10 +28,13 @@ export function MemorySection({
   const [editing, setEditing] = useState<'new' | AiMemory | null>(null);
   const [name, setName] = useState('');
   const [text, setText] = useState('');
+  const [initialName, setInitialName] = useState('');
+  const [initialText, setInitialText] = useState('');
   const [deleting, setDeleting] = useState<AiMemory>();
   const loadGeneration = useRef(0);
 
-  useEffect(() => { onDirty(editing !== null); }, [editing, onDirty]);
+  const memoryDirty = Boolean(editing !== null && (name !== initialName || text !== initialText));
+  useEffect(() => { onDirty(memoryDirty); }, [memoryDirty, onDirty]);
 
   const load = useCallback(async (targetScope: AiMemoryScope, after = 0) => {
     const generation = ++loadGeneration.current;
@@ -66,9 +69,12 @@ export function MemorySection({
 
   function startNew() {
     captureScroll();
+    const defaultName = scope === 'global' && !items.some(item => item.name.toLowerCase() === 'global.md') ? 'global.md' : '';
     setEditing('new');
-    setName(scope === 'global' && !items.some(item => item.name.toLowerCase() === 'global.md') ? 'global.md' : '');
+    setName(defaultName);
     setText('');
+    setInitialName(defaultName);
+    setInitialText('');
     setError(undefined);
     setNotice(undefined);
   }
@@ -78,6 +84,8 @@ export function MemorySection({
     setEditing(item);
     setName(item.name);
     setText(item.text);
+    setInitialName(item.name);
+    setInitialText(item.text);
     setError(undefined);
     setNotice(undefined);
   }
@@ -175,11 +183,12 @@ export function MemorySection({
         </div>
         {(() => {
           const memoryReady = Boolean(name.trim() && text.trim());
-          return <div className="form-footer" data-dirty={memoryReady ? 'true' : undefined}>
-            <span className="help">{memoryReady ? t('state.unsaved') : ''}</span>
+          const showDirty = memoryDirty && memoryReady;
+          return <div className="form-footer" data-dirty={showDirty ? 'true' : undefined}>
+            <span className="help">{showDirty ? t('state.unsaved') : ''}</span>
             <div className="ai-pill-row">
               <button type="button" disabled={locked} onClick={closeEditor}>{t('common:actions.cancel')}</button>
-              <button type="submit" className="primary" disabled={locked}>{t('common:actions.save')}</button>
+              <button type="submit" className="primary" disabled={locked || !memoryDirty}>{t('common:actions.save')}</button>
             </div>
           </div>;
         })()}

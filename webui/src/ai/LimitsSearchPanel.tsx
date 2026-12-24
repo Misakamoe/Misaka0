@@ -382,10 +382,15 @@ export function LimitsSearchPanel({
             <input id="ai-search-cred-name" key={`search-cred-${searchEngine}`} value={credName} autoComplete="off" spellCheck={false} disabled={disabled} onChange={event => setCredName(event.target.value)} />
           </div>
           {credMode === 'vault' && <div className="full">
-            <label htmlFor="ai-search-apikey">{t('ai.setup.apiKey')}</label>
+            <label className="field-label-row" htmlFor="ai-search-apikey">
+              <span>{t('ai.setup.apiKey')}</span>
+              <span className={`state-badge ${existingCred?.hasValue ? 'state-running' : ''}`}>
+                {t(existingCred?.hasValue ? 'moduleConfig.providerSource.saved' : 'moduleConfig.providerSource.none')}
+              </span>
+            </label>
             <div className="ai-pill-row secret-input-row">
               <input id="ai-search-apikey" ref={apiKeyRef} type="password" autoComplete="off" spellCheck={false} disabled={disabled}
-                placeholder={existingCred?.hasValue ? t('ai.providers.keyKeepPlaceholder') : t('ai.providers.keyPlaceholder')}
+                placeholder={existingCred?.hasValue ? t('moduleConfig.providerKeepPlaceholder') : t('ai.providers.keyPlaceholder')}
                 onChange={event => setHasTypedKey(Boolean(event.target.value.trim()))} />
               {existingCred?.hasValue && !hasTypedKey && (
                 <SecretClearButton
@@ -396,7 +401,6 @@ export function LimitsSearchPanel({
                 />
               )}
             </div>
-            <p className="help">{existingCred?.hasValue ? `${t('ai.present')} (${currentCredRef})` : t('ai.limits.searchKeyHelp')}</p>
           </div>}
         </>}
       </div>}
@@ -444,10 +448,15 @@ export function LimitsSearchPanel({
           <input id="ai-browser-run-cred-name" value={browserRunCredName} autoComplete="off" spellCheck={false} disabled={disabled} onChange={event => setBrowserRunCredName(event.target.value)} />
         </div>
         {browserRunCredMode === 'vault' && <div className="full">
-          <label htmlFor="ai-browser-run-token">{t('ai.limits.browserRun.apiToken')}</label>
+          <label className="field-label-row" htmlFor="ai-browser-run-token">
+            <span>{t('ai.limits.browserRun.apiToken')}</span>
+            <span className={`state-badge ${existingBrowserRunCred?.hasValue ? 'state-running' : ''}`}>
+              {t(existingBrowserRunCred?.hasValue ? 'moduleConfig.providerSource.saved' : 'moduleConfig.providerSource.none')}
+            </span>
+          </label>
           <div className="ai-pill-row secret-input-row">
             <input id="ai-browser-run-token" ref={browserRunTokenRef} type="password" autoComplete="off" spellCheck={false} disabled={disabled}
-              placeholder={existingBrowserRunCred?.hasValue ? t('ai.providers.keyKeepPlaceholder') : t('ai.providers.keyPlaceholder')}
+              placeholder={existingBrowserRunCred?.hasValue ? t('moduleConfig.providerKeepPlaceholder') : t('ai.providers.keyPlaceholder')}
               onChange={event => setHasTypedBrowserRunToken(Boolean(event.target.value.trim()))} />
             {existingBrowserRunCred?.hasValue && !hasTypedBrowserRunToken && (
               <SecretClearButton
@@ -458,7 +467,7 @@ export function LimitsSearchPanel({
               />
             )}
           </div>
-          <p className="help">{existingBrowserRunCred?.hasValue ? `${t('ai.present')} (${currentBrowserRunCredRef})` : t('ai.limits.browserRun.tokenHelp')}</p>
+          <p className="help">{t('ai.limits.browserRun.tokenHelp')}</p>
         </div>}
       </div>}
     </div>

@@ -73,7 +73,13 @@ export function AiSetupForm({ revision, disabled, clearSensitive, onDirty, onSav
               onChange={next => { setProtocol(next as AiProtocol); setInvalid([]); }} /></div>
           <div className="schema-field"><label htmlFor="ai-setup-url">{t('ai.fields.baseUrl')}</label><input id="ai-setup-url" type="url" value={baseUrl} maxLength={2048} onChange={event => { setBaseUrl(event.target.value); setInvalid([]); }} /></div>
         </details>
-        <div className="schema-field"><label htmlFor="ai-setup-key">{t('ai.setup.apiKey')}</label><input ref={secret} id="ai-setup-key" type="password" maxLength={16_384} autoComplete="new-password" aria-describedby="ai-setup-key-help" onChange={event => { setSecretDirty(Boolean(event.target.value)); setInvalid([]); }} /><p id="ai-setup-key-help" className="help">{t('ai.writeOnly')}</p></div>
+        <div className="schema-field">
+          <label className="field-label-row" htmlFor="ai-setup-key">
+            <span>{t('ai.setup.apiKey')}</span>
+            <span className="state-badge">{t('moduleConfig.providerSource.none')}</span>
+          </label>
+          <input ref={secret} id="ai-setup-key" type="password" maxLength={16_384} autoComplete="new-password" placeholder={t('ai.providers.keyPlaceholder')} onChange={event => { setSecretDirty(Boolean(event.target.value)); setInvalid([]); }} />
+        </div>
         <div className="schema-field"><label htmlFor="ai-setup-model">{t('ai.setup.model')}</label><input id="ai-setup-model" value={model} maxLength={256} onChange={event => { setModel(event.target.value); setInvalid([]); }} /><p className="help">{t('ai.setup.modelHelp')}</p></div>
         <p className="help">{t('ai.setup.consent')}</p>
         {invalid.length > 0 && <TransientStatus variant="error" onDismiss={() => setInvalid([])}>{t('state.validation')} {invalid.map(field => t(`ai.setup.validation.${field}`, { defaultValue: t('state.fieldError') })).join(', ')}</TransientStatus>}

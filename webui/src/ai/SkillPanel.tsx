@@ -38,7 +38,7 @@ export function SkillPanel({
   onDirty(dirty: boolean): void;
   onBusy(busy: boolean): void;
   onReload(): void;
-  onActivate(next: AiSettings): Promise<void>;
+  onActivate(next: AiSettings, autoConfirm?: boolean): Promise<void>;
 }) {
   const { t } = useTranslation();
   const captureScroll = useCaptureSubpageScroll();
@@ -167,7 +167,7 @@ export function SkillPanel({
         ...(current.preview.sourceUrl ? { sourceUrl: current.preview.sourceUrl } : {}),
         importSource: current.source,
       }));
-      await onActivate(aiSettingsSchema.parse(next));
+      await onActivate(aiSettingsSchema.parse(next), true);
       if (mounted.current) {
         setPendingInstall(undefined);
         setPreview(undefined);
@@ -202,7 +202,7 @@ export function SkillPanel({
     try {
       const next = structuredClone(settings);
       next.skills = (next.skills ?? []).filter(item => item.id !== skill.id);
-      await onActivate(aiSettingsSchema.parse(next));
+      await onActivate(aiSettingsSchema.parse(next), true);
       if (mounted.current) setDeleting(undefined);
     } catch (failure) {
       if (mounted.current) setError(errorCode(failure));

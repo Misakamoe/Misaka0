@@ -1,7 +1,7 @@
 {
   "shuo": {
     "name": "Shuo Posts",
-    "description": "Publish and manage GitHub Shuo JSON posts via DM /shuo.",
+    "description": "Publish and manage GitHub Shuo posts via /shuo",
     "fields": {
       "enabled": "Enable publishing",
       "repository": "GitHub repository (owner/repo)",
@@ -11,7 +11,7 @@
       "avatar": "Default avatar HTTPS URL",
       "githubToken": "GitHub Token",
       "githubTokenPlaceholder": "Fine-grained PAT (Contents read/write on target repo)",
-      "githubTokenHelp": "Stored encrypted locally; leave blank to keep current token. Can also be supplied via MISAKA_SHUO_GITHUB_TOKEN."
+      "githubTokenHelp": "Stored encrypted locally; also supports MISAKA_SHUO_GITHUB_TOKEN"
     }
   },
   "subconv": {
@@ -24,11 +24,11 @@
   },
   "weather": {
     "name": "Weather",
-    "description": "Check weather and forecasts with optional default city (/weather)."
+    "description": "Check weather and forecasts (/weather)"
   },
   "rss": {
     "name": "RSS Feeds",
-    "description": "Manage chat/topic RSS feeds and keyword filters (/rss)."
+    "description": "Manage RSS/Atom feeds and keyword filters (/rss)"
   },
   "tagline": "Academy City Terminal",
   "nav": {
@@ -71,10 +71,9 @@
       "vaultName": "Vault key name",
       "envName": "Environment variable",
       "keyPlaceholder": "Enter API key (encrypted, never shown)",
-      "keyKeepPlaceholder": "Leave blank to keep current key",
       "moreOptions": "Advanced (headers / origins / Anthropic version)",
       "customHeaders": "Custom HTTP headers (one Name: Value per line, optional)",
-      "customHeadersHelp": "e.g. HTTP-Referer or relay headers, up to 16 entries.",
+      "customHeadersHelp": "Extra headers such as HTTP-Referer, up to 16 entries",
       "invalidHeaders": "Invalid custom headers (use Name: Value; reserved headers are not allowed).",
       "extraOrigins": "Extra allowed HTTPS origins (one per line, optional)",
       "anthropicVersion": "Anthropic version date (optional)",
@@ -153,7 +152,7 @@
     },
     "grants": {
       "title": "Access Grants",
-      "groupFollowHelp": "Authorized groups automatically follow global group authorization for AI; this page only manages private user grants and the global user denylist.",
+      "groupFollowHelp": "Authorized groups follow global access; manage private allowlist and deny list here",
       "private": "Private user",
       "userId": "Telegram user ID",
       "add": "Add grant",
@@ -180,7 +179,6 @@
       "searchUrlRequired": "SearXNG requires an HTTPS base URL.",
       "searchUrlHelpRequired": "Enter your self-hosted SearXNG HTTPS URL, e.g. https://search.example.com.",
       "searchUrlHelpOptional": "Leave blank for the official endpoint, or enter a custom HTTPS URL.",
-      "searchKeyHelp": "Enter the API key for the selected search provider (stored encrypted).",
       "engines": {
         "duckduckgo": "DuckDuckGo (Zero-config, Free)",
         "searxng": "SearXNG (Self-hosted, Free)",
@@ -192,7 +190,7 @@
       },
       "browserRun": {
         "title": "Cloudflare Browser Run",
-        "help": "Optional. Use Cloudflare Quick Actions REST API to render JS/SPA pages and capture webpage screenshots without a local browser.",
+        "help": "Optional: render JS/SPA pages and screenshots via Cloudflare with no local browser",
         "enable": "Enable Cloudflare Browser Run",
         "mode": "Usage mode",
         "modes": {
@@ -207,10 +205,10 @@
         "accountIdPlaceholder": "32-character Cloudflare Account ID",
         "accountIdRequired": "Enter a valid Cloudflare Account ID (8-64 alphanumeric characters).",
         "baseUrl": "API Base URL (HTTPS, optional)",
-        "baseUrlHelp": "Leave blank for https://api.cloudflare.com/client/v4, or enter a custom HTTPS relay URL.",
+        "baseUrlHelp": "Leave blank for official API, or enter a custom HTTPS relay",
         "apiToken": "Cloudflare API Token",
         "tokenRequired": "Enter a Cloudflare API Token with Browser Run - Edit permission.",
-        "tokenHelp": "Create a token with Browser Run - Edit permission (stored encrypted in vault)."
+        "tokenHelp": "Requires Browser Run - Edit permission"
       },
       "busyPolicy": "While replying",
       "busyPolicies": {
@@ -218,21 +216,20 @@
         "interject": "Interject (interrupt)"
       },
       "privacyTitle": "Local Secret Redaction",
-      "privacyHelp": "Off by default. When enabled, API keys, tokens, passwords, and sensitive URL parameters in messages and text files are replaced locally with encrypted placeholders ({{SECRET:...}}) before being saved to history or sent to AI providers, and automatically resolved locally when tools execute in private chats.",
+      "privacyHelp": "Masks secrets in messages and files locally before sending to models; restores locally for tools",
       "redactSecrets": "Enable local secret redaction before sending to AI"
     },
     "toolPicker": {
       "title": "Allowed Tools",
-      "help": "Select tools this preset can call. High-frequency core tools stay loaded, while remaining low-frequency tools are deferred and loaded on demand to save context tokens.",
+      "help": "Select allowed tools; core tools stay loaded while others load on demand",
       "search": "Search tools",
-      "reload": "Reload",
       "selectedOnly": "Selected only",
       "selected": "{{selected}} / {{limit}} selected",
       "selectCore": "Core only",
       "resetDefaults": "Reset defaults",
       "clearAll": "Clear all",
       "targetPreset": "Applies to",
-      "targetPresetHelp": "Defaults to regular chat presets without adding tools to callable or image-only presets. Switch to a single preset to customize it individually.",
+      "targetPresetHelp": "Applies to regular chat presets by default, or pick one preset",
       "allChatPresets": "All chat presets ({{count}})",
       "presetToolCount": "{{count}} tools",
       "specialistTag": "Specialist",
@@ -402,7 +399,7 @@
     },
     "searchStatus": {
       "title": "Web Search",
-      "help": "Uses free zero-config DuckDuckGo HTTP search by default."
+      "help": "Uses zero-config DuckDuckGo HTTP search by default"
     },
     "setup": {
       "title": "Connect to Misaka Network",
@@ -447,17 +444,17 @@
       "title": "Other Settings",
       "sessionMode": "Session handling",
       "autoDeleteDays": "Automatically delete inactive conversations after (days)",
-      "autoDeleteDaysHelp": "0 disables cleanup. Conversations with active, awaiting approval, or unresolved runs are skipped.",
+      "autoDeleteDaysHelp": "Set 0 to disable; active or pending conversations are skipped",
       "sessionModes": {
         "rolling": "Rolling window (default)",
         "daily": "Auto-new daily (auto-named)"
       },
-      "sessionModeHelp": "Rolling window keeps reusing the current conversation and trims context to recent turns; Auto-new daily creates a fresh conversation named with the date (YYYY-MM-DD) on the first message of each new day.",
+      "sessionModeHelp": "Rolling reuses the current chat; Daily starts a fresh chat each day",
       "crossSessionTitle": "Cross-session read & search",
-      "crossSessionHelp": "Off by default. When enabled, AI can list, search, and read earlier conversations within strict isolation (only this user's private chats in DM, or only the current group in group chats).",
+      "crossSessionHelp": "Lets AI search past chats (scoped to own DMs or current group)",
       "crossSessionToggle": "Allow AI tools to read / search past conversations",
       "configWriteTitle": "AI configuration changes",
-      "configWriteHelp": "Off by default and kept in sync with the Tools tab. Turning it on selects configuration-writing tools (AI settings, core settings, Telegram Bot settings, sandbox, weather/rate providers, Emby, Sauce, Shuo, relay, and aliases; human confirmation still applies); turning it off unselects them.",
+      "configWriteHelp": "Synced with the Tools tab; toggles config-edit tools (high-risk writes still need confirmation)",
       "configWriteToggle": "Allow AI tools to modify bot & module configuration"
     },
     "title": "Misaka Network AI",
@@ -466,17 +463,16 @@
     "storageBytes": "Storage",
     "sandbox": {
       "title": "Remote Sandbox",
-      "help": "Connect a remote Linux or macOS execution environment via Fly Sprites, InstaBox, or SSH.",
+      "help": "Connect Fly Sprites, InstaBox, or SSH remote sandboxes",
       "test": "Test",
       "testing": "Testing…",
       "testOk": "Connected: {{name}} · {{status}}{{backend}}",
       "enabled": "Enable remote sandbox",
       "scopeNote": "Admin DM only; enable the sandbox tools in the tool picker.",
       "spriteName": "Sprite Name",
-      "spriteNameHelp": "Name of an existing Sprite in your Fly organization (e.g. misaka-box), without --.",
+      "spriteNameHelp": "Existing Sprite name in Fly console (e.g. misaka-box), without --",
       "token": "Sprites Token",
       "tokenPlaceholder": "Enter Fly Sprites org or scoped token",
-      "tokenKeepPlaceholder": "Encrypted and saved (leave blank to keep)",
       "apiBaseUrl": "API Base URL",
       "apiBaseUrlHelp": "Defaults to the selected provider endpoint; usually no change needed.",
       "timeoutSec": "Default Command Timeout (s)",
@@ -499,14 +495,14 @@
         "ssh": "Direct SSH to a Linux server or Apple Silicon Mac (public, LAN, or host Tailscale IPs)."
       },
       "machineName": "Machine ID or Name",
-      "machineNameHelp": "Existing InstaBox machine ID (m_...) or unique name (e.g. mybox).",
+      "machineNameHelp": "InstaBox machine ID (m_...) or name",
       "apiKey": "InstaBox API Key",
       "apiKeyPlaceholder": "Enter InstaBox API key (ibk_...)",
       "sshName": "Display Name (Optional)",
       "sshNameHelp": "Optional label for this host; defaults to user@host when blank.",
       "sshMoreOptions": "Advanced (port / display name / passphrase / host fingerprint / timeout & confirmation)",
       "sshHost": "Host",
-      "sshHostHelp": "Public IP, hostname, LAN IP (e.g. 192.168.1.20), or host Tailscale IP.",
+      "sshHostHelp": "Public IP, domain, LAN IP, or Tailscale IP",
       "sshPort": "Port",
       "sshUsername": "Username",
       "sshAuthType": "Sign In",
@@ -516,25 +512,22 @@
       },
       "sshPassword": "SSH Password",
       "sshPasswordPlaceholder": "Enter SSH login password",
-      "sshPasswordKeepPlaceholder": "Encrypted and saved (leave blank to keep)",
       "sshPrivateKey": "SSH Private Key",
       "sshPrivateKeyPlaceholder": "Paste an OpenSSH / PEM private key, or generate / import one above",
-      "sshPrivateKeyKeepPlaceholder": "Encrypted and saved (leave blank to keep, paste to replace)",
       "sshPassphrase": "Key Passphrase (Optional)",
       "sshPassphrasePlaceholder": "Only needed if the private key is encrypted",
-      "sshPassphraseKeepPlaceholder": "Encrypted and saved (leave blank to keep)",
       "sshGenerateKey": "Generate Ed25519 Key",
       "sshGeneratingKey": "Generating…",
       "sshKeyGenerated": "Generated and encrypted a new Ed25519 key pair. Add the public key below to the target host.",
       "sshReplaceKeyTitle": "Replace saved SSH private key?",
-      "sshReplaceKeyHelp": "This immediately generates a new Ed25519 key pair and overwrites the saved private key. You will need to update ~/.ssh/authorized_keys on the target host.",
+      "sshReplaceKeyHelp": "Generates a new Ed25519 key pair and replaces the saved key; update the host authorized_keys",
       "sshImportKey": "Import Key File…",
       "sshKeyFileTooLarge": "Key file is too large (max 16 KB).",
       "sshPublicKey": "Active Public Key (add to ~/.ssh/authorized_keys on the target host)",
       "sshCopyPublicKey": "Copy public key",
       "sshPublicKeyCopied": "Public key copied",
       "sshHostFingerprint": "Host Key Fingerprint (SHA256)",
-      "sshHostFingerprintHelp": "No manual entry is needed: test the connection, review the displayed fingerprint, then pin it. Commands and file transfers stay blocked until pinned.",
+      "sshHostFingerprintHelp": "Test connection first, then pin the observed fingerprint before running commands",
       "sshObservedFingerprint": "Server fingerprint: {{fingerprint}}",
       "sshPinFingerprint": "Confirm and pin this fingerprint",
       "invalidSshHost": "Enter a valid IPv4, IPv6, or hostname.",
@@ -545,7 +538,7 @@
     },
     "envVars": {
       "title": "Environment Variables",
-      "help": "Encrypted at rest and substituted server-side via {{placeholder}}; values are hidden from AI.",
+      "help": "Encrypted locally; expands {{placeholder}} on requests with auto-redaction, hidden from AI",
       "search": "Search variables",
       "searchPlaceholder": "Filter by name, description, or host",
       "add": "Add variable",
@@ -555,7 +548,6 @@
       "nameHelp": "Uppercase A-Z, digits, and underscores only (e.g. GITHUB_TOKEN).",
       "value": "Value",
       "valuePlaceholder": "Enter secret value (never shown)",
-      "valueKeepPlaceholder": "Leave blank to keep current value",
       "description": "Description (visible to AI)",
       "descriptionPlaceholder": "e.g. Read-only GitHub API access token",
       "allowedHosts": "Allowed hosts (optional)",
@@ -585,7 +577,7 @@
       },
       "searchPlaceholder": "Search title or ID",
       "total": "{{count}} total",
-      "privacyNote": "Shows only your DM and authorized groups. Deleting does not affect 24h token stats.",
+      "privacyNote": "Shows your DMs and authorized groups; deletion does not affect 24h token stats",
       "historyTitle": "History",
       "untitled": "Untitled",
       "scopePrivate": "DM",
@@ -620,7 +612,6 @@
     "absent": "No key",
     "environment": "Environment",
     "vault": "Encrypted Vault",
-    "writeOnly": "Stored encrypted and never shown again.",
     "confirmTitle": "Confirm changes?",
     "confirmHelp": "Confirm to apply these settings.",
     "fields": {
@@ -662,7 +653,7 @@
     },
     "skills": {
       "title": "Skills",
-      "subtitle": "Import skill bundles or ask 御坂ゼロ in chat to author one with the built-in guide",
+      "subtitle": "Import skill packages or let Misaka0 author them",
       "importButton": "Import Skill",
       "modes": {
         "url": "URL",
@@ -670,7 +661,7 @@
         "file": "Upload File"
       },
       "urlLabel": "GitHub or direct HTTPS URL",
-      "urlHelp": "Supports GitHub SKILL.md / folder URLs, or direct HTTPS .md / .skill / .zip links",
+      "urlHelp": "Supports GitHub links or HTTPS .md / .skill / .zip URLs",
       "pasteLabel": "Paste SKILL.md content",
       "fileLabel": "Choose file (.md / .skill / .zip)",
       "fileHelp": "Max 256 KiB archive, up to 16 text files unpacked",
@@ -698,10 +689,10 @@
     },
     "mcp": {
       "title": "MCP Servers",
-      "subtitle": "Supports Streamable HTTP, SSE, and STDIO with standard mcpServers JSON import",
+      "subtitle": "Connect external Streamable HTTP, SSE, or STDIO MCP servers",
       "addButton": "Add MCP",
       "importJson": "Paste JSON",
-      "importJsonHelp": "Accepts Claude Desktop / Cursor / OpenMinis mcpServers JSON; secret headers and env values are encrypted in the vault.",
+      "importJsonHelp": "Compatible with mcpServers JSON; sensitive fields are encrypted in the vault",
       "parseJson": "Parse Preview",
       "commitImport": "Import {{count}} server(s)",
       "importedCount": "Imported {{count}} MCP server(s). Edit each to discover tools and enable.",
@@ -722,7 +713,6 @@
         "transport": "Transport",
         "endpoint": "Server URL (HTTPS)",
         "bearerToken": "Bearer Token (optional)",
-        "tokenSaved": "Encrypted in vault; leave blank to keep",
         "timeout": "Request Timeout (s)",
         "startupTimeout": "Startup Timeout (s)",
         "headers": "Custom Headers",
@@ -758,7 +748,7 @@
     },
     "tasks": {
       "title": "Automations",
-      "help": "Run scheduled or event-driven AI prompts automatically (daily, weekly, interval, cron, once, or module events). You can also ask 御坂ゼロ in Telegram to create or edit tasks.",
+      "help": "Trigger Misaka0 automatically on schedules or module events",
       "add": "New Task",
       "newTitle": "New Automation",
       "editTitle": "Edit Automation",
@@ -831,7 +821,7 @@
     },
     "speech": {
       "title": "Speech Input & Output (STT / TTS)",
-      "help": "Bind an existing model preset (such as OpenRouter free audio models or Gemini), an OpenAI-compatible speech endpoint (Groq Whisper / SiliconFlow SenseVoice), or use keyless Edge TTS as a free fallback.",
+      "help": "Supports model presets, OpenAI-compatible endpoints, and keyless Edge TTS",
       "sttMode": "Speech-to-Text (STT)",
       "sttModes": {
         "disabled": "Disabled (native audio chat presets only)",
@@ -852,22 +842,22 @@
         "always": "Always attach a voice reply"
       },
       "boundPreset": "Bound model preset",
-      "sttPresetHelp": "Telegram OGG voice notes are automatically transcoded to WAV via built-in ffmpeg for OpenAI-compatible chat presets.",
+      "sttPresetHelp": "Telegram OGG voice notes auto-transcode to WAV for OpenAI-compatible presets",
       "baseUrl": "Endpoint Base URL (HTTPS)",
       "model": "Model ID",
       "apiKey": "API Key (optional, encrypted in vault)",
       "languageHint": "Language hint (optional)",
       "voice": "Voice name (optional)",
-      "edgeVoiceHelp": "Leave empty to match chat language automatically (e.g. en-US-JennyNeural, zh-CN-XiaoxiaoNeural, ja-JP-NanamiNeural).",
-      "voiceHelp": "Fish Audio picks a random voice when empty — paste a 32-char voice ID from fish.audio to lock one. OpenAI defaults to alloy; Gemini uses names like Kore.",
+      "edgeVoiceHelp": "Leave blank to auto-pick a voice by conversation language",
+      "voiceHelp": "Fish Audio: 32-char voice ID (blank = random); OpenAI: alloy; Gemini: Kore",
       "speed": "Speed (0.5–2.0)",
       "presetRequired": "Select a model preset to bind first.",
       "source": "Provider / Endpoint Source",
       "customEndpoint": "Custom endpoint & API key (e.g. Groq / SiliconFlow)",
-      "providerHint": "Automatically reuses this provider’s Base URL, API key, and custom headers — just enter the model ID.",
+      "providerHint": "Reuses the provider URL, API key, and headers; enter model ID only",
       "instructions": "Default tone / emotion instructions (optional)",
       "instructionsPlaceholder": "e.g. Calm, restrained, gently curious delivery",
-      "instructionsHelp": "Guides vocal tone and emotion for Fish Audio S3 Pro, OpenAI, and Gemini TTS. The AI can also override it per message, and Fish Audio supports inline bracket cues like [soft tone] or [curious].",
+      "instructionsHelp": "Controls TTS tone and style; AI may override dynamically per context",
       "moreOptions": "Advanced options (language hint / speed / tone & emotion instructions)",
       "expand": "Configure",
       "collapse": "Collapse",
@@ -985,7 +975,7 @@
     "sauceName": "Image Search",
     "sauceDescription": "Reverse image search via trace.moe, SauceNAO, and IQDB.",
     "mailName": "Mail",
-    "mailDescription": "Receive-only fixed and temporary mailboxes via Cloudflare Email Worker."
+    "mailDescription": "Receive permanent and temporary mail via Cloudflare Email Worker"
   },
   "preferences": {
     "title": "Preferences",
@@ -1034,7 +1024,7 @@
     },
     "providerKeepPlaceholder": "Configured (leave blank to keep)",
     "rate": {
-      "help": "Optional ExchangeRate-API and CoinGecko keys; falls back to env vars or free API.",
+      "help": "Optional FX API keys (falls back to free sources when unset)",
       "apiKey": "ExchangeRate-API Key (optional)",
       "apiKeyHelp": "16–128 chars, encrypted at rest.",
       "coinGeckoKey": "CoinGecko API Key (optional)",
@@ -1049,7 +1039,7 @@
       "searchButton": "Search",
       "setDefault": "Set as default",
       "providersTitle": "Data Providers & API Keys",
-      "providersHelp": "Configure QWeather / OpenWeatherMap keys or free Open-Meteo fallback.",
+      "providersHelp": "Configure QWeather / OpenWeather keys or toggle free Open-Meteo",
       "qweatherHost": "QWeather API Host",
       "qweatherKey": "QWeather API Key",
       "openWeatherKey": "OpenWeatherMap API Key"
@@ -1076,7 +1066,8 @@
         "newName": "Clash new field names",
         "surgeDoh": "Surge DoH",
         "clashDoh": "Clash DoH"
-      }
+      },
+      "resetConfirmHelp": "Reset Subconv options to defaults?"
     },
     "relay": {
       "enabled": "Enable relay",
@@ -1165,7 +1156,6 @@
       "baseUrl": "Server URL (HTTPS)",
       "username": "Username",
       "password": "Password",
-      "passwordSaved": "Saved (leave blank to keep)",
       "allowAllGroups": "Allow all authorized groups",
       "allowedGroups": "Allowed groups",
       "noGroups": "No authorized groups.",
@@ -1179,11 +1169,10 @@
       "defaultEngine": "Default engine",
       "engineAuto": "Auto (recommended)",
       "saucenaoKey": "SauceNAO API key (optional)",
-      "tracemoeKey": "trace.moe API key (optional)",
-      "keySaved": "Saved (leave blank to keep)"
+      "tracemoeKey": "trace.moe API key (optional)"
     },
     "mail": {
-      "help": "Configure inbound Cloudflare Email Worker domains, webhook secret, and manage mailboxes & inbox.",
+      "help": "Configure inbound domains, webhook secret, mailboxes, and inbox",
       "tabInbox": "Inbox & Mailboxes",
       "tabSettings": "Settings",
       "enabled": "Enable mail module",
@@ -1195,7 +1184,6 @@
       "notifyByDefault": "Notify via Telegram by default",
       "webhookUrl": "Inbound Webhook URL",
       "webhookSecret": "Webhook secret (HMAC-SHA256)",
-      "secretSaved": "Saved (leave blank to keep)",
       "generateSecret": "Generate",
       "copy": "Copy",
       "copied": "Copied",
@@ -1231,15 +1219,17 @@
     },
     "clearSecret": "Clear",
     "clearConfirmTitle": "Clear saved secret?",
-    "clearConfirmImmediateHelp": "Clear \"{{field}}\" now? The saved secret will be removed immediately.",
-    "clearConfirmAutoDisableHelp": "Clear \"{{field}}\" now? The saved secret will be removed immediately and the feature will be disabled."
+    "clearConfirmImmediateHelp": "Clear \"{{field}}\"? The saved secret will be removed immediately.",
+    "clearConfirmAutoDisableHelp": "Clear \"{{field}}\"? The secret will be removed and the feature disabled.",
+    "confirmDeleteTitle": "Confirm deletion?",
+    "confirmDeleteItem": "Delete \"{{item}}\"?"
   },
   "backup": {
     "title": "Full Backup & Restore",
-    "description": "Export a passphrase-encrypted full backup of all settings, module states, AI vault credentials, memories, and automations for seamless migration.",
+    "description": "Passphrase-encrypted full backup and restore for configs, secrets, memories, and tasks",
     "tabExport": "Export Backup",
     "tabImport": "Import & Restore",
-    "exportHelp": "All stored secrets (AI API keys, module passwords, SSH keys) are re-encrypted under your backup passphrase so restores work on any host without re-entering keys.",
+    "exportHelp": "All secrets are re-encrypted under your passphrase for zero-setup migration",
     "passphrase": "Backup passphrase",
     "passphrasePlaceholder": "At least 6 characters",
     "passphraseConfirm": "Confirm passphrase",
@@ -1259,17 +1249,17 @@
       "advancedTitle": "Advanced: Scheduled WebDAV Auto-Backup",
       "statusEnabled": "Enabled",
       "statusDisabled": "Disabled",
-      "help": "Periodically encrypt and upload full backups into the Misaka0/ subfolder of your HTTPS WebDAV root.",
+      "help": "Periodically upload encrypted backups to the Misaka0/ WebDAV subfolder",
       "enable": "Enable scheduled WebDAV auto-backup",
       "url": "WebDAV root URL (HTTPS)",
-      "urlHelp": "Enter your HTTPS WebDAV root URL (e.g. https://example.com/dav/); backups are automatically stored in its Misaka0/ subfolder",
+      "urlHelp": "HTTPS WebDAV root (e.g. https://example.com/dav/); backups are saved under Misaka0/",
       "urlRequired": "Please enter the WebDAV directory URL first",
       "username": "Username",
       "password": "Password / App password",
       "passphrase": "Auto-backup encryption passphrase",
       "passphraseSaved": "Configured",
       "passphraseMissing": "Required · Not set",
-      "passphraseHelp": "At least 6 characters; encrypts archives uploaded to WebDAV (used when restoring).",
+      "passphraseHelp": "At least 6 characters; used to encrypt and restore WebDAV backups",
       "passphraseRequired": "Please enter and save the auto-backup encryption passphrase (at least 6 characters) first",
       "savedMissingPassphrase": "Connection saved. Set and save the encryption passphrase to activate scheduled or manual WebDAV backups.",
       "selectFile": "Select WebDAV backup file (Misaka0/)",
@@ -1285,7 +1275,7 @@
         "custom": "Every {{hours}} hours"
       },
       "retention": "Retention count",
-      "retentionHelp": "Only prunes older misaka0-auto-*.misaka-backup files; set 0 to keep all.",
+      "retentionHelp": "Prunes older auto-backups only; set 0 to keep all",
       "enableRequiresFields": "Enter both the WebDAV directory URL and auto-backup passphrase before enabling",
       "testAction": "Test connection",
       "testing": "Testing…",
@@ -1298,7 +1288,7 @@
     },
     "importSourceLocal": "Local file",
     "importSourceWebdav": "Import from WebDAV",
-    "importHelp": "Choose a local backup file or a WebDAV backup and enter its passphrase to verify before restoring. A pre-restore snapshot is saved automatically.",
+    "importHelp": "Verify a local or WebDAV backup before restoring (auto-snapshots current state)",
     "fileLabel": "Backup file (.misaka-backup)",
     "restoreSafetyHint": "Automatically creates a .pre-restore snapshot before overwriting",
     "inspectAction": "Verify & Preview",
@@ -1308,7 +1298,7 @@
     "summaryMeta": "App v{{version}} · Exported {{time}}",
     "summaryCounts": "{{jsonFiles}} JSON configs · {{providers}} AI providers / {{presets}} presets · {{credentials}} secrets · {{memories}} memories · {{automations}} automations · {{conversations}} conversations · {{mailboxes}} mailboxes / {{mailMessages}} messages",
     "confirmTitle": "Overwrite all current configuration and data?",
-    "confirmHelp": "Restoring will replace current settings, secrets, memories, and included tables with the backup contents. A .pre-restore snapshot will be saved automatically. Restarting the bot afterward is recommended.",
+    "confirmHelp": "Overwrites current data with the backup (saves a .pre-restore snapshot). Restart recommended.",
     "restoreDone": "Backup restored (previous state saved to {{snapshot}}). Restart the service to ensure all background timers reload cleanly.",
     "passphraseTooShort": "Passphrase must be at least 6 characters",
     "passphraseMismatch": "Passphrases do not match",
@@ -1317,7 +1307,7 @@
   },
   "mcpServer": {
     "title": "Built-in MCP Server",
-    "description": "Expose controlled Misaka0 management tools over standard Streamable HTTP (/mcp) for external agents like Claude Code or Cursor.",
+    "description": "Expose management tools to external agents over Streamable HTTP (/mcp)",
     "enable": "Enable built-in MCP Server",
     "mode": "Access mode",
     "modes": {
@@ -1332,13 +1322,13 @@
     "tokenConfigured": "API Key configured (prefix {{prefix}})",
     "tokenNotSet": "No API Key yet (auto-generated when enabled)",
     "newTokenTitle": "New MCP API Key (shown once)",
-    "newTokenHelp": "Copy it now and send it as Authorization: Bearer <Key> from your MCP client.",
+    "newTokenHelp": "Save it now; send as Authorization: Bearer <Key>",
     "copyToken": "Copy Key",
     "copied": "Copied",
     "generateToken": "Generate API Key",
     "rotateToken": "Rotate API Key",
     "revokeToken": "Revoke Key",
     "revokeTitle": "Revoke current MCP API Key?",
-    "revokeHelp": "This disables the built-in MCP Server immediately and invalidates access for all clients using the previous key."
+    "revokeHelp": "Disables the built-in MCP Server and invalidates the previous key immediately"
   }
 }

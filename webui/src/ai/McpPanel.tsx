@@ -305,6 +305,7 @@ export function McpPanel({
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
   const [editor, setEditor] = useState<EditorState>();
+  const [initialEditorJson, setInitialEditorJson] = useState('');
   const [showJsonImport, setShowJsonImport] = useState(false);
   const [jsonText, setJsonText] = useState('');
   const [parsedImport, setParsedImport] = useState<ParsedImportServer[]>();
@@ -314,8 +315,10 @@ export function McpPanel({
   const mounted = useRef(true);
   const sending = useRef(false);
 
+  const mcpDirty = Boolean(editor && JSON.stringify(editor) !== initialEditorJson);
+
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  useEffect(() => { onDirty(Boolean(editor || (showJsonImport && jsonText.trim()))); }, [editor, showJsonImport, jsonText, onDirty]);
+  useEffect(() => { onDirty(Boolean(mcpDirty || (showJsonImport && jsonText.trim()))); }, [mcpDirty, showJsonImport, jsonText, onDirty]);
   useEffect(() => { onBusy(busy || Boolean(pendingDiscover)); return () => { onBusy(false); }; }, [busy, pendingDiscover, onBusy]);
 
   useEffect(() => {
@@ -608,7 +611,7 @@ export function McpPanel({
     try {
       const next = structuredClone(settings);
       next.mcp = (next.mcp ?? []).filter(item => item.id !== profile.id);
-      await onActivate(aiSettingsSchema.parse(next));
+      await onActivate(aiSettingsSchema.parse(next), undefined, true);
       if (mounted.current) setDeleting(undefined);
     } catch (failure) {
       if (mounted.current) setError(mcpErrorCode(failure));
@@ -727,10 +730,15 @@ export function McpPanel({
                 onChange={e => setEditor({ ...editor, endpoint: e.target.value, schemaDigest: undefined })} />
             </div>
             <div>
-              <label htmlFor="mcp-token">{t('ai.mcp.fields.bearerToken')}</label>
+              <label className="field-label-row" htmlFor="mcp-token">
+                <span>{t('ai.mcp.fields.bearerToken')}</span>
+                <span className={`state-badge ${editor.credentialRef ? 'state-running' : ''}`}>
+                  {t(editor.credentialRef ? 'moduleConfig.providerSource.saved' : 'moduleConfig.providerSource.none')}
+                </span>
+              </label>
               <div className="ai-pill-row secret-input-row">
                 <input id="mcp-token" type="password" value={editor.newToken} disabled={locked}
-                  placeholder={editor.credentialRef ? t('ai.mcp.fields.tokenSaved') : 'sk-...'}
+                  placeholder={editor.credentialRef ? t('moduleConfig.providerKeepPlaceholder') : 'sk-...'}
                   onChange={e => setEditor({ ...editor, newToken: e.target.value })} />
                 {editor.credentialRef && !editor.newToken && (
                   <SecretClearButton
@@ -834,13 +842,14 @@ export function McpPanel({
 
         {(() => {
           const canSaveDraft = Boolean(editor.id.trim() && (editor.transport === 'stdio' ? editor.command.trim() : editor.endpoint.trim()));
-          return <div className="form-footer" data-dirty={canSaveDraft ? 'true' : undefined}>
-            <span className="help">{canSaveDraft ? t('state.unsaved') : ''}</span>
+          const showDirty = mcpDirty && canSaveDraft;
+          return <div className="form-footer" data-dirty={showDirty ? 'true' : undefined}>
+            <span className="help">{showDirty ? t('state.unsaved') : ''}</span>
             <div className="ai-pill-row">
-              <button type="button" disabled={locked} onClick={() => { setEditor(undefined); setError(undefined); }}>
+              <button type="button" disabled={locked} onClick={() => { setEditor(undefined); setInitialEditorJson(''); setError(undefined); }}>
                 {t('common:actions.cancel')}
               </button>
-              <button type="button" className={editor.schemaDigest ? undefined : 'primary'} disabled={locked || !canSaveDraft}
+              <button type="button" className={editor.schemaDigest ? undefined : 'primary'} disabled={locked || !canSaveDraft || !mcpDirty}
                 onClick={() => { void saveEditor(false); }}>
                 {t('ai.mcp.saveDraft')}
               </button>
@@ -867,7 +876,7 @@ export function McpPanel({
           captureScroll(); setShowJsonImport(true); setEditor(undefined); setParsedImport(undefined); setJsonError(undefined); setError(undefined);
         }}>{t('ai.mcp.importJson')}</button>
         <button type="button" className="primary" disabled={locked} onClick={() => {
-          captureScroll(); setEditor(blankEditor()); setShowJsonImport(false); setError(undefined);
+          captureScroll(); const next = blankEditor(); setInitialEditorJson(JSON.stringify(next)); setEditor(next); setShowJsonImport(false); setError(undefined);
         }}>{t('ai.mcp.addButton')}</button>
       </div>
     </div>
@@ -900,7 +909,7 @@ export function McpPanel({
           <input type="checkbox" aria-label={t('ai.fields.enabled')} checked={profile.enabled} disabled={locked} onChange={() => { void toggleServer(profile); }} />
         </div>
         <div className="ai-overview-actions" style={{ marginTop: 12 }}>
-          <button type="button" disabled={locked} onClick={() => { captureScroll(); setEditor(editorFromProfile(profile)); setShowJsonImport(false); setError(undefined); }}>{t('ai.mcp.edit')}</button>
+          <button type="button" disabled={locked} onClick={() => { captureScroll(); const next = editorFromProfile(profile); setInitialEditorJson(JSON.stringify(next)); setEditor(next); setShowJsonImport(false); setError(undefined); }}>{t('ai.mcp.edit')}</button>
           <button type="button" disabled={locked} onClick={() => exportServerJson(profile)}>{t('ai.mcp.exportJson')}</button>
           <button type="button" className="danger-text" disabled={locked} onClick={() => setDeleting(profile)}>{t('common:actions.delete')}</button>
         </div>

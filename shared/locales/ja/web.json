@@ -1,7 +1,7 @@
 {
   "shuo": {
     "name": "Shuo 投稿",
-    "description": "DM の /shuo から GitHub Shuo JSON を管理・公開します",
+    "description": "DM の /shuo から GitHub Shuo を投稿・管理",
     "fields": {
       "enabled": "配信を有効化",
       "repository": "GitHub リポジトリ (owner/repo)",
@@ -11,7 +11,7 @@
       "avatar": "デフォルトアバター HTTPS URL",
       "githubToken": "GitHub Token",
       "githubTokenPlaceholder": "Fine-grained PAT（対象リポジトリの Contents 読み書き権限）",
-      "githubTokenHelp": "ローカルに暗号化保存されます。空欄で現在の値を維持し、環境変数 MISAKA_SHUO_GITHUB_TOKEN でも指定できます"
+      "githubTokenHelp": "ローカルに暗号化保存（MISAKA_SHUO_GITHUB_TOKEN でも指定可）"
     }
   },
   "subconv": {
@@ -24,11 +24,11 @@
   },
   "weather": {
     "name": "天気",
-    "description": "現在の天気・予報と既定都市（/weather）"
+    "description": "天気と予報を照会（/weather）"
   },
   "rss": {
     "name": "RSS 購読",
-    "description": "チャット/トピック別の RSS/Atom 購読とフィルタ（/rss）"
+    "description": "RSS/Atom 購読とキーワードフィルタを管理（/rss）"
   },
   "tagline": "学園都市ターミナル",
   "nav": {
@@ -71,10 +71,9 @@
       "vaultName": "Vault キー名",
       "envName": "環境変数名",
       "keyPlaceholder": "API キーを入力（暗号化保存・非表示）",
-      "keyKeepPlaceholder": "空欄で維持、入力で上書き",
       "moreOptions": "詳細（カスタムヘッダー / オリジン / Anthropic バージョン）",
       "customHeaders": "カスタム HTTP ヘッダー（1行1件 Name: Value・任意）",
-      "customHeadersHelp": "例: HTTP-Referer や中継ヘッダー（最大 16 件）",
+      "customHeadersHelp": "HTTP-Referer などの追加ヘッダー（最大 16 件）",
       "invalidHeaders": "ヘッダー形式が無効です（Name: Value 形式、予約ヘッダー不可）",
       "extraOrigins": "追加の許可 HTTPS オリジン（1行1件・任意）",
       "anthropicVersion": "Anthropic バージョン日付（任意）",
@@ -153,7 +152,7 @@
     },
     "grants": {
       "title": "アクセス権限",
-      "groupFollowHelp": "許可グループは自動的に全体のグループ許可に従って AI を利用できます。ここでは個人ユーザー権限と全体のブロックリストのみ管理します。",
+      "groupFollowHelp": "許可グループは自動で AI 有効；ここでは個人許可と拒否リストを管理",
       "private": "個人ユーザー",
       "userId": "Telegram ユーザー ID",
       "add": "権限を追加",
@@ -180,7 +179,6 @@
       "searchUrlRequired": "SearXNG には HTTPS URL が必要です",
       "searchUrlHelpRequired": "自前 SearXNG の HTTPS URL を入力してください（例: https://search.example.com）",
       "searchUrlHelpOptional": "空欄で公式エンドポイントを使用します。独自 HTTPS URL も指定可能です",
-      "searchKeyHelp": "選択した検索サービスの API キーを入力してください（暗号化保存されます）",
       "engines": {
         "duckduckgo": "DuckDuckGo（設定不要・無料）",
         "searxng": "SearXNG（自前・無料）",
@@ -192,7 +190,7 @@
       },
       "browserRun": {
         "title": "Cloudflare Browser Run",
-        "help": "任意。Cloudflare Quick Actions REST API を使い、ローカルブラウザなしで JS/SPA ページの描画やスクリーンショット取得を行います。",
+        "help": "任意：Cloudflare で SPA 描画・スクリーンショットを取得（ローカルブラウザ不要）",
         "enable": "Cloudflare Browser Run を有効化",
         "mode": "使用モード",
         "modes": {
@@ -207,10 +205,10 @@
         "accountIdPlaceholder": "32 文字の Cloudflare Account ID",
         "accountIdRequired": "有効な Cloudflare Account ID（8〜64 文字の英数字）を入力してください",
         "baseUrl": "API ベース URL (HTTPS・任意)",
-        "baseUrlHelp": "空欄で公式 https://api.cloudflare.com/client/v4 を使用します。独自 HTTPS 中継 URL も指定可能です",
+        "baseUrlHelp": "空欄で公式 API、またはカスタム HTTPS 中継 URL を指定",
         "apiToken": "Cloudflare API Token",
         "tokenRequired": "Browser Run - Edit 権限を持つ Cloudflare API Token を入力してください",
-        "tokenHelp": "Browser Run - Edit 権限を持つ API Token を入力してください（暗号化保存されます）"
+        "tokenHelp": "Browser Run - Edit 権限が必要"
       },
       "busyPolicy": "応答中の新着メッセージ",
       "busyPolicies": {
@@ -218,21 +216,20 @@
         "interject": "割り込み（中断して応答）"
       },
       "privacyTitle": "ローカル機密情報マスキング",
-      "privacyHelp": "既定で無効です。有効にすると、メッセージやテキスト添付内の API キー・トークン・パスワード・機密 URL パラメーターは履歴保存および AI 送信前にローカルで暗号化プレースホルダー（{{SECRET:...}}）へ置換され、個人チャットのツール実行時にローカルで自動復元されます。",
+      "privacyHelp": "送信前に秘密情報をローカルでマスクし、ツール実行時のみローカルで復元します",
       "redactSecrets": "AI へ送信する前にローカル機密情報マスキングを有効化"
     },
     "toolPicker": {
       "title": "許可ツール",
-      "help": "このプリセットで使えるツールを選択します。高頻度のコアツールは常駐し、その他の低頻度ツールはコンテキスト節約のため実行時に自動でオンデマンド読み込みされます。",
+      "help": "許可するツールを選択（主要ツール以外はオンデマンド読込）",
       "search": "ツール検索",
-      "reload": "再読み込み",
       "selectedOnly": "選択済みのみ",
       "selected": "{{selected}} / {{limit}} 選択",
       "selectCore": "コアのみ選択",
       "resetDefaults": "既定に戻す",
       "clearAll": "すべて解除",
       "targetPreset": "適用先",
-      "targetPresetHelp": "既定では通常の会話プリセットのみに適用され、呼び出し専用や画像専用プリセットにはツールを追加しません。個別プリセットの編集も選択できます。",
+      "targetPresetHelp": "通常チャットプリセットに適用（個別調整も可）",
       "allChatPresets": "すべての通常会話プリセット（{{count}} 件）",
       "presetToolCount": "{{count}} 個のツール",
       "specialistTag": "専用サブプリセット",
@@ -402,7 +399,7 @@
     },
     "searchStatus": {
       "title": "書庫検索（Web 検索）",
-      "help": "既定では設定不要・無料の DuckDuckGo HTTP 検索を使用します"
+      "help": "既定で設定不要の DuckDuckGo HTTP 検索を使用"
     },
     "setup": {
       "title": "ミサカネットワークへクイック接続",
@@ -447,17 +444,17 @@
       "title": "その他の設定",
       "sessionMode": "セッション処理方式",
       "autoDeleteDays": "会話の自動削除までの日数",
-      "autoDeleteDaysHelp": "0 で自動削除を無効にします。実行中、承認待ち、結果不明のタスクがある会話は削除しません。",
+      "autoDeleteDaysHelp": "0 で無効；実行中または確認待ちの会話は対象外",
       "sessionModes": {
         "rolling": "ローリングウィンドウ（既定）",
         "daily": "毎日自動で新規作成（自動命名）"
       },
-      "sessionModeHelp": "ローリングウィンドウは現在の会話を継続し直近の文脈のみ送信します。毎日自動で新規作成は日付が変わった最初のメッセージで日付（YYYY-MM-DD）名の新しい会話を作成します。",
+      "sessionModeHelp": "ローリングは現在の会話を継続；日次は日付変更時の初回発言で新規作成",
       "crossSessionTitle": "過去セッションの参照・検索",
-      "crossSessionHelp": "既定ではオフです。有効にすると AI が過去の会話を一覧・検索・閲覧できるようになります（個人チャットでは本人の会話のみ、グループでは当該グループの会話のみに厳密制限）。",
+      "crossSessionHelp": "AI が過去会話を検索可能に（DM は本人、グループは同一グループ内のみ）",
       "crossSessionToggle": "AI による過去セッションの参照・検索ツールを許可",
       "configWriteTitle": "AI による設定変更",
-      "configWriteHelp": "既定ではオフで、「許可ツール」タブと双方向に同期されます。オンにすると設定変更系ツール（AI・コア・Bot・サンドボックス・天気/為替プロバイダー・Emby・画像検索・つぶやき・リレー・エイリアス設定；確認プロンプトは引き続き有効）を一括選択し、オフにすると一括解除します。",
+      "configWriteHelp": "「ツール」タブと連動して設定変更ツールを一括切替（高リスク操作は要確認）",
       "configWriteToggle": "AI による設定変更系ツールの呼び出しを許可"
     },
     "title": "ミサカネットワーク AI",
@@ -466,17 +463,16 @@
     "storageBytes": "使用容量",
     "sandbox": {
       "title": "リモートサンドボックス",
-      "help": "Fly Sprites、InstaBox、または SSH 経由でリモート Linux / macOS 実行環境に接続します",
+      "help": "Fly Sprites・InstaBox・SSH リモートサンドボックスを接続",
       "test": "接続テスト",
       "testing": "テスト中…",
       "testOk": "接続成功：{{name}} · {{status}}{{backend}}",
       "enabled": "リモートサンドボックスを有効化",
       "scopeNote": "管理者 DM 専用です。ツール一覧で有効にしてください",
       "spriteName": "Sprite 名",
-      "spriteNameHelp": "Fly コンソールで作成済みの Sprite 名（例: misaka-box、`--` 不可）",
+      "spriteNameHelp": "Fly コンソールの Sprite 名（例：misaka-box、-- 不可）",
       "token": "Sprites トークン",
       "tokenPlaceholder": "Fly Sprites 組織または制限付きトークンを入力",
-      "tokenKeepPlaceholder": "暗号化保存済み（空欄で維持）",
       "apiBaseUrl": "API ベース URL",
       "apiBaseUrlHelp": "選択したプロバイダーの公式エンドポイントが既定値です",
       "timeoutSec": "既定タイムアウト（秒）",
@@ -499,14 +495,14 @@
         "ssh": "SSH を有効にした Linux サーバーまたは Apple Silicon Mac に直接接続（LAN・Tailscale 経由可）"
       },
       "machineName": "Machine ID または名前",
-      "machineNameHelp": "InstaBox で作成済みのマシン ID（m_...）または名前（例: mybox）",
+      "machineNameHelp": "InstaBox マシン ID（m_...）または名前",
       "apiKey": "InstaBox API キー",
       "apiKeyPlaceholder": "InstaBox API キー（ibk_...）を入力",
       "sshName": "表示名（任意）",
       "sshNameHelp": "ホストの識別用ラベル。空欄時は ユーザー名@ホスト が使われます",
       "sshMoreOptions": "詳細設定（ポート / 表示名 / パスフレーズ / ホスト指紋 / タイムアウト・確認）",
       "sshHost": "ホスト",
-      "sshHostHelp": "パブリック IP、ホスト名、LAN IP（例: 192.168.1.20）、または Tailscale IP",
+      "sshHostHelp": "パブリック IP、ドメイン、LAN または Tailscale IP",
       "sshPort": "ポート",
       "sshUsername": "ユーザー名",
       "sshAuthType": "認証方式",
@@ -516,25 +512,22 @@
       },
       "sshPassword": "SSH パスワード",
       "sshPasswordPlaceholder": "SSH ログインパスワードを入力",
-      "sshPasswordKeepPlaceholder": "暗号化保存済み（空欄で維持）",
       "sshPrivateKey": "SSH 秘密鍵",
       "sshPrivateKeyPlaceholder": "OpenSSH / PEM 形式の秘密鍵を貼り付けるか、上から生成・インポート",
-      "sshPrivateKeyKeepPlaceholder": "暗号化保存済み（空欄で維持、入力で上書き）",
       "sshPassphrase": "パスフレーズ（任意）",
       "sshPassphrasePlaceholder": "秘密鍵が暗号化されている場合のみ入力",
-      "sshPassphraseKeepPlaceholder": "暗号化保存済み（空欄で維持）",
       "sshGenerateKey": "Ed25519 鍵を生成",
       "sshGeneratingKey": "生成中…",
       "sshKeyGenerated": "新しい Ed25519 秘密鍵を生成して暗号化保存しました。下の公開鍵を接続先ホストに追加してください",
       "sshReplaceKeyTitle": "保存済みの SSH 秘密鍵を置き換えますか？",
-      "sshReplaceKeyHelp": "新しい Ed25519 鍵ペアを即時生成し、現在の秘密鍵を上書きします。接続先の ~/.ssh/authorized_keys を更新してください。",
+      "sshReplaceKeyHelp": "新しい Ed25519 鍵を生成して上書きします。接続先の公開鍵も更新してください",
       "sshImportKey": "鍵ファイルをインポート…",
       "sshKeyFileTooLarge": "鍵ファイルが大きすぎます（最大 16 KB）",
       "sshPublicKey": "公開鍵（接続先の ~/.ssh/authorized_keys に追加）",
       "sshCopyPublicKey": "公開鍵をコピー",
       "sshPublicKeyCopied": "公開鍵をコピーしました",
       "sshHostFingerprint": "ホスト鍵フィンガープリント（SHA256）",
-      "sshHostFingerprintHelp": "手入力は不要です。接続テスト後に表示された指紋を確認して固定してください。固定前はコマンド実行とファイル転送を行いません",
+      "sshHostFingerprintHelp": "先に接続テストを行い、表示されたフィンガープリントを固定してください",
       "sshObservedFingerprint": "サーバーのフィンガープリント：{{fingerprint}}",
       "sshPinFingerprint": "確認してこの指紋を固定",
       "invalidSshHost": "ホスト形式が無効です（IPv4・IPv6・ホスト名のみ）",
@@ -545,7 +538,7 @@
     },
     "envVars": {
       "title": "環境変数",
-      "help": "暗号化保存され、サーバー側でのみ {{placeholder}} を置換します。AI からは秘匿されます",
+      "help": "ローカル暗号化保存；リクエスト時に {{placeholder}} を展開・自動マスク（AI 非公開）",
       "search": "環境変数を検索",
       "searchPlaceholder": "名前・説明・ホストで絞り込み",
       "add": "変数追加",
@@ -555,7 +548,6 @@
       "nameHelp": "英大文字・数字・アンダースコアのみ（例：GITHUB_TOKEN）",
       "value": "値",
       "valuePlaceholder": "値を入力（非表示）",
-      "valueKeepPlaceholder": "空欄で維持",
       "description": "説明（AI に表示）",
       "descriptionPlaceholder": "例：GitHub API 用の読み取り専用トークン",
       "allowedHosts": "許可ホスト（任意）",
@@ -585,7 +577,7 @@
       },
       "searchPlaceholder": "タイトルまたは ID で検索",
       "total": "全 {{count}} 件",
-      "privacyNote": "管理者自身の DM と許可グループのみ表示します。削除しても 24h トークン統計は維持されます",
+      "privacyNote": "自分の DM と許可グループのみ表示；削除しても 24h 統計に影響しません",
       "historyTitle": "履歴",
       "untitled": "無題の会話",
       "scopePrivate": "DM",
@@ -620,7 +612,6 @@
     "absent": "未設定",
     "environment": "環境変数",
     "vault": "暗号化 Vault",
-    "writeOnly": "暗号化保存され、再表示されません",
     "confirmTitle": "変更を保存しますか？",
     "confirmHelp": "確認して適用してください",
     "fields": {
@@ -662,7 +653,7 @@
     },
     "skills": {
       "title": "スキル管理",
-      "subtitle": "スキルをインポートするか、チャットで御坂ゼロに内蔵ガイドで作成を依頼できます",
+      "subtitle": "スキルをインポート、または御坂ゼロに直接作成依頼",
       "importButton": "スキルをインポート",
       "modes": {
         "url": "URL",
@@ -670,7 +661,7 @@
         "file": "ファイル"
       },
       "urlLabel": "GitHub または HTTPS 直リンク",
-      "urlHelp": "GitHub の SKILL.md / フォルダ URL、または HTTPS の .md / .skill / .zip に対応",
+      "urlHelp": "GitHub リンクまたは HTTPS の .md / .skill / .zip 直リンクに対応",
       "pasteLabel": "SKILL.md の内容を貼り付け",
       "fileLabel": "ファイルを選択（.md / .skill / .zip）",
       "fileHelp": "アーカイブ上限 256 KiB、展開後最大 16 テキストファイル",
@@ -698,10 +689,10 @@
     },
     "mcp": {
       "title": "MCP サーバー",
-      "subtitle": "Streamable HTTP・SSE・STDIO に対応し、標準 mcpServers JSON 貼り付けインポートが可能",
+      "subtitle": "外部 Streamable HTTP / SSE / STDIO MCP サーバーを接続",
       "addButton": "MCP を追加",
       "importJson": "JSON 貼付インポート",
-      "importJsonHelp": "Claude Desktop / Cursor / OpenMinis の mcpServers JSON に対応。機密 Header/環境変数は暗号化保存されます",
+      "importJsonHelp": "mcpServers JSON に対応；機密項目は自動で暗号化保存",
       "parseJson": "解析プレビュー",
       "commitImport": "{{count}} 件をインポート",
       "importedCount": "{{count}} 件の MCP サーバーをインポートしました。編集からツール検出後に有効化してください",
@@ -722,7 +713,6 @@
         "transport": "トランスポート",
         "endpoint": "サーバー URL（HTTPS）",
         "bearerToken": "Bearer Token（任意）",
-        "tokenSaved": "暗号化保存済み（空欄で維持）",
         "timeout": "リクエストタイムアウト（秒）",
         "startupTimeout": "起動タイムアウト（秒）",
         "headers": "カスタム Headers",
@@ -758,7 +748,7 @@
     },
     "tasks": {
       "title": "自動化タスク",
-      "help": "スケジュールまたはモジュールイベントで御坂ゼロのプロンプトを自動実行します（毎日・毎週・間隔・Cron・1回・イベント対応）。Telegram 上で AI に作成を依頼することもできます。",
+      "help": "スケジュールやイベントで御坂ゼロを自動実行",
       "add": "新規タスク",
       "newTitle": "新規自動化タスク",
       "editTitle": "自動化タスクを編集",
@@ -831,7 +821,7 @@
     },
     "speech": {
       "title": "音声入力・出力（STT / TTS）",
-      "help": "既存モデルプリセット（OpenRouter 無料音声モデル / Gemini など）、OpenAI 互換 API（Groq Whisper / SiliconFlow SenseVoice）、およびキー不要の無料 Edge TTS に対応します。",
+      "help": "モデルプリセット、OpenAI 互換 API、キー不要の Edge TTS に対応",
       "sttMode": "音声認識（STT）",
       "sttModes": {
         "disabled": "無効（音声対応のメインモデルのみ）",
@@ -852,22 +842,22 @@
         "always": "常に音声返信を添付"
       },
       "boundPreset": "紐付けるプリセット",
-      "sttPresetHelp": "Telegram の OGG 音声は、OpenAI 互換チャットプリセット呼び出し時に内蔵 ffmpeg で自動的に WAV 変換されます。",
+      "sttPresetHelp": "OGG 音声は OpenAI 互換プリセット呼び出し時に WAV へ自動変換",
       "baseUrl": "エンドポイント URL (HTTPS)",
       "model": "モデル ID",
       "apiKey": "API Key（任意・暗号化保存）",
       "languageHint": "言語ヒント（任意）",
       "voice": "話者・ボイス名（任意）",
-      "edgeVoiceHelp": "空欄時は会話言語に合わせて自動選択されます（例: ja-JP-NanamiNeural / zh-CN-XiaoxiaoNeural / en-US-JennyNeural）。",
-      "voiceHelp": "Fish Audio は空欄だと毎回ランダムな声になります。固定する場合は fish.audio の 32 文字ボイス ID を入力してください（OpenAI は alloy、Gemini は Kore 等）。",
+      "edgeVoiceHelp": "空欄で会話言語に応じた既定ボイスを自動選択",
+      "voiceHelp": "Fish Audio は 32 文字 ID（空欄ランダム）；OpenAI は alloy、Gemini は Kore など",
       "speed": "読み上げ速度 (0.5–2.0)",
       "presetRequired": "紐付けるモデルプリセットを選択してください",
       "source": "プロバイダー / エンドポイント",
       "customEndpoint": "カスタム URL と API キーを手動入力（Groq / SiliconFlow など）",
-      "providerHint": "選択したプロバイダーの URL・API キー・カスタムヘッダーをそのまま再利用します。モデル ID のみ入力してください。",
+      "providerHint": "プロバイダーの URL・API Key・ヘッダーを共有し、モデル ID のみ指定",
       "instructions": "デフォルトの口調・感情指示（任意）",
       "instructionsPlaceholder": "例：落ち着いた、少し好奇心のある静かな口調",
-      "instructionsHelp": "Fish Audio S3 Pro / OpenAI / Gemini TTS の感情・口調を指定します。AI が音声ツールを使う際は文脈に応じて動的に指定でき、Fish Audio では [soft tone] や [curious] などのタグも使えます。",
+      "instructionsHelp": "TTS の口調やスタイルを指定（文脈に応じて AI が動的上書き可）",
       "moreOptions": "詳細オプション（言語ヒント / 速度 / 口調・感情指示）",
       "expand": "設定を開く",
       "collapse": "閉じる",
@@ -983,7 +973,7 @@
     "sauceName": "画像検索",
     "sauceDescription": "trace.moe・SauceNAO・IQDB でアニメやイラストの出典を検索します",
     "mailName": "メール",
-    "mailDescription": "Cloudflare Email Worker 経由で固定・一時メールを受信（受信専用）。"
+    "mailDescription": "Cloudflare Email Worker 連携の固定・一時受信トレイ"
   },
   "preferences": {
     "title": "個人設定",
@@ -1032,7 +1022,7 @@
     },
     "providerKeepPlaceholder": "設定済み（空欄のまま維持）",
     "rate": {
-      "help": "任意の ExchangeRate-API / CoinGecko キー。未設定時は環境変数または無料 API にフォールバックします",
+      "help": "任意で為替 API キーを設定（未設定時は無料ソースを使用）",
       "apiKey": "ExchangeRate-API Key（任意）",
       "apiKeyHelp": "16〜128 文字、暗号化保存",
       "coinGeckoKey": "CoinGecko API Key（任意）",
@@ -1047,7 +1037,7 @@
       "searchButton": "検索",
       "setDefault": "デフォルトに設定",
       "providersTitle": "データソースと API キー",
-      "providersHelp": "和風天気 / OpenWeatherMap キー、または無料フォールバック Open-Meteo を設定します",
+      "providersHelp": "QWeather / OpenWeather キーや無料源 Open-Meteo を設定",
       "qweatherHost": "QWeather API Host",
       "qweatherKey": "QWeather API Key",
       "openWeatherKey": "OpenWeatherMap API Key"
@@ -1074,7 +1064,8 @@
         "newName": "Clash 新フィールド名",
         "surgeDoh": "Surge DoH",
         "clashDoh": "Clash DoH"
-      }
+      },
+      "resetConfirmHelp": "変換オプションを初期値に戻しますか？"
     },
     "relay": {
       "enabled": "リレーを有効化",
@@ -1163,7 +1154,6 @@
       "baseUrl": "サーバー URL (HTTPS)",
       "username": "ユーザー名",
       "password": "パスワード",
-      "passwordSaved": "保存済み（空欄で維持）",
       "allowAllGroups": "全許可グループに開放",
       "allowedGroups": "指定グループ",
       "noGroups": "許可済みグループはありません",
@@ -1177,11 +1167,10 @@
       "defaultEngine": "既定エンジン",
       "engineAuto": "自動（推奨）",
       "saucenaoKey": "SauceNAO API キー（任意）",
-      "tracemoeKey": "trace.moe API キー（任意）",
-      "keySaved": "保存済み（空欄で維持）"
+      "tracemoeKey": "trace.moe API キー（任意）"
     },
     "mail": {
-      "help": "Cloudflare Email Worker の受信ドメインと Webhook シークレットを設定し、メールボックスと受信トレイを管理します。",
+      "help": "受信ドメイン・Webhook 鍵・メールボックス・受信トレイを管理",
       "tabInbox": "受信トレイ・ボックス",
       "tabSettings": "設定",
       "enabled": "メールモジュールを有効化",
@@ -1193,7 +1182,6 @@
       "notifyByDefault": "デフォルトで Telegram 通知を有効化",
       "webhookUrl": "受信 Webhook URL",
       "webhookSecret": "Webhook シークレット（HMAC-SHA256）",
-      "secretSaved": "保存済み（空欄で維持）",
       "generateSecret": "生成",
       "copy": "コピー",
       "copied": "コピーしました",
@@ -1229,15 +1217,17 @@
     },
     "clearSecret": "削除",
     "clearConfirmTitle": "保存済みキーを削除しますか？",
-    "clearConfirmImmediateHelp": "「{{field}}」を今すぐ削除しますか？保存済みの認証情報が直ちに削除されます。",
-    "clearConfirmAutoDisableHelp": "「{{field}}」を今すぐ削除しますか？保存済みの認証情報が直ちに削除され、有効スイッチは自動的にオフになります。"
+    "clearConfirmImmediateHelp": "「{{field}}」を削除しますか？保存済みキーは直ちに削除されます。",
+    "clearConfirmAutoDisableHelp": "「{{field}}」を削除しますか？キーは直ちに削除され、スイッチも自動でオフになります。",
+    "confirmDeleteTitle": "削除の確認",
+    "confirmDeleteItem": "「{{item}}」を削除しますか？"
   },
   "backup": {
     "title": "完全バックアップと復元",
-    "description": "すべての設定、モジュール状態、AI 認証情報、メモリ、自動化タスクをパスフレーズで暗号化してエクスポート・復元できます。",
+    "description": "設定・認証情報・メモリ・タスクをパスフレーズ暗号化で一括バックアップ・復元",
     "tabExport": "バックアップ出力",
     "tabImport": "インポート・復元",
-    "exportHelp": "API キー、モジュールパスワード、SSH 秘密鍵などの認証情報もすべてパスフレーズで再暗号化して含めるため、別サーバーへ移行しても再入力不要です。",
+    "exportHelp": "すべての認証情報をパスフレーズで再暗号化するため移行時の再入力不要",
     "passphrase": "バックアップ用パスフレーズ",
     "passphrasePlaceholder": "6 文字以上（大切に保管してください）",
     "passphraseConfirm": "パスフレーズ確認",
@@ -1257,17 +1247,17 @@
       "advancedTitle": "詳細設定：WebDAV 定期自動バックアップ",
       "statusEnabled": "有効",
       "statusDisabled": "無効",
-      "help": "指定間隔で暗号化バックアップを作成し、HTTPS WebDAV 配下の Misaka0/ サブディレクトリへ自動アップロードします。",
+      "help": "定期暗号化バックアップを WebDAV の Misaka0/ サブディレクトリへ保存",
       "enable": "WebDAV 定期自動バックアップを有効にする",
       "url": "WebDAV ルート URL（HTTPS）",
-      "urlHelp": "HTTPS WebDAV ルート URL を入力（例：https://example.com/dav/）。バックアップは自動的に Misaka0/ サブディレクトリへ保存されます",
+      "urlHelp": "HTTPS ルート URL（例：https://example.com/dav/）を入力；Misaka0/ 配下に保存",
       "urlRequired": "先に WebDAV ディレクトリ URL を入力してください",
       "username": "ユーザー名",
       "password": "パスワード / アプリパスワード",
       "passphrase": "自動バックアップ用パスフレーズ",
       "passphraseSaved": "設定済み",
       "passphraseMissing": "必須・未設定",
-      "passphraseHelp": "6 文字以上：WebDAV へアップロードするファイルの暗号化と復元に使用します。",
+      "passphraseHelp": "6 文字以上；WebDAV バックアップの暗号化と復元に使用",
       "passphraseRequired": "先に自動バックアップ用パスフレーズ（6 文字以上）を入力して保存してください",
       "savedMissingPassphrase": "接続情報を保存しました。自動または即時バックアップを使うには、続けて暗号化パスフレーズを保存してください。",
       "selectFile": "WebDAV バックアップファイルを選択（Misaka0/）",
@@ -1283,7 +1273,7 @@
         "custom": "{{hours}} 時間ごと"
       },
       "retention": "保持世代数",
-      "retentionHelp": "古い misaka0-auto-*.misaka-backup のみを自動削除します（0 で無制限）。",
+      "retentionHelp": "古い自動バックアップのみ自動削除（0 で無制限）",
       "enableRequiresFields": "有効化する前に WebDAV ディレクトリ URL と自動バックアップ用パスフレーズを設定してください",
       "testAction": "接続テスト",
       "testing": "テスト中…",
@@ -1296,7 +1286,7 @@
     },
     "importSourceLocal": "ローカルファイル",
     "importSourceWebdav": "WebDAV から復元",
-    "importHelp": "ローカルファイルまたは WebDAV のバックアップを選択してパスフレーズで検証してから復元します。上書き前に自動スナップショットを保存します。",
+    "importHelp": "ローカルまたは WebDAV のバックアップを検証後に復元（上書き前に自動退避）",
     "fileLabel": "バックアップファイル（.misaka-backup）",
     "restoreSafetyHint": "上書き前に .pre-restore スナップショットを自動保存",
     "inspectAction": "検証してプレビュー",
@@ -1306,7 +1296,7 @@
     "summaryMeta": "バージョン v{{version}} ・ 出力日時 {{time}}",
     "summaryCounts": "JSON 設定 {{jsonFiles}} 件 ・ AI プロバイダー {{providers}} / プリセット {{presets}} ・ 認証情報 {{credentials}} ・ メモリ {{memories}} ・ 自動化 {{automations}} ・ 会話 {{conversations}} ・ メールボックス {{mailboxes}} / メール {{mailMessages}}",
     "confirmTitle": "現在の設定とデータをすべて上書きしますか？",
-    "confirmHelp": "現在の設定、認証情報、メモリおよび含まれるデータがバックアップで上書きされます（.pre-restore に退避されます）。復元後はサービスの再起動を推奨します。",
+    "confirmHelp": "現在のデータをバックアップで上書きします（.pre-restore に退避）。復元後は再起動推奨。",
     "restoreDone": "バックアップを復元しました（退避先: {{snapshot}}）。すべてのスケジュールを反映するためサービスを再起動してください。",
     "passphraseTooShort": "パスフレーズは 6 文字以上で入力してください",
     "passphraseMismatch": "パスフレーズが一致しません",
@@ -1315,7 +1305,7 @@
   },
   "mcpServer": {
     "title": "内蔵 MCP Server",
-    "description": "標準 Streamable HTTP（/mcp）経由で Claude Code や Cursor などの外部エージェントに御坂ゼロの管理ツールを公開します。",
+    "description": "Streamable HTTP（/mcp）で外部エージェントへ管理ツールを公開",
     "enable": "内蔵 MCP Server を有効化",
     "mode": "アクセス権限モード",
     "modes": {
@@ -1330,13 +1320,13 @@
     "tokenConfigured": "API Key 設定済み（接頭辞 {{prefix}}）",
     "tokenNotSet": "API Key 未作成（有効化時に自動生成されます）",
     "newTokenTitle": "新しい MCP API Key（一度のみ表示）",
-    "newTokenHelp": "今すぐコピーし、クライアントの Authorization: Bearer <Key> ヘッダーに設定してください。",
+    "newTokenHelp": "今すぐ保存し、Authorization: Bearer <Key> で認証してください",
     "copyToken": "Key をコピー",
     "copied": "コピー済み",
     "generateToken": "API Key を生成",
     "rotateToken": "API Key を再生成",
     "revokeToken": "Key を失効",
     "revokeTitle": "現在の MCP API Key を失効させますか？",
-    "revokeHelp": "失効すると内蔵 MCP Server は無効化され、旧 Key を使用している外部クライアントは直ちにアクセスできなくなります。"
+    "revokeHelp": "内蔵 MCP Server を無効化し、旧 Key を直ちに失効させます"
   }
 }

@@ -125,6 +125,7 @@ function AliasConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   const [data, setData] = useState<AliasSnapshot>();
   const [command, setCommand] = useState('weather');
   const [alias, setAlias] = useState('');
+  const [deletingAlias, setDeletingAlias] = useState<{ cmd: string; name: string }>();
   const { busy, error, saved, setError, setSaved, run } = useActionState();
 
   const load = useCallback(async () => {
@@ -172,9 +173,19 @@ function AliasConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
       <thead><tr><th>{t('moduleConfig.alias.command')}</th><th>{t('moduleConfig.alias.aliases')}</th></tr></thead>
       <tbody>{entries.map(([cmd, list]) => <tr key={cmd}>
         <th scope="row"><code>/{cmd}</code></th>
-        <td><div className="ai-pill-row">{list.map(item => <button key={item} type="button" className="text-button" disabled={busy} onClick={() => removeAlias(cmd, item)}>/{item} <span className="danger-glyph" aria-hidden="true">×</span></button>)}</div></td>
+        <td><div className="ai-pill-row">{list.map(item => <button key={item} type="button" className="text-button" disabled={busy} onClick={() => setDeletingAlias({ cmd, name: item })}>/{item} <span className="danger-glyph" aria-hidden="true">×</span></button>)}</div></td>
       </tr>)}</tbody>
     </table></div> : <p className="help">{t('moduleConfig.alias.empty')}</p>}
+    {deletingAlias && <ConfirmDialog
+      title={t('moduleConfig.confirmDeleteTitle')}
+      confirm={t('common:actions.delete')}
+      danger
+      busy={busy}
+      onCancel={() => setDeletingAlias(undefined)}
+      onConfirm={() => { const target = deletingAlias; setDeletingAlias(undefined); removeAlias(target.cmd, target.name); }}
+    >
+      <p>{t('moduleConfig.confirmDeleteItem', { item: `/${deletingAlias.name} → /${deletingAlias.cmd}` })}</p>
+    </ConfirmDialog>}
   </section>;
 }
 
@@ -191,6 +202,7 @@ function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   const [includeText, setIncludeText] = useState('');
   const [excludeText, setExcludeText] = useState('');
   const [editing, setEditing] = useState<RssSubscriptionView>();
+  const [deletingFeed, setDeletingFeed] = useState<RssSubscriptionView>();
   const [editInclude, setEditInclude] = useState('');
   const [editExclude, setEditExclude] = useState('');
   const { busy, error, saved, setError, setSaved, run } = useActionState();
@@ -335,7 +347,7 @@ function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
           <button type="button" disabled={busy} onClick={() => toggleField(item, { paused: !item.paused })}>{t(item.paused ? 'moduleConfig.rss.resume' : 'moduleConfig.rss.pause')}</button>
           <button type="button" disabled={busy} onClick={() => toggleField(item, { silent: !item.silent })}>{t(item.silent ? 'moduleConfig.rss.unmute' : 'moduleConfig.rss.silent')}</button>
           <button type="button" disabled={busy} onClick={() => { setEditing(item); setEditInclude((item.filters?.include ?? []).join(', ')); setEditExclude((item.filters?.exclude ?? []).join(', ')); }}>{t('moduleConfig.rss.filters')}</button>
-          <button type="button" className="danger-text" disabled={busy} onClick={() => removeFeed(item)}>{t('common:actions.delete')}</button>
+          <button type="button" className="danger-text" disabled={busy} onClick={() => setDeletingFeed(item)}>{t('common:actions.delete')}</button>
         </div></td>
       </tr>)}</tbody>
     </table></div> : <p className="help">{t('moduleConfig.rss.empty')}</p>}
@@ -344,6 +356,16 @@ function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
       <span>{t('groups.page', { page: data.page + 1, pages: Math.max(1, Math.ceil(data.total / data.pageSize)) })}</span>
       <button type="button" disabled={(data.page + 1) * data.pageSize >= data.total || busy} onClick={() => setPage(data.page + 1)}>{t('common:actions.next')}</button>
     </div>}
+    {deletingFeed && <ConfirmDialog
+      title={t('moduleConfig.confirmDeleteTitle')}
+      confirm={t('common:actions.delete')}
+      danger
+      busy={busy}
+      onCancel={() => setDeletingFeed(undefined)}
+      onConfirm={() => { const target = deletingFeed; setDeletingFeed(undefined); removeFeed(target); }}
+    >
+      <p>{t('moduleConfig.confirmDeleteItem', { item: deletingFeed.title || deletingFeed.url })}</p>
+    </ConfirmDialog>}
   </section>;
 }
 
@@ -412,6 +434,7 @@ function WeatherConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   const [qweatherHost, setQweatherHost] = useState('');
   const [qweatherKey, setQweatherKey] = useState('');
   const [openWeatherKey, setOpenWeatherKey] = useState('');
+  const [confirmClearCity, setConfirmClearCity] = useState(false);
   const { busy, error, saved, setError, setSaved, run } = useActionState();
 
   const load = useCallback(async () => {
@@ -474,7 +497,7 @@ function WeatherConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   return <section className="ai-panel">
     <PanelHeader title={t('weather.name')} description={t('moduleConfig.weather.help')} error={error} saved={saved} />
     <p><strong>{t('moduleConfig.weather.current')}:</strong> {current.location ? current.location.label : t('moduleConfig.weather.none')}</p>
-    {current.location && <p><button type="button" className="danger-text" disabled={busy} onClick={() => applyDefault(null)}>{t('moduleConfig.weather.clear')}</button></p>}
+    {current.location && <p><button type="button" className="danger-text" disabled={busy} onClick={() => setConfirmClearCity(true)}>{t('moduleConfig.weather.clear')}</button></p>}
     <form className="ai-form-grid" onSubmit={search}>
       <div><label htmlFor="weather-search-input">{t('moduleConfig.weather.searchLabel')}</label><input id="weather-search-input" value={searchText} disabled={busy} placeholder="Tokyo / 北京" onChange={event => { setSearchText(event.target.value); setSaved(false); }} /></div>
       <div style={{ alignSelf: 'end' }}><button type="submit" className="primary" disabled={busy || !searchText.trim()}>{t('moduleConfig.weather.searchButton')}</button></div>
@@ -500,6 +523,16 @@ function WeatherConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
       </div>
       <SaveFooter dirty={providerDirty} busy={busy} />
     </form>
+    {confirmClearCity && current.location && <ConfirmDialog
+      title={t('moduleConfig.confirmDeleteTitle')}
+      confirm={t('moduleConfig.weather.clear')}
+      danger
+      busy={busy}
+      onCancel={() => setConfirmClearCity(false)}
+      onConfirm={() => { setConfirmClearCity(false); applyDefault(null); }}
+    >
+      <p>{t('moduleConfig.confirmDeleteItem', { item: current.location.label })}</p>
+    </ConfirmDialog>}
   </section>;
 }
 
@@ -507,6 +540,7 @@ function SubconvConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   const { t } = useTranslation();
   const [snapshot, setSnapshot] = useState<SubconvSnapshot>();
   const [draft, setDraft] = useState<SubconvSettings>();
+  const [confirmReset, setConfirmReset] = useState(false);
   const { busy, error, saved, setError, setSaved, run } = useActionState();
 
   const apply = (value: SubconvSnapshot) => { setSnapshot(value); setDraft(structuredClone(value.settings)); };
@@ -574,7 +608,17 @@ function SubconvConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
     <div className="ai-check-row" style={{ marginTop: 12 }}>
       {subconvBooleanFields.map(field => <label key={field}><input type="checkbox" checked={draft.options[field]} disabled={busy} onChange={event => updateOptions(field, event.target.checked)} />{t(`moduleConfig.subconv.flags.${field}`)}</label>)}
     </div>
-    <SaveFooter dirty={dirty} busy={busy} left={<button type="button" className="danger-text" disabled={busy} onClick={reset}>{t('moduleConfig.subconv.reset')}</button>} />
+    <SaveFooter dirty={dirty} busy={busy} left={<button type="button" className="danger-text" disabled={busy} onClick={() => setConfirmReset(true)}>{t('moduleConfig.subconv.reset')}</button>} />
+    {confirmReset && <ConfirmDialog
+      title={t('moduleConfig.subconv.reset')}
+      confirm={t('moduleConfig.subconv.reset')}
+      danger
+      busy={busy}
+      onCancel={() => setConfirmReset(false)}
+      onConfirm={() => { setConfirmReset(false); reset(); }}
+    >
+      <p>{t('moduleConfig.subconv.resetConfirmHelp')}</p>
+    </ConfirmDialog>}
   </form>;
 }
 
@@ -1201,7 +1245,7 @@ function EmbyConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
           maxLength={256}
           busy={busy}
           autoDisableNote={config.enabled}
-          placeholder={config.hasPassword ? t('moduleConfig.emby.passwordSaved') : ''}
+          placeholder={config.hasPassword ? t('moduleConfig.providerKeepPlaceholder') : ''}
           onChange={v => { setPassword(v); setSaved(false); }}
           onClear={clearPasswordNow}
         />
@@ -1321,7 +1365,7 @@ function SauceConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
           maxLength={256}
           busy={busy}
           full
-          placeholder={config.hasSaucenaoKey ? t('moduleConfig.sauce.keySaved') : ''}
+          placeholder={config.hasSaucenaoKey ? t('moduleConfig.providerKeepPlaceholder') : ''}
           onChange={v => { setSaucenaoKey(v); setSaved(false); }}
           onClear={() => clearKeyNow('saucenao')}
         />
@@ -1333,7 +1377,7 @@ function SauceConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
           maxLength={256}
           busy={busy}
           full
-          placeholder={config.hasTracemoeKey ? t('moduleConfig.sauce.keySaved') : ''}
+          placeholder={config.hasTracemoeKey ? t('moduleConfig.providerKeepPlaceholder') : ''}
           onChange={v => { setTracemoeKey(v); setSaved(false); }}
           onClear={() => clearKeyNow('tracemoe')}
         />

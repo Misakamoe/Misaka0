@@ -402,7 +402,7 @@ export function AiAdminPage({
           ? <ProviderPanel key={`providers-${data.revision}-${version}`} settings={data.settings} credentials={data.credentials}
             disabled={locked} clearSensitive={clearSensitive} onDirty={setProviderDirty} onSave={saveSettings} />
           : <PresetPanel key={`presets-${data.revision}-${version}`} settings={data.settings}
-            disabled={locked} onDirty={setPresetDirty} onSave={next => saveSettings(next)} />}
+            disabled={locked} onDirty={setPresetDirty} onSave={(next, autoConfirm) => saveSettings(next, undefined, autoConfirm)} />}
       </>}
 
       {tab === 'tasks' && <TasksPanel key={`tasks-${data.revision}-${version}`} settings={data.settings}
@@ -417,11 +417,10 @@ export function AiAdminPage({
           loading: toolsLoading,
           error: toolsError,
           searchConfigured,
-          reload: () => setToolsVersion(v => v + 1),
         }}
         disabled={locked} onDirty={setChildDirty} onSave={next => saveSettings(next)} />}
 
-      {tab === 'grants' && <GrantPanel key={`grants-${data.revision}-${version}`} settings={data.settings} disabled={locked} currentUser={currentUser} onSave={next => saveSettings(next)} />}
+      {tab === 'grants' && <GrantPanel key={`grants-${data.revision}-${version}`} settings={data.settings} disabled={locked} currentUser={currentUser} onSave={(next, autoConfirm) => saveSettings(next, undefined, autoConfirm)} />}
 
       {tab === 'limits' && <LimitsSearchPanel key={`limits-${data.revision}-${version}`} settings={data.settings} credentials={data.credentials}
         disabled={locked} clearSensitive={clearSensitive} onDirty={setChildDirty} onSave={saveSettings} />}
@@ -439,7 +438,7 @@ export function AiAdminPage({
       {tab === 'skills' && <Suspense fallback={<p role="status">{t('state.loading')}</p>}>
         <SkillPanel key={`skills-${version}`} settings={data.settings} available={data.status.available}
           disabled={locked} onDirty={setChildDirty} onBusy={setExtensionBusy} onReload={reload}
-          onActivate={next => saveSettings(next)} />
+          onActivate={(next, autoConfirm) => saveSettings(next, undefined, autoConfirm)} />
       </Suspense>}
 
       {tab === 'mcp' && <Suspense fallback={<p role="status">{t('state.loading')}</p>}>

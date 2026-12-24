@@ -728,25 +728,36 @@ details > summary + * {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 11px 14px;
+  padding: 10px 14px;
   border-radius: 4px 14px 4px 14px;
-  border: 1px solid rgba(104, 232, 255, .42);
-  border-left: 3px solid var(--accent-hi);
-  background: rgba(16, 48, 84, .88);
-  color: #edf7ff;
-  font-size: .85rem;
+  border: 1px solid var(--glass-border);
+  background: rgba(8, 16, 28, .86);
+  color: var(--text);
+  font-size: .84rem;
   line-height: 1.45;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, .38), 0 0 18px rgba(62, 168, 255, .24);
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
-  backdrop-filter: blur(18px) saturate(160%);
+  box-shadow: inset 0 1px 0 rgba(230, 246, 255, .16), 0 10px 28px rgba(0, 0, 0, .42);
+  -webkit-backdrop-filter: blur(20px) saturate(165%);
+  backdrop-filter: blur(20px) saturate(165%);
   animation: toast-in .22s cubic-bezier(.22, 1, .36, 1) both;
 }
+.toast::before {
+  content: '';
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent-hi);
+  box-shadow: 0 0 8px var(--accent-hi);
+}
 .toast.error {
-  border-color: rgba(255, 136, 144, .54);
-  border-left-color: #ff7a85;
-  background: rgba(86, 22, 34, .90);
-  color: #ffebee;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, .42), 0 0 18px rgba(240, 108, 108, .26);
+  border-color: rgba(240, 108, 108, .44);
+  background: rgba(24, 12, 18, .88);
+  color: #ffdce0;
+  box-shadow: inset 0 1px 0 rgba(255, 200, 208, .12), 0 10px 28px rgba(0, 0, 0, .44);
+}
+.toast.error::before {
+  background: var(--danger);
+  box-shadow: 0 0 8px var(--danger);
 }
 .toast-body { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .toast-action { flex-shrink: 0; display: flex; align-items: center; }

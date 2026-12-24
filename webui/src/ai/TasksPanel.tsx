@@ -162,10 +162,12 @@ export function TasksPanel({
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
   const [draft, setDraft] = useState<TaskDraft | null>(null);
+  const [initialDraftJson, setInitialDraftJson] = useState('');
   const [pendingMutation, setPendingMutation] = useState<PendingMutation>();
   const [version, setVersion] = useState(0);
 
-  useEffect(() => { onDirty(draft !== null); }, [draft, onDirty]);
+  const taskDirty = Boolean(draft && JSON.stringify(draft) !== initialDraftJson);
+  useEffect(() => { onDirty(taskDirty); }, [taskDirty, onDirty]);
 
   useEffect(() => {
     let active = true;
@@ -491,11 +493,12 @@ export function TasksPanel({
                     ? Boolean(draft.onceAt.trim())
                     : Boolean(draft.cooldownMinutes.trim());
           const taskReady = Boolean(draft.title.trim() && draft.instruction.trim() && triggerReady);
-          return <div className="form-footer" data-dirty={taskReady ? 'true' : undefined}>
-            <span className="help">{taskReady ? t('state.unsaved') : ''}</span>
+          const showDirty = taskDirty && taskReady;
+          return <div className="form-footer" data-dirty={showDirty ? 'true' : undefined}>
+            <span className="help">{showDirty ? t('state.unsaved') : ''}</span>
             <div className="ai-pill-row">
               <button type="button" disabled={busy} onClick={closeDraft}>{t('common:actions.cancel')}</button>
-              <button type="submit" className="primary" disabled={disabled || busy}>{t('common:actions.save')}</button>
+              <button type="submit" className="primary" disabled={disabled || busy || !taskDirty}>{t('common:actions.save')}</button>
             </div>
           </div>;
         })()}
@@ -511,7 +514,7 @@ export function TasksPanel({
         <p className="help" style={{ marginTop: 4 }}>{t('ai.tasks.help')}</p>
       </div>
       <button type="button" className="primary" disabled={disabled || busy || !settings.presets.length}
-        onClick={() => { captureScroll(); setError(undefined); setNotice(undefined); setDraft(emptyDraft(timeZone)); }}>
+        onClick={() => { captureScroll(); setError(undefined); setNotice(undefined); const next = emptyDraft(timeZone); setInitialDraftJson(JSON.stringify(next)); setDraft(next); }}>
         {t('ai.tasks.add')}
       </button>
     </div>
@@ -548,7 +551,7 @@ export function TasksPanel({
                       {t('ai.tasks.resume')}
                     </button>
                   : null}
-              <button type="button" disabled={disabled || busy} onClick={() => { captureScroll(); setError(undefined); setNotice(undefined); setDraft(draftFromView(item)); }}>{t('ai.providers.edit')}</button>
+              <button type="button" disabled={disabled || busy} onClick={() => { captureScroll(); setError(undefined); setNotice(undefined); const next = draftFromView(item); setInitialDraftJson(JSON.stringify(next)); setDraft(next); }}>{t('ai.providers.edit')}</button>
               <button type="button" className="danger-text" disabled={disabled || busy} onClick={() => void runMutation('/api/ai/admin/automations/delete', 'POST', { id: item.id, revision: item.revision })}>{t('common:actions.delete')}</button>
             </div>
           </div>
