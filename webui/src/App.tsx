@@ -6,11 +6,12 @@ import { DEFAULT_BOT_TIME_ZONE } from '../../shared/time';
 import { ApiError, clearSession, errorCode, establishSession, exchangeMiniApp, loginMethods, request } from './api';
 import { AcademyCityBackdrop } from './AcademyCityBackdrop';
 import { ConfirmDialog } from './ConfirmDialog';
+import { LoadingSkeleton } from './LoadingSkeleton';
 import { PageActions, ToolbarTarget } from './PageActions';
 import { MiuixSelect } from './MiuixSelect';
 import { GroupsPage, ModulesPage, SettingsPage, StatusPage } from './pages';
 import { SubpageBackProvider, useSubpageBackController } from './Subpage';
-import { haptic, telegram, useTheme } from './platform';
+import { getScrollTop, haptic, scrollToTop, telegram, useTelegramFullscreen, useTheme } from './platform';
 import i18n from './i18n';
 import type { AiTab } from './AiAdminPage';
 
@@ -102,6 +103,7 @@ export function App() {
   const [logout, setLogout] = useState(false);
   const [busy, setBusy] = useState(false);
   const subpageBack = useSubpageBackController();
+  const tgFullscreen = useTelegramFullscreen();
   useTheme();
 
   useEffect(() => {
@@ -141,15 +143,22 @@ export function App() {
   useEffect(() => {
     const handler = (event: BeforeUnloadEvent) => { if (dirty) { event.preventDefault(); event.returnValue = ''; } };
     window.addEventListener('beforeunload', handler);
-    return () => window.removeEventListener('beforeunload', handler);
+    try {
+      if (dirty) telegram?.enableClosingConfirmation?.();
+      else telegram?.disableClosingConfirmation?.();
+    } catch {}
+    return () => {
+      window.removeEventListener('beforeunload', handler);
+      try { telegram?.disableClosingConfirmation?.(); } catch {}
+    };
   }, [dirty]);
 
   function openModule(id: string) {
-    haptic.impact('light');
-    modulesScrollY.current = window.scrollY;
+    haptic.selection();
+    modulesScrollY.current = getScrollTop();
     setModuleId(id);
     writeRoute('modules', id);
-    window.scrollTo({ top: 0, behavior: 'instant' });
+    scrollToTop(0, 'instant');
   }
 
   function navigate(next: Page) {
@@ -176,7 +185,7 @@ export function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, [dirty, page, moduleId, aiTab]);
   useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'instant' });
+    scrollToTop(0, 'instant');
     if (page !== 'modules') modulesScrollY.current = 0;
   }, [page]);
 
@@ -211,13 +220,13 @@ export function App() {
     <a className="skip-link" href="#main">{t('nav.skip')}</a>
     <header className="topbar">
       <div className="topbar-left"><BrandMark /><h1>{t(`nav.${page}`)}</h1></div>
-      <div className="topbar-right">
+      {!tgFullscreen && <div className="topbar-right">
         <div className="page-actions" ref={setToolbar} />
         {!telegram && <button type="button" className="logout-button" title={t('common:actions.logout')} aria-label={t('common:actions.logout')} onClick={() => setLogout(true)}>
           <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 3H4v14h5M8 10h9m-3.5-3.5L17 10l-3.5 3.5" /></svg>
           <span>{t('common:actions.logout')}</span>
         </button>}
-      </div>
+      </div>}
     </header>
     <aside className="sidebar"><div className="brand"><BrandMark />{t('common:appName')}</div><p className="sidebar-caption">{t('tagline')}</p>
       <nav aria-label={t('nav.label')}>{pages.map((item) => <button key={item} aria-current={page === item ? 'page' : undefined} onClick={() => navigate(item)}><NavIcon page={item} /><span>{t(`nav.${item}`)}</span></button>)}</nav>
@@ -225,24 +234,27 @@ export function App() {
     </aside>
     <SubpageBackProvider value={subpageBack.value}>
     <ToolbarTarget value={toolbar}><main id="main" className="main-content" tabIndex={-1}>
-      <div className="term-eyebrow mono" aria-hidden="true">{pageHeaders[page]}</div>
-      <div key={`${page}:${moduleId ?? ''}`} className="view-stage">
+      <div className="term-eyebrow-row">
+        <div className="term-eyebrow mono" aria-hidden="true">{pageHeaders[page]}</div>
+        {tgFullscreen && <div className="page-actions page-actions-inline" ref={setToolbar} />}
+      </div>
+      <div key={`${page}:${moduleId ?? ''}`} className={moduleId ? 'view-stage view-stage-subpage' : 'view-stage'}>
       {page === 'status' && <StatusPage timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} />}
       {page === 'groups' && <GroupsPage onDirty={setDirty} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} />}
       {page === 'settings' && <SettingsPage onDirty={setDirty} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} onSaved={(preference) => { setAuth({ state: 'authenticated', me: { ...auth.me, ...preference } }); void i18n.changeLanguage(preference.resolvedLanguage); }} />}
-      {page === 'ai' && <Suspense fallback={<p role="status">{t('state.loading')}</p>}><AiAdminPage initialTab={aiTab} onTabChange={next => { setAiTab(next); writeRoute('ai', undefined, false, next); }} onDirty={setDirty} clearSensitive={logout || destination !== undefined} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} currentUser={auth.me.user} /></Suspense>}
+      {page === 'ai' && <Suspense fallback={<LoadingSkeleton />}><AiAdminPage initialTab={aiTab} onTabChange={next => { setAiTab(next); writeRoute('ai', undefined, false, next); }} onDirty={setDirty} clearSensitive={logout || destination !== undefined} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} currentUser={auth.me.user} /></Suspense>}
       {page === 'modules' && (moduleId ? (
-        <Suspense fallback={<p role="status">{t('state.loading')}</p>}><ModuleConfigPage moduleId={moduleId} onDirty={setDirty} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} /></Suspense>
+        <Suspense fallback={<LoadingSkeleton />}><ModuleConfigPage moduleId={moduleId} onDirty={setDirty} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} /></Suspense>
       ) : <ModulesPage configure={openModule} restoreScrollY={modulesScrollY.current} onScrollRestored={() => { modulesScrollY.current = 0; }} />)}
       </div>
-      {(subpageBack.hasHandler || (page === 'modules' && Boolean(moduleId))) && <PageActions>
+      {!telegram && (subpageBack.hasHandler || (page === 'modules' && Boolean(moduleId))) && <PageActions>
         <button
           type="button"
           className="fab-btn"
           disabled={subpageBack.hasHandler && subpageBack.disabled}
           title={t(subpageBack.hasHandler ? 'common:actions.back' : 'modules.back')}
           aria-label={t(subpageBack.hasHandler ? 'common:actions.back' : 'modules.back')}
-          onClick={() => { haptic.impact('light'); if (!subpageBack.triggerBack()) navigate('modules'); }}
+          onClick={() => { haptic.selection(); if (!subpageBack.triggerBack()) navigate('modules'); }}
         >
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15.5 10h-11M9 5.5L4.5 10 9 14.5" /></svg>
         </button>

@@ -5,12 +5,13 @@ import { groupMutationResultSchema, groupPageSchema, groupStateSchema, languageP
 import { DEFAULT_BOT_TIME_ZONE, formatDateTime } from '../../shared/time';
 import { action, ApiError, downloadTextFile, errorCode, query, readCached, writeCached } from './api';
 import { ConfirmDialog } from './ConfirmDialog';
+import { LoadingSkeleton } from './LoadingSkeleton';
 import { PageActions } from './PageActions';
 import { TransientStatus } from './TransientStatus';
 import { MiuixSelect } from './MiuixSelect';
 import { BackupPanel } from './BackupPanel';
 import { McpServerPanel } from './McpServerPanel';
-import { telegram } from './platform';
+import { scrollToTop, telegram } from './platform';
 import { ResourceMetrics } from './ResourceMetrics';
 
 function useResource<T>(path: string, schema: import('zod').ZodType<T>, refreshMs = 0) {
@@ -50,7 +51,7 @@ function useResource<T>(path: string, schema: import('zod').ZodType<T>, refreshM
 
 function Loading({ error, retry }: { error?: string; retry(): void }) {
   const { t } = useTranslation();
-  return error ? <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p><button onClick={retry}>{t('common:actions.retry')}</button></div> : <p className="loading" role="status">{t('state.loading')}</p>;
+  return error ? <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p><button onClick={retry}>{t('common:actions.retry')}</button></div> : <LoadingSkeleton />;
 }
 
 const SEVEN_SEG_MAP: Record<string, readonly boolean[]> = {
@@ -646,7 +647,7 @@ export function ModulesPage({ configure, restoreScrollY = 0, onScrollRestored }:
   useEffect(() => {
     if (!data || restoreScrollY <= 0) return;
     const frame = requestAnimationFrame(() => {
-      window.scrollTo({ top: restoreScrollY, behavior: 'instant' });
+      scrollToTop(restoreScrollY, 'instant');
       onScrollRestored?.();
     });
     return () => cancelAnimationFrame(frame);

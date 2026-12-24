@@ -9,6 +9,7 @@ import { haptic } from './platform';
 import { AiSetupForm } from './AiSetupForm';
 import { AiToolSelector, type AiToolPickerState } from './AiToolPicker';
 import { ConfirmDialog } from './ConfirmDialog';
+import { LoadingSkeleton } from './LoadingSkeleton';
 import { MiuixSelect } from './MiuixSelect';
 import { PageActions } from './PageActions';
 import { SubpageHostProvider, useSubpageHost } from './Subpage';
@@ -292,7 +293,7 @@ export function AiAdminPage({
   }
 
   function reload() {
-    haptic.impact('light');
+    haptic.selection();
     manualStartedAt.current = Date.now();
     setRefreshing(true);
     setChildDirty(false);
@@ -345,7 +346,7 @@ export function AiAdminPage({
       </PageActions>}
       {error
         ? <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p><button type="button" onClick={reload}>{t('common:actions.retry')}</button></div>
-        : <p className="loading" role="status">{t('state.loading')}</p>}
+        : <LoadingSkeleton />}
     </>;
   }
 
@@ -487,13 +488,13 @@ export function AiAdminPage({
 
       {tab === 'sandbox' && <SandboxPanel key={`sandbox-${version}`} disabled={locked} clearSensitive={clearSensitive} onDirty={setChildDirty} />}
 
-      {tab === 'skills' && <Suspense fallback={<p role="status">{t('state.loading')}</p>}>
+      {tab === 'skills' && <Suspense fallback={<LoadingSkeleton rows={2} />}>
         <SkillPanel key={`skills-${version}`} settings={data.settings} available={data.status.available}
           disabled={locked} onDirty={setChildDirty} onBusy={setExtensionBusy} onReload={reload}
           onActivate={(next, autoConfirm) => saveSettings(next, undefined, autoConfirm)} />
       </Suspense>}
 
-      {tab === 'mcp' && <Suspense fallback={<p role="status">{t('state.loading')}</p>}>
+      {tab === 'mcp' && <Suspense fallback={<LoadingSkeleton rows={2} />}>
         <McpPanel key={`mcp-${version}`} settings={data.settings} available={data.status.available}
           disabled={locked} onDirty={setChildDirty} onBusy={setExtensionBusy} onReload={reload}
           onActivate={(next, credentials, autoConfirm) => saveSettings(next, credentials, autoConfirm)} />

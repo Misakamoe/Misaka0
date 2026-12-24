@@ -20,6 +20,7 @@ import { MailPanel } from './MailPanel';
 import type { WeatherLocation, WeatherProviderConfig } from '../../shared/schemas/weather';
 import { action, ApiError, authorizedGroups, errorCode, query } from './api';
 import { ConfirmDialog } from './ConfirmDialog';
+import { LoadingSkeleton } from './LoadingSkeleton';
 import { ModalDialog } from './ModalDialog';
 import { SecretClearButton } from './SecretClearButton';
 import { SubpageHeader, SubpageHostProvider, useSubpageHost } from './Subpage';
@@ -61,7 +62,7 @@ function LoadingGate({ error, onRetry }: { error?: string; onRetry(): void }) {
   const { t } = useTranslation();
   return error
     ? <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p><button type="button" onClick={onRetry}>{t('common:actions.retry')}</button></div>
-    : <p className="loading" role="status">{t('state.loading')}</p>;
+    : <LoadingSkeleton />;
 }
 
 function PanelHeader({ title, description, error, errorFields, saved }: { title: string; description: string; error?: string; errorFields?: string[]; saved?: boolean }) {

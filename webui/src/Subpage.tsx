@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { getScrollTop, scrollToTop } from './platform';
 
 interface BackEntry {
   id: symbol;
@@ -92,7 +93,7 @@ export function useSubpageHost() {
       rafRef.current = null;
     }
     if (activeIdsRef.current.size === 0) {
-      savedScrollYRef.current = window.scrollY;
+      savedScrollYRef.current = getScrollTop();
     }
   }, []);
 
@@ -103,7 +104,7 @@ export function useSubpageHost() {
     }
     activeIdsRef.current.add(id);
     setActive(true);
-    window.scrollTo({ top: 0, behavior: 'instant' });
+    scrollToTop(0, 'instant');
   }, []);
 
   const leave = useCallback((id: symbol) => {
@@ -116,7 +117,7 @@ export function useSubpageHost() {
     rafRef.current = window.requestAnimationFrame(() => {
       rafRef.current = null;
       if (mountedRef.current) {
-        window.scrollTo({ top: restoreY, behavior: 'instant' });
+        scrollToTop(restoreY, 'instant');
       }
     });
   }, []);

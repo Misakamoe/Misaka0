@@ -14,6 +14,7 @@ import { formatDateTime } from '../../shared/time';
 import { action, ApiError, errorCode, query, readCached, writeCached } from './api';
 import { haptic } from './platform';
 import { ConfirmDialog } from './ConfirmDialog';
+import { LoadingSkeleton } from './LoadingSkeleton';
 import { MiuixSelect } from './MiuixSelect';
 import { ModalDialog } from './ModalDialog';
 import { NumberInput } from './NumberInput';
@@ -132,7 +133,7 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
   }, [loadInboxData]);
 
   const refresh = useCallback(() => {
-    haptic.impact('light');
+    haptic.selection();
     if (spinTimerRef.current !== undefined) {
       window.clearTimeout(spinTimerRef.current);
       spinTimerRef.current = undefined;
@@ -387,7 +388,7 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
       </PageActions>
       {error
         ? <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p><button type="button" onClick={refresh}>{t('common:actions.retry')}</button></div>
-        : <p className="loading" role="status">{t('state.loading')}</p>}
+        : <LoadingSkeleton />}
     </>;
   }
 

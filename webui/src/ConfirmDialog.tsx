@@ -10,7 +10,7 @@ export function ConfirmDialog({ title, children, confirm, cancel, onConfirm, onC
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
     ref.current?.showModal();
-    if (danger) haptic.notify('warning');
+    if (danger) haptic.impact('soft');
     return () => { previous?.focus(); };
   }, [danger]);
   return <dialog ref={ref} aria-labelledby="confirmation-title" onCancel={(event) => { event.preventDefault(); if (!busy) onCancel(); }}>

@@ -32,7 +32,7 @@ export function TransientStatus({
 
   useEffect(() => {
     setVisible(true);
-    haptic.notify(variant === 'error' ? 'error' : 'success');
+    if (variant === 'error') haptic.impact('soft');
     if (timeoutMs <= 0) return;
     const timer = window.setTimeout(() => {
       setVisible(false);

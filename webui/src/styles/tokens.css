@@ -53,6 +53,8 @@
   --tg-inset-bottom: 0px;
   --tg-inset-left: 0px;
   --tg-inset-right: 0px;
+  --tg-sys-top: 0px;
+  --tg-content-top: 0px;
   --tg-native-top: calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px));
   --tg-native-right: calc(var(--tg-safe-area-inset-right, 0px) + var(--tg-content-safe-area-inset-right, 0px));
   --tg-native-bottom: calc(var(--tg-safe-area-inset-bottom, 0px) + var(--tg-content-safe-area-inset-bottom, 0px));
@@ -106,8 +108,19 @@
 
 * { box-sizing: border-box; }
 ::selection { background: var(--accent-soft); color: var(--text); }
-html, body { overscroll-behavior-y: none; }
+html, body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
 body { margin: 0; min-width: 320px; background: var(--bg); color: var(--text); -webkit-text-size-adjust: 100%; }
+#root {
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: none;
+  -webkit-overflow-scrolling: touch;
+}
 a { color: var(--accent-hi); text-underline-offset: 3px; -webkit-tap-highlight-color: transparent; }
 button, input, select, textarea { font: inherit; }
 button, a, label, summary, input[type='checkbox'] { touch-action: manipulation; }

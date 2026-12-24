@@ -1365,7 +1365,8 @@ dialog::backdrop {
 }
 
 @media (max-width: 800px) {
-  html { scroll-padding-block: calc(64px + var(--safe-top)) calc(86px + var(--safe-bottom)); }
+  #root { scroll-padding-block: calc(64px + var(--safe-top)) calc(86px + var(--safe-bottom)); }
+  html[data-tg-fullscreen='true'] #root { scroll-padding-block: calc(16px + var(--safe-top)) calc(86px + var(--safe-bottom)); }
   .app-shell { display: flex; flex-direction: column; }
   .topbar {
     position: sticky;
@@ -1373,6 +1374,10 @@ dialog::backdrop {
     min-height: calc(54px + var(--safe-top));
     padding: calc(10px + var(--safe-top)) calc(14px + var(--safe-right)) 10px calc(14px + var(--safe-left));
     gap: 8px;
+  }
+  html[data-tg-fullscreen='true'] .topbar {
+    min-height: calc(var(--tg-sys-top) + max(44px, var(--tg-content-top)));
+    padding: var(--tg-sys-top) calc(104px + var(--safe-right)) 0 calc(104px + var(--safe-left));
   }
 
 
@@ -1438,6 +1443,12 @@ dialog::backdrop {
   input, textarea, select, .miuix-select-trigger {
     scroll-margin-top: calc(78px + var(--safe-top));
     scroll-margin-bottom: calc(160px + var(--safe-bottom));
+  }
+  html[data-tg-fullscreen='true'] input,
+  html[data-tg-fullscreen='true'] textarea,
+  html[data-tg-fullscreen='true'] select,
+  html[data-tg-fullscreen='true'] .miuix-select-trigger {
+    scroll-margin-top: calc(18px + var(--safe-top));
   }
   html[data-keyboard='open'] input,
   html[data-keyboard='open'] textarea {
@@ -1587,11 +1598,53 @@ dialog::backdrop {
   0% { background-position: 0% 50%; }
   100% { background-position: 220% 50%; }
 }
+.skeleton-stack {
+  display: grid;
+  gap: 12px;
+}
+.skeleton-card {
+  display: grid;
+  gap: 10px;
+  padding: 18px 20px;
+  border-radius: 4px 18px 4px 18px;
+  border: 1px solid var(--glass-outline);
+  background: var(--surface);
+  box-shadow: var(--glass-rim);
+}
+.skeleton-hero {
+  min-height: 112px;
+  align-content: center;
+}
+.skeleton-line {
+  display: block;
+  height: 12px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    rgba(132, 198, 248, .08) 0%,
+    rgba(104, 232, 255, .18) 50%,
+    rgba(132, 198, 248, .08) 100%
+  );
+  background-size: 220% 100%;
+}
+.skeleton-line.w-sm { width: 32%; }
+.skeleton-line.w-md { width: 52%; height: 14px; }
+.skeleton-line.w-lg { width: 68%; height: 22px; }
+.skeleton-line.w-full { width: 100%; }
+
+@keyframes skeleton-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
 @keyframes fab-spin {
   to { transform: rotate(360deg); }
 }
 @keyframes view-enter {
-  from { opacity: 0; transform: translateY(6px); }
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes subpage-enter {
+  from { opacity: 0; transform: translateX(18px); }
   to { opacity: 1; transform: none; }
 }
 
@@ -1623,9 +1676,15 @@ dialog::backdrop {
   .fab-btn[data-refreshing='true'] svg {
     animation: fab-spin .65s linear infinite;
   }
-  .view-stage,
-  .subpage-header {
-    animation: view-enter .18s cubic-bezier(.16, 1, .3, 1) backwards;
+  .skeleton-line {
+    animation: skeleton-shimmer 1.6s ease-in-out infinite;
+  }
+  .view-stage {
+    animation: view-enter .16s cubic-bezier(.16, 1, .3, 1) backwards;
+  }
+  .view-stage-subpage,
+  section:has(> .subpage-header) {
+    animation: subpage-enter .22s cubic-bezier(.22, 1, .36, 1) backwards;
   }
   @media (max-width: 800px) {
     dialog[open] {

@@ -167,6 +167,49 @@ nav button[aria-current='page'] .nav-icon { opacity: 1; }
 .page-actions .fab-btn svg { width: 17px; height: 17px; }
 .logout-button { min-height: 38px; padding: 7px 12px; }
 
+.term-eyebrow-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 14px;
+}
+.page-actions-inline { flex-shrink: 0; }
+.page-actions-inline:empty { display: none; }
+.page-actions-inline .fab-btn {
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  border-radius: 4px 10px 4px 10px;
+}
+.page-actions-inline .fab-btn svg { width: 15px; height: 15px; }
+
+html[data-tg-fullscreen='true'] .topbar {
+  min-height: calc(var(--tg-sys-top) + max(44px, var(--tg-content-top)));
+  padding: var(--tg-sys-top) calc(104px + var(--safe-right)) 0 calc(104px + var(--safe-left));
+  justify-content: center;
+}
+html[data-tg-fullscreen='true'] .topbar-left {
+  justify-content: center;
+  gap: 7px;
+  max-width: 100%;
+}
+html[data-tg-fullscreen='true'] .topbar-left .brand-mark {
+  width: 24px;
+  height: 24px;
+  border-radius: 3px 8px 3px 8px;
+}
+html[data-tg-fullscreen='true'] .topbar-left .brand-mark svg {
+  width: 14px;
+  height: 14px;
+}
+html[data-tg-fullscreen='true'] .topbar-left h1 {
+  font-size: .88rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 @media (max-width: 1000px) {
   .topbar-left h1 { font-size: .84rem; }
   .topbar-right { gap: 6px; }

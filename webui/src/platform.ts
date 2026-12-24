@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 
 interface Insets { top: number; bottom: number; left: number; right: number }
 interface TelegramApp {
@@ -9,6 +9,8 @@ interface TelegramApp {
   ready(): void;
   expand(): void;
   disableVerticalSwipes?(): void;
+  enableClosingConfirmation?(): void;
+  disableClosingConfirmation?(): void;
   setHeaderColor?(color: string): void;
   setBackgroundColor?(color: string): void;
   setBottomBarColor?(color: string): void;
@@ -25,17 +27,57 @@ declare global { interface Window { Telegram?: { WebApp?: TelegramApp } } }
 
 export const telegram = window.Telegram?.WebApp?.initData ? window.Telegram.WebApp : undefined;
 
+function readTelegramFullscreen(): boolean {
+  return Boolean(telegram && (telegram.isFullscreen || (telegram.contentSafeAreaInset?.top ?? 0) > 0));
+}
+
+export function useTelegramFullscreen(): boolean {
+  const [fullscreen, setFullscreen] = useState(readTelegramFullscreen);
+  useEffect(() => {
+    if (!telegram) return;
+    const update = () => setFullscreen(readTelegramFullscreen());
+    update();
+    for (const event of ['fullscreenChanged', 'contentSafeAreaChanged', 'safeAreaChanged', 'viewportChanged'] as const) {
+      telegram.onEvent(event, update);
+    }
+    return () => {
+      for (const event of ['fullscreenChanged', 'contentSafeAreaChanged', 'safeAreaChanged', 'viewportChanged'] as const) {
+        telegram?.offEvent(event, update);
+      }
+    };
+  }, []);
+  return fullscreen;
+}
+
 export const haptic = {
   selection() {
     try { telegram?.HapticFeedback?.selectionChanged(); } catch {}
   },
-  impact(style: 'light' | 'medium' | 'heavy' | 'rigid' | 'soft' = 'light') {
+  impact(style: 'light' | 'medium' | 'heavy' | 'rigid' | 'soft' = 'soft') {
     try { telegram?.HapticFeedback?.impactOccurred(style); } catch {}
   },
-  notify(type: 'error' | 'success' | 'warning') {
-    try { telegram?.HapticFeedback?.notificationOccurred(type); } catch {}
-  },
 };
+
+function scrollContainer(): HTMLElement | null {
+  return document.getElementById('root');
+}
+
+export function getScrollTop(): number {
+  const root = scrollContainer();
+  return root ? root.scrollTop : window.scrollY;
+}
+
+export function scrollToTop(top = 0, behavior: ScrollBehavior = 'instant'): void {
+  const root = scrollContainer();
+  if (root) root.scrollTo({ top, behavior });
+  else window.scrollTo({ top, behavior });
+}
+
+export function scrollByDelta(top: number, behavior: ScrollBehavior = 'smooth'): void {
+  const root = scrollContainer();
+  if (root) root.scrollBy({ top, behavior });
+  else window.scrollBy({ top, behavior });
+}
 
 const THEME_BG = '#02050b';
 const INSET_EVENTS = ['safeAreaChanged', 'contentSafeAreaChanged', 'fullscreenChanged', 'viewportChanged'] as const;
@@ -89,7 +131,7 @@ function scrollFocusedInputIntoView(target: HTMLElement): void {
   const targetCenterOffset = Math.max(topInset, Math.min(viewHeight * 0.36, viewHeight - rect.height - bottomMargin));
   const delta = rect.top - (viewTop + targetCenterOffset);
   if (Math.abs(delta) > 4) {
-    window.scrollBy({ top: delta, behavior: 'smooth' });
+    scrollByDelta(delta, 'smooth');
   }
 }
 
@@ -290,6 +332,13 @@ export function useTheme() {
 
     function sync() {
       document.documentElement.dataset.theme = 'dark';
+      const sysTop = Math.max(0, telegram?.safeAreaInset?.top ?? 0);
+      const contentTop = Math.max(0, telegram?.contentSafeAreaInset?.top ?? 0);
+      const isFullscreen = readTelegramFullscreen();
+      if (isFullscreen) document.documentElement.dataset.tgFullscreen = 'true';
+      else delete document.documentElement.dataset.tgFullscreen;
+      document.documentElement.style.setProperty('--tg-sys-top', `${sysTop}px`);
+      document.documentElement.style.setProperty('--tg-content-top', `${contentTop}px`);
       for (const side of ['top', 'right', 'bottom', 'left'] as const) {
         const inset = (telegram?.safeAreaInset?.[side] ?? 0) + (telegram?.contentSafeAreaInset?.[side] ?? 0);
         document.documentElement.style.setProperty(`--tg-inset-${side}`, `${Math.max(0, inset)}px`);
@@ -297,8 +346,52 @@ export function useTheme() {
       onViewportChange();
     }
 
+    let touchStartX = 0;
+    let touchStartY = 0;
+
+    function findVerticalScroller(target: EventTarget | null): HTMLElement | null {
+      const root = scrollContainer();
+      let node = target instanceof Element ? target : null;
+      while (node && node !== document.body && node !== document.documentElement) {
+        if (node instanceof HTMLElement && node.scrollHeight > node.clientHeight + 1) {
+          const oy = window.getComputedStyle(node).overflowY;
+          if (oy === 'auto' || oy === 'scroll') return node;
+        }
+        if (node === root) break;
+        node = node.parentElement;
+      }
+      return root;
+    }
+
+    function onTouchStart(event: TouchEvent) {
+      if (event.touches.length !== 1) return;
+      const touch = event.touches[0]!;
+      touchStartX = touch.clientX;
+      touchStartY = touch.clientY;
+    }
+
+    function onTouchMove(event: TouchEvent) {
+      if (event.touches.length !== 1 || !event.cancelable) return;
+      const touch = event.touches[0]!;
+      const dx = touch.clientX - touchStartX;
+      const dy = touch.clientY - touchStartY;
+      touchStartX = touch.clientX;
+      touchStartY = touch.clientY;
+      if (Math.abs(dy) <= Math.abs(dx) || Math.abs(dy) < 0.5) return;
+      const scroller = findVerticalScroller(event.target);
+      if (!scroller) return;
+      const maxScroll = scroller.scrollHeight - scroller.clientHeight;
+      const atTop = scroller.scrollTop <= 0;
+      const atBottom = scroller.scrollTop >= maxScroll - 1;
+      if (maxScroll <= 1 || (dy > 0 && atTop) || (dy < 0 && atBottom)) {
+        event.preventDefault();
+      }
+    }
+
     sync();
     document.addEventListener('pointerdown', onPointerDown, { passive: true, capture: true });
+    document.addEventListener('touchstart', onTouchStart, { passive: true });
+    document.addEventListener('touchmove', onTouchMove, { passive: false });
     document.addEventListener('focusin', onFocusIn);
     document.addEventListener('focusout', onFocusOut);
     document.addEventListener('click', onClick, true);
@@ -314,6 +407,8 @@ export function useTheme() {
       if (focusBlurTimer !== undefined) window.clearTimeout(focusBlurTimer);
       setKeyboardAttr(false);
       document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('touchstart', onTouchStart);
+      document.removeEventListener('touchmove', onTouchMove);
       document.removeEventListener('focusin', onFocusIn);
       document.removeEventListener('focusout', onFocusOut);
       document.removeEventListener('click', onClick, true);
