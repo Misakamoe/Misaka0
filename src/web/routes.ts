@@ -1,6 +1,15 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { backupArchiveInputSchema, backupExportInputSchema, type ActionResult, type Me, type Preference } from '../../shared/schemas/index.js';
+import {
+  backupArchiveInputSchema,
+  backupExportInputSchema,
+  backupWebdavTestInputSchema,
+  backupWebdavUpdateInputSchema,
+  type ActionResult,
+  type Me,
+  type Preference,
+} from '../../shared/schemas/index.js';
+import { translator } from '../i18n.js';
 import { mailInboundPayloadSchema } from '../../shared/schemas/mail.js';
 import { resolveBotTimeZone } from '../../shared/time.js';
 import { createInvocation } from '../actions.js';
@@ -316,7 +325,57 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
       const parsed = backupExportInputSchema.safeParse(request.body);
       if (!parsed.success) throw new AppError('INVALID_INPUT');
       const data = await deps.backup.exportArchive(parsed.data);
-      deps.logger?.info({ event: 'backup_exported', component: 'backup', actorId: request.webSession!.id, counts: data.summary.counts });
+      const actorId = request.webSession!.id;
+      if (parsed.data.delivery === 'telegram') {
+        if (!deps.sendBackupDocument) throw new AppError('UNAVAILABLE');
+        const t = translator(deps.configuration.resolveLanguage(actorId));
+        const caption = t('web:backup.telegramCaption', {
+          filename: data.filename,
+          credentials: data.summary.counts.credentials,
+        });
+        await deps.sendBackupDocument(actorId, data.filename, data.archive, caption, request.invocationSignal);
+        deps.logger?.info({ event: 'backup_exported', component: 'backup', actorId, delivery: 'telegram', counts: data.summary.counts });
+        return reply.send({
+          status: 'succeeded',
+          invocationId: request.id,
+          data: { filename: data.filename, summary: data.summary, sentToTelegram: true },
+        });
+      }
+      deps.logger?.info({ event: 'backup_exported', component: 'backup', actorId, delivery: 'download', counts: data.summary.counts });
+      return reply.send({ status: 'succeeded', invocationId: request.id, data: { ...data, sentToTelegram: false } });
+    });
+    backupPlugin.get('/api/backup/webdav', async (request, reply) => {
+      if (!deps.backup) throw new AppError('UNAVAILABLE');
+      return reply.send({ status: 'succeeded', invocationId: request.id, data: deps.backup.getWebdavConfig() });
+    });
+    backupPlugin.put('/api/backup/webdav', {
+      bodyLimit: 64 * 1024,
+      config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
+    }, async (request, reply) => {
+      if (!deps.backup) throw new AppError('UNAVAILABLE');
+      const parsed = backupWebdavUpdateInputSchema.safeParse(request.body);
+      if (!parsed.success) throw new AppError('INVALID_INPUT');
+      const data = await deps.backup.updateWebdavConfig(parsed.data, request.invocationSignal);
+      deps.logger?.info({ event: 'backup_webdav_updated', component: 'backup', actorId: request.webSession!.id, enabled: data.enabled });
+      return reply.send({ status: 'succeeded', invocationId: request.id, data });
+    });
+    backupPlugin.post('/api/backup/webdav/test', {
+      bodyLimit: 64 * 1024,
+      config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
+    }, async (request, reply) => {
+      if (!deps.backup) throw new AppError('UNAVAILABLE');
+      const parsed = backupWebdavTestInputSchema.safeParse(request.body ?? {});
+      if (!parsed.success) throw new AppError('INVALID_INPUT');
+      const data = await deps.backup.testWebdav(parsed.data, request.invocationSignal);
+      return reply.send({ status: 'succeeded', invocationId: request.id, data });
+    });
+    backupPlugin.post('/api/backup/webdav/run', {
+      bodyLimit: 16 * 1024,
+      config: { rateLimit: { max: 5, timeWindow: '1 minute' } },
+    }, async (request, reply) => {
+      if (!deps.backup) throw new AppError('UNAVAILABLE');
+      const data = await deps.backup.runWebdavBackup(request.invocationSignal);
+      deps.logger?.info({ event: 'backup_webdav_uploaded', component: 'backup', actorId: request.webSession!.id, filename: data.filename, sizeBytes: data.sizeBytes, pruned: data.pruned });
       return reply.send({ status: 'succeeded', invocationId: request.id, data });
     });
     backupPlugin.post('/api/backup/inspect', {

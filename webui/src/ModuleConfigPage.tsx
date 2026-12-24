@@ -21,6 +21,7 @@ import type { WeatherLocation, WeatherProviderConfig } from '../../shared/schema
 import { action, ApiError, authorizedGroups, errorCode, query } from './api';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ModalDialog } from './ModalDialog';
+import { SecretClearButton } from './SecretClearButton';
 import { SubpageHeader, SubpageHostProvider, useSubpageHost } from './Subpage';
 import { TransientStatus } from './TransientStatus';
 import { MiuixDateTimePicker } from './MiuixDateTimePicker';
@@ -90,11 +91,11 @@ function ProviderSourceBadge({ source }: { source: 'saved' | 'env' | 'none' }) {
 }
 
 function ProviderKeyField({
-  id, label, source, value, placeholder, help, busy, full, password = true, maxLength, clearPending = false, clearLabel, onChange, onClear,
+  id, label, source, value, placeholder, help, busy, full, password = true, maxLength, clearPending = false, immediate = false, clearLabel, onChange, onClear,
 }: {
   id: string; label: string; source: 'saved' | 'env' | 'none'; value: string; placeholder: string;
   help?: string; busy: boolean; full?: boolean; password?: boolean; maxLength?: number;
-  clearPending?: boolean; clearLabel?: string; onChange(value: string): void; onClear?(): void;
+  clearPending?: boolean; immediate?: boolean; clearLabel?: string; onChange(value: string): void; onClear?(): void;
 }) {
   const { t } = useTranslation();
   return <div className={full ? 'full' : undefined}>
@@ -108,9 +109,15 @@ function ProviderKeyField({
         placeholder={clearPending ? t('moduleConfig.clearPending') : placeholder}
         onChange={event => onChange(event.target.value)} />
       {onClear && source === 'saved' && !value && (
-        <button type="button" className={clearPending ? undefined : 'danger-text'} disabled={busy} onClick={onClear}>
-          {clearPending ? t('moduleConfig.cancelClear') : (clearLabel ?? t('moduleConfig.providerClearSaved'))}
-        </button>
+        <SecretClearButton
+          fieldLabel={label}
+          label={clearLabel}
+          pending={clearPending}
+          disabled={busy}
+          immediate={immediate}
+          onConfirm={onClear}
+          onCancel={onClear}
+        />
       )}
     </div>
     {help && <p className="help">{help}</p>}
@@ -388,10 +395,10 @@ function RateConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
     <PanelHeader title={t('rate.name')} description={t('moduleConfig.rate.help')} error={error} saved={saved} />
     <form noValidate onSubmit={save}>
       <div className="ai-form-grid">
-        <ProviderKeyField id="rate-api-key" label={t('moduleConfig.rate.apiKey')} source={config.exchangeRateSource} value={keyInput} busy={busy} full
+        <ProviderKeyField id="rate-api-key" label={t('moduleConfig.rate.apiKey')} source={config.exchangeRateSource} value={keyInput} busy={busy} full immediate
           placeholder={config.exchangeRateConfigured ? t('moduleConfig.providerKeepPlaceholder') : 'ExchangeRate-API Key'}
           help={t('moduleConfig.rate.apiKeyHelp')} onChange={v => { setKeyInput(v); setSaved(false); }} onClear={() => clearSaved('exchangeRate')} />
-        <ProviderKeyField id="rate-coingecko-key" label={t('moduleConfig.rate.coinGeckoKey')} source={config.coinGeckoSource} value={coinGeckoInput} busy={busy} full
+        <ProviderKeyField id="rate-coingecko-key" label={t('moduleConfig.rate.coinGeckoKey')} source={config.coinGeckoSource} value={coinGeckoInput} busy={busy} full immediate
           placeholder={config.coinGeckoConfigured ? t('moduleConfig.providerKeepPlaceholder') : 'CoinGecko Demo API Key'}
           help={t('moduleConfig.rate.coinGeckoKeyHelp')} onChange={v => { setCoinGeckoInput(v); setSaved(false); }} onClear={() => clearSaved('coinGecko')} />
       </div>
@@ -486,12 +493,12 @@ function WeatherConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
     <p className="help">{t('moduleConfig.weather.providersHelp')}</p>
     <form noValidate onSubmit={saveProvider}>
       <div className="ai-form-grid">
-        <ProviderKeyField id="weather-qw-host" label={t('moduleConfig.weather.qweatherHost')} source={provider.qweatherHostSource} value={qweatherHost} busy={busy} password={false}
+        <ProviderKeyField id="weather-qw-host" label={t('moduleConfig.weather.qweatherHost')} source={provider.qweatherHostSource} value={qweatherHost} busy={busy} password={false} immediate
           placeholder="abc.re.qweatherapi.com" onChange={v => { setQweatherHost(v); setSaved(false); }} onClear={() => clearProviderField('qweatherHost')} />
-        <ProviderKeyField id="weather-qw-key" label={t('moduleConfig.weather.qweatherKey')} source={provider.qweatherKeySource} value={qweatherKey} busy={busy}
+        <ProviderKeyField id="weather-qw-key" label={t('moduleConfig.weather.qweatherKey')} source={provider.qweatherKeySource} value={qweatherKey} busy={busy} immediate
           placeholder={provider.qweatherKeyConfigured ? t('moduleConfig.providerKeepPlaceholder') : 'QWeather API Key'}
           onChange={v => { setQweatherKey(v); setSaved(false); }} onClear={() => clearProviderField('qweatherKey')} />
-        <ProviderKeyField id="weather-ow-key" label={t('moduleConfig.weather.openWeatherKey')} source={provider.openWeatherSource} value={openWeatherKey} busy={busy} full
+        <ProviderKeyField id="weather-ow-key" label={t('moduleConfig.weather.openWeatherKey')} source={provider.openWeatherSource} value={openWeatherKey} busy={busy} full immediate
           placeholder={provider.openWeatherConfigured ? t('moduleConfig.providerKeepPlaceholder') : 'OpenWeatherMap API Key'}
           onChange={v => { setOpenWeatherKey(v); setSaved(false); }} onClear={() => clearProviderField('openWeatherKey')} />
       </div>

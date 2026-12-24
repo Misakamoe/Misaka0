@@ -9,6 +9,7 @@ import {
 import { action, ApiError, authorizedGroups, errorCode, query } from '../api';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { MiuixSelect } from '../MiuixSelect';
+import { SecretClearButton } from '../SecretClearButton';
 import { SubpageHeader, useCaptureSubpageScroll } from '../Subpage';
 import { TransientStatus } from '../TransientStatus';
 import { ZodError, type z } from 'zod';
@@ -30,6 +31,7 @@ interface EditorState {
   endpoint: string;
   credentialRef: string;
   newToken: string;
+  clearToken?: boolean;
   headers: KeyValueRow[];
   command: string;
   argsText: string;
@@ -379,6 +381,11 @@ export function McpPanel({
     if (state.newToken.trim()) {
       credentialRef = credentialRef && credentialRef.startsWith('vault:') ? credentialRef : vaultRefFor(id, 'token');
       credentials.push({ operation: 'replace', ref: credentialRef, value: state.newToken.trim() });
+    } else if (state.clearToken) {
+      if (credentialRef && credentialRef.startsWith('vault:')) {
+        credentials.push({ operation: 'delete', ref: credentialRef });
+      }
+      credentialRef = undefined;
     }
     const headers = encodeKeyValueRows(state.headers, id, 'hdr', true, credentials);
     const profile = aiMcpSettingSchema.parse({
@@ -701,9 +708,21 @@ export function McpPanel({
             </div>
             <div>
               <label htmlFor="mcp-token">{t('ai.mcp.fields.bearerToken')}</label>
-              <input id="mcp-token" type="password" value={editor.newToken} disabled={locked}
-                placeholder={editor.credentialRef ? t('ai.mcp.fields.tokenSaved') : 'sk-...'}
-                onChange={e => setEditor({ ...editor, newToken: e.target.value })} />
+              <div className="ai-pill-row secret-input-row">
+                <input id="mcp-token" type="password" value={editor.newToken} disabled={locked || Boolean(editor.clearToken)}
+                  placeholder={editor.clearToken ? t('moduleConfig.clearPending') : editor.credentialRef ? t('ai.mcp.fields.tokenSaved') : 'sk-...'}
+                  onChange={e => setEditor({ ...editor, newToken: e.target.value, clearToken: false })} />
+                {editor.credentialRef && !editor.newToken && (
+                  <SecretClearButton
+                    fieldLabel={t('ai.mcp.fields.bearerToken')}
+                    label={t('ai.deleteCredential')}
+                    pending={Boolean(editor.clearToken)}
+                    disabled={locked}
+                    onConfirm={() => setEditor({ ...editor, newToken: '', clearToken: true })}
+                    onCancel={() => setEditor({ ...editor, clearToken: false })}
+                  />
+                )}
+              </div>
             </div>
             <div>
               <label htmlFor="mcp-timeout">{t('ai.mcp.fields.timeout')}</label>

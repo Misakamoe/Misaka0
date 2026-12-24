@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { aiDefaults, aiInteractiveBudget } from '../shared/schemas/ai.js';
 import { AiStore } from '../src/ai/store.js';
 import { BackupService } from '../src/backup.js';
+import { normalizeWebdavUrl, parseWebdavAutoBackupNames, type WebdavTransport } from '../src/backup-webdav.js';
 import { ConfigurationService } from '../src/configuration.js';
 import { AppError } from '../src/errors.js';
 import { EmbyService } from '../src/modules/emby.js';
@@ -186,5 +187,120 @@ describe('BackupService', () => {
     await dstMail.stop();
     srcStore.close();
     dstStore.close();
+  });
+
+  it('validates WebDAV URLs, parses auto-backup listings, and uploads/prunes encrypted archives', async () => {
+    expect(() => normalizeWebdavUrl('http://dav.public.net/misaka/')).toThrow('INVALID_INPUT');
+    expect(() => normalizeWebdavUrl('https://127.0.0.1/misaka/')).toThrow('INVALID_INPUT');
+    expect(() => normalizeWebdavUrl('https://localhost/misaka/')).toThrow('INVALID_INPUT');
+    expect(() => normalizeWebdavUrl('https://user:pass@dav.public.net/misaka/')).toThrow('INVALID_INPUT');
+    expect(normalizeWebdavUrl('https://dav.public.net:5244/misaka').href).toBe('https://dav.public.net:5244/misaka/');
+
+    expect(parseWebdavAutoBackupNames(`
+      <d:multistatus xmlns:d="DAV:">
+        <d:response><d:href>/dav/misaka0-auto-20261220-000000Z.misaka-backup</d:href></d:response>
+        <d:response><d:href>/dav/misaka0-auto-20261224-000000Z.misaka-backup</d:href></d:response>
+        <d:response><d:href>/dav/other-file.txt</d:href></d:response>
+      </d:multistatus>
+    `)).toEqual([
+      'misaka0-auto-20261224-000000Z.misaka-backup',
+      'misaka0-auto-20261220-000000Z.misaka-backup',
+    ]);
+
+    const dir = await makeTempDir('misaka-bkp-dav-');
+    const storage = new JsonStorage(dir);
+    await storage.initialize();
+    const cfg = new ConfigurationService(storage);
+    await cfg.initialize();
+    const store = await AiStore.open({ directory: dir, masterKey: randomBytes(32) });
+    const cipher = {
+      seal: (plain: string, owner: string, purpose: string) => store.sealModuleSecret(plain, owner, purpose),
+      open: (env: string, owner: string, purpose: string) => store.openModuleSecret(env, owner, purpose),
+    };
+
+    const requests: { method: string; url: string; auth?: string; body?: string }[] = [];
+    const transport: WebdavTransport = async req => {
+      requests.push({ method: req.method, url: req.url.href, auth: req.headers.Authorization, body: req.body?.toString('utf8') });
+      if (req.method === 'PROPFIND' && req.headers.Depth === '0') {
+        return { status: 207, body: '<d:multistatus/>' };
+      }
+      if (req.method === 'PUT') {
+        return { status: 201, body: '' };
+      }
+      if (req.method === 'PROPFIND' && req.headers.Depth === '1') {
+        const uploadedName = requests.find(r => r.method === 'PUT')!.url.split('/').pop()!;
+        return {
+          status: 207,
+          body: `<d:multistatus>
+            <d:response><d:href>/misaka/${uploadedName}</d:href></d:response>
+            <d:response><d:href>/misaka/misaka0-auto-20261223-000000Z.misaka-backup</d:href></d:response>
+            <d:response><d:href>/misaka/misaka0-auto-20261222-000000Z.misaka-backup</d:href></d:response>
+          </d:multistatus>`,
+        };
+      }
+      if (req.method === 'DELETE') {
+        return { status: 204, body: '' };
+      }
+      return { status: 500, body: '' };
+    };
+
+    const service = new BackupService({
+      storage,
+      cipher,
+      appVersion: '3.0.0',
+      webdavTransport: transport,
+    });
+    await service.initialize();
+
+    const updated = await service.updateWebdavConfig({
+      revision: 0,
+      enabled: true,
+      url: 'https://dav.public.net/misaka',
+      username: 'misaka',
+      password: 'dav-app-password',
+      passphrase: 'webdav-backup-passphrase',
+      intervalHours: 24,
+      retentionCount: 2,
+      includeConversations: true,
+      includeMail: false,
+    });
+    expect(updated.enabled).toBe(true);
+    expect(updated.url).toBe('https://dav.public.net/misaka/');
+    expect(updated.hasPassword).toBe(true);
+    expect(updated.hasPassphrase).toBe(true);
+
+    const tested = await service.testWebdav({});
+    expect(tested).toEqual({ ok: true, status: 207 });
+
+    const runResult = await service.runWebdavBackup();
+    expect(runResult.filename).toMatch(/^misaka0-auto-.*\.misaka-backup$/);
+    expect(runResult.pruned).toBe(1);
+    const putReq = requests.find(r => r.method === 'PUT')!;
+    expect(putReq.auth).toBe(`Basic ${Buffer.from('misaka:dav-app-password').toString('base64')}`);
+    const inspected = await service.inspectArchive({ passphrase: 'webdav-backup-passphrase', archive: putReq.body! });
+    expect(inspected.counts.jsonFiles).toBeGreaterThanOrEqual(2);
+    expect(requests.some(r => r.method === 'DELETE' && r.url.endsWith('misaka0-auto-20261222-000000Z.misaka-backup'))).toBe(true);
+
+    const viewAfter = service.getWebdavConfig();
+    expect(viewAfter.lastStatus).toBe('ok');
+    expect(viewAfter.lastFilename).toBe(runResult.filename);
+
+    const cleared = await service.updateWebdavConfig({
+      revision: viewAfter.revision,
+      enabled: false,
+      url: viewAfter.url,
+      username: viewAfter.username,
+      clearPassword: true,
+      clearPassphrase: true,
+      intervalHours: 24,
+      retentionCount: 2,
+      includeConversations: true,
+      includeMail: false,
+    });
+    expect(cleared.hasPassword).toBe(false);
+    expect(cleared.hasPassphrase).toBe(false);
+
+    await service.stop();
+    store.close();
   });
 });

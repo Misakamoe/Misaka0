@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { run, type RunnerHandle, type RunOptions } from '@grammyjs/runner';
-import { Bot, GrammyError, HttpError } from 'grammy';
+import { Bot, GrammyError, HttpError, InputFile } from 'grammy';
 import type { Update } from 'grammy/types';
 import type { Logger } from 'pino';
 import type { FastifyInstance } from 'fastify';
@@ -259,6 +259,10 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
     onRestored: () => {
       rss.refreshSchedule();
     },
+    onWebdavRun: event => {
+      if (event.ok) logger.info({ event: 'backup_webdav_scheduled', component: 'backup', filename: event.filename, sizeBytes: event.sizeBytes, pruned: event.pruned });
+      else logger.warn({ event: 'backup_webdav_failed', component: 'backup', code: event.code });
+    },
   });
   const executor: ActionExecutor = new ActionExecutor({
     access, configuration, aliases, rss, rate, weather, stickers, subconv, relay, moderation, shuo, remind, emby, sauce, mail, sandbox, ai, effects: createTelegramEffects(bot, configuration, metrics, config.adminIds), status,
@@ -351,8 +355,8 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
         const stoppedModeration = moderation.stop();
 
         const stoppedAi = stoppedModeration.then(() => ai.stop(false), async error => { await ai.stop(false); throw error; });
-        const results = await Promise.allSettled([stoppedRunner, stoppedWeb, stoppedRss, rate.stop(), weather.stop(), stickers.stop(), stoppedModeration, stoppedAi, subconv.stop(), relay.stop(), shuo.stop(), remind.stop(), mail.stop(), statusMetrics.stop(), ...inFlight]);
-        if (!failure && (results.slice(0, 14).some(result => result.status === 'rejected')
+        const results = await Promise.allSettled([stoppedRunner, stoppedWeb, stoppedRss, rate.stop(), weather.stop(), stickers.stop(), stoppedModeration, stoppedAi, subconv.stop(), relay.stop(), shuo.stop(), remind.stop(), mail.stop(), backup.stop(), statusMetrics.stop(), ...inFlight]);
+        if (!failure && (results.slice(0, 15).some(result => result.status === 'rejected')
           || !shutdown.signal.aborted && results.some(result => result.status === 'rejected'))) failure = new AppError('UNAVAILABLE');
         shutdown.abort();
         for (const close of [() => executor.close(), () => telegram.stop(), () => ai.stop(), () => storage.close()]) {
@@ -402,6 +406,7 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
           sauce.initialize(),
           mail.initialize(),
           sandbox.initialize(),
+          backup.initialize(),
           ai.initialize(),
         ]);
         await moderation.initialize();
@@ -412,7 +417,24 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
           health.http = 'starting';
           const createWebServer = options.webFactory ?? (await import('./web/server.js')).createWebServer;
           throwIfAborted(shutdown.signal);
-          web = await createWebServer({ config, executor, configuration, access, mail, backup, botId: () => bot.botInfo.id, status, signal: shutdown.signal, logger });
+          web = await createWebServer({
+            config, executor, configuration, access, mail, backup,
+            sendBackupDocument: async (chatId, filename, archive, caption, signal) => {
+              const buffer = Buffer.from(archive, 'utf8');
+              if (buffer.length > 48 * 1024 * 1024) throw new AppError('CAPACITY');
+              try {
+                await bot.api.sendDocument(chatId, new InputFile(buffer, filename), { caption }, telegramSignal(signal));
+              } catch (error) {
+                if (error instanceof AppError) throw error;
+                if (error instanceof GrammyError) {
+                  if (error.error_code === 403) throw new AppError('FORBIDDEN');
+                  if (error.error_code === 413) throw new AppError('CAPACITY');
+                }
+                throw new AppError('UNAVAILABLE');
+              }
+            },
+            botId: () => bot.botInfo.id, status, signal: shutdown.signal, logger,
+          });
         }
         await bot.init(telegramSignal(shutdown.signal));
         if (bot.botInfo.id !== Number(config.botToken.split(':')[0])) throw new AppError('UNAUTHORIZED');
@@ -439,6 +461,7 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
         remind.start();
         mail.start();
         moderation.start();
+        backup.start();
         void task.then(() => unexpected('polling'), () => unexpected('polling'));
         logger.info({ event: 'application_ready', botId: bot.botInfo.id, webEnabled: config.web.enabled });
       } catch (error) {

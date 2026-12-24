@@ -220,7 +220,7 @@ server {
 | --- | --- | --- |
 | `MISAKA_BOT_TOKEN` | Telegram Bot Token | **必填** |
 | `MISAKA_ADMIN_IDS` | 超级管理员 Telegram 数字 ID，英文逗号分隔 | **必填** |
-| `MISAKA_DATA_DIR` | 状态 JSON、加密 SQLite 与密钥存放目录 | `data/misaka` |
+| `MISAKA_DATA_DIR` | 状态 JSON、加密 SQLite 与密钥存放目录（容器内默认 `/app/data/misaka`；若持久卷挂载到其他路径如 `/data`，须同步设为此目录的子路径如 `/data/misaka`） | `data/misaka` |
 | `MISAKA_WEB_ENABLED` | 是否启用 Web 管理后台与 Mini App | `false` |
 | `MISAKA_PUBLIC_BASE_URL` | 启用 Web 时**必填**，公网 HTTPS 根地址（如 `https://bot.example.com`） | — |
 | `MISAKA_WEB_HOST` / `MISAKA_WEB_PORT` | HTTP 监听地址与端口（Docker 内用 `0.0.0.0`） | `127.0.0.1` / `8080` |

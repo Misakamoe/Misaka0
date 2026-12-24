@@ -10,6 +10,7 @@ export const backupExportInputSchema = z.strictObject({
   passphrase: backupPassphraseSchema,
   includeConversations: z.boolean().default(true),
   includeMail: z.boolean().default(true),
+  delivery: z.enum(['download', 'telegram']).default('download'),
 });
 export type BackupExportInput = z.infer<typeof backupExportInputSchema>;
 
@@ -43,8 +44,9 @@ export type BackupSummary = z.infer<typeof backupSummarySchema>;
 
 export const backupExportResultSchema = z.strictObject({
   filename: z.string().min(1).max(128),
-  archive: z.string().min(32),
+  archive: z.string().min(32).optional(),
   summary: backupSummarySchema,
+  sentToTelegram: z.boolean().optional(),
 });
 export type BackupExportResult = z.infer<typeof backupExportResultSchema>;
 
@@ -150,3 +152,83 @@ export const backupEnvelopeSchema = z.strictObject({
   tag: z.string().regex(/^[A-Za-z0-9_-]{16,32}$/),
   ciphertext: z.string().regex(/^[A-Za-z0-9_-]+$/),
 });
+
+const webdavPasswordSchema = z.string().min(1).max(512)
+  .refine(value => !/[\0\r\n]/.test(value), { message: 'INVALID_INPUT' });
+
+export const backupWebdavDocumentSchema = z.strictObject({
+  schema_version: z.literal(1),
+  revision: nonNegInt,
+  enabled: z.boolean().default(false),
+  url: z.string().max(1024).default(''),
+  username: z.string().max(256).default(''),
+  passwordCipher: z.string().min(1).max(4096).optional(),
+  passphraseCipher: z.string().min(1).max(4096).optional(),
+  intervalHours: z.number().int().min(1).max(720).default(24),
+  retentionCount: z.number().int().min(0).max(100).default(7),
+  includeConversations: z.boolean().default(true),
+  includeMail: z.boolean().default(true),
+  lastRunAt: z.iso.datetime().optional(),
+  lastStatus: z.enum(['ok', 'error']).optional(),
+  lastFilename: z.string().max(128).optional(),
+  lastSizeBytes: nonNegInt.optional(),
+  lastError: z.string().max(128).optional(),
+});
+export type BackupWebdavDocument = z.infer<typeof backupWebdavDocumentSchema>;
+
+export const backupWebdavConfigViewSchema = z.strictObject({
+  revision: nonNegInt,
+  enabled: z.boolean(),
+  url: z.string().max(1024),
+  username: z.string().max(256),
+  hasPassword: z.boolean(),
+  hasPassphrase: z.boolean(),
+  intervalHours: z.number().int().min(1).max(720),
+  retentionCount: z.number().int().min(0).max(100),
+  includeConversations: z.boolean(),
+  includeMail: z.boolean(),
+  lastRunAt: z.iso.datetime().optional(),
+  lastStatus: z.enum(['ok', 'error']).optional(),
+  lastFilename: z.string().max(128).optional(),
+  lastSizeBytes: nonNegInt.optional(),
+  lastError: z.string().max(128).optional(),
+});
+export type BackupWebdavConfigView = z.infer<typeof backupWebdavConfigViewSchema>;
+
+export const backupWebdavUpdateInputSchema = z.strictObject({
+  revision: nonNegInt,
+  enabled: z.boolean(),
+  url: z.string().max(1024),
+  username: z.string().max(256),
+  password: webdavPasswordSchema.optional(),
+  clearPassword: z.boolean().optional(),
+  passphrase: backupPassphraseSchema.optional(),
+  clearPassphrase: z.boolean().optional(),
+  intervalHours: z.number().int().min(1).max(720),
+  retentionCount: z.number().int().min(0).max(100),
+  includeConversations: z.boolean(),
+  includeMail: z.boolean(),
+});
+export type BackupWebdavUpdateInput = z.infer<typeof backupWebdavUpdateInputSchema>;
+
+export const backupWebdavTestInputSchema = z.strictObject({
+  url: z.string().max(1024).optional(),
+  username: z.string().max(256).optional(),
+  password: webdavPasswordSchema.optional(),
+});
+export type BackupWebdavTestInput = z.infer<typeof backupWebdavTestInputSchema>;
+
+export const backupWebdavTestResultSchema = z.strictObject({
+  ok: z.literal(true),
+  status: z.number().int().min(100).max(599),
+});
+export type BackupWebdavTestResult = z.infer<typeof backupWebdavTestResultSchema>;
+
+export const backupWebdavRunResultSchema = z.strictObject({
+  filename: z.string().min(1).max(128),
+  sizeBytes: nonNegInt,
+  pruned: nonNegInt,
+  uploadedAt: z.iso.datetime(),
+  summary: backupSummarySchema,
+});
+export type BackupWebdavRunResult = z.infer<typeof backupWebdavRunResultSchema>;

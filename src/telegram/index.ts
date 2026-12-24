@@ -1864,9 +1864,14 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
           const parsed = parseInlineCode(t('bot:groups.usage'));
           await send(ctx, parsed.text, undefined, parsed.entities); return;
         }
-        await mutationReceipt(ctx, 'groups.authorize', await executor.execute<GroupMutationResult>(invocation(ctx), 'groups.authorize', {
+        const result = await executor.execute<GroupMutationResult>(invocation(ctx), 'groups.authorize', {
           ...access.state(chatId),
-        }));
+        });
+        if (!privateChat && result.status === 'succeeded') {
+          await send(ctx, t('bot:groups.authorized'));
+          return;
+        }
+        await mutationReceipt(ctx, 'groups.authorize', result);
         return;
       }
       case 'listgroups': await showGroups(ctx, 0); return;

@@ -16,6 +16,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { MiuixSelect } from './MiuixSelect';
 import { ModalDialog } from './ModalDialog';
 import { NumberInput } from './NumberInput';
+import { SecretClearButton } from './SecretClearButton';
 import { PageActions } from './PageActions';
 import { SubpageHeader, SubpageHostProvider, useSubpageHost } from './Subpage';
 import { TransientStatus } from './TransientStatus';
@@ -525,14 +526,14 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
                       </button>
                     )}
                     {config.webhookSecretSource === 'saved' && !webhookSecret && (
-                      <button
-                        type="button"
-                        className={clearWebhookSecret ? undefined : 'danger-text'}
+                      <SecretClearButton
+                        fieldLabel={t('moduleConfig.mail.webhookSecret')}
+                        label={t('moduleConfig.mail.clearWebhookSecret')}
+                        pending={clearWebhookSecret}
                         disabled={busy}
-                        onClick={() => { setClearWebhookSecret(v => !v); setWebhookSecret(''); setSaved(false); }}
-                      >
-                        {clearWebhookSecret ? t('moduleConfig.cancelClear') : t('moduleConfig.mail.clearWebhookSecret')}
-                      </button>
+                        onConfirm={() => { setClearWebhookSecret(true); setWebhookSecret(''); setSaved(false); }}
+                        onCancel={() => { setClearWebhookSecret(false); setSaved(false); }}
+                      />
                     )}
                   </div>
                 </div>

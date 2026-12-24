@@ -26,6 +26,7 @@ import { action, ApiError, errorCode, query, validHttps } from '../api';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { MiuixSelect } from '../MiuixSelect';
 import { NumberInput } from '../NumberInput';
+import { SecretClearButton } from '../SecretClearButton';
 import { TransientStatus } from '../TransientStatus';
 
 const SANDBOX_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/;
@@ -535,10 +536,14 @@ export function SandboxPanel({
                 placeholder={clearToken ? t('moduleConfig.clearPending') : t(hasSavedTokenForProvider ? 'ai.sandbox.tokenKeepPlaceholder' : provider === 'instabox' ? 'ai.sandbox.apiKeyPlaceholder' : 'ai.sandbox.tokenPlaceholder')}
                 onChange={e => setToken(e.target.value)} />
               {hasSavedTokenForProvider && !token && (
-                <button type="button" className={clearToken ? undefined : 'danger-text'} disabled={locked}
-                  onClick={() => { setClearToken(v => !v); setToken(''); }}>
-                  {clearToken ? t('moduleConfig.cancelClear') : t('ai.sandbox.clearToken')}
-                </button>
+                <SecretClearButton
+                  fieldLabel={t(provider === 'instabox' ? 'ai.sandbox.apiKey' : 'ai.sandbox.token')}
+                  label={t('ai.sandbox.clearToken')}
+                  pending={clearToken}
+                  disabled={locked}
+                  onConfirm={() => { setClearToken(true); setToken(''); }}
+                  onCancel={() => setClearToken(false)}
+                />
               )}
             </div>
             <p className="help">{t('ai.writeOnly')}</p>
@@ -586,10 +591,14 @@ export function SandboxPanel({
                 placeholder={clearSshPassword ? t('moduleConfig.clearPending') : t(config.hasSshPassword ? 'ai.sandbox.sshPasswordKeepPlaceholder' : 'ai.sandbox.sshPasswordPlaceholder')}
                 onChange={e => setSshPassword(e.target.value)} />
               {config.hasSshPassword && !sshPassword && (
-                <button type="button" className={clearSshPassword ? undefined : 'danger-text'} disabled={locked}
-                  onClick={() => { setClearSshPassword(v => !v); setSshPassword(''); }}>
-                  {clearSshPassword ? t('moduleConfig.cancelClear') : t('ai.sandbox.clearSshPassword')}
-                </button>
+                <SecretClearButton
+                  fieldLabel={t('ai.sandbox.sshPassword')}
+                  label={t('ai.sandbox.clearSshPassword')}
+                  pending={clearSshPassword}
+                  disabled={locked}
+                  onConfirm={() => { setClearSshPassword(true); setSshPassword(''); }}
+                  onCancel={() => setClearSshPassword(false)}
+                />
               )}
             </div>
             <p className="help">{t('ai.writeOnly')}</p>
@@ -630,10 +639,14 @@ export function SandboxPanel({
               <div className="ai-pill-row" style={{ marginTop: 8, justifyContent: 'space-between' }}>
                 <p className="help" style={{ margin: 0 }}>{t('ai.writeOnly')}</p>
                 {config.hasSshPrivateKey && !sshPrivateKey && (
-                  <button type="button" className={clearSshPrivateKey ? undefined : 'danger-text'} disabled={locked}
-                    onClick={() => { setClearSshPrivateKey(v => !v); setSshPrivateKey(''); }}>
-                    {clearSshPrivateKey ? t('moduleConfig.cancelClear') : t('ai.sandbox.clearSshPrivateKey')}
-                  </button>
+                  <SecretClearButton
+                    fieldLabel={t('ai.sandbox.sshPrivateKey')}
+                    label={t('ai.sandbox.clearSshPrivateKey')}
+                    pending={clearSshPrivateKey}
+                    disabled={locked}
+                    onConfirm={() => { setClearSshPrivateKey(true); setSshPrivateKey(''); }}
+                    onCancel={() => setClearSshPrivateKey(false)}
+                  />
                 )}
               </div>
             </div>
@@ -666,10 +679,14 @@ export function SandboxPanel({
                 placeholder={clearSshPassphrase ? t('moduleConfig.clearPending') : t(config.hasSshPassphrase ? 'ai.sandbox.sshPassphraseKeepPlaceholder' : 'ai.sandbox.sshPassphrasePlaceholder')}
                 onChange={e => setSshPassphrase(e.target.value)} />
               {config.hasSshPassphrase && !clearSshPrivateKey && !sshPassphrase && (
-                <button type="button" className={clearSshPassphrase ? undefined : 'danger-text'} disabled={locked}
-                  onClick={() => { setClearSshPassphrase(v => !v); setSshPassphrase(''); }}>
-                  {clearSshPassphrase ? t('moduleConfig.cancelClear') : t('ai.sandbox.clearSshPassphrase')}
-                </button>
+                <SecretClearButton
+                  fieldLabel={t('ai.sandbox.sshPassphrase')}
+                  label={t('ai.sandbox.clearSshPassphrase')}
+                  pending={clearSshPassphrase}
+                  disabled={locked}
+                  onConfirm={() => { setClearSshPassphrase(true); setSshPassphrase(''); }}
+                  onCancel={() => setClearSshPassphrase(false)}
+                />
               )}
             </div>
             <p className="help">{t('ai.writeOnly')}</p>

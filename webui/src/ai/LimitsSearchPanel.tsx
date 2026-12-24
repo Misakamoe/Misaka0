@@ -7,6 +7,7 @@ import {
 import { errorCode, validHttps } from '../api';
 import { MiuixSelect } from '../MiuixSelect';
 import { NumberInput } from '../NumberInput';
+import { SecretClearButton } from '../SecretClearButton';
 
 const searchEngines: readonly { id: AiSearchEngine; needsKey: boolean; optionalKey?: boolean; needsUrl?: boolean; optionalUrl?: boolean; urlPlaceholder?: string }[] = [
   { id: 'duckduckgo', needsKey: false },
@@ -57,6 +58,7 @@ export function LimitsSearchPanel({
   const credName = credNamesByEngine[searchEngine] ?? `search-${searchEngine}`;
   const setCredName = (value: string) => setCredNamesByEngine(current => ({ ...current, [searchEngine]: value }));
   const [hasTypedKey, setHasTypedKey] = useState(false);
+  const [clearSearchKey, setClearSearchKey] = useState(false);
   const apiKeyRef = useRef<HTMLInputElement>(null);
 
   const initialBrowserRun = settings.browserRun;
@@ -69,6 +71,7 @@ export function LimitsSearchPanel({
   const [browserRunCredMode, setBrowserRunCredMode] = useState<'vault' | 'env'>(initialBrowserRunRef.startsWith('env:') ? 'env' : 'vault');
   const [browserRunCredName, setBrowserRunCredName] = useState(initialBrowserRunRef.replace(/^(?:vault|env):/, '') || 'cloudflare-browser-run');
   const [hasTypedBrowserRunToken, setHasTypedBrowserRunToken] = useState(false);
+  const [clearBrowserRunToken, setClearBrowserRunToken] = useState(false);
   const browserRunTokenRef = useRef<HTMLInputElement>(null);
 
   const [formError, setFormError] = useState<string>();
@@ -119,6 +122,7 @@ export function LimitsSearchPanel({
       : false;
   const browserRunDirty = browserRunEnabled !== Boolean(initialBrowserRun?.enabled)
     || hasTypedBrowserRunToken
+    || clearBrowserRunToken
     || (browserRunEnabled && (
       browserRunMode !== initialBrowserRunMode
       || browserRunAccountId.trim() !== (initialBrowserRun?.accountId ?? '')
@@ -133,6 +137,7 @@ export function LimitsSearchPanel({
     || maxStorageMb !== Math.round(settings.limits.maxStorageBytes / (1024 * 1024))
     || searchEnabled !== Boolean(settings.search?.enabled)
     || hasTypedKey
+    || clearSearchKey
     || browserRunDirty
     || (searchEnabled && (
       searchEngine !== initialEngine
@@ -148,6 +153,7 @@ export function LimitsSearchPanel({
     setFormError(undefined);
     if (apiKeyRef.current) apiKeyRef.current.value = '';
     setHasTypedKey(false);
+    setClearSearchKey(false);
   }
 
   async function submit(event: React.FormEvent) {
@@ -169,7 +175,7 @@ export function LimitsSearchPanel({
         setFormError(t('ai.providers.invalidUrl'));
         return;
       }
-      if (meta.needsKey || (meta.optionalKey && (rawKey || credMode === 'env'))) {
+      if (meta.needsKey || (meta.optionalKey && (rawKey || clearSearchKey || credMode === 'env'))) {
         const keyName = credName.trim() || `search-${searchEngine}`;
         if (!/^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(keyName)) {
           setFormError(t('ai.providers.invalidCredentialRef'));
@@ -178,6 +184,8 @@ export function LimitsSearchPanel({
         const ref = `${credMode}:${keyName}`;
         if (credMode === 'vault' && rawKey) {
           changes.push({ operation: 'replace', ref, value: rawKey });
+        } else if (credMode === 'vault' && clearSearchKey) {
+          changes.push({ operation: 'delete', ref });
         } else if (meta.needsKey && credMode === 'vault' && !credentials.some(item => item.ref === ref && item.hasValue)) {
           setFormError(t('ai.setup.validation.apiKey'));
           return;
@@ -202,13 +210,15 @@ export function LimitsSearchPanel({
       const ref = `${browserRunCredMode}:${tokenKeyName}`;
       if (browserRunCredMode === 'vault' && rawBrowserRunToken) {
         changes.push({ operation: 'replace', ref, value: rawBrowserRunToken });
+      } else if (browserRunCredMode === 'vault' && clearBrowserRunToken) {
+        changes.push({ operation: 'delete', ref });
       } else if (browserRunCredMode === 'vault' && !credentials.some(item => item.ref === ref && item.hasValue)) {
         setFormError(t('ai.limits.browserRun.tokenRequired'));
         return;
       }
     }
 
-    const useCred = searchEnabled && (meta.needsKey || (meta.optionalKey && (Boolean(rawKey) || Boolean(existingCred?.hasValue) || credMode === 'env')));
+    const useCred = searchEnabled && (meta.needsKey || (meta.optionalKey && (Boolean(rawKey) || (Boolean(existingCred?.hasValue) && !clearSearchKey) || credMode === 'env')));
     const finalCredRef = `${credMode}:${credName.trim() || `search-${searchEngine}`}`;
     const finalBrowserRunCredRef = `${browserRunCredMode}:${browserRunCredName.trim() || 'cloudflare-browser-run'}`;
     const clampedLimits = {
@@ -267,8 +277,10 @@ export function LimitsSearchPanel({
 
     if (apiKeyRef.current) apiKeyRef.current.value = '';
     setHasTypedKey(false);
+    setClearSearchKey(false);
     if (browserRunTokenRef.current) browserRunTokenRef.current.value = '';
     setHasTypedBrowserRunToken(false);
+    setClearBrowserRunToken(false);
     try {
       await onSave(next, changes.length ? changes : undefined);
     } catch (failure) {
@@ -339,17 +351,29 @@ export function LimitsSearchPanel({
                 { value: 'vault', label: t('ai.vault') },
                 { value: 'env', label: t('ai.environment') },
               ]}
-              onChange={value => setCredMode(value as 'vault' | 'env')} />
+              onChange={value => { setCredMode(value as 'vault' | 'env'); setClearSearchKey(false); }} />
           </div>
           <div>
             <label htmlFor="ai-search-cred-name">{t(credMode === 'vault' ? 'ai.providers.vaultName' : 'ai.providers.envName')}</label>
-            <input id="ai-search-cred-name" key={`search-cred-${searchEngine}`} value={credName} autoComplete="off" spellCheck={false} disabled={disabled} onChange={event => setCredName(event.target.value)} />
+            <input id="ai-search-cred-name" key={`search-cred-${searchEngine}`} value={credName} autoComplete="off" spellCheck={false} disabled={disabled} onChange={event => { setCredName(event.target.value); setClearSearchKey(false); }} />
           </div>
           {credMode === 'vault' && <div className="full">
             <label htmlFor="ai-search-apikey">{t('ai.setup.apiKey')}</label>
-            <input id="ai-search-apikey" ref={apiKeyRef} type="password" autoComplete="off" spellCheck={false} disabled={disabled}
-              placeholder={existingCred?.hasValue ? t('ai.providers.keyKeepPlaceholder') : t('ai.providers.keyPlaceholder')}
-              onChange={event => setHasTypedKey(Boolean(event.target.value.trim()))} />
+            <div className="ai-pill-row secret-input-row">
+              <input id="ai-search-apikey" ref={apiKeyRef} type="password" autoComplete="off" spellCheck={false} disabled={disabled || clearSearchKey}
+                placeholder={clearSearchKey ? t('moduleConfig.clearPending') : existingCred?.hasValue ? t('ai.providers.keyKeepPlaceholder') : t('ai.providers.keyPlaceholder')}
+                onChange={event => { setHasTypedKey(Boolean(event.target.value.trim())); if (event.target.value) setClearSearchKey(false); }} />
+              {existingCred?.hasValue && !hasTypedKey && (
+                <SecretClearButton
+                  fieldLabel={t('ai.setup.apiKey')}
+                  label={t('ai.deleteCredential')}
+                  pending={clearSearchKey}
+                  disabled={disabled}
+                  onConfirm={() => { setClearSearchKey(true); if (apiKeyRef.current) apiKeyRef.current.value = ''; setHasTypedKey(false); }}
+                  onCancel={() => setClearSearchKey(false)}
+                />
+              )}
+            </div>
             <p className="help">{existingCred?.hasValue ? `${t('ai.present')} (${currentCredRef})` : t('ai.limits.searchKeyHelp')}</p>
           </div>}
         </>}
@@ -391,17 +415,29 @@ export function LimitsSearchPanel({
               { value: 'vault', label: t('ai.vault') },
               { value: 'env', label: t('ai.environment') },
             ]}
-            onChange={value => setBrowserRunCredMode(value as 'vault' | 'env')} />
+            onChange={value => { setBrowserRunCredMode(value as 'vault' | 'env'); setClearBrowserRunToken(false); }} />
         </div>
         <div>
           <label htmlFor="ai-browser-run-cred-name">{t(browserRunCredMode === 'vault' ? 'ai.providers.vaultName' : 'ai.providers.envName')}</label>
-          <input id="ai-browser-run-cred-name" value={browserRunCredName} autoComplete="off" spellCheck={false} disabled={disabled} onChange={event => setBrowserRunCredName(event.target.value)} />
+          <input id="ai-browser-run-cred-name" value={browserRunCredName} autoComplete="off" spellCheck={false} disabled={disabled} onChange={event => { setBrowserRunCredName(event.target.value); setClearBrowserRunToken(false); }} />
         </div>
         {browserRunCredMode === 'vault' && <div className="full">
           <label htmlFor="ai-browser-run-token">{t('ai.limits.browserRun.apiToken')}</label>
-          <input id="ai-browser-run-token" ref={browserRunTokenRef} type="password" autoComplete="off" spellCheck={false} disabled={disabled}
-            placeholder={existingBrowserRunCred?.hasValue ? t('ai.providers.keyKeepPlaceholder') : t('ai.providers.keyPlaceholder')}
-            onChange={event => setHasTypedBrowserRunToken(Boolean(event.target.value.trim()))} />
+          <div className="ai-pill-row secret-input-row">
+            <input id="ai-browser-run-token" ref={browserRunTokenRef} type="password" autoComplete="off" spellCheck={false} disabled={disabled || clearBrowserRunToken}
+              placeholder={clearBrowserRunToken ? t('moduleConfig.clearPending') : existingBrowserRunCred?.hasValue ? t('ai.providers.keyKeepPlaceholder') : t('ai.providers.keyPlaceholder')}
+              onChange={event => { setHasTypedBrowserRunToken(Boolean(event.target.value.trim())); if (event.target.value) setClearBrowserRunToken(false); }} />
+            {existingBrowserRunCred?.hasValue && !hasTypedBrowserRunToken && (
+              <SecretClearButton
+                fieldLabel={t('ai.limits.browserRun.apiToken')}
+                label={t('ai.deleteCredential')}
+                pending={clearBrowserRunToken}
+                disabled={disabled}
+                onConfirm={() => { setClearBrowserRunToken(true); if (browserRunTokenRef.current) browserRunTokenRef.current.value = ''; setHasTypedBrowserRunToken(false); }}
+                onCancel={() => setClearBrowserRunToken(false)}
+              />
+            )}
+          </div>
           <p className="help">{existingBrowserRunCred?.hasValue ? `${t('ai.present')} (${currentBrowserRunCredRef})` : t('ai.limits.browserRun.tokenHelp')}</p>
         </div>}
       </div>}
@@ -425,6 +461,7 @@ export function LimitsSearchPanel({
           setCredNamesByEngine({ [initialEngine]: initialRef.replace(/^(?:vault|env):/, '') || `search-${initialEngine}` });
           if (apiKeyRef.current) apiKeyRef.current.value = '';
           setHasTypedKey(false);
+          setClearSearchKey(false);
           setBrowserRunEnabled(Boolean(initialBrowserRun?.enabled));
           setBrowserRunMode(initialBrowserRunMode);
           setBrowserRunAccountId(initialBrowserRun?.accountId ?? '');
@@ -433,6 +470,7 @@ export function LimitsSearchPanel({
           setBrowserRunCredName(initialBrowserRunRef.replace(/^(?:vault|env):/, '') || 'cloudflare-browser-run');
           if (browserRunTokenRef.current) browserRunTokenRef.current.value = '';
           setHasTypedBrowserRunToken(false);
+          setClearBrowserRunToken(false);
           setFormError(undefined);
         }}>{t('common:actions.cancel')}</button>}
         <button type="submit" className="primary" disabled={disabled || !dirty}>{t('common:actions.save')}</button>

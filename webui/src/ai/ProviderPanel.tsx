@@ -4,6 +4,7 @@ import { resolveSearchEngine, type AiCredentialChange, type AiCredentialState, t
 import { aiProviderTestResultSchema, type AiProviderTestResult } from '../../../shared/schemas/ai-admin';
 import { action, errorCode, uniqueSuffixedId, validHttps } from '../api';
 import { MiuixSelect } from '../MiuixSelect';
+import { SecretClearButton } from '../SecretClearButton';
 import { SubpageHeader, useCaptureSubpageScroll } from '../Subpage';
 import { TransientStatus } from '../TransientStatus';
 
@@ -372,10 +373,14 @@ export function ProviderPanel({
                 placeholder={clearVaultKey ? t('moduleConfig.clearPending') : existingCred?.hasValue ? t('ai.providers.keyKeepPlaceholder') : t('ai.providers.keyPlaceholder')}
                 onChange={event => { setHasTypedKey(Boolean(event.target.value.trim())); if (event.target.value) setClearVaultKey(false); }} />
               {existingCred?.hasValue && !hasTypedKey && (
-                <button type="button" className={clearVaultKey ? undefined : 'danger-text'} disabled={disabled || testing}
-                  onClick={() => setClearVaultKey(v => !v)}>
-                  {clearVaultKey ? t('moduleConfig.cancelClear') : t('ai.deleteCredential')}
-                </button>
+                <SecretClearButton
+                  fieldLabel={t('ai.setup.apiKey')}
+                  label={t('ai.deleteCredential')}
+                  pending={clearVaultKey}
+                  disabled={disabled || testing}
+                  onConfirm={() => setClearVaultKey(true)}
+                  onCancel={() => setClearVaultKey(false)}
+                />
               )}
             </div>
           </div>}

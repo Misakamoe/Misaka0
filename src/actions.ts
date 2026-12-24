@@ -827,7 +827,9 @@ export class ActionExecutor {
         if (!group.present) throw new AppError('FORBIDDEN');
         const change = await this.services.access.authorize(input.chatId, group.title, context.actorId, input.revision, context.signal, input.groupRevision, group.chatType);
         if (change.changed) this.services.rss.refreshSchedule();
-        const notificationSent = change.changed && await this.services.effects.notifyGroup(input.chatId, 'authorized', this.services.configuration.settings().effective.defaultLanguage, context.signal);
+        const sameGroup = context.source === 'telegram' && context.chat.id === input.chatId;
+        const notificationSent = change.changed && !sameGroup
+          && await this.services.effects.notifyGroup(input.chatId, 'authorized', this.services.configuration.settings().effective.defaultLanguage, context.signal);
         return { chatId: input.chatId, ...change, notificationSent, left: false };
       },
     });

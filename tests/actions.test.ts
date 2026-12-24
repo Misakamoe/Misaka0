@@ -93,7 +93,8 @@ describe('shared Action execution and trusted context', () => {
     expect(await f.executor.execute(groupAdmin, 'core.info', {})).toMatchObject({ error: { code: 'FORBIDDEN' } });
     expect(await f.executor.execute(groupAdmin, 'groups.authorize', { chatId: -200, revision: 0 })).toMatchObject({ error: { code: 'FORBIDDEN' } });
     expect(await f.executor.execute(invocation({ actorId: 3, chat: { id: -100, type: 'supergroup' } }), 'groups.authorize', { chatId: -100, revision: 0 })).toMatchObject({ error: { code: 'FORBIDDEN' } });
-    expect(await f.executor.execute(groupAdmin, 'groups.authorize', { chatId: -100, revision: 0 })).toMatchObject({ status: 'succeeded' });
+    expect(await f.executor.execute(groupAdmin, 'groups.authorize', { chatId: -100, revision: 0 })).toMatchObject({ status: 'succeeded', data: { notificationSent: false } });
+    expect(f.effects.notifyGroup).not.toHaveBeenCalled();
     expect(f.access.isAllowed(-100)).toBe(true);
     expect(await f.executor.execute(groupAdmin, 'core.info', {})).toMatchObject({ status: 'succeeded' });
     expect(await f.executor.execute(groupAdmin, 'core.status', {})).toMatchObject({ error: { code: 'FORBIDDEN' } });
