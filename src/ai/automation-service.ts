@@ -126,7 +126,7 @@ export class AiAutomations {
       id: 'ai.automations.create',
       input: automationCreateSchema,
       output: automationViewSchema,
-      aiDescription: 'Create a scheduled AI automation in the current chat/topic (requires confirmation). Trigger kinds: once (at, timeZone), interval (minutes, optional startAt, timeZone), daily (time HH:MM, timeZone), weekly (days 0..6, time HH:MM, timeZone), cron (5-field expression, timeZone), event (event, cooldownMinutes, timeZone). Optional: conversationMode ("isolated" default dedicated thread, or "active" to wake inside the current active conversation with full prior context), tools (list of allowed tool IDs), expiresAt, maxRuns, maxInputTokens, maxOutputTokens.',
+      aiDescription: 'Create a scheduled AI automation in the current chat/topic (requires confirmation). Trigger kinds: once (at, timeZone), interval (minutes, optional startAt, timeZone), daily (time HH:MM, timeZone), weekly (days 0..6, time HH:MM, timeZone), cron (5-field expression, timeZone), event (event, cooldownMinutes, timeZone). Optional: conversationMode ("isolated" default dedicated thread, or "active" to wake inside the current active conversation with full prior context), tools (list of allowed tool IDs), expiresAt, maxRuns, maxInputTokens, maxOutputTokens (omit maxInputTokens/maxOutputTokens by default so the automation inherits the preset budget instead of setting a tight artificial cap).',
       effect: 'write',
       target: validatedTarget,
       execute: (input, context) => this.create(context, input.definition),

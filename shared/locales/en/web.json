@@ -131,6 +131,7 @@
       "setPrimary": "Set Primary",
       "tokenPlaceholder": "Follow provider (e.g. {{example}})",
       "tokenAuto": "Auto",
+      "tokenLabel": "Token limits (input / output)",
       "invalidTokens": "Invalid token limit; enter a number or 128k / 1m (leave blank for provider default).",
       "fetchModels": "Fetch models",
       "fetchingModels": "Fetching...",
@@ -396,7 +397,7 @@
       }
     },
     "searchStatus": {
-      "title": "Bank Search (Web Search)",
+      "title": "Web Search",
       "help": "Uses free zero-config DuckDuckGo HTTP search by default."
     },
     "setup": {
@@ -532,10 +533,10 @@
       "sshPublicKey": "Active Public Key (add to ~/.ssh/authorized_keys on the target host)",
       "sshCopyPublicKey": "Copy public key",
       "sshPublicKeyCopied": "Public key copied",
-      "sshHostFingerprint": "Host Key Fingerprint (Optional, SHA256)",
-      "sshHostFingerprintHelp": "Leave blank to accept any host key; set SHA256:... to strictly pin the server identity.",
+      "sshHostFingerprint": "Host Key Fingerprint (SHA256)",
+      "sshHostFingerprintHelp": "No manual entry is needed: test the connection, review the displayed fingerprint, then pin it. Commands and file transfers stay blocked until pinned.",
       "sshObservedFingerprint": "Server fingerprint: {{fingerprint}}",
-      "sshPinFingerprint": "Pin this fingerprint",
+      "sshPinFingerprint": "Confirm and pin this fingerprint",
       "invalidSshHost": "Enter a valid IPv4, IPv6, or hostname.",
       "invalidSshPort": "SSH port must be between 1 and 65535.",
       "invalidSshUsername": "Invalid username (letters, digits, \".\", \"_\", \"-\" only).",
@@ -574,6 +575,8 @@
     },
     "conversations": {
       "title": "Conversations",
+      "result": "Result",
+      "reasoning": "Reasoning",
       "filterLabel": "Filter by scope",
       "filter": {
         "all": "All",
@@ -1082,6 +1085,10 @@
       "interval": "Interval",
       "onceAt": "Date & time",
       "time": "Time",
+      "hour": "Hour",
+      "minute": "Minute",
+      "pickDateTime": "Choose date and time",
+      "pickTime": "Choose time",
       "timeZone": "Time zone (IANA)",
       "intervalMinutes": "Interval minutes (1-43200)",
       "everyMinutes": "Every {{minutes}} min",

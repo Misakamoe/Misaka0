@@ -1,5 +1,5 @@
 import type { ActionResult, ErrorCode, GroupPage, Me } from '../../shared/schemas';
-import { errorCodeSchema } from '../../shared/schemas';
+import { actionResultSchema, errorCodeSchema } from '../../shared/schemas';
 import { z } from 'zod';
 
 export class ApiError extends Error {
@@ -74,17 +74,23 @@ export async function exchangeMiniApp(initData: string) {
 }
 
 export async function action<T>(path: string, method = 'GET', body?: unknown): Promise<ActionResult<T>> {
-  const result = await request<ActionResult<T>>(path, method, body);
+  const raw = await request<unknown>(path, method, body);
+  const parsed = actionResultSchema.safeParse(raw);
+  if (!parsed.success) throw new ApiError('INVALID_OUTPUT');
+  const result = parsed.data as ActionResult<T>;
   if (result.status === 'rejected' || result.status === 'failed') {
     throw new ApiError(result.error.code, result.error.fields);
   }
   return result;
 }
 
-export async function query<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+export async function query<T>(path: string, method = 'GET', body?: unknown, schema?: z.ZodType<T>): Promise<T> {
   const result = await action<T>(path, method, body);
   if (result.status !== 'succeeded') throw new ApiError('CONFIRMATION_REQUIRED');
-  return result.data;
+  if (!schema) return result.data;
+  const parsed = schema.safeParse(result.data);
+  if (!parsed.success) throw new ApiError('INVALID_OUTPUT');
+  return parsed.data;
 }
 
 export async function authorizedGroups(): Promise<GroupPage['items']> {

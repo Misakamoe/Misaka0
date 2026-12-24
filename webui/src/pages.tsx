@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Confirmation, GroupPage, GroupState, LanguagePreference, Locale, LogExport, ModuleMetadata, Preference, RuntimeStatus, SettingsSnapshot } from '../../shared/schemas';
-import { languagePreferences, supportedLocales } from '../../shared/schemas';
+import { groupMutationResultSchema, groupPageSchema, groupStateSchema, languagePreferences, logExportSchema, moduleListSchema, preferenceSchema, settingsSnapshotSchema, statusSchema, supportedLocales } from '../../shared/schemas';
 import { DEFAULT_BOT_TIME_ZONE, formatDateTime } from '../../shared/time';
 import { action, ApiError, errorCode, query } from './api';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -11,16 +11,23 @@ import { MiuixSelect } from './MiuixSelect';
 import { telegram } from './platform';
 import { ResourceMetrics } from './ResourceMetrics';
 
-function useResource<T>(path: string, externalVersion = 0) {
+function useResource<T>(path: string, schema: import('zod').ZodType<T>, externalVersion = 0, refreshMs = 0) {
   const [data, setData] = useState<T>();
   const [error, setError] = useState<string>();
   const [version, setVersion] = useState(0);
+  const previousPath = useRef(path);
   useEffect(() => {
     let current = true;
-    setError(undefined); setData(undefined);
-    void query<T>(path).then((value) => { if (current) setData(value); }).catch((failure: unknown) => { if (current) setError(errorCode(failure)); });
+    setError(undefined);
+    if (previousPath.current !== path) { previousPath.current = path; setData(undefined); }
+    void query<T>(path, 'GET', undefined, schema).then((value) => { if (current) setData(value); }).catch((failure: unknown) => { if (current) setError(errorCode(failure)); });
     return () => { current = false; };
-  }, [path, version, externalVersion]);
+  }, [path, version, externalVersion, schema]);
+  useEffect(() => {
+    if (!refreshMs) return;
+    const timer = window.setInterval(() => setVersion(value => value + 1), refreshMs);
+    return () => window.clearInterval(timer);
+  }, [refreshMs]);
   return { data, error, refresh: () => setVersion((value) => value + 1) };
 }
 
@@ -190,7 +197,7 @@ function RailgunArc({ totalTokens, active }: { totalTokens: number; active: bool
 
 export function StatusPage({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: string }) {
   const { t, i18n } = useTranslation();
-  const { data, error, refresh } = useResource<RuntimeStatus>('/api/status');
+  const { data, error, refresh } = useResource<RuntimeStatus>('/api/status', statusSchema, 0, 15_000);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string>();
   const [exportedLog, setExportedLog] = useState<{ filename: string; content: string }>();
@@ -209,7 +216,7 @@ export function StatusPage({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: st
     if (exporting) return;
     setExporting(true); setExportError(undefined); setLogCopied(false);
     try {
-      const exported = await query<LogExport>('/api/logs/export');
+      const exported = await query<LogExport>('/api/logs/export', 'GET', undefined, logExportSchema);
       const stamp = exported.generatedAt.slice(0, 19).replace(/[:T]/g, '-');
       const filename = `misaka-logs-${stamp}.log`;
       if (telegram) {
@@ -354,7 +361,7 @@ export function StatusPage({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: st
 export function GroupsPage({ onDirty, timeZone = DEFAULT_BOT_TIME_ZONE }: { onDirty(value: boolean): void; timeZone?: string }) {
   const { t, i18n } = useTranslation();
   const [page, setPage] = useState(0);
-  const { data, error: loadError, refresh } = useResource<GroupPage>(`/api/groups?page=${page}`);
+  const { data, error: loadError, refresh } = useResource<GroupPage>(`/api/groups?page=${page}`, groupPageSchema);
   useEffect(() => {
     if (!data || data.items.length > 0 || data.total === 0 || page === 0) return;
     setPage(Math.max(0, Math.ceil(data.total / data.pageSize) - 1));
@@ -381,8 +388,8 @@ export function GroupsPage({ onDirty, timeZone = DEFAULT_BOT_TIME_ZONE }: { onDi
       const id = Number(chatId);
       if (!/^-\d+$/.test(chatId) || !Number.isSafeInteger(id) || id >= 0) { setError('chatId'); return; }
       void mutate(async () => {
-        const state = await query<GroupState>('/api/groups/state', 'POST', { chatId: id });
-        await query('/api/groups', 'PUT', state);
+        const state = await query<GroupState>('/api/groups/state', 'POST', { chatId: id }, groupStateSchema);
+        await query('/api/groups', 'PUT', state, groupMutationResultSchema);
         setChatId(''); onDirty(false); setNotice('state.saved'); refresh();
       });
     }}><div><label htmlFor="chat-id">{t('groups.chatId')}</label><input id="chat-id" inputMode="text" placeholder="-1001234567890" value={chatId} disabled={busy} aria-describedby="chat-id-help" aria-invalid={error === 'chatId'} onChange={(event) => { setChatId(event.target.value); onDirty(Boolean(event.target.value)); setError(undefined); }} /><p className="help" id="chat-id-help">{t('groups.chatIdHelp')}</p></div><button type="submit" className="primary" disabled={busy || !chatId}>{t(busy ? 'common:actions.saving' : 'groups.authorize')}</button></form>
@@ -395,9 +402,9 @@ export function GroupsPage({ onDirty, timeZone = DEFAULT_BOT_TIME_ZONE }: { onDi
             <code>{group.id}</code>
           </div>
         </th>
-        <td><div className="cell-stack"><time dateTime={group.authorizedAt}>{date(group.authorizedAt)}</time><code>{group.authorizedBy}</code></div></td>
-        <td className="group-presence-cell"><span className={`state-badge ${group.present ? 'state-running' : ''}`}>{t(group.present ? 'groups.joined' : 'groups.notJoined')}</span></td>
-        <td className="group-action-cell"><div className="group-actions">
+        <td data-label={t('groups.authorized')}><div className="cell-stack"><time dateTime={group.authorizedAt}>{date(group.authorizedAt)}</time><code>{group.authorizedBy}</code></div></td>
+        <td data-label={t('groups.presence')} className="group-presence-cell"><span className={`state-badge ${group.present ? 'state-running' : ''}`}>{t(group.present ? 'groups.joined' : 'groups.notJoined')}</span></td>
+        <td data-label={t('groups.actions')} className="group-action-cell"><div className="group-actions">
           <button type="button" disabled={busy} onClick={() => setSendTarget({ id: group.id, title: group.title || String(group.id), text: '', silent: false })}>{t('groups.send')}</button>
           <button className="danger-text" disabled={busy} onClick={() => { void mutate(async () => {
             const result = await action('/api/groups/revoke', 'POST', { chatId: group.id, revision: data.revision, groupRevision: group.groupRevision });
@@ -489,7 +496,7 @@ function CoreSettings({ onDirty }: { onDirty(value: boolean): void }) {
   useEffect(() => {
     let active = true;
     setSnapshot(undefined); setError(undefined);
-    void query<SettingsSnapshot>('/api/settings/core').then((values) => {
+    void query<SettingsSnapshot>('/api/settings/core', 'GET', undefined, settingsSnapshotSchema).then((values) => {
       if (active) { setSnapshot(values); setDefaultLanguage(values.saved.defaultLanguage); onDirty(false); }
     }).catch((failure: unknown) => { if (active) setError(errorCode(failure)); });
     return () => { active = false; };
@@ -570,7 +577,7 @@ function ModuleIcon({ id }: { id: string }) {
 
 export function ModulesPage({ configure, restoreScrollY = 0, onScrollRestored }: { configure(id: string): void; restoreScrollY?: number; onScrollRestored?(): void }) {
   const { t } = useTranslation();
-  const { data, error, refresh } = useResource<ModuleMetadata[]>('/api/modules');
+  const { data, error, refresh } = useResource<ModuleMetadata[]>('/api/modules', moduleListSchema);
   useEffect(() => {
     if (!data || restoreScrollY <= 0) return;
     const frame = requestAnimationFrame(() => {
@@ -606,7 +613,7 @@ export function ModulesPage({ configure, restoreScrollY = 0, onScrollRestored }:
 }
 
 function PreferencesPage({ onDirty, onSaved }: { onDirty(value: boolean): void; onSaved(preference: Preference): void }) {
-  const { data, error, refresh } = useResource<Preference>('/api/preferences');
+  const { data, error, refresh } = useResource<Preference>('/api/preferences', preferenceSchema);
   if (!data) return <Loading error={error} retry={refresh} />;
   return <PreferenceForm initial={data} onDirty={onDirty} onSaved={onSaved} />;
 }
@@ -622,7 +629,7 @@ function PreferenceForm({ initial, onDirty, onSaved }: { initial: Preference; on
   return <form className="preferences-form" onSubmit={(event) => {
     event.preventDefault(); if (busy) return;
     setBusy(true); setSaved(false); setError(undefined);
-    void query<Preference>('/api/preferences', 'PUT', { language }).then((next) => {
+    void query<Preference>('/api/preferences', 'PUT', { language }, preferenceSchema).then((next) => {
       setPreference(next); onDirty(false); setSaved(true); onSaved(next);
     }).catch((failure: unknown) => setError(errorCode(failure))).finally(() => setBusy(false));
   }}>

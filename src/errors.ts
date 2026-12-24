@@ -22,7 +22,7 @@ export function httpStatus(code: ErrorCode): number {
     case 'UNAUTHORIZED': case 'AUTH_EXPIRED': case 'AUTH_INVALID': return 401;
     case 'FORBIDDEN': case 'INVALID_ORIGIN': case 'CSRF_INVALID': case 'AI_DISABLED': return 403;
     case 'NOT_FOUND': return 404;
-    case 'CONFLICT': case 'CONFIRMATION_EXPIRED': case 'CONFIRMATION_REQUIRED':
+    case 'CONFLICT': case 'CONFIRMATION_EXPIRED': case 'CONFIRMATION_REQUIRED': case 'SSH_HOST_KEY_UNPINNED':
     case 'AI_SEARCH_UNAVAILABLE': case 'AI_PROVIDER_AUTH': case 'AI_PROVIDER_UNSUPPORTED':
     case 'AI_INPUT_DISABLED': case 'AI_OUTPUT_UNSUPPORTED': return 409;
     case 'RATE_LIMITED': case 'CAPACITY': case 'AI_PROVIDER_QUOTA': case 'AI_DAILY_LIMIT': return 429;

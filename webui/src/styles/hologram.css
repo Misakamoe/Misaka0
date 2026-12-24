@@ -411,14 +411,14 @@
 }
 
 
-:where(button:not(.text-button):not(nav button):not([role='tab']):not(.ai-tool-group-trigger):not(.miuix-select-option):not(.miuix-cal-day), .button) {
+:where(button:not(.text-button):not(nav button):not([role='tab']):not(.ai-tool-group-trigger):not(.miuix-select-option):not(.miuix-cal-day):not(.mail-select-card), .button) {
   border: 1px solid var(--control-line);
   border-radius: 4px 12px 4px 12px;
   background: var(--glass-control);
   color: var(--text);
   box-shadow: inset 0 1px 0 rgba(230, 246, 255, .20), 0 4px 14px rgba(0, 0, 0, .20);
 }
-:where(button:not(.text-button):not(nav button):not([role='tab']):not(.ai-tool-group-trigger):not(.miuix-select-option):not(.miuix-cal-day):hover:not(:disabled), .button:hover) {
+:where(button:not(.text-button):not(nav button):not([role='tab']):not(.ai-tool-group-trigger):not(.miuix-select-option):not(.miuix-cal-day):not(.mail-select-card):hover:not(:disabled), .button:hover) {
   border-color: var(--accent-hi);
   background: var(--accent-soft);
   color: var(--text);

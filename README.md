@@ -18,7 +18,7 @@
 
 - **开箱即用的轻量部署**：官方 Docker 镜像内置 Node.js 24 与 `ffmpeg`，以非 root、只读根目录安全运行，常态内存约 **50–60 MiB**，轻松运行在 1 CPU / 256 MiB 轻量实例上。
 - **一站式 AI 控制面板**：支持 **OpenAI Responses / Chat Completions**、**Anthropic Messages**、**Google Gemini** 四大协议与任意 HTTPS 中转站；支持自定义请求头、一键测试连接、自动拉取可用模型、可选思考等级、免配置纯 HTTP 联网搜索（DuckDuckGo / Bing RSS，零 Chromium），以及配置可被对话 AI 调用的专用生图/工具模型预设。
-- **12 个原生内置模块 + 远程沙箱**：RSS 订阅（含关键词过滤与跨群一键复用）、天气、汇率、贴纸转换与整包下载、订阅链接转换、替身联系、群管理（反广告/入群验证/AI 举报/每日摘要）、GitHub 说说发布、多语言命令别名、定时提醒、Emby 媒体库搜索与求片、以图搜图（SauceNAO / trace.moe / IQDB），以及可选的 Fly Sprites / InstaBox / SSH 远程 Linux 沙箱与 Skills / MCP 扩展。
+- **13 个原生内置模块 + 远程沙箱**：RSS 订阅（含关键词过滤与跨群一键复用）、天气、汇率、贴纸转换与整包下载、订阅链接转换、替身联系、群管理（反广告/入群验证/AI 举报/每日摘要）、GitHub 说说发布、多语言命令别名、定时提醒、Emby 媒体库搜索与求片、以图搜图（SauceNAO / trace.moe / IQDB）、邮件收件箱，以及可选的 Fly Sprites / InstaBox / SSH 远程 Linux 沙箱与 Skills / MCP 扩展。
 - **全端同源 WebUI**：学园都市深色终端界面，支持桌面、移动端与 Telegram Mini App 自适应，内置 SVG 资源监控图表，所有可配置模块均可在面板直接管理。
 - **四语界面**：机器人回复与 WebUI 完整支持 **简体中文**、**繁体中文**、**English** 与 **日本語**。
 
@@ -69,10 +69,10 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
-      - misaka_data:/app/data/misaka
+      - core_data:/app/data/misaka
 
 volumes:
-  misaka_data:
+  core_data:
 ```
 
 ### 2. 启动与升级
@@ -205,7 +205,7 @@ server {
 - **超管私聊**：`/webui`（管理后台）、`/stats`（运行与资源状态）、`/relay`（替身收件箱）、`/shuo`（说说发布）、`/addgroup`、`/listgroups`、`/alias`
 - **群聊**（需先由超管发送 `/addgroup` 授权）：`/ai`（或 @提及 / 回复触发）、`/mod`、`/report`、`/rss`、`/weather`、`/rate`
 
-### 12 个原生模块
+### 13 个原生模块
 
 | 模块 | 入口 | 说明与相关项目 |
 | --- | --- | --- |
@@ -221,13 +221,13 @@ server {
 | **定时提醒** (`remind`) | `/remind` & WebUI | 零 Token 消耗的定时提醒（单次 / 每日 / 每周 / 间隔），支持私聊、群与话题独立触发 |
 | **Emby 媒体库** (`emby`) | `/emby` & WebUI | 对接自建 Emby / 求片门户，支持影视搜索、推荐、缺集查询、封面发送与求片提交 |
 | **以图搜图** (`sauce`) | `/sauce` & WebUI | 聚合 trace.moe（番剧截图）、SauceNAO（插画）与 IQDB（图站）以图搜源 |
+| **邮件收件箱** (`mail`) | WebUI | 管理收件域、邮箱、通知和邮件；支持临时邮箱、验证码提取及 webhook 接入 |
 
 ---
 
 ## 运维与常见问题
 
-- **数据备份**：所有持久化状态（JSON 文件、`ai.sqlite` 与自动生成的 `ai-master.key`）均存放在 `MISAKA_DATA_DIR`。本 README Compose 示例使用 `misaka_data` 卷，仓库中的 `docker-compose.yml` 使用 `core_data` 卷；定期备份对应卷即可完整迁移。请勿让多个实例同时挂载同一数据目录。
-
+- **数据备份**：所有持久化状态（JSON 文件、`ai.sqlite`、`mail.sqlite` 与自动生成的 `ai-master.key`）均存放在 `MISAKA_DATA_DIR`。Compose 示例统一使用 `core_data` 卷；定期备份该卷即可完整迁移。请勿让多个实例同时挂载同一数据目录。
 ---
 
 <div align="center">

@@ -363,7 +363,7 @@ export class SandboxService {
       apiBaseUrl: DEFAULT_SPRITES_API_BASE_URL,
       sandboxName: '',
       timeoutMs: DEFAULT_SANDBOX_TIMEOUT_MS,
-      requireConfirmation: false,
+      requireConfirmation: true,
     });
   }
 
@@ -415,6 +415,12 @@ export class SandboxService {
 
   requiresConfirmation(): boolean {
     return this.doc.snapshot().requireConfirmation;
+  }
+
+  private assertSshHostPinned(doc: SandboxDocument): void {
+    if ((doc.provider ?? 'sprites') === 'ssh' && !doc.sshHostFingerprint) {
+      throw new AppError('SSH_HOST_KEY_UNPINNED');
+    }
   }
 
   async generateSshKey(input: SandboxSshKeygenInput): Promise<SandboxConfigView> {
@@ -612,6 +618,7 @@ export class SandboxService {
 
   private async execSsh(doc: SandboxDocument, context: InvocationContext, input: SandboxExecInput): Promise<SandboxExecResult> {
     if (!this.isSshConfigured(doc)) throw new AppError('UNAVAILABLE');
+    this.assertSshHostPinned(doc);
     const { auth, secrets } = this.openSshAuth(doc);
     const timeoutMs = Math.min(input.timeoutMs ?? doc.timeoutMs, MAX_SANDBOX_TIMEOUT_MS);
     const remoteCommand = buildSshExecCommand(input);
@@ -1065,6 +1072,7 @@ export class SandboxService {
 
     if (provider === 'ssh') {
       if (!this.isSshConfigured(doc)) throw new AppError('UNAVAILABLE');
+      this.assertSshHostPinned(doc);
       const { auth } = this.openSshAuth(doc);
       const res = await this.sshFileTransport.upload({
         host: doc.sshHost!,
@@ -1167,6 +1175,7 @@ export class SandboxService {
 
     if (provider === 'ssh') {
       if (!this.isSshConfigured(doc)) throw new AppError('UNAVAILABLE');
+      this.assertSshHostPinned(doc);
       const { auth } = this.openSshAuth(doc);
       const res = await this.sshFileTransport.download({
         host: doc.sshHost!,

@@ -25,7 +25,7 @@ import { OtherSettingsPanel } from './ai/OtherSettingsPanel';
 const SkillPanel = lazy(() => import('./ai/SkillPanel').then(module => ({ default: module.SkillPanel })));
 const McpPanel = lazy(() => import('./ai/McpPanel').then(module => ({ default: module.McpPanel })));
 
-type AiTab = 'models' | 'tasks' | 'memory' | 'grants' | 'limits' | 'conversations' | 'env' | 'sandbox' | 'skills' | 'mcp' | 'tools' | 'other';
+export type AiTab = 'models' | 'tasks' | 'memory' | 'grants' | 'limits' | 'conversations' | 'env' | 'sandbox' | 'skills' | 'mcp' | 'tools' | 'other';
 type AiNavigation = AiTab | 'provider-pane' | 'preset-pane' | 'reload' | 'manual';
 
 const CHAT_PRESETS_TARGET = '__chat__';
@@ -153,16 +153,20 @@ export function AiAdminPage({
   clearSensitive,
   timeZone = DEFAULT_BOT_TIME_ZONE,
   currentUser,
+  initialTab = 'models',
+  onTabChange,
 }: {
   onDirty(dirty: boolean): void;
   clearSensitive: boolean;
   timeZone?: string;
   currentUser?: { id: number; name: string };
+  initialTab?: AiTab;
+  onTabChange?(tab: AiTab): void;
 }) {
   const { t } = useTranslation();
   const [data, setData] = useState<AiAdminSnapshot>();
   const [version, setVersion] = useState(0);
-  const [tab, setTab] = useState<AiTab>('models');
+  const [tab, setTab] = useState<AiTab>(initialTab);
   const [modelPane, setModelPane] = useState<'providers' | 'presets'>('providers');
   const [destination, setDestination] = useState<AiNavigation>();
   const [skipQuickSetup, setSkipQuickSetup] = useState(false);
@@ -179,6 +183,13 @@ export function AiAdminPage({
   const [toolsVersion, setToolsVersion] = useState(0);
   const [confirmDisable, setConfirmDisable] = useState(false);
   const [pending, setPending] = useState<{ confirmation: Confirmation; resolve(): void; reject(error: ApiError): void }>();
+
+  useEffect(() => { setTab(initialTab); }, [initialTab]);
+
+  function selectTab(next: AiTab) {
+    setTab(next);
+    onTabChange?.(next);
+  }
 
   const dirty = childDirty || providerDirty || presetDirty;
   useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
@@ -257,12 +268,12 @@ export function AiAdminPage({
     setSaved(false);
     setError(undefined);
     if (next === 'provider-pane' || next === 'preset-pane') {
-      setTab('models');
+      selectTab('models');
       setModelPane(next === 'provider-pane' ? 'providers' : 'presets');
       return;
     }
     if (next === 'manual') setSkipQuickSetup(true);
-    else setTab(next);
+    else selectTab(next);
   }
 
   async function saveSettings(next: AiSettings, credentials?: AiCredentialChange[]) {

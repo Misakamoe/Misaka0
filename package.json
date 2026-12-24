@@ -28,10 +28,10 @@
     "@lottiefiles/dotlottie-web": "0.82.1",
     "cldr-core": "49.0.0",
     "decimal.js": "10.6.0",
-    "defuddle": "^0.19.13",
+    "defuddle": "0.19.13",
     "entities": "^9.0.0",
     "eventsource-parser": "^4.1.3",
-    "fast-xml-parser": "5.12.0",
+    "fast-xml-parser": "5.12.1",
     "fastify": "5.12.8",
     "fflate": "0.8.3",
     "grammy": "1.48.0",
@@ -58,10 +58,14 @@
     "tsx": "4.23.15",
     "typescript": "6.0.3",
     "typescript-eslint": "8.72.1",
-    "vite": "8.3.6",
+    "vite": "8.4.5",
     "vitest": "5.1.0"
   },
   "overrides": {
-    "minimatch": "11.0.5"
+    "minimatch": "11.0.22",
+    "linkedom": {
+      "htmlparser2": "12.0.0"
+    },
+    "domutils": "4.1.2"
   }
 }

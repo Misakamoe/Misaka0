@@ -166,6 +166,9 @@ function AliasConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
 
 function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   const { t } = useTranslation();
+  const dialogRef = useRef<HTMLFormElement>(null);
+  const dialogReturnFocusRef = useRef<HTMLElement | null>(null);
+  const busyRef = useRef(false);
   const [groups, setGroups] = useState<GroupPage['items']>([]);
   const [targetChatId, setTargetChatId] = useState<number | undefined>(undefined);
   const [page, setPage] = useState(0);
@@ -180,6 +183,7 @@ function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   const [editInclude, setEditInclude] = useState('');
   const [editExclude, setEditExclude] = useState('');
   const { busy, error, saved, setError, setSaved, run } = useActionState();
+  busyRef.current = busy;
 
   useEffect(() => {
     let active = true;
@@ -191,6 +195,28 @@ function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
     })();
     return () => { active = false; };
   }, []);
+
+  useEffect(() => {
+    if (!editing) return;
+    const dialog = dialogRef.current;
+    const focusable = () => [...(dialog?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), [tabindex]:not([tabindex="-1"])') ?? [])];
+    dialog?.querySelector<HTMLElement>('input')?.focus();
+    function handleKey(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !busyRef.current) { event.preventDefault(); setEditing(undefined); }
+      if (event.key !== 'Tab') return;
+      const items = focusable();
+      const first = items[0];
+      const last = items.at(-1);
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+    }
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      window.removeEventListener('keydown', handleKey);
+      dialogReturnFocusRef.current?.focus();
+      dialogReturnFocusRef.current = null;
+    };
+  }, [editing]);
 
   const chatParam = targetChatId !== undefined ? `&chatId=${targetChatId}` : '';
   const chatBody = targetChatId !== undefined ? { chatId: targetChatId } : {};
@@ -295,8 +321,8 @@ function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
     </div>}
 
     {editing && <div className="dialog-backdrop" role="presentation" onClick={() => !busy && setEditing(undefined)}>
-      <form className="dialog-card ai-form-grid" role="dialog" aria-modal="true" onClick={event => event.stopPropagation()} onSubmit={saveFilters}>
-        <div className="full"><h2>{t('moduleConfig.rss.editFilters', { title: editing.title || editing.url })}</h2></div>
+      <form ref={dialogRef} className="dialog-card ai-form-grid" role="dialog" aria-modal="true" aria-labelledby="rss-filter-dialog-title" onClick={event => event.stopPropagation()} onSubmit={saveFilters}>
+        <div className="full"><h2 id="rss-filter-dialog-title">{t('moduleConfig.rss.editFilters', { title: editing.title || editing.url })}</h2></div>
         <div className="full"><label htmlFor="rss-edit-inc">{t('moduleConfig.rss.include')}</label><input id="rss-edit-inc" autoFocus value={editInclude} disabled={busy} onChange={event => setEditInclude(event.target.value)} /></div>
         <div className="full"><label htmlFor="rss-edit-exc">{t('moduleConfig.rss.exclude')}</label><input id="rss-edit-exc" value={editExclude} disabled={busy} onChange={event => setEditExclude(event.target.value)} /></div>
         <div className="full dialog-actions">
@@ -310,13 +336,13 @@ function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
       <thead><tr><th>{t('moduleConfig.rss.feed')}</th><th>{t('moduleConfig.rss.filters')}</th><th>{t('groups.actions')}</th></tr></thead>
       <tbody>{data.items.map(item => <tr key={item.id}>
         <th scope="row"><span>{item.title || item.id}</span><p className="help mono">{item.url}</p></th>
-        <td><span className="help">
+        <td data-label={t('moduleConfig.rss.filters')}><span className="help">
           {[item.filters?.include.length ? `+ ${item.filters.include.join(', ')}` : '', item.filters?.exclude.length ? `- ${item.filters.exclude.join(', ')}` : ''].filter(Boolean).join(' / ') || '—'}
         </span></td>
-        <td><div className="ai-pill-row">
+        <td data-label={t('groups.actions')}><div className="ai-pill-row">
           <button type="button" disabled={busy} onClick={() => toggleField(item, { paused: !item.paused })}>{t(item.paused ? 'moduleConfig.rss.resume' : 'moduleConfig.rss.pause')}</button>
           <button type="button" disabled={busy} onClick={() => toggleField(item, { silent: !item.silent })}>{t(item.silent ? 'moduleConfig.rss.unmute' : 'moduleConfig.rss.silent')}</button>
-          <button type="button" disabled={busy} onClick={() => { setEditing(item); setEditInclude((item.filters?.include ?? []).join(', ')); setEditExclude((item.filters?.exclude ?? []).join(', ')); }}>{t('moduleConfig.rss.filters')}</button>
+          <button type="button" disabled={busy} onClick={event => { dialogReturnFocusRef.current = event.currentTarget; setEditing(item); setEditInclude((item.filters?.include ?? []).join(', ')); setEditExclude((item.filters?.exclude ?? []).join(', ')); }}>{t('moduleConfig.rss.filters')}</button>
           <button type="button" className="danger-text" disabled={busy} onClick={() => removeFeed(item)}>{t('common:actions.delete')}</button>
         </div></td>
       </tr>)}</tbody>

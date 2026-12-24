@@ -58,7 +58,7 @@ describe('SandboxService', () => {
       apiBaseUrl: 'https://api.sprites.dev',
       sandboxName: '',
       timeoutMs: 30_000,
-      requireConfirmation: false,
+      requireConfirmation: true,
       hasToken: false,
     });
 
@@ -756,6 +756,9 @@ describe('SandboxService', () => {
       hostFingerprint: expectedHostFp,
     });
 
+    await expect(service.exec(invocation({ source: 'ai' }), { command: 'whoami' }))
+      .rejects.toMatchObject({ code: 'SSH_HOST_KEY_UNPINNED' });
+
     await service.updateConfig({
       revision: 2,
       provider: 'ssh',
@@ -932,7 +935,7 @@ describe('SandboxService', () => {
 
     await service.updateConfig({
       revision: 2, provider: 'ssh', enabled: true, sshName: 'my-ssh', sshHost: '10.0.0.5', sshPort: 22,
-      sshUsername: 'dev', sshAuthType: 'password', sshPassword: 'pw', timeoutMs: 30_000, requireConfirmation: true,
+      sshUsername: 'dev', sshAuthType: 'password', sshPassword: 'pw', sshHostFingerprint: 'SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', timeoutMs: 30_000, requireConfirmation: true,
     });
     const pendingUp = await core.executor.execute(invocation({ source: 'ai' }), 'sandbox.upload', { path: '~/note.md', content: '# Hi' });
     expect(pendingUp.status).toBe('pending_confirmation');

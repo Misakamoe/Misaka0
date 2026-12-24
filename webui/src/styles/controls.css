@@ -280,13 +280,15 @@ input[type='checkbox']:focus-visible {
   backdrop-filter: saturate(180%) blur(32px);
   box-shadow: var(--glass-shadow);
 }
-.miuix-select-menu li { margin: 0; padding: 0; }
+.miuix-select-menu li { margin: 0; }
 .miuix-select-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   width: 100%;
   min-width: 0;
   min-height: 38px;
   padding: 8px 12px;
-  justify-content: space-between;
   gap: 14px;
   border: 0;
   border-radius: 12px;
@@ -296,6 +298,8 @@ input[type='checkbox']:focus-visible {
   font-size: .86rem;
   font-weight: 500;
   text-align: left;
+  cursor: pointer;
+  user-select: none;
 }
 .miuix-select-option > span {
   min-width: 0;

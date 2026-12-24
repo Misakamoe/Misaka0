@@ -9,6 +9,7 @@ import type {
   MailMessageDetail,
   MailMessageListResult,
 } from '../../shared/schemas/mail';
+import { mailboxListResultSchema, mailboxSchema, mailConfigViewSchema, mailMessageDetailSchema, mailMessageListResultSchema } from '../../shared/schemas/mail';
 import { formatDateTime } from '../../shared/time';
 import { action, ApiError, errorCode, query } from './api';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -101,8 +102,8 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
 
   const loadInboxData = useCallback(async (mailboxFilter: string, page = messagePageRef.current) => {
     const [boxRes, msgRes] = await Promise.all([
-      query<MailboxListResult>('/api/mail/mailboxes'),
-      query<MailMessageListResult>(`/api/mail/messages?page=${page}&pageSize=30${mailboxFilter ? `&mailboxId=${encodeURIComponent(mailboxFilter)}` : ''}`),
+      query<MailboxListResult>('/api/mail/mailboxes', 'GET', undefined, mailboxListResultSchema),
+      query<MailMessageListResult>(`/api/mail/messages?page=${page}&pageSize=30${mailboxFilter ? `&mailboxId=${encodeURIComponent(mailboxFilter)}` : ''}`, 'GET', undefined, mailMessageListResultSchema),
     ]);
     setMailboxes(boxRes.items);
     setMessages(msgRes);
@@ -112,7 +113,7 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
     setError(undefined);
     setErrorFields(undefined);
     try {
-      const cfg = await query<MailConfigView>('/api/mail/config');
+      const cfg = await query<MailConfigView>('/api/mail/config', 'GET', undefined, mailConfigViewSchema);
       applyConfig(cfg);
       await loadInboxData(mailboxFilter);
     } catch (failure) {
@@ -168,7 +169,7 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
         notifyByDefault,
         ...(webhookSecret.trim() ? { webhookSecret: webhookSecret.trim() } : {}),
         ...(clearWebhookSecret ? { clearWebhookSecret: true } : {}),
-      });
+      }, mailConfigViewSchema);
       applyConfig(updated);
       setSaved(true);
     } catch (failure) {
@@ -190,7 +191,7 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
         ...(createDomain ? { domain: createDomain } : {}),
         ...(createLabel.trim() ? { label: createLabel.trim() } : {}),
         ...(createKind === 'temporary' ? { ttlMinutes: createTtl } : {}),
-      });
+      }, mailboxSchema);
       setCreateLocalPart('');
       setCreateLabel('');
       await loadInboxData(selectedMailboxId);
@@ -205,7 +206,7 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
     setBusy(true);
     setError(undefined);
     try {
-      await query<Mailbox>('/api/mail/mailboxes', 'PUT', { id: box.id, notify: !box.notify });
+      await query<Mailbox>('/api/mail/mailboxes', 'PUT', { id: box.id, notify: !box.notify }, mailboxSchema);
       await loadInboxData(selectedMailboxId);
     } catch (failure) {
       applyError(failure);
@@ -285,7 +286,7 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
     setBusy(true);
     setError(undefined);
     try {
-      const detail = await query<MailMessageDetail>(`/api/mail/messages/${encodeURIComponent(id)}`);
+      const detail = await query<MailMessageDetail>(`/api/mail/messages/${encodeURIComponent(id)}`, 'GET', undefined, mailMessageDetailSchema);
       setSelectedMessage(detail);
       await loadInboxData(selectedMailboxId);
     } catch (failure) {
@@ -388,8 +389,8 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
             </div>
             <div className="full">
               <label htmlFor="mail-webhook-url">{t('moduleConfig.mail.webhookUrl')}</label>
-              <div className="ai-pill-row" style={{ flexWrap: 'nowrap' }}>
-                <input id="mail-webhook-url" type="text" readOnly value={config.webhookUrl ?? '/webhooks/mail/inbound'} style={{ flex: 1 }} />
+              <div className="ai-pill-row mail-webhook-row">
+                <input id="mail-webhook-url" type="text" readOnly value={config.webhookUrl ?? '/webhooks/mail/inbound'} />
                 <button type="button" onClick={() => copyText('webhookUrl', config.webhookUrl ?? '/webhooks/mail/inbound')}>
                   {copiedKey === 'webhookUrl' ? t('moduleConfig.mail.copied') : t('moduleConfig.mail.copy')}
                 </button>
@@ -403,7 +404,7 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
                   {t(`moduleConfig.providerSource.${secretSource}`)}
                 </span>
               </label>
-              <div className="ai-pill-row" style={{ flexWrap: 'nowrap' }}>
+              <div className="ai-pill-row mail-webhook-row">
                 <input
                   id="mail-webhook-secret"
                   type="password"
@@ -413,7 +414,6 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
                   disabled={busy}
                   placeholder={config.hasWebhookSecret ? t('moduleConfig.mail.secretSaved') : ''}
                   onChange={e => { setWebhookSecret(e.target.value); setClearWebhookSecret(false); setSaved(false); }}
-                  style={{ flex: 1 }}
                 />
                 <button type="button" disabled={busy} onClick={() => { setWebhookSecret(generateHexSecret(24)); setClearWebhookSecret(false); setSaved(false); }}>
                   {t('moduleConfig.mail.generateSecret')}
@@ -513,13 +513,9 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
             ) : (
               <div className="ai-card-list">
                 {mailboxes.map(box => (
-                  <article
-                    key={box.id}
-                    className="ai-card"
-                    style={{ borderColor: selectedMailboxId === box.id ? 'var(--accent)' : undefined }}
-                  >
+                  <article key={box.id} className={`ai-card${selectedMailboxId === box.id ? ' selected-mail-card' : ''}`}>
                     <div className="ai-card-head">
-                      <div className="ai-card-title" style={{ cursor: 'pointer' }} onClick={() => {
+                      <button type="button" className="ai-card-title mail-select-card" aria-pressed={selectedMailboxId === box.id} onClick={() => {
                         const next = selectedMailboxId === box.id ? '' : box.id;
                         setSelectedMailboxId(next);
                         setMessagePage(0);
@@ -528,7 +524,7 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
                         <h3 style={{ overflowWrap: 'anywhere' }}><code>{box.address}</code></h3>
                         <span className="ai-pill">{box.kind === 'permanent' ? t('moduleConfig.mail.kindPermanent') : t('moduleConfig.mail.kindTemporary')}</span>
                         {box.unreadCount > 0 && <span className="ai-pill ok">{t('moduleConfig.mail.unread', { count: box.unreadCount })}</span>}
-                      </div>
+                      </button>
                       <div className="ai-overview-actions">
                         <button type="button" onClick={() => copyText(`box:${box.id}`, box.address)}>
                           {copiedKey === `box:${box.id}` ? t('moduleConfig.mail.copied') : t('moduleConfig.mail.copy')}
@@ -560,23 +556,20 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
               ) : (
                 <div className="ai-card-list">
                   {messages.items.map(msg => (
-                    <article
-                      key={msg.id}
-                      className="ai-card"
-                      style={{ cursor: 'pointer', borderColor: selectedMessage?.id === msg.id ? 'var(--accent)' : undefined }}
-                      onClick={() => void handleToggleMessage(msg.id)}
-                    >
-                      <div className="ai-card-head">
-                        <div className="ai-card-title">
-                          <h3>{msg.isRead ? '' : '• '}{msg.subject || t('moduleConfig.mail.noSubject')}</h3>
-                          {msg.verificationCode && <span className="ai-pill ok">{msg.verificationCode}</span>}
+                    <article key={msg.id} className={`ai-card${selectedMessage?.id === msg.id ? ' selected-mail-card' : ''}`}>
+                      <button type="button" className="mail-select-card" aria-expanded={selectedMessage?.id === msg.id} onClick={() => void handleToggleMessage(msg.id)}>
+                        <div className="ai-card-head">
+                          <div className="ai-card-title">
+                            <h3>{msg.isRead ? '' : '• '}{msg.subject || t('moduleConfig.mail.noSubject')}</h3>
+                            {msg.verificationCode && <span className="ai-pill ok">{msg.verificationCode}</span>}
+                          </div>
                         </div>
-                      </div>
-                      <div className="ai-card-meta">
-                        <span>{msg.fromName ? `${msg.fromName} <${msg.fromAddress}>` : msg.fromAddress}</span>
-                        <span>→ {msg.mailboxAddress}</span>
-                        <span>{formatTs(msg.receivedAt)}</span>
-                      </div>
+                        <div className="ai-card-meta">
+                          <span>{msg.fromName ? `${msg.fromName} <${msg.fromAddress}>` : msg.fromAddress}</span>
+                          <span>→ {msg.mailboxAddress}</span>
+                          <span>{formatTs(msg.receivedAt)}</span>
+                        </div>
+                      </button>
                     </article>
                   ))}
                 </div>

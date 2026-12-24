@@ -85,6 +85,7 @@
     "INTERNAL_ERROR": "内部错误，请稍后重试",
     "INVALID_ORIGIN": "请求来源校验失败",
     "CSRF_INVALID": "页面凭证已失效，请刷新页面",
+    "SSH_HOST_KEY_UNPINNED": "SSH 主机尚未固定，请先测试连接并确认固定服务器指纹",
     "AUTH_EXPIRED": "登录已过期，请重新登录",
     "AUTH_INVALID": "身份校验失败，请重新登录",
     "STORAGE_ERROR": "保存失败，原有数据未受影响",

@@ -2637,7 +2637,7 @@ export class AiService implements AiTelegramPort {
       if (this.isSecretRedactionEnabled()) {
         text = this.redactForScope(active.scope, text, active.scope.ownerId !== undefined);
       }
-      const nextBytes = Buffer.byteLength(text);
+      const nextBytes = Buffer.byteLength(JSON.stringify(text)) + 96;
       if (selected.length > 0 && bytes + nextBytes > budget) break;
       if (bytes + nextBytes > Math.max(budget, MAX_CONTEXT_BYTES)) break;
       bytes += nextBytes;
@@ -3037,9 +3037,10 @@ export class AiService implements AiTelegramPort {
         const tools = toolDefinitions.map(tool => ({ name: providerToolName(tool.id), description: tool.description, inputSchema: tool.inputSchema }));
         if (toolNames.size !== toolDefinitions.length) throw new AppError('INTERNAL_ERROR');
         const overheadBytes = Buffer.byteLength(JSON.stringify({ system: prefix.system, tools }));
+        const protocolOverhead = Math.ceil(overheadBytes * 1.15) + 2048;
         const hardwareContextBytes = detectHardwareProfile().aiMaxContextBytes;
         const effectiveInputBytes = Math.floor((configuredInput ?? MAX_AI_INPUT_TOKENS) * 2.5);
-        const contextBudget = Math.max(1024, Math.min(hardwareContextBytes, effectiveInputBytes - overheadBytes - 1024));
+        const contextBudget = Math.max(1024, Math.min(hardwareContextBytes, effectiveInputBytes - protocolOverhead));
         const { inlineImageTransport } = await import('./providers.js');
         const inlineTextFiles = selection.provider.protocol === 'openai-chat-completions' || inlineImageTransport(profile) || !selection.preset.inputCapabilities.includes('document');
         const messages = checkpoint.native

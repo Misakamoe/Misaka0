@@ -11,6 +11,7 @@ import { MiuixSelect } from './MiuixSelect';
 import { GroupsPage, ModulesPage, SettingsPage, StatusPage } from './pages';
 import { telegram, useTheme } from './platform';
 import i18n from './i18n';
+import type { AiTab } from './AiAdminPage';
 
 const AiAdminPage = lazy(() => import('./AiAdminPage').then((module) => ({ default: module.AiAdminPage })));
 const ModuleConfigPage = lazy(() => import('./ModuleConfigPage').then((module) => ({ default: module.ModuleConfigPage })));
@@ -39,6 +40,27 @@ function NavIcon({ page }: { page: Page }) {
 type Page = 'status' | 'groups' | 'ai' | 'modules' | 'settings';
 type Auth = { state: 'checking' } | { state: 'signedOut'; reason?: string } | { state: 'authenticated'; me: Me };
 const pages: Page[] = ['status', 'groups', 'ai', 'modules', 'settings'];
+const aiTabs: AiTab[] = ['models', 'tasks', 'memory', 'grants', 'limits', 'conversations', 'env', 'sandbox', 'skills', 'mcp', 'tools', 'other'];
+function readRoute(): { page: Page; moduleId?: string; aiTab: AiTab } {
+  const params = new URLSearchParams(window.location.search);
+  const candidate = params.get('page') as Page | null;
+  const page = candidate && pages.includes(candidate) ? candidate : 'status';
+  const moduleId = params.get('module');
+  const aiTabValue = params.get('aiTab') as AiTab | null;
+  const aiTab = aiTabValue && aiTabs.includes(aiTabValue) ? aiTabValue : 'models';
+  return page === 'modules' && moduleId && /^[a-z][a-z0-9_-]{0,31}$/.test(moduleId) ? { page, moduleId, aiTab } : { page, aiTab };
+}
+function writeRoute(page: Page, moduleId?: string, replace = false, aiTab?: AiTab) {
+  const url = new URL(window.location.href);
+  url.searchParams.delete('auth_error');
+  if (page === 'status' && !moduleId) url.searchParams.delete('page');
+  else url.searchParams.set('page', page);
+  if (moduleId) url.searchParams.set('module', moduleId);
+  else url.searchParams.delete('module');
+  if (page === 'ai' && aiTab && aiTab !== 'models') url.searchParams.set('aiTab', aiTab);
+  else url.searchParams.delete('aiTab');
+  window.history[replace ? 'replaceState' : 'pushState']({ page, moduleId, aiTab }, '', `${url.pathname}${url.search}${url.hash}`);
+}
 const pageHeaders: Record<Page, string> = {
   status: 'MISAKA.NET // SECTOR-07 TELEMETRY',
   groups: 'MISAKA.NET // AUTHORIZED SECTORS',
@@ -69,19 +91,22 @@ export function App() {
   const [auth, setAuth] = useState<Auth>({ state: 'checking' });
   const [methods, setMethods] = useState<Awaited<ReturnType<typeof loginMethods>>>();
   const [methodsError, setMethodsError] = useState<string>();
-  const [page, setPage] = useState<Page>('status');
+  const [page, setPage] = useState<Page>(() => readRoute().page);
+  const [aiTab, setAiTab] = useState<AiTab>(() => readRoute().aiTab);
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
-  const [moduleId, setModuleId] = useState<string>();
+  const [moduleId, setModuleId] = useState<string | undefined>(() => readRoute().moduleId);
   const modulesScrollY = useRef(0);
   const [dirty, setDirty] = useState(false);
-  const [destination, setDestination] = useState<Page>();
+  const [destination, setDestination] = useState<{ page: Page; moduleId?: string; aiTab?: AiTab }>();
   const [logout, setLogout] = useState(false);
   const [busy, setBusy] = useState(false);
   useTheme();
 
   useEffect(() => {
     const authError = errorCodeSchema.safeParse(new URL(window.location.href).searchParams.get('auth_error'));
-    if (window.location.search) window.history.replaceState(null, '', window.location.pathname);
+    const currentUrl = new URL(window.location.href);
+    currentUrl.searchParams.delete('auth_error');
+    window.history.replaceState(window.history.state, '', `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`);
     void authenticate().then((me) => { setAuth({ state: 'authenticated', me }); void i18n.changeLanguage(me.resolvedLanguage); })
       .catch((error: unknown) => { clearSession(); setAuth({ state: 'signedOut', reason: authError.success ? authError.data : errorCode(error) === 'UNAUTHORIZED' ? undefined : errorCode(error) }); });
     function expire() {
@@ -120,14 +145,32 @@ export function App() {
   function openModule(id: string) {
     modulesScrollY.current = window.scrollY;
     setModuleId(id);
+    writeRoute('modules', id);
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
 
   function navigate(next: Page) {
     if (next === page && !moduleId) return;
-    if (dirty) { setDestination(next); return; }
+    if (dirty) { setDestination({ page: next, aiTab: next === 'ai' ? 'models' : undefined }); return; }
     setPage(next); setModuleId(undefined);
+    if (next === 'ai') setAiTab('models');
+    writeRoute(next, undefined, false, next === 'ai' ? 'models' : undefined);
   }
+  useEffect(() => {
+    function onPopState() {
+      const route = readRoute();
+      if (dirty) {
+        setDestination(route);
+        writeRoute(page, moduleId, true, aiTab);
+        return;
+      }
+      setPage(route.page);
+      setModuleId(route.moduleId);
+      setAiTab(route.aiTab);
+    }
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [dirty, page, moduleId, aiTab]);
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' });
     if (page !== 'modules') modulesScrollY.current = 0;
@@ -136,8 +179,12 @@ export function App() {
   useEffect(() => {
     if (!telegram) return;
     const back = () => {
-      if (dirty) setDestination(moduleId ? 'modules' : 'status');
-      else { setPage(moduleId ? 'modules' : 'status'); setModuleId(undefined); }
+      const next: Page = moduleId ? 'modules' : 'status';
+      if (dirty) setDestination({ page: next });
+      else {
+        setPage(next); setModuleId(undefined); setAiTab('models');
+        writeRoute(next);
+      }
     };
     if (auth.state === 'authenticated' && (page !== 'status' || moduleId)) telegram.BackButton.show();
     else telegram.BackButton.hide();
@@ -176,7 +223,7 @@ export function App() {
       {page === 'status' && <StatusPage timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} />}
       {page === 'groups' && <GroupsPage onDirty={setDirty} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} />}
       {page === 'settings' && <SettingsPage onDirty={setDirty} onSaved={(preference) => { setAuth({ state: 'authenticated', me: { ...auth.me, ...preference } }); void i18n.changeLanguage(preference.resolvedLanguage); }} />}
-      {page === 'ai' && <Suspense fallback={<p role="status">{t('state.loading')}</p>}><AiAdminPage onDirty={setDirty} clearSensitive={logout || destination !== undefined} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} currentUser={auth.me.user} /></Suspense>}
+      {page === 'ai' && <Suspense fallback={<p role="status">{t('state.loading')}</p>}><AiAdminPage initialTab={aiTab} onTabChange={next => { setAiTab(next); writeRoute('ai', undefined, false, next); }} onDirty={setDirty} clearSensitive={logout || destination !== undefined} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} currentUser={auth.me.user} /></Suspense>}
       {page === 'modules' && (moduleId ? <>
         <Suspense fallback={<p role="status">{t('state.loading')}</p>}><ModuleConfigPage moduleId={moduleId} onDirty={setDirty} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} /></Suspense>
         <PageActions>
@@ -186,7 +233,12 @@ export function App() {
         </PageActions>
       </> : <ModulesPage configure={openModule} restoreScrollY={modulesScrollY.current} onScrollRestored={() => { modulesScrollY.current = 0; }} />)}
     </main></ToolbarTarget>
-    {destination && <ConfirmDialog title={t('state.leaveTitle')} confirm={t('state.discard')} onCancel={() => setDestination(undefined)} onConfirm={() => { setDirty(false); setPage(destination); setModuleId(undefined); setDestination(undefined); }}><p>{t('state.leaveHelp')}</p></ConfirmDialog>}
+    {destination && <ConfirmDialog title={t('state.leaveTitle')} confirm={t('state.discard')} onCancel={() => setDestination(undefined)} onConfirm={() => {
+      const nextAiTab = destination.page === 'ai' ? (destination.aiTab ?? 'models') : 'models';
+      setDirty(false); setPage(destination.page); setModuleId(destination.moduleId); setAiTab(nextAiTab);
+      writeRoute(destination.page, destination.moduleId, false, destination.page === 'ai' ? nextAiTab : undefined);
+      setDestination(undefined);
+    }}><p>{t('state.leaveHelp')}</p></ConfirmDialog>}
     {logout && <ConfirmDialog title={t('auth.logoutTitle')} confirm={t('common:actions.logout')} busy={busy} onCancel={() => setLogout(false)} onConfirm={() => {
       if (busy) return; setBusy(true);
       void request('/auth/logout', 'POST', {}).then(() => 'loggedOut', () => 'logoutFailed').then((reason) => {

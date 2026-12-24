@@ -168,7 +168,7 @@ export const errorCodeSchema = z.enum([
   'AI_SEARCH_UNAVAILABLE', 'AI_PROVIDER_AUTH', 'AI_PROVIDER_QUOTA', 'AI_PROVIDER_UNSUPPORTED',
   'AI_CONTEXT_LIMIT', 'AI_OUTPUT_LIMIT', 'AI_TOOL_LIMIT', 'AI_DAILY_LIMIT', 'AI_RESPONSE_INCOMPLETE',
   'AI_INPUT_DISABLED', 'AI_OUTPUT_UNSUPPORTED',
-  'UNAVAILABLE', 'RATE_LIMITED', 'INTERNAL_ERROR', 'INVALID_ORIGIN', 'CSRF_INVALID',
+  'UNAVAILABLE', 'RATE_LIMITED', 'INTERNAL_ERROR', 'INVALID_ORIGIN', 'CSRF_INVALID', 'SSH_HOST_KEY_UNPINNED',
   'AUTH_EXPIRED', 'AUTH_INVALID', 'STORAGE_ERROR', 'INVALID_OUTPUT', 'CAPACITY',
 ]);
 export type ErrorCode = z.infer<typeof errorCodeSchema>;
@@ -195,6 +195,11 @@ export type ActionResult<T = unknown> =
   | { status: 'succeeded'; invocationId: string; data: T; replayed?: boolean }
   | { status: 'pending_confirmation'; invocationId: string; confirmation: Confirmation }
   | { status: 'rejected' | 'failed'; invocationId: string; error: SafeError };
+export const actionResultSchema = z.discriminatedUnion('status', [
+  z.strictObject({ status: z.literal('succeeded'), invocationId: z.string().min(1), data: z.unknown(), replayed: z.boolean().optional() }),
+  z.strictObject({ status: z.literal('pending_confirmation'), invocationId: z.string().min(1), confirmation: confirmationSchema }),
+  z.strictObject({ status: z.enum(['rejected', 'failed']), invocationId: z.string().min(1), error: safeErrorSchema }),
+]);
 
 export interface Me {
   user: { id: number; name: string };

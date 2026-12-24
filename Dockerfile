@@ -40,4 +40,5 @@ COPY --from=build --chown=root:root /app/webui/dist ./webui/dist
 RUN mkdir -p /app/data/misaka && chown node:node /app/data/misaka && chmod 700 /app/data/misaka
 USER node
 EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=3s --start-period=45s --retries=3 CMD ["node", "-e", "if(process.env.MISAKA_WEB_ENABLED==='true'){fetch('http://127.0.0.1:'+(process.env.MISAKA_WEB_PORT||8080)+'/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))}else{try{process.kill(1,0)}catch{process.exit(1)} }"]
 CMD ["node", "--expose-gc", "dist/src/index.js"]

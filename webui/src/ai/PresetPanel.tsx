@@ -397,7 +397,7 @@ export function PresetPanel({
             <span>{t('ai.presets.inputCaps')}: {preset.inputCapabilities.map(cap => t(`ai.presets.caps.${cap}`)).join(' / ')}</span>
             <span>{t('ai.presets.outputCaps')}: {preset.outputCapabilities.map(cap => t(`ai.presets.caps.${cap}`)).join(' / ')}</span>
             {(preset.budget.maxInputTokens !== undefined || preset.budget.maxOutputTokens !== undefined) && <span>
-              Token: {formatTokenCount(preset.budget.maxInputTokens) || t('ai.presets.tokenAuto')} / {formatTokenCount(preset.budget.maxOutputTokens) || t('ai.presets.tokenAuto')}
+              {t('ai.presets.tokenLabel')}: {formatTokenCount(preset.budget.maxInputTokens) || t('ai.presets.tokenAuto')} / {formatTokenCount(preset.budget.maxOutputTokens) || t('ai.presets.tokenAuto')}
             </span>}
           </div>
         </article>;

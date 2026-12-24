@@ -57,7 +57,7 @@ export function SandboxPanel({
   const [urlsByProvider, setUrlsByProvider] = useState<Partial<Record<CloudSandboxProvider, string>>>({});
   const [tokensByProvider, setTokensByProvider] = useState<Partial<Record<CloudSandboxProvider, string>>>({});
   const [timeoutSec, setTimeoutSec] = useState(Math.round(DEFAULT_SANDBOX_TIMEOUT_MS / 1000));
-  const [requireConfirmation, setRequireConfirmation] = useState(false);
+  const [requireConfirmation, setRequireConfirmation] = useState(true);
   const [clearToken, setClearToken] = useState(false);
 
   const [sshName, setSshName] = useState('');
@@ -238,7 +238,7 @@ export function SandboxPanel({
         setFormError(t('ai.sandbox.invalidSshUsername'));
         return;
       }
-      if (!isValidSshFingerprint(cleanFingerprint)) {
+      if (cleanFingerprint && !isValidSshFingerprint(cleanFingerprint)) {
         if (advancedRef.current) advancedRef.current.open = true;
         setFormError(t('ai.sandbox.invalidSshFingerprint'));
         return;

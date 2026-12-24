@@ -2284,4 +2284,52 @@ describe('search readiness, accounting and real model roundtrips', () => {
     const turns = f.store.conversationRecent(aiScope(ctx), initial.conversationId, 20);
     expect(turns.some(turn => turn.content.includes('Email checked with Orion context.'))).toBe(true);
   });
+
+  it('trims long JSON-heavy conversation history inside maxInputTokens without tripping enforceInputBudget', async () => {
+    const selected = settings(['ai.memory.read']);
+    selected.presets[0]!.budget.maxInputTokens = 16_000;
+    selected.presets[0]!.budget.maxOutputTokens = 1000;
+    const f = await fixture({ settings: selected });
+    const ctx = alice();
+
+    // Populate a 60-turn conversation containing escaped JSON/newlines that would exceed 16_000 * 2.5 bytes if not trimmed accurately
+    const conv = f.ai.current(ctx);
+    for (let i = 0; i < 30; i++) {
+      f.store.turnAppend(aiScope(ctx), conv.id, [
+        { actorId: ctx.actorId, role: 'user', content: `Turn ${i}: {"escaped":"value\\nwith\\nquotes\\"${'x'.repeat(400)}"}` },
+        { actorId: ctx.actorId, role: 'assistant', content: `Reply ${i}: {"status":"ok","detail":"${'y'.repeat(400)}"}` },
+      ]);
+    }
+
+    const { enforceInputBudget } = await import('../src/ai/protocol-budget.js');
+    let capturedRequest: GenerationRequest | undefined;
+    f.generate.mockImplementationOnce(async req => {
+      capturedRequest = req;
+      const simulatedBody = {
+        model: 'mock-model',
+        stream: true,
+        instructions: req.system,
+        tools: (req.tools ?? []).map(t => ({ type: 'function', name: t.name, description: t.description, parameters: t.inputSchema, strict: false })),
+        input: req.messages.map(m => ({ role: m.role, content: m.content.map(p => ({ type: m.role === 'assistant' ? 'output_text' : 'input_text', text: p.type === 'text' ? p.text : '' })) })),
+      };
+      await enforceInputBudget({
+        profile: { protocol: 'openai-responses', origin: 'https://provider.invalid', basePath: '/v1', model: 'mock-model', apiKey: 'k', capabilities: { input: ['text'], output: ['text'] } },
+        binding: 'mock-binding',
+        transport: {} as never,
+        limits: { requestBytes: 4 * 1024 * 1024 } as never,
+        files: [],
+        media: new Map(),
+        countMedia: new Map(),
+        inferenceStarted: false,
+      }, req, simulatedBody, { signal: new AbortController().signal });
+      return final('Trimmed cleanly.');
+    });
+
+    const ticket = await start(f, ctx, { text: 'Latest question after 60 turns' });
+    await settled(f, ticket.runId, ctx, 'completed');
+    expect(f.delivery.failed.mock.calls).toEqual([]);
+    expect(capturedRequest).toBeDefined();
+    expect(capturedRequest!.messages.length).toBeLessThan(60);
+    expect(JSON.stringify(capturedRequest!.messages.at(-1))).toContain('Latest question after 60 turns');
+  });
 });

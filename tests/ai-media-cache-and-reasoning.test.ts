@@ -610,7 +610,7 @@ describe('web fetch image extraction and direct image download', () => {
     await sandbox.initialize();
     await sandbox.updateConfig({
       revision: 0, provider: 'ssh', enabled: true, sshName: 'devbox', sshHost: '10.0.0.2', sshPort: 22,
-      sshUsername: 'dev', sshAuthType: 'password', sshPassword: 'pw', timeoutMs: 30_000, requireConfirmation: false,
+      sshUsername: 'dev', sshAuthType: 'password', sshPassword: 'pw', sshHostFingerprint: 'SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', timeoutMs: 30_000, requireConfirmation: false,
     });
     let step = 0;
     let sawDownloadedImage = false;

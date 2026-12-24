@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { MiuixSelect } from './MiuixSelect';
@@ -75,6 +75,9 @@ export function MiuixDateTimePicker({
   const [pos, setPos] = useState<{ top: number; left: number; width: number; up: boolean }>({ top: 0, left: 0, width: 312, up: false });
   const rootRef = useRef<HTMLDivElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const dialogId = useId();
+  const dialogTitleId = useId();
   const dt = parseDateTime(value);
   const tm = mode === 'time' ? parseTime(value) : { hour: dt.hour, minute: dt.minute };
   const [viewYear, setViewYear] = useState(dt.year);
@@ -115,7 +118,10 @@ export function MiuixDateTimePicker({
       }
     }
     function handleKey(event: KeyboardEvent) {
-      if (event.key === 'Escape' && !document.querySelector('.miuix-select-menu')) setOpen(false);
+      if (event.key === 'Escape' && !document.querySelector('.miuix-select-menu')) {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
     }
     window.addEventListener('pointerdown', handlePointer);
     window.addEventListener('keydown', handleKey);
@@ -128,6 +134,29 @@ export function MiuixDateTimePicker({
       window.removeEventListener('scroll', updatePosition, true);
     };
   }, [open, updatePosition]);
+
+  useEffect(() => {
+    if (!open) return;
+    const first = popoverRef.current?.querySelector<HTMLElement>('.miuix-cal-day.selected, .miuix-cal-day:not(.muted), button');
+    first?.focus();
+    function trapFocus(event: KeyboardEvent) {
+      if (event.key !== 'Tab' || !popoverRef.current) return;
+      const focusable = [...popoverRef.current.querySelectorAll<HTMLElement>('button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])')];
+      const firstFocusable = focusable[0];
+      const lastFocusable = focusable.at(-1);
+      if (event.shiftKey && document.activeElement === firstFocusable) { event.preventDefault(); lastFocusable?.focus(); }
+      else if (!event.shiftKey && document.activeElement === lastFocusable) { event.preventDefault(); firstFocusable?.focus(); }
+    }
+    window.addEventListener('keydown', trapFocus);
+    return () => {
+      window.removeEventListener('keydown', trapFocus);
+    };
+  }, [open]);
+
+  function closePopover(restoreFocus = false) {
+    setOpen(false);
+    if (restoreFocus) triggerRef.current?.focus();
+  }
 
   function openPopover() {
     if (disabled) return;
@@ -161,10 +190,14 @@ export function MiuixDateTimePicker({
   const popover = open && typeof document !== 'undefined' ? createPortal(
     <div
       ref={popoverRef}
+      id={dialogId}
       className={`miuix-dt-popover${pos.up ? ' up' : ''}`}
       role="dialog"
+      aria-modal="true"
+      aria-labelledby={dialogTitleId}
       style={{ top: pos.top, left: pos.left, width: pos.width }}
     >
+      <span className="sr-only" id={dialogTitleId}>{mode === 'datetime' ? t('moduleConfig.remind.pickDateTime') : t('moduleConfig.remind.pickTime')}</span>
       {mode === 'datetime' && <>
         <div className="miuix-cal-head">
           <button type="button" className="miuix-cal-nav" aria-label={t('common:actions.previous')} onClick={() => shiftMonth(-1)}>&#8249;</button>
@@ -185,26 +218,39 @@ export function MiuixDateTimePicker({
                 setViewMonth(cell.month);
                 updateDateTime(cell.year, cell.month, cell.day, dt.hour, dt.minute);
               }}
+              aria-label={`${cell.year}-${pad(cell.month + 1)}-${pad(cell.day)}`}
+              aria-pressed={isSelected}
+              aria-current={isToday ? 'date' : undefined}
+              data-date={`${cell.year}-${pad(cell.month + 1)}-${pad(cell.day)}`}
+              onKeyDown={event => {
+                const delta = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : event.key === 'ArrowUp' ? -7 : event.key === 'ArrowDown' ? 7 : 0;
+                if (!delta) return;
+                event.preventDefault();
+                const next = new Date(cell.year, cell.month, cell.day + delta);
+                setViewYear(next.getFullYear());
+                setViewMonth(next.getMonth());
+                window.requestAnimationFrame(() => popoverRef.current?.querySelector<HTMLElement>(`[data-date="${next.getFullYear()}-${pad(next.getMonth() + 1)}-${pad(next.getDate())}"]`)?.focus());
+              }}
             >{cell.day}</button>;
           })}
         </div>
       </>}
       <div className={`miuix-time-bar${mode === 'time' ? ' solo' : ''}`}>
-        <MiuixSelect ariaLabel="Hour" value={tm.hour} options={HOURS} onChange={nextHour => {
+        <MiuixSelect ariaLabel={t('moduleConfig.remind.hour')} value={tm.hour} options={HOURS} onChange={nextHour => {
           if (mode === 'time') onChange(`${nextHour}:${tm.minute}`);
           else updateDateTime(dt.year, dt.month, dt.day, nextHour, dt.minute);
         }} />
         <span className="miuix-time-sep">:</span>
-        <MiuixSelect ariaLabel="Minute" value={tm.minute} options={MINUTES} onChange={nextMinute => {
+        <MiuixSelect ariaLabel={t('moduleConfig.remind.minute')} value={tm.minute} options={MINUTES} onChange={nextMinute => {
           if (mode === 'time') onChange(`${tm.hour}:${nextMinute}`);
           else updateDateTime(dt.year, dt.month, dt.day, dt.hour, nextMinute);
         }} />
       </div>
       <div className="miuix-dt-foot">
-        {optional && value && <button type="button" onClick={() => { onChange(''); setOpen(false); }}>{t('common:actions.clear')}</button>}
+        {optional && value && <button type="button" onClick={() => { onChange(''); closePopover(true); }}>{t('common:actions.clear')}</button>}
         <button type="button" className="primary" onClick={() => {
           if (mode === 'datetime' && !value) updateDateTime(dt.year, dt.month, dt.day, dt.hour, dt.minute);
-          setOpen(false);
+          closePopover(true);
         }}>{t('common:actions.confirm')}</button>
       </div>
     </div>,
@@ -212,7 +258,7 @@ export function MiuixDateTimePicker({
   ) : null;
 
   return <div ref={rootRef} className={`miuix-dt${open ? ' open' : ''}`}>
-    <button id={id} type="button" className="miuix-dt-trigger" disabled={disabled} aria-expanded={open} onClick={openPopover}>
+    <button ref={triggerRef} id={id} type="button" className="miuix-dt-trigger" disabled={disabled} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? dialogId : undefined} onClick={openPopover}>
       <span>{display}</span>
       {mode === 'datetime'
         ? <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="14" height="12.5" rx="2.5" /><path d="M6.5 2.8v3M13.5 2.8v3M3 8.5h14" /></svg>

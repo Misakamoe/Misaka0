@@ -29,6 +29,8 @@ export function MiuixSelect({
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLUListElement>(null);
+  const typeaheadRef = useRef('');
+  const typeaheadTimer = useRef<number | undefined>(undefined);
   const listId = useId();
   const selectedIndex = Math.max(0, options.findIndex((item) => item.value === value));
   const selected = options[selectedIndex] ?? options[0];
@@ -79,6 +81,8 @@ export function MiuixSelect({
     };
   }, [open, updatePosition]);
 
+  useEffect(() => () => window.clearTimeout(typeaheadTimer.current), []);
+
   function openMenu() {
     if (disabled || options.length === 0) return;
     setActiveIndex(selectedIndex);
@@ -111,6 +115,15 @@ export function MiuixSelect({
       event.preventDefault();
       const target = options[activeIndex];
       if (target) pick(target.value);
+    } else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey && (event.key !== ' ' || typeaheadRef.current.length > 0)) {
+      const nextQuery = typeaheadRef.current + event.key.toLocaleLowerCase();
+      typeaheadRef.current = nextQuery;
+      window.clearTimeout(typeaheadTimer.current);
+      typeaheadTimer.current = window.setTimeout(() => { typeaheadRef.current = ''; }, 700);
+      const start = open ? (nextQuery.length === 1 ? activeIndex + 1 : activeIndex) : selectedIndex;
+      const match = Array.from({ length: options.length }, (_, offset) => (start + offset) % options.length)
+        .find(index => options[index]?.label.toLocaleLowerCase().startsWith(nextQuery));
+      if (match !== undefined) { event.preventDefault(); setActiveIndex(match); if (!open) setOpen(true); }
     }
   }
 
@@ -125,19 +138,20 @@ export function MiuixSelect({
       {options.map((option, index) => {
         const isSelected = option.value === value;
         const isActive = index === activeIndex;
-        return <li key={option.value} id={`${listId}-${index}`} role="option" aria-selected={isSelected}>
-          <button
-            type="button"
-            tabIndex={-1}
+        return <li
+            key={option.value}
+            id={`${listId}-${index}`}
+            role="option"
+            aria-selected={isSelected}
             className={`miuix-select-option${isSelected ? ' selected' : ''}${isActive ? ' active' : ''}`}
             onMouseEnter={() => setActiveIndex(index)}
+            onPointerDown={event => event.preventDefault()}
             onClick={() => pick(option.value)}
           >
             <span>{option.label}</span>
             {isSelected && <svg className="miuix-select-check" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
               <path d="M3.4 8.3L6.6 11.4L12.8 4.8" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
             </svg>}
-          </button>
         </li>;
       })}
     </ul>,

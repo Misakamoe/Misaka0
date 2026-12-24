@@ -778,6 +778,46 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
   gap: 10px;
   margin-top: 8px;
 }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.mail-webhook-row { align-items: stretch; }
+.mail-webhook-row > input { flex: 1 1 12rem; min-width: 0; }
+.mail-select-card {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.mail-select-card.ai-card-title {
+  display: flex;
+  width: auto;
+  justify-content: flex-start;
+}
+.mail-select-card:hover,
+.mail-select-card:active {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  transform: none;
+}
+.mail-select-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: var(--radius-sm); }
+.selected-mail-card { border-color: var(--accent) !important; }
 input[type='file'] {
   width: 100%;
   padding: 6px 10px;
@@ -1249,6 +1289,14 @@ dialog::backdrop {
   .group-actions { gap: 6px; }
   .group-actions button { min-height: 36px; padding: 6px 9px; font-size: .78rem; }
   .table-scroll th, .table-scroll td { display: block; padding: 0; border: 0; overflow-wrap: anywhere; }
+  .table-scroll td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 4px;
+    color: var(--muted);
+    font-size: .72rem;
+    letter-spacing: .04em;
+  }
   .status-bento { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .bento-hero, .bento-full { grid-column: span 2; grid-row: auto; }
   .bento-card { padding: 16px 18px; }

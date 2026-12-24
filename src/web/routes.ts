@@ -59,6 +59,12 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
   });
 
   app.get('/health', async () => ({ ok: true }));
+  app.get('/ready', async (_request, reply) => {
+    const status = deps.status();
+    const ready = status.polling === 'running' && (status.http === 'running' || status.http === 'disabled');
+    if (!ready) reply.code(503);
+    return { ok: ready };
+  });
   app.get('/auth/methods', async request => {
     if (!z.strictObject({}).safeParse(request.query).success) throw new AppError('INVALID_INPUT');
     return { oidc: auth.oidcEnabled, miniapp: true };

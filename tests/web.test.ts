@@ -87,7 +87,7 @@ async function fixture(options: { storage?: StorageOptions; signal?: AbortSignal
   };
   const deps: WebDependencies = { config: { ...config, requestTimeout: options.timeout ?? config.requestTimeout,
     web: options.oidcConfigured === false ? { ...config.web, oidcClientId: undefined, oidcClientSecret: undefined } : config.web },
-    executor, configuration, access, botId: () => 123456789, oidc: options.oidcConfigured === false ? undefined : oidc, staticRoot, signal: options.signal };
+    executor, configuration, access, botId: () => 123456789, status: services.status, oidc: options.oidcConfigured === false ? undefined : oidc, staticRoot, signal: options.signal };
   const server = await createWebServer(deps);
   cleanup.push(() => server.close());
   const inject = (input: InjectOptions) => server.inject({ ...input, headers: Object.fromEntries(Object.entries({ host: 'console.example', ...input.headers }).filter(([, value]) => value !== undefined)) });
@@ -112,6 +112,16 @@ async function fixture(options: { storage?: StorageOptions; signal?: AbortSignal
 }
 
 describe('same-origin HTTP server boundary', () => {
+  it('reports readiness only while both HTTP and polling are running', async () => {
+    const h = await fixture();
+    const ready = await h.inject({ method: 'GET', url: '/ready' });
+    expect(ready.statusCode).toBe(200);
+    expect(ready.json()).toEqual({ ok: true });
+    h.deps.status = () => ({ ...h.services.status(), polling: 'starting' });
+    const starting = await h.inject({ method: 'GET', url: '/ready' });
+    expect(starting.statusCode).toBe(503);
+    expect(starting.json()).toEqual({ ok: false });
+  });
   it('configures the explicit shuo module only after a scoped one-use approval, without exposing or using its token', async () => {
     const h = await fixture();
     expect((await h.inject({ method: 'GET', url: '/api/modules/shuo/config' })).statusCode).toBe(401);

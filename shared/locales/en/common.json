@@ -85,6 +85,7 @@
     "INTERNAL_ERROR": "Internal error; please retry.",
     "INVALID_ORIGIN": "Invalid request origin.",
     "CSRF_INVALID": "Session token expired; refresh the page.",
+    "SSH_HOST_KEY_UNPINNED": "SSH host key is not pinned; test the connection and explicitly pin the observed fingerprint first.",
     "AUTH_EXPIRED": "Session expired; sign in again.",
     "AUTH_INVALID": "Authentication failed; sign in again.",
     "STORAGE_ERROR": "Save failed; existing data was preserved.",

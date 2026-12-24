@@ -85,6 +85,7 @@
     "INTERNAL_ERROR": "內部錯誤，請稍後重試",
     "INVALID_ORIGIN": "請求來源驗證失敗",
     "CSRF_INVALID": "頁面憑證已失效，請重新整理頁面",
+    "SSH_HOST_KEY_UNPINNED": "SSH 主機尚未固定，請先測試連線並確認固定伺服器指紋",
     "AUTH_EXPIRED": "登入已過期，請重新登入",
     "AUTH_INVALID": "身分驗證失敗，請重新登入",
     "STORAGE_ERROR": "儲存失敗，原有資料未受影響",
