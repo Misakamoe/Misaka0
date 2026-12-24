@@ -12,7 +12,7 @@ import { MiuixSelect } from './MiuixSelect';
 import { GroupsPage, ModulesPage, SettingsPage, StatusPage } from './pages';
 import { SubpageBackProvider, useSubpageBackController } from './Subpage';
 import { getScrollTop, scrollToTop, telegram, useTelegramFullscreen, useTheme } from './platform';
-import i18n from './i18n';
+import i18n, { setLocale } from './i18n';
 import type { AiTab } from './AiAdminPage';
 
 const AiAdminPage = lazy(() => import('./AiAdminPage').then((module) => ({ default: module.AiAdminPage })));
@@ -40,6 +40,7 @@ function NavIcon({ page }: { page: Page }) {
 }
 
 type Page = 'status' | 'groups' | 'ai' | 'modules' | 'settings';
+type SlideDir = 'none' | 'next' | 'prev';
 type PendingDestination =
   | { kind: 'subpage-back' }
   | { kind: 'route'; page: Page; moduleId?: string; aiTab?: AiTab };
@@ -103,6 +104,7 @@ export function App() {
   const modulesScrollY = useRef(0);
   const [dirty, setDirty] = useState(false);
   const [destination, setDestination] = useState<PendingDestination>();
+  const [slideDir, setSlideDir] = useState<SlideDir>('none');
   const [logout, setLogout] = useState(false);
   const [busy, setBusy] = useState(false);
   const subpageBack = useSubpageBackController();
@@ -114,7 +116,7 @@ export function App() {
     const currentUrl = new URL(window.location.href);
     currentUrl.searchParams.delete('auth_error');
     window.history.replaceState(window.history.state, '', `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`);
-    void authenticate().then((me) => { setAuth({ state: 'authenticated', me }); void i18n.changeLanguage(me.resolvedLanguage); })
+    void authenticate().then((me) => { setAuth({ state: 'authenticated', me }); void setLocale(me.resolvedLanguage); })
       .catch((error: unknown) => { clearSession(); setAuth({ state: 'signedOut', reason: authError.success ? authError.data : errorCode(error) === 'UNAUTHORIZED' ? undefined : errorCode(error) }); });
     function expire() {
       clearSession(); setAuth((current) => current.state === 'authenticated' ? { state: 'signedOut', reason: 'expired' } : current);
@@ -165,14 +167,18 @@ export function App() {
 
   function openModule(id: string) {
     modulesScrollY.current = getScrollTop();
+    setSlideDir('next');
     setModuleId(id);
     writeRoute('modules', id);
     scrollToTop(0, 'instant');
   }
 
-  function navigate(next: Page) {
+  function navigate(next: Page, dir?: SlideDir) {
     if (next === page && !moduleId) return;
     if (dirty) { setDestination({ kind: 'route', page: next, aiTab: next === 'ai' ? 'models' : undefined }); return; }
+    const fromIdx = pages.indexOf(page);
+    const toIdx = pages.indexOf(next);
+    setSlideDir(dir ?? (moduleId ? 'prev' : toIdx > fromIdx ? 'next' : toIdx < fromIdx ? 'prev' : 'none'));
     setPage(next); setModuleId(undefined);
     if (next === 'ai') setAiTab('models');
     writeRoute(next, undefined, false, next === 'ai' ? 'models' : undefined);
@@ -193,6 +199,7 @@ export function App() {
       setDestination({ kind: 'route', page: next });
       return;
     }
+    setSlideDir('prev');
     setPage(next); setModuleId(undefined); setAiTab('models');
     writeRoute(next);
   }
@@ -205,6 +212,7 @@ export function App() {
         writeRoute(page, moduleId, true, aiTab);
         return;
       }
+      setSlideDir('prev');
       setPage(route.page);
       setModuleId(route.moduleId);
       setAiTab(route.aiTab);
@@ -232,8 +240,8 @@ export function App() {
         return;
       }
       const idx = pages.indexOf(page);
-      if (direction === 'left' && idx < pages.length - 1) navigateRef.current(pages[idx + 1]!);
-      else if (direction === 'right' && idx > 0) navigateRef.current(pages[idx - 1]!);
+      if (direction === 'left' && idx < pages.length - 1) navigateRef.current(pages[idx + 1]!, 'next');
+      else if (direction === 'right' && idx > 0) navigateRef.current(pages[idx - 1]!, 'prev');
     }
     window.addEventListener('misaka:swipe', onSwipe);
     return () => window.removeEventListener('misaka:swipe', onSwipe);
@@ -255,7 +263,7 @@ export function App() {
         {telegram ? <p>{t('auth.reopen')}</p> : methods?.oidc ? <a className="button primary" href="/auth/login">{t('auth.login')}<span aria-hidden="true">&#8599;</span></a>
           : methods ? <p>{t('auth.openTelegram')}</p> : methodsError ? <p className="notice" role="alert">{t(`common:errors.${methodsError}`)}</p> : <p role="status">{t('auth.checking')}</p>}
       </>}
-      <div className="login-language"><label htmlFor="login-language">{t('preferences.language')}</label><MiuixSelect id="login-language" value={i18n.resolvedLanguage ?? 'zh-CN'} options={supportedLocales.map((locale) => ({ value: locale, label: t(`common:languages.${locale}`) }))} onChange={(next) => { void i18n.changeLanguage(next); }} /></div>
+      <div className="login-language"><label htmlFor="login-language">{t('preferences.language')}</label><MiuixSelect id="login-language" value={i18n.resolvedLanguage ?? 'zh-CN'} options={supportedLocales.map((locale) => ({ value: locale, label: t(`common:languages.${locale}`) }))} onChange={(next) => { void setLocale(next); }} /></div>
     </main><footer className="login-footer">{t('tagline')}</footer></div></>;
 
   return <><AcademyCityBackdrop /><div className="app-shell">
@@ -280,13 +288,15 @@ export function App() {
         <div className="term-eyebrow mono" aria-hidden="true">{pageHeaders[page]}</div>
         {tgFullscreen && <div className="page-actions page-actions-inline" ref={setToolbar} />}
       </div>
+      <div key={`${page}:${moduleId ?? ''}`} className="page-slide" data-slide={slideDir === 'none' ? undefined : slideDir}>
       {page === 'status' && <StatusPage timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} />}
       {page === 'groups' && <GroupsPage onDirty={setDirty} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} />}
-      {page === 'settings' && <SettingsPage onDirty={setDirty} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} onSaved={(preference) => { setAuth({ state: 'authenticated', me: { ...auth.me, ...preference } }); void i18n.changeLanguage(preference.resolvedLanguage); }} />}
+      {page === 'settings' && <SettingsPage onDirty={setDirty} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} onSaved={(preference) => { setAuth({ state: 'authenticated', me: { ...auth.me, ...preference } }); void setLocale(preference.resolvedLanguage); }} />}
       {page === 'ai' && <Suspense fallback={<LoadingSkeleton />}><AiAdminPage initialTab={aiTab} onTabChange={next => { setAiTab(next); writeRoute('ai', undefined, false, next); }} onDirty={setDirty} clearSensitive={logout || destination !== undefined} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} currentUser={auth.me.user} /></Suspense>}
       {page === 'modules' && (moduleId ? (
         <Suspense fallback={<LoadingSkeleton />}><ModuleConfigPage moduleId={moduleId} onDirty={setDirty} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} /></Suspense>
       ) : <ModulesPage configure={openModule} restoreScrollY={modulesScrollY.current} onScrollRestored={() => { modulesScrollY.current = 0; }} />)}
+      </div>
       {!telegram && (subpageBack.hasHandler || (page === 'modules' && Boolean(moduleId))) && <PageActions>
         <button
           type="button"
@@ -310,6 +320,7 @@ export function App() {
         return;
       }
       const nextAiTab = target.page === 'ai' ? (target.aiTab ?? 'models') : 'models';
+      setSlideDir('prev');
       setPage(target.page); setModuleId(target.moduleId); setAiTab(nextAiTab);
       writeRoute(target.page, target.moduleId, false, target.page === 'ai' ? nextAiTab : undefined);
     }}><p>{t('state.leaveHelp')}</p></ConfirmDialog>}

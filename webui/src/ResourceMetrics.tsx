@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { SystemMetricsSnapshot } from '../../shared/schemas/system-metrics';
 import { DEFAULT_BOT_TIME_ZONE, formatDateTime } from '../../shared/time';
@@ -100,7 +101,7 @@ function QuotaTile({
   </div>;
 }
 
-export function ResourceMetrics({ snapshot, timeZone = DEFAULT_BOT_TIME_ZONE }: { snapshot?: SystemMetricsSnapshot; timeZone?: string }) {
+export const ResourceMetrics = memo(function ResourceMetrics({ snapshot, timeZone = DEFAULT_BOT_TIME_ZONE }: { snapshot?: SystemMetricsSnapshot; timeZone?: string }) {
   const { t, i18n } = useTranslation();
   const r = (key: string, parameters: Record<string, unknown> = {}) => t(`common:resources.${key}`, parameters);
   if (!snapshot) return <section className="log-line"><h2>{r('title')}</h2><p>{r('unavailable')}</p></section>;
@@ -264,4 +265,4 @@ export function ResourceMetrics({ snapshot, timeZone = DEFAULT_BOT_TIME_ZONE }: 
       </section>}
     </div>}
   </section>;
-}
+});

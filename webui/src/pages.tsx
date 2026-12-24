@@ -43,7 +43,9 @@ function useResource<T>(path: string, schema: import('zod').ZodType<T>, refreshM
   }, []);
   useEffect(() => {
     if (!refreshMs) return;
-    const timer = window.setInterval(() => setVersion(value => value + 1), refreshMs);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') setVersion(value => value + 1);
+    }, refreshMs);
     return () => window.clearInterval(timer);
   }, [refreshMs]);
   return { data, error, refresh: () => setVersion((value) => value + 1), clearError: () => setError(undefined) };
@@ -213,6 +215,35 @@ function RailgunArc({ totalTokens, active }: { totalTokens: number; active: bool
   </div>;
 }
 
+function LiveUptimeClock({ baseSeconds, syncKey }: { baseSeconds: number; syncKey: object }) {
+  const { t } = useTranslation();
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    const syncedAt = Date.now();
+    setElapsed(0);
+    const update = () => {
+      if (document.visibilityState !== 'visible') return;
+      setElapsed(Math.max(0, Math.floor((Date.now() - syncedAt) / 1000)));
+    };
+    const timer = window.setInterval(update, 1000);
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', update);
+    };
+  }, [syncKey]);
+  const liveUptime = Math.floor(baseSeconds) + elapsed;
+  const hours = Math.floor(liveUptime / 3600);
+  const minutes = Math.floor(liveUptime / 60) % 60;
+  const seconds = liveUptime % 60;
+  return <SevenSegmentClock
+    hours={hours}
+    minutes={minutes}
+    seconds={seconds}
+    label={t('status.uptimeValue', { hours, minutes, seconds })}
+  />;
+}
+
 export function StatusPage({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: string }) {
   const { t, i18n } = useTranslation();
   const { data, error, refresh, clearError } = useResource<RuntimeStatus>('/api/status', statusSchema, 15_000);
@@ -220,13 +251,6 @@ export function StatusPage({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: st
   const [exportError, setExportError] = useState<string>();
   const [exportedLog, setExportedLog] = useState<{ filename: string; content: string }>();
   const [logCopied, setLogCopied] = useState(false);
-  const [elapsed, setElapsed] = useState(0);
-  useEffect(() => {
-    if (!data) return;
-    setElapsed(0);
-    const timer = window.setInterval(() => { setElapsed((value) => value + 1); }, 1000);
-    return () => window.clearInterval(timer);
-  }, [data]);
   if (!data) return <Loading error={error} retry={refresh} />;
   const num = (value: number) => new Intl.NumberFormat(i18n.language).format(value);
   const resolvedZone = data.botTimeZone ?? timeZone;
@@ -245,10 +269,6 @@ export function StatusPage({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: st
     } catch (failure) { setExportError(errorCode(failure)); }
     finally { setExporting(false); }
   }
-  const liveUptime = Math.floor(data.uptimeSeconds) + elapsed;
-  const uptimeHours = Math.floor(liveUptime / 3600);
-  const uptimeMinutes = Math.floor(liveUptime / 60) % 60;
-  const uptimeSeconds = liveUptime % 60;
   const aiTotalTokens = data.ai ? data.ai.inputTokens + data.ai.outputTokens : 0;
   const errorCount = data.apiErrorCount ?? (data.lastApiError ? 1 : 0);
   return <>
@@ -269,12 +289,7 @@ export function StatusPage({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: st
           </div>
         </div>
         <div className="bento-hero-body">
-          <SevenSegmentClock
-            hours={uptimeHours}
-            minutes={uptimeMinutes}
-            seconds={uptimeSeconds}
-            label={t('status.uptimeValue', { hours: uptimeHours, minutes: uptimeMinutes, seconds: uptimeSeconds })}
-          />
+          <LiveUptimeClock baseSeconds={data.uptimeSeconds} syncKey={data} />
         </div>
       </div>
 

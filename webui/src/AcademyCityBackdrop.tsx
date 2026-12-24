@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { memo, useEffect, useMemo, useRef } from 'react';
 
 interface RectSpec { x: string; y: string; w: string; h: string }
 interface LineSpec { x1: number; y1: number; x2: number; y2: number }
@@ -190,53 +190,27 @@ function CityMapSvg({ className, neighborhoods, animated }: { className: string;
   );
 }
 
-export function AcademyCityBackdrop() {
+export const AcademyCityBackdrop = memo(function AcademyCityBackdrop() {
   const neighborhoods = useMemo(() => buildNeighborhoods(), []);
   const cursorRef = useRef<HTMLDivElement>(null);
+  const interactive = useMemo(() => (
+    typeof window !== 'undefined'
+    && window.matchMedia('(hover: hover) and (pointer: fine)').matches
+    && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  ), []);
 
   useEffect(() => {
-    const finePointer = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
-    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (!finePointer || reducedMotion) return;
+    if (!interactive) return;
 
     const root = document.documentElement;
     let targetX = -999;
     let targetY = -999;
     let curX = -999;
     let curY = -999;
+    let pointerDirty = false;
     let rafId = 0;
 
-    function tick() {
-      curX += (targetX - curX) * 0.24;
-      curY += (targetY - curY) * 0.24;
-      if (cursorRef.current) {
-        cursorRef.current.style.transform = `translate3d(${curX.toFixed(1)}px, ${curY.toFixed(1)}px, 0)`;
-      }
-      if (Math.abs(targetX - curX) > 0.3 || Math.abs(targetY - curY) > 0.3) {
-        rafId = window.requestAnimationFrame(tick);
-      } else {
-        rafId = 0;
-      }
-    }
-
-    function onMove(event: PointerEvent) {
-      if (event.pointerType === 'touch') return;
-      const x = event.clientX;
-      const y = event.clientY;
-      targetX = x;
-      targetY = y;
-      if (curX < -500) {
-        curX = x;
-        curY = y;
-      }
-      root.style.setProperty('--px', `${x}px`);
-      root.style.setProperty('--py', `${y}px`);
-      const cursor = cursorRef.current;
-      if (cursor) {
-        cursor.classList.add('visible');
-        const target = event.target instanceof Element ? event.target : null;
-        cursor.classList.toggle('active', Boolean(target?.closest('button, input, select, textarea, summary, a, label')));
-      }
+    function updateCards(x: number, y: number) {
       const cards = document.querySelectorAll<HTMLElement>(CARD_SELECTOR);
       for (const card of cards) {
         const rect = card.getBoundingClientRect();
@@ -248,10 +222,47 @@ export function AcademyCityBackdrop() {
           card.style.removeProperty('--my');
         }
       }
+    }
+
+    function tick() {
+      curX += (targetX - curX) * 0.24;
+      curY += (targetY - curY) * 0.24;
+      if (cursorRef.current) {
+        cursorRef.current.style.transform = `translate3d(${curX.toFixed(1)}px, ${curY.toFixed(1)}px, 0)`;
+      }
+      if (pointerDirty) {
+        pointerDirty = false;
+        root.style.setProperty('--px', `${targetX}px`);
+        root.style.setProperty('--py', `${targetY}px`);
+        updateCards(targetX, targetY);
+      }
+      if (Math.abs(targetX - curX) > 0.3 || Math.abs(targetY - curY) > 0.3) {
+        rafId = window.requestAnimationFrame(tick);
+      } else {
+        rafId = 0;
+      }
+    }
+
+    function onMove(event: PointerEvent) {
+      if (event.pointerType === 'touch') return;
+      targetX = event.clientX;
+      targetY = event.clientY;
+      if (curX < -500) {
+        curX = targetX;
+        curY = targetY;
+      }
+      pointerDirty = true;
+      const cursor = cursorRef.current;
+      if (cursor) {
+        cursor.classList.add('visible');
+        const target = event.target instanceof Element ? event.target : null;
+        cursor.classList.toggle('active', Boolean(target?.closest('button, input, select, textarea, summary, a, label')));
+      }
       if (!rafId) rafId = window.requestAnimationFrame(tick);
     }
 
     function onLeave() {
+      pointerDirty = false;
       cursorRef.current?.classList.remove('visible', 'active');
       root.style.setProperty('--px', '-999px');
       root.style.setProperty('--py', '-999px');
@@ -264,21 +275,21 @@ export function AcademyCityBackdrop() {
       document.documentElement.removeEventListener('pointerleave', onLeave);
       if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, []);
+  }, [interactive]);
 
   return (
     <>
       <div className="city-map-backdrop" aria-hidden="true">
-        <CityMapSvg className="city-map-base" neighborhoods={neighborhoods} animated />
-        <CityMapSvg className="city-map-reactive" neighborhoods={neighborhoods} animated={false} />
-        <div className="map-scan-wave" />
-        <div className="cursor-field" />
+        <CityMapSvg className="city-map-base" neighborhoods={neighborhoods} animated={interactive} />
+        {interactive && <CityMapSvg className="city-map-reactive" neighborhoods={neighborhoods} animated={false} />}
+        {interactive && <div className="map-scan-wave" />}
+        {interactive && <div className="cursor-field" />}
         <div className="city-vignette" />
       </div>
-      <div className="em-cursor" ref={cursorRef} aria-hidden="true">
+      {interactive && <div className="em-cursor" ref={cursorRef} aria-hidden="true">
         <div className="em-cursor-ring" />
         <div className="em-cursor-dot" />
-      </div>
+      </div>}
     </>
   );
-}
+});
