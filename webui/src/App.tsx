@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Me } from '../../shared/schemas';
 import { errorCodeSchema, supportedLocales } from '../../shared/schemas';
@@ -92,6 +92,28 @@ function authenticate() {
   return bootstrap;
 }
 
+function useMobilePager(): boolean {
+  const [mobile, setMobile] = useState(() => (
+    typeof window !== 'undefined' && window.matchMedia('(max-width: 800px)').matches
+  ));
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 800px)');
+    const update = () => setMobile(query.matches);
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  return mobile;
+}
+
+function initialMountedPages(current: Page): ReadonlySet<Page> {
+  const idx = pages.indexOf(current);
+  const next = new Set<Page>([current]);
+  if (idx > 0) next.add(pages[idx - 1]!);
+  if (idx < pages.length - 1) next.add(pages[idx + 1]!);
+  return next;
+}
+
 export function App() {
   const { t } = useTranslation();
   const [auth, setAuth] = useState<Auth>({ state: 'checking' });
@@ -100,16 +122,92 @@ export function App() {
   const [page, setPage] = useState<Page>(() => readRoute().page);
   const [aiTab, setAiTab] = useState<AiTab>(() => readRoute().aiTab);
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
+  const [paneToolbars, setPaneToolbars] = useState<Partial<Record<Page, HTMLDivElement | null>>>({});
   const [moduleId, setModuleId] = useState<string | undefined>(() => readRoute().moduleId);
   const modulesScrollY = useRef(0);
-  const [dirty, setDirty] = useState(false);
+  const [dirtyMap, setDirtyMap] = useState<Partial<Record<Page, boolean>>>({});
+  const [mountedPages, setMountedPages] = useState<ReadonlySet<Page>>(() => initialMountedPages(readRoute().page));
   const [destination, setDestination] = useState<PendingDestination>();
   const [slideDir, setSlideDir] = useState<SlideDir>('none');
   const [logout, setLogout] = useState(false);
   const [busy, setBusy] = useState(false);
   const subpageBack = useSubpageBackController();
   const tgFullscreen = useTelegramFullscreen();
+  const mobilePager = useMobilePager();
+  const pagerRef = useRef<HTMLDivElement | null>(null);
+  const pageRef = useRef<Page>(page);
+  pageRef.current = page;
+  const pagerProgrammaticRef = useRef<number | null>(null);
+  const pagerScrollTimerRef = useRef<number | undefined>(undefined);
+  const dirty = Boolean(dirtyMap[page]);
+  const pagerLocked = dirty || subpageBack.hasHandler || (page === 'modules' && Boolean(moduleId));
   useTheme();
+
+  const dirtySetters = useMemo(() => {
+    const make = (target: Page) => (value: boolean) => {
+      setDirtyMap(current => (Boolean(current[target]) === value ? current : { ...current, [target]: value }));
+    };
+    return {
+      status: make('status'),
+      groups: make('groups'),
+      ai: make('ai'),
+      modules: make('modules'),
+      settings: make('settings'),
+    };
+  }, []);
+
+  const clearAllDirty = useCallback(() => {
+    setDirtyMap({});
+  }, []);
+
+  const bindPaneToolbar = useCallback((target: Page, element: HTMLDivElement | null) => {
+    setPaneToolbars(current => (current[target] === element ? current : { ...current, [target]: element }));
+  }, []);
+
+  const scrollPagerTo = useCallback((target: Page, behavior: ScrollBehavior = 'smooth') => {
+    const el = pagerRef.current;
+    if (!el) return;
+    const idx = pages.indexOf(target);
+    if (idx < 0) return;
+    const left = idx * el.clientWidth;
+    if (Math.abs(el.scrollLeft - left) < 2) return;
+    if (behavior === 'smooth') {
+      pagerProgrammaticRef.current = idx;
+      if (pagerScrollTimerRef.current !== undefined) window.clearTimeout(pagerScrollTimerRef.current);
+      pagerScrollTimerRef.current = window.setTimeout(() => {
+        pagerProgrammaticRef.current = null;
+        pagerScrollTimerRef.current = undefined;
+      }, 460);
+    } else {
+      pagerProgrammaticRef.current = null;
+    }
+    el.scrollTo({ left, behavior });
+  }, []);
+
+  useEffect(() => {
+    setMountedPages(current => {
+      const idx = pages.indexOf(page);
+      const needed: Page[] = [page];
+      if (idx > 0) needed.push(pages[idx - 1]!);
+      if (idx < pages.length - 1) needed.push(pages[idx + 1]!);
+      if (needed.every(item => current.has(item))) return current;
+      const next = new Set(current);
+      for (const item of needed) next.add(item);
+      return next;
+    });
+  }, [page]);
+
+  useEffect(() => {
+    if (!mobilePager || auth.state !== 'authenticated') return;
+    const align = () => scrollPagerTo(pageRef.current, 'instant');
+    align();
+    window.addEventListener('resize', align);
+    return () => window.removeEventListener('resize', align);
+  }, [mobilePager, auth.state, scrollPagerTo]);
+
+  useEffect(() => () => {
+    if (pagerScrollTimerRef.current !== undefined) window.clearTimeout(pagerScrollTimerRef.current);
+  }, []);
 
   useEffect(() => {
     const authError = errorCodeSchema.safeParse(new URL(window.location.href).searchParams.get('auth_error'));
@@ -120,7 +218,7 @@ export function App() {
       .catch((error: unknown) => { clearSession(); setAuth({ state: 'signedOut', reason: authError.success ? authError.data : errorCode(error) === 'UNAUTHORIZED' ? undefined : errorCode(error) }); });
     function expire() {
       clearSession(); setAuth((current) => current.state === 'authenticated' ? { state: 'signedOut', reason: 'expired' } : current);
-      setDirty(false); setLogout(false); setDestination(undefined); setModuleId(undefined); setPage('status');
+      clearAllDirty(); setLogout(false); setDestination(undefined); setModuleId(undefined); setPage('status');
     }
     window.addEventListener('misaka:expired', expire);
     return () => window.removeEventListener('misaka:expired', expire);
@@ -182,6 +280,7 @@ export function App() {
     setPage(next); setModuleId(undefined);
     if (next === 'ai') setAiTab('models');
     writeRoute(next, undefined, false, next === 'ai' ? 'models' : undefined);
+    if (mobilePager) window.requestAnimationFrame(() => scrollPagerTo(next, 'smooth'));
   }
 
   function handleBack() {
@@ -202,6 +301,7 @@ export function App() {
     setSlideDir('prev');
     setPage(next); setModuleId(undefined); setAiTab('models');
     writeRoute(next);
+    if (mobilePager && next !== page) window.requestAnimationFrame(() => scrollPagerTo(next, 'smooth'));
   }
 
   useEffect(() => {
@@ -216,14 +316,15 @@ export function App() {
       setPage(route.page);
       setModuleId(route.moduleId);
       setAiTab(route.aiTab);
+      if (mobilePager) scrollPagerTo(route.page, 'smooth');
     }
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [dirty, page, moduleId, aiTab]);
+  }, [dirty, page, moduleId, aiTab, mobilePager, scrollPagerTo]);
   useEffect(() => {
-    scrollToTop(0, 'instant');
+    if (!mobilePager) scrollToTop(0, 'instant');
     if (page !== 'modules') modulesScrollY.current = 0;
-  }, [page]);
+  }, [page, mobilePager]);
 
   const backRef = useRef(handleBack);
   backRef.current = handleBack;
@@ -239,13 +340,35 @@ export function App() {
         if (direction === 'right') backRef.current();
         return;
       }
+      if (mobilePager) return;
       const idx = pages.indexOf(page);
       if (direction === 'left' && idx < pages.length - 1) navigateRef.current(pages[idx + 1]!, 'next');
       else if (direction === 'right' && idx > 0) navigateRef.current(pages[idx - 1]!, 'prev');
     }
     window.addEventListener('misaka:swipe', onSwipe);
     return () => window.removeEventListener('misaka:swipe', onSwipe);
-  }, [auth.state, page, moduleId, subpageBack.hasHandler]);
+  }, [auth.state, page, moduleId, subpageBack.hasHandler, mobilePager]);
+
+  function onPagerScroll() {
+    const el = pagerRef.current;
+    if (!el || el.clientWidth <= 0) return;
+    const idx = Math.max(0, Math.min(pages.length - 1, Math.round(el.scrollLeft / el.clientWidth)));
+    if (pagerProgrammaticRef.current !== null) {
+      if (idx === pagerProgrammaticRef.current && Math.abs(el.scrollLeft - idx * el.clientWidth) < 2) {
+        pagerProgrammaticRef.current = null;
+        if (pagerScrollTimerRef.current !== undefined) {
+          window.clearTimeout(pagerScrollTimerRef.current);
+          pagerScrollTimerRef.current = undefined;
+        }
+      }
+      return;
+    }
+    const nextPage = pages[idx];
+    if (nextPage && nextPage !== page) {
+      setPage(nextPage);
+      writeRoute(nextPage, undefined, true, nextPage === 'ai' ? aiTab : undefined);
+    }
+  }
 
   useEffect(() => {
     if (!telegram) return;
@@ -283,6 +406,57 @@ export function App() {
       <div className="sidebar-bottom"><span className="help">{t(telegram ? 'auth.miniapp' : 'auth.browser')}</span><span className="mono">{auth.me.user.id}</span></div>
     </aside>
     <SubpageBackProvider value={subpageBack.value}>
+    {mobilePager ? (
+      <div
+        className="pager-viewport"
+        ref={pagerRef}
+        data-locked={pagerLocked ? 'true' : undefined}
+        onScroll={onPagerScroll}
+      >
+        {pages.map(item => {
+          const isCurrent = page === item;
+          const isMounted = mountedPages.has(item);
+          const paneToolbarTarget = isCurrent ? (tgFullscreen ? (paneToolbars[item] ?? null) : toolbar) : null;
+          return (
+            <div key={item} className="pager-pane" data-active={isCurrent ? 'true' : undefined} id={isCurrent ? 'main' : undefined} tabIndex={isCurrent ? -1 : undefined}>
+              <ToolbarTarget value={paneToolbarTarget}>
+                <main className="main-content">
+                  <div className="term-eyebrow-row">
+                    <div className="term-eyebrow mono" aria-hidden="true">{pageHeaders[item]}</div>
+                    {tgFullscreen && <div className="page-actions page-actions-inline" ref={el => bindPaneToolbar(item, el)} />}
+                  </div>
+                  {isMounted ? (
+                    <>
+                      {item === 'status' && <StatusPage active={isCurrent} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} />}
+                      {item === 'groups' && <GroupsPage onDirty={dirtySetters.groups} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} />}
+                      {item === 'settings' && <SettingsPage onDirty={dirtySetters.settings} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} onSaved={(preference) => { setAuth({ state: 'authenticated', me: { ...auth.me, ...preference } }); void setLocale(preference.resolvedLanguage); }} />}
+                      {item === 'ai' && <Suspense fallback={<LoadingSkeleton />}><AiAdminPage initialTab={aiTab} onTabChange={next => { setAiTab(next); writeRoute('ai', undefined, false, next); }} onDirty={dirtySetters.ai} clearSensitive={logout || destination !== undefined} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} currentUser={auth.me.user} /></Suspense>}
+                      {item === 'modules' && (moduleId ? (
+                        <div key={`module:${moduleId}`} className="page-slide" data-slide="next">
+                          <Suspense fallback={<LoadingSkeleton />}><ModuleConfigPage moduleId={moduleId} onDirty={dirtySetters.modules} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} /></Suspense>
+                        </div>
+                      ) : <ModulesPage configure={openModule} restoreScrollY={modulesScrollY.current} onScrollRestored={() => { modulesScrollY.current = 0; }} />)}
+                    </>
+                  ) : <LoadingSkeleton />}
+                  {isCurrent && !telegram && (subpageBack.hasHandler || (item === 'modules' && Boolean(moduleId))) && <PageActions>
+                    <button
+                      type="button"
+                      className="fab-btn"
+                      disabled={subpageBack.hasHandler && subpageBack.disabled}
+                      title={t(subpageBack.hasHandler ? 'common:actions.back' : 'modules.back')}
+                      aria-label={t(subpageBack.hasHandler ? 'common:actions.back' : 'modules.back')}
+                      onClick={handleBack}
+                    >
+                      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15.5 10h-11M9 5.5L4.5 10 9 14.5" /></svg>
+                    </button>
+                  </PageActions>}
+                </main>
+              </ToolbarTarget>
+            </div>
+          );
+        })}
+      </div>
+    ) : (
     <ToolbarTarget value={toolbar}><main id="main" className="main-content" tabIndex={-1}>
       <div className="term-eyebrow-row">
         <div className="term-eyebrow mono" aria-hidden="true">{pageHeaders[page]}</div>
@@ -290,11 +464,11 @@ export function App() {
       </div>
       <div key={`${page}:${moduleId ?? ''}`} className="page-slide" data-slide={slideDir === 'none' ? undefined : slideDir}>
       {page === 'status' && <StatusPage timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} />}
-      {page === 'groups' && <GroupsPage onDirty={setDirty} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} />}
-      {page === 'settings' && <SettingsPage onDirty={setDirty} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} onSaved={(preference) => { setAuth({ state: 'authenticated', me: { ...auth.me, ...preference } }); void setLocale(preference.resolvedLanguage); }} />}
-      {page === 'ai' && <Suspense fallback={<LoadingSkeleton />}><AiAdminPage initialTab={aiTab} onTabChange={next => { setAiTab(next); writeRoute('ai', undefined, false, next); }} onDirty={setDirty} clearSensitive={logout || destination !== undefined} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} currentUser={auth.me.user} /></Suspense>}
+      {page === 'groups' && <GroupsPage onDirty={dirtySetters.groups} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} />}
+      {page === 'settings' && <SettingsPage onDirty={dirtySetters.settings} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} onSaved={(preference) => { setAuth({ state: 'authenticated', me: { ...auth.me, ...preference } }); void setLocale(preference.resolvedLanguage); }} />}
+      {page === 'ai' && <Suspense fallback={<LoadingSkeleton />}><AiAdminPage initialTab={aiTab} onTabChange={next => { setAiTab(next); writeRoute('ai', undefined, false, next); }} onDirty={dirtySetters.ai} clearSensitive={logout || destination !== undefined} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} currentUser={auth.me.user} /></Suspense>}
       {page === 'modules' && (moduleId ? (
-        <Suspense fallback={<LoadingSkeleton />}><ModuleConfigPage moduleId={moduleId} onDirty={setDirty} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} /></Suspense>
+        <Suspense fallback={<LoadingSkeleton />}><ModuleConfigPage moduleId={moduleId} onDirty={dirtySetters.modules} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} /></Suspense>
       ) : <ModulesPage configure={openModule} restoreScrollY={modulesScrollY.current} onScrollRestored={() => { modulesScrollY.current = 0; }} />)}
       </div>
       {!telegram && (subpageBack.hasHandler || (page === 'modules' && Boolean(moduleId))) && <PageActions>
@@ -310,11 +484,12 @@ export function App() {
         </button>
       </PageActions>}
     </main></ToolbarTarget>
+    )}
     </SubpageBackProvider>
     {destination && <ConfirmDialog title={t('state.leaveTitle')} confirm={t('state.discard')} onCancel={() => setDestination(undefined)} onConfirm={() => {
       const target = destination;
       setDestination(undefined);
-      setDirty(false);
+      clearAllDirty();
       if (target.kind === 'subpage-back') {
         subpageBack.triggerBack();
         return;
@@ -323,11 +498,12 @@ export function App() {
       setSlideDir('prev');
       setPage(target.page); setModuleId(target.moduleId); setAiTab(nextAiTab);
       writeRoute(target.page, target.moduleId, false, target.page === 'ai' ? nextAiTab : undefined);
+      if (mobilePager) window.requestAnimationFrame(() => scrollPagerTo(target.page, 'smooth'));
     }}><p>{t('state.leaveHelp')}</p></ConfirmDialog>}
     {logout && <ConfirmDialog title={t('auth.logoutTitle')} confirm={t('common:actions.logout')} busy={busy} onCancel={() => setLogout(false)} onConfirm={() => {
       if (busy) return; setBusy(true);
       void request('/auth/logout', 'POST', {}).then(() => 'loggedOut', () => 'logoutFailed').then((reason) => {
-        clearSession(); setDirty(false); setLogout(false); setBusy(false); setModuleId(undefined); setPage('status'); setAuth({ state: 'signedOut', reason });
+        clearSession(); clearAllDirty(); setLogout(false); setBusy(false); setModuleId(undefined); setPage('status'); setAuth({ state: 'signedOut', reason });
       });
     }}><p>{t('auth.logoutHelp')}</p>{dirty && <p className="error-text">{t('state.leaveHelp')}</p>}</ConfirmDialog>}
   </div></>;

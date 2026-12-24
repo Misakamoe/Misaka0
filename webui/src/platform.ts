@@ -56,7 +56,7 @@ export const haptic = {
 };
 
 function scrollContainer(): HTMLElement | null {
-  return document.getElementById('root');
+  return document.querySelector<HTMLElement>('.pager-pane[data-active="true"]') ?? document.getElementById('root');
 }
 
 export function getScrollTop(): number {
@@ -417,7 +417,10 @@ export function useTheme() {
 
     function applyBounce(nextPull: number) {
       if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-      const target = bounceTarget ?? document.querySelector<HTMLElement>('.main-content') ?? document.querySelector<HTMLElement>('.login-layout');
+      const target = bounceTarget
+        ?? document.querySelector<HTMLElement>('.pager-pane[data-active="true"] > .main-content')
+        ?? document.querySelector<HTMLElement>('.main-content')
+        ?? document.querySelector<HTMLElement>('.login-layout');
       if (!target) return;
       if (bounceResetTimer !== undefined) {
         window.clearTimeout(bounceResetTimer);
@@ -463,10 +466,13 @@ export function useTheme() {
       return root;
     }
 
+    let pagerNativeX = false;
+
     function onTouchStart(event: TouchEvent) {
       if (bounceResetTimer !== undefined) clearBounceImmediate();
       axis = 'none';
       activeScroller = null;
+      pagerNativeX = false;
       if (event.touches.length !== 1) {
         allowSwipeX = false;
         return;
@@ -476,7 +482,9 @@ export function useTheme() {
       startY = lastY = touch.clientY;
       startAt = Date.now();
       const overlayOpen = Boolean(document.querySelector('dialog[open], .miuix-select-menu, .miuix-dt-popover'));
-      allowSwipeX = !overlayOpen && !hasHorizontalScroll(event.target);
+      const pager = document.querySelector<HTMLElement>('.pager-viewport');
+      pagerNativeX = Boolean(pager && pager.dataset.locked !== 'true' && !overlayOpen);
+      allowSwipeX = !pagerNativeX && !overlayOpen && !hasHorizontalScroll(event.target);
       activeScroller = findVerticalScroller(event.target);
     }
 
@@ -491,11 +499,11 @@ export function useTheme() {
 
       if (axis === 'none') {
         if (Math.hypot(totalDx, totalDy) < 8) return;
-        axis = allowSwipeX && Math.abs(totalDx) > Math.abs(totalDy) * 1.15 ? 'x' : 'y';
+        axis = (pagerNativeX || allowSwipeX) && Math.abs(totalDx) > Math.abs(totalDy) * 1.15 ? 'x' : 'y';
       }
 
       if (axis === 'x') {
-        if (event.cancelable) event.preventDefault();
+        if (!pagerNativeX && event.cancelable) event.preventDefault();
         return;
       }
 
@@ -525,7 +533,7 @@ export function useTheme() {
     }
 
     function onTouchEnd() {
-      if (axis === 'x') {
+      if (axis === 'x' && !pagerNativeX) {
         const dx = lastX - startX;
         const dt = Date.now() - startAt;
         if (dt < 800 && Math.abs(dx) >= 48) {
@@ -536,12 +544,14 @@ export function useTheme() {
       }
       axis = 'none';
       activeScroller = null;
+      pagerNativeX = false;
     }
 
     function onTouchCancel() {
       releaseBounce();
       axis = 'none';
       activeScroller = null;
+      pagerNativeX = false;
     }
 
     sync();

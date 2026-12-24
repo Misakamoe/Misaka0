@@ -1366,14 +1366,42 @@ dialog::backdrop {
 
 @media (max-width: 800px) {
   #root { scroll-padding-block: calc(64px + var(--safe-top)) calc(86px + var(--safe-bottom)); }
+  #root:has(.pager-viewport) { overflow: hidden; }
   html[data-tg-fullscreen='true'] #root { scroll-padding-block: calc(16px + var(--safe-top)) calc(86px + var(--safe-bottom)); }
   .app-shell { display: flex; flex-direction: column; }
+  .app-shell:has(.pager-viewport) { height: 100%; overflow: hidden; }
   .topbar {
     position: sticky;
     top: 0;
+    flex-shrink: 0;
     min-height: calc(54px + var(--safe-top));
     padding: calc(10px + var(--safe-top)) calc(14px + var(--safe-right)) 10px calc(14px + var(--safe-left));
     gap: 8px;
+  }
+  .pager-viewport {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scroll-snap-type: x mandatory;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .pager-viewport::-webkit-scrollbar { display: none; }
+  .pager-viewport[data-locked='true'] { overflow-x: hidden; }
+  .pager-pane {
+    flex: 0 0 100%;
+    width: 100%;
+    height: 100%;
+    overflow-y: auto;
+    overflow-x: hidden;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+    overscroll-behavior-y: none;
+    -webkit-overflow-scrolling: touch;
+    scroll-padding-block: 16px calc(86px + var(--safe-bottom));
   }
   html[data-tg-fullscreen='true'] .topbar {
     min-height: calc(var(--tg-sys-top) + max(44px, var(--tg-content-top)));

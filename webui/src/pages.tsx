@@ -14,7 +14,7 @@ import { McpServerPanel } from './McpServerPanel';
 import { scrollToTop, telegram } from './platform';
 import { ResourceMetrics } from './ResourceMetrics';
 
-function useResource<T>(path: string, schema: import('zod').ZodType<T>, refreshMs = 0) {
+function useResource<T>(path: string, schema: import('zod').ZodType<T>, refreshMs = 0, active = true) {
   const [data, setData] = useState<T | undefined>(() => readCached<T>(path));
   const [error, setError] = useState<string>();
   const [version, setVersion] = useState(0);
@@ -35,19 +35,20 @@ function useResource<T>(path: string, schema: import('zod').ZodType<T>, refreshM
     return () => { current = false; };
   }, [path, version, schema]);
   useEffect(() => {
+    if (!active) return;
     const onVisibility = () => {
       if (document.visibilityState === 'visible') setVersion(value => value + 1);
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, []);
+  }, [active]);
   useEffect(() => {
-    if (!refreshMs) return;
+    if (!refreshMs || !active) return;
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') setVersion(value => value + 1);
     }, refreshMs);
     return () => window.clearInterval(timer);
-  }, [refreshMs]);
+  }, [refreshMs, active]);
   return { data, error, refresh: () => setVersion((value) => value + 1), clearError: () => setError(undefined) };
 }
 
@@ -215,23 +216,28 @@ function RailgunArc({ totalTokens, active }: { totalTokens: number; active: bool
   </div>;
 }
 
-function LiveUptimeClock({ baseSeconds, syncKey }: { baseSeconds: number; syncKey: object }) {
+function LiveUptimeClock({ baseSeconds, syncKey, active = true }: { baseSeconds: number; syncKey: object; active?: boolean }) {
   const { t } = useTranslation();
   const [elapsed, setElapsed] = useState(0);
+  const syncedAtRef = useRef(Date.now());
   useEffect(() => {
-    const syncedAt = Date.now();
+    syncedAtRef.current = Date.now();
     setElapsed(0);
+  }, [syncKey]);
+  useEffect(() => {
+    if (!active) return;
     const update = () => {
       if (document.visibilityState !== 'visible') return;
-      setElapsed(Math.max(0, Math.floor((Date.now() - syncedAt) / 1000)));
+      setElapsed(Math.max(0, Math.floor((Date.now() - syncedAtRef.current) / 1000)));
     };
+    update();
     const timer = window.setInterval(update, 1000);
     document.addEventListener('visibilitychange', update);
     return () => {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', update);
     };
-  }, [syncKey]);
+  }, [syncKey, active]);
   const liveUptime = Math.floor(baseSeconds) + elapsed;
   const hours = Math.floor(liveUptime / 3600);
   const minutes = Math.floor(liveUptime / 60) % 60;
@@ -244,9 +250,9 @@ function LiveUptimeClock({ baseSeconds, syncKey }: { baseSeconds: number; syncKe
   />;
 }
 
-export function StatusPage({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: string }) {
+export function StatusPage({ timeZone = DEFAULT_BOT_TIME_ZONE, active = true }: { timeZone?: string; active?: boolean }) {
   const { t, i18n } = useTranslation();
-  const { data, error, refresh, clearError } = useResource<RuntimeStatus>('/api/status', statusSchema, 15_000);
+  const { data, error, refresh, clearError } = useResource<RuntimeStatus>('/api/status', statusSchema, 15_000, active);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string>();
   const [exportedLog, setExportedLog] = useState<{ filename: string; content: string }>();
@@ -289,7 +295,7 @@ export function StatusPage({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: st
           </div>
         </div>
         <div className="bento-hero-body">
-          <LiveUptimeClock baseSeconds={data.uptimeSeconds} syncKey={data} />
+          <LiveUptimeClock baseSeconds={data.uptimeSeconds} syncKey={data} active={active} />
         </div>
       </div>
 
