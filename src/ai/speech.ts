@@ -87,28 +87,23 @@ function formatEdgeRate(speed?: number): string {
   return `${pct >= 0 ? '+' : ''}${pct}%`;
 }
 
-function ffmpegInputArgs(mimeType: string): string[] {
+function ffmpegInputArgs(mimeType: string, bytes: Uint8Array): string[] {
   const pcm = /^audio\/l16;codec=pcm;rate=(\d{4,6})$/i.exec(mimeType);
   if (pcm) return ['-f', 's16le', '-ar', pcm[1]!, '-ac', '1'];
+  if ((mimeType.toLowerCase() === 'audio/mpeg' || mimeType.toLowerCase() === 'audio/mp3') && bytes.byteLength >= 3) {
+    const isId3 = bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33;
+    const isMp3Frame = bytes[0] === 0xff && ((bytes[1]! & 0xe0) === 0xe0);
+    if (isId3 || isMp3Frame) return ['-f', 'mp3'];
+  }
   return [];
 }
 
-export async function transcodeAudio(
+function runFfmpegPipe(
   bytes: Uint8Array,
-  inputMime: string,
+  args: readonly string[],
   target: 'wav' | 'mp3' | 'ogg',
   signal?: AbortSignal,
 ): Promise<{ bytes: Buffer; mimeType: string }> {
-  if (!bytes.byteLength || bytes.byteLength > MAX_AUDIO_INPUT_BYTES) throw new AppError('CAPACITY');
-  throwIfAborted(signal);
-
-  const outputArgs = target === 'wav'
-    ? ['-vn', '-ac', '1', '-ar', '16000', '-f', 'wav', 'pipe:1']
-    : target === 'mp3'
-      ? ['-vn', '-ac', '1', '-ar', '24000', '-b:a', '64k', '-f', 'mp3', 'pipe:1']
-      : ['-vn', '-ac', '1', '-ar', '48000', '-c:a', 'libopus', '-b:a', '48k', '-vbr', 'on', '-application', 'voip', '-f', 'ogg', 'pipe:1'];
-  const args = ['-hide_banner', '-loglevel', 'error', ...ffmpegInputArgs(inputMime), '-i', 'pipe:0', ...outputArgs];
-
   return new Promise((resolve, reject) => {
     const child = spawn('ffmpeg', args, { stdio: ['pipe', 'pipe', 'pipe'] });
     const chunks: Buffer[] = [];
@@ -165,6 +160,34 @@ export async function transcodeAudio(
     child.stdin.on('error', () => { /* ignore EPIPE if ffmpeg exits early */ });
     child.stdin.end(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
   });
+}
+
+export async function transcodeAudio(
+  bytes: Uint8Array,
+  inputMime: string,
+  target: 'wav' | 'mp3' | 'ogg',
+  signal?: AbortSignal,
+): Promise<{ bytes: Buffer; mimeType: string }> {
+  if (!bytes.byteLength || bytes.byteLength > MAX_AUDIO_INPUT_BYTES) throw new AppError('CAPACITY');
+  throwIfAborted(signal);
+
+  const inputArgs = ffmpegInputArgs(inputMime, bytes);
+  const commonPrefix = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-threads', '1', '-filter_threads', '1', ...inputArgs, '-i', 'pipe:0'];
+  if (target !== 'ogg') {
+    const outputArgs = target === 'wav'
+      ? ['-vn', '-ac', '1', '-ar', '16000', '-f', 'wav', 'pipe:1']
+      : ['-vn', '-ac', '1', '-ar', '24000', '-b:a', '64k', '-f', 'mp3', 'pipe:1'];
+    return runFfmpegPipe(bytes, [...commonPrefix, ...outputArgs], target, signal);
+  }
+
+  const libopusArgs = [...commonPrefix, '-vn', '-ac', '1', '-ar', '48000', '-c:a', 'libopus', '-compression_level', '0', '-b:a', '48k', '-vbr', 'on', '-application', 'voip', '-f', 'ogg', 'pipe:1'];
+  try {
+    return await runFfmpegPipe(bytes, libopusArgs, 'ogg', signal);
+  } catch (firstError) {
+    if (signal?.aborted) throw firstError;
+    const nativeOpusArgs = [...commonPrefix, '-vn', '-ac', '1', '-ar', '48000', '-c:a', 'opus', '-strict', '-2', '-b:a', '48k', '-f', 'ogg', 'pipe:1'];
+    return runFfmpegPipe(bytes, nativeOpusArgs, 'ogg', signal);
+  }
 }
 
 async function assertPublicHttps(rawUrl: string, signal: AbortSignal, deps?: SpeechTransportDeps): Promise<URL> {

@@ -373,7 +373,16 @@
 }
 .gauge-value { font-size: .88rem; font-weight: 640; color: var(--text); overflow-wrap: anywhere; }
 .gauge-sub { font-size: .73rem; color: var(--muted); overflow-wrap: anywhere; text-align: right; }
-.settings-stack { display: grid; gap: 24px; }
+.settings-stack {
+  display: grid;
+  gap: 24px;
+  max-width: 820px;
+  margin-inline: auto;
+}
+.settings-stack .preferences-form {
+  max-width: none;
+  width: 100%;
+}
 .settings-card-heading {
   position: relative;
   z-index: 1;

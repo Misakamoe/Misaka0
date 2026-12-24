@@ -870,7 +870,16 @@
       "instructions": "預設語氣 / 情緒指令（選填）",
       "instructionsPlaceholder": "例如：平靜克制、略帶好奇的少女聲線",
       "instructionsHelp": "用於 Fish Audio S3 Pro / OpenAI / Gemini TTS 控制整體情緒與語調；AI 主動發語音時亦可依語境動態覆寫，Fish Audio 亦支援在台詞中加入 [soft tone] / [curious] 等標籤。",
-      "moreOptions": "進階選項（語言提示 / 語速 / 語氣與情緒指令）"
+      "moreOptions": "進階選項（語言提示 / 語速 / 語氣與情緒指令）",
+      "expand": "展開設定",
+      "collapse": "收合",
+      "statusSummary": "語音轉文字：{{stt}} · 語音回覆：{{tts}}",
+      "shortModes": {
+        "disabled": "未啟用",
+        "edge": "Edge TTS",
+        "preset": "模型預設",
+        "openai-compatible": "專用語音介面"
+      }
     }
   },
   "auth": {

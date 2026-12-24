@@ -870,7 +870,16 @@
       "instructions": "Default tone / emotion instructions (optional)",
       "instructionsPlaceholder": "e.g. Calm, restrained, gently curious delivery",
       "instructionsHelp": "Guides vocal tone and emotion for Fish Audio S3 Pro, OpenAI, and Gemini TTS. The AI can also override it per message, and Fish Audio supports inline bracket cues like [soft tone] or [curious].",
-      "moreOptions": "Advanced options (language hint / speed / tone & emotion instructions)"
+      "moreOptions": "Advanced options (language hint / speed / tone & emotion instructions)",
+      "expand": "Configure",
+      "collapse": "Collapse",
+      "statusSummary": "STT: {{stt}} · TTS: {{tts}}",
+      "shortModes": {
+        "disabled": "Off",
+        "edge": "Edge TTS",
+        "preset": "Model preset",
+        "openai-compatible": "Speech API"
+      }
     }
   },
   "auth": {

@@ -870,7 +870,16 @@
       "instructions": "デフォルトの口調・感情指示（任意）",
       "instructionsPlaceholder": "例：落ち着いた、少し好奇心のある静かな口調",
       "instructionsHelp": "Fish Audio S3 Pro / OpenAI / Gemini TTS の感情・口調を指定します。AI が音声ツールを使う際は文脈に応じて動的に指定でき、Fish Audio では [soft tone] や [curious] などのタグも使えます。",
-      "moreOptions": "詳細オプション（言語ヒント / 速度 / 口調・感情指示）"
+      "moreOptions": "詳細オプション（言語ヒント / 速度 / 口調・感情指示）",
+      "expand": "設定を開く",
+      "collapse": "閉じる",
+      "statusSummary": "音声認識：{{stt}} ・ 音声返信：{{tts}}",
+      "shortModes": {
+        "disabled": "無効",
+        "edge": "Edge TTS",
+        "preset": "プリセット",
+        "openai-compatible": "専用音声 API"
+      }
     }
   },
   "auth": {

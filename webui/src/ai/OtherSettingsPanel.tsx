@@ -78,6 +78,7 @@ export function OtherSettingsPanel({
   const [ttsSpeed, setTtsSpeed] = useState(initialTtsSpeed);
   const [ttsInstructions, setTtsInstructions] = useState(initialTtsInstructions);
   const [hasTypedTtsKey, setHasTypedTtsKey] = useState(false);
+  const [speechOpen, setSpeechOpen] = useState(false);
   const ttsKeyRef = useRef<HTMLInputElement>(null);
 
   const [formError, setFormError] = useState<string>();
@@ -336,14 +337,23 @@ export function OtherSettingsPanel({
       </div>
     </div>
 
-    <details className="log-line" style={{ marginTop: 20 }}>
-      <summary style={{ cursor: 'pointer', fontWeight: 620, fontSize: '.92rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-        <span>{t('ai.speech.title')}</span>
-        <span className="help mono" style={{ fontWeight: 400 }}>
-          STT: {sttMode === 'disabled' ? 'off' : sttMode} · TTS: {ttsMode === 'disabled' ? 'off' : ttsMode}
-        </span>
-      </summary>
-      <p className="help" style={{ marginTop: 10, marginBottom: 12 }}>{t('ai.speech.help')}</p>
+    <div className="log-line" style={{ marginTop: 20 }}>
+      <div className="field-label-row">
+        <div>
+          <h3>{t('ai.speech.title')}</h3>
+          <p className="help" style={{ marginTop: 4 }}>
+            {t('ai.speech.statusSummary', {
+              stt: t(`ai.speech.shortModes.${sttMode}`),
+              tts: t(`ai.speech.shortModes.${ttsMode}`),
+            })}
+          </p>
+        </div>
+        <button type="button" aria-expanded={speechOpen} onClick={() => setSpeechOpen(open => !open)}>
+          {t(speechOpen ? 'ai.speech.collapse' : 'ai.speech.expand')}
+        </button>
+      </div>
+      {speechOpen && <div style={{ marginTop: 14 }}>
+      <p className="help" style={{ marginBottom: 12 }}>{t('ai.speech.help')}</p>
 
       <div className="ai-form-grid">
         <div>
@@ -483,7 +493,8 @@ export function OtherSettingsPanel({
           </div>}
         </div>
       </details>}
-    </details>
+      </div>}
+    </div>
 
     <div className="log-line" style={{ marginTop: 20 }}>
       <h3>{t('ai.other.crossSessionTitle')}</h3>

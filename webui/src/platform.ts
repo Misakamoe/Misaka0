@@ -40,6 +40,11 @@ function isNarrowOrTouchViewport(): boolean {
   return window.innerWidth <= 1000 || window.matchMedia?.('(pointer: coarse)').matches;
 }
 
+function currentViewportHeight(): number {
+  const vv = window.visualViewport;
+  return vv ? Math.min(window.innerHeight, vv.height) : window.innerHeight;
+}
+
 function scrollFocusedInputIntoView(target: HTMLElement): void {
   const vv = window.visualViewport;
   const viewHeight = vv?.height ?? window.innerHeight;
@@ -53,7 +58,6 @@ function scrollFocusedInputIntoView(target: HTMLElement): void {
 
   if (rect.top >= visibleTop && rect.bottom <= visibleBottom) return;
 
-  // Prefer scrolling inside an enclosing dialog or scrollable modal if present
   const dialog = target.closest('dialog');
   if (dialog) {
     target.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -76,6 +80,8 @@ export function useTheme() {
       try { telegram.disableVerticalSwipes?.(); } catch {}
     }
 
+    let baselineWidth = window.innerWidth;
+    let baselineHeight = Math.max(window.innerHeight, window.visualViewport?.height ?? 0);
     let focusBlurTimer: number | undefined;
     const scrollTimers: number[] = [];
 
@@ -88,7 +94,6 @@ export function useTheme() {
     function scheduleScroll(target: HTMLElement) {
       clearScrollTimers();
       requestAnimationFrame(() => scrollFocusedInputIntoView(target));
-      // Soft keyboards on Android / iOS / Telegram Mini App animate open asynchronously
       scrollTimers.push(window.setTimeout(() => {
         if (document.activeElement === target) scrollFocusedInputIntoView(target);
       }, 150));
@@ -97,12 +102,22 @@ export function useTheme() {
       }, 360));
     }
 
+    function updateBaseline() {
+      if (Math.abs(window.innerWidth - baselineWidth) > 40) {
+        baselineWidth = window.innerWidth;
+        baselineHeight = Math.max(window.innerHeight, window.visualViewport?.height ?? 0);
+      } else {
+        baselineHeight = Math.max(baselineHeight, window.innerHeight, window.visualViewport?.height ?? 0);
+      }
+    }
+
     function syncKeyboardState() {
+      updateBaseline();
       const active = document.activeElement;
       const focused = isTextEntryElement(active);
-      const vv = window.visualViewport;
-      const shrunk = vv ? (window.innerHeight - vv.height > 100) : false;
-      if (focused && (isNarrowOrTouchViewport() || shrunk)) {
+      const height = currentViewportHeight();
+      const shrunk = baselineHeight - height > 100;
+      if (focused && shrunk) {
         document.documentElement.dataset.keyboard = 'open';
       } else {
         delete document.documentElement.dataset.keyboard;
@@ -133,10 +148,14 @@ export function useTheme() {
     }
 
     function onViewportChange() {
+      const wasOpen = document.documentElement.dataset.keyboard === 'open';
       syncKeyboardState();
+      const isOpen = document.documentElement.dataset.keyboard === 'open';
       const active = document.activeElement;
-      if (isTextEntryElement(active) && isNarrowOrTouchViewport()) {
+      if (isOpen && isTextEntryElement(active) && isNarrowOrTouchViewport()) {
         scheduleScroll(active);
+      } else if (wasOpen && !isOpen) {
+        clearScrollTimers();
       }
     }
 
@@ -152,6 +171,7 @@ export function useTheme() {
     sync();
     document.addEventListener('focusin', onFocusIn);
     document.addEventListener('focusout', onFocusOut);
+    window.addEventListener('resize', onViewportChange);
     window.visualViewport?.addEventListener('resize', onViewportChange);
     for (const event of INSET_EVENTS) telegram?.onEvent(event, sync);
     return () => {
@@ -160,6 +180,7 @@ export function useTheme() {
       delete document.documentElement.dataset.keyboard;
       document.removeEventListener('focusin', onFocusIn);
       document.removeEventListener('focusout', onFocusOut);
+      window.removeEventListener('resize', onViewportChange);
       window.visualViewport?.removeEventListener('resize', onViewportChange);
       for (const event of INSET_EVENTS) telegram?.offEvent(event, sync);
     };

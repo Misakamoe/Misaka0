@@ -2279,22 +2279,30 @@ export class AiService implements AiTelegramPort {
       raw = { bytes: audioArtifact.bytes, mimeType: audioArtifact.mimeType };
     }
 
-    if (raw.mimeType === 'audio/ogg') {
+    const normalizedMime = raw.mimeType === 'audio/mp3' ? 'audio/mpeg' : raw.mimeType;
+    // Telegram sendVoice natively displays OGG (Opus), MP3, and M4A as playable voice messages —
+    // skip spawning ffmpeg to save ~50 MiB RAM and eliminate transcode latency on 1-CPU containers.
+    if (normalizedMime === 'audio/ogg') {
       return { bytes: raw.bytes, mimeType: 'audio/ogg', name: 'voice.ogg', asVoice: true };
     }
+    if (normalizedMime === 'audio/mpeg') {
+      return { bytes: raw.bytes, mimeType: 'audio/mpeg', name: 'voice.mp3', asVoice: true };
+    }
+    if (normalizedMime === 'audio/mp4' || normalizedMime === 'audio/m4a') {
+      return { bytes: raw.bytes, mimeType: 'audio/mp4', name: 'voice.m4a', asVoice: true };
+    }
     try {
-      const ogg = await transcodeAudio(raw.bytes, raw.mimeType, 'ogg', signal);
+      const ogg = await transcodeAudio(raw.bytes, normalizedMime, 'ogg', signal);
       return { bytes: ogg.bytes, mimeType: 'audio/ogg', name: 'voice.ogg', asVoice: true };
     } catch (transcodeError) {
       this.options.logger?.warn({
         event: 'ai.tts.transcode_failed',
         component: 'ai',
-        inputMime: raw.mimeType,
+        inputMime: normalizedMime,
         code: transcodeError instanceof AppError ? transcodeError.code : 'UNAVAILABLE',
         ...(transcodeError instanceof Error && typeof transcodeError.cause === 'string' ? { detail: transcodeError.cause.slice(0, 200) } : {}),
       });
-      const ext = raw.mimeType === 'audio/mpeg' || raw.mimeType === 'audio/mp3' ? 'mp3' : 'wav';
-      return { bytes: raw.bytes, mimeType: raw.mimeType === 'audio/mp3' ? 'audio/mpeg' : raw.mimeType, name: `voice.${ext}`, asVoice: false };
+      return { bytes: raw.bytes, mimeType: normalizedMime, name: 'voice.wav', asVoice: false };
     }
   }
 

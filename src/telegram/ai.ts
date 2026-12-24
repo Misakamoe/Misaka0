@@ -1059,7 +1059,8 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
         return;
       }
       const run = live(target, turnSignal);
-      const allowPostFinalVoice = Boolean(!run && file.asVoice && !file.asDocument && file.mimeType === 'audio/ogg');
+      const isVoiceMime = file.mimeType === 'audio/ogg' || file.mimeType === 'audio/mpeg' || file.mimeType === 'audio/mp4';
+      const allowPostFinalVoice = Boolean(!run && file.asVoice && !file.asDocument && isVoiceMime);
       if ((!run && !allowPostFinalVoice) || run?.finalizing || turnSignal.aborted) return;
       if (!file.bytes.byteLength || file.bytes.byteLength > maxOutputFileBytes || !file.name || file.name.length > 128
         || Array.from(file.name).some(c => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127 || '/\\'.includes(c))) throw new AppError('INVALID_OUTPUT');
@@ -1075,7 +1076,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       try {
         const sent = await track(api<Message>(s => !file.asDocument && (file.mimeType === 'image/jpeg' || file.mimeType === 'image/png')
           ? bot.api.sendPhoto(target.chat.id, input, options, s)
-          : !file.asDocument && file.asVoice && file.mimeType === 'audio/ogg' ? bot.api.sendVoice(target.chat.id, input, options, s)
+          : !file.asDocument && file.asVoice && isVoiceMime ? bot.api.sendVoice(target.chat.id, input, options, s)
             : !file.asDocument && file.mimeType === 'audio/mpeg' ? bot.api.sendAudio(target.chat.id, input, options, s)
               : bot.api.sendDocument(target.chat.id, input, { ...options, disable_content_type_detection: true }, s), deliverySignal, true));
         if (target.chat.type !== 'private') observeChatActivity(target.chat.id, target.chat.threadId, sent.message_id);
