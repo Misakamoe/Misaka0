@@ -88,21 +88,9 @@ function formatEdgeRate(speed?: number): string {
 }
 
 function ffmpegInputArgs(mimeType: string): string[] {
-  switch (mimeType.toLowerCase()) {
-    case 'audio/ogg': return ['-f', 'ogg'];
-    case 'audio/mpeg':
-    case 'audio/mp3': return ['-f', 'mp3'];
-    case 'audio/wav':
-    case 'audio/x-wav': return ['-f', 'wav'];
-    case 'audio/flac': return ['-f', 'flac'];
-    case 'audio/aac': return ['-f', 'aac'];
-    case 'audio/mp4': return [];
-    default: {
-      const pcm = /^audio\/l16;codec=pcm;rate=(\d{4,6})$/i.exec(mimeType);
-      if (pcm) return ['-f', 's16le', '-ar', pcm[1]!, '-ac', '1'];
-      return [];
-    }
-  }
+  const pcm = /^audio\/l16;codec=pcm;rate=(\d{4,6})$/i.exec(mimeType);
+  if (pcm) return ['-f', 's16le', '-ar', pcm[1]!, '-ac', '1'];
+  return [];
 }
 
 export async function transcodeAudio(
@@ -115,15 +103,16 @@ export async function transcodeAudio(
   throwIfAborted(signal);
 
   const outputArgs = target === 'wav'
-    ? ['-ac', '1', '-ar', '16000', '-f', 'wav', 'pipe:1']
+    ? ['-vn', '-ac', '1', '-ar', '16000', '-f', 'wav', 'pipe:1']
     : target === 'mp3'
-      ? ['-ac', '1', '-ar', '24000', '-b:a', '64k', '-f', 'mp3', 'pipe:1']
-      : ['-c:a', 'libopus', '-b:a', '48k', '-vbr', 'on', '-application', 'voip', '-f', 'ogg', 'pipe:1'];
+      ? ['-vn', '-ac', '1', '-ar', '24000', '-b:a', '64k', '-f', 'mp3', 'pipe:1']
+      : ['-vn', '-ac', '1', '-ar', '48000', '-c:a', 'libopus', '-b:a', '48k', '-vbr', 'on', '-application', 'voip', '-f', 'ogg', 'pipe:1'];
   const args = ['-hide_banner', '-loglevel', 'error', ...ffmpegInputArgs(inputMime), '-i', 'pipe:0', ...outputArgs];
 
   return new Promise((resolve, reject) => {
     const child = spawn('ffmpeg', args, { stdio: ['pipe', 'pipe', 'pipe'] });
     const chunks: Buffer[] = [];
+    let stderrText = '';
     let totalBytes = 0;
     let settled = false;
 
@@ -134,7 +123,13 @@ export async function transcodeAudio(
       signal?.removeEventListener('abort', onAbort);
       if (err) {
         try { child.kill('SIGKILL'); } catch { /* ignore */ }
-        reject(err instanceof AppError ? err : new AppError('UNAVAILABLE'));
+        if (err instanceof AppError) {
+          reject(err);
+        } else {
+          const wrapped = new AppError('UNAVAILABLE');
+          if (stderrText) wrapped.cause = stderrText.trim();
+          reject(wrapped);
+        }
       } else {
         resolve({
           bytes: result!,
@@ -157,10 +152,14 @@ export async function transcodeAudio(
       chunks.push(chunk);
     });
 
-    child.on('error', () => finish(new AppError('UNAVAILABLE')));
+    child.stderr.on('data', (chunk: Buffer) => {
+      if (stderrText.length < 512) stderrText += chunk.toString('utf8').slice(0, 512 - stderrText.length);
+    });
+
+    child.on('error', () => finish(new Error('ffmpeg spawn error')));
     child.on('close', code => {
       if (code === 0 && totalBytes > 0) finish(undefined, Buffer.concat(chunks, totalBytes));
-      else finish(new AppError('UNAVAILABLE'));
+      else finish(new Error(stderrText || `ffmpeg exited with code ${code ?? 'null'}`));
     });
 
     child.stdin.on('error', () => { /* ignore EPIPE if ffmpeg exits early */ });
@@ -279,7 +278,7 @@ export async function transcribeOpenAiCompatible(
 
 export async function synthesizeOpenAiCompatible(
   text: string,
-  config: { baseUrl: string; model: string; voice?: string; apiKey?: string; speed?: number; headers?: Record<string, string> },
+  config: { baseUrl: string; model: string; voice?: string; apiKey?: string; speed?: number; instructions?: string; headers?: Record<string, string> },
   signal: AbortSignal,
   deps?: SpeechTransportDeps,
 ): Promise<{ bytes: Buffer; mimeType: string }> {
@@ -292,6 +291,7 @@ export async function synthesizeOpenAiCompatible(
   const headers: Record<string, string> = { ...(config.headers ?? {}), 'content-type': 'application/json' };
   if (config.apiKey) headers.authorization = `Bearer ${config.apiKey}`;
   const effectiveVoice = config.voice?.trim() || (parsedUrl.hostname.toLowerCase() === 'api.openai.com' ? 'alloy' : undefined);
+  const effectiveInstructions = config.instructions?.trim();
 
   const response = await (deps?.fetch ?? fetch)(targetUrl, {
     method: 'POST',
@@ -302,6 +302,7 @@ export async function synthesizeOpenAiCompatible(
       ...(effectiveVoice ? { voice: effectiveVoice } : {}),
       response_format: 'mp3',
       ...(config.speed !== undefined ? { speed: config.speed } : {}),
+      ...(effectiveInstructions ? { instructions: effectiveInstructions } : {}),
     }),
     redirect: 'error',
     signal: combined,

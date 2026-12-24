@@ -472,22 +472,12 @@ export function GroupsPage({ onDirty, timeZone = DEFAULT_BOT_TIME_ZONE }: { onDi
 }
 
 export function SettingsPage({ onDirty, onSaved, timeZone = DEFAULT_BOT_TIME_ZONE }: { onDirty(value: boolean): void; onSaved(preference: Preference): void; timeZone?: string }) {
-  const { t } = useTranslation();
-  const [preferencesDirty, setPreferencesDirty] = useState(false);
-  const [coreDirty, setCoreDirty] = useState(false);
+  const [languageDirty, setLanguageDirty] = useState(false);
   const [mcpDirty, setMcpDirty] = useState(false);
-  useEffect(() => { onDirty(preferencesDirty || coreDirty || mcpDirty); }, [preferencesDirty, coreDirty, mcpDirty, onDirty]);
+  useEffect(() => { onDirty(languageDirty || mcpDirty); }, [languageDirty, mcpDirty, onDirty]);
   return <div className="settings-stack">
     <section aria-labelledby="language-settings-title">
-      <div className="preferences-form">
-        <div className="settings-card-heading">
-          <h2 id="language-settings-title">{t('settings.languageCardTitle')}</h2>
-          <p className="help">{t('settings.languageCardDescription')}</p>
-        </div>
-        <PreferencesPage onDirty={setPreferencesDirty} onSaved={onSaved} />
-        <hr className="settings-divider" />
-        <CoreSettings onDirty={setCoreDirty} />
-      </div>
+      <LanguageSettings onDirty={setLanguageDirty} onSaved={onSaved} />
     </section>
     <section aria-labelledby="mcp-server-card-title">
       <McpServerPanel onDirty={setMcpDirty} />
@@ -498,8 +488,10 @@ export function SettingsPage({ onDirty, onSaved, timeZone = DEFAULT_BOT_TIME_ZON
   </div>;
 }
 
-function CoreSettings({ onDirty }: { onDirty(value: boolean): void }) {
+function LanguageSettings({ onDirty, onSaved }: { onDirty(value: boolean): void; onSaved(preference: Preference): void }) {
   const { t } = useTranslation();
+  const [preference, setPreference] = useState<Preference>();
+  const [language, setLanguage] = useState<LanguagePreference>('auto');
   const [snapshot, setSnapshot] = useState<SettingsSnapshot>();
   const [defaultLanguage, setDefaultLanguage] = useState<Locale>('zh-CN');
   const [error, setError] = useState<string>();
@@ -508,29 +500,58 @@ function CoreSettings({ onDirty }: { onDirty(value: boolean): void }) {
   const [saved, setSaved] = useState(false);
   const [pending, setPending] = useState<{ confirmation: Confirmation; resolve(): void; reject(error: ApiError): void }>();
   const [confirming, setConfirming] = useState(false);
+
   useEffect(() => {
     let active = true;
-    setSnapshot(undefined); setError(undefined);
-    void query<SettingsSnapshot>('/api/settings/core', 'GET', undefined, settingsSnapshotSchema).then((values) => {
-      if (active) { setSnapshot(values); setDefaultLanguage(values.saved.defaultLanguage); onDirty(false); }
-    }).catch((failure: unknown) => { if (active) setError(errorCode(failure)); });
+    setError(undefined);
+    void Promise.all([
+      query<Preference>('/api/preferences', 'GET', undefined, preferenceSchema),
+      query<SettingsSnapshot>('/api/settings/core', 'GET', undefined, settingsSnapshotSchema),
+    ]).then(([pref, core]) => {
+      if (!active) return;
+      setPreference(pref);
+      setLanguage(pref.language);
+      setSnapshot(core);
+      setDefaultLanguage(core.saved.defaultLanguage);
+      onDirty(false);
+    }).catch((failure: unknown) => {
+      if (active) setError(errorCode(failure));
+    });
     return () => { active = false; };
   }, [version, onDirty]);
-  if (!snapshot) return <Loading error={error} retry={() => setVersion((value) => value + 1)} />;
-  const dirty = defaultLanguage !== snapshot.saved.defaultLanguage;
+
+  const personalDirty = Boolean(preference && language !== preference.language);
+  const coreDirty = Boolean(snapshot && defaultLanguage !== snapshot.saved.defaultLanguage);
+  const dirty = personalDirty || coreDirty;
+  useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
+
+  if (!preference || !snapshot) return <Loading error={error} retry={() => setVersion(v => v + 1)} />;
+
   async function save(event: React.FormEvent) {
     event.preventDefault();
-    if (busy || !dirty || !snapshot) return;
+    if (busy || (!dirty && preference!.menuSynced) || !preference || !snapshot) return;
     setBusy(true); setSaved(false); setError(undefined);
     try {
-      const result = await action<SettingsSnapshot>('/api/settings/core', 'PUT', {
-        revision: snapshot.revision,
-        settings: { defaultLanguage },
-      });
-      if (result.status === 'succeeded') {
-        setSnapshot(result.data); setDefaultLanguage(result.data.saved.defaultLanguage); onDirty(false); setSaved(true);
-      } else if (result.status === 'pending_confirmation') {
-        await new Promise<void>((resolve, reject) => setPending({ confirmation: result.confirmation, resolve, reject }));
+      let nextPref = preference;
+      if (personalDirty || !preference.menuSynced) {
+        nextPref = await query<Preference>('/api/preferences', 'PUT', { language }, preferenceSchema);
+        setPreference(nextPref);
+        onSaved(nextPref);
+      }
+      if (coreDirty) {
+        const result = await action<SettingsSnapshot>('/api/settings/core', 'PUT', {
+          revision: snapshot.revision,
+          settings: { defaultLanguage },
+        });
+        if (result.status === 'succeeded') {
+          setSnapshot(result.data);
+          setDefaultLanguage(result.data.saved.defaultLanguage);
+          setSaved(true);
+        } else if (result.status === 'pending_confirmation') {
+          await new Promise<void>((resolve, reject) => setPending({ confirmation: result.confirmation, resolve, reject }));
+        }
+      } else {
+        setSaved(true);
       }
     } catch (failure) {
       setError(errorCode(failure));
@@ -538,21 +559,41 @@ function CoreSettings({ onDirty }: { onDirty(value: boolean): void }) {
       setBusy(false);
     }
   }
+
   return <>
-    <form className="settings-subsection" onSubmit={(event) => { void save(event); }}>
-      <h3 id="core-card-title">{t('settings.title')}</h3>
-      <p className="help">{t('settings.description')}</p>
-      {error && <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p>{error === 'CONFLICT' && <button type="button" onClick={() => setVersion((v) => v + 1)}>{t('common:actions.refresh')}</button>}</div>}
-      {saved && <TransientStatus>{t('state.saved')}</TransientStatus>}
-      <MiuixSelect id="core-default-language" value={defaultLanguage} disabled={busy} ariaLabel={t('settings.defaultLanguage')} ariaDescribedBy="core-default-language-help"
-        options={supportedLocales.map((locale) => ({ value: locale, label: t(`common:languages.${locale}`) }))}
-        onChange={(next) => { const locale = next as Locale; setDefaultLanguage(locale); onDirty(locale !== snapshot.saved.defaultLanguage); setSaved(false); }} />
-      <p className="help" id="core-default-language-help">{t('settings.defaultLanguageHelp')}</p>
+    <form className="preferences-form" onSubmit={(event) => { void save(event); }}>
+      <div className="settings-card-heading">
+        <h2 id="language-settings-title">{t('settings.languageCardTitle')}</h2>
+        <p className="help">{t('settings.languageCardDescription')}</p>
+      </div>
+      {error && <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p>{error === 'CONFLICT' && <button type="button" onClick={() => setVersion(v => v + 1)}>{t('common:actions.refresh')}</button>}</div>}
+      {saved && <TransientStatus delay={8000}>{t(preference.menuSynced ? 'state.saved' : 'preferences.menuPending')}</TransientStatus>}
+      <div className="ai-form-grid">
+        <div>
+          <label htmlFor="language-preference">{t('preferences.title')}</label>
+          <MiuixSelect id="language-preference" value={language} disabled={busy} ariaLabel={t('preferences.language')} ariaDescribedBy="language-help"
+            options={languagePreferences.map((value) => ({ value, label: t(`common:languages.${value}`) }))}
+            onChange={(next) => { setLanguage(next as LanguagePreference); setSaved(false); }} />
+          <p className="help" id="language-help" style={{ marginTop: 6 }}>{t('preferences.languageHelp')}</p>
+        </div>
+        <div>
+          <label htmlFor="core-default-language">{t('settings.defaultLanguage')}</label>
+          <MiuixSelect id="core-default-language" value={defaultLanguage} disabled={busy} ariaLabel={t('settings.defaultLanguage')} ariaDescribedBy="core-default-language-help"
+            options={supportedLocales.map((locale) => ({ value: locale, label: t(`common:languages.${locale}`) }))}
+            onChange={(next) => { setDefaultLanguage(next as Locale); setSaved(false); }} />
+          <p className="help" id="core-default-language-help" style={{ marginTop: 6 }}>{t('settings.defaultLanguageHelp')}</p>
+        </div>
+      </div>
       <div className="form-footer" data-dirty={dirty ? 'true' : undefined}>
         <span className="help">{dirty ? t('state.unsaved') : ''}</span>
         <div className="ai-pill-row">
-          {dirty && <button type="button" disabled={busy} onClick={() => { setDefaultLanguage(snapshot.saved.defaultLanguage); onDirty(false); setSaved(false); setError(undefined); }}>{t('common:actions.cancel')}</button>}
-          <button className="primary" disabled={busy || !dirty}>{t(busy ? 'common:actions.saving' : 'common:actions.save')}</button>
+          {dirty && <button type="button" disabled={busy} onClick={() => {
+            setLanguage(preference.language);
+            setDefaultLanguage(snapshot.saved.defaultLanguage);
+            setSaved(false);
+            setError(undefined);
+          }}>{t('common:actions.cancel')}</button>}
+          <button className="primary" disabled={busy || (!dirty && preference.menuSynced)}>{t(busy ? 'common:actions.saving' : 'common:actions.save')}</button>
         </div>
       </div>
     </form>
@@ -560,7 +601,7 @@ function CoreSettings({ onDirty }: { onDirty(value: boolean): void }) {
       if (confirming) return;
       setConfirming(true);
       void query<SettingsSnapshot>('/api/confirm', 'POST', { token: pending.confirmation.token }).then((next) => {
-        setSnapshot(next); setDefaultLanguage(next.saved.defaultLanguage); onDirty(false); setSaved(true); pending.resolve();
+        setSnapshot(next); setDefaultLanguage(next.saved.defaultLanguage); setSaved(true); pending.resolve();
       }).catch((failure: unknown) => pending.reject(failure instanceof ApiError ? failure : new ApiError(errorCode(failure))))
         .finally(() => { setPending(undefined); setConfirming(false); });
     }}><p>{t('confirmation.settingsHelp')}</p></ConfirmDialog>}
@@ -626,41 +667,4 @@ export function ModulesPage({ configure, restoreScrollY = 0, onScrollRestored }:
       {module.configurable && <button type="button" className="primary" onClick={() => configure(module.id)}>{t('modules.configure')}</button>}
     </div>
   </article>)}</div>;
-}
-
-function PreferencesPage({ onDirty, onSaved }: { onDirty(value: boolean): void; onSaved(preference: Preference): void }) {
-  const { data, error, refresh } = useResource<Preference>('/api/preferences', preferenceSchema);
-  if (!data) return <Loading error={error} retry={refresh} />;
-  return <PreferenceForm initial={data} onDirty={onDirty} onSaved={onSaved} />;
-}
-
-function PreferenceForm({ initial, onDirty, onSaved }: { initial: Preference; onDirty(value: boolean): void; onSaved(preference: Preference): void }) {
-  const { t } = useTranslation();
-  const [preference, setPreference] = useState(initial);
-  const [language, setLanguage] = useState<LanguagePreference>(initial.language);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
-  const [saved, setSaved] = useState(false);
-  const dirty = language !== preference.language;
-  return <form className="settings-subsection" onSubmit={(event) => {
-    event.preventDefault(); if (busy) return;
-    setBusy(true); setSaved(false); setError(undefined);
-    void query<Preference>('/api/preferences', 'PUT', { language }, preferenceSchema).then((next) => {
-      setPreference(next); onDirty(false); setSaved(true); onSaved(next);
-    }).catch((failure: unknown) => setError(errorCode(failure))).finally(() => setBusy(false));
-  }}>
-    <h3 id="preferences-card-title">{t('preferences.title')}</h3>
-    <p className="help">{t('preferences.description')}</p>
-    {error && <p role="alert" className="notice error">{t(`common:errors.${error}`)}</p>}
-    {saved && <TransientStatus delay={8000}>{t(preference.menuSynced ? 'state.saved' : 'preferences.menuPending')}</TransientStatus>}
-    <MiuixSelect id="language-preference" value={language} disabled={busy} ariaLabel={t('preferences.language')} ariaDescribedBy="language-help" options={languagePreferences.map((value) => ({ value, label: t(`common:languages.${value}`) }))} onChange={(next) => { const nextLang = next as LanguagePreference; setLanguage(nextLang); onDirty(nextLang !== preference.language); setSaved(false); }} />
-    <p className="help" id="language-help">{t('preferences.languageHelp')}</p>
-    <div className="form-footer" data-dirty={dirty ? 'true' : undefined}>
-      <span className="help">{dirty ? t('state.unsaved') : ''}</span>
-      <div className="ai-pill-row">
-        {dirty && <button type="button" disabled={busy} onClick={() => { setLanguage(preference.language); onDirty(false); setSaved(false); setError(undefined); }}>{t('common:actions.cancel')}</button>}
-        <button className="primary" disabled={busy || (!dirty && preference.menuSynced)}>{t(busy ? 'common:actions.saving' : 'common:actions.save')}</button>
-      </div>
-    </div>
-  </form>;
 }

@@ -861,12 +861,16 @@
       "languageHint": "Language hint (optional)",
       "voice": "Voice name (optional)",
       "edgeVoiceHelp": "Leave empty to match chat language automatically (e.g. en-US-JennyNeural, zh-CN-XiaoxiaoNeural, ja-JP-NanamiNeural).",
-      "voiceHelp": "Leave empty to use the model default voice (recommended for Fish Audio; OpenAI defaults to alloy).",
+      "voiceHelp": "Fish Audio picks a random voice when empty — paste a 32-char voice ID from fish.audio to lock one. OpenAI defaults to alloy; Gemini uses names like Kore.",
       "speed": "Speed (0.5–2.0)",
       "presetRequired": "Select a model preset to bind first.",
       "source": "Provider / Endpoint Source",
       "customEndpoint": "Custom endpoint & API key (e.g. Groq / SiliconFlow)",
-      "providerHint": "Automatically reuses this provider’s Base URL, API key, and custom headers — just enter the model ID."
+      "providerHint": "Automatically reuses this provider’s Base URL, API key, and custom headers — just enter the model ID.",
+      "instructions": "Default tone / emotion instructions (optional)",
+      "instructionsPlaceholder": "e.g. Calm, restrained, gently curious delivery",
+      "instructionsHelp": "Guides vocal tone and emotion for Fish Audio S3 Pro, OpenAI, and Gemini TTS. The AI can also override it per message, and Fish Audio supports inline bracket cues like [soft tone] or [curious].",
+      "moreOptions": "Advanced options (language hint / speed / tone & emotion instructions)"
     }
   },
   "auth": {

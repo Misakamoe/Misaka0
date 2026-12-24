@@ -861,12 +861,16 @@
       "languageHint": "言語ヒント（任意）",
       "voice": "話者・ボイス名（任意）",
       "edgeVoiceHelp": "空欄時は会話言語に合わせて自動選択されます（例: ja-JP-NanamiNeural / zh-CN-XiaoxiaoNeural / en-US-JennyNeural）。",
-      "voiceHelp": "空欄時はモデルのデフォルト話者を使用します（Fish Audio などは空欄推奨、OpenAI は alloy）。",
+      "voiceHelp": "Fish Audio は空欄だと毎回ランダムな声になります。固定する場合は fish.audio の 32 文字ボイス ID を入力してください（OpenAI は alloy、Gemini は Kore 等）。",
       "speed": "読み上げ速度 (0.5–2.0)",
       "presetRequired": "紐付けるモデルプリセットを選択してください",
       "source": "プロバイダー / エンドポイント",
       "customEndpoint": "カスタム URL と API キーを手動入力（Groq / SiliconFlow など）",
-      "providerHint": "選択したプロバイダーの URL・API キー・カスタムヘッダーをそのまま再利用します。モデル ID のみ入力してください。"
+      "providerHint": "選択したプロバイダーの URL・API キー・カスタムヘッダーをそのまま再利用します。モデル ID のみ入力してください。",
+      "instructions": "デフォルトの口調・感情指示（任意）",
+      "instructionsPlaceholder": "例：落ち着いた、少し好奇心のある静かな口調",
+      "instructionsHelp": "Fish Audio S3 Pro / OpenAI / Gemini TTS の感情・口調を指定します。AI が音声ツールを使う際は文脈に応じて動的に指定でき、Fish Audio では [soft tone] や [curious] などのタグも使えます。",
+      "moreOptions": "詳細オプション（言語ヒント / 速度 / 口調・感情指示）"
     }
   },
   "auth": {

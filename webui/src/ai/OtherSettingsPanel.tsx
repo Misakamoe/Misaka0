@@ -49,6 +49,7 @@ export function OtherSettingsPanel({
   const initialTtsModel = initialTts?.model ?? '';
   const initialTtsVoice = initialTts?.voice ?? '';
   const initialTtsSpeed = initialTts?.speed ?? 1;
+  const initialTtsInstructions = initialTts?.instructions ?? '';
   const ttsCredRef = initialTts?.credentialRef ?? 'vault:speech-tts';
 
   const [busyPolicy, setBusyPolicy] = useState<AiBusyPolicy>(initialBusyPolicy);
@@ -75,6 +76,7 @@ export function OtherSettingsPanel({
   const [ttsModel, setTtsModel] = useState(initialTtsModel);
   const [ttsVoice, setTtsVoice] = useState(initialTtsVoice);
   const [ttsSpeed, setTtsSpeed] = useState(initialTtsSpeed);
+  const [ttsInstructions, setTtsInstructions] = useState(initialTtsInstructions);
   const [hasTypedTtsKey, setHasTypedTtsKey] = useState(false);
   const ttsKeyRef = useRef<HTMLInputElement>(null);
 
@@ -108,6 +110,7 @@ export function OtherSettingsPanel({
     || (ttsMode !== 'disabled' && (
       ttsPolicy !== initialTtsPolicy
       || ttsVoice.trim() !== initialTtsVoice
+      || ttsInstructions.trim() !== initialTtsInstructions
       || Math.abs(ttsSpeed - initialTtsSpeed) > 0.001
       || (ttsMode === 'preset' && ttsPresetId !== (initialTts?.presetId ?? ''))
       || (ttsMode === 'openai-compatible' && (
@@ -165,6 +168,7 @@ export function OtherSettingsPanel({
     const trimmedTtsUrl = ttsBaseUrl.trim();
     const trimmedTtsModel = ttsModel.trim();
     const trimmedTtsVoice = ttsVoice.trim();
+    const trimmedTtsInstructions = ttsInstructions.trim();
     const rawTtsKey = ttsKeyRef.current?.value.trim() ?? '';
     const clampedSpeed = Math.round(Math.max(0.5, Math.min(2.0, ttsSpeed)) * 100) / 100;
 
@@ -221,6 +225,7 @@ export function OtherSettingsPanel({
               replyPolicy: ttsPolicy,
               presetId: ttsPresetId,
               ...(trimmedTtsVoice ? { voice: trimmedTtsVoice } : {}),
+              ...(trimmedTtsInstructions ? { instructions: trimmedTtsInstructions } : {}),
             }
             : {
               mode: 'openai-compatible',
@@ -234,6 +239,7 @@ export function OtherSettingsPanel({
                 : { providerId: ttsProviderChoice }),
               ...(trimmedTtsVoice ? { voice: trimmedTtsVoice } : {}),
               ...(Math.abs(clampedSpeed - 1) > 0.001 ? { speed: clampedSpeed } : {}),
+              ...(trimmedTtsInstructions ? { instructions: trimmedTtsInstructions } : {}),
             },
     };
 
@@ -330,9 +336,14 @@ export function OtherSettingsPanel({
       </div>
     </div>
 
-    <div className="log-line" style={{ marginTop: 20 }}>
-      <h3>{t('ai.speech.title')}</h3>
-      <p className="help" style={{ marginBottom: 12 }}>{t('ai.speech.help')}</p>
+    <details className="log-line" style={{ marginTop: 20 }}>
+      <summary style={{ cursor: 'pointer', fontWeight: 620, fontSize: '.92rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+        <span>{t('ai.speech.title')}</span>
+        <span className="help mono" style={{ fontWeight: 400 }}>
+          STT: {sttMode === 'disabled' ? 'off' : sttMode} · TTS: {ttsMode === 'disabled' ? 'off' : ttsMode}
+        </span>
+      </summary>
+      <p className="help" style={{ marginTop: 10, marginBottom: 12 }}>{t('ai.speech.help')}</p>
 
       <div className="ai-form-grid">
         <div>
@@ -381,12 +392,6 @@ export function OtherSettingsPanel({
               onChange={event => setSttModel(event.target.value)} />
           </div>
         </>}
-        {sttMode !== 'disabled' && <div>
-          <label htmlFor="ai-speech-stt-lang">{t('ai.speech.languageHint')}</label>
-          <input id="ai-speech-stt-lang" type="text" value={sttLanguage} disabled={disabled}
-            placeholder="zh / en / ja"
-            onChange={event => setSttLanguage(event.target.value)} />
-        </div>}
       </div>
 
       <div className="ai-form-grid" style={{ marginTop: 16 }}>
@@ -453,13 +458,32 @@ export function OtherSettingsPanel({
             onChange={event => setTtsVoice(event.target.value)} />
           <p className="help" style={{ marginTop: 6 }}>{t(ttsMode === 'edge' ? 'ai.speech.edgeVoiceHelp' : 'ai.speech.voiceHelp')}</p>
         </div>}
-        {(ttsMode === 'edge' || ttsMode === 'openai-compatible') && <div>
-          <label htmlFor="ai-speech-tts-speed">{t('ai.speech.speed')}</label>
-          <input id="ai-speech-tts-speed" type="number" min={0.5} max={2} step={0.05} value={ttsSpeed} disabled={disabled}
-            onChange={event => { const val = Number(event.target.value); if (Number.isFinite(val)) setTtsSpeed(val); }} />
-        </div>}
       </div>
-    </div>
+
+      {(sttMode !== 'disabled' || ttsMode !== 'disabled') && <details style={{ marginTop: 14 }}>
+        <summary className="help" style={{ cursor: 'pointer' }}>{t('ai.speech.moreOptions')}</summary>
+        <div className="ai-form-grid" style={{ marginTop: 10 }}>
+          {sttMode !== 'disabled' && <div>
+            <label htmlFor="ai-speech-stt-lang">{t('ai.speech.languageHint')}</label>
+            <input id="ai-speech-stt-lang" type="text" value={sttLanguage} disabled={disabled}
+              placeholder="zh / en / ja"
+              onChange={event => setSttLanguage(event.target.value)} />
+          </div>}
+          {(ttsMode === 'edge' || ttsMode === 'openai-compatible') && <div>
+            <label htmlFor="ai-speech-tts-speed">{t('ai.speech.speed')}</label>
+            <input id="ai-speech-tts-speed" type="number" min={0.5} max={2} step={0.05} value={ttsSpeed} disabled={disabled}
+              onChange={event => { const val = Number(event.target.value); if (Number.isFinite(val)) setTtsSpeed(val); }} />
+          </div>}
+          {(ttsMode === 'openai-compatible' || ttsMode === 'preset') && <div>
+            <label htmlFor="ai-speech-tts-instructions">{t('ai.speech.instructions')}</label>
+            <input id="ai-speech-tts-instructions" type="text" maxLength={512} value={ttsInstructions} disabled={disabled}
+              placeholder={t('ai.speech.instructionsPlaceholder')}
+              onChange={event => setTtsInstructions(event.target.value)} />
+            <p className="help" style={{ marginTop: 6 }}>{t('ai.speech.instructionsHelp')}</p>
+          </div>}
+        </div>
+      </details>}
+    </details>
 
     <div className="log-line" style={{ marginTop: 20 }}>
       <h3>{t('ai.other.crossSessionTitle')}</h3>
@@ -520,6 +544,7 @@ export function OtherSettingsPanel({
           setTtsModel(initialTtsModel);
           setTtsVoice(initialTtsVoice);
           setTtsSpeed(initialTtsSpeed);
+          setTtsInstructions(initialTtsInstructions);
           if (ttsKeyRef.current) ttsKeyRef.current.value = '';
           setHasTypedTtsKey(false);
           setFormError(undefined);

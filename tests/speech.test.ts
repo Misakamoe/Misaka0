@@ -31,9 +31,10 @@ function createSilentWav(durationMs = 200, sampleRate = 16_000): Buffer {
 
 describe('speech utilities, Edge TTS, OpenAI-compatible STT/TTS, and ffmpeg transcoding', () => {
   it('cleans markdown for speech synthesis and respects language defaults', () => {
-    const cleaned = cleanTextForSpeech('## 标题\n**你好**，这是 `code` 和 [链接](https://example.com) https://raw.url\n```ts\nconst x = 1;\n```\n结尾。');
+    const cleaned = cleanTextForSpeech('## 标题\n[curious] **你好**，这是 `code` 和 [链接](https://example.com) https://raw.url\n```ts\nconst x = 1;\n```\n结尾。');
     expect(cleaned).not.toContain('```');
     expect(cleaned).not.toContain('https://');
+    expect(cleaned).toContain('[curious]');
     expect(cleaned).toContain('你好');
     expect(cleaned).toContain('链接');
     expect(defaultEdgeVoice('zh-CN')).toBe('zh-CN-XiaoxiaoNeural');
@@ -166,8 +167,8 @@ describe('speech utilities, Edge TTS, OpenAI-compatible STT/TTS, and ffmpeg tran
     expect(sttText).toBe('御坂网络测试');
 
     const ttsAudio = await synthesizeOpenAiCompatible(
-      '你好世界',
-      { baseUrl: 'https://openrouter.ai/api/v1', model: 'fish-audio/s3-pro:free', apiKey: 'sk-or-test' },
+      '[soft tone] 你好世界',
+      { baseUrl: 'https://openrouter.ai/api/v1', model: 'fish-audio/s3-pro:free', apiKey: 'sk-or-test', instructions: 'calm and gently curious' },
       AbortSignal.timeout(5000),
       {
         fetch: async (url, init) => {
@@ -175,6 +176,7 @@ describe('speech utilities, Edge TTS, OpenAI-compatible STT/TTS, and ffmpeg tran
           const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
           expect(body.model).toBe('fish-audio/s3-pro:free');
           expect(body.voice).toBeUndefined();
+          expect(body.instructions).toBe('calm and gently curious');
           return new Response(Buffer.from('ID3FISH'), {
             status: 200,
             headers: { 'content-type': 'audio/mpeg' },

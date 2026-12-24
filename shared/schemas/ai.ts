@@ -195,6 +195,7 @@ export const aiSpeechTtsSchema = z.strictObject({
   credentialRef: aiCredentialRefSchema.optional(),
   voice: z.string().min(1).max(128).regex(/^[A-Za-z0-9_.:-]+$/).optional(),
   speed: z.number().min(0.5).max(2.0).optional(),
+  instructions: z.string().max(512).optional(),
 });
 export const aiSpeechSettingsSchema = z.strictObject({
   stt: aiSpeechSttSchema.optional(),

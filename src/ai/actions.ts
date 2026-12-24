@@ -808,6 +808,7 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
     input: z.strictObject({
       text: z.string().min(1).max(2000),
       voice: z.string().min(1).max(128).regex(/^[A-Za-z0-9_.:-]+$/).optional(),
+      instructions: z.string().min(1).max(512).optional(),
     }),
     output: speechOutputSchema,
     permission: 'self',
@@ -816,7 +817,7 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
     effect: 'read',
     timeoutMs: 45_000,
     aiVisible: true,
-    aiDescription: 'Synthesize speech from text using the configured TTS engine (Edge TTS, preset, or OpenAI-compatible speech API) and send it as a native Telegram voice note to the current chat.',
+    aiDescription: 'Synthesize speech from text using the configured TTS engine (Edge TTS, preset, or OpenAI-compatible speech API) and send it as a native Telegram voice note to the current chat. Optionally pass `instructions` to guide emotion and vocal tone (e.g. calm, curious, warm, whispering).',
     execute: async (input, context) => speechOutputSchema.parse(await service.speakText(context, input)),
   });
   executor.register({

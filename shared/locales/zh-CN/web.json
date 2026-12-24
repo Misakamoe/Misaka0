@@ -861,12 +861,16 @@
       "languageHint": "语言提示（可选）",
       "voice": "音色名称（可选）",
       "edgeVoiceHelp": "留空将按对话语言自动选择（如 zh-CN-XiaoxiaoNeural / ja-JP-NanamiNeural / en-US-JennyNeural）",
-      "voiceHelp": "留空使用模型默认音色（Fish Audio 等模型留空即可，OpenAI 官方默认 alloy）",
+      "voiceHelp": "Fish Audio 留空会每次随机音色；如需固定音色请填 fish.audio 音色 ID（32 位字符）。OpenAI 默认 alloy，Gemini 如 Kore。",
       "speed": "语速 (0.5–2.0)",
       "presetRequired": "请先选择要绑定的模型预设",
       "source": "供应商 / 接口来源",
       "customEndpoint": "自定义独立地址与密钥（如 Groq / SiliconFlow）",
-      "providerHint": "自动复用该供应商的地址、API Key 与自定义请求头，只需填写模型 ID"
+      "providerHint": "自动复用该供应商的地址、API Key 与自定义请求头，只需填写模型 ID",
+      "instructions": "默认语气 / 情绪指令（可选）",
+      "instructionsPlaceholder": "例如：平静克制、略带好奇的少女声线",
+      "instructionsHelp": "用于 Fish Audio S3 Pro / OpenAI / Gemini TTS 控制整体情绪和语调；AI 主动发语音时也可按语境动态覆盖，Fish Audio 还支持在台词中使用 [soft tone] / [curious] 等标签。",
+      "moreOptions": "高级选项（语言提示 / 语速 / 语气与情绪指令）"
     }
   },
   "auth": {

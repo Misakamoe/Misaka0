@@ -2232,11 +2232,13 @@ export class AiService implements AiTelegramPort {
     text: string,
     language: 'zh-CN' | 'zh-TW' | 'en' | 'ja',
     signal: AbortSignal,
-    voiceOverride?: string,
+    overrides?: { voice?: string; instructions?: string },
   ): Promise<{ bytes: Uint8Array; mimeType: string; name: string; asVoice: boolean }> {
     const tts = settings.speech?.tts;
     if (!tts || tts.mode === 'disabled') throw new AppError('UNAVAILABLE');
     const { defaultEdgeVoice, synthesizeEdgeTts, synthesizeOpenAiCompatible, transcodeAudio } = await import('./speech.js');
+    const voiceOverride = overrides?.voice;
+    const effectiveInstructions = overrides?.instructions?.trim() || tts.instructions?.trim();
 
     let raw: { bytes: Uint8Array; mimeType: string };
     if (tts.mode === 'edge') {
@@ -2253,6 +2255,7 @@ export class AiService implements AiTelegramPort {
         apiKey: endpoint.apiKey,
         headers: endpoint.headers,
         speed: tts.speed,
+        ...(effectiveInstructions ? { instructions: effectiveInstructions } : {}),
       }, signal);
     } else {
       if (!tts.presetId) throw new AppError('UNAVAILABLE');
@@ -2265,7 +2268,9 @@ export class AiService implements AiTelegramPort {
       const profile = effectiveVoice ? { ...baseProfile, audioVoice: effectiveVoice } : baseProfile;
       const provider = this.options.provider ? this.options.provider(profile) : createAiProvider(profile);
       const generated = await provider.generate({
-        system: 'Read the user text aloud naturally and verbatim without adding extra commentary.',
+        system: effectiveInstructions
+          ? `Read the user text aloud naturally and verbatim without adding extra commentary. Delivery style: ${effectiveInstructions}`
+          : 'Read the user text aloud naturally and verbatim without adding extra commentary.',
         messages: [{ role: 'user', content: [{ type: 'text', text }] }],
         maxOutputTokens: Math.min(4096, targetPreset.budget.maxOutputTokens ?? 4096),
       }, { signal });
@@ -2280,13 +2285,20 @@ export class AiService implements AiTelegramPort {
     try {
       const ogg = await transcodeAudio(raw.bytes, raw.mimeType, 'ogg', signal);
       return { bytes: ogg.bytes, mimeType: 'audio/ogg', name: 'voice.ogg', asVoice: true };
-    } catch {
+    } catch (transcodeError) {
+      this.options.logger?.warn({
+        event: 'ai.tts.transcode_failed',
+        component: 'ai',
+        inputMime: raw.mimeType,
+        code: transcodeError instanceof AppError ? transcodeError.code : 'UNAVAILABLE',
+        ...(transcodeError instanceof Error && typeof transcodeError.cause === 'string' ? { detail: transcodeError.cause.slice(0, 200) } : {}),
+      });
       const ext = raw.mimeType === 'audio/mpeg' || raw.mimeType === 'audio/mp3' ? 'mp3' : 'wav';
       return { bytes: raw.bytes, mimeType: raw.mimeType === 'audio/mp3' ? 'audio/mpeg' : raw.mimeType, name: `voice.${ext}`, asVoice: false };
     }
   }
 
-  async speakText(context: InvocationContext, input: { text: string; voice?: string }): Promise<{
+  async speakText(context: InvocationContext, input: { text: string; voice?: string; instructions?: string }): Promise<{
     delivered: true;
     mimeType: string;
     size: number;
@@ -2305,7 +2317,7 @@ export class AiService implements AiTelegramPort {
       clean,
       active.checkpoint.actor.language,
       effective,
-      input.voice,
+      { voice: input.voice, instructions: input.instructions },
     );
     const sentId = await this.delivery.file(this.target(active), {
       name: synthesized.name,
@@ -3007,8 +3019,16 @@ export class AiService implements AiTelegramPort {
           .map(item => `- ${item.name}${item.allowedHosts?.length ? ` (allowed hosts: ${item.allowedHosts.join(', ')})` : ''}${item.description ? `: ${item.description}` : ''}`)
           .join('\n');
         const ttsReady = this.hasConfiguredTts(selection.snapshot.settings);
+        const ttsModelId = selection.snapshot.settings.speech?.tts?.model ?? '';
+        const isFishAudioTts = selection.snapshot.settings.speech?.tts?.mode === 'openai-compatible' && /fish-audio/i.test(ttsModelId);
         const discovered = (await this.executor!.discoverTools(this.context(active))).flatMap(({ id, description, inputSchema }) => {
-          if (id === 'ai.speech.speak' && !ttsReady) return [];
+          if (id === 'ai.speech.speak') {
+            if (!ttsReady) return [];
+            const extra = isFishAudioTts
+              ? ' The active Fish Audio TTS engine supports expressive delivery: pass tone guidance in `instructions` and/or sprinkle brief inline bracket expression cues inside `text` such as [soft tone], [curious], [happy], [sigh], [chuckling], or [whispering] when emotionally natural.'
+              : '';
+            return [{ id, description: `${description}${extra}`.slice(0, 2048), inputSchema }];
+          }
           if (id !== 'ai.preset.invoke') return [{ id, description, inputSchema }];
           if (!callableList.length) return [];
           const summary = callableList
