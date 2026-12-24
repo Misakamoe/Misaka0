@@ -22,6 +22,11 @@ export const telegram = window.Telegram?.WebApp?.initData ? window.Telegram.WebA
 
 const THEME_BG = '#02050b';
 const INSET_EVENTS = ['safeAreaChanged', 'contentSafeAreaChanged', 'fullscreenChanged', 'viewportChanged'] as const;
+const KEYBOARD_OPEN_SHRINK_PX = 100;
+const KEYBOARD_CLOSE_SHRINK_PX = 70;
+const KEYBOARD_PENDING_MS = 700;
+const KEYBOARD_BLUR_DELAY_MS = 120;
+const KEYBOARD_BLUR_SETTLE_MS = 450;
 
 const NON_TEXT_INPUT_TYPES = new Set([
   'checkbox', 'radio', 'file', 'button', 'submit', 'reset', 'range', 'color', 'hidden',
@@ -82,12 +87,43 @@ export function useTheme() {
 
     let baselineWidth = window.innerWidth;
     let baselineHeight = Math.max(window.innerHeight, window.visualViewport?.height ?? 0);
+    let lastPointerWasTouch = false;
+    let keyboardPending = false;
+    let keyboardConfirmed = false;
     let focusBlurTimer: number | undefined;
+    let pendingTimer: number | undefined;
+    let blurSettleTimer: number | undefined;
     const scrollTimers: number[] = [];
+
+    function isLikelySoftKeyboard(): boolean {
+      return lastPointerWasTouch || Boolean(window.matchMedia?.('(pointer: coarse)').matches);
+    }
 
     function clearScrollTimers() {
       while (scrollTimers.length) {
         window.clearTimeout(scrollTimers.pop());
+      }
+    }
+
+    function clearPendingTimer() {
+      if (pendingTimer !== undefined) {
+        window.clearTimeout(pendingTimer);
+        pendingTimer = undefined;
+      }
+    }
+
+    function clearBlurSettleTimer() {
+      if (blurSettleTimer !== undefined) {
+        window.clearTimeout(blurSettleTimer);
+        blurSettleTimer = undefined;
+      }
+    }
+
+    function setKeyboardAttr(open: boolean) {
+      if (open) {
+        document.documentElement.dataset.keyboard = 'open';
+      } else {
+        delete document.documentElement.dataset.keyboard;
       }
     }
 
@@ -102,13 +138,26 @@ export function useTheme() {
       }, 360));
     }
 
-    function updateBaseline() {
-      if (Math.abs(window.innerWidth - baselineWidth) > 40) {
+    function updateBaseline(forceReset = false) {
+      const measured = Math.max(window.innerHeight, window.visualViewport?.height ?? 0);
+      if (forceReset || Math.abs(window.innerWidth - baselineWidth) > 40) {
         baselineWidth = window.innerWidth;
-        baselineHeight = Math.max(window.innerHeight, window.visualViewport?.height ?? 0);
+        baselineHeight = measured;
       } else {
-        baselineHeight = Math.max(baselineHeight, window.innerHeight, window.visualViewport?.height ?? 0);
+        baselineHeight = Math.max(baselineHeight, measured);
       }
+    }
+
+    function beginPendingKeyboard() {
+      clearBlurSettleTimer();
+      if (keyboardConfirmed) return;
+      keyboardPending = true;
+      clearPendingTimer();
+      pendingTimer = window.setTimeout(() => {
+        pendingTimer = undefined;
+        keyboardPending = false;
+        syncKeyboardState();
+      }, KEYBOARD_PENDING_MS);
     }
 
     function syncKeyboardState() {
@@ -116,12 +165,33 @@ export function useTheme() {
       const active = document.activeElement;
       const focused = isTextEntryElement(active);
       const height = currentViewportHeight();
-      const shrunk = baselineHeight - height > 100;
-      if (focused && shrunk) {
-        document.documentElement.dataset.keyboard = 'open';
-      } else {
-        delete document.documentElement.dataset.keyboard;
+      const delta = baselineHeight - height;
+      const shrunk = keyboardConfirmed
+        ? delta > KEYBOARD_CLOSE_SHRINK_PX
+        : delta > KEYBOARD_OPEN_SHRINK_PX;
+
+      if (shrunk && (focused || keyboardConfirmed || keyboardPending)) {
+        keyboardConfirmed = true;
+        keyboardPending = false;
+        clearPendingTimer();
+        if (focused) clearBlurSettleTimer();
+        setKeyboardAttr(true);
+        return;
       }
+
+      keyboardConfirmed = false;
+      if (focused && keyboardPending) {
+        setKeyboardAttr(true);
+      } else {
+        keyboardPending = false;
+        clearPendingTimer();
+        clearBlurSettleTimer();
+        setKeyboardAttr(false);
+      }
+    }
+
+    function onPointerDown(event: PointerEvent) {
+      lastPointerWasTouch = event.pointerType === 'touch' || event.pointerType === 'pen';
     }
 
     function onFocusIn(event: FocusEvent) {
@@ -129,9 +199,15 @@ export function useTheme() {
         window.clearTimeout(focusBlurTimer);
         focusBlurTimer = undefined;
       }
+      clearBlurSettleTimer();
       if (!isTextEntryElement(event.target)) {
+        keyboardPending = false;
+        clearPendingTimer();
         syncKeyboardState();
         return;
+      }
+      if (isLikelySoftKeyboard()) {
+        beginPendingKeyboard();
       }
       syncKeyboardState();
       if (isNarrowOrTouchViewport()) {
@@ -139,12 +215,41 @@ export function useTheme() {
       }
     }
 
+    function onClick(event: MouseEvent) {
+      if (
+        isLikelySoftKeyboard()
+        && isTextEntryElement(event.target)
+        && document.activeElement === event.target
+        && document.documentElement.dataset.keyboard !== 'open'
+      ) {
+        beginPendingKeyboard();
+        syncKeyboardState();
+        if (isNarrowOrTouchViewport()) {
+          scheduleScroll(event.target);
+        }
+      }
+    }
+
     function onFocusOut() {
       if (focusBlurTimer !== undefined) window.clearTimeout(focusBlurTimer);
       focusBlurTimer = window.setTimeout(() => {
         focusBlurTimer = undefined;
+        if (isTextEntryElement(document.activeElement)) return;
+        keyboardPending = false;
+        clearPendingTimer();
         syncKeyboardState();
-      }, 120);
+        if (keyboardConfirmed) {
+          clearBlurSettleTimer();
+          blurSettleTimer = window.setTimeout(() => {
+            blurSettleTimer = undefined;
+            if (!isTextEntryElement(document.activeElement)) {
+              updateBaseline(true);
+              keyboardConfirmed = false;
+              setKeyboardAttr(false);
+            }
+          }, KEYBOARD_BLUR_SETTLE_MS);
+        }
+      }, KEYBOARD_BLUR_DELAY_MS);
     }
 
     function onViewportChange() {
@@ -159,6 +264,13 @@ export function useTheme() {
       }
     }
 
+    function onFullscreenChanged() {
+      if (!isTextEntryElement(document.activeElement) && !keyboardConfirmed) {
+        updateBaseline(true);
+      }
+      sync();
+    }
+
     function sync() {
       document.documentElement.dataset.theme = 'dark';
       for (const side of ['top', 'right', 'bottom', 'left'] as const) {
@@ -169,20 +281,30 @@ export function useTheme() {
     }
 
     sync();
+    document.addEventListener('pointerdown', onPointerDown, { passive: true, capture: true });
     document.addEventListener('focusin', onFocusIn);
     document.addEventListener('focusout', onFocusOut);
+    document.addEventListener('click', onClick, true);
     window.addEventListener('resize', onViewportChange);
     window.visualViewport?.addEventListener('resize', onViewportChange);
-    for (const event of INSET_EVENTS) telegram?.onEvent(event, sync);
+    for (const event of INSET_EVENTS) {
+      telegram?.onEvent(event, event === 'fullscreenChanged' ? onFullscreenChanged : sync);
+    }
     return () => {
       clearScrollTimers();
+      clearPendingTimer();
+      clearBlurSettleTimer();
       if (focusBlurTimer !== undefined) window.clearTimeout(focusBlurTimer);
-      delete document.documentElement.dataset.keyboard;
+      setKeyboardAttr(false);
+      document.removeEventListener('pointerdown', onPointerDown, true);
       document.removeEventListener('focusin', onFocusIn);
       document.removeEventListener('focusout', onFocusOut);
+      document.removeEventListener('click', onClick, true);
       window.removeEventListener('resize', onViewportChange);
       window.visualViewport?.removeEventListener('resize', onViewportChange);
-      for (const event of INSET_EVENTS) telegram?.offEvent(event, sync);
+      for (const event of INSET_EVENTS) {
+        telegram?.offEvent(event, event === 'fullscreenChanged' ? onFullscreenChanged : sync);
+      }
     };
   }, []);
 }

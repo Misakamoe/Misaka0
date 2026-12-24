@@ -2263,6 +2263,11 @@ describe('search readiness, accounting and real model roundtrips', () => {
         expect(names.has(`action_${createHash('sha256').update('core.status').digest('hex').slice(0, 56)}`)).toBe(false);
         expect(names.has(`action_${createHash('sha256').update('alias.list').digest('hex').slice(0, 56)}`)).toBe(false);
         expect(names.has(`action_${createHash('sha256').update('ai.tools.load').digest('hex').slice(0, 56)}`)).toBe(true);
+        const byName = new Map((req.tools ?? []).map(t => [t.name, t.description]));
+        expect(byName.get(`action_${createHash('sha256').update('ai.memory.read').digest('hex').slice(0, 56)}`)).toMatch(/^\[ai\.memory\.read\] /);
+        expect(byName.get(`action_${createHash('sha256').update('ai.memory.forget').digest('hex').slice(0, 56)}`)).toMatch(/^\[ai\.memory\.forget\] /);
+        expect(byName.get(`action_${createHash('sha256').update('ai.tools.load').digest('hex').slice(0, 56)}`)).toMatch(/^\[ai\.tools\.load\] /);
+        expect(req.system).toContain('ai.memory.read, ai.memory.propose, ai.memory.revise, and ai.memory.forget');
         return calls(req, [{ action: 'ai.tools.load', arguments: { tools: ['core.status'], query: 'alias' } }]);
       })
       .mockImplementationOnce(async req => {

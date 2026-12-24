@@ -302,6 +302,14 @@ async function downloadGeneratedImage(rawUrl: string, signal: AbortSignal, netwo
 
 function providerToolName(id: string): string { return `action_${createHash('sha256').update(id).digest('hex').slice(0, 56)}`; }
 
+function providerToolDescription(id: string, description: string): string {
+  const tag = `[${id}]`;
+  const trimmed = description.trim();
+  if (!trimmed || trimmed === id) return tag;
+  if (trimmed.startsWith(`${tag} `) || trimmed === tag) return trimmed.slice(0, 2048);
+  return `${tag} ${trimmed}`.slice(0, 2048);
+}
+
 function summarizeDeferredTool(description: string): string {
   const singleLine = description.replace(/\s+/g, ' ').trim();
   const match = /^(.+?\.)(?:\s|$)/.exec(singleLine);
@@ -3012,7 +3020,7 @@ export class AiService implements AiTelegramPort {
           }
         }
         const memoryGuidance = active.scope.ownerId
-          ? `Memory files: you may freely read, create, update, or delete this user's personal memory files (scope="user") via ai.memory.* tools without confirmation.${isPrivateAdmin ? ` Global memory files (scope="global") are pre-injected for this superadmin session; ${selection.snapshot.settings.memory?.allowDirectGlobalEdit ? 'direct editing of global memory is currently enabled.' : 'editing global memory requires superadmin confirmation.'}` : ''}\n`
+          ? `Memory files: you may freely read, create, update, or delete this user's personal memory files (scope="user") via ai.memory.read, ai.memory.propose, ai.memory.revise, and ai.memory.forget without confirmation.${isPrivateAdmin ? ` Global memory files (scope="global") are pre-injected for this superadmin session; ${selection.snapshot.settings.memory?.allowDirectGlobalEdit ? 'direct editing of global memory is currently enabled.' : 'editing global memory requires superadmin confirmation.'}` : ''}\n`
           : '';
         const enabledProviderIds = new Set(selection.snapshot.settings.providers.filter(p => p.enabled).map(p => p.id));
         const callableList = selection.preset.tools.includes('ai.preset.invoke')
@@ -3416,7 +3424,11 @@ export class AiService implements AiTelegramPort {
         let partialReasoning = '';
         const toolDefinitions = resolveActiveTools();
         const toolNames = new Map(toolDefinitions.map(tool => [providerToolName(tool.id), tool.id]));
-        const tools = toolDefinitions.map(tool => ({ name: providerToolName(tool.id), description: tool.description, inputSchema: tool.inputSchema }));
+        const tools = toolDefinitions.map(tool => ({
+          name: providerToolName(tool.id),
+          description: providerToolDescription(tool.id, tool.description),
+          inputSchema: tool.inputSchema,
+        }));
         if (toolNames.size !== toolDefinitions.length) throw new AppError('INTERNAL_ERROR');
         const overheadBytes = Buffer.byteLength(JSON.stringify({ system: prefix.system, tools }));
         const protocolOverhead = Math.ceil(overheadBytes * 1.15) + 2048;

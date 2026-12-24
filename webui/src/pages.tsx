@@ -302,17 +302,7 @@ export function StatusPage({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: st
 
       <div className={`bento-card bento-tile ${data.lastApiError ? 'bento-accent-danger' : 'bento-accent-goggle'}`}>
         <div className="bento-tile-head">
-          <span className="bento-label-group">
-            <span className="bento-label">{t('status.lastError')}</span>
-            {data.lastApiError && (
-              <span
-                className="bento-sub mono bento-tile-time"
-                title={formatDateTime(data.lastApiError.at, i18n.language, resolvedZone, { timeStyle: 'medium' })}
-              >
-                {formatDateTime(data.lastApiError.at, i18n.language, resolvedZone, { timeStyle: 'medium' })}
-              </span>
-            )}
-          </span>
+          <span className="bento-label">{t('status.lastError')}</span>
           <span className="bento-icon" aria-hidden="true">
             {data.lastApiError
               ? <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="10" cy="10" r="7" /><path d="M10 6.5v4.2M10 13.5h.01" /></svg>
@@ -330,6 +320,11 @@ export function StatusPage({ timeZone = DEFAULT_BOT_TIME_ZONE }: { timeZone?: st
             </>
             : t('status.none')}
         </div>
+        {data.lastApiError && (
+          <div className="bento-sub mono" title={t(`common:errors.${data.lastApiError.code}`, { defaultValue: data.lastApiError.code })}>
+            {formatDateTime(data.lastApiError.at, i18n.language, resolvedZone, { timeStyle: 'medium' })}
+          </div>
+        )}
       </div>
 
       {data.ai && <div className="bento-card bento-tile bento-full bento-accent-orange bento-railgun">

@@ -112,20 +112,6 @@
   justify-content: space-between;
   gap: 10px;
 }
-.bento-label-group {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  min-width: 0;
-  overflow: hidden;
-}
-.bento-label-group .bento-label { flex-shrink: 0; }
-.bento-tile-time {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .bento-icon {
   width: 30px;
   height: 30px;
@@ -1154,6 +1140,7 @@ input[type='file']::file-selector-button:hover {
 .ai-card-head > .ai-overview-actions,
 .ai-card-head > .button-row { flex: 0 0 auto; flex-wrap: nowrap; white-space: nowrap; }
 .ai-card-title h3 { margin: 0; font-size: .96rem; font-weight: 620; }
+.ai-card-title strong { min-width: 0; overflow-wrap: anywhere; }
 .ai-card-meta { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: .8rem; color: var(--muted); overflow-wrap: anywhere; }
 
 .ai-pill-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -1314,7 +1301,9 @@ dialog::backdrop {
   html[data-keyboard='open'] .sidebar {
     transform: translateY(150%);
     opacity: 0;
+    visibility: hidden;
     pointer-events: none;
+    transition: none;
   }
   .sidebar .brand, .sidebar-caption, .sidebar-bottom { display: none; }
   nav {
@@ -1373,7 +1362,6 @@ dialog::backdrop {
   }
   html[data-keyboard='open'] .form-footer[data-dirty='true'] {
     position: static;
-    max-width: none;
     box-shadow: none;
   }
   .form-footer[data-dirty='true'] button {
@@ -1459,8 +1447,8 @@ dialog::backdrop {
     flex-wrap: wrap;
     align-items: flex-start;
   }
-  .ai-card-head > .ai-overview-actions,
-  .ai-card-head > .button-row {
+  .ai-card-head > .ai-overview-actions:has(> button:nth-child(2)),
+  .ai-card-head > .button-row:has(> button:nth-child(2)) {
     width: 100%;
     flex-wrap: wrap;
     white-space: normal;
