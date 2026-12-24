@@ -433,43 +433,6 @@
   color: var(--text);
   box-shadow: inset 0 1px 0 rgba(240, 250, 255, .32), 0 0 16px var(--accent-soft);
 }
-button.primary,
-.button.primary {
-  background: linear-gradient(135deg, var(--accent-soft), rgba(255, 255, 255, .12));
-  border-color: var(--glass-border);
-  color: var(--text);
-  box-shadow: inset 0 1px 0 rgba(238, 250, 255, .32), 0 0 14px var(--accent-soft);
-}
-button.primary:hover:not(:disabled),
-.button.primary:hover {
-  background: linear-gradient(135deg, rgba(62, 168, 255, .28), rgba(104, 232, 255, .18));
-  border-color: var(--accent-hi);
-  color: #ffffff;
-  box-shadow: inset 0 1px 0 rgba(246, 252, 255, .44), 0 0 20px rgba(62, 168, 255, .32);
-}
-button.danger,
-.button.danger {
-  background: linear-gradient(135deg, rgba(240, 108, 108, .26), rgba(255, 255, 255, .08));
-  border-color: rgba(240, 108, 108, .55);
-  color: #ffd6d6;
-  box-shadow: inset 0 1px 0 rgba(255, 224, 224, .26), 0 0 14px rgba(240, 108, 108, .22);
-}
-button.danger:hover:not(:disabled),
-.button.danger:hover {
-  background: linear-gradient(135deg, rgba(240, 108, 108, .42), rgba(255, 160, 160, .18));
-  border-color: #ff9c9c;
-  color: #ffffff;
-}
-button.danger-text {
-  color: var(--danger);
-  border-color: rgba(240, 108, 108, .36);
-  background: var(--danger-soft);
-}
-button.danger-text:hover:not(:disabled) {
-  background: linear-gradient(135deg, rgba(240, 108, 108, .34), rgba(255, 255, 255, .08));
-  color: #ffffff;
-  border-color: rgba(255, 168, 168, .65);
-}
 
 input:not([type='checkbox']):not([type='file']),
 select,

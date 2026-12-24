@@ -139,7 +139,7 @@ export interface ActionDefinition<I, O> {
   execute: (input: I, context: InvocationContext) => Promise<O> | O;
 }
 
-export interface TelegramEffects {
+interface TelegramEffects {
   describeGroup(chatId: number, signal: AbortSignal): Promise<{ title: string; present: boolean; chatType?: 'group' | 'supergroup' | 'channel' }>;
   describeSubject?(subjectId: number, signal: AbortSignal): Promise<{ name?: string; username?: string } | null>;
   notifyGroup(chatId: number, event: 'authorized' | 'revoked', language: Locale, signal: AbortSignal): Promise<boolean>;
@@ -150,7 +150,7 @@ export interface TelegramEffects {
   updateBotSettings?(input: TelegramBotSettingsUpdate, signal: AbortSignal): Promise<TelegramBotSettings>;
 }
 
-export interface AuditRecord {
+interface AuditRecord {
   actorId: number;
   actionId: string;
   source: InvocationSource;
@@ -229,7 +229,7 @@ interface Execution {
 }
 
 const MAX_ACTION_BYTES = 262_144;
-const CONTROL_ACTIONS = new Set(['ai.run.stop', 'ai.run.status', 'ai.admin.disable', 'ai.admin.runs.stop', 'sticker.cancel', 'relay.cancel', 'relay.contact.status', 'core.status', 'core.logs.export', 'moderation.settings.update', 'moderation.resume', 'shuo.cancel', 'shuo.status']);
+const CONTROL_ACTIONS = new Set(['ai.run.stop', 'ai.admin.disable', 'sticker.cancel', 'relay.cancel', 'relay.contact.status', 'core.status', 'core.logs.export', 'moderation.settings.update', 'moderation.resume', 'shuo.cancel', 'shuo.status']);
 function canonical(value: unknown, depth = 0, budget = { nodes: 0, bytes: 0 }): string {
   if (++budget.nodes > 16_384 || depth > 24) throw new AppError('INVALID_OUTPUT');
   if (typeof value === 'string') budget.bytes += Buffer.byteLength(value);
@@ -414,7 +414,7 @@ export class ActionExecutor {
       else if (['alias', 'rss', 'rate', 'weather', 'sticker', 'subconv', 'relay', 'shuo', 'remind', 'emby', 'sauce', 'mail'].includes(root)) group = root;
       else if (action.id === 'ai.search' || action.id === 'ai.fetch') group = 'search';
       else if (action.id.startsWith('ai.memory.')) group = 'memory';
-      else if (action.id.startsWith('ai.automation') || action.id.startsWith('ai.jobs')) group = 'automation';
+      else if (action.id.startsWith('ai.automation')) group = 'automation';
       else if (action.id.startsWith('ai.skills.')) group = 'skills';
       else if (action.id.startsWith('ai.mcp.')) group = 'mcp';
       else if (root === 'sandbox') group = 'sandbox';
@@ -581,7 +581,7 @@ export class ActionExecutor {
     if (action.permission === 'superadmin' && !this.isSuperadmin(context)) throw new AppError('FORBIDDEN');
     if (context.source === 'ai') this.services.aiPolicy?.authorize(context, action.id, action.effect);
     if (scope === 'group' && !this.services.access.isAllowed(context.chat.id)
-      && !['ai.run.stop', 'ai.run.status'].includes(action.id)
+      && action.id !== 'ai.run.stop'
       && !(action.id === 'groups.authorize' && this.isSuperadmin(context) && context.source === 'telegram')) throw new AppError('FORBIDDEN');
   }
 

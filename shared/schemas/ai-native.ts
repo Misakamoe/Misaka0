@@ -7,7 +7,7 @@ export const stickerSourcesSchema = z.strictObject({ items: z.array(z.strictObje
   source: stickerSourceSchema, kind: z.enum(['single', 'pack']), sourceKind: stickerKindSchema.optional(), expiresAt: z.iso.datetime(),
 })).max(8) });
 
-export const subconvSourceRefSchema = z.string().regex(/^[a-f0-9]{24}$/);
+const subconvSourceRefSchema = z.string().regex(/^[a-f0-9]{24}$/);
 export const subconvSourcesSchema = z.strictObject({ items: z.array(z.strictObject({
   sourceRef: subconvSourceRefSchema, sourceCount: z.number().int().min(1).max(16), expiresAt: z.iso.datetime(),
 })).max(8) });

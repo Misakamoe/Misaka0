@@ -41,8 +41,8 @@ export interface ExtensionHttpResponse {
   headers: Readonly<Record<string, string | undefined>>;
   body: unknown;
 }
-export type ExtensionHttpTransport = (request: ExtensionHttpRequest) => Promise<ExtensionHttpResponse>;
-export type ExtensionSseTransport = (request: ExtensionSseRequest, onEvent: (event: { event: string; data: string }) => void) => Promise<void>;
+type ExtensionHttpTransport = (request: ExtensionHttpRequest) => Promise<ExtensionHttpResponse>;
+type ExtensionSseTransport = (request: ExtensionSseRequest, onEvent: (event: { event: string; data: string }) => void) => Promise<void>;
 
 const FORBIDDEN_CUSTOM_HEADERS = new Set(['host', 'content-length', 'transfer-encoding', 'connection', 'cookie', 'content-type', 'accept-encoding']);
 
@@ -185,14 +185,14 @@ export interface ReviewedStdioMcpProfile {
   policyBinding: string;
 }
 type McpProfile = ReviewedMcpProfile | ReviewedStdioMcpProfile;
-export interface McpTool { name: string; description?: string; inputSchema: Record<string, unknown>; outputSchema?: Record<string, unknown> }
-export interface McpDiscovery {
+interface McpTool { name: string; description?: string; inputSchema: Record<string, unknown>; outputSchema?: Record<string, unknown> }
+interface McpDiscovery {
   digest: string;
   tools: McpTool[];
 
   review: { initialized: Record<string, unknown>; tools: Record<string, unknown>[]; listingMetadata: Record<string, unknown>[] };
 }
-export interface McpResult {
+interface McpResult {
   isError: boolean;
   content: ({ type: 'text'; text: string } | { type: 'resource'; reference: string })[];
 }
@@ -275,7 +275,7 @@ function matchesSchema(value: unknown, schema: Record<string, unknown>, budget =
   return true;
 }
 
-export function validateExtensionEndpoint(profile: { url: string; approvedOrigin: string; credentialRef?: string }, allowQuery = false): void {
+function validateExtensionEndpoint(profile: { url: string; approvedOrigin: string; credentialRef?: string }, allowQuery = false): void {
   try {
     const url = new URL(profile.url);
     const origin = new URL(profile.approvedOrigin);

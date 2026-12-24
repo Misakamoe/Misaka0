@@ -30,7 +30,7 @@ export function normalizePublicUrl(input: string): string {
   } catch { throw new NetworkError('UNSAFE_URL'); }
 }
 export interface NetworkResponse { status: number; headers: IncomingHttpHeaders; body: Readable }
-export interface NetworkRequestOptions { addresses: LookupAddress[]; headers: Record<string, string>; signal: AbortSignal; method?: 'GET' | 'POST'; body?: Buffer }
+interface NetworkRequestOptions { addresses: LookupAddress[]; headers: Record<string, string>; signal: AbortSignal; method?: 'GET' | 'POST'; body?: Buffer }
 export type NetworkTransport = (url: URL, options: NetworkRequestOptions) => Promise<NetworkResponse>;
 export const networkGet: NetworkTransport = (url, options) => new Promise((resolve, reject) => {
   const request = (url.protocol === 'https:' ? httpsRequest : httpRequest)(url, {

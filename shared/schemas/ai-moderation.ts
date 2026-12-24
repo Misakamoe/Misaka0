@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { aiCredentialRefSchema, aiJsonValueSchema } from './ai.js';
+import { aiCredentialRefSchema, aiJsonValueSchema, aiProtocolSchema } from './ai.js';
 
 const integer = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const id = z.string().regex(/^[A-Za-z0-9_.:-]{1,128}$/);
@@ -16,7 +16,7 @@ export const aiStatelessTaskSchema = z.strictObject({
 export type AiStatelessTask = z.infer<typeof aiStatelessTaskSchema>;
 
 export const aiModerationFileSchema = z.strictObject({ version: z.literal(1),
-  protocol: z.enum(['openai-responses', 'openai-chat-completions', 'anthropic-messages', 'google-generate-content']),
+  protocol: aiProtocolSchema,
   origin: z.string().max(2048), basePath: z.string().max(256), id: z.string().max(128), mimeType: z.string().max(128),
   bytes: integer.min(1).max(1_048_576), expiresAt: integer.positive(), providerExpiresAt: integer.positive().nullable(),
   scope: z.string().regex(/^[a-f0-9]{64}$/), signature: z.string().regex(/^[a-f0-9]{64}$/),

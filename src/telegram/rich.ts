@@ -1,4 +1,4 @@
-import type { InlineKeyboardMarkup, InputRichBlockButtons, InputRichBlockParagraph, InputRichBlockPullQuotation, MessageEntity, RichMessageButton, RichText } from 'grammy/types';
+import type { InlineKeyboardMarkup, InputRichBlockButtons, InputRichBlockParagraph, InputRichBlockPullQuotation, MessageEntity, RichBlockTableCell, RichMessageButton, RichText } from 'grammy/types';
 import { AppError } from '../errors.js';
 
 export function commandEntities(text: string, offset = 0): MessageEntity[] {
@@ -215,6 +215,27 @@ export function richInlineText(source: string): { nodes: RichText[]; hasCommand:
 
 export function noticeBlock(text: RichText, credit?: string): InputRichBlockPullQuotation {
   return { type: 'pullquote', text, ...(credit ? { credit } : {}) };
+}
+
+export function richTableCell(
+  text: RichText,
+  header = false,
+  align: RichBlockTableCell['align'] = 'left',
+): RichBlockTableCell {
+  return { text, align, valign: 'top', ...(header ? { is_header: true as const } : {}) };
+}
+
+export function joinRichText(values: readonly RichText[], options?: { skipEmpty?: boolean; emptyValue?: '' | [] }): RichText {
+  const result: RichText[] = [];
+  const skipEmpty = options?.skipEmpty ?? false;
+  const append = (value: RichText) => {
+    if (Array.isArray(value)) { value.forEach(append); return; }
+    const last = result.at(-1);
+    if (typeof last === 'string' && typeof value === 'string') result[result.length - 1] = last + value;
+    else if (!skipEmpty || value !== '') result.push(value);
+  };
+  values.forEach(append);
+  return result.length === 1 ? result[0]! : result.length ? result : (options?.emptyValue ?? '');
 }
 
 export function usageContent(source: string): { blocks: InputRichBlockParagraph[]; skip_entity_detection: boolean } {

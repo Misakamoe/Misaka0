@@ -619,12 +619,6 @@
       "protocol": "Protocol",
       "baseUrl": "Base URL"
     },
-    "options": {
-      "openai-responses": "OpenAI Responses",
-      "anthropic-messages": "Anthropic Messages",
-      "google-generate-content": "Google Gemini",
-      "openai-chat-completions": "OpenAI Chat Completions"
-    },
     "memory": {
       "title": "Memory",
       "add": "New file",

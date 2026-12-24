@@ -9,7 +9,7 @@ const CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
 const TMP_ORPHAN_TTL_MS = 60 * 60 * 1000;
 const MAX_SINGLE_FILE_BYTES = 10 * 1024 * 1024;
 
-export interface AiMediaCacheOptions {
+interface AiMediaCacheOptions {
   ttlMs?: number;
   maxBytes?: number;
   now?: () => number;

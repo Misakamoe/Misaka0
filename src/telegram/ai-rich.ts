@@ -2,7 +2,7 @@ import type { InputRichMessageWithoutUpload, RichText } from 'grammy/types';
 import { parser, RuleType, type MarkdownToJSX } from 'markdown-to-jsx/markdown';
 import { aiOutputTextLimits } from '../../shared/schemas/ai.js';
 import { AppError } from '../errors.js';
-import { safeEmail, safeUrl, scanInlineEntities } from './rich.js';
+import { joinRichText, safeEmail, safeUrl, scanInlineEntities } from './rich.js';
 
 type Blocks = NonNullable<InputRichMessageWithoutUpload['blocks']>;
 type AnswerContent = { blocks: Blocks; skip_entity_detection: boolean };
@@ -651,17 +651,7 @@ export function aiAnswerContent(text: string, onFallback?: (reason: string) => v
     blocks += blockCount;
     if (depth > 12 || nodes > 2048 || blocks > 480) throw new Error('Literal fallback');
   };
-  const joined = (parts: RichText[]): RichText => {
-    const result: RichText[] = [];
-    const append = (part: RichText) => {
-      if (Array.isArray(part)) { part.forEach(append); return; }
-      const last = result.at(-1);
-      if (typeof part === 'string' && typeof last === 'string') result[result.length - 1] = last + part;
-      else result.push(part);
-    };
-    parts.forEach(append);
-    return result.length === 1 ? result[0]! : result.length ? result : '';
-  };
+  const joined = (parts: RichText[]): RichText => joinRichText(parts);
 
   const expandInlineEntities = (value: string, depth: number, insideLink: boolean): RichText => {
     if (insideLink || (!value.includes('@') && !value.includes('/') && !value.includes(':'))) return leaf(value);

@@ -28,7 +28,6 @@ export function TransientStatus({
 }) {
   const [visible, setVisible] = useState(true);
   const timeoutMs = delay ?? (variant === 'error' ? 7500 : 5000);
-  const contentKey = typeof children === 'string' ? children : undefined;
 
   useEffect(() => {
     setVisible(true);
@@ -39,9 +38,9 @@ export function TransientStatus({
       onDismiss?.();
     }, timeoutMs);
     return () => window.clearTimeout(timer);
-  }, [contentKey, children, timeoutMs, variant, onDismiss]);
+  }, [children, timeoutMs, variant, onDismiss]);
 
-  if (!visible || typeof document === 'undefined') return null;
+  if (!visible) return null;
 
   return createPortal(
     <div

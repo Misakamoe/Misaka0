@@ -1,18 +1,18 @@
 import { z } from 'zod';
-import { revisionSchema, userIdSchema } from './index.js';
+import { revisionSchema, secretSourceSchema, userIdSchema } from './index.js';
 
 export const MAIL_DOMAIN_RE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i;
 export const MAIL_LOCAL_PART_RE = /^[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?$/i;
 
-export const mailDomainSchema = z.string().trim().min(3).max(253)
+const mailDomainSchema = z.string().trim().min(3).max(253)
   .regex(MAIL_DOMAIN_RE);
 
-export const mailLocalPartSchema = z.string().trim().min(1).max(64)
+const mailLocalPartSchema = z.string().trim().min(1).max(64)
   .regex(MAIL_LOCAL_PART_RE);
 
-export const mailboxIdSchema = z.string().regex(/^[a-f0-9]{12}$/);
-export const mailMessageIdSchema = z.string().regex(/^[a-f0-9]{16}$/);
-export const mailboxKindSchema = z.enum(['permanent', 'temporary']);
+const mailboxIdSchema = z.string().regex(/^[a-f0-9]{12}$/);
+const mailMessageIdSchema = z.string().regex(/^[a-f0-9]{16}$/);
+const mailboxKindSchema = z.enum(['permanent', 'temporary']);
 export type MailboxKind = z.infer<typeof mailboxKindSchema>;
 
 export const mailConfigViewSchema = z.strictObject({
@@ -25,7 +25,7 @@ export const mailConfigViewSchema = z.strictObject({
   maxMessagesPerMailbox: z.number().int().min(5).max(500),
   notifyByDefault: z.boolean(),
   hasWebhookSecret: z.boolean(),
-  webhookSecretSource: z.enum(['saved', 'env', 'none']).optional(),
+  webhookSecretSource: secretSourceSchema.optional(),
   webhookUrl: z.string().max(512).optional(),
 });
 export type MailConfigView = z.infer<typeof mailConfigViewSchema>;
@@ -58,7 +58,7 @@ export const mailDocumentSchema = z.strictObject({
 });
 export type MailDocument = z.infer<typeof mailDocumentSchema>;
 
-export const mailAttachmentMetaSchema = z.strictObject({
+const mailAttachmentMetaSchema = z.strictObject({
   filename: z.string().max(255),
   mimeType: z.string().max(128),
   size: z.number().int().nonnegative(),
@@ -122,7 +122,7 @@ export const mailboxDeleteResultSchema = z.strictObject({
 });
 export type MailboxDeleteResult = z.infer<typeof mailboxDeleteResultSchema>;
 
-export const mailMessageSummarySchema = z.strictObject({
+const mailMessageSummarySchema = z.strictObject({
   id: mailMessageIdSchema,
   mailboxId: mailboxIdSchema,
   mailboxAddress: z.string().min(3).max(254),

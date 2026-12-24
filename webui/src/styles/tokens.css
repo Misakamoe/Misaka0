@@ -27,9 +27,7 @@
   --chestnut: #8db4d8;
   --chestnut-soft: rgba(62, 168, 255, .14);
   --badge-gold: #f0c46c;
-  --shadow-sm: 0 8px 24px rgba(0, 0, 0, .48);
   --shadow-md: 0 14px 36px rgba(0, 0, 0, .58);
-  --shadow: 0 18px 46px rgba(0, 0, 0, .68);
   --shadow-lg: 0 24px 60px rgba(0, 0, 0, .78);
   --backdrop: rgba(2, 5, 11, .72);
   --topbar-bg: rgba(5, 11, 20, .74);
@@ -41,7 +39,6 @@
   --glass-border: rgba(178, 224, 255, .42);
   --glass-border-hover: rgba(184, 226, 255, .74);
   --glass-outline: rgba(152, 202, 242, .32);
-  --glass-shadow: 0 18px 48px rgba(0, 0, 0, .76), 0 0 22px rgba(62, 168, 255, .16);
   --glass-rim: inset 0 1px 0 rgba(232, 248, 255, .36);
   --inset-input: inset 0 1.5px 4px rgba(0, 0, 0, .44);
   --bevel-btn: inset 0 1px 0 rgba(216, 240, 255, .14), 0 4px 14px rgba(0, 0, 0, .36);
@@ -119,7 +116,6 @@ body { margin: 0; min-width: 320px; background: var(--bg); color: var(--text); -
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: none;
-  -webkit-overflow-scrolling: touch;
 }
 a { color: var(--accent-hi); text-underline-offset: 3px; -webkit-tap-highlight-color: transparent; }
 button, input, select, textarea { font: inherit; }

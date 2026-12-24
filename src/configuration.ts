@@ -5,7 +5,7 @@ import {
   type CoreSettings, type LanguagePreference, type Locale, type McpServerConfig, type McpServerMode,
   type McpServerStored, type McpServerUpdateInput, type McpServerUpdateResult, type Preference, type SettingsSnapshot,
 } from '../shared/schemas/index.js';
-import { normalizeLanguage } from './i18n.js';
+import { negotiateLocale } from '../shared/locales/normalize.js';
 import { JsonDocument, type JsonStorage } from './storage.js';
 
 const settingsFileSchema = z.strictObject({
@@ -23,9 +23,9 @@ function sha256Hex(value: string): string {
   return createHash('sha256').update(value, 'utf8').digest('hex');
 }
 
-function hashEqual(leftHex: string, rightHex: string): boolean {
-  const left = Buffer.from(leftHex, 'utf8');
-  const right = Buffer.from(rightHex, 'utf8');
+export function secretEqual(a: string, b: string): boolean {
+  const left = Buffer.from(a, 'utf8');
+  const right = Buffer.from(b, 'utf8');
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
@@ -56,7 +56,7 @@ export class ConfigurationService {
 
   resolveLanguage(userId: number, hint?: string): Locale {
     const choice = this.preferencesFile.snapshot().users[String(userId)]?.language;
-    return choice && choice !== 'auto' ? choice : normalizeLanguage(hint) ?? this.settings().effective.defaultLanguage;
+    return choice && choice !== 'auto' ? choice : negotiateLocale(hint) ?? this.settings().effective.defaultLanguage;
   }
 
   getPreference(userId: number, hint?: string): Preference {
@@ -120,7 +120,7 @@ export class ConfigurationService {
     if (!authHeader || !authHeader.startsWith('Bearer ')) return { ok: false, reason: 'unauthorized' };
     const token = authHeader.slice(7).trim();
     if (!token || token.length > 256) return { ok: false, reason: 'unauthorized' };
-    if (!hashEqual(sha256Hex(token), stored.tokenHash)) return { ok: false, reason: 'unauthorized' };
+    if (!secretEqual(sha256Hex(token), stored.tokenHash)) return { ok: false, reason: 'unauthorized' };
     return { ok: true, mode: stored.mode };
   }
 }

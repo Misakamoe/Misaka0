@@ -604,7 +604,7 @@ describe('real AI service and Action executor boundary', () => {
     for (const foreign of [bob(), group(), invocation({ actorId: 3, botId: 999, chat: { id: 3, type: 'private' } })]) {
       expect(await f.executor.execute(foreign, 'ai.conversations.history', { id: privateTicket.conversationId })).toMatchObject({ error: { code: 'NOT_FOUND' } });
     }
-    expect(await f.executor.execute(group(4), 'ai.run.status', { runId: first.runId })).toMatchObject({ error: { code: 'NOT_FOUND' } });
+    expect(() => f.ai.runView(group(4), first.runId)).toThrow('NOT_FOUND');
     expect(() => invocation({ actorId: 4, chat: { id: 3, type: 'private' } })).toThrow('FORBIDDEN');
   });
 
@@ -675,7 +675,7 @@ describe('AI approvals and uncertain outcomes', () => {
     f.store.updateSettings({ ...snapshot.settings, deniedUserIds: [3] }, snapshot.revision);
     expect(await f.executor.execute(alice(), 'ai.run.confirm', { runId: ticket.runId, token: confirmation.token })).toHaveProperty('error');
     expect(await f.executor.confirm(alice(), confirmation.token)).toHaveProperty('error'); expect(native).not.toHaveBeenCalled();
-    expect(data(await f.executor.execute(alice(), 'ai.run.status', { runId: ticket.runId }))).toMatchObject({ state: 'waiting-approval' });
+    expect(f.ai.runView(alice(), ticket.runId)).toMatchObject({ state: 'waiting-approval' });
     expect(data(await f.executor.execute(alice(), 'ai.run.stop', { runId: ticket.runId }))).toEqual({ stopped: 1 });
     let exported = '';
     f.delivery.file.mockImplementation(async (_target, file) => { if (file.path) exported = await readFile(file.path, 'utf8'); });
@@ -709,7 +709,7 @@ describe('AI approvals and uncertain outcomes', () => {
     f.generate.mockImplementation(async request => calls(request, [{ action: 'fixture.write' }]));
     const ticket = await start(f, group()); await settled(f, ticket.runId, group(), 'waiting-approval');
     await f.access.revoke(-100, 1, f.access.snapshot().revision);
-    expect(data(await f.executor.execute(group(), 'ai.run.status', { runId: ticket.runId }))).toMatchObject({ state: 'waiting-approval' });
+    expect(f.ai.runView(group(), ticket.runId)).toMatchObject({ state: 'waiting-approval' });
     expect(await f.executor.execute(group(4), 'ai.run.stop', { runId: ticket.runId })).toMatchObject({ error: { code: 'NOT_FOUND' } });
     expect(data(await f.executor.execute(group(), 'ai.run.stop', { runId: ticket.runId }))).toEqual({ stopped: 1 });
     expect(await f.executor.execute(group(), 'ai.run.start', { text: 'no admission' })).toHaveProperty('error');

@@ -94,8 +94,8 @@ export function detectHardwareProfile(): HardwareProfile {
   return profile;
 }
 
-export type ResourceKind = 'agent' | 'heavy';
-export interface ResourceLease { release(): void }
+type ResourceKind = 'agent' | 'heavy';
+interface ResourceLease { release(): void }
 
 interface Waiter {
   maxConcurrent: number;

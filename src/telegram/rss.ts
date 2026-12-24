@@ -8,6 +8,7 @@ import { feedContentFormatSchema, isValidFeedContentFormat, type FeedContentBloc
 import { RSS_IMAGES_PER_MESSAGE, RssDeliveryError, type RssOptions } from '../modules/rss.js';
 import type { ResourcePolicy } from '../resources.js';
 import { telegramSignal, type ApiHealth } from './effects.js';
+import { richTableCell } from './rich.js';
 
 const PREVIEW_LENGTH = 120;
 const PHOTO_REPAIR_TIMEOUT_MS = 20_000;
@@ -135,7 +136,7 @@ function formattedBody(entry: FeedEntry, links: readonly FeedLink[], images: rea
         return [{ type: 'table', is_bordered: true, is_compact: true,
           cells: block.cells.map(row => Array.from({ length: columns }, (_, index) => {
             const cell = row[index];
-            return { text: cell ? text(cell) : '', align: cell?.align ?? 'left', valign: 'top', ...(cell?.header ? { is_header: true as const } : {}) };
+            return richTableCell(cell ? text(cell) : '', Boolean(cell?.header), cell?.align ?? 'left');
           })),
         }];
       }

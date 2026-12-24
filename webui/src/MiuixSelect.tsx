@@ -127,7 +127,7 @@ export function MiuixSelect({
     }
   }
 
-  const menu = open && typeof document !== 'undefined' ? createPortal(
+  const menu = open ? createPortal(
     <ul
       ref={menuRef}
       id={listId}

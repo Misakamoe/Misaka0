@@ -91,7 +91,7 @@ export function approvedHttpsOrigin(input: string): string {
     return url.origin;
   } catch { throw new AiProtocolError('UNSAFE_URL', undefined, false); }
 }
-export interface SseEvent { event: string; data: string }
+interface SseEvent { event: string; data: string }
 export async function* parseSse(chunks: AsyncIterable<Uint8Array>, limits: Pick<ProtocolLimits, 'responseBytes' | 'eventBytes' | 'events'>): AsyncGenerator<SseEvent> {
   const decoder = new TextDecoder('utf-8', { fatal: true });
   const queue: SseEvent[] = [];
@@ -133,16 +133,16 @@ export async function* parseSse(chunks: AsyncIterable<Uint8Array>, limits: Pick<
     throw new AiProtocolError('INVALID_RESPONSE', undefined, 'unknown', 'sse_parse');
   }
 }
-export interface AiHttpRequest { addresses: LookupAddress[]; headers: Record<string, string>; body: Buffer; signal: AbortSignal; method: 'POST' | 'GET' | 'DELETE' }
+interface AiHttpRequest { addresses: LookupAddress[]; headers: Record<string, string>; body: Buffer; signal: AbortSignal; method: 'POST' | 'GET' | 'DELETE' }
 export type AiHttpTransport = (url: URL, options: AiHttpRequest) => Promise<NetworkResponse>;
 export interface AiTransportDependencies {
   request?: AiHttpTransport;
   lookup?: (hostname: string, signal: AbortSignal) => Promise<LookupAddress[]>;
   onDiagnostic?: (event: { stage: string; host: string; httpStatus?: number; code: string; detail?: string; attempt?: number; delayMs?: number; durationMs?: number }) => void;
 }
-export type MultipartPart = { name: string; value: string } | { name: string; filename: string; mimeType: string; bytes: Uint8Array };
-export interface AiPostRequest { origin: string; path: string; headers: Record<string, string>; body?: unknown; multipart?: readonly MultipartPart[]; allowCustomHeaders?: boolean }
-export interface AiPostOptions { signal: AbortSignal; limits?: Partial<ProtocolLimits>; onEvent?: (event: SseEvent) => void | Promise<void> }
+type MultipartPart = { name: string; value: string } | { name: string; filename: string; mimeType: string; bytes: Uint8Array };
+interface AiPostRequest { origin: string; path: string; headers: Record<string, string>; body?: unknown; multipart?: readonly MultipartPart[]; allowCustomHeaders?: boolean }
+interface AiPostOptions { signal: AbortSignal; limits?: Partial<ProtocolLimits>; onEvent?: (event: SseEvent) => void | Promise<void> }
 export interface AiRequest extends AiPostRequest { method: 'POST' | 'GET' | 'DELETE'; raw?: Uint8Array; contentType?: string; headersOnly?: boolean; mcp?: boolean; mcpSsePost?: boolean; responseType?: 'json' | 'bytes' }
 export interface AiResponse { status: number; headers: NetworkResponse['headers']; value: unknown }
 export interface AiTransport {

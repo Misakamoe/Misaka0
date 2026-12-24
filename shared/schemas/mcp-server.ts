@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const mcpServerModeSchema = z.enum(['readonly', 'readwrite']);
+const mcpServerModeSchema = z.enum(['readonly', 'readwrite']);
 export type McpServerMode = z.infer<typeof mcpServerModeSchema>;
 
 export const mcpServerStoredSchema = z.strictObject({

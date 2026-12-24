@@ -174,7 +174,7 @@ describe('env secret injection and chat-based configuration', () => {
     expect(shuo.settings()).toMatchObject({ credentialReady: true, tokenSource: 'saved' });
 
     await confirmAiAction('sandbox.config.update', { revision: 0, provider: 'sprites', enabled: true, sandboxName: 'devbox', timeoutMs: 30_000, requireConfirmation: true, token: 'spr_secret_token_123456' });
-    expect(sandbox.config()).toMatchObject({ enabled: true, sandboxName: 'devbox', hasToken: true });
+    expect(sandbox.config()).toMatchObject({ enabled: true, spritesProfile: { name: 'devbox', hasToken: true } });
 
     const nonAdminAi = createInvocation({ actorId: 99, botId: 12345, source: 'ai', chat: { id: 99, type: 'private' }, language: 'en', aiRunId: 'run_2' });
     expect((await executor.execute(nonAdminAi, 'weather.provider.set', { revision: 1, openMeteo: false })).status).toBe('rejected');

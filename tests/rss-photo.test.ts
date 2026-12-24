@@ -5,7 +5,7 @@ import { GrammyError, InputFile, type Bot } from 'grammy';
 import sharp from 'sharp';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRssPhotoFetcher, fetchRssPhoto, type FeedTransport } from '../src/modules/rss-feed.js';
-import { createRssPhotoPreparer, inspectRssPhoto, prepareRssPhoto, RSS_PHOTO_MAX_INPUT_PIXELS, RSS_PHOTO_MAX_REPAIR_BYTES } from '../src/modules/rss-photo.js';
+import { createRssPhotoPreparer, inspectRssPhoto, RSS_PHOTO_MAX_INPUT_PIXELS, RSS_PHOTO_MAX_REPAIR_BYTES } from '../src/modules/rss-photo.js';
 import { ResourcePolicy } from '../src/resources.js';
 import { createRssSender } from '../src/telegram/rss.js';
 
@@ -21,16 +21,15 @@ const prepare = async (source: Buffer, caller = signal(), maxBytes?: number) => 
 afterEach(() => { vi.mocked(fork).mockReset(); vi.mocked(fetchRssPhoto).mockReset(); vi.restoreAllMocks(); });
 
 describe('RSS photo repair', () => {
-  it('repairs through the factory and exported defaults without policy overrides', async () => {
+  it('repairs through the factory defaults without policy overrides', async () => {
     const source = await fixture();
     vi.mocked(fetchRssPhoto).mockResolvedValue(source);
-    for (const run of [createRssPhotoPreparer(), prepareRssPhoto]) {
-      const result = await run(url, signal());
-      expect(result.sourceBytes).toBe(source.length);
-      expect(await sharp(result.data).metadata()).toMatchObject({ width: 60, height: 40, format: 'jpeg' });
-    }
-    expect(fetchRssPhoto).toHaveBeenCalledTimes(2);
-    expect(fork).toHaveBeenCalledTimes(2);
+    const run = createRssPhotoPreparer();
+    const result = await run(url, signal());
+    expect(result.sourceBytes).toBe(source.length);
+    expect(await sharp(result.data).metadata()).toMatchObject({ width: 60, height: 40, format: 'jpeg' });
+    expect(fetchRssPhoto).toHaveBeenCalledTimes(1);
+    expect(fork).toHaveBeenCalledTimes(1);
   });
 
   it('uses the injected shared heavy lane without a separate default allowance', async () => {

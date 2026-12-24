@@ -5,7 +5,7 @@ export const STICKER_CONVERT_TIMEOUT_MS = 120_000;
 
 export const stickerKindSchema = z.enum(['static', 'animated', 'video']);
 export const stickerFormatSchema = z.enum(['original', 'png', 'jpg', 'webp', 'gif']);
-export const stickerDeliverySchema = z.enum(['media', 'file']);
+const stickerDeliverySchema = z.enum(['media', 'file']);
 export const stickerSourceSchema = z.string().regex(/^[a-f0-9]{24}$/);
 export const stickerSetNameSchema = z.string().regex(/^[A-Za-z0-9_]{1,64}$/);
 export const stickerInspectInputSchema = z.strictObject({ source: stickerSourceSchema });

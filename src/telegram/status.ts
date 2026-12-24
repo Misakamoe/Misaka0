@@ -1,8 +1,9 @@
-import type { InputRichMessage, RichText } from 'grammy/types';
+import type { InputRichMessage } from 'grammy/types';
 import type { Locale, RuntimeStatus } from '../../shared/schemas/index.js';
 import { formatDateTime, resolveBotTimeZone } from '../../shared/time.js';
 import { translator } from '../i18n.js';
 import { plainValue } from './effects.js';
+import { richTableCell as cell } from './rich.js';
 
 function formatUptime(seconds: number): string {
   const total = Math.max(0, Math.floor(seconds));
@@ -21,12 +22,6 @@ function formatUptime(seconds: number): string {
 export function statusMessage(status: RuntimeStatus, language: Locale): InputRichMessage {
   const t = translator(language);
   const r = (key: string, parameters?: Record<string, unknown>) => t(`common:resources.${key}`, parameters);
-  const cell = (text: RichText, header = false) => ({
-    text,
-    align: 'left' as const,
-    valign: 'top' as const,
-    ...(header ? { is_header: true as const } : {}),
-  });
 
   const blocks: InputRichMessage['blocks'] = [
     { type: 'paragraph', text: { type: 'bold', text: t('bot:statsTable.title') } },

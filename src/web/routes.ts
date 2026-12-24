@@ -14,8 +14,9 @@ import { translator } from '../i18n.js';
 import { mailInboundPayloadSchema } from '../../shared/schemas/mail.js';
 import { resolveBotTimeZone } from '../../shared/time.js';
 import { createInvocation } from '../actions.js';
+import { secretEqual } from '../configuration.js';
 import { AppError, httpStatus } from '../errors.js';
-import { LOGIN_COOKIE, SESSION_COOKIE, authFailureDetail, authFailureStage, secretEqual, type Session, type WebAuth } from './auth.js';
+import { LOGIN_COOKIE, SESSION_COOKIE, authFailureDetail, authFailureStage, type Session, type WebAuth } from './auth.js';
 import { registerMcpServerRoutes } from './mcp-server.js';
 import type { WebDependencies } from './server.js';
 
@@ -175,6 +176,8 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     ['/api/rss/recommendations', 'rss.recommendations', { chatId: 'neg' }],
     ['/api/ai/admin/conversations', 'ai.admin.conversations.list', { offset: 'nonneg', limit: 'pos' }],
     ['/api/ai/admin/memories', 'ai.admin.memories.list', { after: 'nonneg', limit: 'pos' }],
+    ['/api/ai/admin/automations', 'ai.admin.automations.list', { after: 'nonneg' }],
+    ['/api/relay/contacts', 'relay.contacts.list', { page: 'nonneg' }],
     ['/api/groups', 'groups.list', { page: 'nonneg' }],
     ['/api/rss', 'rss.list', { page: 'nonneg', chatId: 'neg' }],
     ['/api/remind', 'remind.list', { page: 'nonneg' }],
@@ -186,11 +189,6 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     const parts = typeof raw === 'string' && raw.trim() ? raw.split(',').map(v => v.trim()).filter(Boolean) : [];
     const ids = parts.map(v => (/^-?[1-9]\d*$/.test(v) ? Number(v) : NaN));
     return sendResult(reply, await deps.executor.execute(context(request), 'ai.admin.subjects.resolve', { ids }));
-  });
-  app.get('/api/ai/admin/automations', async (request, reply) => {
-    const query = request.query as Record<string, unknown>;
-    const input = query.after === undefined ? {} : { after: typeof query.after === 'string' && intPatterns.nonneg.test(query.after) ? Number(query.after) : NaN };
-    return sendResult(reply, await deps.executor.execute(context(request), 'ai.admin.automations.list', input));
   });
   for (const [method, path, action] of [
     ['PUT', '/api/groups', 'groups.authorize'], ['POST', '/api/groups/revoke', 'groups.revoke'],
@@ -276,17 +274,9 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     });
   });
 
-  app.get('/api/relay/contacts', async (request, reply) => {
-    const query = request.query as Record<string, unknown>;
-    const rawPage = query.page;
-    const input = rawPage === undefined ? {} : { page: typeof rawPage === 'string' && /^\d+$/.test(rawPage) ? Number(rawPage) : NaN };
-    return sendResult(reply, await deps.executor.execute(context(request), 'relay.contacts.list', input));
-  });
   app.get('/api/relay/contacts/:id/history', async (request, reply) => {
     const { id } = request.params as { id: string };
-    const query = request.query as Record<string, unknown>;
-    const rawPage = query.page;
-    const input = rawPage === undefined ? { id } : { id, page: typeof rawPage === 'string' && /^\d+$/.test(rawPage) ? Number(rawPage) : NaN };
+    const input = { ...coerceQueryInts(request.query, { page: 'nonneg' }), id };
     return sendResult(reply, await deps.executor.execute(context(request), 'relay.contacts.history', input));
   });
   for (const [method, path, action] of [

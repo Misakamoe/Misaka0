@@ -1,5 +1,6 @@
 import type { InputRichMessageWithoutUpload, RichBlockTableCell, RichText } from 'grammy/types';
 import { parseShuoHtml, type ShuoElement, type ShuoNode } from '../modules/shuo-content.js';
+import { joinRichText } from './rich.js';
 
 type Blocks = NonNullable<InputRichMessageWithoutUpload['blocks']>;
 const styles = new Map<string, 'bold' | 'italic' | 'underline' | 'strikethrough' | 'marked' | 'subscript' | 'superscript'>([
@@ -21,17 +22,7 @@ export function shuoContentPreview(html: string): { blocks: Blocks; skip_entity_
     if (characters > 32_768) throw new LiteralPreview();
     return value;
   };
-  const joined = (values: RichText[]): RichText => {
-    const result: RichText[] = [];
-    const append = (value: RichText) => {
-      if (Array.isArray(value)) { value.forEach(append); return; }
-      const previous = result.at(-1);
-      if (typeof previous === 'string' && typeof value === 'string') result[result.length - 1] = previous + value;
-      else if (value !== '') result.push(value);
-    };
-    values.forEach(append);
-    return result.length === 1 ? result[0]! : result;
-  };
+  const joined = (values: RichText[]): RichText => joinRichText(values, { skipEmpty: true, emptyValue: [] });
   const literal = (children: ShuoNode[]): string => children.map(node => {
     if (typeof node === 'string') return node;
     if (node.tag === 'br') return '\n';

@@ -5,7 +5,7 @@ import type { LocalStdioPort } from './mcp.js';
 const MAX_MESSAGE_BYTES = 256 * 1024;
 const SAFE_BASE_ENV_KEYS = ['PATH', 'HOME', 'USER', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LC_ALL', 'NODE_ENV', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY'] as const;
 
-export interface CommandStdioOptions {
+interface CommandStdioOptions {
   command: string;
   args: readonly string[];
   env: Readonly<Record<string, string>>;

@@ -5,13 +5,18 @@ const id = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_.-]{0,63}$/);
 const tool = z.string().regex(/^[a-zA-Z0-9_.:-]{1,128}$/);
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const unique = <T>(items: T[]) => new Set(items).size === items.length;
-const endpoint = z.string().max(2048).refine(value => {
+export const aiCredentialRefSchema = z.string().regex(/^(?:env|vault):[A-Za-z][A-Za-z0-9_.-]{0,63}$/);
+export const aiEndpointSchema = z.string().max(2048).refine(value => {
   try {
     const url = new URL(value);
-    return value.startsWith('https://') && !/[\s\\\p{Cc}]/u.test(value) && !url.username && !url.password && !url.search && !url.hash;
+    return /^https:\/\//.test(value) && !/[\s\\\p{Cc}]/u.test(value)
+      && !url.username && !url.password && !url.search && !url.hash && Boolean(url.hostname);
   } catch { return false; }
-});
-const origin = endpoint.refine(value => { try { return new URL(value).origin === value; } catch { return false; } });
+}, { message: 'INVALID_INPUT' });
+export const aiOriginSchema = aiEndpointSchema.refine(value => {
+  try { return new URL(value).origin === value; } catch { return false; }
+}, { message: 'INVALID_INPUT' });
+export const forbiddenCustomHeaders = new Set(['host', 'content-length', 'transfer-encoding', 'connection', 'cookie', 'content-type', 'accept-encoding']);
 const approvedEndpoint = (value: { endpoint: string; allowedOrigins: string[] }) => {
   try { return value.allowedOrigins[0] === new URL(value.endpoint).origin; } catch { return false; }
 };
@@ -25,7 +30,7 @@ export const aiExtensionScopeSchema = z.strictObject({
 }).refine(scope => scope.audience.kind !== 'private' || scope.audience.userId === scope.ownerId);
 export type AiExtensionScope = z.infer<typeof aiExtensionScopeSchema>;
 
-const headerKey = z.string().regex(/^[A-Za-z0-9-]{1,64}$/).refine(name => !['host', 'content-length', 'transfer-encoding', 'connection', 'cookie', 'content-type', 'accept-encoding'].includes(name.toLowerCase()));
+const headerKey = z.string().regex(/^[A-Za-z0-9-]{1,64}$/).refine(name => !forbiddenCustomHeaders.has(name.toLowerCase()));
 const headerValue = z.string().max(4096).refine(value => /^[\x20-\x7e]*$/.test(value));
 const envKey = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/);
 const envValue = z.string().max(4096).refine(value => !value.includes('\0'));
@@ -45,9 +50,9 @@ const remote = {
   transport: z.enum(['http', 'sse', 'stdio']).optional(),
   note: z.string().max(512).optional(),
   timeoutSeconds: z.number().int().min(5).max(120).optional(),
-  endpoint: endpoint.optional(),
-  allowedOrigins: z.array(origin).length(1).optional(),
-  credentialRef: z.string().regex(/^(?:env|vault):[A-Za-z][A-Za-z0-9_.-]{0,63}$/).optional(),
+  endpoint: aiEndpointSchema.optional(),
+  allowedOrigins: z.array(aiOriginSchema).length(1).optional(),
+  credentialRef: aiCredentialRefSchema.optional(),
   credentialAuthority: z.enum(['service', 'owner']).optional(),
   headers: z.record(headerKey, headerValue).refine(obj => Object.keys(obj).length <= 16).optional(),
   command: z.string().trim().min(1).max(256).refine(value => !/[\0\r\n]/.test(value)).optional(),
@@ -71,7 +76,7 @@ export const aiMcpSettingSchema = z.strictObject({
 });
 export type AiMcpSetting = z.infer<typeof aiMcpSettingSchema>;
 
-export const aiSkillUploadFileSchema = z.strictObject({
+const aiSkillUploadFileSchema = z.strictObject({
   path: z.string().max(240).regex(/^(?!.*(?:^|\/)\.\.(?:\/|$))(?!\/)[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+){0,5}$/),
   text: z.string().max(32_768),
 });

@@ -281,12 +281,6 @@ input[type='checkbox']:focus-visible {
   padding: 6px;
   list-style: none;
   z-index: 140;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--glass-border);
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: saturate(180%) blur(32px);
-  backdrop-filter: saturate(180%) blur(32px);
-  box-shadow: var(--glass-shadow);
 }
 .miuix-select-menu li { margin: 0; }
 .miuix-select-option {
@@ -321,8 +315,6 @@ input[type='checkbox']:focus-visible {
   transform: none;
 }
 .miuix-select-option.selected {
-  background: var(--accent-soft);
-  color: var(--accent-hi);
   font-weight: 620;
 }
 .miuix-select-check { flex-shrink: 0; color: var(--accent-hi); }

@@ -94,7 +94,6 @@ function fixture(dedicated = false) {
     isReply: vi.fn((_ctx, id) => ownedReplies.has(id)), attachTelegram: (value, fetchFile) => { delivery = value; download = fetchFile; } };
   const execute = vi.fn(async (_ctx: InvocationContext, action: string, _input: unknown): Promise<ActionResult> => {
     if (action === 'ai.run.start') return success({ runId: 'run-1', conversationId: 'conversation-1' });
-    if (action === 'ai.run.status') return success({ runId: 'run-1', state: 'running' });
     if (action.endsWith('.list')) return success({ items: [], nextCursor: null });
     if (action === 'core.info') return success({ runtime: 'grammy', version: 'offline', moduleCount: 7, aiAvailable: true });
     if (action === 'alias.list') return success({ aliases: {}, revision: 0 });

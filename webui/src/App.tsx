@@ -160,8 +160,17 @@ export function App() {
     setDirtyMap({});
   }, []);
 
-  const bindPaneToolbar = useCallback((target: Page, element: HTMLDivElement | null) => {
-    setPaneToolbars(current => (current[target] === element ? current : { ...current, [target]: element }));
+  const paneToolbarRefs = useMemo(() => {
+    const make = (target: Page) => (element: HTMLDivElement | null) => {
+      setPaneToolbars(current => (current[target] === element ? current : { ...current, [target]: element }));
+    };
+    return {
+      status: make('status'),
+      groups: make('groups'),
+      ai: make('ai'),
+      modules: make('modules'),
+      settings: make('settings'),
+    };
   }, []);
 
   const scrollPagerTo = useCallback((target: Page, behavior: ScrollBehavior = 'smooth') => {
@@ -423,7 +432,7 @@ export function App() {
                 <main className="main-content">
                   <div className="term-eyebrow-row">
                     <div className="term-eyebrow mono" aria-hidden="true">{pageHeaders[item]}</div>
-                    {tgFullscreen && <div className="page-actions page-actions-inline" ref={el => bindPaneToolbar(item, el)} />}
+                    {tgFullscreen && <div className="page-actions page-actions-inline" ref={paneToolbarRefs[item]} />}
                   </div>
                   {isMounted ? (
                     <>

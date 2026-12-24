@@ -33,7 +33,7 @@ export const NATIVE_IMAGE_MIMES = new Set([
   'image/gif',
 ]);
 
-export const SUPPORTED_AUDIO_MIMES = new Set([
+const SUPPORTED_AUDIO_MIMES = new Set([
   'audio/ogg',
   'audio/mpeg',
   'audio/mp4',

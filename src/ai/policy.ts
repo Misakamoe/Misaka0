@@ -61,7 +61,7 @@ export function aiPolicyDependencies(context: Pick<InvocationContext, 'actorId' 
   const subject = kind === 'private' ? context.actorId : context.chat.id;
   const keys = ['enabled', `denied:${context.actorId}`];
 
-  if (/^ai\.(?:conversations\.|memory\.(?:remember|update|delete|list)$)/.test(actionId)) return keys;
+  if (/^ai\.(?:conversations\.|memory\.(?:delete|list)$)/.test(actionId)) return keys;
   keys.push('limits');
   const grant = kind === 'private'
     ? settings.grants.find(item => item.kind === 'private' && item.subjectId === subject)

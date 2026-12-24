@@ -1,11 +1,11 @@
 import { z } from 'zod';
-import { revisionSchema } from './index.js';
+import { revisionSchema, secretSourceSchema } from './index.js';
 
 export const SHUO_SOURCE_MAX_CHARS = 16_384;
 export const SHUO_REMOTE_MAX_BYTES = 1_048_576;
 export const SHUO_HTML_MAX_BYTES = 131_072;
 export const shuoShaSchema = z.string().regex(/^[a-f0-9]{40}$/);
-export const shuoIdSchema = z.uuid();
+const shuoIdSchema = z.uuid();
 const indexSchema = z.number().int().min(0).max(1999);
 const repositorySchema = z.string().max(200).regex(/^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99})?$/);
 const branchSchema = z.string().max(200).regex(/^(?!HEAD$|refs\/)(?!.*(?:\.\.|@\{|\/\.|\.lock(?:\/|$)))(?!@?$)[A-Za-z0-9_][A-Za-z0-9_./-]*(?<![./])$|^$/);
@@ -22,7 +22,7 @@ export function shuoDefaults(): ShuoSettings {
 export const shuoSettingsSnapshotSchema = z.strictObject({
   revision: revisionSchema, saved: shuoSettingsSchema, effective: shuoSettingsSchema, requiresRestart: z.literal(false),
   credentialReady: z.boolean().optional(),
-  tokenSource: z.enum(['saved', 'env', 'none']).optional(),
+  tokenSource: secretSourceSchema.optional(),
 });
 export const shuoSettingsUpdateSchema = z.strictObject({
   revision: revisionSchema,
@@ -31,18 +31,18 @@ export const shuoSettingsUpdateSchema = z.strictObject({
   clearGithubToken: z.boolean().optional(),
 });
 export const shuoTargetSchema = z.strictObject({ repository: repositorySchema, branch: branchSchema, path: pathSchema });
-export const shuoTagsSchema = z.array(z.string().min(1).max(64)).max(32);
+const shuoTagsSchema = z.array(z.string().min(1).max(64)).max(32);
 export const shuoInputTagsSchema = z.array(z.string().min(1).max(64).regex(metadataText)).max(32);
-export const shuoPostMetadataSchema = z.strictObject({
+const shuoPostMetadataSchema = z.strictObject({
   author: z.string().max(128).optional(), avatar: z.string().max(2048).optional(), date: z.string().min(1).max(64),
   key: z.union([z.string().max(128), z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)]).optional(),
   tags: shuoTagsSchema.optional(),
 });
-export const shuoPostSchema = shuoPostMetadataSchema.extend({ content: z.string().max(SHUO_HTML_MAX_BYTES) });
+const shuoPostSchema = shuoPostMetadataSchema.extend({ content: z.string().max(SHUO_HTML_MAX_BYTES) });
 export const shuoRemoteSchema = z.array(shuoPostSchema).max(2000);
 const sourceFields = { source: z.string().min(1).max(SHUO_SOURCE_MAX_CHARS), format: z.enum(['markdown', 'html', 'text']),
   tags: shuoInputTagsSchema };
-export const shuoChangeSchema = z.discriminatedUnion('type', [
+const shuoChangeSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('create'), ...sourceFields }),
   z.strictObject({ type: z.literal('update'), index: indexSchema, sha: shuoShaSchema, ...sourceFields }),
   z.strictObject({ type: z.literal('remove'), index: indexSchema, sha: shuoShaSchema }),

@@ -48,7 +48,6 @@ export const backupExportResultSchema = z.strictObject({
   summary: backupSummarySchema,
   sentToTelegram: z.boolean().optional(),
 });
-export type BackupExportResult = z.infer<typeof backupExportResultSchema>;
 
 export const backupRestoreResultSchema = z.strictObject({
   restoredAt: z.iso.datetime(),
@@ -209,14 +208,12 @@ export const backupWebdavUpdateInputSchema = z.strictObject({
   includeConversations: z.boolean(),
   includeMail: z.boolean(),
 });
-export type BackupWebdavUpdateInput = z.infer<typeof backupWebdavUpdateInputSchema>;
 
 export const backupWebdavTestInputSchema = z.strictObject({
   url: z.string().max(1024).optional(),
   username: z.string().max(256).optional(),
   password: webdavPasswordSchema.optional(),
 });
-export type BackupWebdavTestInput = z.infer<typeof backupWebdavTestInputSchema>;
 
 export const backupWebdavTestResultSchema = z.strictObject({
   ok: z.literal(true),
@@ -233,7 +230,7 @@ export const backupWebdavRunResultSchema = z.strictObject({
 });
 export type BackupWebdavRunResult = z.infer<typeof backupWebdavRunResultSchema>;
 
-export const backupWebdavEntrySchema = z.strictObject({
+const backupWebdavEntrySchema = z.strictObject({
   filename: z.string().min(1).max(128),
   sizeBytes: nonNegInt.optional(),
   lastModified: z.string().max(128).optional(),
@@ -250,4 +247,3 @@ export const backupWebdavFileInputSchema = z.strictObject({
   filename: z.string().regex(/^[A-Za-z0-9._-]{1,114}\.misaka-backup$/),
   passphrase: backupPassphraseSchema.optional(),
 });
-export type BackupWebdavFileInput = z.infer<typeof backupWebdavFileInputSchema>;

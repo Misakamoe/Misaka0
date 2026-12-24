@@ -118,7 +118,6 @@ describe('encrypted SQLite store', () => {
       expect(() => store.conversationHistory(scope, conversation.id)).toThrow('NOT_FOUND');
       expect(() => store.conversationExport(scope, conversation.id)).toThrow('NOT_FOUND');
       expect(() => store.conversationRename(scope, conversation.id, 'stolen', 0)).toThrow('NOT_FOUND');
-      expect(() => store.conversationClear(scope, conversation.id, 0)).toThrow('NOT_FOUND');
       expect(() => store.conversationDelete(scope, conversation.id, 0)).toThrow('NOT_FOUND');
       expect(() => store.turnAppend(scope, conversation.id, [{ actorId: scope.ownerId ?? 2, role: 'user', content: 'injected' }])).toThrow('NOT_FOUND');
     }
@@ -149,20 +148,16 @@ describe('encrypted SQLite store', () => {
     expect(() => store.conversationRecent(alice, c.id, 201)).toThrow('INVALID_INPUT');
   });
 
-  it('revision checks rename/clear/delete without deleting explicit memory', async () => {
+  it('revision checks rename/delete without deleting explicit memory', async () => {
     const { store } = await fixture();
     const c = store.conversationNew(alice);
     const renamed = store.conversationRename(alice, c.id, 'renamed', c.revision);
-    expect(() => store.conversationClear(alice, c.id, c.revision)).toThrow('CONFLICT');
-    store.turnAppend(alice, c.id, [{ actorId: 1, role: 'user', content: 'clear this' }]);
+    store.turnAppend(alice, c.id, [{ actorId: 1, role: 'user', content: 'delete this' }]);
     store.memoryPut(alice, { text: 'keep memory' });
-    const cleared = store.conversationClear(alice, c.id, renamed.revision);
-    expect(cleared.title).toBe('renamed');
-    expect(store.conversationHistory(alice, c.id).items).toEqual([]);
-    expect(store.memoryList(alice).items).toHaveLength(1);
-    expect(() => store.conversationDelete(alice, c.id, renamed.revision)).toThrow('CONFLICT');
-    expect(store.conversationDelete(alice, c.id, cleared.revision)).toBe(true);
+    expect(() => store.conversationDelete(alice, c.id, c.revision)).toThrow('CONFLICT');
+    expect(store.conversationDelete(alice, c.id, renamed.revision)).toBe(true);
     expect(store.conversationGet(alice, c.id)).toBeUndefined();
+    expect(store.memoryList(alice).items).toHaveLength(1);
   });
 
   it('rolls back oversized batches and rejects capacity without evicting histories', async () => {
@@ -238,7 +233,7 @@ describe('encrypted SQLite store', () => {
     const run = store.runCreate(group, { conversationId: c.id, actorId: 2, presetId: 'fixed', settingsRevision: 0, continuation: { cursor: 'SECRET_CONTINUATION' } });
     expect(store.runGet({ ...group, threadId: 6 }, run.id)).toBeUndefined();
     expect(store.runListPending(alice).items).toEqual([]);
-    expect(() => store.conversationClear(group, c.id, 0)).toThrow('CONFLICT');
+    expect(() => store.conversationDelete(group, c.id, 0)).toThrow('CONFLICT');
     const running = store.runUpdate(group, run.id, { revision: 0, state: 'running', continuation: { cursor: 'SECRET_CONTINUATION' } });
     expect(() => store.runUpdate(group, run.id, { revision: 0, state: 'completed', continuation: null })).toThrow('CONFLICT');
     const uncertain = store.runUpdate(group, run.id, { revision: running.revision, state: 'unknown', continuation: { outcome: 'unknown' } });
@@ -488,11 +483,8 @@ describe('authenticated write-only vault', () => {
 
     expect(store.usageSummary()).toEqual({ requests: 1, inputTokens: 1200, outputTokens: 340 });
 
-    const cleared = store.conversationClear(alice, aConv.id, aConv.revision);
-    expect(store.conversationHistory(alice, aConv.id).items).toEqual([]);
+    expect(store.conversationDelete(alice, aConv.id, aConv.revision)).toBe(true);
     expect(store.runGet(alice, run.id)).toBeUndefined();
-
-    expect(store.conversationDelete(alice, aConv.id, cleared.revision)).toBe(true);
     expect(store.usageSummary()).toEqual({ requests: 1, inputTokens: 1200, outputTokens: 340 });
 
     const compact = store.compactStorage();

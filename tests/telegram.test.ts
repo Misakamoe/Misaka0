@@ -1503,14 +1503,6 @@ describe('Unicode aliases and safe panel reopen', () => {
     expect(f.adapter.panels.size).toBe(0);
   });
 
-  it('keeps unmigrated legacy actions unknown rather than treating them as aliases', async () => {
-    const f = fixture();
-    for (const command of ['/hug', '/抱抱', '/legacy_echo']) await f.bot.handleUpdate(message(command));
-    expect(f.execute).not.toHaveBeenCalled();
-    expect(f.sent()).toHaveLength(3);
-    expect(f.sent().every(call => String(call.payload.text).includes('Unknown command'))).toBe(true);
-  });
-
   it('fetches aliases on each catalogue render only for currently visible canonical commands', async () => {
     const f = fixture();
     f.aliases.stats = ['private_status'];

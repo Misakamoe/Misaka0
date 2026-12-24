@@ -1,5 +1,5 @@
 import { GrammyError, type Bot } from 'grammy';
-import type { BotFullInfo } from 'grammy/types';
+import type { BotFullInfo, File } from 'grammy/types';
 import type { Locale, TelegramBotSettings, TelegramBotSettingsUpdate } from '../../shared/schemas/index.js';
 import type { ConfigurationService } from '../configuration.js';
 import { AppError, throwIfAborted } from '../errors.js';
@@ -38,6 +38,106 @@ export async function bestEffort(call: () => Promise<unknown>): Promise<boolean>
 
 export function isMessageNotModified(error: unknown): boolean {
   return error instanceof GrammyError && error.error_code === 400 && /message is not modified/i.test(error.description);
+}
+
+const TELEGRAM_FILE_PATH_RE = /^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*$/;
+
+export async function downloadTelegramFile(
+  bot: Bot,
+  token: string,
+  fileId: string,
+  signal: AbortSignal,
+  options: {
+    maxBytes: number;
+    expectedSize?: number;
+    sizeHint?: number;
+    requireIdentityEncoding?: boolean;
+    oversizeError?: 'INVALID_INPUT' | 'CAPACITY';
+    allowEmpty?: boolean;
+    timeoutAsTimeout?: boolean;
+    fetch?: typeof fetch;
+    getFile?: (id: string, signal: AbortSignal) => Promise<File>;
+  },
+): Promise<Buffer> {
+  const oversize = options.oversizeError ?? 'INVALID_INPUT';
+  const request = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
+  throwIfAborted(request);
+  let response: Response | undefined;
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  let draining: Promise<void> | undefined;
+  const discard = () => draining ??= (reader ? reader.cancel() : response?.body?.cancel())?.catch(() => undefined);
+  const abort = () => { void discard(); };
+  request.addEventListener('abort', abort, { once: true });
+  try {
+    const info = await (options.getFile ? options.getFile(fileId, request) : bot.api.getFile(fileId, telegramSignal(request)));
+    throwIfAborted(request);
+    const path = info.file_path;
+    if (!path || path.length > 512 || !TELEGRAM_FILE_PATH_RE.test(path)) throw new AppError('INVALID_INPUT');
+    if (info.file_size !== undefined) {
+      if (options.expectedSize !== undefined && info.file_size !== options.expectedSize) throw new AppError('INVALID_INPUT');
+      if (!Number.isSafeInteger(info.file_size) || info.file_size < 1 || info.file_size > options.maxBytes) {
+        throw new AppError(info.file_size > options.maxBytes ? oversize : 'INVALID_INPUT');
+      }
+    }
+    response = await (options.fetch ?? fetch)(`https://api.telegram.org/file/bot${token}/${path}`, {
+      method: 'GET',
+      signal: request,
+      redirect: 'error',
+      credentials: 'omit',
+      ...(options.requireIdentityEncoding ? { headers: { 'Accept-Encoding': 'identity' } } : {}),
+    });
+    throwIfAborted(request);
+    const lengthHeader = response.headers.get('content-length');
+    const encoding = response.headers.get('content-encoding');
+    if (response.status !== 200 || !response.body) throw new AppError(options.requireIdentityEncoding ? 'INVALID_INPUT' : 'UNAVAILABLE');
+    if (options.requireIdentityEncoding && encoding && encoding !== 'identity') throw new AppError('INVALID_INPUT');
+    let contentLength: number | undefined;
+    if (lengthHeader !== null && options.requireIdentityEncoding) {
+      if (!/^\d+$/.test(lengthHeader)) throw new AppError('INVALID_INPUT');
+      contentLength = Number(lengthHeader);
+      if (!Number.isSafeInteger(contentLength) || contentLength < 1 || contentLength > options.maxBytes
+        || options.expectedSize !== undefined && contentLength !== options.expectedSize) throw new AppError('INVALID_INPUT');
+    }
+    const targetSize = options.expectedSize ?? contentLength ?? info.file_size;
+    const limit = targetSize ?? options.maxBytes;
+    const hint = options.sizeHint !== undefined && Number.isSafeInteger(options.sizeHint) && options.sizeHint > 0
+      ? options.sizeHint : 64 * 1024;
+    const initialCap = targetSize ?? Math.min(options.maxBytes, hint);
+    reader = response.body.getReader();
+    let buffer = Buffer.allocUnsafe(initialCap);
+    let offset = 0;
+    for (;;) {
+      const part = await reader.read();
+      throwIfAborted(request);
+      if (part.done) break;
+      const next = offset + part.value.byteLength;
+      if (next > limit) throw new AppError(next > options.maxBytes ? oversize : 'INVALID_INPUT');
+      if (next > buffer.length) {
+        const grown = Buffer.allocUnsafe(Math.min(options.maxBytes, Math.max(next, buffer.length * 2)));
+        grown.set(buffer.subarray(0, offset));
+        buffer = grown;
+      }
+      buffer.set(part.value, offset);
+      offset = next;
+    }
+    if (!options.allowEmpty && offset === 0) throw new AppError('INVALID_INPUT');
+    if (options.expectedSize !== undefined && offset !== options.expectedSize) throw new AppError('INVALID_INPUT');
+    if (contentLength !== undefined && offset !== contentLength) throw new AppError('INVALID_INPUT');
+    if (options.requireIdentityEncoding && info.file_size !== undefined && offset !== info.file_size) throw new AppError('INVALID_INPUT');
+    return offset === buffer.length ? buffer : Buffer.from(buffer.subarray(0, offset));
+  } catch (error) {
+    if (options.timeoutAsTimeout) {
+      if (signal.aborted) throw new AppError('CANCELLED');
+      if (request.aborted) throw new AppError('TIMEOUT');
+    } else {
+      throwIfAborted(request);
+    }
+    throw error instanceof AppError ? error : new AppError('UNAVAILABLE');
+  } finally {
+    request.removeEventListener('abort', abort);
+    await discard();
+    reader?.releaseLock();
+  }
 }
 
 export function plainValue(value: unknown, max = 128): string {

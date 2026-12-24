@@ -465,10 +465,11 @@ export function SandboxPanel({
       : <p className="loading" role="status">{t('state.loading')}</p>;
   }
 
+  const activeCloudProfile = config.provider === 'instabox' ? config.instaboxProfile : config.spritesProfile;
   const canTest = !dirty && (
     config.provider === 'ssh'
       ? Boolean(config.sshHost && config.sshUsername && (config.sshAuthType === 'password' ? config.hasSshPassword : config.hasSshPrivateKey))
-      : Boolean(config.sandboxName && config.hasToken)
+      : Boolean(activeCloudProfile.name && activeCloudProfile.hasToken)
   );
 
   const observedFingerprint = testResult?.hostFingerprint;

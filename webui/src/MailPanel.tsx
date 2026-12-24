@@ -13,12 +13,12 @@ import { mailboxListResultSchema, mailboxSchema, mailConfigViewSchema, mailMessa
 import { formatDateTime } from '../../shared/time';
 import { action, ApiError, errorCode, query, readCached, writeCached } from './api';
 import { ConfirmDialog } from './ConfirmDialog';
-import { LoadingSkeleton } from './LoadingSkeleton';
+import { LoadingGate } from './LoadingSkeleton';
 import { MiuixSelect } from './MiuixSelect';
 import { ModalDialog } from './ModalDialog';
 import { NumberInput } from './NumberInput';
 import { SecretClearButton } from './SecretClearButton';
-import { PageActions } from './PageActions';
+import { RefreshFab } from './PageActions';
 import { SubpageHeader, SubpageHostProvider, useSubpageHost } from './Subpage';
 import { TransientStatus } from './TransientStatus';
 
@@ -88,7 +88,7 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
   };
 
   const applyError = (failure: unknown) => {
-    setError(failure instanceof ApiError ? failure.code : errorCode(failure));
+    setError(errorCode(failure));
     setErrorFields(failure instanceof ApiError && failure.fields?.length ? failure.fields : undefined);
   };
 
@@ -376,17 +376,8 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
 
   if (!config) {
     return <>
-      <PageActions>
-        <button type="button" className="fab-btn" disabled data-refreshing={!error ? 'true' : undefined} title={t('common:actions.refresh')} aria-label={t('common:actions.refresh')}>
-          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M16.2 10a6.2 6.2 0 1 1-1.6-4.2" />
-            <path d="M16.2 3.8v3.4h-3.4" />
-          </svg>
-        </button>
-      </PageActions>
-      {error
-        ? <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p><button type="button" onClick={refresh}>{t('common:actions.retry')}</button></div>
-        : <LoadingSkeleton />}
+      <RefreshFab disabled refreshing={!error} />
+      <LoadingGate error={error} onRetry={refresh} />
     </>;
   }
 
@@ -445,14 +436,7 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
         </section>
       ) : (
         <section className="ai-panel">
-          <PageActions>
-            <button type="button" className="fab-btn" disabled={busy || refreshing} data-refreshing={refreshing ? 'true' : undefined} title={t('common:actions.refresh')} aria-label={t('common:actions.refresh')} onClick={refresh}>
-              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M16.2 10a6.2 6.2 0 1 1-1.6-4.2" />
-                <path d="M16.2 3.8v3.4h-3.4" />
-              </svg>
-            </button>
-          </PageActions>
+          <RefreshFab disabled={busy || refreshing} refreshing={refreshing} onClick={refresh} />
 
           <h2>{t('modules.mailName')}</h2>
           <p className="help">{t('moduleConfig.mail.help')}</p>

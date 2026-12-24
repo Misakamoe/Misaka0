@@ -83,7 +83,7 @@ function stripTags(html: string): string {
   return decodeHTML(html.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
 }
 
-export function extractHtmlText(html: string): { title: string; content: string } {
+function extractHtmlText(html: string): { title: string; content: string } {
   const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
   const title = titleMatch ? stripTags(titleMatch[1]!) : '';
   const cleaned = html
@@ -121,7 +121,7 @@ function elText(el: HtmlEl | undefined): string {
   return el ? DomUtils.textContent(el).replace(/\s+/g, ' ').trim() : '';
 }
 
-export function parseDuckDuckGoHtml(html: string, limit: number): RawItem[] {
+function parseDuckDuckGoHtml(html: string, limit: number): RawItem[] {
   const items: RawItem[] = [];
   const seen = new Set<string>();
   const doc = parseDocument(html);
@@ -141,7 +141,7 @@ export function parseDuckDuckGoHtml(html: string, limit: number): RawItem[] {
   return items;
 }
 
-export function parseDuckDuckGoLiteHtml(html: string, limit: number): RawItem[] {
+function parseDuckDuckGoLiteHtml(html: string, limit: number): RawItem[] {
   const items: RawItem[] = [];
   const seen = new Set<string>();
   const doc = parseDocument(html);
@@ -171,7 +171,7 @@ function unwrapYahooUrl(raw: string): string {
   return decoded;
 }
 
-export function parseYahooHtml(html: string, limit: number): RawItem[] {
+function parseYahooHtml(html: string, limit: number): RawItem[] {
   const items: RawItem[] = [];
   const seen = new Set<string>();
   const doc = parseDocument(html);
@@ -197,7 +197,7 @@ const NOISE_QUERY_TOKENS = new Set([
   'the', 'and', 'for', 'with', 'from', 'this', 'that', 'what', 'how', 'new', 'news',
 ]);
 
-export function hasQueryRelevance(query: string, items: readonly RawItem[]): boolean {
+function hasQueryRelevance(query: string, items: readonly RawItem[]): boolean {
   if (!items.length) return false;
   const normalized = query.toLowerCase();
 

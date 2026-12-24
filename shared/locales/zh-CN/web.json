@@ -619,12 +619,6 @@
       "protocol": "协议",
       "baseUrl": "API 地址"
     },
-    "options": {
-      "openai-responses": "OpenAI Responses",
-      "anthropic-messages": "Anthropic Messages",
-      "google-generate-content": "Google Gemini",
-      "openai-chat-completions": "OpenAI Chat Completions"
-    },
     "memory": {
       "title": "记忆管理",
       "add": "新建记忆",

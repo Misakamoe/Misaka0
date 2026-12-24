@@ -194,8 +194,7 @@ export const AcademyCityBackdrop = memo(function AcademyCityBackdrop() {
   const neighborhoods = useMemo(() => buildNeighborhoods(), []);
   const cursorRef = useRef<HTMLDivElement>(null);
   const interactive = useMemo(() => (
-    typeof window !== 'undefined'
-    && window.matchMedia('(hover: hover) and (pointer: fine)').matches
+    window.matchMedia('(hover: hover) and (pointer: fine)').matches
     && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
   ), []);
 

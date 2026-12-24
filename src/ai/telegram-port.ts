@@ -20,7 +20,7 @@ export interface AiCapturedFile {
   size: number;
 }
 
-export type AiOutputFile = {
+type AiOutputFile = {
   name: string;
   mimeType: string;
 
@@ -36,7 +36,7 @@ export interface AiChoiceOption {
   style?: 'primary' | 'success' | 'danger';
 }
 
-export interface AiChoicePrompt {
+interface AiChoicePrompt {
   prompt: string;
   options: readonly AiChoiceOption[];
 }

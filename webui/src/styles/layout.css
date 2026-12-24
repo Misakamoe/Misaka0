@@ -66,14 +66,9 @@
 .sidebar {
   grid-column: 1;
   grid-row: 1 / -1;
-  border-right: 1px solid var(--glass-outline);
   padding: calc(22px + var(--safe-top)) 16px calc(20px + var(--safe-bottom)) calc(16px + var(--safe-left));
   display: flex;
   flex-direction: column;
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: saturate(190%) blur(24px);
-  backdrop-filter: saturate(190%) blur(24px);
-  box-shadow: inset -1px 0 0 rgba(255, 255, 255, .12), 4px 0 24px rgba(18, 26, 32, .05);
   position: sticky;
   top: 0;
   height: var(--tg-viewport-stable-height, 100dvh);
@@ -114,10 +109,7 @@ nav button {
 }
 nav button:active { transform: scale(.95); }
 nav button[aria-current='page'] {
-  background: var(--accent-soft);
-  color: var(--accent-hi);
   font-weight: 640;
-  box-shadow: var(--glass-rim), 0 2px 10px rgba(70, 140, 50, .14);
 }
 .nav-icon {
   width: 19px;
@@ -146,10 +138,6 @@ nav button[aria-current='page'] .nav-icon { opacity: 1; }
   position: sticky;
   top: 0;
   z-index: 20;
-  border-bottom: 1px solid var(--line);
-  background: var(--topbar-bg);
-  -webkit-backdrop-filter: saturate(180%) blur(32px);
-  backdrop-filter: saturate(180%) blur(32px);
   min-height: calc(64px + var(--safe-top));
   display: flex;
   align-items: center;
@@ -246,21 +234,6 @@ html[data-tg-fullscreen='true'] .topbar-left h1 {
 .danger-glyph { color: var(--muted); font-weight: 600; opacity: .78; transition: color .16s ease, opacity .16s ease; }
 button:hover .danger-glyph { color: var(--danger); opacity: 1; }
 
-
-.table-scroll,
-.bento-card,
-.module-card,
-.log-line,
-.authorize-form,
-.empty-state,
-.preferences-form,
-.ai-overview,
-.ai-card,
-.ai-form-card {
-  background: var(--surface);
-  border: 1px solid var(--glass-outline);
-  box-shadow: var(--glass-rim), var(--shadow-sm);
-}
 
 table { border-collapse: collapse; width: 100%; font-size: .86rem; }
 th, td {

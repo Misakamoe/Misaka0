@@ -6,7 +6,7 @@ import {
   coreSettingsMetadata, coreSettingsSchema, errorCodeSchema, inputJsonSchema,
   languagePreferenceSchema, languagePreferences, localeSchema, supportedLocales,
 } from '../shared/schemas/index.js';
-import { normalizeLanguage, translator } from '../src/i18n.js';
+import { translator } from '../src/i18n.js';
 
 function leaves(object: object, prefix = ''): Record<string, string> {
   return Object.fromEntries(Object.entries(object).flatMap(([key, value]) => {
@@ -55,7 +55,7 @@ describe('shared language negotiation', () => {
     ['*', undefined], ['auto', undefined], ['ja-', undefined], [undefined, undefined],
   ])('normalizes %s to %s', (hint, expected) => {
     expect(normalizeLocale(hint)).toBe(expected);
-    expect(normalizeLanguage(hint)).toBe(expected);
+    expect(negotiateLocale(hint)).toBe(expected);
   });
 
   it.each([
@@ -75,7 +75,6 @@ describe('shared language negotiation', () => {
     ['fr-FR, de-DE;q=0.9', undefined],
   ])('respects Accept-Language quality in %s', (hint, expected) => {
     expect(negotiateLocale(hint)).toBe(expected);
-    expect(normalizeLanguage(hint)).toBe(expected);
   });
 });
 

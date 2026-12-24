@@ -4,7 +4,7 @@ import { AppError } from '../errors.js';
 import { AiProtocolError, approvedHttpsOrigin, boundedJson, createAiTransport, protocolLimits, type AiErrorCode, type AiTransport, type AiTransportDependencies, type ProtocolLimits } from './transport.js';
 
 export type ProviderProtocol = 'openai-responses' | 'anthropic-messages' | 'google-generate-content' | 'openai-chat-completions';
-export type Modality = 'text' | 'image' | 'audio' | 'file';
+type Modality = 'text' | 'image' | 'audio' | 'file';
 
 export type PreparedContent = { type: 'text'; text: string } | {
   type: 'image' | 'audio' | 'file'; mimeType: string; bytes: Uint8Array; filename?: string;
@@ -18,8 +18,6 @@ export interface ProviderProfile {
 
   anthropicVersion?: string;
 
-  retention?: 'standard' | 'fable-30-days-approved';
-
   imageGeneration?: { model: string; outputFormat: 'png' | 'jpeg' | 'webp' };
 
   audioVoice?: string;
@@ -30,7 +28,7 @@ export interface ProviderProfile {
 
   headers?: Record<string, string>;
 }
-export interface ProviderTool { name: string; description: string; inputSchema: Record<string, unknown> }
+interface ProviderTool { name: string; description: string; inputSchema: Record<string, unknown> }
 export interface ProviderToolCall { id: string; name: string; arguments: Record<string, unknown>; invalidArguments?: string }
 export interface ProviderToolResult { id: string; name: string; result: unknown }
 export interface NativeContinuation {
@@ -97,7 +95,7 @@ export interface AiProviderDependencies {
 }
 
 export function createAiProvider(input: ProviderProfile, dependencies: AiProviderDependencies = {}): AiProvider {
-  keys(input, ['protocol', 'origin', 'basePath', 'model', 'apiKey', 'capabilities', 'limits', 'anthropicVersion', 'retention', 'imageGeneration', 'audioVoice', 'chatTokenLimit', 'reasoningEffort', 'headers']);
+  keys(input, ['protocol', 'origin', 'basePath', 'model', 'apiKey', 'capabilities', 'limits', 'anthropicVersion', 'imageGeneration', 'audioVoice', 'chatTokenLimit', 'reasoningEffort', 'headers']);
   keys(input.capabilities, ['input', 'output']);
 
   const profile = structuredClone(input);
@@ -106,12 +104,10 @@ export function createAiProvider(input: ProviderProfile, dependencies: AiProvide
   if (!['openai-responses', 'openai-chat-completions', 'anthropic-messages', 'google-generate-content'].includes(profile.protocol)
     || !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/.test(profile.model)
     || !profile.apiKey || profile.apiKey.length > 2048 || /[^\x21-\x7e]/.test(profile.apiKey)) throw new AiProtocolError('INVALID_INPUT', undefined, false);
-  if (profile.model.startsWith('claude-fable-') && profile.retention !== 'fable-30-days-approved') throw new AiProtocolError('UNSUPPORTED', undefined, false);
   for (const values of [profile.capabilities.input, profile.capabilities.output]) {
     if (!Array.isArray(values) || !values.length || values.some(value => !['text', 'image', 'audio', 'file'].includes(value))) throw new AiProtocolError('UNSUPPORTED', undefined, false);
   }
   if (profile.anthropicVersion !== undefined && (profile.protocol !== 'anthropic-messages' || !/^\d{4}-\d{2}-\d{2}$/.test(profile.anthropicVersion))) throw new AiProtocolError('INVALID_INPUT', undefined, false);
-  if (profile.retention !== undefined && !['standard', 'fable-30-days-approved'].includes(profile.retention)) throw new AiProtocolError('INVALID_INPUT', undefined, false);
   if (profile.chatTokenLimit !== undefined && (profile.protocol !== 'openai-chat-completions' || !['max_tokens', 'max_completion_tokens'].includes(profile.chatTokenLimit))) throw new AiProtocolError('INVALID_INPUT', undefined, false);
   if (profile.imageGeneration && (profile.protocol !== 'openai-responses' || !profile.capabilities.output.includes('image')
     || !/^[a-zA-Z0-9._-]{1,100}$/.test(profile.imageGeneration.model) || !['png', 'jpeg', 'webp'].includes(profile.imageGeneration.outputFormat))) throw new AiProtocolError('UNSUPPORTED', undefined, false);
@@ -185,7 +181,7 @@ export function createAiProvider(input: ProviderProfile, dependencies: AiProvide
     if (profile.protocol === 'anthropic-messages' && request.messages.at(-1)?.role === 'assistant') throw new AiProtocolError('UNSUPPORTED', undefined, false);
     if (profile.capabilities.output.some(type => type !== 'text') && request.tools?.length) throw new AiProtocolError('OUTPUT_UNSUPPORTED', undefined, false);
     const binding = createHash('sha256').update(boundedJson({ system: request.system ?? '', tools: request.toolCatalogDigest ?? (request.tools ?? []), capabilities: profile.capabilities,
-      imageGeneration: profile.imageGeneration ?? null, audioVoice: profile.audioVoice ?? null, retention: profile.retention ?? null, basePath: profile.basePath }, limits.requestBytes)).digest('hex');
+      imageGeneration: profile.imageGeneration ?? null, audioVoice: profile.audioVoice ?? null, basePath: profile.basePath }, limits.requestBytes)).digest('hex');
     const continuation = request.continuation;
     if (continuation) {
       boundedJson(continuation, limits.continuationBytes);

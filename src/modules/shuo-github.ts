@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { request as httpsRequest } from 'node:https';
 import { SHUO_HTML_MAX_BYTES, SHUO_REMOTE_MAX_BYTES, shuoRemoteSchema, shuoShaSchema, shuoTargetSchema, type ShuoPost, type ShuoTarget } from '../../shared/schemas/shuo.js';
 import { AppError, throwIfAborted } from '../errors.js';
-import { publicAddress, resolveFeedAddresses, resolvePublicAddresses } from '../network.js';
+import { object, resolvePublicHost } from './provider-http.js';
 
 export interface ShuoRemote { sha: string; posts: ShuoPost[]; entries: string[] }
 export interface ShuoGithubClient {
@@ -35,9 +35,6 @@ export function validateShuoTarget(target: ShuoTarget): void {
 function utf8(bytes: Uint8Array): string {
   try { return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); }
   catch { throw new AppError('INVALID_OUTPUT', ['shuo.remote.utf8']); }
-}
-function object(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
 function parseJson(bytes: Uint8Array): unknown {
   try { return JSON.parse(utf8(bytes)) as unknown; }
@@ -76,9 +73,7 @@ export function parseShuoRemote(content: string): ShuoRemote {
 const nativeRequest: ShuoGithubRequest = async input => {
   const { url, signal } = input;
   if (url.origin !== 'https://api.github.com' || url.username || url.password) throw new AppError('INVALID_INPUT');
-  let addresses = await resolveFeedAddresses(url.hostname, signal);
-  if (addresses.some(address => !publicAddress(address.address))) addresses = await resolvePublicAddresses(url.hostname, signal);
-  if (!addresses.length || addresses.some(address => !publicAddress(address.address))) throw new AppError('UNAVAILABLE');
+  const addresses = await resolvePublicHost(url.hostname, signal);
   throwIfAborted(signal);
   return new Promise<ShuoGithubResponse>((resolve, reject) => {
     const req = httpsRequest(url, {

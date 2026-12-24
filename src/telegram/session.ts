@@ -3,8 +3,8 @@ import type { Message } from 'grammy/types';
 import { AppError } from '../errors.js';
 import { detectHardwareProfile } from '../resources.js';
 
-export const ANONYMOUS_ADMIN_BOT_ID = 1087968824;
-export const CHANNEL_SENDER_BOT_ID = 136817688;
+const ANONYMOUS_ADMIN_BOT_ID = 1087968824;
+const CHANNEL_SENDER_BOT_ID = 136817688;
 
 export interface AnonymousSender {
   chatId: number;

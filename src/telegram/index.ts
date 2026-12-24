@@ -27,7 +27,7 @@ import { bestEffort, isMessageNotModified, plainValue, telegramCall, telegramSig
 import { PanelStore, type Panel, type PanelBinding } from './panels.js';
 import { pageBounds, pageSelectionKeyboard, paginate, paginationKeyboard, type PageBounds } from './pagination.js';
 import { SessionStore, anonymousSenderOf, channelSessionKey, effectiveActorId, isAnonymousActorId, messageTopicId, sessionKey, type SubconvInputField } from './session.js';
-import { commandEntities, noticeBlock, panelContent, parseInlineCode, richButtonRows, richInlineText, usageContent } from './rich.js';
+import { commandEntities, noticeBlock, panelContent, parseInlineCode, richButtonRows, richInlineText, richTableCell, usageContent } from './rich.js';
 import { stickerSetName, telegramStickerFile } from './sticker.js';
 import type { AiTelegramPort } from '../ai/telegram-port.js';
 import { createAiTelegramAdapter } from './ai.js';
@@ -1229,7 +1229,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       const feeling = result.feelsLike === null ? 'unknown' : result.feelsLike < 10 ? 'cold' : result.feelsLike < 18 ? 'cool'
         : result.feelsLike < 26 ? 'comfortable' : result.feelsLike < 32 ? 'warm' : 'hot';
       const feelsIcon = { cold: '🥶', cool: '🧥', comfortable: '🙂', warm: '😅', hot: '🥵', unknown: '🌡️' }[feeling];
-      const cell = (content: RichText, header = false) => ({ text: content, align: 'left' as const, valign: 'top' as const, ...(header ? { is_header: true as const } : {}) });
+      const cell = richTableCell;
       blocks = [{ type: 'paragraph', text: [{ type: 'bold', text: `${title} · ${locationLabel}` }] }];
       if (mode === 'current') {
         const condition = weatherDescription(ctx, result.description, result.code, result.provider);

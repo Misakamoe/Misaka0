@@ -9,6 +9,7 @@ import { NetworkError as FeedFetchError, normalizePublicUrl as normalizeFeedUrl,
   abortable, readBody, networkGet as transport, type NetworkTransport as FeedTransport, type NetworkResponse as FeedTransportResponse } from '../network.js';
 export { NetworkError as FeedFetchError, normalizePublicUrl as normalizeFeedUrl, publicAddress, resolveFeedAddresses, resolvePublicAddresses } from '../network.js';
 export type { NetworkTransport as FeedTransport, NetworkResponse as FeedTransportResponse } from '../network.js';
+import { object } from './provider-http.js';
 import { FeedContentParseError, parseFormattedContent } from './rss-content.js';
 import { contentLinkUrl, isGifImageUrl, FEED_MAX_BYTES, RSS_PHOTO_MAX_SOURCE_BYTES, FEED_MAX_LINKS, FEED_MAX_IMAGES,
   FEED_MAX_IMAGE_BYTES, FEED_MAX_IMAGE_POSITIONS, type FeedLink, type FeedEntry, type ParsedFeed, type FeedFetcher, type RssPhotoFetcher } from './rss-contract.js';
@@ -94,7 +95,6 @@ function htmlContent(html: string, length: number, baseUrl?: string, onImage?: (
   const spans = anchors.map(span => ({ ...span, length: Math.min(span.length, content.length - span.offset) })).filter(span => span.length > 0);
   return { content, contentLinks: baseUrl === undefined ? [] : findFeedLinks(content, spans) };
 }
-function object(value: unknown): Record<string, unknown> { return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}; }
 function array(value: unknown): unknown[] { return value === undefined || value === null ? [] : Array.isArray(value) ? value : [value]; }
 function text(value: unknown): string {
   if (typeof value === 'string' || typeof value === 'number') return String(value);

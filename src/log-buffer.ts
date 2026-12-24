@@ -4,7 +4,7 @@ import pino, { type DestinationStream, type Logger } from 'pino';
 import type { LogExportInput } from '../shared/schemas/index.js';
 import { formatDateTime, resolveBotTimeZone } from '../shared/time.js';
 
-export const LOG_BUFFER_CAPACITY = 500;
+const LOG_BUFFER_CAPACITY = 500;
 const MAX_LINE_BYTES = 1024;
 const MAX_PERSIST_BYTES = 256 * 1024;
 const MAX_EXPORT_BYTES = 220 * 1024;
@@ -27,7 +27,7 @@ const LEVEL_NAMES: Record<number, string> = {
   60: 'FATAL',
 };
 
-export interface LogEntry {
+interface LogEntry {
   time: number;
   level: string;
   fields: Record<string, string | number | boolean>;
@@ -179,10 +179,6 @@ export class LogBuffer {
 
   size(): number {
     return this.entries.length;
-  }
-
-  previousSize(): number {
-    return this.previousEntries.length;
   }
 
   exportText(timeZone = resolveBotTimeZone(process.env.TZ), filter?: LogExportInput): {

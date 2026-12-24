@@ -213,7 +213,7 @@ function summarizeToolResult(tool: string, result: ActionResult): string | undef
   } catch { return undefined; }
 }
 
-export function sanitizeAssistantOutput(text: string, options: { group: boolean; streaming?: boolean }): string {
+function sanitizeAssistantOutput(text: string, options: { group: boolean; streaming?: boolean }): string {
   let out = text
     .replace(PREVIOUS_REASONING_BLOCK, '')
     .replace(ACTION_RECEIPT_LINE, '');
@@ -256,12 +256,12 @@ function decodeBase64File(raw: string): { bytes: Buffer; dataUriMime?: string } 
 }
 
 function decodeBase64Image(raw: string): Buffer | undefined {
-  const trimmed = raw.trim();
-  const dataUri = /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=\s]+)$/i.exec(trimmed);
-  const payload = (dataUri ? dataUri[1]! : trimmed).replace(/\s+/g, '');
-  if (!payload) return undefined;
-  const bytes = Buffer.from(payload, 'base64');
-  return bytes.byteLength > 0 && bytes.byteLength <= MAX_GENERATED_FILE_BYTES ? bytes : undefined;
+  try {
+    const { bytes, dataUriMime } = decodeBase64File(raw);
+    return !dataUriMime || /^image\/(?:png|jpeg|jpg|webp|gif)$/.test(dataUriMime) ? bytes : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 async function downloadGeneratedImage(rawUrl: string, signal: AbortSignal, network?: AiTransportDependencies): Promise<{ mimeType: string; bytes: Buffer } | undefined> {
@@ -367,7 +367,7 @@ interface ActiveRun {
   resolvedSecrets?: Map<string, string>;
 }
 
-export interface AiServiceOptions {
+interface AiServiceOptions {
   config: StartupConfig;
   access: Pick<AccessService, 'isAllowed' | 'isAdmin'> & Partial<Pick<AccessService, 'groupRevision'>>;
   resources?: ResourcePolicy;
@@ -1687,14 +1687,13 @@ export class AiService implements AiTelegramPort {
     return this.adminStore().conversationRename(scope, input.id, input.title, input.revision);
   }
 
-  private async mutateConversation(
+  private async deleteConversationInScope(
     store: AiStore,
     scope: AiScope,
     id: string,
     revision: number,
-    operation: 'clear' | 'delete',
     signal: AbortSignal,
-  ): Promise<AiConversation | { deleted: boolean }> {
+  ): Promise<{ deleted: boolean }> {
     const key = `${aiScopeId(scope)}:${id}`;
     const conversation = store.conversationGet(scope, id);
     if (!conversation) throw new AppError('NOT_FOUND');
@@ -1709,30 +1708,17 @@ export class AiService implements AiTelegramPort {
         after = page.nextCursor;
       }
       throwIfAborted(signal);
-      const outcome = operation === 'clear'
-        ? store.conversationClear(scope, id, revision)
-        : { deleted: store.conversationDelete(scope, id, revision) };
+      const outcome = { deleted: store.conversationDelete(scope, id, revision) };
       this.maybeAutoCompactStorage();
       return outcome;
     } finally { this.conversationEdits.delete(key); }
   }
 
-  async adminChangeConversation(
+  adminDeleteConversation(
     context: InvocationContext,
     input: { scope: { chatId: number; threadId?: number }; id: string; revision: number },
-    operation: 'clear',
-  ): Promise<AiConversation>;
-  async adminChangeConversation(
-    context: InvocationContext,
-    input: { scope: { chatId: number; threadId?: number }; id: string; revision: number },
-    operation: 'delete',
-  ): Promise<{ deleted: boolean }>;
-  async adminChangeConversation(
-    context: InvocationContext,
-    input: { scope: { chatId: number; threadId?: number }; id: string; revision: number },
-    operation: 'clear' | 'delete',
-  ): Promise<AiConversation | { deleted: boolean }> {
-    return this.mutateConversation(this.adminStore(), this.adminConversationScope(context, input.scope), input.id, input.revision, operation, context.signal);
+  ): Promise<{ deleted: boolean }> {
+    return this.deleteConversationInScope(this.adminStore(), this.adminConversationScope(context, input.scope), input.id, input.revision, context.signal);
   }
 
   private maybeAutoCompactStorage(minIntervalMs = 6 * 3_600_000): { beforeBytes: number; afterBytes: number; reclaimedBytes: number; freelistBytes: number } | undefined {
@@ -1751,10 +1737,8 @@ export class AiService implements AiTelegramPort {
     }
   }
 
-  changeConversation(context: InvocationContext, id: string, revision: number, operation: 'clear'): Promise<AiConversation>;
-  changeConversation(context: InvocationContext, id: string, revision: number, operation: 'delete'): Promise<{ deleted: boolean }>;
-  async changeConversation(context: InvocationContext, id: string, revision: number, operation: 'clear' | 'delete'): Promise<AiConversation | { deleted: boolean }> {
-    return this.mutateConversation(this.data(context), aiScope(context), id, revision, operation, context.signal);
+  deleteConversation(context: InvocationContext, id: string, revision: number): Promise<{ deleted: boolean }> {
+    return this.deleteConversationInScope(this.data(context), aiScope(context), id, revision, context.signal);
   }
 
   async exportConversation(context: InvocationContext, id: string): Promise<{ delivered: boolean }> {
@@ -2038,23 +2022,6 @@ export class AiService implements AiTelegramPort {
     const scope = aiScope(context);
     const conversation = this.current(context);
     return this.store.hasBlockingRun(scope, conversation.id);
-  }
-
-  async adminStopAllRuns(context: InvocationContext): Promise<AiAdminSnapshot> {
-    this.admin(context);
-    if (context.source !== 'http') throw new AppError('FORBIDDEN');
-    const store = this.data(context);
-    let after = 0;
-    for (;;) {
-      const page = store.runScanPending({ after, limit: 20 });
-      for (const { scope, run } of page.items) {
-        if (!['queued', 'running', 'waiting-approval', 'unknown'].includes(run.state)) continue;
-        await this.cancelStoredRun(scope, run);
-      }
-      if (page.nextCursor === null) break;
-      after = page.nextCursor;
-    }
-    return this.admin(context);
   }
 
   private async cancelStoredRun(scope: AiScope, run: AiRun, reason: 'interject' | 'user' = 'user'): Promise<void> {
@@ -3731,7 +3698,6 @@ export class AiService implements AiTelegramPort {
       basePath: new URL(selection.provider.baseUrl).pathname, model: selection.preset.model, apiKey,
       ...(selection.provider.anthropicVersion ? { anthropicVersion: selection.provider.anthropicVersion } : {}),
       ...(selection.provider.headers && Object.keys(selection.provider.headers).length ? { headers: selection.provider.headers } : {}),
-      ...(selection.preset.retention ? { retention: selection.preset.retention } : {}),
       ...(selection.preset.imageGeneration ? { imageGeneration: selection.preset.imageGeneration } : {}),
       ...(selection.preset.audioVoice ? { audioVoice: selection.preset.audioVoice } : {}),
       ...(selection.preset.chatTokenLimit ? { chatTokenLimit: selection.preset.chatTokenLimit } : {}),

@@ -7,9 +7,9 @@ const timestampSchema = z.iso.datetime({ offset: true });
 const timeOfDaySchema = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
 const weekdaySchema = z.number().int().min(0).max(6);
 
-export const remindIdSchema = z.string().regex(/^r_[a-f0-9]{16}$/);
+const remindIdSchema = z.string().regex(/^r_[a-f0-9]{16}$/);
 
-export const remindScheduleSchema = z.discriminatedUnion('kind', [
+const remindScheduleSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('once'), at: timestampSchema }),
   z.strictObject({ kind: z.literal('daily'), time: timeOfDaySchema, timeZone: timeZoneSchema }),
   z.strictObject({
@@ -26,9 +26,9 @@ export const remindScheduleSchema = z.discriminatedUnion('kind', [
 ]);
 export type RemindSchedule = z.infer<typeof remindScheduleSchema>;
 
-export const remindStateSchema = z.enum(['active', 'paused', 'completed', 'unknown']);
+const remindStateSchema = z.enum(['active', 'paused', 'completed', 'unknown']);
 
-export const remindItemSchema = z.strictObject({
+const remindItemSchema = z.strictObject({
   id: remindIdSchema,
   revision: revisionSchema,
   ownerId: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),

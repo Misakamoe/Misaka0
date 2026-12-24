@@ -1,7 +1,7 @@
+import type { LookupAddress } from 'node:dns';
+import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
 import { request } from 'node:https';
-import type { IncomingMessage } from 'node:http';
-import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
-import { AppError } from '../errors.js';
+import { AppError, throwIfAborted } from '../errors.js';
 import { NetworkError, publicAddress, readBody, resolveFeedAddresses, resolvePublicAddresses } from '../network.js';
 
 export async function readProviderResponse(response: IncomingMessage, signal: AbortSignal, maxBytes: number) {
@@ -16,6 +16,76 @@ export async function readProviderResponse(response: IncomingMessage, signal: Ab
   }
 }
 
+export async function resolvePublicHost(hostname: string, signal: AbortSignal): Promise<LookupAddress[]> {
+  let addresses = await resolveFeedAddresses(hostname, signal);
+  if (addresses.some(address => !publicAddress(address.address))) addresses = await resolvePublicAddresses(hostname, signal);
+  if (!addresses.length || addresses.some(address => !publicAddress(address.address))) throw new AppError('UNAVAILABLE');
+  return addresses;
+}
+
+export async function httpsPublicRequest(input: {
+  url: URL;
+  method: string;
+  headers?: Readonly<Record<string, string>>;
+  body?: Uint8Array | string;
+  signal: AbortSignal;
+  timeoutMs: number;
+  maxBytes: number;
+  accept: string;
+  timeoutAsTimeout?: boolean;
+}): Promise<{ status: number; headers: IncomingHttpHeaders; body: Buffer }> {
+  if (input.url.protocol !== 'https:' || input.url.username || input.url.password) throw new AppError('INVALID_INPUT');
+  throwIfAborted(input.signal);
+  const signal = AbortSignal.any([input.signal, AbortSignal.timeout(input.timeoutMs)]);
+  let addresses: LookupAddress[];
+  try {
+    addresses = await resolvePublicHost(input.url.hostname, signal);
+  } catch (error) {
+    if (error instanceof AppError && error.code === 'UNAVAILABLE') throw error;
+    throw new AppError(input.signal.aborted ? 'CANCELLED' : signal.aborted ? 'TIMEOUT' : 'UNAVAILABLE');
+  }
+  const payload = input.body === undefined ? undefined
+    : typeof input.body === 'string' ? Buffer.from(input.body, 'utf8')
+      : Buffer.from(input.body.buffer, input.body.byteOffset, input.body.byteLength);
+  return new Promise<{ status: number; headers: IncomingHttpHeaders; body: Buffer }>((resolve, reject) => {
+    const req = request(input.url, {
+      method: input.method,
+      agent: false,
+      signal,
+      headers: {
+        accept: input.accept,
+        'accept-encoding': 'gzip, deflate, br',
+        'user-agent': 'Misaka0/3.0',
+        ...(payload ? { 'content-length': String(payload.byteLength) } : {}),
+        ...input.headers,
+      },
+      lookup: (_host, options, cb) => options.all ? cb(null, addresses) : cb(null, addresses[0]!.address, addresses[0]!.family),
+    }, response => resolve(readProviderResponse(response, signal, input.maxBytes)));
+    req.on('error', err => {
+      if (input.signal.aborted) reject(new AppError('CANCELLED'));
+      else if (input.timeoutAsTimeout && signal.aborted) reject(new AppError('TIMEOUT'));
+      else reject(err);
+    });
+    if (payload) req.end(payload);
+    else req.end();
+  }).catch(error => {
+    if (input.signal.aborted) throw new AppError('CANCELLED');
+    if (input.timeoutAsTimeout && signal.aborted) throw new AppError('TIMEOUT');
+    if (error instanceof AppError) throw error;
+    throw new AppError('UNAVAILABLE');
+  });
+}
+
+export function detectImageMime(bytes: Uint8Array, options?: { allowGif?: boolean }): string | undefined {
+  if (bytes.byteLength < 12) return undefined;
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'image/png';
+  if (options?.allowGif && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38) return 'image/gif';
+  if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46
+    && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) return 'image/webp';
+  return undefined;
+}
+
 export type ProviderErrorCode = 'NOT_CONFIGURED' | 'AUTH' | 'QUOTA' | 'NETWORK' | 'TIMEOUT' | 'INVALID_RESPONSE' | 'NOT_FOUND';
 export class ProviderError extends Error {
   constructor(readonly code: ProviderErrorCode, readonly retryAfterMs?: number) { super(code); }
@@ -28,10 +98,7 @@ export function createProviderJson(hosts: readonly string[]): ProviderJson {
     if (caller.aborted) throw new AppError('CANCELLED');
     const signal = AbortSignal.any([caller, AbortSignal.timeout(12_000)]);
     try {
-      let addresses = await resolveFeedAddresses(url.hostname, signal);
-
-      if (addresses.some(address => !publicAddress(address.address))) addresses = await resolvePublicAddresses(url.hostname, signal);
-      if (!addresses.length || addresses.some(address => !publicAddress(address.address))) throw new ProviderError('NETWORK');
+      const addresses = await resolvePublicHost(url.hostname, signal);
       return await new Promise<unknown>((resolve, reject) => {
         const req = request(url, {
           agent: false, signal,
@@ -46,21 +113,15 @@ export function createProviderJson(hosts: readonly string[]): ProviderJson {
               Number.isFinite(retry) && retry > 0 ? Math.min(retry * 1000, 86_400_000) : undefined));
             return;
           }
-          const encoding = response.headers['content-encoding']?.trim().toLowerCase();
-          if (encoding && !['gzip', 'deflate', 'br', 'identity'].includes(encoding)) { response.destroy(); reject(new ProviderError('INVALID_RESPONSE')); return; }
-          const decoder = encoding === 'gzip' ? createGunzip() : encoding === 'deflate' ? createInflate() : encoding === 'br' ? createBrotliDecompress() : undefined;
-          const decoded = decoder ?? response;
-          let compressed = 0; let size = 0;
-          const chunks: Buffer[] = [];
-          const fail = () => { response.destroy(); decoded.destroy(); reject(new ProviderError('INVALID_RESPONSE')); };
-          response.on('error', error => { if (decoded !== response) decoded.destroy(error); reject(error); });
-          response.on('data', (chunk: Buffer) => { compressed += chunk.length; if (compressed > 524_288) fail(); });
-          if (decoder) response.pipe(decoder);
-          decoded.on('error', reject);
-          decoded.on('data', (chunk: Buffer) => { size += chunk.length; if (size > 524_288) fail(); else chunks.push(chunk); });
-          decoded.once('end', () => {
-            try { resolve(JSON.parse(Buffer.concat(chunks, size).toString('utf8'))); }
+          void readBody({ body: response, headers: response.headers, status }, signal, 524_288, 524_288).then(body => {
+            try { resolve(JSON.parse(body.toString('utf8'))); }
             catch { reject(new ProviderError('INVALID_RESPONSE')); }
+          }, error => {
+            if (error instanceof NetworkError && (error.code === 'INVALID_FEED' || error.code === 'TOO_LARGE')) {
+              reject(new ProviderError('INVALID_RESPONSE'));
+            } else {
+              reject(error);
+            }
           });
         });
         req.on('error', reject);
@@ -73,7 +134,10 @@ export function createProviderJson(hosts: readonly string[]): ProviderJson {
     }
   };
 }
-export function object(value: unknown): Record<string, unknown> { return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}; }
+export function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+}
+export function object(value: unknown): Record<string, unknown> { return asRecord(value) ?? {}; }
 export function list(value: unknown): unknown[] { return Array.isArray(value) ? value : []; }
 export function string(value: unknown): string { return typeof value === 'string' ? value : ''; }
 export function number(value: unknown): number | undefined {

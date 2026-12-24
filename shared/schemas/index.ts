@@ -11,6 +11,14 @@ export type LanguagePreference = z.infer<typeof languagePreferenceSchema>;
 export const userIdSchema = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 export const groupIdSchema = z.number().int().negative().min(-Number.MAX_SAFE_INTEGER);
 export const revisionSchema = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+export const secretSourceSchema = z.enum(['saved', 'env', 'none']);
+export const cachedMediaSchema = z.strictObject({
+  reference: z.string().regex(/^[a-zA-Z0-9._:-]{1,128}$/),
+  name: z.string().max(128),
+  mimeType: z.string().max(64),
+  size: z.number().int().positive(),
+  expiresAt: z.iso.datetime().optional(),
+});
 export const emptyInputSchema = z.strictObject({});
 
 export const coreSettingsSchema = z.strictObject({ defaultLanguage: localeSchema });
@@ -76,7 +84,7 @@ export const infoSchema = z.strictObject({
   moduleCount: z.number().int().nonnegative(),
   aiAvailable: z.boolean(),
 });
-export const componentStateSchema = z.enum(['disabled', 'starting', 'running', 'stopping', 'stopped', 'failed']);
+const componentStateSchema = z.enum(['disabled', 'starting', 'running', 'stopping', 'stopped', 'failed']);
 export const statusSchema = z.strictObject({
   uptimeSeconds: z.number().nonnegative(),
   updateCount: z.number().int().nonnegative(),
@@ -172,7 +180,7 @@ export const errorCodeSchema = z.enum([
   'AUTH_EXPIRED', 'AUTH_INVALID', 'STORAGE_ERROR', 'INVALID_OUTPUT', 'CAPACITY',
 ]);
 export type ErrorCode = z.infer<typeof errorCodeSchema>;
-export const safeErrorSchema = z.strictObject({
+const safeErrorSchema = z.strictObject({
   code: errorCodeSchema,
   fields: z.array(z.string()).optional(),
 });

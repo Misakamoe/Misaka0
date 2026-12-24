@@ -4,13 +4,13 @@ import type { Confirmation } from '../../shared/schemas';
 import { aiConfigWriteTools, aiCrossSessionTools, aiDefaultTools, isSpecialistPreset, resolveSearchEngine, type AiCredentialChange, type AiSettings } from '../../shared/schemas/ai';
 import { aiAdminSnapshotSchema, aiToolCatalogSchema, type AiAdminSnapshot, type AiToolCatalog } from '../../shared/schemas/ai-admin';
 import { DEFAULT_BOT_TIME_ZONE } from '../../shared/time';
-import { action, ApiError, errorCode, query, readCached, writeCached } from './api';
+import { action, ApiError, errorCode, formatBytes, query, readCached, writeCached } from './api';
 import { AiSetupForm } from './AiSetupForm';
 import { AiToolSelector, type AiToolPickerState } from './AiToolPicker';
 import { ConfirmDialog } from './ConfirmDialog';
-import { LoadingSkeleton } from './LoadingSkeleton';
+import { LoadingGate, LoadingSkeleton } from './LoadingSkeleton';
 import { MiuixSelect } from './MiuixSelect';
-import { PageActions } from './PageActions';
+import { RefreshFab } from './PageActions';
 import { SubpageHostProvider, useSubpageHost } from './Subpage';
 import { TransientStatus } from './TransientStatus';
 import { ProviderPanel } from './ai/ProviderPanel';
@@ -142,12 +142,6 @@ function parseSnapshot(value: unknown): AiAdminSnapshot {
   const parsed = aiAdminSnapshotSchema.safeParse(value);
   if (!parsed.success) throw new ApiError('INVALID_OUTPUT');
   return parsed.data;
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
 }
 
 export function AiAdminPage({
@@ -336,14 +330,8 @@ export function AiAdminPage({
 
   if (!data) {
     return <>
-      {!error && <PageActions>
-        <button type="button" className="fab-btn" disabled data-refreshing="true" title={t('common:actions.refresh')} aria-label={t('common:actions.refresh')}>
-          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M16.2 10a6.2 6.2 0 1 1-1.6-4.2" /><path d="M16.2 3.8v3.4h-3.4" /></svg>
-        </button>
-      </PageActions>}
-      {error
-        ? <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p><button type="button" onClick={reload}>{t('common:actions.retry')}</button></div>
-        : <LoadingSkeleton />}
+      {!error && <RefreshFab disabled refreshing />}
+      <LoadingGate error={error} onRetry={reload} />
     </>;
   }
 
@@ -513,10 +501,6 @@ export function AiAdminPage({
         .catch((failure: unknown) => pending.reject(failure instanceof ApiError ? failure : new ApiError(errorCode(failure))))
         .finally(() => { setPending(undefined); setBusy(false); });
     }}><p>{t('ai.confirmHelp')}</p></ConfirmDialog>}
-    {!subpageHost.active && <PageActions>
-      <button type="button" className="fab-btn" disabled={changing || refreshing} data-refreshing={refreshing ? 'true' : undefined} title={t('common:actions.refresh')} aria-label={t('common:actions.refresh')} onClick={() => navigate('reload')}>
-        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M16.2 10a6.2 6.2 0 1 1-1.6-4.2" /><path d="M16.2 3.8v3.4h-3.4" /></svg>
-      </button>
-    </PageActions>}
+    {!subpageHost.active && <RefreshFab disabled={changing || refreshing} refreshing={refreshing} onClick={() => navigate('reload')} />}
   </div>;
 }

@@ -193,7 +193,6 @@ export function PresetPanel({
     const existing = editing !== 'new' ? settings.presets.find(item => item.id === editing) : undefined;
     const fallbackChatPreset = settings.presets.find(item => !isSpecialistPreset(item));
     const preset: AiPreset = {
-      ...(existing?.retention && selectedProvider?.protocol === 'anthropic-messages' ? { retention: existing.retention } : {}),
       ...(existing?.imageGeneration && selectedProvider?.protocol === 'openai-responses' && outputs.includes('image') ? { imageGeneration: existing.imageGeneration } : {}),
       ...(existing?.audioVoice && selectedProvider?.protocol === 'google-generate-content' && outputs.includes('audio') ? { audioVoice: existing.audioVoice } : {}),
       id: trimmedId,

@@ -120,11 +120,8 @@ export const sandboxConfigViewSchema = z.strictObject({
   revision: revisionSchema,
   provider: sandboxProviderSchema.default('sprites'),
   enabled: z.boolean(),
-  apiBaseUrl: z.string().max(512),
-  sandboxName: z.string().max(64),
   timeoutMs: z.number().int().min(1000).max(MAX_SANDBOX_TIMEOUT_MS),
   requireConfirmation: z.boolean(),
-  hasToken: z.boolean(),
   spritesProfile: cloudSandboxProfileViewSchema.default({
     name: '',
     apiBaseUrl: DEFAULT_SPRITES_API_BASE_URL,

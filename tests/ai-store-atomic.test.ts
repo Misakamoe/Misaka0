@@ -172,7 +172,6 @@ describe('indexed pending conversation guard', () => {
     expect(store.runListPending(group, { limit: 50 }).items.some(item => item.id === run.id)).toBe(false);
     expect(store.hasPendingRun(group, target.id)).toBe(true);
     for (const scope of [alice, bob, { ...group, threadId: 6 }, { ...group, botId: 11 }]) expect(store.hasPendingRun(scope, target.id)).toBe(false);
-    expect(() => store.conversationClear(group, target.id, 0)).toThrow('CONFLICT');
     expect(() => store.conversationDelete(group, target.id, 0)).toThrow('CONFLICT');
     store.runUpdate(group, run.id, { revision: 0, state: 'running', continuation: null });
     expect(store.hasPendingRun(group, target.id)).toBe(true);

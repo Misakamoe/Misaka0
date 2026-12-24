@@ -19,8 +19,6 @@ interface TelegramApp {
   BackButton: { show(): void; hide(): void; onClick(handler: () => void): void; offClick(handler: () => void): void };
   HapticFeedback?: {
     impactOccurred(style: 'light' | 'medium' | 'heavy' | 'rigid' | 'soft'): void;
-    notificationOccurred(type: 'error' | 'success' | 'warning'): void;
-    selectionChanged(): void;
   };
 }
 declare global { interface Window { Telegram?: { WebApp?: TelegramApp } } }
@@ -70,7 +68,31 @@ export function scrollToTop(top = 0, behavior: ScrollBehavior = 'instant'): void
   else window.scrollTo({ top, behavior });
 }
 
-export function scrollByDelta(top: number, behavior: ScrollBehavior = 'smooth'): void {
+export const FOCUSABLE_SELECTOR = [
+  'button:not(:disabled)',
+  '[href]',
+  'input:not(:disabled):not([type="hidden"])',
+  'select:not(:disabled)',
+  'textarea:not(:disabled)',
+  '[tabindex]:not([tabindex="-1"])',
+].join(', ');
+
+export function trapFocusKeyDown(event: KeyboardEvent, container: HTMLElement | null): void {
+  if (event.key !== 'Tab' || !container) return;
+  const items = [...container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)];
+  if (!items.length) return;
+  const first = items[0]!;
+  const last = items.at(-1)!;
+  if (event.shiftKey && (document.activeElement === first || !container.contains(document.activeElement))) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
+}
+
+function scrollByDelta(top: number, behavior: ScrollBehavior = 'smooth'): void {
   const root = scrollContainer();
   if (root) root.scrollBy({ top, behavior });
   else window.scrollBy({ top, behavior });
@@ -328,7 +350,6 @@ export function useTheme() {
     }
 
     function sync() {
-      document.documentElement.dataset.theme = 'dark';
       const sysTop = Math.max(0, telegram?.safeAreaInset?.top ?? 0);
       const contentTop = Math.max(0, telegram?.contentSafeAreaInset?.top ?? 0);
       const isFullscreen = readTelegramFullscreen();

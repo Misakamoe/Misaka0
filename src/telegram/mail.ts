@@ -10,25 +10,18 @@ import type {
   MailMessageSummary,
 } from '../../shared/schemas/mail.js';
 import { formatDateTime, resolveBotTimeZone } from '../../shared/time.js';
-import { actionData as unwrap, createInvocation, type ActionExecutor, type InvocationContext } from '../actions.js';
-import type { AccessService } from '../access.js';
 import type { ConfigurationService } from '../configuration.js';
 import { AppError, safeError } from '../errors.js';
 import { translator } from '../i18n.js';
 import type { MailService } from '../modules/mail.js';
 import { telegramCall, telegramSignal } from './effects.js';
-import { PanelStore, type Panel, type PanelBinding } from './panels.js';
-import { noticeBlock } from './rich.js';
-import { messageTopicId, sessionKey, type SessionStore } from './session.js';
+import { createAdminPanelHost, type AdminPanelHostDeps } from './panel-host.js';
+import type { Panel } from './panels.js';
+import { noticeBlock, richTableCell as cell } from './rich.js';
+import { messageTopicId, sessionKey } from './session.js';
 
-export interface MailTelegramDependencies {
-  executor: ActionExecutor;
+interface MailTelegramDependencies extends AdminPanelHostDeps {
   mail: MailService;
-  access: AccessService;
-  configuration: ConfigurationService;
-  sessions: SessionStore;
-  signal: AbortSignal;
-  health: { recordApiError(code: string): void };
 }
 
 type MailScreen = 'mailboxes' | 'mailbox' | 'create' | 'inbox' | 'message';
@@ -122,89 +115,18 @@ export function createMailNotifier(
 }
 
 export function createMailTelegramAdapter(bot: Bot, deps: MailTelegramDependencies) {
-  const shutdown = new AbortController();
-  const signal = AbortSignal.any([deps.signal, shutdown.signal]);
-  const apiSignal = telegramSignal(signal);
-  const prompts = new Map<string, number>();
-  let stopped = false;
-
-  const call = <T>(work: () => Promise<T>): Promise<T> => telegramCall(deps.health, signal, work);
-  const msgOf = (ctx: Context) => ctx.update.message ?? ctx.callbackQuery?.message;
-  const threadOpt = (threadId?: number) => threadId === undefined ? {} : { message_thread_id: threadId };
-
-  function languageOf(ctx: Context): 'en' | 'zh-CN' | 'zh-TW' | 'ja' {
-    const from = ctx.from;
-    return deps.configuration.resolveLanguage(from?.id ?? 0, from?.language_code);
-  }
-
-  function makeInvocation(ctx: Context, phase = 'view'): InvocationContext {
-    const actor = ctx.from!;
-    const chat = ctx.chat!;
-    const message = msgOf(ctx);
-    const threadId = message ? messageTopicId(message) : undefined;
-    return createInvocation({
-      actorId: actor.id,
-      botId: ctx.me.id,
-      source: 'telegram',
-      language: languageOf(ctx),
-      languageHint: actor.language_code,
-      chat: { id: chat.id, type: 'private', ...(threadId !== undefined ? { threadId } : {}) },
-      invocationId: `tg:${ctx.update.update_id}:mail:${phase}`,
-      signal,
-    });
-  }
-
-  function bindingOf(ctx: Context): PanelBinding {
-    const inv = makeInvocation(ctx);
-    return {
-      key: sessionKey(ctx)!,
-      botId: inv.botId,
-      chatId: inv.chat.id,
-      userId: inv.actorId,
-      threadId: inv.chat.threadId,
-      language: inv.language,
-    };
-  }
-
-  async function exec<T>(ctx: Context, actionId: string, input: unknown): Promise<T> {
-    return unwrap(await deps.executor.execute<T>(makeInvocation(ctx, actionId), actionId, input));
-  }
-
-  async function execConfirmed<T>(ctx: Context, actionId: string, input: unknown): Promise<T> {
-    const result = await deps.executor.execute<T>(makeInvocation(ctx, actionId), actionId, input);
-    if (result.status === 'pending_confirmation') {
-      return unwrap(await deps.executor.confirm<T>(makeInvocation(ctx, `${actionId}:confirm`), result.confirmation.token));
-    }
-    return unwrap(result);
-  }
-
-  async function clearPrompt(panel: MailPanel): Promise<void> {
-    const promptId = prompts.get(panel.id);
-    prompts.delete(panel.id);
-    deps.sessions.clearInput(panel.binding.key, 'mailInput', panel.id);
-    if (promptId !== undefined && !stopped) {
-      await call(() => bot.api.deleteMessage(panel.binding.chatId, promptId, apiSignal)).catch(() => undefined);
-    }
-  }
-
-  const panels = new PanelStore<MailView>({
+  const host = createAdminPanelHost<MailView, 'mailInput'>(bot, deps, {
+    module: 'mail',
+    callbackPrefix: 'ml',
+    inputKey: 'mailInput',
+    expiredKey: 'bot:mail.expired',
+    reopenKey: 'bot:mail.reopen',
+    reopenCallback: 'ml:open',
     ttlMs: PANEL_TTL_MS,
-    capacity: 32,
-    onClose: async panel => {
-      await clearPrompt(panel);
-      panel.value.ready = false;
-      panel.value.allowed = [];
-      if (stopped || panel.messageId === undefined) return;
-      const t = translator(panel.binding.language);
-      await call(() => bot.api.editMessageText(panel.binding.chatId, panel.messageId!, {
-        blocks: [
-          noticeBlock(t('bot:mail.expired'), t('bot:panels.notice')),
-          { type: 'buttons', buttons: [{ text: t('bot:mail.reopen'), callback_data: 'ml:open' }] },
-        ],
-        skip_entity_detection: true,
-      }, {}, apiSignal)).catch(() => undefined);
-    },
   });
+  const { apiSignal, panels, call, binding: bindingOf, execute: exec, executeConfirmed: execConfirmed, clearPrompt, cancel, stop } = host;
+  const threadOpt = (threadId?: number) => threadId === undefined ? {} : { message_thread_id: threadId };
+  const languageOf = (ctx: Context) => deps.configuration.resolveLanguage(ctx.from?.id ?? 0, ctx.from?.language_code);
 
   async function loadView(ctx: Context, panel: MailPanel): Promise<void> {
     const v = panel.value;
@@ -239,14 +161,8 @@ export function createMailTelegramAdapter(bot: Bot, deps: MailTelegramDependenci
     const t = translator(language);
     v.allowed = [];
     const blocks: InputRichMessage['blocks'] = [];
-    const cell = (value: string, header = false) => ({
-      text: value, align: 'left' as const, valign: 'top' as const, ...(header ? { is_header: true as const } : {}),
-    });
-    const btn = (op: string, label: string, style?: 'primary' | 'success' | 'danger'): RichMessageButton => {
-      v.allowed.push(op);
-      const callback_data = `ml:${panel.id}:${v.generation.toString(36)}:${op}`;
-      return { text: label, callback_data, ...(style ? { style } : {}) };
-    };
+    const btn = (op: string, label: string, style?: 'primary' | 'success' | 'danger'): RichMessageButton =>
+      host.button(panel, op, label, style);
     const row = (...buttons: RichMessageButton[]) => {
       if (buttons.length) blocks.push({ type: 'buttons', buttons });
     };
@@ -409,47 +325,20 @@ export function createMailTelegramAdapter(bot: Bot, deps: MailTelegramDependenci
     return { blocks, skip_entity_detection: true };
   }
 
-  async function paint(panel: MailPanel): Promise<void> {
-    panel.value.generation += 1;
-    const content = render(panel);
-    await panels.render(panel, async () => {
-      await call(() => bot.api.editMessageText(panel.binding.chatId, panel.messageId!, content, {}, apiSignal));
-    });
-  }
+  const paint = (panel: MailPanel) => host.paint(panel, render);
 
   async function openPanel(ctx: Context, replyTo?: number): Promise<void> {
-    const bind = bindingOf(ctx);
-    const panel = panels.create(bind, { screen: 'mailboxes', generation: 0, allowed: [], ready: false, page: 0 });
-    try {
-      await loadView(ctx, panel);
-      const content = render(panel);
-      const sent = await call(() => bot.api.sendRichMessage(bind.chatId, content, {
-        ...threadOpt(bind.threadId),
-        ...(replyTo === undefined ? {} : { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } }),
-      }, apiSignal));
-      await panels.attach(panel, sent.message_id);
-      panel.value.ready = true;
-    } catch (error) {
-      await panels.close(panel, 'cancelled').catch(() => undefined);
-      throw error;
-    }
+    await host.open(ctx, { screen: 'mailboxes', generation: 0, allowed: [], ready: false, page: 0 }, render, {
+      load: panel => loadView(ctx, panel),
+      replyTo,
+    });
   }
 
   async function askPrefixInput(panel: MailPanel): Promise<void> {
     await clearPrompt(panel);
     const t = translator(panel.binding.language);
-    const sent = await call(() => bot.api.sendRichMessage(panel.binding.chatId, {
-      blocks: [noticeBlock(t('bot:mail.promptPrefix'), t('bot:panels.notice'))],
-      skip_entity_detection: true,
-    }, {
-      ...threadOpt(panel.binding.threadId),
-      reply_parameters: panel.messageId !== undefined ? { message_id: panel.messageId, allow_sending_without_reply: true } : undefined,
-    }, apiSignal));
-    prompts.set(panel.id, sent.message_id);
-    deps.sessions.setInput(panel.binding.key, 'mailInput', {
-      panelId: panel.id,
-      messageId: panel.messageId!,
-      promptMessageId: sent.message_id,
+    await host.sendPrompt(panel, t('bot:mail.promptPrefix'), {
+      onStored: promptMessageId => ({ panelId: panel.id, messageId: panel.messageId!, promptMessageId }),
     });
   }
 
@@ -691,27 +580,6 @@ export function createMailTelegramAdapter(bot: Bot, deps: MailTelegramDependenci
     }
     await paint(panel).catch(() => undefined);
     return true;
-  }
-
-  async function cancel(ctx: Context): Promise<void> {
-    const key = sessionKey(ctx);
-    if (!key) return;
-    const waiting = deps.sessions.get(key)?.mailInput;
-    if (!waiting) return;
-    const promptId = prompts.get(waiting.panelId);
-    prompts.delete(waiting.panelId);
-    deps.sessions.clearInput(key, 'mailInput', waiting.panelId);
-    if (promptId !== undefined) {
-      const msg = msgOf(ctx);
-      if (msg) await call(() => bot.api.deleteMessage(msg.chat.id, promptId, apiSignal)).catch(() => undefined);
-    }
-  }
-
-  async function stop(): Promise<void> {
-    stopped = true;
-    shutdown.abort();
-    prompts.clear();
-    await panels.stop();
   }
 
   return { command, isCallback, acknowledge, callback, input, cancel, stop };

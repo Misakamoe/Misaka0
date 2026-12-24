@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { aiMcpSettingSchema, aiSkillSettingSchema } from './ai-extensions.js';
+import { aiCredentialRefSchema, aiEndpointSchema, aiMcpSettingSchema, aiOriginSchema, aiSkillSettingSchema, forbiddenCustomHeaders } from './ai-extensions.js';
+export { aiCredentialRefSchema, aiEndpointSchema };
 
 const integer = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 const positiveId = integer.min(1);
@@ -9,21 +10,9 @@ const timestamp = z.iso.datetime();
 const unique = <T>(values: T[]) => new Set(values).size === values.length;
 
 export const aiProtocolSchema = z.enum(['openai-responses', 'anthropic-messages', 'google-generate-content', 'openai-chat-completions']);
-export const aiCredentialRefSchema = z.string().regex(/^(?:env|vault):[A-Za-z][A-Za-z0-9_.-]{0,63}$/);
-export const aiEndpointSchema = z.string().max(2048).refine(value => {
-  try {
-    const url = new URL(value);
-    return /^https:\/\//.test(value) && !/[\s\\\p{Cc}]/u.test(value)
-      && !url.username && !url.password && !url.search && !url.hash && Boolean(url.hostname);
-  } catch { return false; }
-}, { message: 'INVALID_INPUT' });
-export const aiOriginSchema = aiEndpointSchema.refine(value => {
-  try { return new URL(value).origin === value; } catch { return false; }
-}, { message: 'INVALID_INPUT' });
 function allowedEndpoint(endpoint: string, origins: string[]): boolean {
   try { return origins.includes(new URL(endpoint).origin); } catch { return false; }
 }
-const forbiddenCustomHeaders = new Set(['host', 'content-length', 'transfer-encoding', 'connection', 'cookie', 'content-type', 'accept-encoding']);
 export const aiCustomHeadersSchema = z.record(
   z.string().min(1).max(64).regex(/^[A-Za-z0-9-]+$/),
   z.string().min(1).max(1024).regex(/^[\x20-\x7e]+$/),
@@ -32,7 +21,7 @@ export const aiCustomHeadersSchema = z.record(
   return entries.length <= 16 && entries.every(([key]) => !forbiddenCustomHeaders.has(key.toLowerCase()));
 }, { message: 'INVALID_INPUT' });
 const forbiddenFetchHeaders = new Set(['host', 'content-length', 'transfer-encoding', 'connection', 'proxy-authorization', 'te', 'trailer', 'upgrade']);
-export const aiFetchHeadersSchema = z.record(
+const aiFetchHeadersSchema = z.record(
   z.string().min(1).max(64).regex(/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/).refine(name => !forbiddenFetchHeaders.has(name.toLowerCase())),
   z.string().max(2048).refine(value => !/[\r\n\0]/.test(value)),
 ).refine(headers => Object.keys(headers).length <= 8);
@@ -49,7 +38,7 @@ export const MAX_AI_INPUT_TOKENS = 1_048_576;
 export const MAX_AI_OUTPUT_TOKENS = 128_000;
 export const MAX_AI_SEARCH_RESULTS = 50;
 
-export const aiBudgetSchema = z.strictObject({
+const aiBudgetSchema = z.strictObject({
   maxInputTokens: integer.min(1).max(MAX_AI_INPUT_TOKENS).optional(),
   maxOutputTokens: integer.min(1).max(MAX_AI_OUTPUT_TOKENS).optional(),
   maxToolCalls: integer.max(64), maxDurationMs: integer.min(1000).max(600_000),
@@ -60,7 +49,6 @@ export const aiPresetSchema = z.strictObject({
   inputCapabilities: z.array(z.enum(['text', 'image', 'audio', 'document'])).min(1).max(4).refine(unique),
   outputCapabilities: z.array(z.enum(['text', 'image', 'audio', 'file'])).min(1).max(4).refine(unique),
   budget: aiBudgetSchema,
-  retention: z.enum(['standard', 'fable-30-days-approved']).optional(),
   imageGeneration: z.strictObject({ model: z.string().min(1).max(100).regex(/^[A-Za-z0-9._-]+$/), outputFormat: z.enum(['png', 'jpeg', 'webp']) }).optional(),
   audioVoice: z.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/).optional(),
   chatTokenLimit: z.enum(['max_tokens', 'max_completion_tokens']).optional(),
@@ -68,7 +56,7 @@ export const aiPresetSchema = z.strictObject({
   callable: z.boolean().optional(),
   callableDescription: z.string().max(512).optional(),
 });
-export const aiGrantSchema = z.strictObject({
+const aiGrantSchema = z.strictObject({
   id: name, kind: z.literal('private'), subjectId: positiveId,
   presetId: name.optional(), expiresAt: timestamp.optional(),
 });
@@ -131,8 +119,7 @@ export const aiRetrievalProviderSchema = z.enum(['duckduckgo', 'searxng', 'tavil
 export type AiRetrievalProvider = z.infer<typeof aiRetrievalProviderSchema>;
 export const aiBrowserRunModeSchema = z.enum(['auto', 'always']);
 export type AiBrowserRunMode = z.infer<typeof aiBrowserRunModeSchema>;
-export const aiFetchRenderSchema = z.enum(['auto', 'browser', 'screenshot']);
-export type AiFetchRender = z.infer<typeof aiFetchRenderSchema>;
+const aiFetchRenderSchema = z.enum(['auto', 'browser', 'screenshot']);
 const aiBrowserWaitUntilSchema = z.enum(['load', 'domcontentloaded', 'networkidle0', 'networkidle2']);
 const aiScreenshotImageTypeSchema = z.enum(['png', 'jpeg', 'webp']);
 const aiBrowserViewportSchema = z.strictObject({
@@ -259,8 +246,7 @@ export const aiSettingsSchema = z.strictObject({
     const protocol = settings.providers.find(provider => provider.id === preset.providerId)?.protocol;
     if (preset.imageGeneration && (protocol !== 'openai-responses' || !preset.outputCapabilities.includes('image'))
       || preset.audioVoice && (protocol !== 'google-generate-content' || !preset.outputCapabilities.includes('audio'))
-      || preset.chatTokenLimit && protocol !== 'openai-chat-completions'
-      || preset.retention === 'fable-30-days-approved' && protocol !== 'anthropic-messages') context.addIssue({ code: 'custom', message: 'INVALID_INPUT' });
+      || preset.chatTokenLimit && protocol !== 'openai-chat-completions') context.addIssue({ code: 'custom', message: 'INVALID_INPUT' });
   }
   const ownerCredentials = new Map<string, string>();
   for (const profile of settings.mcp ?? []) {

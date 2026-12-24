@@ -14,27 +14,17 @@ import {
   type BackupWebdavEntry,
 } from '../../shared/schemas';
 import { DEFAULT_BOT_TIME_ZONE, formatDateTime } from '../../shared/time';
-import { downloadTextFile, errorCode, query } from './api';
+import { downloadTextFile, errorCode, formatBytes, query } from './api';
 import { ConfirmDialog } from './ConfirmDialog';
 import { MiuixSelect } from './MiuixSelect';
 import { NumberInput } from './NumberInput';
+import { telegram } from './platform';
 import { SecretClearButton } from './SecretClearButton';
 import { TransientStatus } from './TransientStatus';
 
-function isTelegramMiniApp(): boolean {
-  const tg = (window as { Telegram?: { WebApp?: { initData?: string } } }).Telegram?.WebApp;
-  return Boolean(tg?.initData);
-}
-
-function formatByteSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
-}
-
 export function BackupPanel({ timeZone = DEFAULT_BOT_TIME_ZONE, onDirty }: { timeZone?: string; onDirty?(dirty: boolean): void }) {
   const { t, i18n } = useTranslation();
-  const miniApp = isTelegramMiniApp();
+  const miniApp = Boolean(telegram);
   const [tab, setTab] = useState<'export' | 'import'>('export');
   const [importSource, setImportSource] = useState<'local' | 'webdav'>('local');
 
@@ -313,7 +303,7 @@ export function BackupPanel({ timeZone = DEFAULT_BOT_TIME_ZONE, onDirty }: { tim
       setWebdavList(undefined);
       setWebdavNotice(t('backup.webdav.runOk', {
         filename: result.filename,
-        size: formatByteSize(result.sizeBytes),
+        size: formatBytes(result.sizeBytes, 2),
       }));
     } catch (failure) {
       await loadWebdav();
@@ -585,7 +575,7 @@ export function BackupPanel({ timeZone = DEFAULT_BOT_TIME_ZONE, onDirty }: { tim
                 options={webdavList?.length
                   ? webdavList.map(item => ({
                     value: item.filename,
-                    label: item.sizeBytes !== undefined ? `${item.filename} (${formatByteSize(item.sizeBytes)})` : item.filename,
+                    label: item.sizeBytes !== undefined ? `${item.filename} (${formatBytes(item.sizeBytes, 2)})` : item.filename,
                   }))
                   : [{ value: '', label: t(webdavListLoading ? 'state.loading' : 'backup.webdav.emptyList') }]}
                 onChange={value => { setSelectedWebdavFile(value); setInspected(undefined); }}
@@ -660,7 +650,7 @@ export function BackupPanel({ timeZone = DEFAULT_BOT_TIME_ZONE, onDirty }: { tim
                 ? t('backup.webdav.lastOk', {
                   time: formatDateTime(webdav.lastRunAt, i18n.resolvedLanguage ?? 'zh-CN', timeZone),
                   filename: webdav.lastFilename ?? '',
-                  size: formatByteSize(webdav.lastSizeBytes ?? 0),
+                  size: formatBytes(webdav.lastSizeBytes ?? 0, 2),
                 })
                 : t('backup.webdav.lastError', {
                   time: formatDateTime(webdav.lastRunAt, i18n.resolvedLanguage ?? 'zh-CN', timeZone),

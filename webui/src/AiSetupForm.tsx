@@ -69,7 +69,7 @@ export function AiSetupForm({ revision, disabled, clearSensitive, onDirty, onSav
         <details open={service === 'custom' ? true : undefined}><summary>{t('ai.setup.customize')}</summary>
           <div className="schema-field"><label htmlFor="ai-setup-protocol">{t('ai.fields.protocol')}</label>
             <MiuixSelect id="ai-setup-protocol" value={protocol} disabled={disabled}
-              options={aiProtocolSchema.options.map(value => ({ value, label: t(`ai.options.${value}`) }))}
+              options={aiProtocolSchema.options.map(value => ({ value, label: t(`ai.protocols.${value}`) }))}
               onChange={next => { setProtocol(next as AiProtocol); setInvalid([]); }} /></div>
           <div className="schema-field"><label htmlFor="ai-setup-url">{t('ai.fields.baseUrl')}</label><input id="ai-setup-url" type="url" value={baseUrl} maxLength={2048} onChange={event => { setBaseUrl(event.target.value); setInvalid([]); }} /></div>
         </details>

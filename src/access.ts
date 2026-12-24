@@ -16,7 +16,7 @@ const accessSchema = z.strictObject({
   }
 });
 
-export interface MembershipEvent {
+interface MembershipEvent {
   chatId: number;
   title: string;
   chatType?: 'group' | 'supergroup' | 'channel';

@@ -1,24 +1,24 @@
 import { createHash } from 'node:crypto';
 import type { StartupConfig } from '../config.js';
 
-export const SECRET_PLACEHOLDER_PREFIX = '{{SECRET:';
-export const SECRET_PLACEHOLDER_RE = /\{\{SECRET:(sec_[a-f0-9]{8})\}\}/g;
+const SECRET_PLACEHOLDER_PREFIX = '{{SECRET:';
+const SECRET_PLACEHOLDER_RE = /\{\{SECRET:(sec_[a-f0-9]{8})\}\}/g;
 export const MAX_SCOPED_REDACTED_SECRETS = 64;
 
-export interface RedactedSecretEntry {
+interface RedactedSecretEntry {
   readonly id: string;
   readonly value: string;
   readonly kind: string;
 }
 
-export interface RedactTextOptions {
+interface RedactTextOptions {
   readonly scopeKey: string;
   readonly knownSystemSecrets?: readonly string[];
 
   readonly reversible?: boolean;
 }
 
-export interface RedactTextResult {
+interface RedactTextResult {
   readonly text: string;
   readonly entries: readonly RedactedSecretEntry[];
   readonly redactedCount: number;
@@ -271,7 +271,7 @@ export function redactText(text: string, options: RedactTextOptions): RedactText
   };
 }
 
-export interface RehydrateResult<T> {
+interface RehydrateResult<T> {
   readonly value: T;
   readonly resolved: ReadonlyMap<string, string>;
 }

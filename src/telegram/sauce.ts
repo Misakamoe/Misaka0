@@ -3,10 +3,9 @@ import type { Message, RichText } from 'grammy/types';
 import type { SauceEngineMode, SauceSearchResult } from '../../shared/schemas/sauce.js';
 import { createInvocation } from '../actions.js';
 import type { ConfigurationService } from '../configuration.js';
-import { AppError, throwIfAborted } from '../errors.js';
 import { translator } from '../i18n.js';
 import type { SauceService } from '../modules/sauce.js';
-import { telegramSignal } from './effects.js';
+import { downloadTelegramFile, telegramSignal } from './effects.js';
 import { richInlineText, usageContent } from './rich.js';
 import { anonymousSenderOf, effectiveActorId, messageTopicId, sessionKey } from './session.js';
 
@@ -33,47 +32,12 @@ function extractImageCandidate(message?: Message): { fileId: string; size: numbe
   return undefined;
 }
 
-async function downloadTelegramImage(bot: Bot, token: string, fileId: string, signal: AbortSignal): Promise<Uint8Array> {
-  const reqSignal = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
-  throwIfAborted(reqSignal);
-  const info = await bot.api.getFile(fileId, telegramSignal(reqSignal));
-  const path = info.file_path;
-  if (!path || path.length > 512 || !/^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(path)) {
-    throw new AppError('INVALID_INPUT');
-  }
-  if (info.file_size !== undefined && info.file_size > MAX_TELEGRAM_IMAGE_BYTES) {
-    throw new AppError('CAPACITY');
-  }
-  const response = await fetch(`https://api.telegram.org/file/bot${token}/${path}`, {
-    signal: reqSignal,
-    redirect: 'error',
-    credentials: 'omit',
+function downloadTelegramImage(bot: Bot, token: string, fileId: string, signal: AbortSignal): Promise<Uint8Array> {
+  return downloadTelegramFile(bot, token, fileId, signal, {
+    maxBytes: MAX_TELEGRAM_IMAGE_BYTES,
+    oversizeError: 'CAPACITY',
+    allowEmpty: true,
   });
-  if (response.status !== 200 || !response.body) throw new AppError('UNAVAILABLE');
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  let completed = false;
-  try {
-    for (;;) {
-      const part = await reader.read();
-      throwIfAborted(reqSignal);
-      if (part.done) { completed = true; break; }
-      total += part.value.byteLength;
-      if (total > MAX_TELEGRAM_IMAGE_BYTES) throw new AppError('CAPACITY');
-      chunks.push(part.value);
-    }
-  } finally {
-    if (!completed) await reader.cancel().catch(() => undefined);
-    reader.releaseLock();
-  }
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return out;
 }
 
 function parseEngineArg(argument: string): SauceEngineMode | undefined {

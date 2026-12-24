@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { MiuixSelect } from './MiuixSelect';
+import { trapFocusKeyDown } from './platform';
 
 const pad = (value: number) => String(value).padStart(2, '0');
 const HOURS = Array.from({ length: 24 }, (_, index) => { const v = pad(index); return { value: v, label: v }; });
@@ -140,12 +141,7 @@ export function MiuixDateTimePicker({
     const first = popoverRef.current?.querySelector<HTMLElement>('.miuix-cal-day.selected, .miuix-cal-day:not(.muted), button');
     first?.focus();
     function trapFocus(event: KeyboardEvent) {
-      if (event.key !== 'Tab' || !popoverRef.current) return;
-      const focusable = [...popoverRef.current.querySelectorAll<HTMLElement>('button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])')];
-      const firstFocusable = focusable[0];
-      const lastFocusable = focusable.at(-1);
-      if (event.shiftKey && document.activeElement === firstFocusable) { event.preventDefault(); lastFocusable?.focus(); }
-      else if (!event.shiftKey && document.activeElement === lastFocusable) { event.preventDefault(); firstFocusable?.focus(); }
+      trapFocusKeyDown(event, popoverRef.current);
     }
     window.addEventListener('keydown', trapFocus);
     return () => {
@@ -187,7 +183,7 @@ export function MiuixDateTimePicker({
   const weekdays = [0, 1, 2, 3, 4, 5, 6].map(day => t(`moduleConfig.remind.wd${day}`));
   const cells = mode === 'datetime' ? buildCalendar(viewYear, viewMonth) : [];
 
-  const popover = open && typeof document !== 'undefined' ? createPortal(
+  const popover = open ? createPortal(
     <div
       ref={popoverRef}
       id={dialogId}

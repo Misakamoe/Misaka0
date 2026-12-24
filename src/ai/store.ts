@@ -569,17 +569,6 @@ export class AiStore implements AiCredentialBackend {
     return this.transaction(() => this.decode(this.update(this.requiredRow(key, 'conversation', id, revision), valid)) as AiConversation);
   }
 
-  conversationClear(scope: AiScope, id: string, revision: number): AiConversation {
-    const key = scopeKey(scope);
-    return this.transaction(() => {
-      const row = this.requiredRow(key, 'conversation', id, revision);
-      if (this.hasPendingRun(scope, id)) throw new AppError('CONFLICT');
-      const conversation = this.decode(row) as AiConversation;
-      this.statement("DELETE FROM entries WHERE scope=? AND parent=? AND (kind='turn' OR kind='run' AND state NOT IN ('queued','running','waiting-approval','unknown'))").run(key, id);
-      return this.decode(this.update(row, { title: conversation.title })) as AiConversation;
-    });
-  }
-
   conversationDelete(scope: AiScope, id: string, revision: number): boolean {
     const key = scopeKey(scope);
     return this.transaction(() => {

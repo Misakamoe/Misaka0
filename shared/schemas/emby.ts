@@ -1,10 +1,10 @@
 import { z } from 'zod';
-import { groupIdSchema, revisionSchema } from './index.js';
+import { cachedMediaSchema, groupIdSchema, revisionSchema, secretSourceSchema } from './index.js';
 
-export const embyMediaStatusSchema = z.enum(['not_in_library', 'in_library', 'requested', 'partial', 'unknown']);
+const embyMediaStatusSchema = z.enum(['not_in_library', 'in_library', 'requested', 'partial', 'unknown']);
 export type EmbyMediaStatus = z.infer<typeof embyMediaStatusSchema>;
 
-export const embyMediaItemSchema = z.strictObject({
+const embyMediaItemSchema = z.strictObject({
   title: z.string().min(1).max(256),
   originalTitle: z.string().max(256).optional(),
   year: z.string().max(16).optional(),
@@ -22,7 +22,7 @@ export const embyMediaItemSchema = z.strictObject({
 });
 export type EmbyMediaItem = z.infer<typeof embyMediaItemSchema>;
 
-export const embyPublicMediaItemSchema = embyMediaItemSchema.omit({ raw: true });
+const embyPublicMediaItemSchema = embyMediaItemSchema.omit({ raw: true });
 export type EmbyPublicMediaItem = z.infer<typeof embyPublicMediaItemSchema>;
 
 export const embyConfigViewSchema = z.strictObject({
@@ -31,7 +31,7 @@ export const embyConfigViewSchema = z.strictObject({
   baseUrl: z.string().max(512),
   username: z.string().max(128),
   hasPassword: z.boolean(),
-  passwordSource: z.enum(['saved', 'env', 'none']).optional(),
+  passwordSource: secretSourceSchema.optional(),
   allowAllAuthorizedGroups: z.boolean(),
   allowedGroupIds: z.array(groupIdSchema).max(100),
 });
@@ -69,14 +69,6 @@ export const embyTestResultSchema = z.strictObject({
 });
 export type EmbyTestResult = z.infer<typeof embyTestResultSchema>;
 
-export const embyCachedPosterSchema = z.strictObject({
-  reference: z.string().regex(/^[a-zA-Z0-9._:-]{1,128}$/),
-  name: z.string().max(128),
-  mimeType: z.string().max(64),
-  size: z.number().int().positive(),
-  expiresAt: z.iso.datetime().optional(),
-});
-
 export const embySearchInputSchema = z.strictObject({
   keyword: z.string().min(1).max(128),
   limit: z.number().int().min(1).max(10).default(5),
@@ -85,7 +77,7 @@ export const embySearchInputSchema = z.strictObject({
 export const embySearchResultSchema = z.strictObject({
   keyword: z.string().max(128),
   items: z.array(embyPublicMediaItemSchema).max(20),
-  poster: embyCachedPosterSchema.optional(),
+  poster: cachedMediaSchema.optional(),
 });
 export type EmbySearchResult = z.infer<typeof embySearchResultSchema>;
 
@@ -96,7 +88,7 @@ export const embyRecommendInputSchema = z.strictObject({
 export const embyRecommendResultSchema = z.strictObject({
   movies: z.array(embyPublicMediaItemSchema).max(20),
   tvs: z.array(embyPublicMediaItemSchema).max(20),
-  poster: embyCachedPosterSchema.optional(),
+  poster: cachedMediaSchema.optional(),
 });
 export type EmbyRecommendResult = z.infer<typeof embyRecommendResultSchema>;
 

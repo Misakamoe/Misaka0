@@ -52,7 +52,7 @@ export const subconvSettingsSchema = z.strictObject({
   customParams: subconvCustomParamsSchema.optional(),
 });
 export const subconvSnapshotSchema = z.strictObject({ revision: revisionSchema, settings: subconvSettingsSchema });
-export const subconvUpdateSchema = z.strictObject({ revision: revisionSchema, settings: subconvSettingsSchema });
+export const subconvUpdateSchema = subconvSnapshotSchema;
 export const subconvResetSchema = z.strictObject({ revision: revisionSchema });
 
 const nodeProtocols = new Set(['ss:', 'ssr:', 'ssd:', 'vmess:', 'vless:', 'trojan:', 'trojan-go:', 'hysteria:', 'hysteria2:', 'hy2:',

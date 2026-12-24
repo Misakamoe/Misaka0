@@ -8,7 +8,7 @@ import {
 } from '../../shared/schemas';
 import { errorCode, query, readCached, writeCached } from './api';
 import { ConfirmDialog } from './ConfirmDialog';
-import { LoadingSkeleton } from './LoadingSkeleton';
+import { LoadingGate } from './LoadingSkeleton';
 import { MiuixSelect } from './MiuixSelect';
 import { TransientStatus } from './TransientStatus';
 
@@ -77,9 +77,7 @@ export function McpServerPanel({ onDirty }: { onDirty(dirty: boolean): void }) {
   }
 
   if (!config) {
-    return error
-      ? <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p><button type="button" onClick={() => setVersion(v => v + 1)}>{t('common:actions.retry')}</button></div>
-      : <LoadingSkeleton rows={2} />;
+    return <LoadingGate error={error} onRetry={() => setVersion(v => v + 1)} rows={2} />;
   }
 
   const endpoint = config.endpointUrl ?? `${window.location.origin}/mcp`;

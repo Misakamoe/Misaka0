@@ -1,14 +1,13 @@
 import { z } from 'zod';
-import { revisionSchema } from './index.js';
+import { revisionSchema, secretSourceSchema } from './index.js';
 
 export const providerApiKeySchema = z.string().regex(/^[A-Za-z0-9_-]{16,128}$/);
-export const providerConfigSourceSchema = z.enum(['saved', 'env', 'none']);
 export const rateProviderConfigSchema = z.strictObject({
   revision: revisionSchema,
   exchangeRateConfigured: z.boolean(),
-  exchangeRateSource: providerConfigSourceSchema,
+  exchangeRateSource: secretSourceSchema,
   coinGeckoConfigured: z.boolean(),
-  coinGeckoSource: providerConfigSourceSchema,
+  coinGeckoSource: secretSourceSchema,
 });
 export const rateProviderUpdateSchema = z.strictObject({
   revision: revisionSchema,
@@ -18,7 +17,7 @@ export const rateProviderUpdateSchema = z.strictObject({
 export type RateProviderConfig = z.infer<typeof rateProviderConfigSchema>;
 export type RateProviderUpdate = z.infer<typeof rateProviderUpdateSchema>;
 
-export const currencyDefinitionSchema = z.strictObject({
+const currencyDefinitionSchema = z.strictObject({
   code: z.string().regex(/^[A-Z0-9]{2,10}$/), name: z.string().min(1).max(160), kind: z.enum(['fiat', 'crypto']), coinId: z.string().max(80).optional(),
 });
 export const rateInputSchema = z.strictObject({

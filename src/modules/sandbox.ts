@@ -1,6 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { request as httpsRequest } from 'node:https';
-import { readProviderResponse } from './provider-http.js';
+import { asRecord, httpsPublicRequest } from './provider-http.js';
 import {
   DEFAULT_SANDBOX_TIMEOUT_MS,
   DEFAULT_SSH_PORT,
@@ -27,7 +26,6 @@ import {
 } from '../../shared/schemas/sandbox.js';
 import type { InvocationContext } from '../actions.js';
 import { AppError, throwIfAborted } from '../errors.js';
-import { publicAddress, resolveFeedAddresses, resolvePublicAddresses } from '../network.js';
 import { JsonDocument, type JsonStorage } from '../storage.js';
 import type { SecretCipherPort } from './emby.js';
 import {
@@ -41,10 +39,6 @@ import {
   type SshFileTransport,
   type SshTransport,
 } from './sandbox-ssh.js';
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
-}
 
 function asString(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
@@ -229,52 +223,17 @@ function clipExecOutput(stdout: string, stderr: string, budgetBytes = MAX_SANDBO
   };
 }
 
-async function defaultSandboxTransport(input: SandboxHttpRequest): Promise<SandboxHttpResponse> {
-  if (input.url.protocol !== 'https:' || input.url.username || input.url.password) {
-    throw new AppError('INVALID_INPUT');
-  }
-  throwIfAborted(input.signal);
-  const signal = AbortSignal.any([input.signal, AbortSignal.timeout(input.timeoutMs ?? 30_000)]);
-  let addresses;
-  try {
-    addresses = await resolveFeedAddresses(input.url.hostname, signal);
-    if (addresses.some(a => !publicAddress(a.address))) {
-      addresses = await resolvePublicAddresses(input.url.hostname, signal);
-    }
-  } catch {
-    throw new AppError(input.signal.aborted ? 'CANCELLED' : signal.aborted ? 'TIMEOUT' : 'UNAVAILABLE');
-  }
-  if (!addresses.length || addresses.some(a => !publicAddress(a.address))) {
-    throw new AppError('UNAVAILABLE');
-  }
-  const maxBytes = input.maxBytes ?? MAX_RESPONSE_BYTES;
-  const payload = input.body ? Buffer.from(input.body.buffer, input.body.byteOffset, input.body.byteLength) : undefined;
-  return new Promise<SandboxHttpResponse>((resolve, reject) => {
-    const req = httpsRequest(input.url, {
-      method: input.method,
-      agent: false,
-      signal,
-      headers: {
-        accept: 'application/json, application/x-ndjson;q=0.9, */*;q=0.1',
-        'accept-encoding': 'gzip, deflate, br',
-        'user-agent': 'Misaka0/3.0',
-        ...(payload ? { 'content-length': String(payload.byteLength) } : {}),
-        ...input.headers,
-      },
-      lookup: (_host, options, cb) => options.all ? cb(null, addresses) : cb(null, addresses[0]!.address, addresses[0]!.family),
-    }, response => resolve(readProviderResponse(response, signal, maxBytes)));
-    req.on('error', error => {
-      if (input.signal.aborted) reject(new AppError('CANCELLED'));
-      else if (signal.aborted) reject(new AppError('TIMEOUT'));
-      else reject(error);
-    });
-    if (payload) req.end(payload);
-    else req.end();
-  }).catch(error => {
-    if (input.signal.aborted) throw new AppError('CANCELLED');
-    if (signal.aborted) throw new AppError('TIMEOUT');
-    if (error instanceof AppError) throw error;
-    throw new AppError('UNAVAILABLE');
+function defaultSandboxTransport(input: SandboxHttpRequest): Promise<SandboxHttpResponse> {
+  return httpsPublicRequest({
+    url: input.url,
+    method: input.method,
+    headers: input.headers,
+    body: input.body,
+    signal: input.signal,
+    timeoutMs: input.timeoutMs ?? 30_000,
+    maxBytes: input.maxBytes ?? MAX_RESPONSE_BYTES,
+    accept: 'application/json, application/x-ndjson;q=0.9, */*;q=0.1',
+    timeoutAsTimeout: true,
   });
 }
 
@@ -374,16 +333,12 @@ export class SandboxService {
     const { provider } = doc;
     const spritesProfile = readCloudProfile(doc, 'sprites');
     const instaboxProfile = readCloudProfile(doc, 'instabox');
-    const activeCloud = provider === 'instabox' ? instaboxProfile : spritesProfile;
     return {
       revision: doc.revision,
       provider,
       enabled: doc.enabled,
-      apiBaseUrl: activeCloud.apiBaseUrl || defaultSandboxApiBaseUrl(provider === 'instabox' ? 'instabox' : 'sprites'),
-      sandboxName: activeCloud.name,
       timeoutMs: doc.timeoutMs,
       requireConfirmation: doc.requireConfirmation,
-      hasToken: Boolean(activeCloud.tokenCipher),
       spritesProfile: {
         name: spritesProfile.name,
         apiBaseUrl: spritesProfile.apiBaseUrl,

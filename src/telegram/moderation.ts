@@ -40,7 +40,7 @@ function duration(value: string): number {
   return result;
 }
 
-export function moderationMessage(botId: number, source: Message, chatId: number): ModerationMessage | undefined {
+function moderationMessage(botId: number, source: Message, chatId: number): ModerationMessage | undefined {
   if (source.chat.id !== chatId || source.chat.type !== 'supergroup' || !source.from || source.from.is_bot || source.sender_chat
     || source.business_connection_id || source.sender_business_bot || source.guest_query_id || source.is_automatic_forward || source.external_reply) return;
   const text = source.text ?? source.caption ?? '';

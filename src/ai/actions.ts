@@ -469,8 +469,6 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
     effect: 'read', timeoutMs: 20_000, execute: (input, context) => service.listProviderModels(context, input) });
   executor.register({ ...admin, id: 'ai.admin.disable', input: z.strictObject({ revision: z.number().int().nonnegative() }), output: aiAdminSnapshotSchema,
     effect: 'permission', execute: (input, context) => service.updateSettings(context, { ...service.admin(context).settings, enabled: false }, input.revision) });
-  executor.register({ ...admin, sources: ['http'], id: 'ai.admin.runs.stop', input: emptyInputSchema, output: aiAdminSnapshotSchema,
-    effect: 'permission', timeoutMs: 60_000, execute: (_input, context) => service.adminStopAllRuns(context) });
   executor.register({ ...admin, sources: ['http'], id: 'ai.admin.secret.update', input: aiAdminSecretUpdateSchema, output: aiAdminSnapshotSchema,
     effect: 'permission', execute: (input, context) => service.replaceSecret(context, input.revision, input.change) });
   executor.register({ ...admin, sources: ['http'], id: 'ai.admin.conversations.list', input: aiAdminConversationListInputSchema, output: aiAdminConversationListSchema,
@@ -479,10 +477,8 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
     effect: 'read', execute: (input, context) => service.adminConversationHistory(context, input) });
   executor.register({ ...admin, sources: ['http'], id: 'ai.admin.conversations.rename', input: aiAdminConversationRenameSchema, output: aiConversationSchema,
     effect: 'personal_write', execute: (input, context) => service.adminRenameConversation(context, input) });
-  executor.register({ ...admin, sources: ['http'], id: 'ai.admin.conversations.clear', input: aiAdminConversationMutationSchema, output: aiConversationSchema,
-    effect: 'personal_write', execute: (input, context) => service.adminChangeConversation(context, input, 'clear') });
   executor.register({ ...admin, sources: ['http'], id: 'ai.admin.conversations.delete', input: aiAdminConversationMutationSchema, output: z.strictObject({ deleted: z.boolean() }),
-    effect: 'personal_write', execute: (input, context) => service.adminChangeConversation(context, input, 'delete') });
+    effect: 'personal_write', execute: (input, context) => service.adminDeleteConversation(context, input) });
   executor.register({ ...admin, sources: ['http'], id: 'ai.admin.memories.list', input: aiAdminMemoryListInputSchema, output: aiAdminMemoryPageSchema,
     effect: 'read', execute: (input, context) => service.adminListMemories(context, input) });
   executor.register({ ...admin, sources: ['http'], id: 'ai.admin.memories.save', input: aiAdminMemorySaveInputSchema, output: aiAdminMemorySchema,
@@ -492,8 +488,6 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
 
   executor.register({ ...owner, id: 'ai.run.start', input: aiRunStartSchema, output: aiRunTicketSchema, effect: 'personal_write',
     execute: (input, context) => service.startRunWithPolicy(context, input) });
-  executor.register({ ...owner, id: 'ai.run.status', input: z.strictObject({ runId: aiOpaqueIdSchema }), output: aiRunViewSchema, effect: 'read',
-    execute: (input, context) => service.runView(context, input.runId) });
   executor.register({ ...owner, id: 'ai.run.stop', input: z.strictObject({ runId: aiOpaqueIdSchema.optional() }), output: z.strictObject({ stopped: z.number().int().nonnegative() }),
     effect: 'personal_write', timeoutMs: 60_000, execute: (input, context) => service.stopRun(context, input.runId) });
   executor.register({ ...owner, id: 'ai.run.confirm', input: z.strictObject({ runId: aiOpaqueIdSchema, token: z.string().regex(/^[a-f0-9]{40}$/) }), output: aiRunViewSchema,
@@ -508,17 +502,12 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
     } });
   executor.register({ ...owner, permission: 'chat_manager', id: 'ai.conversations.select', input: aiControlIdSchema, output: aiConversationSchema,
     effect: 'personal_write', execute: (input, context) => service.selectConversation(context, input.id) });
-  executor.register({ ...owner, permission: 'chat_manager', id: 'ai.conversations.rename', input: aiControlMutationSchema.extend({ title: z.string().min(1).max(160) }),
-    output: aiConversationSchema, effect: 'personal_write',
-    execute: (input, context) => service.data(context).conversationRename(aiScope(context), input.id, input.title, input.revision) });
   executor.register({ ...owner, id: 'ai.conversations.history', input: aiControlIdSchema.extend(aiControlPageSchema.shape), output: aiTurnPageSchema, effect: 'read',
     execute: (input, context) => service.data(context).conversationHistory(aiScope(context), input.id, { after: input.page, limit: 10 }) });
   executor.register({ ...personal, id: 'ai.conversations.export', input: aiControlIdSchema, output: z.strictObject({ delivered: z.boolean() }), effect: 'personal_write',
     execute: (input, context) => service.exportConversation(context, input.id) });
-  executor.register({ ...owner, permission: 'chat_manager', id: 'ai.conversations.clear', input: aiControlMutationSchema, output: aiConversationSchema, effect: 'personal_write',
-    execute: (input, context) => service.changeConversation(context, input.id, input.revision, 'clear') });
   executor.register({ ...owner, permission: 'chat_manager', id: 'ai.conversations.delete', input: aiControlMutationSchema, output: z.strictObject({ deleted: z.boolean() }), effect: 'personal_write',
-    execute: (input, context) => service.changeConversation(context, input.id, input.revision, 'delete') });
+    execute: (input, context) => service.deleteConversation(context, input.id, input.revision) });
 
   const historyTool = { ...owner, sources: ['ai'], aiVisible: true, effect: 'read' } as const;
   const historyListOutput = z.strictObject({
@@ -616,10 +605,6 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
 
   executor.register({ ...personal, id: 'ai.memory.list', input: aiControlPageSchema, output: aiMemoryPageSchema, effect: 'read',
     execute: (input, context) => service.data(context).memoryList(aiScope(context), { after: input.page, limit: 10 }) });
-  executor.register({ ...personal, id: 'ai.memory.remember', input: z.strictObject({ name: aiMemoryNameSchema.optional(), text: z.string().min(1).max(16_384) }), output: aiMemorySchema, effect: 'personal_write',
-    execute: (input, context) => service.data(context).memoryPut(aiScope(context), input) });
-  executor.register({ ...personal, id: 'ai.memory.update', input: aiControlMutationSchema.extend({ name: aiMemoryNameSchema.optional(), text: z.string().min(1).max(16_384) }), output: aiMemorySchema, effect: 'personal_write',
-    execute: (input, context) => service.data(context).memoryPut(aiScope(context), { id: input.id, ...(input.name ? { name: input.name } : {}), expectedRevision: input.revision, text: input.text }) });
   executor.register({ ...personal, id: 'ai.memory.delete', input: aiControlMutationSchema, output: z.strictObject({ deleted: z.boolean() }), effect: 'personal_write',
     execute: (input, context) => ({ deleted: service.data(context).memoryDelete(aiScope(context), input.id, input.revision) }) });
 

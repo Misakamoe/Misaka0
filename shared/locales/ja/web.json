@@ -619,12 +619,6 @@
       "protocol": "プロトコル",
       "baseUrl": "API URL"
     },
-    "options": {
-      "openai-responses": "OpenAI Responses",
-      "anthropic-messages": "Anthropic Messages",
-      "google-generate-content": "Google Gemini",
-      "openai-chat-completions": "OpenAI Chat Completions"
-    },
     "memory": {
       "title": "メモリ管理",
       "add": "新規作成",

@@ -5,7 +5,7 @@ import { groupMutationResultSchema, groupPageSchema, groupStateSchema, languageP
 import { DEFAULT_BOT_TIME_ZONE, formatDateTime } from '../../shared/time';
 import { action, ApiError, downloadTextFile, errorCode, query, readCached, writeCached } from './api';
 import { ConfirmDialog } from './ConfirmDialog';
-import { LoadingSkeleton } from './LoadingSkeleton';
+import { LoadingGate } from './LoadingSkeleton';
 import { PageActions } from './PageActions';
 import { TransientStatus } from './TransientStatus';
 import { MiuixSelect } from './MiuixSelect';
@@ -50,11 +50,6 @@ function useResource<T>(path: string, schema: import('zod').ZodType<T>, refreshM
     return () => window.clearInterval(timer);
   }, [refreshMs, active]);
   return { data, error, refresh: () => setVersion((value) => value + 1), clearError: () => setError(undefined) };
-}
-
-function Loading({ error, retry }: { error?: string; retry(): void }) {
-  const { t } = useTranslation();
-  return error ? <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p><button onClick={retry}>{t('common:actions.retry')}</button></div> : <LoadingSkeleton />;
 }
 
 const SEVEN_SEG_MAP: Record<string, readonly boolean[]> = {
@@ -106,7 +101,7 @@ function RollingNumber({ value, language }: { value: number; language: string })
   useEffect(() => {
     const startValue = fromRef.current;
     if (startValue === value) { setDisplay(value); return; }
-    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
       fromRef.current = value;
       setDisplay(value);
       return;
@@ -257,7 +252,7 @@ export function StatusPage({ timeZone = DEFAULT_BOT_TIME_ZONE, active = true }: 
   const [exportError, setExportError] = useState<string>();
   const [exportedLog, setExportedLog] = useState<{ filename: string; content: string }>();
   const [logCopied, setLogCopied] = useState(false);
-  if (!data) return <Loading error={error} retry={refresh} />;
+  if (!data) return <LoadingGate error={error} onRetry={refresh} />;
   const num = (value: number) => new Intl.NumberFormat(i18n.language).format(value);
   const resolvedZone = data.botTimeZone ?? timeZone;
   async function exportLogs() {
@@ -402,7 +397,7 @@ export function GroupsPage({ onDirty, timeZone = DEFAULT_BOT_TIME_ZONE }: { onDi
     try { await operation(); } catch (failure) { setError(errorCode(failure)); }
     finally { setBusy(false); }
   }
-  if (!data) return <Loading error={loadError} retry={refresh} />;
+  if (!data) return <LoadingGate error={loadError} onRetry={refresh} />;
   return <>
     {loadError && <TransientStatus variant="error" onDismiss={clearError}>{t(`common:errors.${loadError}`)}</TransientStatus>}
     {error && <TransientStatus variant="error" onDismiss={() => setError(undefined)}
@@ -550,7 +545,7 @@ function LanguageSettings({ onDirty, onSaved }: { onDirty(value: boolean): void;
   const dirty = personalDirty || coreDirty;
   useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
 
-  if (!preference || !snapshot) return <Loading error={error} retry={() => setVersion(v => v + 1)} />;
+  if (!preference || !snapshot) return <LoadingGate error={error} onRetry={() => setVersion(v => v + 1)} />;
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
@@ -674,7 +669,7 @@ export function ModulesPage({ configure, restoreScrollY = 0, onScrollRestored }:
     });
     return () => cancelAnimationFrame(frame);
   }, [data, restoreScrollY, onScrollRestored]);
-  if (!data) return <Loading error={error} retry={refresh} />;
+  if (!data) return <LoadingGate error={error} onRetry={refresh} />;
   if (!data.length) return <div className="empty-state modules-empty"><span className="empty-mark" aria-hidden="true">[ ]</span><h2>{t('modules.empty')}</h2><p>{t('modules.emptyHelp')}</p></div>;
   const rank = (module: ModuleMetadata) => {
     const idx = moduleOrder.indexOf(module.id);

@@ -18,3 +18,10 @@ export function LoadingSkeleton({ rows = 3 }: { rows?: number }) {
     </div>
   );
 }
+
+export function LoadingGate({ error, onRetry, rows }: { error?: string; onRetry(): void; rows?: number }) {
+  const { t } = useTranslation();
+  return error
+    ? <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p><button type="button" onClick={onRetry}>{t('common:actions.retry')}</button></div>
+    : <LoadingSkeleton rows={rows} />;
+}

@@ -2,9 +2,9 @@ import { request as httpsRequest } from 'node:https';
 import { isIP } from 'node:net';
 import type { BackupWebdavEntry } from '../shared/schemas/backup.js';
 import { AppError } from './errors.js';
-import { NetworkError, publicAddress, readBody, resolveFeedAddresses, type NetworkResponse } from './network.js';
+import { NetworkError, normalizePublicUrl, publicAddress, readBody, resolveFeedAddresses, type NetworkResponse } from './network.js';
 
-export interface WebdavTransportRequest {
+interface WebdavTransportRequest {
   url: URL;
   method: 'PROPFIND' | 'OPTIONS' | 'MKCOL' | 'GET' | 'PUT' | 'DELETE';
   headers: Record<string, string>;
@@ -13,7 +13,7 @@ export interface WebdavTransportRequest {
   signal: AbortSignal;
 }
 
-export interface WebdavTransportResponse {
+interface WebdavTransportResponse {
   status: number;
   body: string;
 }
@@ -27,31 +27,18 @@ const MAX_DOWNLOAD_BYTES = 48 * 1024 * 1024;
 
 export function normalizeWebdavUrl(raw: string): URL {
   const input = raw.trim();
-  if (!input || input.length > 1024 || [...input].some(ch => ch.charCodeAt(0) <= 32 || ch.charCodeAt(0) === 127)) {
-    throw new AppError('INVALID_INPUT');
-  }
+  if (!input || input.length > 1024) throw new AppError('INVALID_INPUT');
   let url: URL;
   try {
     url = new URL(input);
+    const probe = new URL(url.href);
+    probe.port = '';
+    normalizePublicUrl(probe.href);
   } catch {
     throw new AppError('INVALID_INPUT');
   }
-  const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase().replace(/\.$/, '');
-  if (
-    url.protocol !== 'https:'
-    || url.username
-    || url.password
-    || url.search
-    || url.hash
-    || (!host.includes('.') && !isIP(host))
-    || /(?:^|\.)(?:localhost|local|internal|test|invalid|example|onion)$/.test(host)
-    || (isIP(host) && !publicAddress(host))
-  ) {
-    throw new AppError('INVALID_INPUT');
-  }
-  if (!url.pathname.endsWith('/')) {
-    url.pathname = `${url.pathname}/`;
-  }
+  if (url.protocol !== 'https:' || url.search || url.hash) throw new AppError('INVALID_INPUT');
+  if (!url.pathname.endsWith('/')) url.pathname = `${url.pathname}/`;
   return url;
 }
 
@@ -74,7 +61,7 @@ function authHeaders(username: string, password?: string): Record<string, string
   return headers;
 }
 
-export const defaultWebdavTransport: WebdavTransport = async ({ url, method, headers, body, maxResponseBytes, signal }) => {
+const defaultWebdavTransport: WebdavTransport = async ({ url, method, headers, body, maxResponseBytes, signal }) => {
   const hostname = url.hostname.replace(/^\[|\]$/g, '');
   const addresses = isIP(hostname)
     ? [{ address: hostname, family: isIP(hostname) }]
@@ -136,7 +123,7 @@ export function parseWebdavAutoBackupNames(xml: string): string[] {
   return [...names].sort((a, b) => b.localeCompare(a));
 }
 
-export function parseWebdavBackupEntries(xml: string): BackupWebdavEntry[] {
+function parseWebdavBackupEntries(xml: string): BackupWebdavEntry[] {
   const byName = new Map<string, BackupWebdavEntry>();
   const responseRe = /<(?:[a-zA-Z0-9_-]+:)?response(?:\s[^>]*)?>([\s\S]*?)<\/(?:[a-zA-Z0-9_-]+:)?response>/gi;
   const hrefRe = /<(?:[a-zA-Z0-9_-]+:)?href(?:\s[^>]*)?>([^<]+)<\/(?:[a-zA-Z0-9_-]+:)?href>/i;

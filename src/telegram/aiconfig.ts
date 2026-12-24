@@ -10,15 +10,12 @@ import {
   type AiSearchEngine,
 } from '../../shared/schemas/ai.js';
 import type { AiAdminSnapshot } from '../../shared/schemas/ai-admin.js';
-import { actionData as data, createInvocation, type ActionExecutor, type InvocationContext } from '../actions.js';
-import type { AccessService } from '../access.js';
-import type { ConfigurationService } from '../configuration.js';
 import { AppError, safeError } from '../errors.js';
 import { translator } from '../i18n.js';
-import { telegramCall, telegramSignal } from './effects.js';
-import { PanelStore, type Panel, type PanelBinding } from './panels.js';
-import { noticeBlock } from './rich.js';
-import { anonymousSenderOf, messageTopicId, sessionKey, type AiConfigInputField, type SessionStore } from './session.js';
+import { createAdminPanelHost, type AdminPanelHostDeps } from './panel-host.js';
+import type { Panel } from './panels.js';
+import { noticeBlock, richTableCell as cell } from './rich.js';
+import { sessionKey, type AiConfigInputField } from './session.js';
 
 const PROTOCOLS: readonly AiProtocol[] = ['openai-responses', 'openai-chat-completions', 'anthropic-messages', 'google-generate-content'];
 const EFFORT_CYCLE: readonly (AiReasoningEffort | undefined)[] = [undefined, 'low', 'medium', 'high', 'xhigh'];
@@ -81,14 +78,6 @@ interface View {
 }
 
 type AiConfigPanel = Panel<View>;
-type Dependencies = {
-  executor: ActionExecutor;
-  access: AccessService;
-  configuration: ConfigurationService;
-  sessions: SessionStore;
-  signal: AbortSignal;
-  health: { recordApiError(code: string): void };
-};
 
 const PANEL_TTL_MS = 300_000;
 const ID_RE = /^[a-zA-Z][a-zA-Z0-9_.-]{0,63}$/;
@@ -116,88 +105,18 @@ function nextId(prefix: string, existing: readonly string[]): string {
   return `${prefix}-${Date.now().toString(36).slice(-4)}`;
 }
 
-export function createAiConfigTelegramAdapter(bot: Bot, deps: Dependencies) {
-  const shutdown = new AbortController();
-  const signal = AbortSignal.any([deps.signal, shutdown.signal]);
-  const apiSignal = telegramSignal(signal);
-  const prompts = new Map<string, number>();
-  let stopped = false;
-
-  const call = <T>(work: () => Promise<T>) => telegramCall(deps.health, signal, work);
-  const msgOf = (ctx: Context) => ctx.update.message ?? ctx.callbackQuery?.message;
-  const isPrivateAdmin = (ctx: Context) => Boolean(
-    !stopped
-    && sessionKey(ctx)
-    && !anonymousSenderOf(ctx)
-    && msgOf(ctx)?.chat.type === 'private'
-    && msgOf(ctx)?.chat.id === ctx.from?.id
-    && deps.access.isAdmin(ctx.from!.id),
-  );
-
-  function context(ctx: Context, phase = 'view'): InvocationContext {
-    if (!isPrivateAdmin(ctx)) throw new AppError('FORBIDDEN');
-    const message = msgOf(ctx)!;
-    return createInvocation({
-      actorId: ctx.from!.id,
-      botId: ctx.me.id,
-      source: 'telegram',
-      chat: { id: message.chat.id, type: 'private', threadId: messageTopicId(message) },
-      language: deps.configuration.resolveLanguage(ctx.from!.id, ctx.from!.language_code),
-      invocationId: `tg:${ctx.update.update_id}:aiconfig:${phase}`,
-      signal,
-    });
-  }
-
-  function binding(ctx: Context): PanelBinding {
-    const actor = context(ctx);
-    return {
-      key: sessionKey(ctx)!,
-      botId: actor.botId,
-      chatId: actor.chat.id,
-      userId: actor.actorId,
-      threadId: actor.chat.threadId,
-      language: actor.language,
-    };
-  }
-
-  const execute = async <T>(ctx: Context, id: string, input: unknown, phase = id) =>
-    data(await deps.executor.execute<T>(context(ctx, phase), id, input));
-
-  const reopen = (language: InvocationContext['language']): RichMessageButton => ({
-    text: translator(language)('bot:ai.cfg.reopen'),
-    callback_data: 'ac:home',
-  });
-
-  async function clearPrompt(panel: AiConfigPanel): Promise<void> {
-    const promptId = prompts.get(panel.id);
-    prompts.delete(panel.id);
-    deps.sessions.clearInput(panel.binding.key, 'aiconfigInput', panel.id);
-    panel.value.field = undefined;
-    if (promptId !== undefined && !stopped) {
-      await call(() => bot.api.deleteMessage(panel.binding.chatId, promptId, apiSignal)).catch(() => undefined);
-    }
-  }
-
-  const panels = new PanelStore<View>({
+export function createAiConfigTelegramAdapter(bot: Bot, deps: AdminPanelHostDeps) {
+  const host = createAdminPanelHost<View, 'aiconfigInput'>(bot, deps, {
+    module: 'aiconfig',
+    callbackPrefix: 'ac',
+    inputKey: 'aiconfigInput',
+    expiredKey: 'bot:ai.cfg.expired',
+    reopenKey: 'bot:ai.cfg.reopen',
+    reopenCallback: 'ac:home',
     ttlMs: PANEL_TTL_MS,
-    capacity: 32,
-    onClose: async panel => {
-      await clearPrompt(panel);
-      panel.value.ready = false;
-      panel.value.allowed = [];
-      if (stopped || panel.messageId === undefined) return;
-      try {
-        const t = translator(panel.binding.language);
-        await call(() => bot.api.editMessageText(panel.binding.chatId, panel.messageId!, {
-          blocks: [
-            noticeBlock(t('bot:ai.cfg.expired'), t('bot:panels.notice')),
-            { type: 'buttons', buttons: [reopen(panel.binding.language)] },
-          ],
-          skip_entity_detection: true,
-        }, {}, apiSignal));
-      } catch {}
-    },
+    onClearPrompt: panel => { panel.value.field = undefined; },
   });
+  const { apiSignal, panels, call, isPrivateAdmin, context, binding, execute, clearPrompt, cancel, stop } = host;
 
   function render(panel: AiConfigPanel): InputRichMessage {
     const v = panel.value;
@@ -207,15 +126,8 @@ export function createAiConfigTelegramAdapter(bot: Bot, deps: Dependencies) {
     const credMap = new Map(snap.credentials.map(c => [c.ref, c.hasValue]));
     const envRefs = snap.credentials.filter(c => c.source === 'environment' && c.hasValue).map(c => c.ref);
     const blocks: InputRichMessage['blocks'] = [];
-    const cell = (value: string, header = false) => ({
-      text: value, align: 'left' as const, valign: 'top' as const, ...(header ? { is_header: true as const } : {}),
-    });
-    const button = (op: string, label: string, style?: 'primary' | 'success' | 'danger'): RichMessageButton => {
-      v.allowed.push(op);
-      const callback = `ac:${panel.id}:${v.generation.toString(36)}:${op}`;
-      if (Buffer.byteLength(callback) > 64) throw new AppError('CAPACITY');
-      return { text: label, callback_data: callback, ...(style ? { style } : {}) };
-    };
+    const button = (op: string, label: string, style?: 'primary' | 'success' | 'danger'): RichMessageButton =>
+      host.button(panel, op, label, style);
     const row = (...buttons: RichMessageButton[]) => blocks.push({ type: 'buttons', buttons });
     const onOff = (flag: boolean) => t(flag ? 'bot:ai.cfg.on' : 'bot:ai.cfg.off');
     const protoName = (protocol: AiProtocol) => t(`web:ai.protocols.${protocol}`);
@@ -414,31 +326,11 @@ export function createAiConfigTelegramAdapter(bot: Bot, deps: Dependencies) {
     return { blocks, skip_entity_detection: true };
   }
 
-  async function paint(panel: AiConfigPanel): Promise<void> {
-    panel.value.generation += 1;
-    const content = render(panel);
-    await panels.render(panel, async () => {
-      await call(() => bot.api.editMessageText(panel.binding.chatId, panel.messageId!, content, {}, apiSignal));
-    });
-  }
+  const paint = (panel: AiConfigPanel) => host.paint(panel, render);
 
   async function openPanel(ctx: Context): Promise<void> {
-    const actor = context(ctx, 'open');
     const snap = await execute<AiAdminSnapshot>(ctx, 'ai.admin.get', {}, 'open');
-    const panel = panels.create(binding(ctx), {
-      screen: 'home', generation: 0, allowed: [], ready: false, snapshot: snap,
-    });
-    try {
-      const content = render(panel);
-      const sent = await call(() => bot.api.sendRichMessage(actor.chat.id, content, {
-        message_thread_id: actor.chat.threadId, protect_content: true,
-      }, apiSignal));
-      await panels.attach(panel, sent.message_id);
-      panel.value.ready = true;
-    } catch (error) {
-      await panels.close(panel, 'cancelled').catch(() => undefined);
-      throw error;
-    }
+    await host.open(ctx, { screen: 'home', generation: 0, allowed: [], ready: false, snapshot: snap }, render, { protectContent: true });
   }
 
   async function loadSnapshot(ctx: Context, panel: AiConfigPanel): Promise<AiAdminSnapshot> {
@@ -452,30 +344,15 @@ export function createAiConfigTelegramAdapter(bot: Bot, deps: Dependencies) {
     const generation = panel.value.generation;
     panel.value.field = field;
     const t = translator(panel.binding.language);
-    const sent = await call(() => bot.api.sendRichMessage(panel.binding.chatId, {
-      blocks: [noticeBlock(t(`bot:ai.cfg.prompts.${field}`), t('bot:panels.notice'))],
-      skip_entity_detection: true,
-    }, {
-      message_thread_id: panel.binding.threadId,
-      protect_content: true,
-      reply_parameters: panel.messageId !== undefined ? { message_id: panel.messageId, allow_sending_without_reply: true } : undefined,
-    }, apiSignal));
-    let stillActive = false;
-    try {
-      const current = panels.get(panel.id, { ...panel.binding, messageId: panel.messageId! });
-      stillActive = current === panel && panel.value.generation === generation && panel.value.field === field;
-    } catch {}
-    if (!stillActive) {
-      await call(() => bot.api.deleteMessage(panel.binding.chatId, sent.message_id, apiSignal)).catch(() => undefined);
-      return;
-    }
-    prompts.set(panel.id, sent.message_id);
-    deps.sessions.setInput(panel.binding.key, 'aiconfigInput', {
-      panelId: panel.id,
-      messageId: panel.messageId!,
-      promptMessageId: sent.message_id,
-      field,
-      generation,
+    await host.sendPrompt(panel, t(`bot:ai.cfg.prompts.${field}`), {
+      protectContent: true,
+      isStillActive: () => {
+        try {
+          return panels.get(panel.id, { ...panel.binding, messageId: panel.messageId! }) === panel
+            && panel.value.generation === generation && panel.value.field === field;
+        } catch { return false; }
+      },
+      onStored: promptMessageId => ({ panelId: panel.id, messageId: panel.messageId!, promptMessageId, field, generation }),
     });
   }
 
@@ -500,7 +377,7 @@ export function createAiConfigTelegramAdapter(bot: Bot, deps: Dependencies) {
   async function callback(ctx: Context): Promise<boolean> {
     const raw = ctx.callbackQuery?.data;
     if (!raw?.startsWith('ac:')) return false;
-    const answer = (text?: string) => call(() => bot.api.answerCallbackQuery(ctx.callbackQuery!.id, { text }, apiSignal)).catch(() => undefined);
+    const answer = (text?: string) => host.answerCallback(ctx, text);
     if (!isPrivateAdmin(ctx)) {
       await answer(translator(deps.configuration.settings().effective.defaultLanguage)('common:errors.FORBIDDEN'));
       return true;
@@ -925,28 +802,6 @@ export function createAiConfigTelegramAdapter(bot: Bot, deps: Dependencies) {
       await paint(panel).catch(() => undefined);
       return true;
     }
-  }
-
-  async function cancel(ctx: Context): Promise<void> {
-    const key = sessionKey(ctx);
-    if (!key) return;
-    const waiting = deps.sessions.get(key)?.aiconfigInput;
-    if (waiting) {
-      const promptId = prompts.get(waiting.panelId);
-      prompts.delete(waiting.panelId);
-      deps.sessions.clearInput(key, 'aiconfigInput', waiting.panelId);
-      if (promptId !== undefined) {
-        const msg = msgOf(ctx);
-        if (msg) await call(() => bot.api.deleteMessage(msg.chat.id, promptId, apiSignal)).catch(() => undefined);
-      }
-    }
-  }
-
-  async function stop(): Promise<void> {
-    stopped = true;
-    shutdown.abort();
-    prompts.clear();
-    await panels.stop();
   }
 
   return { open: openPanel, isCallback, callback, input, cancel, stop };

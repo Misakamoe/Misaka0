@@ -5,7 +5,7 @@ import type { Sticker } from 'grammy/types';
 import { stickerSetNameSchema } from '../../shared/schemas/sticker.js';
 import { AppError, throwIfAborted } from '../errors.js';
 import type { StickerFile, StickerTransport } from '../modules/sticker.js';
-import { telegramSignal } from './effects.js';
+import { downloadTelegramFile, telegramSignal } from './effects.js';
 
 export function telegramStickerFile(sticker: Sticker): StickerFile {
   if (sticker.is_animated && sticker.is_video) throw new AppError('INVALID_INPUT');
@@ -54,60 +54,14 @@ export function createStickerTransport(bot: Bot, token: string, fetcher: typeof 
       throwIfAborted(signal);
       if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > 8 * 1024 * 1024
         || file.fileSize !== undefined && file.fileSize > maxBytes) throw new AppError('INVALID_INPUT');
-      const request = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
-      let response: Response | undefined;
-      let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
-      let draining: Promise<void> | undefined;
-      const discard = () => draining ??= (reader ? reader.cancel() : response?.body?.cancel())?.catch(() => undefined);
-      const abort = () => { void discard(); };
-      request.addEventListener('abort', abort, { once: true });
-      try {
-        const info = await read(() => bot.api.getFile(file.fileId, telegramSignal(request)), request);
-        const path = info.file_path;
-
-        if (!path || path.length > 512 || !/^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(path)
-          || info.file_size !== undefined && (!Number.isSafeInteger(info.file_size) || info.file_size < 1 || info.file_size > maxBytes)) throw new AppError('INVALID_INPUT');
-        throwIfAborted(request);
-        response = await fetcher(`https://api.telegram.org/file/bot${token}/${path}`, {
-          method: 'GET', redirect: 'error', credentials: 'omit', headers: { 'Accept-Encoding': 'identity' }, signal: request,
-        });
-        throwIfAborted(request);
-        const length = response.headers.get('content-length');
-        const encoding = response.headers.get('content-encoding');
-        if (response.status !== 200 || !response.body || encoding && encoding !== 'identity'
-          || length !== null && (!/^[0-9]+$/.test(length) || !Number.isSafeInteger(Number(length)) || Number(length) < 1 || Number(length) > maxBytes)) throw new AppError('INVALID_INPUT');
-        reader = response.body.getReader();
-        const size = length === null ? info.file_size : Number(length);
-
-        const hint = file.fileSize !== undefined && Number.isSafeInteger(file.fileSize) && file.fileSize > 0
-          ? file.fileSize : 64 * 1024;
-        let data = Buffer.allocUnsafe(size ?? Math.min(hint, maxBytes));
-        let bytes = 0;
-        for (;;) {
-          const part = await reader.read();
-          throwIfAborted(request);
-          if (part.done) break;
-          const nextBytes = bytes + part.value.byteLength;
-          if (nextBytes > (size ?? maxBytes)) throw new AppError('INVALID_INPUT');
-          if (nextBytes > data.length) {
-            const grown = Buffer.allocUnsafe(Math.min(maxBytes, Math.max(nextBytes, data.length * 2)));
-            grown.set(data.subarray(0, bytes));
-            data = grown;
-          }
-          data.set(part.value, bytes);
-          bytes = nextBytes;
-        }
-        if (!bytes || length !== null && bytes !== Number(length) || info.file_size !== undefined && bytes !== info.file_size) throw new AppError('INVALID_INPUT');
-        return bytes === data.length ? data : Buffer.from(data.subarray(0, bytes));
-      } catch (error) {
-        if (signal.aborted) throw new AppError('CANCELLED');
-        if (request.aborted) throw new AppError('TIMEOUT');
-        throw error instanceof AppError ? error : new AppError('UNAVAILABLE');
-      } finally {
-        request.removeEventListener('abort', abort);
-        await discard();
-        reader?.releaseLock();
-      }
+      return downloadTelegramFile(bot, token, file.fileId, signal, {
+        maxBytes,
+        sizeHint: file.fileSize,
+        requireIdentityEncoding: true,
+        timeoutAsTimeout: true,
+        fetch: fetcher,
+        getFile: (id, req) => read(() => bot.api.getFile(id, telegramSignal(req)), req),
+      });
     },
     async send(target, result, signal) {
       throwIfAborted(signal);

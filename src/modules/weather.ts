@@ -135,7 +135,7 @@ function attributes(data: unknown, fallback: string): string[] {
   return urls.length ? urls : [fallback];
 }
 
-export const WEATHER_CACHE_MAX_BYTES = 128 * 1024;
+const WEATHER_CACHE_MAX_BYTES = 128 * 1024;
 export const WEATHER_MAX_TASKS = 4;
 function retainedBytes(value: unknown): number {
   if (typeof value === 'string') return 32 + value.length * 2;

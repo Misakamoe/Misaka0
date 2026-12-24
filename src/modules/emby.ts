@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import { request as httpsRequest } from 'node:https';
 import {
   embyDocumentSchema,
   type EmbyConfigUpdateInput,
@@ -18,9 +17,8 @@ import {
 } from '../../shared/schemas/emby.js';
 import type { InvocationContext } from '../actions.js';
 import { AppError, throwIfAborted } from '../errors.js';
-import { publicAddress, resolveFeedAddresses, resolvePublicAddresses } from '../network.js';
 import { JsonDocument, type JsonStorage } from '../storage.js';
-import { list, number, object, readProviderResponse, string } from './provider-http.js';
+import { detectImageMime, httpsPublicRequest, list, number, object, string } from './provider-http.js';
 
 export interface SecretCipherPort {
   seal(plaintext: string, owner: string, purpose: string): string;
@@ -73,45 +71,18 @@ async function defaultEmbyTransport(input: {
   const currentHeaders = { ...input.headers };
 
   for (let hop = 0; hop < 4; hop++) {
-    if (currentUrl.protocol !== 'https:' || currentUrl.username || currentUrl.password) {
-      throw new AppError('INVALID_INPUT');
-    }
-    throwIfAborted(input.signal);
-    const signal = AbortSignal.any([input.signal, AbortSignal.timeout(15_000)]);
-    let addresses;
-    try {
-      addresses = await resolveFeedAddresses(currentUrl.hostname, signal);
-      if (addresses.some(a => !publicAddress(a.address))) {
-        addresses = await resolvePublicAddresses(currentUrl.hostname, signal);
-      }
-    } catch {
-      throw new AppError(input.signal.aborted ? 'CANCELLED' : signal.aborted ? 'TIMEOUT' : 'UNAVAILABLE');
-    }
-    if (!addresses.length || addresses.some(a => !publicAddress(a.address))) {
-      throw new AppError('UNAVAILABLE');
-    }
-    const payload = currentBody ? Buffer.from(currentBody, 'utf8') : undefined;
-    const res = await new Promise<EmbyHttpResponse>((resolve, reject) => {
-      const req = httpsRequest(currentUrl, {
-        method: currentMethod,
-        agent: false,
-        signal,
-        headers: {
-          accept: 'application/json, image/*;q=0.8, */*;q=0.5',
-          'accept-encoding': 'gzip, deflate, br',
-          'user-agent': 'Misaka0/3.0',
-          ...(payload ? { 'content-type': 'application/json', 'content-length': String(payload.byteLength) } : {}),
-          ...currentHeaders,
-        },
-        lookup: (_host, options, cb) => options.all ? cb(null, addresses) : cb(null, addresses[0]!.address, addresses[0]!.family),
-      }, response => resolve(readProviderResponse(response, signal, maxBytes)));
-      req.on('error', err => reject(input.signal.aborted ? new AppError('CANCELLED') : err));
-      if (payload) req.write(payload);
-      req.end();
-    }).catch(error => {
-      if (input.signal.aborted) throw new AppError('CANCELLED');
-      if (error instanceof AppError) throw error;
-      throw new AppError('UNAVAILABLE');
+    const res = await httpsPublicRequest({
+      url: currentUrl,
+      method: currentMethod,
+      headers: {
+        ...(currentBody ? { 'content-type': 'application/json' } : {}),
+        ...currentHeaders,
+      },
+      body: currentBody,
+      signal: input.signal,
+      timeoutMs: 15_000,
+      maxBytes,
+      accept: 'application/json, image/*;q=0.8, */*;q=0.5',
     });
 
     if ([301, 302, 303, 307, 308].includes(res.status)) {
@@ -224,15 +195,6 @@ function normalizeMediaItem(baseUrl: string, entry: unknown): EmbyMediaItem | un
 function toPublicMedia(item: EmbyMediaItem): EmbyPublicMediaItem {
   const { raw: _raw, ...pub } = item;
   return pub;
-}
-
-function detectImageMime(bytes: Uint8Array): string | undefined {
-  if (bytes.byteLength < 12) return undefined;
-  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
-  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'image/png';
-  if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46
-    && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) return 'image/webp';
-  return undefined;
 }
 
 export class EmbyService {

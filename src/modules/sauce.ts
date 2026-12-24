@@ -1,5 +1,4 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { request as httpsRequest } from 'node:https';
 import {
   sauceDocumentSchema,
   type SauceConfigUpdateInput,
@@ -11,10 +10,9 @@ import {
 } from '../../shared/schemas/sauce.js';
 import type { InvocationContext } from '../actions.js';
 import { AppError, throwIfAborted } from '../errors.js';
-import { publicAddress, resolveFeedAddresses, resolvePublicAddresses } from '../network.js';
 import { JsonDocument, type JsonStorage } from '../storage.js';
 import type { SecretCipherPort } from './emby.js';
-import { list, number, object, readProviderResponse, string } from './provider-http.js';
+import { detectImageMime, httpsPublicRequest, list, number, object, string } from './provider-http.js';
 
 export interface SauceHttpRequest {
   url: URL;
@@ -41,16 +39,6 @@ const CACHE_TTL_MS = 10 * 60_000;
 const CACHE_MAX_ENTRIES = 64;
 const DEFAULT_TIMEOUT_MS = 20_000;
 const IQDB_TIMEOUT_MS = 45_000;
-
-function detectImageMime(bytes: Uint8Array): string | undefined {
-  if (bytes.byteLength < 12) return undefined;
-  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
-  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'image/png';
-  if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38) return 'image/gif';
-  if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46
-    && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) return 'image/webp';
-  return undefined;
-}
 
 function safeHttpsUrl(raw: string): string | undefined {
   const trimmed = raw.trim();
@@ -89,47 +77,16 @@ function buildMultipart(fieldName: string, filename: string, mimeType: string, b
   };
 }
 
-async function defaultSauceTransport(input: SauceHttpRequest): Promise<SauceHttpResponse> {
-  if (input.url.protocol !== 'https:' || input.url.username || input.url.password) {
-    throw new AppError('INVALID_INPUT');
-  }
-  throwIfAborted(input.signal);
-  const signal = AbortSignal.any([input.signal, AbortSignal.timeout(input.timeoutMs ?? DEFAULT_TIMEOUT_MS)]);
-  let addresses;
-  try {
-    addresses = await resolveFeedAddresses(input.url.hostname, signal);
-    if (addresses.some(a => !publicAddress(a.address))) {
-      addresses = await resolvePublicAddresses(input.url.hostname, signal);
-    }
-  } catch {
-    throw new AppError(input.signal.aborted ? 'CANCELLED' : signal.aborted ? 'TIMEOUT' : 'UNAVAILABLE');
-  }
-  if (!addresses.length || addresses.some(a => !publicAddress(a.address))) {
-    throw new AppError('UNAVAILABLE');
-  }
-  const maxBytes = input.maxBytes ?? MAX_RESPONSE_BYTES;
-  const payload = input.body ? Buffer.from(input.body.buffer, input.body.byteOffset, input.body.byteLength) : undefined;
-  return new Promise<SauceHttpResponse>((resolve, reject) => {
-    const req = httpsRequest(input.url, {
-      method: input.method,
-      agent: false,
-      signal,
-      headers: {
-        accept: 'application/json, text/html;q=0.9, image/*;q=0.8, */*;q=0.5',
-        'accept-encoding': 'gzip, deflate, br',
-        'user-agent': 'Misaka0/3.0',
-        ...(payload ? { 'content-length': String(payload.byteLength) } : {}),
-        ...input.headers,
-      },
-      lookup: (_host, options, cb) => options.all ? cb(null, addresses) : cb(null, addresses[0]!.address, addresses[0]!.family),
-    }, response => resolve(readProviderResponse(response, signal, maxBytes)));
-    req.on('error', err => reject(input.signal.aborted ? new AppError('CANCELLED') : err));
-    if (payload) req.write(payload);
-    req.end();
-  }).catch(error => {
-    if (input.signal.aborted) throw new AppError('CANCELLED');
-    if (error instanceof AppError) throw error;
-    throw new AppError('UNAVAILABLE');
+function defaultSauceTransport(input: SauceHttpRequest): Promise<SauceHttpResponse> {
+  return httpsPublicRequest({
+    url: input.url,
+    method: input.method,
+    headers: input.headers,
+    body: input.body,
+    signal: input.signal,
+    timeoutMs: input.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    maxBytes: input.maxBytes ?? MAX_RESPONSE_BYTES,
+    accept: 'application/json, text/html;q=0.9, image/*;q=0.8, */*;q=0.5',
   });
 }
 
@@ -277,7 +234,7 @@ export class SauceService {
       maxBytes: MAX_IMAGE_BYTES,
     });
     if (res.status < 200 || res.status >= 300 || res.body.byteLength < 12) throw new AppError('UNAVAILABLE');
-    const mimeType = detectImageMime(res.body);
+    const mimeType = detectImageMime(res.body, { allowGif: true });
     if (!mimeType) throw new AppError('INVALID_INPUT');
     return { bytes: new Uint8Array(res.body), mimeType };
   }

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { revisionSchema, userIdSchema } from './index.js';
 
 export const relayIdSchema = z.string().regex(/^[a-f0-9]{24}$/);
-export const relaySourceSchema = z.string().regex(/^[a-f0-9]{24}$/);
+export const relaySourceSchema = relayIdSchema;
 export const relayStatusSchema = z.enum(['pending', 'accepted', 'declined', 'closed', 'blocked']);
 export const relaySettingsInputSchema = z.strictObject({ enabled: z.boolean(), revision: revisionSchema });
 export const relaySettingsSchema = z.strictObject({ enabled: z.boolean(), ownerBound: z.boolean(), revision: revisionSchema });
@@ -22,7 +22,7 @@ export const relayContactStatusSchema = z.strictObject({ available: z.boolean(),
 export const relayContactListSchema = z.strictObject({
   items: z.array(relayOwnerContactSchema).max(5), page: z.number().int().nonnegative(), totalPages: z.number().int().min(1),
 });
-export const relayMessageSchema = z.strictObject({
+const relayMessageSchema = z.strictObject({
   sender: z.enum(['owner', 'visitor']),
   at: z.number().int().nonnegative(),
   text: z.string().max(1024),

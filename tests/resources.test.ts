@@ -159,7 +159,6 @@ describe('shared resource admission', () => {
       second.attachPersistence(dir);
       second.record({ time: Date.parse('2026-12-16T13:37:57.000Z'), level: 30, event: 'application_ready', component: 'core' });
 
-      expect(second.previousSize()).toBe(2);
       expect(second.size()).toBe(1);
 
       const currentOnly = second.exportText('UTC');

@@ -61,12 +61,12 @@ const conversationId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/);
 const nonNegInt = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const positiveInt = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 
-export const aiAdminConversationTargetSchema = z.strictObject({
+const aiAdminConversationTargetSchema = z.strictObject({
   chatId: z.number().int().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER).refine(value => value !== 0),
   threadId: positiveInt.optional(),
 });
 
-export const aiAdminConversationItemSchema = aiConversationSchema.extend({
+const aiAdminConversationItemSchema = aiConversationSchema.extend({
   scope: z.strictObject({
     chatId: z.number().int().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER),
     threadId: positiveInt.optional(),

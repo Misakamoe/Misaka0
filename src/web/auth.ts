@@ -1,6 +1,7 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import type { CustomFetch } from 'openid-client';
 import type { StartupConfig } from '../config.js';
+import { secretEqual } from '../configuration.js';
 import { AppError, throwIfAborted } from '../errors.js';
 
 export const OIDC_ISSUER = 'https://oauth.telegram.org';
@@ -13,19 +14,13 @@ const opaque = () => randomBytes(32).toString('base64url');
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 const validId = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 
-export function secretEqual(a: string, b: string): boolean {
-  const left = Buffer.from(a);
-  const right = Buffer.from(b);
-  return left.length === right.length && timingSafeEqual(left, right);
-}
-
-export interface Identity {
+interface Identity {
   id: number;
   name: string;
   languageHint?: string;
 }
 
-export interface OidcAttempt {
+interface OidcAttempt {
   state: string;
   nonce: string;
   verifier: string;

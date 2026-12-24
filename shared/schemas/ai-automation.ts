@@ -53,7 +53,7 @@ export function isValidCronExpression(expression: string): boolean {
 const cronExpression = z.string().trim().min(9).max(64).refine(isValidCronExpression);
 const weekdayList = z.array(z.number().int().min(0).max(6)).min(1).max(7).refine(values => new Set(values).size === values.length);
 
-export const automationTriggerSchema = z.discriminatedUnion('kind', [
+const automationTriggerSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('once'), at: timestamp, timeZone }),
   z.strictObject({ kind: z.literal('interval'), minutes: z.number().int().min(5).max(43_200), startAt: timestamp.optional(), timeZone }),
   z.strictObject({ kind: z.literal('daily'), time: hhmm, timeZone }),
@@ -62,7 +62,7 @@ export const automationTriggerSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('event'), event: z.enum(aiModuleEvents), cooldownMinutes: z.number().int().min(5).max(43_200), timeZone }),
 ]);
 
-export const automationConversationModeSchema = z.enum(['isolated', 'active']);
+const automationConversationModeSchema = z.enum(['isolated', 'active']);
 export type AutomationConversationMode = z.infer<typeof automationConversationModeSchema>;
 
 export const automationDefinitionSchema = z.strictObject({
@@ -106,7 +106,7 @@ export const automationCreateSchema = z.strictObject({ definition: automationDef
 export const automationUpdateSchema = z.strictObject({ id: z.string().min(1).max(64), revision: z.number().int().nonnegative(), definition: automationDefinitionSchema });
 export const automationMutationSchema = z.strictObject({ id: z.string().min(1).max(64), revision: z.number().int().nonnegative() });
 
-export const adminAutomationTargetSchema = z.discriminatedUnion('kind', [
+const adminAutomationTargetSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('private') }),
   z.strictObject({ kind: z.literal('group'), chatId: z.number().int().negative(), threadId: z.number().int().positive().optional() }),
 ]);

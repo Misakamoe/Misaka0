@@ -291,10 +291,9 @@ describe('native provider protocols', () => {
     expect(result.usage).toMatchObject({ inputTokens: 8, outputTokens: 17, billable: true });
     expect(mock.request.mock.calls[0]![1].headers['anthropic-version']).toBe('2026-10-21');
   });
-  it('requires explicit Fable retention approval and rejects assistant prefills', async () => {
-    expect(() => createAiProvider({ ...profile('anthropic-messages'), model: 'claude-fable-5-2' })).toThrow('UNSUPPORTED');
+  it('rejects Anthropic assistant prefills', async () => {
     const mock = mockTransport('');
-    const provider = createAiProvider({ ...profile('anthropic-messages'), model: 'claude-fable-5-2', retention: 'fable-30-days-approved' }, { transport: mock.transport });
+    const provider = createAiProvider(profile('anthropic-messages'), { transport: mock.transport });
     await expect(provider.generate({ messages: [{ role: 'assistant', content: [{ type: 'text', text: 'prefix' }] }] }, { signal: signal() })).rejects.toMatchObject({ code: 'UNSUPPORTED' });
     expect(mock.request).not.toHaveBeenCalled();
   });

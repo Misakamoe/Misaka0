@@ -123,6 +123,12 @@ export function errorCode(error: unknown): ErrorCode {
   return error instanceof ApiError ? error.code : 'INTERNAL_ERROR';
 }
 
+export function formatBytes(bytes: number, mibDecimals = 1): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
+  return `${(bytes / (1024 * 1024)).toFixed(mibDecimals)} MiB`;
+}
+
 export function downloadTextFile(filename: string, content: string, mimeType = 'text/plain;charset=utf-8'): void {
   const blob = new Blob([content], { type: mimeType });
   const url = URL.createObjectURL(blob);

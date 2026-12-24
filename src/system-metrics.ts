@@ -7,7 +7,7 @@ import { systemMetricsSchema, type SystemMetricsSnapshot } from '../shared/schem
 type CgroupMetrics = SystemMetricsSnapshot['cgroup'];
 type HostSample = { logicalCpus: number | null; availableCpus: number | null; idle: number; total: number;
   loadAverage: [number, number, number] | null; memoryTotalBytes: number; memoryFreeBytes: number; uptimeSeconds: number };
-export interface SystemMetricsDependencies {
+interface SystemMetricsDependencies {
   platform?: NodeJS.Platform;
   read?: (path: string, maxBytes: number, signal: AbortSignal) => Promise<string>;
   host?: () => HostSample;

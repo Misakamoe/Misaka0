@@ -55,11 +55,13 @@ describe('SandboxService', () => {
     expect(initial).toMatchObject({
       revision: 0,
       enabled: false,
-      apiBaseUrl: 'https://api.sprites.dev',
-      sandboxName: '',
       timeoutMs: 30_000,
       requireConfirmation: true,
-      hasToken: false,
+      spritesProfile: {
+        name: '',
+        apiBaseUrl: 'https://api.sprites.dev',
+        hasToken: false,
+      },
     });
 
     await expect(service.updateConfig({
@@ -81,10 +83,13 @@ describe('SandboxService', () => {
     expect(saved).toMatchObject({
       revision: 1,
       enabled: true,
-      sandboxName: 'misaka-box',
       timeoutMs: 45_000,
       requireConfirmation: false,
-      hasToken: true,
+      spritesProfile: {
+        name: 'misaka-box',
+        apiBaseUrl: 'https://api.sprites.dev',
+        hasToken: true,
+      },
     });
     expect(service.requiresConfirmation()).toBe(false);
 
@@ -128,9 +133,11 @@ describe('SandboxService', () => {
       revision: 3,
       provider: 'sprites',
       enabled: true,
-      sandboxName: 'misaka-box',
-      apiBaseUrl: 'https://api.sprites.dev',
-      hasToken: true,
+      spritesProfile: {
+        name: 'misaka-box',
+        apiBaseUrl: 'https://api.sprites.dev',
+        hasToken: true,
+      },
       instaboxProfile: {
         name: 'mybox',
         apiBaseUrl: 'https://api.instabox.sh',
@@ -157,8 +164,10 @@ describe('SandboxService', () => {
     expect(cleared).toMatchObject({
       revision: 4,
       enabled: false,
-      hasToken: false,
       requireConfirmation: true,
+      spritesProfile: {
+        hasToken: false,
+      },
     });
     expect(cleared.instaboxProfile.hasToken).toBe(true);
     expect(service.requiresConfirmation()).toBe(true);
@@ -404,9 +413,11 @@ describe('SandboxService', () => {
     });
     expect(saved).toMatchObject({
       provider: 'instabox',
-      apiBaseUrl: 'https://api.instabox.sh',
-      sandboxName: 'mybox',
-      hasToken: true,
+      instaboxProfile: {
+        apiBaseUrl: 'https://api.instabox.sh',
+        name: 'mybox',
+        hasToken: true,
+      },
     });
 
     const tested = await service.testConnection(new AbortController().signal);
@@ -619,7 +630,7 @@ describe('SandboxService', () => {
       sshHostFingerprint: 'SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU',
     });
     expect(updatedSsh.sshName).toBe('mac-mini');
-    expect(updatedSsh.sandboxName).toBe('');
+    expect(updatedSsh.spritesProfile.name).toBe('');
 
     const execRes = await service.exec(invocation({ source: 'ai' }), {
       argv: ['python3', '-c', "print('hi')"],
