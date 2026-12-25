@@ -262,8 +262,10 @@ export class AiAutomations {
 
   private human(context: InvocationContext): void {
     if (this.#closed) throw new AppError('CANCELLED');
-    if (context.automationId || context.source === 'telegram' && context.aiRunId
-      || context.source !== 'telegram' && !(context.source === 'ai' && context.aiRunId)) throw new AppError('FORBIDDEN');
+    const directHuman = context.source === 'telegram'
+      || (context.source === 'http' && context.chat.type === 'private' && context.chat.id === context.actorId);
+    if (context.automationId || (directHuman && context.aiRunId)
+      || (!directHuman && !(context.source === 'ai' && context.aiRunId))) throw new AppError('FORBIDDEN');
     if (context.source === 'ai') {
       const run = this.store.runGet(aiScope(context), context.aiRunId!);
       const selected = this.#options.select(context);
@@ -424,7 +426,15 @@ export class AiAutomations {
   private async create(context: InvocationContext, definition: AutomationDefinition): Promise<AutomationView> {
     this.human(context);
     const selection = await this.fresh(context, definition);
-    return this.createRecord(context, selection, definition);
+    const effective = context.source === 'http' && definition.tools.length === 0
+      ? {
+          ...definition,
+          tools: selection.preset.tools.filter(
+            tool => !tool.startsWith('ai.automations.') && !['ai.memory.propose', 'ai.memory.revise', 'ai.memory.forget'].includes(tool),
+          ).slice(0, 48),
+        }
+      : definition;
+    return this.createRecord(context, selection, effective);
   }
 
   private async update(context: InvocationContext, id: string, revision: number, definition: AutomationDefinition): Promise<AutomationView> {

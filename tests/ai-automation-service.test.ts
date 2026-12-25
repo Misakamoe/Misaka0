@@ -431,6 +431,29 @@ describe('persistent automation Actions and standing authority', () => {
     expect((await list(f)).items).toEqual([]);
   });
 
+  it('allows private human HTTP automation management with inherited safe tools while blocking group HTTP scope', async () => {
+    const f = await fixture();
+    const httpPrivate = () => createInvocation({ actorId: 3, botId: 100, source: 'http', chat: { id: 3, type: 'private' }, language: 'en' });
+    const httpGroup = () => createInvocation({ actorId: 3, botId: 100, source: 'http', chat: { id: -100, type: 'supergroup', threadId: 7 }, language: 'en' });
+
+    expect(await list(f, httpPrivate())).toEqual({ items: [], nextCursor: null });
+    expect(await f.executor.execute(httpGroup(), 'ai.automations.list', {})).toMatchObject({ status: 'failed', error: { code: 'FORBIDDEN' } });
+
+    const created = await confirm<AutomationView>(f, httpPrivate(), 'ai.automations.create', {
+      definition: definition({ tools: [] }),
+    });
+    expect(created.tools).toEqual(['fixture.write', 'fixture.other']);
+    expect((await list(f, httpPrivate())).items.map(item => item.id)).toEqual([created.id]);
+
+    const forbidden = await f.executor.execute(httpPrivate(), 'ai.automations.create', {
+      definition: definition({ tools: ['ai.automations.create'] }),
+    });
+    expect(forbidden.status).toBe('pending_confirmation');
+    if (forbidden.status === 'pending_confirmation') {
+      expect(await f.executor.confirm(httpPrivate(), forbidden.confirmation.token)).toMatchObject({ status: 'failed', error: { code: 'FORBIDDEN' } });
+    }
+  });
+
   it('denies standing tools immediately after policy changes and after grant expiry', async () => {
     const f = await fixture();
     await create(f, group(), definition({ expiresAt: '2026-11-11T00:06:00Z' }));

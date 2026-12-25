@@ -10,13 +10,13 @@ See `README.md` for deployment, environment variables, and user-facing documenta
 - **Directories**:
   - `src/` — Backend runtime:
     - `actions.ts` — Unified Action executor (Zod validation, auth, confirmation tokens, timeouts, MCP/AI tool discovery, `APP_VERSION`).
-    - `app.ts`, `config.ts`, `configuration.ts`, `access.ts`, `storage.ts`, `backup.ts`, `network.ts`, `resources.ts`, `system-metrics.ts`, `log-buffer.ts` — Lifecycle, startup config, versioned JSON persistence, encrypted full backup/restore, SSRF-safe networking, hardware sizing, diagnostics.
+    - `app.ts`, `config.ts`, `configuration.ts`, `access.ts`, `storage.ts`, `backup.ts`, `guest-retention.ts`, `migrations.ts`, `migrate-cli.ts`, `network.ts`, `resources.ts`, `system-metrics.ts`, `log-buffer.ts` — Lifecycle, startup config, versioned JSON persistence, encrypted full backup/restore, 7-day guest inactivity retention & purge, centralized schema migration & legacy field pruning, SSRF-safe networking, hardware sizing, diagnostics.
     - `ai/` — AI service (`service.ts`), encrypted SQLite store (`store.ts`, `vault.ts`), OpenAI Responses & Chat Completions / Anthropic Messages / Google Gemini protocols (`protocol-*.ts`, `providers.ts`), web search & fetch + optional Cloudflare Browser Run (`retrieval.ts`, `defuddle-worker.ts`), STT/TTS speech (`speech.ts`), file/media validation & extraction (`artifacts.ts`, `file-formats.ts`, `file-extract.ts`, `media-cache.ts`), secret redaction (`redaction.ts`), skills & HTTP/SSE/stdio MCP extensions (`extensions.ts`, `skills.ts`, `skill-import.ts`, `mcp*.ts`), automations (`automation*.ts`), moderation AI (`moderation*.ts`).
     - `modules/` — **13** native modules registered explicitly in `src/modules/index.ts` (`alias`, `rss`, `rate`, `weather`, `sticker`, `subconv`, `relay`, `moderation`, `shuo`, `remind`, `emby`, `sauce`, `mail`) plus remote Linux sandbox (`sandbox.ts`, `sandbox-ssh.ts` for Fly Sprites / InstaBox / SSH).
     - `telegram/` — grammY adapters, native RichText & Markdown-to-RichText rendering (`rich.ts`, `ai-rich.ts`), streaming drafts, interactive panels (`panels.ts`, `aiconfig.ts`, `module-config.ts`).
-    - `web/` — Fastify server (`server.ts`), Telegram Mini App + optional OIDC auth (`auth.ts`), HTTP API routes (`routes.ts`), and bearer-token MCP server (`mcp-server.ts` at `/mcp`).
+    - `web/` — Fastify server (`server.ts`), Telegram Mini App + optional OIDC auth (`auth.ts`, supporting both admin and guest sessions), HTTP API routes (`routes.ts`, with strict admin vs. `/api/me/*` self-scoped boundaries), and bearer-token MCP server (`mcp-server.ts` at `/mcp`).
   - `shared/` — Shared Zod v4 schemas (`shared/schemas/`), timezone utilities (`shared/time.ts`), and 4-language i18n bundles (`shared/locales/{zh-CN,zh-TW,en,ja}/{common,bot,web}.json`).
-  - `webui/` — Same-origin Academy City terminal WebUI (`webui/src/`).
+  - `webui/` — Same-origin Academy City terminal WebUI (`webui/src/`, including guest self-service views in `GuestPages.tsx`).
   - `cloudflare/mail-worker/` — Companion Cloudflare Email Worker for inbound mail webhooks.
   - `scripts/` — Compiled entry and bundle isolation verifier (`verify-dist.mjs`).
   - `tests/` — Vitest unit and integration suite.
@@ -28,7 +28,9 @@ See `README.md` for deployment, environment variables, and user-facing documenta
   - Validate Action inputs/outputs and persisted documents with `z.strictObject(...)` in `shared/schemas/`. Note that Zod v4 `.max(N)` counts Unicode code points; keep explicit `.refine(v => v.length <= N)` where UTF-16 code-unit bounds are required.
   - Keep business logic decoupled from grammY `Context` and Fastify `Request`.
   - Respect lazy-loading boundaries enforced by `tests/import-boundaries.test.ts`: `src/modules/index.ts` and `src/actions.ts` must not eagerly import heavy module implementations (`alias`, `rss`, `rate`, `weather`, `sticker`, `subconv`, `shuo`); `src/app.ts` must not eagerly import optional runtime dependencies (`fastify`, `openid-client`, `sharp`, `@lottiefiles/*`, `fflate`, `decimal.js`, `cldr-core`, `fast-xml-parser`, `htmlparser2`, `linkify-it`, `tlds`) or lazy adapters; `src/web/auth.ts` must not eagerly import `openid-client`.
-- **Explicit Module Registration**: Register native modules explicitly in `src/modules/index.ts` with metadata in `src/modules/metadata.ts`. Do not add legacy re-export shims.
+- **Explicit Module Registration & Centralized Migrations**:
+  - Register native modules explicitly in `src/modules/index.ts` with metadata in `src/modules/metadata.ts`. Do not add legacy re-export shims.
+  - Keep all backwards-compatibility transforms and obsolete-field pruning centralized in `src/migrations.ts` (automatically executed on startup in `src/index.ts`, also runnable via `npm run migrate` / `dist/src/migrate-cli.js`, and reused during backup restore). Do not scatter legacy schema shims in `shared/schemas/` or business modules.
 - **Scope, Permissions & Revisions**: Scope personal defaults to the authenticated user, derive forum topic scope via `messageTopicId` (`is_topic_message`), respect group allowlisting, and guard sensitive/destructive mutations with confirmation tokens and optimistic `revision` checks.
 - **AI, Retrieval & Execution**:
   - Support native OpenAI Responses/Chat Completions, Anthropic Messages, and Google Gemini protocols plus custom HTTPS relays and headers.
@@ -51,6 +53,7 @@ Run relevant checks from the repository root before finishing changes:
 - `npm run typecheck` — TypeScript checks for root (`tsconfig.json`) and `webui/`.
 - `npm test` — Full Vitest suite (requires `ffmpeg` for VP9 sticker tests and `/tmp/kilo` / `.kilo` directories).
 - `npm run build` — Build backend (`dist/`) and WebUI (`webui/dist/`).
+- `npm run migrate` — Run data directory schema migration and prune obsolete fields (supports `--dry-run` and `--data-dir <dir>`).
 - `npm run verify:dist` — Verify compiled entry point and public WebUI bundle isolation.
 
 ## Operational & Git Safety
