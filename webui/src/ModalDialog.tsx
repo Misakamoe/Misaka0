@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, type FormEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { FOCUSABLE_SELECTOR, trapFocusKeyDown } from './platform';
+import { FOCUSABLE_SELECTOR, registerOverlayBack, trapFocusKeyDown } from './platform';
 
 export function ModalDialog({
   title,
@@ -28,6 +28,8 @@ export function ModalDialog({
   onCloseRef.current = onClose;
   const busyRef = useRef(busy);
   busyRef.current = busy;
+
+  useEffect(() => registerOverlayBack(() => onCloseRef.current(), () => busyRef.current), []);
 
   useEffect(() => {
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;

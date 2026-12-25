@@ -23,7 +23,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { LoadingGate } from './LoadingSkeleton';
 import { ModalDialog } from './ModalDialog';
 import { SecretClearButton } from './SecretClearButton';
-import { SubpageHeader, SubpageHostProvider, useSubpageHost } from './Subpage';
+import { SubpageHeader, SubpageHostProvider, SubpageStack, useSubpageHost } from './Subpage';
 import { TransientStatus } from './TransientStatus';
 import { MiuixDateTimePicker } from './MiuixDateTimePicker';
 import { MiuixSelect } from './MiuixSelect';
@@ -665,30 +665,34 @@ function RelayConfig({ onDirty, timeZone }: { onDirty(dirty: boolean): void; tim
 
   if (!data) return <LoadingGate error={error} onRetry={() => void load()} />;
   return <SubpageHostProvider value={subpageHost.controller}>
-    {selectedId ? <section className="ai-panel" aria-label={t('moduleConfig.relay.historyTitle')}>
-      <SubpageHeader
-        title={history ? `${t('moduleConfig.relay.historyTitle')} · ${history.contact.visitor.name}` : t('moduleConfig.relay.historyTitle')}
-        onBack={() => { setSelectedId(undefined); setHistory(undefined); setHistoryError(undefined); }}
-      />
-      {historyError && <TransientStatus variant="error">{t(`common:errors.${historyError}`)}</TransientStatus>}
-      {history ? (history.items.length ? <>
-        <div className="table-scroll"><table>
-          <thead><tr><th>{t('moduleConfig.relay.sender')}</th><th>{t('moduleConfig.relay.message')}</th><th>{t('moduleConfig.relay.time')}</th></tr></thead>
-          <tbody>{history.items.map((entry, idx) => <tr key={`${entry.at}-${idx}`}>
-            <th scope="row">{t(entry.sender === 'owner' ? 'moduleConfig.relay.senderOwner' : 'moduleConfig.relay.senderVisitor')}</th>
-            <td>{entry.text}</td>
-            <td><time dateTime={new Date(entry.at).toISOString()}>{formatDateTime(entry.at, i18n.language, timeZone, { dateStyle: 'short', timeStyle: 'short' })}</time></td>
-          </tr>)}</tbody>
-        </table></div>
-        <div className="pagination">
-          <button type="button" disabled={history.page === 0} onClick={() => setHistoryPage(value => Math.max(0, value - 1))}>{t('common:actions.previous')}</button>
-          <span>{t('groups.page', { page: history.page + 1, pages: history.totalPages })}</span>
-          <button type="button" disabled={history.page + 1 >= history.totalPages} onClick={() => setHistoryPage(value => value + 1)}>{t('common:actions.next')}</button>
-        </div>
-      </> : <p className="help">{t('moduleConfig.relay.noHistory')}</p>) : !historyError && <p className="loading" role="status">{t('state.loading')}</p>}
-    </section> : <div className="ai-panel">
-      <form onSubmit={save}>
-        <PanelHeader title={t('modules.relayName')} description={t('modules.relayDescription')} error={error} saved={saved} />
+    <SubpageStack
+      open={Boolean(selectedId)}
+      overlay={selectedId ? <section className="ai-panel" aria-label={t('moduleConfig.relay.historyTitle')}>
+        <SubpageHeader
+          title={history ? `${t('moduleConfig.relay.historyTitle')} · ${history.contact.visitor.name}` : t('moduleConfig.relay.historyTitle')}
+          onBack={() => { setSelectedId(undefined); setHistory(undefined); setHistoryError(undefined); }}
+        />
+        {historyError && <TransientStatus variant="error">{t(`common:errors.${historyError}`)}</TransientStatus>}
+        {history ? (history.items.length ? <>
+          <div className="table-scroll"><table>
+            <thead><tr><th>{t('moduleConfig.relay.sender')}</th><th>{t('moduleConfig.relay.message')}</th><th>{t('moduleConfig.relay.time')}</th></tr></thead>
+            <tbody>{history.items.map((entry, idx) => <tr key={`${entry.at}-${idx}`}>
+              <th scope="row">{t(entry.sender === 'owner' ? 'moduleConfig.relay.senderOwner' : 'moduleConfig.relay.senderVisitor')}</th>
+              <td>{entry.text}</td>
+              <td><time dateTime={new Date(entry.at).toISOString()}>{formatDateTime(entry.at, i18n.language, timeZone, { dateStyle: 'short', timeStyle: 'short' })}</time></td>
+            </tr>)}</tbody>
+          </table></div>
+          <div className="pagination">
+            <button type="button" disabled={history.page === 0} onClick={() => setHistoryPage(value => Math.max(0, value - 1))}>{t('common:actions.previous')}</button>
+            <span>{t('groups.page', { page: history.page + 1, pages: history.totalPages })}</span>
+            <button type="button" disabled={history.page + 1 >= history.totalPages} onClick={() => setHistoryPage(value => value + 1)}>{t('common:actions.next')}</button>
+          </div>
+        </> : <p className="help">{t('moduleConfig.relay.noHistory')}</p>) : !historyError && <p className="loading" role="status">{t('state.loading')}</p>}
+      </section> : null}
+    >
+      <div className="ai-panel">
+        <form onSubmit={save}>
+          <PanelHeader title={t('modules.relayName')} description={t('modules.relayDescription')} error={selectedId ? undefined : error} saved={selectedId ? false : saved} />
         <div className="ai-check-row" style={{ marginBottom: 12 }}>
           <label><input type="checkbox" checked={enabled} disabled={busy} onChange={event => { setEnabled(event.target.checked); setSaved(false); }} />{t('moduleConfig.relay.enabled')}</label>
         </div>
@@ -713,7 +717,8 @@ function RelayConfig({ onDirty, timeZone }: { onDirty(dirty: boolean): void; tim
           </div>}
         </> : <p className="help">{t('moduleConfig.relay.noContacts')}</p>}
       </section>}
-    </div>}
+      </div>
+    </SubpageStack>
   </SubpageHostProvider>;
 }
 

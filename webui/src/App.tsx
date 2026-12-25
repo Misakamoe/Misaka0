@@ -10,8 +10,8 @@ import { LoadingSkeleton } from './LoadingSkeleton';
 import { PageActions, ToolbarTarget } from './PageActions';
 import { MiuixSelect } from './MiuixSelect';
 import { GroupsPage, ModulesPage, SettingsPage, StatusPage } from './pages';
-import { SubpageBackProvider, useSubpageBackController } from './Subpage';
-import { getScrollTop, scrollToTop, telegram, useTelegramFullscreen, useTheme } from './platform';
+import { SubpageBackProvider, SubpageStack, useSubpageBackController } from './Subpage';
+import { getScrollTop, scrollToTop, telegram, triggerOverlayBack, useHasOverlayBack, useTelegramFullscreen, useTheme } from './platform';
 import i18n, { setLocale } from './i18n';
 import type { AiTab } from './AiAdminPage';
 
@@ -130,6 +130,7 @@ export function App() {
   const [logout, setLogout] = useState(false);
   const [busy, setBusy] = useState(false);
   const subpageBack = useSubpageBackController();
+  const hasOverlay = useHasOverlayBack();
   const tgFullscreen = useTelegramFullscreen();
   const mobilePager = useMobilePager();
   const pagerRef = useRef<HTMLDivElement | null>(null);
@@ -281,6 +282,7 @@ export function App() {
   }
 
   function handleBack() {
+    if (triggerOverlayBack()) return;
     if (subpageBack.hasHandler) {
       if (subpageBack.disabled) return;
       if (dirty) {
@@ -302,6 +304,10 @@ export function App() {
 
   useEffect(() => {
     function onPopState() {
+      if (triggerOverlayBack()) {
+        writeRoute(page, moduleId, true, aiTab);
+        return;
+      }
       const route = readRoute();
       if (dirty) {
         setDestination({ kind: 'route', ...route });
@@ -358,11 +364,11 @@ export function App() {
   useEffect(() => {
     if (!telegram) return;
     const back = () => { backRef.current(); };
-    if (auth.state === 'authenticated' && (page !== 'status' || moduleId || subpageBack.hasHandler)) telegram.BackButton.show();
+    if (auth.state === 'authenticated' && (hasOverlay || page !== 'status' || moduleId || subpageBack.hasHandler)) telegram.BackButton.show();
     else telegram.BackButton.hide();
     telegram.BackButton.onClick(back);
     return () => telegram?.BackButton.offClick(back);
-  }, [auth.state, page, moduleId, subpageBack.hasHandler]);
+  }, [auth.state, hasOverlay, page, moduleId, subpageBack.hasHandler]);
 
   if (auth.state !== 'authenticated') return <><AcademyCityBackdrop /><div className="login-layout"><header className="login-header"><span className="brand"><BrandMark />{t('common:appName')}</span></header>
     <main className="login-main"><p className="eyebrow">{t(telegram ? 'auth.miniapp' : 'auth.browser')}</p><h1>{t('auth.title')}</h1><p className="login-description">{t('auth.description')}</p>
@@ -416,9 +422,14 @@ export function App() {
                       {item === 'groups' && <GroupsPage onDirty={dirtySetters.groups} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} />}
                       {item === 'settings' && <SettingsPage onDirty={dirtySetters.settings} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} onSaved={(preference) => { setAuth({ state: 'authenticated', me: { ...auth.me, ...preference } }); void setLocale(preference.resolvedLanguage); }} />}
                       {item === 'ai' && <Suspense fallback={<LoadingSkeleton />}><AiAdminPage initialTab={aiTab} onTabChange={next => { setAiTab(next); writeRoute('ai', undefined, false, next); }} onDirty={dirtySetters.ai} clearSensitive={logout || destination !== undefined} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} currentUser={auth.me.user} /></Suspense>}
-                      {item === 'modules' && (moduleId ? (
-                        <Suspense fallback={<LoadingSkeleton />}><ModuleConfigPage moduleId={moduleId} onDirty={dirtySetters.modules} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} /></Suspense>
-                      ) : <ModulesPage configure={openModule} restoreScrollY={modulesScrollY.current} onScrollRestored={() => { modulesScrollY.current = 0; }} />)}
+                      {item === 'modules' && (
+                        <SubpageStack
+                          open={Boolean(moduleId)}
+                          overlay={moduleId ? <Suspense fallback={<LoadingSkeleton />}><ModuleConfigPage moduleId={moduleId} onDirty={dirtySetters.modules} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} /></Suspense> : null}
+                        >
+                          <ModulesPage configure={openModule} restoreScrollY={modulesScrollY.current} onScrollRestored={() => { modulesScrollY.current = 0; }} />
+                        </SubpageStack>
+                      )}
                     </>
                   ) : <LoadingSkeleton />}
                   {isCurrent && !telegram && (subpageBack.hasHandler || (item === 'modules' && Boolean(moduleId))) && <PageActions>

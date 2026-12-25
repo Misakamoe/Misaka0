@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AiCredentialChange, AiCredentialState, AiEnvVar, AiSettings } from '../../../shared/schemas/ai';
 import { ConfirmDialog } from '../ConfirmDialog';
-import { SubpageHeader, useCaptureSubpageScroll } from '../Subpage';
+import { SubpageHeader, SubpageStack, useCaptureSubpageScroll } from '../Subpage';
 import { TransientStatus } from '../TransientStatus';
 
 const ENV_NAME_RE = /^[A-Z][A-Z0-9_]{0,63}$/;
@@ -81,7 +81,7 @@ export function EnvVarPanel({
     } catch {}
   }
 
-  if (draft) {
+  const editorOverlay = draft ? (() => {
     const isNew = draft.mode === 'new';
     const existing = isNew ? undefined : list.find(item => item.name === draft.mode);
     const hasSavedValue = Boolean(existing && credMap.get(existing.credentialRef)?.hasValue);
@@ -137,7 +137,7 @@ export function EnvVarPanel({
         </div>
       </form>
     </section>;
-  }
+  })() : null;
 
   const needle = search.trim().toLowerCase();
   const visible = needle
@@ -145,7 +145,8 @@ export function EnvVarPanel({
       || (i.allowedHosts ?? []).some(h => h.toLowerCase().includes(needle)))
     : list;
 
-  return <section aria-labelledby="ai-env-title">
+  return <SubpageStack open={Boolean(draft)} overlay={editorOverlay}>
+    <section aria-labelledby="ai-env-title">
     <div className="section-tools">
       <div>
         <h2 id="ai-env-title">{t('ai.envVars.title')}</h2>
@@ -193,5 +194,6 @@ export function EnvVarPanel({
         const changes: AiCredentialChange[] = target.credentialRef.startsWith('vault:') ? [{ operation: 'delete', ref: target.credentialRef }] : [];
         void onSave({ ...settings, envVars: nextList.length ? nextList : undefined }, changes.length ? changes : undefined, true).catch(() => {});
       }}><p>{t('ai.envVars.deleteHelp', { name: deleteTarget.name })}</p></ConfirmDialog>}
-  </section>;
+    </section>
+  </SubpageStack>;
 }

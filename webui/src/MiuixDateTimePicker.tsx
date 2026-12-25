@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { MiuixSelect } from './MiuixSelect';
-import { trapFocusKeyDown } from './platform';
+import { registerOverlayBack, trapFocusKeyDown } from './platform';
 
 const pad = (value: number) => String(value).padStart(2, '0');
 const HOURS = Array.from({ length: 24 }, (_, index) => { const v = pad(index); return { value: v, label: v }; });
@@ -147,6 +147,11 @@ export function MiuixDateTimePicker({
     return () => {
       window.removeEventListener('keydown', trapFocus);
     };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    return registerOverlayBack(() => setOpen(false), () => false);
   }, [open]);
 
   function closePopover(restoreFocus = false) {

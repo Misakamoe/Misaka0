@@ -6,7 +6,7 @@ import { action, errorCode, uniqueSuffixedId, validHttps } from '../api';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { MiuixSelect } from '../MiuixSelect';
 import { SecretClearButton } from '../SecretClearButton';
-import { SubpageHeader, useCaptureSubpageScroll } from '../Subpage';
+import { SubpageHeader, SubpageStack, useCaptureSubpageScroll } from '../Subpage';
 import { TransientStatus } from '../TransientStatus';
 
 interface ProviderTemplate {
@@ -361,7 +361,7 @@ export function ProviderPanel({
   const currentCredRef = `${credMode}:${credName.trim() || id.trim()}`;
   const existingCred = credentialState(currentCredRef);
 
-  if (editing !== null) {
+  const editorOverlay = editing !== null ? (() => {
     const title = t(editing === 'new' ? 'ai.providers.createTitle' : 'ai.providers.editTitle');
     return <section aria-label={title}>
       <SubpageHeader title={title} disabled={disabled || testing} onBack={closeEditor} />
@@ -479,15 +479,16 @@ export function ProviderPanel({
         })()}
       </form>
     </section>;
-  }
+  })() : null;
 
-  return <section aria-labelledby="ai-providers-heading">
+  return <SubpageStack open={editing !== null} overlay={editorOverlay}>
+    <section aria-labelledby="ai-providers-heading">
     <div className="section-tools">
       <h2 id="ai-providers-heading">{t('ai.providers.title')}</h2>
       <button type="button" className="primary" disabled={disabled || settings.providers.length >= 16} onClick={() => startNew()}>{t('ai.providers.add')}</button>
     </div>
 
-    {formError && <TransientStatus variant="error" onDismiss={() => setFormError(undefined)}>{formError}</TransientStatus>}
+    {editing === null && formError && <TransientStatus variant="error" onDismiss={() => setFormError(undefined)}>{formError}</TransientStatus>}
 
     {!settings.providers.length ? <div className="empty-state">
       <p>{t('ai.providers.empty')}</p>
@@ -526,5 +527,6 @@ export function ProviderPanel({
     >
       <p>{t('moduleConfig.confirmDeleteItem', { item: deletingProvider.id })}</p>
     </ConfirmDialog>}
-  </section>;
+    </section>
+  </SubpageStack>;
 }

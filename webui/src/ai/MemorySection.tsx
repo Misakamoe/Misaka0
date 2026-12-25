@@ -4,7 +4,7 @@ import { aiMemoryNameSchema, aiMemoryPageSchema, aiMemorySchema, type AiMemory, 
 import { DEFAULT_BOT_TIME_ZONE, formatDateTime } from '../../../shared/time';
 import { ApiError, errorCode, query } from '../api';
 import { ConfirmDialog } from '../ConfirmDialog';
-import { SubpageHeader, useCaptureSubpageScroll } from '../Subpage';
+import { SubpageHeader, SubpageStack, useCaptureSubpageScroll } from '../Subpage';
 import { TransientStatus } from '../TransientStatus';
 
 export function MemorySection({
@@ -156,7 +156,7 @@ export function MemorySection({
       : t(`common:errors.${error}`)}
   </TransientStatus>;
 
-  if (editing !== null) {
+  const editorOverlay = editing !== null ? (() => {
     const title = t(editing === 'new' ? 'ai.memory.createTitle' : 'ai.memory.editTitle');
     return <section aria-label={title}>
       <SubpageHeader
@@ -194,9 +194,10 @@ export function MemorySection({
         })()}
       </form>
     </section>;
-  }
+  })() : null;
 
-  return <section aria-labelledby="ai-memory-heading">
+  return <SubpageStack open={editing !== null} overlay={editorOverlay}>
+    <section aria-labelledby="ai-memory-heading">
     <div className="section-tools">
       <h2 id="ai-memory-heading">{t('ai.memory.title')}</h2>
       <button type="button" className="primary" disabled={locked || loading} onClick={startNew}>
@@ -222,8 +223,8 @@ export function MemorySection({
       </label>
     </div>}
 
-    {errorBanner}
-    {notice && <TransientStatus>{notice}</TransientStatus>}
+    {editing === null && errorBanner}
+    {editing === null && notice && <TransientStatus>{notice}</TransientStatus>}
 
     {loading ? <p role="status" className="help">{t('state.loading')}</p>
       : !items.length ? <div className="empty-state"><p>{t('ai.memory.empty')}</p></div>
@@ -254,5 +255,6 @@ export function MemorySection({
       confirm={t('common:actions.delete')} onCancel={() => setDeleting(undefined)} onConfirm={() => void confirmDelete()}>
       <p>{t('ai.memory.deleteHelp', { name: deleting.name })}</p>
     </ConfirmDialog>}
-  </section>;
+    </section>
+  </SubpageStack>;
 }

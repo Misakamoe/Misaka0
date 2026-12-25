@@ -9,7 +9,7 @@ import {
 import { action, ApiError, authorizedGroups, errorCode, query } from '../api';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { MiuixSelect } from '../MiuixSelect';
-import { SubpageHeader, useCaptureSubpageScroll } from '../Subpage';
+import { SubpageHeader, SubpageStack, useCaptureSubpageScroll } from '../Subpage';
 import { TransientStatus } from '../TransientStatus';
 import type { z } from 'zod';
 
@@ -266,8 +266,9 @@ export function SkillPanel({
     <p className="help">{t('ai.confirmHelp')}</p>
   </ConfirmDialog>;
 
-  if (viewing) {
-    return <section className="ai-panel" aria-label={viewing.id}>
+  const subpageOpen = Boolean(viewing || showImport);
+  const subpageOverlay = viewing ? (
+    <section className="ai-panel" aria-label={viewing.id}>
       <SubpageHeader
         title={viewing.id}
         subtitle={viewing.description}
@@ -279,11 +280,9 @@ export function SkillPanel({
         </p>
         <pre className="mono" style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: '.82rem', lineHeight: 1.55 }}>{viewing.body}</pre>
       </article>
-    </section>;
-  }
-
-  if (showImport) {
-    return <section className="ai-panel" aria-label={t('ai.skills.importButton')}>
+    </section>
+  ) : showImport ? (
+    <section className="ai-panel" aria-label={t('ai.skills.importButton')}>
       <SubpageHeader
         title={t('ai.skills.importButton')}
         subtitle={t('ai.skills.subtitle')}
@@ -377,11 +376,11 @@ export function SkillPanel({
           </button>
         </div>}
       </div>
-      {installDialog}
-    </section>;
-  }
+    </section>
+  ) : null;
 
-  return <section className="ai-panel" aria-labelledby="ai-skills-heading">
+  return <><SubpageStack open={subpageOpen} overlay={subpageOverlay}>
+    <section className="ai-panel" aria-labelledby="ai-skills-heading">
     <div className="section-tools" style={{ flexWrap: 'wrap', alignItems: 'flex-start', marginBottom: 18 }}>
       <div>
         <h3 id="ai-skills-heading" style={{ margin: '0 0 4px' }}>{t('ai.skills.title')}</h3>
@@ -394,11 +393,11 @@ export function SkillPanel({
       </div>
     </div>
 
-    {error && <TransientStatus variant="error" onDismiss={() => setError(undefined)}
+    {!subpageOpen && error && <TransientStatus variant="error" onDismiss={() => setError(undefined)}
       action={!status && available ? <button type="button" onClick={() => setVersion(v => v + 1)}>{t('common:actions.retry')}</button> : undefined}>
       {t(`common:errors.${error}`)}
     </TransientStatus>}
-    {notice && <TransientStatus>{notice}</TransientStatus>}
+    {!subpageOpen && notice && <TransientStatus>{notice}</TransientStatus>}
     {available && !status && !error && <p role="status" className="help">{t('state.loading')}</p>}
 
     <div className="ai-card-list">
@@ -437,12 +436,11 @@ export function SkillPanel({
       </article>)}
     </div>
 
-    {installDialog}
-
     {deleting && <ConfirmDialog title={t('ai.skills.deleteTitle')} danger busy={busy} confirm={t('common:actions.delete')}
       onCancel={() => setDeleting(undefined)} onConfirm={() => { void removeSkill(deleting); }}>
       <p>{t('ai.skills.deleteHelp', { id: deleting.id })}</p>
     </ConfirmDialog>}
     {!status && !available && <button type="button" onClick={onReload}>{t('state.reload')}</button>}
-  </section>;
+    </section>
+  </SubpageStack>{installDialog}</>;
 }

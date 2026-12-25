@@ -6,7 +6,7 @@ import { errorCode, query, uniqueSuffixedId } from '../api';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { MiuixSelect } from '../MiuixSelect';
 import { NumberInput } from '../NumberInput';
-import { SubpageHeader, useCaptureSubpageScroll } from '../Subpage';
+import { SubpageHeader, SubpageStack, useCaptureSubpageScroll } from '../Subpage';
 import { TransientStatus } from '../TransientStatus';
 
 const inputCaps = ['text', 'image', 'audio', 'document'] as const;
@@ -276,7 +276,7 @@ export function PresetPanel({
   const chosenProvider = settings.providers.find(item => item.id === providerId);
   const closeEditor = () => { setEditing(null); setFormError(undefined); };
 
-  if (editing !== null) {
+  const editorOverlay = editing !== null ? (() => {
     const title = t(editing === 'new' ? 'ai.presets.createTitle' : 'ai.presets.editTitle');
     return <section aria-label={title}>
       <SubpageHeader title={title} disabled={disabled} onBack={closeEditor} />
@@ -404,15 +404,16 @@ export function PresetPanel({
         })()}
       </form>
     </section>;
-  }
+  })() : null;
 
-  return <section aria-labelledby="ai-presets-heading">
+  return <SubpageStack open={editing !== null} overlay={editorOverlay}>
+    <section aria-labelledby="ai-presets-heading">
     <div className="section-tools">
       <h2 id="ai-presets-heading">{t('ai.presets.title')}</h2>
       <button type="button" className="primary" disabled={disabled || !settings.providers.length || settings.presets.length >= 64} onClick={startNew}>{t('ai.presets.add')}</button>
     </div>
 
-    {formError && <TransientStatus variant="error" onDismiss={() => setFormError(undefined)}>{formError}</TransientStatus>}
+    {editing === null && formError && <TransientStatus variant="error" onDismiss={() => setFormError(undefined)}>{formError}</TransientStatus>}
     {!settings.providers.length && <p className="notice">{t('ai.presets.needProvider')}</p>}
 
     {!settings.presets.length ? <div className="empty-state">
@@ -456,5 +457,6 @@ export function PresetPanel({
     >
       <p>{t('moduleConfig.confirmDeleteItem', { item: deletingPreset.id })}</p>
     </ConfirmDialog>}
-  </section>;
+    </section>
+  </SubpageStack>;
 }

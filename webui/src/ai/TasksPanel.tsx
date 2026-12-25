@@ -17,7 +17,7 @@ import { action, authorizedGroups, errorCode, query } from '../api';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { MiuixDateTimePicker } from '../MiuixDateTimePicker';
 import { MiuixSelect } from '../MiuixSelect';
-import { SubpageHeader, useCaptureSubpageScroll } from '../Subpage';
+import { SubpageHeader, SubpageStack, useCaptureSubpageScroll } from '../Subpage';
 import { TransientStatus } from '../TransientStatus';
 
 type TriggerKind = AutomationTrigger['kind'];
@@ -367,7 +367,7 @@ export function TasksPanel({
       : `${pendingMutation.title} · ${pendingMutation.confirmation.actionId} · ${pendingMutation.confirmation.target}`}</p>
   </ConfirmDialog>;
 
-  if (draft) {
+  const draftOverlay = draft ? (() => {
     const title = draft.id ? t('ai.tasks.editTitle') : t('ai.tasks.newTitle');
     return <section aria-label={title}>
       <SubpageHeader title={title} disabled={busy} onBack={closeDraft} />
@@ -503,11 +503,11 @@ export function TasksPanel({
           </div>;
         })()}
       </form>
-      {confirmDialog}
     </section>;
-  }
+  })() : null;
 
-  return <section aria-labelledby="ai-tasks-heading">
+  return <><SubpageStack open={Boolean(draft)} overlay={draftOverlay}>
+    <section aria-labelledby="ai-tasks-heading">
     <div className="section-tools">
       <div>
         <h2 id="ai-tasks-heading">{t('ai.tasks.title')}</h2>
@@ -519,8 +519,8 @@ export function TasksPanel({
       </button>
     </div>
 
-    {error && <TransientStatus variant="error" onDismiss={() => setError(undefined)}>{error.includes(' ') || /[\u4e00-\u9fff]/.test(error) ? error : t(`common:errors.${error}`)}</TransientStatus>}
-    {notice && <TransientStatus>{notice}</TransientStatus>}
+    {!draft && error && <TransientStatus variant="error" onDismiss={() => setError(undefined)}>{error.includes(' ') || /[\u4e00-\u9fff]/.test(error) ? error : t(`common:errors.${error}`)}</TransientStatus>}
+    {!draft && notice && <TransientStatus>{notice}</TransientStatus>}
 
     {loading ? <p className="loading" role="status">{t('state.loading')}</p>
       : !items.length ? <div className="empty-state"><p>{t('ai.tasks.empty')}</p></div>
@@ -566,7 +566,6 @@ export function TasksPanel({
         </article>)}
       </div>}
     {!loading && nextCursor !== null && <button type="button" disabled={busy} onClick={() => void loadMore()}>{t('common:actions.next')}</button>}
-
-    {confirmDialog}
-  </section>;
+    </section>
+  </SubpageStack>{confirmDialog}</>;
 }

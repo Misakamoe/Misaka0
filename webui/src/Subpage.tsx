@@ -194,3 +194,26 @@ export function SubpageHeader({
     {actions && <div className="subpage-actions">{actions}</div>}
   </header>;
 }
+
+export function SubpageStack({
+  open,
+  overlay,
+  children,
+}: {
+  open: boolean;
+  overlay: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className="subpage-stack" data-subpage-open={open ? 'true' : undefined}>
+      <div className="subpage-underlay" aria-hidden={open || undefined} inert={open || undefined}>
+        {children}
+      </div>
+      {open && (
+        <div className="subpage-overlay">
+          {overlay}
+        </div>
+      )}
+    </div>
+  );
+}

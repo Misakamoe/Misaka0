@@ -7,7 +7,7 @@ import type { AiTurn } from '../../../shared/schemas/ai';
 import { DEFAULT_BOT_TIME_ZONE, formatDateTime } from '../../../shared/time';
 import { ApiError, errorCode, query } from '../api';
 import { ConfirmDialog } from '../ConfirmDialog';
-import { SubpageHeader, useCaptureSubpageScroll } from '../Subpage';
+import { SubpageHeader, SubpageStack, useCaptureSubpageScroll } from '../Subpage';
 import { TransientStatus } from '../TransientStatus';
 
 type ScopeFilter = 'all' | 'private' | 'group';
@@ -183,8 +183,8 @@ export function ConversationPanel({
     </> : <p>{t(`ai.conversations.${modal.kind}Help`, { title: modal.item.title || t('ai.conversations.untitled') })}</p>}
   </ConfirmDialog>;
 
-  if (selected) {
-    return <section aria-label={t('ai.conversations.historyTitle')}>
+  const detailOverlay = selected ? (
+    <section aria-label={t('ai.conversations.historyTitle')}>
       <SubpageHeader
         title={selected.title || t('ai.conversations.untitled')}
         badges={<>
@@ -224,11 +224,11 @@ export function ConversationPanel({
           <button type="button" disabled={turnsLoading} onClick={() => void loadHistory(selected, turnsCursor, true)}>{t('ai.conversations.loadMore')}</button>
         </div>}
       </section>
-      {modalDialog}
-    </section>;
-  }
+    </section>
+  ) : null;
 
-  return <section aria-labelledby="ai-conv-heading">
+  return <><SubpageStack open={Boolean(selected)} overlay={detailOverlay}>
+    <section aria-labelledby="ai-conv-heading">
     <div className="section-tools" style={{ marginBottom: 12 }}>
       <h2 id="ai-conv-heading" style={{ margin: 0 }}>{t('ai.conversations.title')}</h2>
       <span className="help mono">{t('ai.conversations.total', { count: total })}</span>
@@ -248,8 +248,8 @@ export function ConversationPanel({
       </div>
     </div>
     <p className="help" style={{ marginBottom: 14 }}>{t('ai.conversations.privacyNote')}</p>
-    {error && <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p><button type="button" onClick={() => void loadList(page)}>{t('common:actions.refresh')}</button></div>}
-    {notice && <TransientStatus>{notice}</TransientStatus>}
+    {!selected && error && <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p><button type="button" onClick={() => void loadList(page)}>{t('common:actions.refresh')}</button></div>}
+    {!selected && notice && <TransientStatus>{notice}</TransientStatus>}
 
     {loading ? <p role="status">{t('state.loading')}</p>
       : !visible.length ? <div className="empty-state"><p>{t('ai.conversations.empty')}</p></div>
@@ -281,7 +281,6 @@ export function ConversationPanel({
       <span>{t('groups.page', { page: page + 1, pages: Math.ceil(total / CONVERSATION_PAGE_SIZE) })}</span>
       <button type="button" disabled={(page + 1) * CONVERSATION_PAGE_SIZE >= total || loading || mutating} onClick={() => setPage(current => current + 1)}>{t('common:actions.next')}</button>
     </div>}
-
-    {modalDialog}
-  </section>;
+    </section>
+  </SubpageStack>{modalDialog}</>;
 }

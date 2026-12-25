@@ -53,6 +53,49 @@ export const haptic = {
   },
 };
 
+interface OverlayBackEntry {
+  id: symbol;
+  close(): void;
+  isBusy(): boolean;
+}
+const overlayBackStack: OverlayBackEntry[] = [];
+const overlayBackListeners = new Set<() => void>();
+
+function notifyOverlayBack() {
+  for (const listener of overlayBackListeners) listener();
+}
+
+export function registerOverlayBack(close: () => void, isBusy: () => boolean): () => void {
+  const id = Symbol('overlay');
+  overlayBackStack.push({ id, close, isBusy });
+  notifyOverlayBack();
+  return () => {
+    const index = overlayBackStack.findIndex(entry => entry.id === id);
+    if (index >= 0) {
+      overlayBackStack.splice(index, 1);
+      notifyOverlayBack();
+    }
+  };
+}
+
+export function triggerOverlayBack(): boolean {
+  const top = overlayBackStack.at(-1);
+  if (!top) return false;
+  if (!top.isBusy()) top.close();
+  return true;
+}
+
+export function useHasOverlayBack(): boolean {
+  const [active, setActive] = useState(() => overlayBackStack.length > 0);
+  useEffect(() => {
+    const sync = () => setActive(overlayBackStack.length > 0);
+    sync();
+    overlayBackListeners.add(sync);
+    return () => { overlayBackListeners.delete(sync); };
+  }, []);
+  return active;
+}
+
 function scrollContainer(): HTMLElement | null {
   return document.querySelector<HTMLElement>('.pager-pane[data-active="true"]') ?? document.getElementById('root');
 }
@@ -366,7 +409,7 @@ export function useTheme() {
 
     const BOUNCE_LIMIT = 100;
     const BOUNCE_FACTOR = 0.5;
-    const PAGER_SNAP_MS = 170;
+    const PAGER_SNAP_MS = 165;
     let startX = 0;
     let startY = 0;
     let lastX = 0;
@@ -381,9 +424,16 @@ export function useTheme() {
     let bounceResetTimer: number | undefined;
     let pagerEl: HTMLElement | null = null;
     let pagerStartLeft = 0;
+    let pagerStartIdx = 0;
+    let pagerMinLeft = 0;
+    let pagerMaxLeft = 0;
+    let pagerDesiredLeft = 0;
+    let pagerDragRaf: number | undefined;
     let pagerSnapRaf: number | undefined;
     let subpageDragX = 0;
-    let subpageTarget: HTMLElement | null = null;
+    let subpageStack: HTMLElement | null = null;
+    let subpageOverlay: HTMLElement | null = null;
+    let subpageUnderlay: HTMLElement | null = null;
     let subpageRaf: number | undefined;
     let subpageResetTimer: number | undefined;
 
@@ -468,42 +518,44 @@ export function useTheme() {
       scheduleBouncePaint();
     }
 
-    function cancelPagerSnap() {
+    function cancelPagerMotion() {
+      if (pagerDragRaf !== undefined) {
+        window.cancelAnimationFrame(pagerDragRaf);
+        pagerDragRaf = undefined;
+      }
       if (pagerSnapRaf !== undefined) {
         window.cancelAnimationFrame(pagerSnapRaf);
         pagerSnapRaf = undefined;
       }
-      if (pagerEl) {
-        pagerEl.style.overflowX = '';
-      }
     }
 
-    function snapPager(el: HTMLElement, fromLeft: number, startLeft: number, dt: number) {
+    function schedulePagerDragPaint() {
+      if (pagerDragRaf !== undefined) return;
+      pagerDragRaf = window.requestAnimationFrame(() => {
+        pagerDragRaf = undefined;
+        if (pagerEl) pagerEl.scrollLeft = pagerDesiredLeft;
+      });
+    }
+
+    function snapPager(el: HTMLElement, fromLeft: number, startIdx: number, startLeft: number, dt: number) {
       const width = el.clientWidth;
       if (width <= 0) return;
       const paneCount = Math.max(1, el.children.length);
-      const startIdx = Math.max(0, Math.min(paneCount - 1, Math.round(startLeft / width)));
       const delta = fromLeft - startLeft;
       const vx = delta / Math.max(1, dt);
       let targetIdx = startIdx;
-      if (delta > width * 0.16 || (vx > 0.28 && delta > 20)) {
+      if (delta > width * 0.16 || (vx > 0.25 && delta > 18)) {
         targetIdx = Math.min(paneCount - 1, startIdx + 1);
-      } else if (delta < -width * 0.16 || (vx < -0.28 && delta < -20)) {
+      } else if (delta < -width * 0.16 || (vx < -0.25 && delta < -18)) {
         targetIdx = Math.max(0, startIdx - 1);
       }
       const targetLeft = targetIdx * width;
       window.dispatchEvent(new CustomEvent<number>('misaka:pager-target', { detail: targetIdx }));
-      if (Math.abs(fromLeft - targetLeft) < 1) {
+      if (Math.abs(fromLeft - targetLeft) < 1 || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
         el.scrollLeft = targetLeft;
         return;
       }
-      if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-        el.scrollLeft = targetLeft;
-        return;
-      }
-      cancelPagerSnap();
-      pagerEl = el;
-      el.style.overflowX = 'hidden';
+      cancelPagerMotion();
       const animStart = performance.now();
       const step = (now: number) => {
         const progress = Math.min(1, (now - animStart) / PAGER_SNAP_MS);
@@ -514,7 +566,6 @@ export function useTheme() {
         } else {
           pagerSnapRaf = undefined;
           el.scrollLeft = targetLeft;
-          el.style.overflowX = '';
         }
       };
       pagerSnapRaf = window.requestAnimationFrame(step);
@@ -533,77 +584,134 @@ export function useTheme() {
         window.clearTimeout(subpageResetTimer);
         subpageResetTimer = undefined;
       }
-      if (subpageTarget) {
-        subpageTarget.style.willChange = '';
-        subpageTarget.style.transition = '';
-        subpageTarget.style.transform = '';
-        subpageTarget = null;
+      if (subpageStack) {
+        delete subpageStack.dataset.peeking;
+        subpageStack = null;
+      }
+      if (subpageOverlay) {
+        subpageOverlay.style.willChange = '';
+        subpageOverlay.style.transition = '';
+        subpageOverlay.style.transform = '';
+        subpageOverlay = null;
+      }
+      if (subpageUnderlay) {
+        subpageUnderlay.style.willChange = '';
+        subpageUnderlay.style.transition = '';
+        subpageUnderlay.style.transform = '';
+        subpageUnderlay.style.opacity = '';
+        subpageUnderlay = null;
       }
       subpageDragX = 0;
+    }
+
+    function findActiveSubpageLayers(): { stack: HTMLElement | null; overlay: HTMLElement | null; underlay: HTMLElement | null } {
+      const scope = document.querySelector<HTMLElement>('.pager-pane[data-active="true"]') ?? document.body;
+      const stacks = scope.querySelectorAll<HTMLElement>('.subpage-stack[data-subpage-open="true"]');
+      const innermost = stacks.length ? stacks[stacks.length - 1]! : null;
+      if (innermost) {
+        const overlay = innermost.querySelector<HTMLElement>(':scope > .subpage-overlay');
+        const underlay = innermost.querySelector<HTMLElement>(':scope > .subpage-underlay');
+        if (overlay) return { stack: innermost, overlay, underlay };
+      }
+      const fallback = document.querySelector<HTMLElement>('.pager-pane[data-active="true"] > .main-content')
+        ?? document.querySelector<HTMLElement>('.main-content');
+      return { stack: null, overlay: fallback, underlay: null };
     }
 
     function scheduleSubpagePaint() {
       if (subpageRaf !== undefined) return;
       subpageRaf = window.requestAnimationFrame(() => {
         subpageRaf = undefined;
-        if (!subpageTarget) return;
-        subpageTarget.style.transform = `translate3d(${subpageDragX.toFixed(1)}px, 0, 0)`;
+        if (!subpageOverlay) return;
+        const width = Math.max(1, window.innerWidth);
+        const progress = Math.min(1, Math.max(0, subpageDragX / width));
+        subpageOverlay.style.transform = `translate3d(${subpageDragX.toFixed(1)}px, 0, 0)`;
+        if (subpageUnderlay) {
+          const parallax = (-22 * (1 - progress)).toFixed(2);
+          subpageUnderlay.style.transform = `translate3d(${parallax}%, 0, 0)`;
+          subpageUnderlay.style.opacity = (0.58 + 0.42 * progress).toFixed(3);
+        }
       });
     }
 
     function applySubpageDrag(nextX: number) {
       if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-      const target = subpageTarget
-        ?? document.querySelector<HTMLElement>('.pager-pane[data-active="true"] > .main-content')
-        ?? document.querySelector<HTMLElement>('.main-content');
-      if (!target) return;
       if (subpageResetTimer !== undefined) {
         window.clearTimeout(subpageResetTimer);
         subpageResetTimer = undefined;
       }
-      if (subpageTarget !== target) {
-        subpageTarget = target;
-        target.style.willChange = 'transform';
-        target.style.transition = 'none';
+      if (!subpageOverlay) {
+        const layers = findActiveSubpageLayers();
+        if (!layers.overlay) return;
+        subpageStack = layers.stack;
+        subpageOverlay = layers.overlay;
+        subpageUnderlay = layers.underlay;
+        if (subpageStack) subpageStack.dataset.peeking = 'true';
+        subpageOverlay.style.willChange = 'transform';
+        subpageOverlay.style.transition = 'none';
+        if (subpageUnderlay) {
+          subpageUnderlay.style.willChange = 'transform, opacity';
+          subpageUnderlay.style.transition = 'none';
+        }
       }
-      subpageDragX = Math.max(0, nextX);
+      subpageDragX = Math.max(0, Math.min(window.innerWidth, nextX));
       scheduleSubpagePaint();
     }
 
     function releaseSubpageDrag(commit: boolean) {
       cancelSubpageRaf();
-      const target = subpageTarget;
+      const stack = subpageStack;
+      const overlay = subpageOverlay;
+      const underlay = subpageUnderlay;
       const dragged = subpageDragX;
       subpageDragX = 0;
-      if (!target || dragged <= 0) {
+      if (!overlay || dragged <= 0) {
+        clearSubpageDragImmediate();
         if (commit) window.dispatchEvent(new CustomEvent<'left' | 'right'>('misaka:swipe', { detail: 'right' }));
         return;
       }
+      const finishReset = () => {
+        subpageResetTimer = undefined;
+        if (stack) delete stack.dataset.peeking;
+        overlay.style.willChange = '';
+        overlay.style.transition = '';
+        overlay.style.transform = '';
+        if (underlay) {
+          underlay.style.willChange = '';
+          underlay.style.transition = '';
+          underlay.style.transform = '';
+          underlay.style.opacity = '';
+        }
+        if (subpageOverlay === overlay) {
+          subpageStack = null;
+          subpageOverlay = null;
+          subpageUnderlay = null;
+        }
+      };
       if (commit) {
-        const exitX = Math.min(window.innerWidth * 0.42, 180);
-        target.style.transition = 'transform 130ms cubic-bezier(.22, 1, .36, 1)';
-        target.style.transform = `translate3d(${exitX.toFixed(0)}px, 0, 0)`;
+        overlay.style.transition = 'transform 150ms cubic-bezier(.22, 1, .36, 1)';
+        overlay.style.transform = `translate3d(${window.innerWidth}px, 0, 0)`;
+        if (underlay) {
+          underlay.style.transition = 'transform 150ms cubic-bezier(.22, 1, .36, 1), opacity 150ms ease-out';
+          underlay.style.transform = 'translate3d(0%, 0, 0)';
+          underlay.style.opacity = '1';
+        }
         if (subpageResetTimer !== undefined) window.clearTimeout(subpageResetTimer);
         subpageResetTimer = window.setTimeout(() => {
-          subpageResetTimer = undefined;
-          target.style.willChange = '';
-          target.style.transition = '';
-          target.style.transform = '';
-          if (subpageTarget === target) subpageTarget = null;
+          finishReset();
           window.dispatchEvent(new CustomEvent<'left' | 'right'>('misaka:swipe', { detail: 'right' }));
-        }, 125);
+        }, 150);
         return;
       }
-      target.style.transition = 'transform 170ms cubic-bezier(.2, .9, .3, 1)';
-      target.style.transform = 'translate3d(0, 0, 0)';
+      overlay.style.transition = 'transform 170ms cubic-bezier(.2, .9, .3, 1)';
+      overlay.style.transform = 'translate3d(0, 0, 0)';
+      if (underlay) {
+        underlay.style.transition = 'transform 170ms cubic-bezier(.2, .9, .3, 1), opacity 170ms ease-out';
+        underlay.style.transform = 'translate3d(-22%, 0, 0)';
+        underlay.style.opacity = '0.58';
+      }
       if (subpageResetTimer !== undefined) window.clearTimeout(subpageResetTimer);
-      subpageResetTimer = window.setTimeout(() => {
-        subpageResetTimer = undefined;
-        target.style.willChange = '';
-        target.style.transition = '';
-        target.style.transform = '';
-        if (subpageTarget === target) subpageTarget = null;
-      }, 190);
+      subpageResetTimer = window.setTimeout(finishReset, 180);
     }
 
     function hasHorizontalScroll(target: EventTarget | null): boolean {
@@ -633,16 +741,16 @@ export function useTheme() {
       return root;
     }
 
-    let pagerNativeX = false;
+    let pagerDrag = false;
     let allowSubpageBackDrag = false;
 
     function onTouchStart(event: TouchEvent) {
       if (bounceResetTimer !== undefined) clearBounceImmediate();
       if (subpageResetTimer !== undefined) clearSubpageDragImmediate();
-      cancelPagerSnap();
+      cancelPagerMotion();
       axis = 'none';
       activeScroller = null;
-      pagerNativeX = false;
+      pagerDrag = false;
       allowSubpageBackDrag = false;
       if (event.touches.length !== 1) {
         allowSwipeX = false;
@@ -653,16 +761,24 @@ export function useTheme() {
       startY = lastY = touch.clientY;
       startAt = Date.now();
       const overlayOpen = Boolean(document.querySelector('dialog[open], .miuix-select-menu, .miuix-dt-popover'));
+      const blockedX = overlayOpen || hasHorizontalScroll(event.target);
       const pager = document.querySelector<HTMLElement>('.pager-viewport');
-      pagerNativeX = Boolean(pager && pager.dataset.locked !== 'true' && !overlayOpen);
-      if (pagerNativeX && pager) {
+      pagerDrag = Boolean(pager && pager.dataset.locked !== 'true' && !blockedX);
+      if (pagerDrag && pager && pager.clientWidth > 0) {
+        const width = pager.clientWidth;
+        const paneCount = Math.max(1, pager.children.length);
         pagerEl = pager;
-        pagerStartLeft = pager.scrollLeft;
+        pagerStartIdx = Math.max(0, Math.min(paneCount - 1, Math.round(pager.scrollLeft / width)));
+        pagerStartLeft = pagerStartIdx * width;
+        pagerMinLeft = Math.max(0, (pagerStartIdx - 1) * width);
+        pagerMaxLeft = Math.min((paneCount - 1) * width, (pagerStartIdx + 1) * width);
+        pagerDesiredLeft = pagerStartLeft;
       } else {
+        pagerDrag = false;
         pagerEl = null;
       }
-      allowSubpageBackDrag = Boolean(pager && pager.dataset.subpage === 'true' && !overlayOpen && !hasHorizontalScroll(event.target));
-      allowSwipeX = !pagerNativeX && !overlayOpen && !hasHorizontalScroll(event.target);
+      allowSubpageBackDrag = Boolean(pager && pager.dataset.subpage === 'true' && !blockedX);
+      allowSwipeX = !pagerDrag && !blockedX;
       activeScroller = findVerticalScroller(event.target);
     }
 
@@ -677,15 +793,16 @@ export function useTheme() {
 
       if (axis === 'none') {
         if (Math.hypot(totalDx, totalDy) < 8) return;
-        axis = (pagerNativeX || allowSwipeX) && Math.abs(totalDx) > Math.abs(totalDy) * 1.15 ? 'x' : 'y';
-        if (axis === 'y' && pagerNativeX && pagerEl && Math.abs(pagerEl.scrollLeft - pagerStartLeft) > 0.5) {
-          pagerEl.scrollLeft = pagerStartLeft;
-        }
+        axis = (pagerDrag || allowSwipeX) && Math.abs(totalDx) > Math.abs(totalDy) * 1.15 ? 'x' : 'y';
       }
 
       if (axis === 'x') {
-        if (pagerNativeX) return;
         if (event.cancelable) event.preventDefault();
+        if (pagerDrag && pagerEl) {
+          pagerDesiredLeft = Math.max(pagerMinLeft, Math.min(pagerMaxLeft, pagerStartLeft - totalDx));
+          schedulePagerDragPaint();
+          return;
+        }
         if (allowSubpageBackDrag && totalDx > 0) {
           applySubpageDrag(totalDx);
         } else if (subpageDragX > 0) {
@@ -721,39 +838,38 @@ export function useTheme() {
 
     function onTouchEnd() {
       const dt = Date.now() - startAt;
-      if (axis === 'x' && pagerNativeX && pagerEl) {
-        snapPager(pagerEl, pagerEl.scrollLeft, pagerStartLeft, dt);
-      } else if (axis === 'x' && !pagerNativeX) {
+      if (axis === 'x' && pagerDrag && pagerEl) {
+        cancelPagerMotion();
+        pagerEl.scrollLeft = pagerDesiredLeft;
+        snapPager(pagerEl, pagerDesiredLeft, pagerStartIdx, pagerStartLeft, dt);
+      } else if (axis === 'x' && !pagerDrag) {
         const dx = lastX - startX;
         const vx = dx / Math.max(1, dt);
         if (allowSubpageBackDrag) {
-          const commit = dx >= 68 || (vx >= 0.3 && dx >= 28);
+          const commit = dx >= window.innerWidth * 0.24 || (vx >= 0.32 && dx >= 32);
           releaseSubpageDrag(commit);
         } else if (dt < 800 && Math.abs(dx) >= 48) {
           window.dispatchEvent(new CustomEvent<'left' | 'right'>('misaka:swipe', { detail: dx > 0 ? 'right' : 'left' }));
         }
       } else {
         releaseBounce();
-        if (pagerNativeX && pagerEl && pagerEl.clientWidth > 0) {
-          const aligned = Math.round(pagerEl.scrollLeft / pagerEl.clientWidth) * pagerEl.clientWidth;
-          if (Math.abs(pagerEl.scrollLeft - aligned) > 0.5) pagerEl.scrollLeft = aligned;
-        }
       }
       axis = 'none';
       activeScroller = null;
-      pagerNativeX = false;
+      pagerDrag = false;
       allowSubpageBackDrag = false;
     }
 
     function onTouchCancel() {
       releaseBounce();
       if (subpageDragX > 0) releaseSubpageDrag(false);
-      if (axis === 'x' && pagerNativeX && pagerEl) {
-        snapPager(pagerEl, pagerEl.scrollLeft, pagerStartLeft, 999);
+      if (axis === 'x' && pagerDrag && pagerEl) {
+        cancelPagerMotion();
+        snapPager(pagerEl, pagerDesiredLeft, pagerStartIdx, pagerStartLeft, 999);
       }
       axis = 'none';
       activeScroller = null;
-      pagerNativeX = false;
+      pagerDrag = false;
       allowSubpageBackDrag = false;
     }
 
@@ -777,7 +893,7 @@ export function useTheme() {
       clearBlurSettleTimer();
       clearBounceImmediate();
       clearSubpageDragImmediate();
-      cancelPagerSnap();
+      cancelPagerMotion();
       if (focusBlurTimer !== undefined) window.clearTimeout(focusBlurTimer);
       setKeyboardAttr(false);
       document.removeEventListener('pointerdown', onPointerDown, true);

@@ -19,7 +19,7 @@ import { ModalDialog } from './ModalDialog';
 import { NumberInput } from './NumberInput';
 import { SecretClearButton } from './SecretClearButton';
 import { RefreshFab } from './PageActions';
-import { SubpageHeader, SubpageHostProvider, useSubpageHost } from './Subpage';
+import { SubpageHeader, SubpageHostProvider, SubpageStack, useSubpageHost } from './Subpage';
 import { TransientStatus } from './TransientStatus';
 
 function generateHexSecret(bytes = 24): string {
@@ -397,51 +397,53 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
 
   return (
     <SubpageHostProvider value={subpageHost.controller}>
-      {selectedMessage ? (
-        <section className="ai-panel" aria-label={selectedMessage.subject || t('moduleConfig.mail.noSubject')}>
-          <SubpageHeader
-            title={selectedMessage.subject || t('moduleConfig.mail.noSubject')}
-            actions={
-              <button type="button" className="danger-text" disabled={busy} onClick={() => void requestDeleteMessage(selectedMessage)}>
-                {t('common:actions.delete')}
-              </button>
-            }
-            onBack={() => setSelectedMessage(undefined)}
-          />
-          {error && <TransientStatus variant="error" onDismiss={() => setError(undefined)}>{t(`common:errors.${error}`)}{errorFields?.length ? ` (${errorFields.join(', ')})` : ''}</TransientStatus>}
-          <article className="ai-card">
-            <div className="ai-card-meta" style={{ marginBottom: 14 }}>
-              <span>{t('moduleConfig.mail.from')}: {selectedMessage.fromName ? `${selectedMessage.fromName} <${selectedMessage.fromAddress}>` : selectedMessage.fromAddress}</span>
-              <span>{t('moduleConfig.mail.to')}: <code>{selectedMessage.mailboxAddress}</code></span>
-              <span>{t('moduleConfig.mail.receivedAt')}: {formatTs(selectedMessage.receivedAt)}</span>
-            </div>
-            {selectedMessage.verificationCode && (
-              <div className="ai-pill-row" style={{ marginBottom: 14 }}>
-                <span>{t('moduleConfig.mail.code')}: <code>{selectedMessage.verificationCode}</code></span>
-                <button type="button" onClick={() => copyText('otp', selectedMessage.verificationCode!)}>
-                  {copiedKey === 'otp' ? t('moduleConfig.mail.copied') : t('moduleConfig.mail.copy')}
+      <SubpageStack
+        open={Boolean(selectedMessage)}
+        overlay={selectedMessage ? (
+          <section className="ai-panel" aria-label={selectedMessage.subject || t('moduleConfig.mail.noSubject')}>
+            <SubpageHeader
+              title={selectedMessage.subject || t('moduleConfig.mail.noSubject')}
+              actions={
+                <button type="button" className="danger-text" disabled={busy} onClick={() => void requestDeleteMessage(selectedMessage)}>
+                  {t('common:actions.delete')}
                 </button>
+              }
+              onBack={() => setSelectedMessage(undefined)}
+            />
+            {error && <TransientStatus variant="error" onDismiss={() => setError(undefined)}>{t(`common:errors.${error}`)}{errorFields?.length ? ` (${errorFields.join(', ')})` : ''}</TransientStatus>}
+            <article className="ai-card">
+              <div className="ai-card-meta" style={{ marginBottom: 14 }}>
+                <span>{t('moduleConfig.mail.from')}: {selectedMessage.fromName ? `${selectedMessage.fromName} <${selectedMessage.fromAddress}>` : selectedMessage.fromAddress}</span>
+                <span>{t('moduleConfig.mail.to')}: <code>{selectedMessage.mailboxAddress}</code></span>
+                <span>{t('moduleConfig.mail.receivedAt')}: {formatTs(selectedMessage.receivedAt)}</span>
               </div>
-            )}
-            <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 1.65, fontSize: '0.9rem' }}>
-              {selectedMessage.textBody || '—'}
-            </div>
-            {selectedMessage.attachments.length > 0 && (
-              <p className="help" style={{ marginTop: 14 }}>
-                {t('moduleConfig.mail.attachments')}: {selectedMessage.attachments.map(a => `${a.filename} (${Math.max(1, Math.round(a.size / 1024))} KB)`).join(', ')}
-              </p>
-            )}
-          </article>
-          {deleteDialog}
-        </section>
-      ) : (
+              {selectedMessage.verificationCode && (
+                <div className="ai-pill-row" style={{ marginBottom: 14 }}>
+                  <span>{t('moduleConfig.mail.code')}: <code>{selectedMessage.verificationCode}</code></span>
+                  <button type="button" onClick={() => copyText('otp', selectedMessage.verificationCode!)}>
+                    {copiedKey === 'otp' ? t('moduleConfig.mail.copied') : t('moduleConfig.mail.copy')}
+                  </button>
+                </div>
+              )}
+              <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 1.65, fontSize: '0.9rem' }}>
+                {selectedMessage.textBody || '—'}
+              </div>
+              {selectedMessage.attachments.length > 0 && (
+                <p className="help" style={{ marginTop: 14 }}>
+                  {t('moduleConfig.mail.attachments')}: {selectedMessage.attachments.map(a => `${a.filename} (${Math.max(1, Math.round(a.size / 1024))} KB)`).join(', ')}
+                </p>
+              )}
+            </article>
+          </section>
+        ) : null}
+      >
         <section className="ai-panel">
-          <RefreshFab disabled={busy || refreshing} refreshing={refreshing} onClick={refresh} />
+          {!selectedMessage && <RefreshFab disabled={busy || refreshing} refreshing={refreshing} onClick={refresh} />}
 
           <h2>{t('modules.mailName')}</h2>
           <p className="help">{t('moduleConfig.mail.help')}</p>
-          {error && <TransientStatus variant="error" onDismiss={() => setError(undefined)}>{t(`common:errors.${error}`)}{errorFields?.length ? ` (${errorFields.join(', ')})` : ''}</TransientStatus>}
-          {saved && <TransientStatus>{t('state.saved')}</TransientStatus>}
+          {!selectedMessage && error && <TransientStatus variant="error" onDismiss={() => setError(undefined)}>{t(`common:errors.${error}`)}{errorFields?.length ? ` (${errorFields.join(', ')})` : ''}</TransientStatus>}
+          {!selectedMessage && saved && <TransientStatus>{t('state.saved')}</TransientStatus>}
 
           <div className="ai-tabs" role="tablist">
             <button type="button" role="tab" aria-selected={tab === 'settings'} onClick={() => setTab('settings')}>
@@ -747,10 +749,9 @@ export function MailPanel({ onDirty, timeZone }: { onDirty(dirty: boolean): void
               </div>
             </ModalDialog>
           )}
-
-          {deleteDialog}
         </section>
-      )}
+      </SubpageStack>
+      {deleteDialog}
     </SubpageHostProvider>
   );
 }

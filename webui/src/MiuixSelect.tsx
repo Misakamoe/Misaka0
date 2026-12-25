@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { registerOverlayBack } from './platform';
 
 interface MiuixSelectOption {
   value: string;
@@ -80,6 +81,11 @@ export function MiuixSelect({
       window.removeEventListener('scroll', updatePosition, true);
     };
   }, [open, updatePosition]);
+
+  useEffect(() => {
+    if (!open) return;
+    return registerOverlayBack(() => setOpen(false), () => false);
+  }, [open]);
 
   useEffect(() => () => window.clearTimeout(typeaheadTimer.current), []);
 
