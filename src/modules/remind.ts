@@ -24,7 +24,7 @@ export interface RemindTransport {
   deliver(item: RemindItem, signal: AbortSignal): Promise<void>;
 }
 
-export interface RemindServiceOptions {
+interface RemindServiceOptions {
   transport: RemindTransport;
   now?: () => number;
   onError?: (error: unknown) => void;

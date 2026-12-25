@@ -11,9 +11,9 @@ import { AppError, throwIfAborted } from '../errors.js';
 import { AsyncMutex, JsonDocument, type JsonStorage } from '../storage.js';
 
 
-export interface RelayTarget { botId: number; chatId: number; threadId?: number; replyTo?: number; languageHint?: Locale; contact?: { id: string; name: string } }
-export interface RelayMessage { botId: number; chatId: number; threadId?: number; messageId: number }
-export type RelayNotice = { kind: 'request'; contactId: string; visitor: { id: number; name: string; username?: string } }
+interface RelayTarget { botId: number; chatId: number; threadId?: number; replyTo?: number; languageHint?: Locale; contact?: { id: string; name: string } }
+interface RelayMessage { botId: number; chatId: number; threadId?: number; messageId: number }
+type RelayNotice = { kind: 'request'; contactId: string; visitor: { id: number; name: string; username?: string } }
   | { kind: 'accepted' | 'declined' | 'closed' | 'blocked'; contactId: string };
 export interface RelayTransport {
   notify(target: RelayTarget, notice: RelayNotice, signal: AbortSignal): Promise<number>;
@@ -24,8 +24,8 @@ export class RelayTransportError extends Error {
   constructor(readonly status: number) { super('RELAY_TRANSPORT_REJECTED'); }
 }
 export interface RelayCapture { messageId: number; replyToMessageId?: number; sentAt: number; name: string; username?: string; text?: string }
-export type RelayClassification = 'reply' | 'active' | 'blocked' | 'none';
-export interface RelayOptions { transport: RelayTransport; isAdmin: (actorId: number) => boolean; now?: () => number }
+type RelayClassification = 'reply' | 'active' | 'blocked' | 'none';
+interface RelayOptions { transport: RelayTransport; isAdmin: (actorId: number) => boolean; now?: () => number }
 
 const MAX_CONTACTS = 256;
 const MAX_ATTEMPTS = 2_048;

@@ -260,7 +260,7 @@ export const aiSettingsSchema = z.strictObject({
 export type AiProtocol = z.infer<typeof aiProtocolSchema>;
 export type AiProvider = z.infer<typeof aiProviderSchema>;
 export type AiPreset = z.infer<typeof aiPresetSchema>;
-export type AiBudget = z.infer<typeof aiBudgetSchema>;
+type AiBudget = z.infer<typeof aiBudgetSchema>;
 export type AiGrant = z.infer<typeof aiGrantSchema>;
 export type AiEnvVar = NonNullable<z.infer<typeof aiSettingsSchema>['envVars']>[number];
 export type AiSettings = z.infer<typeof aiSettingsSchema>;
@@ -342,7 +342,12 @@ export type AiRun = z.infer<typeof aiRunSchema>;
 export const aiRunCreateInputSchema = z.strictObject({ conversationId: id, actorId: positiveId, presetId: name,
   settingsRevision: integer, continuation: aiJsonValueSchema.default(null),
 });
-export const aiRunUpdateInputSchema = z.strictObject({ revision: integer, state: aiRunStateSchema, continuation: aiJsonValueSchema });
+export const aiRunUpdateInputSchema = z.strictObject({
+  revision: integer,
+  state: aiRunStateSchema,
+  continuation: aiJsonValueSchema,
+  settingsRevision: integer.optional(),
+});
 export const aiRecordKindSchema = z.enum(['artifact', 'automation', 'outbox', 'receipt', 'moderation']);
 export type AiRecordKind = z.infer<typeof aiRecordKindSchema>;
 export const aiRecordSchema = z.strictObject({ ...row, kind: aiRecordKindSchema, payload: aiJsonValueSchema,

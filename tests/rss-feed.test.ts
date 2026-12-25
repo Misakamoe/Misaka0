@@ -2,7 +2,9 @@ import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { brotliCompressSync, deflateSync, gzipSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
-import { contentLinkUrl, createFeedFetcher, createRssPhotoFetcher, FEED_MAX_BYTES, FEED_MAX_IMAGE_BYTES, FEED_MAX_IMAGE_POSITIONS, FEED_MAX_IMAGES, FEED_MAX_LINKS, FeedFetchError, fetchRssPhoto, findFeedLinks, isGifImageUrl, normalizeFeedUrl, parseFeed, publicAddress, resolveFeedAddresses, resolvePublicAddresses, RSS_PHOTO_MAX_SOURCE_BYTES, type FeedTransport, type FeedTransportResponse } from '../src/modules/rss-feed.js';
+import { NetworkError as FeedFetchError, normalizePublicUrl as normalizeFeedUrl, publicAddress, resolveFeedAddresses, resolvePublicAddresses, type NetworkResponse as FeedTransportResponse, type NetworkTransport as FeedTransport } from '../src/network.js';
+import { contentLinkUrl, FEED_MAX_BYTES, FEED_MAX_IMAGE_BYTES, FEED_MAX_IMAGE_POSITIONS, FEED_MAX_IMAGES, FEED_MAX_LINKS, isGifImageUrl, RSS_PHOTO_MAX_SOURCE_BYTES } from '../src/modules/rss-contract.js';
+import { createFeedFetcher, createRssPhotoFetcher, fetchRssPhoto, findFeedLinks, parseFeed } from '../src/modules/rss-feed.js';
 
 const url = 'https://feeds.example.com/rss';
 const empty = '<rss version="2.0"><channel><title>Empty feed</title></channel></rss>';

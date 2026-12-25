@@ -1,12 +1,29 @@
-export function detectImageMimeStrict(bytes: Buffer): 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif' | undefined {
-  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
+import { AppError } from '../errors.js';
+
+export function detectImageMimeStrict(bytes: Uint8Array): 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif' | undefined {
+  if (bytes.byteLength >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
     && bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a) return 'image/png';
-  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
-  if (bytes.length >= 12 && bytes.subarray(0, 4).toString('ascii') === 'RIFF'
-    && bytes.subarray(8, 12).toString('ascii') === 'WEBP') return 'image/webp';
-  if (bytes.length >= 6 && (bytes.subarray(0, 6).toString('ascii') === 'GIF87a'
-    || bytes.subarray(0, 6).toString('ascii') === 'GIF89a')) return 'image/gif';
+  if (bytes.byteLength >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  if (bytes.byteLength >= 12 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46
+    && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) return 'image/webp';
+  if (bytes.byteLength >= 6 && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38
+    && (bytes[4] === 0x37 || bytes[4] === 0x39) && bytes[5] === 0x61) return 'image/gif';
   return undefined;
+}
+
+export function decodeBase64Payload(raw: string, maxBytes: number): { bytes: Buffer; dataUriMime?: string } {
+  const trimmed = raw.trim();
+  const dataUri = /^data:([a-z0-9][a-z0-9!#$&^_.+-]{0,62}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,62})(?:;[^,]*)?;base64,([\s\S]+)$/i.exec(trimmed);
+  const payload = (dataUri ? dataUri[2]! : trimmed).replace(/\s+/g, '');
+  if (!payload || payload.length % 4 === 1 || !/^[A-Za-z0-9+/]+={0,2}$/.test(payload)
+    || (payload.includes('=') && payload.length % 4 !== 0)) {
+    throw new AppError('INVALID_INPUT');
+  }
+  const bytes = Buffer.from(payload, 'base64');
+  if (!bytes.byteLength || bytes.byteLength > maxBytes) {
+    throw new AppError('INVALID_INPUT');
+  }
+  return { bytes, ...(dataUri ? { dataUriMime: dataUri[1]!.toLowerCase() } : {}) };
 }
 
 export const EXTRACTABLE_DOCUMENT_MIMES = new Set([

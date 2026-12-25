@@ -26,7 +26,7 @@ import type { AiModuleEvent } from '../../shared/schemas/ai-automation.js';
 import { AsyncMutex } from '../storage.js';
 import { AiModeration, type ModerationJob } from './moderation.js';
 import type { ModerationAiPort } from '../modules/moderation-port.js';
-import { decodeTextBuffer, detectImageMimeStrict, EXTRACTABLE_DOCUMENT_MIMES, hasMp3Signature, inferOutputMime, isTextDocumentFormat, NATIVE_IMAGE_MIMES, normalizeInputMime, TRANSCODABLE_IMAGE_MIMES } from './file-formats.js';
+import { decodeBase64Payload, decodeTextBuffer, detectImageMimeStrict, EXTRACTABLE_DOCUMENT_MIMES, hasMp3Signature, inferOutputMime, isTextDocumentFormat, NATIVE_IMAGE_MIMES, normalizeInputMime, TRANSCODABLE_IMAGE_MIMES } from './file-formats.js';
 import {
   collectStartupSecrets, containsSecretPlaceholder, MAX_SCOPED_REDACTED_SECRETS,
   redactText, rehydrateValue, scrubSecretsFromValue,
@@ -240,24 +240,9 @@ function detectImageMime(bytes: Buffer, hint?: unknown): string {
   return 'image/png';
 }
 
-function decodeBase64File(raw: string): { bytes: Buffer; dataUriMime?: string } {
-  const trimmed = raw.trim();
-  const dataUri = /^data:([a-z0-9][a-z0-9!#$&^_.+-]{0,62}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,62})(?:;[^,]*)?;base64,([\s\S]+)$/i.exec(trimmed);
-  const payload = (dataUri ? dataUri[2]! : trimmed).replace(/\s+/g, '');
-  if (!payload || payload.length % 4 === 1 || !/^[A-Za-z0-9+/]+={0,2}$/.test(payload)
-    || (payload.includes('=') && payload.length % 4 !== 0)) {
-    throw new AppError('INVALID_INPUT');
-  }
-  const bytes = Buffer.from(payload, 'base64');
-  if (!bytes.byteLength || bytes.byteLength > MAX_GENERATED_FILE_BYTES) {
-    throw new AppError('INVALID_INPUT');
-  }
-  return { bytes, ...(dataUri ? { dataUriMime: dataUri[1]!.toLowerCase() } : {}) };
-}
-
 function decodeBase64Image(raw: string): Buffer | undefined {
   try {
-    const { bytes, dataUriMime } = decodeBase64File(raw);
+    const { bytes, dataUriMime } = decodeBase64Payload(raw, MAX_GENERATED_FILE_BYTES);
     return !dataUriMime || /^image\/(?:png|jpeg|jpg|webp|gif)$/.test(dataUriMime) ? bytes : undefined;
   } catch {
     return undefined;
@@ -596,6 +581,7 @@ export class AiService implements AiTelegramPort {
         if (active) {
           active.checkpoint.policyKey = this.policyKey(context);
           active.checkpoint.settingsRevision = this.store!.getSettings().revision;
+          this.save(active, active.run.state);
         }
         return created;
       },
@@ -614,6 +600,7 @@ export class AiService implements AiTelegramPort {
         if (active) {
           active.checkpoint.policyKey = this.policyKey(context);
           active.checkpoint.settingsRevision = this.store!.getSettings().revision;
+          this.save(active, active.run.state);
         }
         return true;
       },
@@ -852,6 +839,13 @@ export class AiService implements AiTelegramPort {
       if (!settingsUnchanged) store.updateSettings(parsed.data, currentRevision);
       if (!settingsUnchanged && parsed.data.conversations?.autoDeleteDays) this.pruneOldConversations();
       await this.cancelInvalidated();
+      if (context.source === 'ai' && context.aiRunId) {
+        const active = this.activeRuns.get(context.aiRunId);
+        if (active && !active.controller.signal.aborted && active.checkpoint.policyKey === this.policyKey(context)) {
+          active.checkpoint.settingsRevision = store.getSettings().revision;
+          this.save(active, active.run.state);
+        }
+      }
       return this.admin(context, options);
     } finally { this.configuring = false; }
   }
@@ -952,7 +946,7 @@ export class AiService implements AiTelegramPort {
         if (run.state === 'unknown') continue;
         const checkpoint = checkpointSchema.parse(run.continuation);
         const context = createInvocation({ ...checkpoint.actor, source: 'ai', aiRunId: run.id,
-          aiSettingsRevision: run.settingsRevision, aiGrantId: checkpoint.grantId });
+          aiSettingsRevision: checkpoint.settingsRevision ?? run.settingsRevision, aiGrantId: checkpoint.grantId });
         try { this.selection(context); }
         catch { await this.cancelStoredRun(scope, run); }
       }
@@ -1998,7 +1992,12 @@ export class AiService implements AiTelegramPort {
     const call = checkpoint.pending[checkpoint.toolIndex];
     if (!call) throw new AppError('CONFLICT');
     this.executor!.pending(context, token, { runId, actionId: call.name, invocationId: `${runId}:${checkpoint.steps}:${checkpoint.toolIndex}` });
-    this.store!.runUpdate(aiScope(context), runId, { revision: run.revision, state: 'queued', continuation: json(checkpoint) });
+    this.store!.runUpdate(aiScope(context), runId, {
+      revision: run.revision,
+      state: 'queued',
+      continuation: json(checkpoint),
+      ...(checkpoint.settingsRevision !== undefined ? { settingsRevision: checkpoint.settingsRevision } : {}),
+    });
     this.approvalDeadlines.delete(runId); this.scheduleApprovalExpiry();
     this.confirmations.set(runId, token);
     this.queue.push({ scope: aiScope(context), runId }); this.kick();
@@ -2358,7 +2357,7 @@ export class AiService implements AiTelegramPort {
     const name = input.filename.trim();
     const encoding = input.encoding ?? 'utf8';
     const decoded = encoding === 'base64'
-      ? decodeBase64File(input.content)
+      ? decodeBase64Payload(input.content, MAX_GENERATED_FILE_BYTES)
       : { bytes: Buffer.from(input.content, 'utf8'), dataUriMime: undefined };
     const { bytes } = decoded;
     if (!bytes.byteLength || bytes.byteLength > MAX_GENERATED_FILE_BYTES) throw new AppError('INVALID_INPUT');
@@ -2766,7 +2765,12 @@ export class AiService implements AiTelegramPort {
   }
 
   private save(active: ActiveRun, state: AiRun['state']): void {
-    active.run = this.store!.runUpdate(active.scope, active.run.id, { revision: active.run.revision, state, continuation: json(active.checkpoint) });
+    active.run = this.store!.runUpdate(active.scope, active.run.id, {
+      revision: active.run.revision,
+      state,
+      continuation: json(active.checkpoint),
+      ...(active.checkpoint.settingsRevision !== undefined ? { settingsRevision: active.checkpoint.settingsRevision } : {}),
+    });
   }
 
   private saveTerminal(active: ActiveRun, state: AiRun['state'], error: string): void {
@@ -2778,7 +2782,12 @@ export class AiService implements AiTelegramPort {
       if (!(failure instanceof AppError) || failure.code !== 'CAPACITY') throw failure;
       continuation = json({ ...checkpoint, native: undefined });
     }
-    active.run = this.store!.runUpdate(active.scope, active.run.id, { revision: active.run.revision, state, continuation });
+    active.run = this.store!.runUpdate(active.scope, active.run.id, {
+      revision: active.run.revision,
+      state,
+      continuation,
+      ...(active.checkpoint.settingsRevision !== undefined ? { settingsRevision: active.checkpoint.settingsRevision } : {}),
+    });
     if (state === 'failed' || state === 'cancelled') {
       this.store?.deletePrefixReceipt(active.scope, active.checkpoint.prefixId);
     }

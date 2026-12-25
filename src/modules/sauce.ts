@@ -11,10 +11,11 @@ import {
 import type { InvocationContext } from '../actions.js';
 import { AppError, throwIfAborted } from '../errors.js';
 import { JsonDocument, type JsonStorage } from '../storage.js';
+import { detectImageMimeStrict } from '../ai/file-formats.js';
 import type { SecretCipherPort } from './emby.js';
-import { detectImageMime, httpsPublicRequest, list, number, object, string } from './provider-http.js';
+import { httpsPublicRequest, list, number, object, string } from './provider-http.js';
 
-export interface SauceHttpRequest {
+interface SauceHttpRequest {
   url: URL;
   method: 'GET' | 'POST';
   headers?: Record<string, string>;
@@ -24,7 +25,7 @@ export interface SauceHttpRequest {
   timeoutMs?: number;
 }
 
-export interface SauceHttpResponse {
+interface SauceHttpResponse {
   status: number;
   headers: Record<string, string | string[] | undefined>;
   body: Buffer;
@@ -234,7 +235,7 @@ export class SauceService {
       maxBytes: MAX_IMAGE_BYTES,
     });
     if (res.status < 200 || res.status >= 300 || res.body.byteLength < 12) throw new AppError('UNAVAILABLE');
-    const mimeType = detectImageMime(res.body, { allowGif: true });
+    const mimeType = detectImageMimeStrict(res.body);
     if (!mimeType) throw new AppError('INVALID_INPUT');
     return { bytes: new Uint8Array(res.body), mimeType };
   }
@@ -395,7 +396,9 @@ export class SauceService {
   ): Promise<SauceSearchResult> {
     if (!this.isChatAllowed(context)) throw new AppError('FORBIDDEN');
     if (bytes.byteLength < 12 || bytes.byteLength > MAX_IMAGE_BYTES) throw new AppError('INVALID_INPUT');
-    const mimeType = detectImageMime(bytes) ?? (providedMime && /^image\/(?:jpeg|png|webp|gif)$/.test(providedMime) ? providedMime : undefined);
+    const detected = detectImageMimeStrict(bytes);
+    const mimeType = (detected && detected !== 'image/gif' ? detected : undefined)
+      ?? (providedMime && /^image\/(?:jpeg|png|webp|gif)$/.test(providedMime) ? providedMime : undefined);
     if (!mimeType) throw new AppError('INVALID_INPUT');
 
     const doc = this.doc.snapshot();

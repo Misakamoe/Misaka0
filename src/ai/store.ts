@@ -942,7 +942,7 @@ export class AiStore implements AiCredentialBackend {
       };
       if (!transitions[run.state].includes(valid.state)) throw new AppError('CONFLICT');
       return this.decode(this.update(row, { conversationId: run.conversationId, actorId: run.actorId, presetId: run.presetId,
-        settingsRevision: run.settingsRevision, continuation: valid.continuation }, { state: valid.state })) as AiRun;
+        settingsRevision: valid.settingsRevision ?? run.settingsRevision, continuation: valid.continuation }, { state: valid.state })) as AiRun;
     });
   }
   runListPending(scope: AiScope, input: AiPageInput = {}): AiPage<AiRun> {

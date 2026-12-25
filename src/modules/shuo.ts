@@ -13,7 +13,7 @@ import {
   type ShuoReceipt, type ShuoSettings, type ShuoSettingsSnapshot, type ShuoSettingsUpdate, type ShuoStatus, type ShuoTarget,
 } from '../../shared/schemas/shuo.js';
 
-export interface ShuoServiceOptions { storage: JsonStorage; github?: ShuoGithubClient; cipher?: SecretCipherPort; envToken?: string; now?: () => number }
+interface ShuoServiceOptions { storage: JsonStorage; github?: ShuoGithubClient; cipher?: SecretCipherPort; envToken?: string; now?: () => number }
 
 const scopeSchema = z.strictObject({ actorId: z.number().int().positive(), botId: z.number().int().positive(), chatId: z.number().int().positive(), threadId: z.number().int().positive().optional() });
 const journalSchema = shuoReceiptSchema.extend({ scope: scopeSchema, digest: z.string().regex(/^[a-f0-9]{64}$/) });

@@ -1,5 +1,5 @@
 import { Parser } from 'htmlparser2';
-import type { FeedLink } from './rss-feed.js';
+import type { FeedLink } from './rss-contract.js';
 import {
   FEED_FORMAT_MAX_BLOCKS, FEED_FORMAT_MAX_BYTES, FEED_FORMAT_MAX_DEPTH, FEED_FORMAT_MAX_SPANS,
   FEED_FORMAT_MAX_TABLE_CELLS, FEED_FORMAT_MAX_TABLE_COLUMNS, FEED_FORMAT_MAX_TABLE_ROWS,

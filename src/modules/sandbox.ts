@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { asRecord, httpsPublicRequest } from './provider-http.js';
+import { decodeBase64Payload } from '../ai/file-formats.js';
+import { asRecord, httpsPublicRequest, normalizeHttpsBaseUrl } from './provider-http.js';
 import {
   DEFAULT_SANDBOX_TIMEOUT_MS,
   DEFAULT_SSH_PORT,
@@ -77,18 +78,7 @@ const INSTABOX_MACHINE_ID_RE = /^m_[a-z2-7]{26}$/;
 const INSTABOX_ID_CACHE_TTL_MS = 5 * 60_000;
 
 export function decodeSandboxBase64(raw: string): Buffer {
-  const trimmed = raw.trim();
-  const dataUri = /^data:[a-z0-9][a-z0-9!#$&^_.+-]{0,62}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,62}(?:;[^,]*)?;base64,([\s\S]+)$/i.exec(trimmed);
-  const payload = (dataUri ? dataUri[1]! : trimmed).replace(/\s+/g, '');
-  if (!payload || payload.length % 4 === 1 || !/^[A-Za-z0-9+/]+={0,2}$/.test(payload)
-    || (payload.includes('=') && payload.length % 4 !== 0)) {
-    throw new AppError('INVALID_INPUT');
-  }
-  const bytes = Buffer.from(payload, 'base64');
-  if (!bytes.byteLength || bytes.byteLength > MAX_SANDBOX_FILE_BYTES) {
-    throw new AppError('INVALID_INPUT');
-  }
-  return bytes;
+  return decodeBase64Payload(raw, MAX_SANDBOX_FILE_BYTES).bytes;
 }
 
 function normalizeInstaboxPath(raw: string): string {
@@ -121,13 +111,7 @@ function isInstaboxNotRunningError(response: SandboxHttpResponse): boolean {
 }
 
 function normalizeBaseUrl(raw?: string, provider: SandboxProvider = 'sprites'): string {
-  const trimmed = (raw ?? '').trim().replace(/\/+$/, '');
-  if (!trimmed) return defaultSandboxApiBaseUrl(provider);
-  const parsed = new URL(trimmed);
-  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.search || parsed.hash) {
-    throw new AppError('INVALID_INPUT');
-  }
-  return `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}`;
+  return normalizeHttpsBaseUrl(raw ?? '') || defaultSandboxApiBaseUrl(provider);
 }
 
 function redactSecrets(text: string, secrets: readonly string[]): string {

@@ -4,7 +4,7 @@ import { defaultResourcePolicy, detectHardwareProfile, type HardwareProfile, typ
 import { STICKER_MAX_GIF_BYTES, type StickerFormat, type StickerKind } from '../../shared/schemas/sticker.js';
 import type { RenderJob, RenderReply } from './sticker-render.js';
 
-export type StickerHardwareProfile = Pick<HardwareProfile, 'constrained' | 'vp9GifFps' | 'ffmpegThreads' | 'sharpConcurrency' | 'gifEffort' | 'workerMaxOldSpaceMb'>;
+type StickerHardwareProfile = Pick<HardwareProfile, 'constrained' | 'vp9GifFps' | 'ffmpegThreads' | 'sharpConcurrency' | 'gifEffort' | 'workerMaxOldSpaceMb'>;
 
 export interface StickerConversionRequest {
   data: Buffer;

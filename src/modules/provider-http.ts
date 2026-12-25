@@ -4,7 +4,7 @@ import { request } from 'node:https';
 import { AppError, throwIfAborted } from '../errors.js';
 import { NetworkError, publicAddress, readBody, resolveFeedAddresses, resolvePublicAddresses } from '../network.js';
 
-export async function readProviderResponse(response: IncomingMessage, signal: AbortSignal, maxBytes: number) {
+async function readProviderResponse(response: IncomingMessage, signal: AbortSignal, maxBytes: number) {
   const status = response.statusCode ?? 0;
   const headers = response.headers;
   try {
@@ -55,7 +55,7 @@ export async function httpsPublicRequest(input: {
       headers: {
         accept: input.accept,
         'accept-encoding': 'gzip, deflate, br',
-        'user-agent': 'Misaka0/3.0',
+        'user-agent': 'Misaka0/3.1',
         ...(payload ? { 'content-length': String(payload.byteLength) } : {}),
         ...input.headers,
       },
@@ -76,17 +76,18 @@ export async function httpsPublicRequest(input: {
   });
 }
 
-export function detectImageMime(bytes: Uint8Array, options?: { allowGif?: boolean }): string | undefined {
-  if (bytes.byteLength < 12) return undefined;
-  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
-  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'image/png';
-  if (options?.allowGif && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38) return 'image/gif';
-  if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46
-    && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) return 'image/webp';
-  return undefined;
+export function normalizeHttpsBaseUrl(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  let url: URL;
+  try { url = new URL(trimmed); } catch { throw new AppError('INVALID_INPUT'); }
+  if (url.protocol !== 'https:' || url.username || url.password || url.hash || url.search) {
+    throw new AppError('INVALID_INPUT');
+  }
+  return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
 }
 
-export type ProviderErrorCode = 'NOT_CONFIGURED' | 'AUTH' | 'QUOTA' | 'NETWORK' | 'TIMEOUT' | 'INVALID_RESPONSE' | 'NOT_FOUND';
+type ProviderErrorCode = 'NOT_CONFIGURED' | 'AUTH' | 'QUOTA' | 'NETWORK' | 'TIMEOUT' | 'INVALID_RESPONSE' | 'NOT_FOUND';
 export class ProviderError extends Error {
   constructor(readonly code: ProviderErrorCode, readonly retryAfterMs?: number) { super(code); }
 }

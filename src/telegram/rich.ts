@@ -46,7 +46,7 @@ function trimUrlTrailing(raw: string): string {
   return url;
 }
 
-export interface DetectedRichEntity {
+interface DetectedRichEntity {
   offset: number;
   length: number;
   node: RichText;

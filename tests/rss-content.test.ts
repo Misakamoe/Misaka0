@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FeedContentParseError, parseFormattedContent } from '../src/modules/rss-content.js';
-import { contentLinkUrl, findFeedLinks, isGifImageUrl, parseFeed } from '../src/modules/rss-feed.js';
+import { contentLinkUrl, isGifImageUrl } from '../src/modules/rss-contract.js';
+import { findFeedLinks, parseFeed } from '../src/modules/rss-feed.js';
 import { clipFeedContentFormat, isValidFeedContentFormat, type FeedContentBlock, type FeedTextRange } from '../src/modules/rss-format.js';
 
 function parse(html: string, limit = 12_000, initialImages: string[] = []) {

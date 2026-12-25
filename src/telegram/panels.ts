@@ -3,7 +3,7 @@ import type { Locale } from '../../shared/schemas/index.js';
 import { AppError } from '../errors.js';
 import { detectHardwareProfile } from '../resources.js';
 
-export type PanelCloseReason = 'expired' | 'used' | 'cancelled' | 'replaced';
+type PanelCloseReason = 'expired' | 'used' | 'cancelled' | 'replaced';
 
 export interface PanelBinding {
   key: string;

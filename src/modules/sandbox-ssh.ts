@@ -23,7 +23,7 @@ export interface SshExecRequest {
   signal: AbortSignal;
 }
 
-export interface SshExecResponse {
+interface SshExecResponse {
   exitCode: number;
   stdout: string;
   stderr: string;
@@ -34,7 +34,7 @@ export interface SshExecResponse {
 
 export type SshTransport = (request: SshExecRequest) => Promise<SshExecResponse>;
 
-export interface SshUploadRequest {
+interface SshUploadRequest {
   host: string;
   port: number;
   username: string;
@@ -47,7 +47,7 @@ export interface SshUploadRequest {
   signal: AbortSignal;
 }
 
-export interface SshDownloadRequest {
+interface SshDownloadRequest {
   host: string;
   port: number;
   username: string;

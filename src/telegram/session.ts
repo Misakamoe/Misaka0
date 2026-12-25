@@ -6,7 +6,7 @@ import { detectHardwareProfile } from '../resources.js';
 const ANONYMOUS_ADMIN_BOT_ID = 1087968824;
 const CHANNEL_SENDER_BOT_ID = 136817688;
 
-export interface AnonymousSender {
+interface AnonymousSender {
   chatId: number;
   chatType: 'group' | 'supergroup' | 'channel';
   isGroupAdmin: boolean;

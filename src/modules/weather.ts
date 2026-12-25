@@ -21,7 +21,7 @@ const fileSchema = z.strictObject({ schema_version: z.literal(1), revision: revi
   providerConfig: providerConfigFileSchema.optional(),
 });
 export interface WeatherOptions { qweatherHost?: string; qweatherKey?: string; openWeatherKey?: string; openMeteo?: boolean; json?: ProviderJson; now?: () => number; logger?: { warn(obj: Record<string, unknown>): void } }
-export interface WeatherIntent { query: string; mode: 'current' | 'forecast'; days: number }
+interface WeatherIntent { query: string; mode: 'current' | 'forecast'; days: number }
 export function parseWeatherIntent(input: string, forecast = false): WeatherIntent {
   let query = input.normalize('NFKC').trim();
   let mode: WeatherIntent['mode'] = forecast || /预报|預報|forecast|予報|明天|明日|tomorrow|后天|後天|未来|未來/i.test(query) ? 'forecast' : 'current';

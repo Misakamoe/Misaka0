@@ -239,7 +239,7 @@ export const coreSettingsMetadata = {
   order: ['defaultLanguage'],
 } as const;
 
-export interface SettingFieldMetadata {
+interface SettingFieldMetadata {
   labelKey: string;
   descriptionKey?: string;
   enumKeys?: Record<string, string>;

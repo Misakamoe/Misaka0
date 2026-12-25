@@ -1664,6 +1664,136 @@ describe('search readiness, accounting and real model roundtrips', () => {
     expect(f.delivery.completed).toHaveBeenCalledWith(expect.objectContaining({ runId: ticket.runId }), 'Skill saved and listed.', expect.any(AbortSignal));
   });
 
+  it('keeps ai.automations.* working after confirmed ai.skills.save and ai.skills.remove in the same run', async () => {
+    const base = settings([
+      'ai.skills.save', 'ai.skills.remove', 'ai.skills.list',
+      'ai.automations.list', 'ai.automations.create',
+    ]);
+    base.presets[0]!.budget.maxToolCalls = 10;
+    const f = await fixture({ settings: base });
+    const observed: Record<string, unknown> = {};
+    f.generate
+      .mockImplementationOnce(async req => calls(req, [{ action: 'ai.automations.list', arguments: {} }]))
+      .mockImplementationOnce(async req => {
+        observed.initialList = req.toolResults?.[0]?.result;
+        return calls(req, [{
+          action: 'ai.skills.save',
+          arguments: {
+            id: 'repro-probe',
+            files: [{ path: 'SKILL.md', text: '---\nname: repro-probe\ndescription: "probe"\n---\nBody' }],
+            tools: [],
+          },
+        }]);
+      })
+      .mockImplementationOnce(async req => {
+        observed.saveSkill = req.toolResults?.[0]?.result;
+        return calls(req, [{ action: 'ai.automations.list', arguments: {} }]);
+      })
+      .mockImplementationOnce(async req => {
+        observed.listAfterSave = req.toolResults?.[0]?.result;
+        return calls(req, [{ action: 'ai.skills.remove', arguments: { id: 'repro-probe' } }]);
+      })
+      .mockImplementationOnce(async req => {
+        observed.removeSkill = req.toolResults?.[0]?.result;
+        return calls(req, [{ action: 'ai.automations.list', arguments: {} }]);
+      })
+      .mockImplementationOnce(async req => {
+        observed.listAfterRemove = req.toolResults?.[0]?.result;
+        return calls(req, [{
+          action: 'ai.automations.create',
+          arguments: {
+            definition: {
+              title: 'post-skill-cron',
+              instruction: 'Say hello',
+              trigger: { kind: 'daily', time: '09:00', timeZone: 'UTC' },
+              maxRuns: 1,
+              tools: [],
+            },
+          },
+        }]);
+      })
+      .mockImplementationOnce(async req => {
+        observed.createAfterRemove = req.toolResults?.[0]?.result;
+        return final('All automation calls succeeded after skill confirmations.');
+      });
+    const ticket = await start(f, alice(), { text: 'repro automations after skill confirm' });
+
+    await vi.waitFor(() => expect(f.delivery.approval).toHaveBeenCalledTimes(1));
+    data(await f.executor.execute(alice(), 'ai.run.confirm', { runId: ticket.runId, token: f.delivery.approval.mock.calls[0]![1].token }));
+
+    await vi.waitFor(() => expect(f.delivery.approval).toHaveBeenCalledTimes(2));
+    data(await f.executor.execute(alice(), 'ai.run.confirm', { runId: ticket.runId, token: f.delivery.approval.mock.calls[1]![1].token }));
+
+    await vi.waitFor(() => expect(f.delivery.approval).toHaveBeenCalledTimes(3));
+    data(await f.executor.execute(alice(), 'ai.run.confirm', { runId: ticket.runId, token: f.delivery.approval.mock.calls[2]![1].token }));
+
+    await settled(f, ticket.runId);
+    expect(f.delivery.failed).not.toHaveBeenCalled();
+    expect(observed.initialList).toMatchObject({ status: 'succeeded' });
+    expect(observed.saveSkill).toMatchObject({ status: 'succeeded', data: { id: 'repro-probe', created: true } });
+    expect(observed.listAfterSave).toMatchObject({ status: 'succeeded' });
+    expect(observed.removeSkill).toMatchObject({ status: 'succeeded', data: { id: 'repro-probe', removed: true } });
+    expect(observed.listAfterRemove).toMatchObject({ status: 'succeeded' });
+    expect(observed.createAfterRemove).toMatchObject({ status: 'succeeded', data: { title: 'post-skill-cron', state: 'active' } });
+    expect(f.delivery.completed).toHaveBeenCalledWith(
+      expect.objectContaining({ runId: ticket.runId }),
+      'All automation calls succeeded after skill confirmations.',
+      expect.any(AbortSignal),
+    );
+  });
+
+  it('keeps ai.automations.list and ai.skills.list working after confirmed ai.admin.settings.update in the same run', async () => {
+    const base = settings(['ai.admin.inspect', 'ai.admin.settings.update', 'ai.automations.list', 'ai.skills.list']);
+    base.tools = { allowConfigWrite: true };
+    base.presets[0]!.budget.maxToolCalls = 8;
+    base.providers.push({
+      id: 'unused-provider',
+      protocol: 'openai-responses',
+      baseUrl: 'https://unused.invalid/v1',
+      allowedOrigins: ['https://unused.invalid'],
+      credentialRef: 'vault:missing-key',
+      enabled: true,
+    });
+    base.grants.push({ id: 'g-admin', kind: 'private', subjectId: 1, presetId: base.presets[0]!.id, expiresAt: '2099-01-01T00:00:00.000Z' });
+    const f = await fixture({ settings: base });
+    const adminCtx = invocation();
+    const observed: Record<string, unknown> = {};
+    f.generate
+      .mockImplementationOnce(async req => calls(req, [{ action: 'ai.admin.inspect', arguments: {} }]))
+      .mockImplementationOnce(async req => {
+        const inspectRes = req.toolResults?.[0]?.result as { data?: { revision: number } };
+        return calls(req, [{
+          action: 'ai.admin.settings.update',
+          arguments: { revision: inspectRes.data!.revision, providerPatches: [{ id: 'unused-provider', enabled: false }] },
+        }]);
+      })
+      .mockImplementationOnce(async req => {
+        observed.update = req.toolResults?.[0]?.result;
+        return calls(req, [
+          { action: 'ai.automations.list', arguments: {} },
+          { action: 'ai.skills.list', arguments: {} },
+        ]);
+      })
+      .mockImplementationOnce(async req => {
+        observed.automationsList = req.toolResults?.[0]?.result;
+        observed.skillsList = req.toolResults?.[1]?.result;
+        return final('Config updated and subsequent tools succeeded.');
+      });
+    const ticket = await start(f, adminCtx, { text: 'update provider then list automations and skills' });
+    await vi.waitFor(() => expect(f.delivery.approval).toHaveBeenCalledTimes(1));
+    data(await f.executor.execute(adminCtx, 'ai.run.confirm', { runId: ticket.runId, token: f.delivery.approval.mock.calls[0]![1].token }));
+    await settled(f, ticket.runId, adminCtx);
+    expect(f.delivery.failed).not.toHaveBeenCalled();
+    expect(observed.update).toMatchObject({ status: 'succeeded' });
+    expect(observed.automationsList).toMatchObject({ status: 'succeeded' });
+    expect(observed.skillsList).toMatchObject({ status: 'succeeded' });
+    expect(f.delivery.completed).toHaveBeenCalledWith(
+      expect.objectContaining({ runId: ticket.runId }),
+      'Config updated and subsequent tools succeeded.',
+      expect.any(AbortSignal),
+    );
+  });
+
   it('uses idle timeout so continuous reasoning/text streaming past maxDurationMs completes without TIMEOUT', async () => {
     const selected = settings();
     selected.presets[0]!.budget.maxDurationMs = 1000;

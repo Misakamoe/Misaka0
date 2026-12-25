@@ -50,9 +50,7 @@ import { createMailTelegramAdapter } from './mail.js';
 import type { MailService } from '../modules/mail.js';
 import type { RssService } from '../modules/rss.js';
 
-export { createTelegramEffects } from './effects.js';
-
-export interface TelegramDependencies {
+interface TelegramDependencies {
   config: StartupConfig;
   executor: ActionExecutor;
   access: AccessService;

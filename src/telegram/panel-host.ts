@@ -10,7 +10,7 @@ import { PanelStore, type Panel, type PanelBinding } from './panels.js';
 import { noticeBlock } from './rich.js';
 import { anonymousSenderOf, messageTopicId, sessionKey, type SessionData, type SessionStore } from './session.js';
 
-export interface ManagedPanelView {
+interface ManagedPanelView {
   generation: number;
   allowed: string[];
   ready: boolean;

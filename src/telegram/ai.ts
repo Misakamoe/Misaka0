@@ -66,7 +66,7 @@ type Run = {
 };
 type Album = { context: InvocationContext; files: AiCapturedFile[]; text: string; replyTo?: number; triggerMessageId?: number; invalid: boolean; timer: ReturnType<typeof setTimeout> };
 
-export interface AiAdapterDependencies {
+interface AiAdapterDependencies {
   ai?: AiTelegramPort;
   executor: Pick<ActionExecutor, 'execute' | 'confirm' | 'pendingDetails'>;
   access: Pick<AccessService, 'isAdmin' | 'isAllowed'>;

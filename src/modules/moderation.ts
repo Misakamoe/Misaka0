@@ -22,7 +22,7 @@ import {
 } from './moderation-state.js';
 
 
-export interface ModerationOptions {
+interface ModerationOptions {
   botId: number; effects: ModerationEffects; ai: ModerationAiPort;
   allowed: (chatId: number) => boolean; accessRevision: (chatId: number) => number;
   isAdmin: (userId: number) => boolean; language: () => Locale;

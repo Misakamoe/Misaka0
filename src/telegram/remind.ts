@@ -18,7 +18,7 @@ interface Draft { kind: 'once' | 'daily' | 'weekly' | 'interval'; dayOffset?: nu
 interface View { screen: Screen; generation: number; page: number; list?: RemindList; draft?: Draft; notice?: string }
 type RemindPanel = Panel<View>;
 
-export interface RemindTelegramDependencies {
+interface RemindTelegramDependencies {
   executor: ActionExecutor;
   access: AccessService;
   configuration: ConfigurationService;

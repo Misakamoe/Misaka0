@@ -5,7 +5,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { rssAddInputSchema, rssKeywordFiltersSchema, rssSubscriptionSchema, rssUpdateInputSchema,
   RSS_MAX_KEYWORDS, RSS_MAX_KEYWORD_LENGTH, type RssKeywordFilters } from '../shared/schemas/rss.js';
 import { inputJsonSchema } from '../shared/schemas/index.js';
-import { FeedFetchError, parseFeed, type FeedEntry, type FeedFetcher, type FeedResponse } from '../src/modules/rss-feed.js';
+import { NetworkError as FeedFetchError } from '../src/network.js';
+import type { FeedEntry, FeedFetcher, FeedResponse } from '../src/modules/rss-contract.js';
+import { parseFeed } from '../src/modules/rss-feed.js';
 import { RssDeliveryError, RssService, type RssOptions, type RssTarget } from '../src/modules/rss.js';
 import { JSON_DOCUMENT_MAX_BYTES } from '../src/storage.js';
 import { coreFixture, invocation } from './support/core.js';

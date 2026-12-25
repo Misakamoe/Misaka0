@@ -1,7 +1,6 @@
 import { normalizePublicUrl } from '../network.js';
 import type { FeedContentFormat } from './rss-format.js';
 
-export { NetworkError as FeedFetchError, normalizePublicUrl as normalizeFeedUrl } from '../network.js';
 export interface FeedLink { offset: number; length: number; url: string }
 export interface FeedEntry {
   id: string; title: string; url?: string; content: string; contentLinks?: FeedLink[]; publishedAt?: string; images?: string[];
@@ -9,7 +8,7 @@ export interface FeedEntry {
   contentFormat?: FeedContentFormat;
 }
 export interface ParsedFeed { title: string; entries: FeedEntry[] }
-export interface FeedValidators { etag?: string; lastModified?: string }
+interface FeedValidators { etag?: string; lastModified?: string }
 export interface FeedResponse extends FeedValidators { notModified: boolean; feed?: ParsedFeed; finalUrl: string }
 export type FeedFetcher = (url: string, validators: FeedValidators, signal: AbortSignal) => Promise<FeedResponse>;
 export type RssPhotoFetcher = (url: string, callerSignal: AbortSignal, maxBytes?: number) => Promise<Buffer>;

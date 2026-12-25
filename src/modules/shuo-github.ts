@@ -4,13 +4,13 @@ import { SHUO_HTML_MAX_BYTES, SHUO_REMOTE_MAX_BYTES, shuoRemoteSchema, shuoShaSc
 import { AppError, throwIfAborted } from '../errors.js';
 import { object, resolvePublicHost } from './provider-http.js';
 
-export interface ShuoRemote { sha: string; posts: ShuoPost[]; entries: string[] }
+interface ShuoRemote { sha: string; posts: ShuoPost[]; entries: string[] }
 export interface ShuoGithubClient {
   readonly credentialReady: boolean;
   read(target: ShuoTarget, signal: AbortSignal): Promise<ShuoRemote>;
   write(target: ShuoTarget, input: { sha: string; content: string; operationId: string }, signal: AbortSignal): Promise<{ sha: string }>;
 }
-export interface ShuoGithubRequestInput {
+interface ShuoGithubRequestInput {
   url: URL; method: 'GET' | 'PUT'; headers: Readonly<Record<string, string>>;
   body?: string; signal: AbortSignal; maxBytes: number;
 }

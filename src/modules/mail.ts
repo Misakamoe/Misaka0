@@ -1,3 +1,4 @@
+import { decodeHTML } from 'entities';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { chmod } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -36,7 +37,7 @@ const WEBHOOK_REPLAY_WINDOW_SECONDS = 300;
 const PRUNE_INTERVAL_MS = 5 * 60_000;
 const RANDOM_LOCAL_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
 
-export interface MailInboundResult {
+interface MailInboundResult {
   accepted: boolean;
   reason?: 'disabled' | 'unmatched';
   duplicate?: boolean;
@@ -44,7 +45,7 @@ export interface MailInboundResult {
   messageId?: string;
 }
 
-export interface MailServiceOptions {
+interface MailServiceOptions {
   cipher?: SecretCipherPort;
   envWebhookSecret?: string;
   publicBaseUrl?: string;
@@ -121,26 +122,8 @@ export function extractEmailAddress(raw: string): string | undefined {
   return `${local}@${domain}`;
 }
 
-const BASIC_HTML_ENTITIES: Record<string, string> = {
-  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
-};
-
-function decodeHtmlEntities(input: string): string {
-  return input.replace(/&(?:#(\d+)|#x([0-9a-f]+)|([a-z]+));/gi, (match, dec?: string, hex?: string, named?: string) => {
-    if (dec) {
-      const code = Number.parseInt(dec, 10);
-      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
-    }
-    if (hex) {
-      const code = Number.parseInt(hex, 16);
-      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
-    }
-    return named ? (BASIC_HTML_ENTITIES[named.toLowerCase()] ?? match) : match;
-  });
-}
-
 export function htmlToPlainText(html: string): string {
-  return decodeHtmlEntities(
+  return decodeHTML(
     html
       .replace(/<(script|style|head)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
       .replace(/<\/?(?:p|div|br|li|tr|h[1-6]|hr)\b[^>]*>/gi, '\n')

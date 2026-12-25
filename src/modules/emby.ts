@@ -18,14 +18,15 @@ import {
 import type { InvocationContext } from '../actions.js';
 import { AppError, throwIfAborted } from '../errors.js';
 import { JsonDocument, type JsonStorage } from '../storage.js';
-import { detectImageMime, httpsPublicRequest, list, number, object, string } from './provider-http.js';
+import { detectImageMimeStrict } from '../ai/file-formats.js';
+import { httpsPublicRequest, list, normalizeHttpsBaseUrl, number, object, string } from './provider-http.js';
 
 export interface SecretCipherPort {
   seal(plaintext: string, owner: string, purpose: string): string;
   open(envelope: string, owner: string, purpose: string): string;
 }
 
-export interface EmbyHttpResponse {
+interface EmbyHttpResponse {
   status: number;
   headers: Record<string, string | string[] | undefined>;
   body: Buffer;
@@ -44,17 +45,6 @@ const MAX_JSON_BYTES = 1_048_576;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const CIPHER_OWNER = 'module:emby';
 const CIPHER_PURPOSE = 'password';
-
-function normalizeBaseUrl(raw: string): string {
-  const trimmed = raw.trim().replace(/\/+$/, '');
-  if (!trimmed) return '';
-  let url: URL;
-  try { url = new URL(trimmed); } catch { throw new AppError('INVALID_INPUT'); }
-  if (url.protocol !== 'https:' || url.username || url.password || url.hash || url.search) {
-    throw new AppError('INVALID_INPUT');
-  }
-  return url.origin + url.pathname.replace(/\/+$/, '');
-}
 
 async function defaultEmbyTransport(input: {
   url: URL;
@@ -271,7 +261,7 @@ export class EmbyService {
   }
 
   async updateConfig(input: EmbyConfigUpdateInput): Promise<EmbyConfigView> {
-    const baseUrl = normalizeBaseUrl(input.baseUrl);
+    const baseUrl = normalizeHttpsBaseUrl(input.baseUrl);
     const username = input.username.trim();
     const allowedGroupIds = [...new Set(input.allowedGroupIds)].sort((a, b) => a - b);
     const { snapshot: updated } = await this.doc.update(candidate => {
@@ -524,7 +514,8 @@ export class EmbyService {
         maxBytes: MAX_IMAGE_BYTES,
       });
       if (res.status < 200 || res.status >= 300 || res.body.byteLength < 12) return { status: res.status };
-      const mimeType = detectImageMime(res.body);
+      const detected = detectImageMimeStrict(res.body);
+      const mimeType = detected && detected !== 'image/gif' ? detected : undefined;
       if (!mimeType) return { status: res.status };
       const ext = mimeType === 'image/png' ? 'png' : mimeType === 'image/webp' ? 'webp' : 'jpg';
       return { status: res.status, file: { bytes: new Uint8Array(res.body), mimeType, name: `poster.${ext}` } };

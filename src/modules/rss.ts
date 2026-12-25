@@ -6,8 +6,9 @@ import {
   rssRemoveInputSchema, rssUpdateInputSchema, type RssKeywordFilters, type RssList, type RssUpdate,
 } from '../../shared/schemas/rss.js';
 import { AppError, throwIfAborted } from '../errors.js';
+import { NetworkError as FeedFetchError, normalizePublicUrl as normalizeFeedUrl } from '../network.js';
 import { AsyncMutex, JSON_DOCUMENT_MAX_BYTES, JsonDocument, jsonDocumentByteLength, type JsonStorage } from '../storage.js';
-import { FEED_MAX_IMAGES, FEED_MAX_IMAGE_BYTES, FEED_MAX_IMAGE_POSITIONS, FEED_MAX_LINKS, FeedFetchError, contentLinkUrl, normalizeFeedUrl, type FeedEntry, type FeedFetcher, type FeedResponse } from './rss-contract.js';
+import { FEED_MAX_IMAGES, FEED_MAX_IMAGE_BYTES, FEED_MAX_IMAGE_POSITIONS, FEED_MAX_LINKS, contentLinkUrl, type FeedEntry, type FeedFetcher, type FeedResponse } from './rss-contract.js';
 import { clipFeedContentFormat, feedContentFormatSchema, isValidFeedContentFormat } from './rss-format.js';
 
 export interface RssTarget { chatId: number; kind: 'private' | 'group' | 'channel'; threadId?: number }
