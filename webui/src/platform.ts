@@ -642,13 +642,27 @@ export function useTheme() {
       const duration = commit ? 155 : 165;
       const finish = () => {
         subpageSnapRaf = undefined;
+        if (commit) {
+          window.dispatchEvent(new CustomEvent<'left' | 'right'>('misaka:swipe', { detail: 'right' }));
+          subpageSnapRaf = window.requestAnimationFrame(() => {
+            subpageSnapRaf = window.requestAnimationFrame(() => {
+              subpageSnapRaf = undefined;
+              delete stack.dataset.peeking;
+              stack.scrollLeft = 0;
+              if (subpageStack === stack) {
+                subpageStack = null;
+                subpageWidth = 0;
+              }
+            });
+          });
+          return;
+        }
         delete stack.dataset.peeking;
         stack.scrollLeft = 0;
         if (subpageStack === stack) {
           subpageStack = null;
           subpageWidth = 0;
         }
-        if (commit) window.dispatchEvent(new CustomEvent<'left' | 'right'>('misaka:swipe', { detail: 'right' }));
       };
       if (Math.abs(fromLeft - targetLeft) < 1) {
         finish();
@@ -829,11 +843,14 @@ export function useTheme() {
     }
 
     sync();
+    const hasTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
     document.addEventListener('pointerdown', onPointerDown, { passive: true, capture: true });
-    document.addEventListener('touchstart', onTouchStart, { passive: true });
-    document.addEventListener('touchmove', onTouchMove, { passive: false });
-    document.addEventListener('touchend', onTouchEnd, { passive: true });
-    document.addEventListener('touchcancel', onTouchCancel, { passive: true });
+    if (hasTouch) {
+      document.addEventListener('touchstart', onTouchStart, { passive: true });
+      document.addEventListener('touchmove', onTouchMove, { passive: false });
+      document.addEventListener('touchend', onTouchEnd, { passive: true });
+      document.addEventListener('touchcancel', onTouchCancel, { passive: true });
+    }
     document.addEventListener('focusin', onFocusIn);
     document.addEventListener('focusout', onFocusOut);
     document.addEventListener('click', onClick, true);
@@ -852,10 +869,12 @@ export function useTheme() {
       if (focusBlurTimer !== undefined) window.clearTimeout(focusBlurTimer);
       setKeyboardAttr(false);
       document.removeEventListener('pointerdown', onPointerDown, true);
-      document.removeEventListener('touchstart', onTouchStart);
-      document.removeEventListener('touchmove', onTouchMove);
-      document.removeEventListener('touchend', onTouchEnd);
-      document.removeEventListener('touchcancel', onTouchCancel);
+      if (hasTouch) {
+        document.removeEventListener('touchstart', onTouchStart);
+        document.removeEventListener('touchmove', onTouchMove);
+        document.removeEventListener('touchend', onTouchEnd);
+        document.removeEventListener('touchcancel', onTouchCancel);
+      }
       document.removeEventListener('focusin', onFocusIn);
       document.removeEventListener('focusout', onFocusOut);
       document.removeEventListener('click', onClick, true);

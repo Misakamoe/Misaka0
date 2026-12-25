@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Confirmation, GroupPage, GroupState, LanguagePreference, Locale, LogExport, ModuleMetadata, Preference, RuntimeStatus, SettingsSnapshot } from '../../shared/schemas';
 import { groupMutationResultSchema, groupPageSchema, groupStateSchema, languagePreferences, logExportSchema, moduleListSchema, preferenceSchema, settingsSnapshotSchema, statusSchema, supportedLocales } from '../../shared/schemas';
@@ -245,7 +245,7 @@ function LiveUptimeClock({ baseSeconds, syncKey, active = true }: { baseSeconds:
   />;
 }
 
-export function StatusPage({ timeZone = DEFAULT_BOT_TIME_ZONE, active = true }: { timeZone?: string; active?: boolean }) {
+export const StatusPage = memo(function StatusPage({ timeZone = DEFAULT_BOT_TIME_ZONE, active = true }: { timeZone?: string; active?: boolean }) {
   const { t, i18n } = useTranslation();
   const { data, error, refresh, clearError } = useResource<RuntimeStatus>('/api/status', statusSchema, 15_000, active);
   const [exporting, setExporting] = useState(false);
@@ -359,7 +359,7 @@ export function StatusPage({ timeZone = DEFAULT_BOT_TIME_ZONE, active = true }: 
         <div className="bento-num mono">
           <RollingNumber value={aiTotalTokens} language={i18n.language} />
         </div>
-        <RailgunArc totalTokens={aiTotalTokens} active={aiTotalTokens > 0} />
+        <RailgunArc totalTokens={aiTotalTokens} active={active && aiTotalTokens > 0} />
       </div>}
     </section>
     <ResourceMetrics snapshot={data.resources} timeZone={resolvedZone} />
@@ -374,9 +374,9 @@ export function StatusPage({ timeZone = DEFAULT_BOT_TIME_ZONE, active = true }: 
       <textarea readOnly rows={10} className="mono" style={{ width: '100%', fontSize: '.76rem' }} value={exportedLog.content} onFocus={event => event.target.select()} />
     </ConfirmDialog>}
   </>;
-}
+});
 
-export function GroupsPage({ onDirty, timeZone = DEFAULT_BOT_TIME_ZONE }: { onDirty(value: boolean): void; timeZone?: string }) {
+export const GroupsPage = memo(function GroupsPage({ onDirty, timeZone = DEFAULT_BOT_TIME_ZONE }: { onDirty(value: boolean): void; timeZone?: string }) {
   const { t, i18n } = useTranslation();
   const [page, setPage] = useState(0);
   const { data, error: loadError, refresh, clearError } = useResource<GroupPage>(`/api/groups?page=${page}`, groupPageSchema);
@@ -484,9 +484,9 @@ export function GroupsPage({ onDirty, timeZone = DEFAULT_BOT_TIME_ZONE }: { onDi
       {sendTarget.confirm && <p className="help">{t('groups.sendConfirmHelp')}</p>}
     </ConfirmDialog>}
   </>;
-}
+});
 
-export function SettingsPage({ onDirty, onSaved, timeZone = DEFAULT_BOT_TIME_ZONE }: { onDirty(value: boolean): void; onSaved(preference: Preference): void; timeZone?: string }) {
+export const SettingsPage = memo(function SettingsPage({ onDirty, onSaved, timeZone = DEFAULT_BOT_TIME_ZONE }: { onDirty(value: boolean): void; onSaved(preference: Preference): void; timeZone?: string }) {
   const [languageDirty, setLanguageDirty] = useState(false);
   const [mcpDirty, setMcpDirty] = useState(false);
   const [backupDirty, setBackupDirty] = useState(false);
@@ -502,7 +502,7 @@ export function SettingsPage({ onDirty, onSaved, timeZone = DEFAULT_BOT_TIME_ZON
       <BackupPanel timeZone={timeZone} onDirty={setBackupDirty} />
     </section>
   </div>;
-}
+});
 
 function LanguageSettings({ onDirty, onSaved }: { onDirty(value: boolean): void; onSaved(preference: Preference): void }) {
   const { t } = useTranslation();
@@ -658,7 +658,7 @@ function ModuleIcon({ id }: { id: string }) {
   }
 }
 
-export function ModulesPage({ configure, restoreScrollY = 0, onScrollRestored }: { configure(id: string): void; restoreScrollY?: number; onScrollRestored?(): void }) {
+export const ModulesPage = memo(function ModulesPage({ configure, restoreScrollY = 0, onScrollRestored }: { configure(id: string): void; restoreScrollY?: number; onScrollRestored?(): void }) {
   const { t } = useTranslation();
   const { data, error, refresh } = useResource<ModuleMetadata[]>('/api/modules', moduleListSchema);
   useEffect(() => {
@@ -693,4 +693,4 @@ export function ModulesPage({ configure, restoreScrollY = 0, onScrollRestored }:
       {module.configurable && <button type="button" className="primary" onClick={() => configure(module.id)}>{t('modules.configure')}</button>}
     </div>
   </article>)}</div>;
-}
+});

@@ -265,6 +265,12 @@ export const AcademyCityBackdrop = memo(function AcademyCityBackdrop() {
       cursorRef.current?.classList.remove('visible', 'active');
       root.style.setProperty('--px', '-999px');
       root.style.setProperty('--py', '-999px');
+      for (const card of document.querySelectorAll<HTMLElement>(CARD_SELECTOR)) {
+        if (card.style.getPropertyValue('--mx')) {
+          card.style.removeProperty('--mx');
+          card.style.removeProperty('--my');
+        }
+      }
     }
 
     window.addEventListener('pointermove', onMove, { passive: true });

@@ -265,12 +265,28 @@ export function App() {
     };
   }, [dirty]);
 
-  function openModule(id: string) {
+  const openModule = useCallback((id: string) => {
     modulesScrollY.current = getScrollTop();
     setModuleId(id);
     writeRoute('modules', id);
     scrollToTop(0, 'instant');
-  }
+  }, []);
+
+  const handleAiTabChange = useCallback((next: AiTab) => {
+    setAiTab(next);
+    writeRoute('ai', undefined, false, next);
+  }, []);
+
+  const handleLanguageSaved = useCallback((preference: Pick<Me, 'language' | 'resolvedLanguage'>) => {
+    setAuth(current => current.state === 'authenticated'
+      ? { state: 'authenticated', me: { ...current.me, ...preference } }
+      : current);
+    void setLocale(preference.resolvedLanguage);
+  }, []);
+
+  const handleScrollRestored = useCallback(() => {
+    modulesScrollY.current = 0;
+  }, []);
 
   function navigate(next: Page) {
     if (next === page && !moduleId) return;
@@ -384,6 +400,45 @@ export function App() {
       <div className="login-language"><label htmlFor="login-language">{t('preferences.language')}</label><MiuixSelect id="login-language" value={i18n.resolvedLanguage ?? 'zh-CN'} options={supportedLocales.map((locale) => ({ value: locale, label: t(`common:languages.${locale}`) }))} onChange={(next) => { void setLocale(next); }} /></div>
     </main><footer className="login-footer">{t('tagline')}</footer></div></>;
 
+  const botTimeZone = auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE;
+  const clearSensitive = logout || destination !== undefined;
+
+  const renderPage = (item: Page, isCurrent: boolean, stackModules: boolean) => (
+    <>
+      {item === 'status' && <StatusPage active={isCurrent} timeZone={botTimeZone} />}
+      {item === 'groups' && <GroupsPage onDirty={dirtySetters.groups} timeZone={botTimeZone} />}
+      {item === 'settings' && <SettingsPage onDirty={dirtySetters.settings} timeZone={botTimeZone} onSaved={handleLanguageSaved} />}
+      {item === 'ai' && <Suspense fallback={<LoadingSkeleton />}><AiAdminPage initialTab={aiTab} onTabChange={handleAiTabChange} onDirty={dirtySetters.ai} clearSensitive={clearSensitive} timeZone={botTimeZone} currentUser={auth.me.user} /></Suspense>}
+      {item === 'modules' && (stackModules ? (
+        <SubpageStack
+          open={Boolean(moduleId)}
+          overlay={moduleId ? <Suspense fallback={<LoadingSkeleton />}><ModuleConfigPage moduleId={moduleId} onDirty={dirtySetters.modules} timeZone={botTimeZone} /></Suspense> : null}
+        >
+          <ModulesPage configure={openModule} restoreScrollY={moduleId ? 0 : modulesScrollY.current} onScrollRestored={handleScrollRestored} />
+        </SubpageStack>
+      ) : moduleId ? (
+        <Suspense fallback={<LoadingSkeleton />}><ModuleConfigPage moduleId={moduleId} onDirty={dirtySetters.modules} timeZone={botTimeZone} /></Suspense>
+      ) : (
+        <ModulesPage configure={openModule} restoreScrollY={modulesScrollY.current} onScrollRestored={handleScrollRestored} />
+      ))}
+    </>
+  );
+
+  const renderBackAction = (item: Page, isCurrent: boolean) => (
+    isCurrent && !telegram && (subpageBack.hasHandler || (item === 'modules' && Boolean(moduleId))) && <PageActions>
+      <button
+        type="button"
+        className="fab-btn"
+        disabled={subpageBack.hasHandler && subpageBack.disabled}
+        title={t(subpageBack.hasHandler ? 'common:actions.back' : 'modules.back')}
+        aria-label={t(subpageBack.hasHandler ? 'common:actions.back' : 'modules.back')}
+        onClick={handleBack}
+      >
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15.5 10h-11M9 5.5L4.5 10 9 14.5" /></svg>
+      </button>
+    </PageActions>
+  );
+
   return <><AcademyCityBackdrop /><div className="app-shell">
     <a className="skip-link" href="#main">{t('nav.skip')}</a>
     <header className="topbar">
@@ -420,34 +475,8 @@ export function App() {
                     <div className="term-eyebrow mono" aria-hidden="true">{pageHeaders[item]}</div>
                     {tgFullscreen && <div className="page-actions page-actions-inline" ref={paneToolbarRefs[item]} />}
                   </div>
-                  {isMounted ? (
-                    <>
-                      {item === 'status' && <StatusPage active={isCurrent} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} />}
-                      {item === 'groups' && <GroupsPage onDirty={dirtySetters.groups} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} />}
-                      {item === 'settings' && <SettingsPage onDirty={dirtySetters.settings} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} onSaved={(preference) => { setAuth({ state: 'authenticated', me: { ...auth.me, ...preference } }); void setLocale(preference.resolvedLanguage); }} />}
-                      {item === 'ai' && <Suspense fallback={<LoadingSkeleton />}><AiAdminPage initialTab={aiTab} onTabChange={next => { setAiTab(next); writeRoute('ai', undefined, false, next); }} onDirty={dirtySetters.ai} clearSensitive={logout || destination !== undefined} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} currentUser={auth.me.user} /></Suspense>}
-                      {item === 'modules' && (
-                        <SubpageStack
-                          open={Boolean(moduleId)}
-                          overlay={moduleId ? <Suspense fallback={<LoadingSkeleton />}><ModuleConfigPage moduleId={moduleId} onDirty={dirtySetters.modules} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} /></Suspense> : null}
-                        >
-                          <ModulesPage configure={openModule} restoreScrollY={moduleId ? 0 : modulesScrollY.current} onScrollRestored={() => { modulesScrollY.current = 0; }} />
-                        </SubpageStack>
-                      )}
-                    </>
-                  ) : <LoadingSkeleton />}
-                  {isCurrent && !telegram && (subpageBack.hasHandler || (item === 'modules' && Boolean(moduleId))) && <PageActions>
-                    <button
-                      type="button"
-                      className="fab-btn"
-                      disabled={subpageBack.hasHandler && subpageBack.disabled}
-                      title={t(subpageBack.hasHandler ? 'common:actions.back' : 'modules.back')}
-                      aria-label={t(subpageBack.hasHandler ? 'common:actions.back' : 'modules.back')}
-                      onClick={handleBack}
-                    >
-                      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15.5 10h-11M9 5.5L4.5 10 9 14.5" /></svg>
-                    </button>
-                  </PageActions>}
+                  {isMounted ? renderPage(item, isCurrent, true) : <LoadingSkeleton />}
+                  {renderBackAction(item, isCurrent)}
                 </main>
               </ToolbarTarget>
             </div>
@@ -460,25 +489,8 @@ export function App() {
         <div className="term-eyebrow mono" aria-hidden="true">{pageHeaders[page]}</div>
         {tgFullscreen && <div className="page-actions page-actions-inline" ref={setToolbar} />}
       </div>
-      {page === 'status' && <StatusPage timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} />}
-      {page === 'groups' && <GroupsPage onDirty={dirtySetters.groups} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} />}
-      {page === 'settings' && <SettingsPage onDirty={dirtySetters.settings} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} onSaved={(preference) => { setAuth({ state: 'authenticated', me: { ...auth.me, ...preference } }); void setLocale(preference.resolvedLanguage); }} />}
-      {page === 'ai' && <Suspense fallback={<LoadingSkeleton />}><AiAdminPage initialTab={aiTab} onTabChange={next => { setAiTab(next); writeRoute('ai', undefined, false, next); }} onDirty={dirtySetters.ai} clearSensitive={logout || destination !== undefined} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} currentUser={auth.me.user} /></Suspense>}
-      {page === 'modules' && (moduleId ? (
-        <Suspense fallback={<LoadingSkeleton />}><ModuleConfigPage moduleId={moduleId} onDirty={dirtySetters.modules} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} /></Suspense>
-      ) : <ModulesPage configure={openModule} restoreScrollY={modulesScrollY.current} onScrollRestored={() => { modulesScrollY.current = 0; }} />)}
-      {!telegram && (subpageBack.hasHandler || (page === 'modules' && Boolean(moduleId))) && <PageActions>
-        <button
-          type="button"
-          className="fab-btn"
-          disabled={subpageBack.hasHandler && subpageBack.disabled}
-          title={t(subpageBack.hasHandler ? 'common:actions.back' : 'modules.back')}
-          aria-label={t(subpageBack.hasHandler ? 'common:actions.back' : 'modules.back')}
-          onClick={handleBack}
-        >
-          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15.5 10h-11M9 5.5L4.5 10 9 14.5" /></svg>
-        </button>
-      </PageActions>}
+      {renderPage(page, true, false)}
+      {renderBackAction(page, true)}
     </main></ToolbarTarget>
     )}
     </SubpageBackProvider>

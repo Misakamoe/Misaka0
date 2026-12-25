@@ -195,6 +195,11 @@
 .railgun-bolt-group {
   filter: drop-shadow(0 0 5px var(--bolt-glow)) drop-shadow(0 0 11px var(--bolt-glow));
 }
+@media (max-width: 800px), (hover: none), (pointer: coarse) {
+  .railgun-bolt-group {
+    filter: drop-shadow(0 0 5px var(--bolt-glow));
+  }
+}
 .railgun-bolt-path {
   fill: var(--bolt-fill);
   stroke: var(--bolt-stroke);
@@ -1339,6 +1344,9 @@ dialog::backdrop {
     overscroll-behavior-y: none;
     scroll-padding-block: 16px calc(86px + var(--safe-bottom));
   }
+  .pager-pane:not([data-active='true']) :is(.seg-clock-colon span, .term-caret, .state-running::before) {
+    animation-play-state: paused;
+  }
   html[data-tg-fullscreen='true'] .topbar {
     min-height: calc(var(--tg-sys-top) + max(44px, var(--tg-content-top)));
     padding: var(--tg-sys-top) calc(104px + var(--safe-right)) 0 calc(104px + var(--safe-left));
@@ -1543,8 +1551,8 @@ dialog::backdrop {
   to { opacity: 1; transform: translateY(0); }
 }
 @keyframes hud-pulse {
-  0%, 100% { opacity: 1; transform: scale(1); box-shadow: 0 0 8px var(--goggle), 0 0 0 0 rgba(82, 238, 152, .65); }
-  50% { opacity: .68; transform: scale(.86); box-shadow: 0 0 12px var(--goggle), 0 0 0 6px rgba(82, 238, 152, 0); }
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: .52; transform: scale(.82); }
 }
 @keyframes blink-caret {
   0%, 100% { opacity: 1; }
@@ -1614,13 +1622,7 @@ dialog::backdrop {
   display: block;
   height: 12px;
   border-radius: 999px;
-  background: linear-gradient(
-    90deg,
-    rgba(132, 198, 248, .08) 0%,
-    rgba(104, 232, 255, .18) 50%,
-    rgba(132, 198, 248, .08) 100%
-  );
-  background-size: 220% 100%;
+  background: rgba(132, 198, 248, .15);
 }
 .skeleton-line.w-sm { width: 32%; }
 .skeleton-line.w-md { width: 52%; height: 14px; }
@@ -1628,19 +1630,21 @@ dialog::backdrop {
 .skeleton-line.w-full { width: 100%; }
 
 @keyframes skeleton-shimmer {
-  0% { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
+  0%, 100% { opacity: .45; }
+  50% { opacity: .95; }
 }
 @keyframes fab-spin {
   to { transform: rotate(360deg); }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  button, .button, input, select, textarea, .module-card, .ai-card, .brand-mark {
+  button, .button, input, select, textarea, .brand-mark {
     transition: background-color .2s cubic-bezier(.2, 0, 0, 1), border-color .2s cubic-bezier(.2, 0, 0, 1), box-shadow .22s cubic-bezier(.2, 0, 0, 1), color .18s cubic-bezier(.2, 0, 0, 1), transform .2s cubic-bezier(.22, 1, .36, 1);
   }
-  .brand-mark:hover {
-    transform: translateY(-1px) scale(1.03);
+  @media (hover: hover) {
+    .brand-mark:hover {
+      transform: translateY(-1px) scale(1.03);
+    }
   }
   .login-main {
     animation: miuix-rise .42s cubic-bezier(.16, 1, .3, 1) backwards;

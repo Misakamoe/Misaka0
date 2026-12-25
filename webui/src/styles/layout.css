@@ -149,6 +149,10 @@ nav button[aria-current='page'] .nav-icon { opacity: 1; }
 }
 .topbar-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .topbar-left h1 { margin: 0; font-size: .94rem; font-weight: 620; color: var(--text); }
+@media (min-width: 801px) {
+  .topbar-left .brand-mark { display: none; }
+  .topbar-left h1 { font-size: 1.02rem; }
+}
 .topbar-right { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .page-actions { display: flex; align-items: center; gap: 8px; }
 .page-actions .fab-btn { position: static; width: 38px; height: 38px; min-height: 38px; border-radius: 4px 12px 4px 12px; }
