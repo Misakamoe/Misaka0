@@ -168,13 +168,12 @@ describe('shared stateless moderation inference', () => {
 
   it('has a real group-policy principal, not the bot or an invented user, and revalidates policy around admission', async () => {
     const f = await fixture();
-    const configured = settings(); configured.deniedUserIds = [3, 100]; f.store.updateSettings(configured, 1);
-    expect(f.port.available(-20, 3)).toBe(false); expect(f.port.available(-20)).toBe(true);
+    expect(f.port.available(-20, 100)).toBe(false); expect(f.port.available(-20)).toBe(true);
     const authorize = vi.fn(() => {});
     f.generate.mockResolvedValue(answer('{"topics":[{"title":"Software","summary":"Discussed testing."}],"keywords":["tests"]}'));
     await f.port.run(f.input({ kind: 'digest', principal: { kind: 'group_policy', policyId: 'daily-policy' }, assertAuthorized: authorize }));
     expect(f.member).not.toHaveBeenCalled(); expect(authorize.mock.calls.length).toBeGreaterThanOrEqual(4);
-    await expect(f.port.run(f.input({ id: 'denied-human' }))).rejects.toThrow('FORBIDDEN');
+    await expect(f.port.run(f.input({ id: 'bot-reporter', principal: { kind: 'user', userId: 100 } }))).rejects.toThrow('FORBIDDEN');
     const forbidden = () => { throw new AppError('FORBIDDEN'); };
     await expect(f.port.run(f.input({ id: 'revoked', principal: { kind: 'group_policy', policyId: 'daily-policy' }, assertAuthorized: forbidden }))).rejects.toThrow('FORBIDDEN');
     expect(f.generate).toHaveBeenCalledTimes(1);

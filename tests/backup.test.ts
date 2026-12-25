@@ -353,7 +353,6 @@ describe('BackupService', () => {
         budget: aiInteractiveBudget(),
       }],
       grants: [],
-      deniedUserIds: [],
     };
     const access = {
       isAllowed: () => false,
@@ -380,6 +379,5 @@ describe('BackupService', () => {
     expect(selected.grant).toMatchObject({ kind: 'private', subjectId: 1 });
     expect(selected.preset.id).toBe('main');
     expect(() => selectAi(userCtx, { revision: 1, settings }, access)).toThrow('FORBIDDEN');
-    expect(() => selectAi(adminCtx, { revision: 1, settings: { ...settings, deniedUserIds: [1] } }, access)).toThrow('FORBIDDEN');
   });
 });

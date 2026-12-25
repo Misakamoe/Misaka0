@@ -114,7 +114,7 @@ describe('persistent automation Actions and standing authority', () => {
     const f = await fixture();
     const job = await create(f);
     const original = f.store.getSettings();
-    f.store.updateSettings({ ...original.settings, deniedUserIds: [9] }, original.revision);
+    f.store.updateSettings({ ...original.settings, grants: [...original.settings.grants, { id: 'other-private', kind: 'private', subjectId: 9 }] }, original.revision);
     f.store.changeCredential('instance', { operation: 'replace', ref: 'vault:unrelated', value: 'isolated-test-secret' }, original.revision + 1);
     await f.restart(); await vi.advanceTimersByTimeAsync(300_000);
     expect(f.run).toHaveBeenCalledOnce();
@@ -135,7 +135,7 @@ describe('persistent automation Actions and standing authority', () => {
     expect((await list(f)).items[0]).toMatchObject({ id: privateJob.id, state: 'paused' });
     expect((await list(f, group())).items[0]).toMatchObject({ id: groupJob.id, state: 'active' });
     const current = f.store.getSettings();
-    f.store.updateSettings({ ...current.settings, deniedUserIds: [9] }, current.revision);
+    f.store.updateSettings({ ...current.settings, grants: [...current.settings.grants, { id: 'other-private', kind: 'private', subjectId: 9 }] }, current.revision);
     await f.automations.invalidatePolicy();
     expect((await list(f, group())).items[0]).toMatchObject({ id: groupJob.id, state: 'active' });
     expect(f.run).not.toHaveBeenCalled();
@@ -228,13 +228,13 @@ describe('persistent automation Actions and standing authority', () => {
     expect(f.store.recordScanScheduled('outbox', { state: 'automation-paused' }).items).toHaveLength(1);
   });
 
-  it.each(['revision', 'deny', 'allowlist'] as const)('rechecks current %s authorization before invoking the model', async change => {
+  it.each(['revision', 'disable', 'allowlist'] as const)('rechecks current %s authorization before invoking the model', async change => {
     const f = await fixture();
     await create(f, group());
     if (change === 'allowlist') await f.core.access.revoke(-100, 1, f.core.access.snapshot().revision);
     else {
       const snapshot = f.store.getSettings();
-      f.store.updateSettings({ ...snapshot.settings, ...(change === 'deny' ? { deniedUserIds: [3] } : { limits: { ...snapshot.settings.limits, dailyRuns: 2 } }) }, snapshot.revision);
+      f.store.updateSettings({ ...snapshot.settings, ...(change === 'disable' ? { enabled: false } : { limits: { ...snapshot.settings.limits, dailyRuns: 2 } }) }, snapshot.revision);
     }
     f.automations.start(); await vi.advanceTimersByTimeAsync(300_000);
     expect(f.run).not.toHaveBeenCalled();
@@ -440,7 +440,7 @@ describe('persistent automation Actions and standing authority', () => {
     f.automations.start(); await vi.advanceTimersByTimeAsync(300_000);
     expect(f.automations.authorizeTool(context!, 'fixture.write')).toBe(true);
     const snapshot = f.store.getSettings();
-    f.store.updateSettings({ ...snapshot.settings, deniedUserIds: [3] }, snapshot.revision);
+    f.store.updateSettings({ ...snapshot.settings, enabled: false }, snapshot.revision);
     expect(f.automations.authorizeTool(context!, 'fixture.write')).toBe(false);
     await vi.advanceTimersByTimeAsync(60_000);
     expect(context!.signal.aborted).toBe(true);

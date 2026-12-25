@@ -57,12 +57,12 @@ describe('atomic credential changes', () => {
     expect(outcomes[0]).toMatchObject({ status: 'fulfilled', value: { revision: 1 } });
     expect(outcomes[1]).toMatchObject({ status: 'rejected', reason: { code: 'CONFLICT' } });
     expect(store.credentialGet('instance', 'vault:mock')).toBe('first');
-    store.updateSettings({ ...aiDefaults(), deniedUserIds: [2] }, 1);
+    store.updateSettings({ ...aiDefaults(), limits: { ...aiDefaults().limits, dailyRuns: 2 } }, 1);
     expect(() => store.changeCredential('instance', { operation: 'delete', ref: 'vault:mock' }, 1)).toThrow('CONFLICT');
     expect(() => store.changeCredential('other-owner', { operation: 'replace', ref: 'vault:mock', value: 'different' }, 1)).toThrow('CONFLICT');
     expect(store.credentialGet('instance', 'vault:mock')).toBe('first');
     expect(store.credentialGet('other-owner', 'vault:mock')).toBeUndefined();
-    expect(store.getSettings()).toEqual({ revision: 2, settings: { ...aiDefaults(), deniedUserIds: [2] } });
+    expect(store.getSettings()).toEqual({ revision: 2, settings: { ...aiDefaults(), limits: { ...aiDefaults().limits, dailyRuns: 2 } } });
   });
 
   it('invalidates authority for identical replacement and absent deletion without exposing equality', async () => {

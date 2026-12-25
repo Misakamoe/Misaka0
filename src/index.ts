@@ -21,6 +21,17 @@ async function main(): Promise<void> {
   process.once('SIGINT', shutdown);
   process.once('SIGTERM', shutdown);
   try {
+    const migration = await application.migrateData?.();
+    if (migration?.migratedCount) {
+      logger.info({
+        event: 'data_migrated',
+        component: 'migrations',
+        migratedCount: migration.migratedCount,
+        targets: migration.items
+          .filter(item => item.status === 'migrated')
+          .map(item => ({ target: item.target, removedFields: item.removedFields })),
+      });
+    }
     await application.start();
     await application.done;
   } catch (error) {

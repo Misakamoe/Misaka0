@@ -59,7 +59,7 @@ describe('strict AI contracts', () => {
     const preset = { id: 'chat', providerId: 'p', model: 'fixed-model', tools: ['weather.query'], inputCapabilities: ['text' as const], outputCapabilities: ['text' as const],
       budget: { maxInputTokens: 1000, maxOutputTokens: 100, maxToolCalls: 2, maxDurationMs: 30_000 } };
     const grant = { id: 'alice', kind: 'private' as const, subjectId: 1, presetId: 'chat' };
-    const settings = { ...aiDefaults(), providers: [provider], presets: [preset], grants: [grant], deniedUserIds: [2] };
+    const settings = { ...aiDefaults(), providers: [provider], presets: [preset], grants: [grant] };
     expect(aiSettingsSchema.safeParse(settings).success).toBe(true);
     expect(aiSettingsSchema.safeParse({ ...settings, providers: [] }).success).toBe(false);
     expect(aiSettingsSchema.safeParse({ ...settings, grants: [grant, { ...grant, id: 'duplicate' }] }).success).toBe(false);
@@ -86,7 +86,7 @@ describe('encrypted SQLite store', () => {
     const { store } = await fixture({ directory: dir });
     const initial = store.getSettings();
     expect(initial).toEqual({ revision: 0, settings: aiDefaults() });
-    const settings = { ...initial.settings, deniedUserIds: [123] };
+    const settings = { ...initial.settings, limits: { ...initial.settings.limits, dailyRuns: 5 } };
     expect(store.updateSettings(settings, 0).revision).toBe(1);
     expect(store.updateSettings(settings, 1).revision).toBe(1);
     expect(() => store.updateSettings(initial.settings, 0)).toThrow('CONFLICT');
@@ -94,7 +94,7 @@ describe('encrypted SQLite store', () => {
     store.turnAppend(alice, conversation.id, [{ actorId: 1, role: 'user', content: 'PRIVATE_TURN_SENTINEL' }]);
     store.memoryPut(alice, { text: 'PRIVATE_MEMORY_SENTINEL' });
     const snapshot = store.safeStatus();
-    expect(snapshot).toMatchObject({ available: true, schemaVersion: 2, conversations: 1, turns: 1, memories: 1 });
+    expect(snapshot).toMatchObject({ available: true, schemaVersion: 3, conversations: 1, turns: 1, memories: 1 });
     expect(aiSafeStatusSchema.parse(snapshot)).toEqual(snapshot);
     expect(JSON.stringify(snapshot)).not.toMatch(/PRIVATE_|ownerId|content|title/);
     expect(JSON.stringify(store)).toBe('{}');
@@ -519,5 +519,35 @@ describe('authenticated write-only vault', () => {
     expect(store.memoryFindByName(alice, 'NOTES.MD')?.id).toBe(u1.id);
     expect(store.memoryList(bob).items).toEqual([]);
     expect(store.globalMemoryList().items.map(item => item.name)).toEqual(['global.md', 'style.md']);
+  });
+
+  it('migrates v2 SQLite settings to v3 by stripping legacy deniedUserIds in place', async () => {
+    const dir = await directory();
+    const { store } = await fixture({ directory: dir });
+    store.close();
+
+    // Downgrade DB back to v2 and inject legacy deniedUserIds into encrypted settings row.
+    const db = new DatabaseSync(join(dir, 'ai.sqlite'));
+    const meta = db.prepare('SELECT database_id FROM meta WHERE id=1').get() as { database_id: string };
+    const row = db.prepare('SELECT revision, ciphertext FROM settings WHERE id=1').get() as { revision: number; ciphertext: string };
+    const cipher = new AiCipher(masterKey);
+    const legacy = { ...JSON.parse(cipher.open(row.ciphertext, meta.database_id, `settings:${row.revision}`)), deniedUserIds: [42, 99] };
+    db.prepare('UPDATE settings SET ciphertext=? WHERE id=1').run(cipher.seal(JSON.stringify(legacy), meta.database_id, `settings:${row.revision}`));
+    db.exec('PRAGMA user_version=2');
+    db.close();
+
+    // Opening with AiStore automatically migrates v2 -> v3 and removes deniedUserIds on disk.
+    const migrated = await AiStore.open({ directory: dir, masterKey });
+    expect(migrated.getSettings().settings).toEqual(aiDefaults());
+    expect(migrated.safeStatus().schemaVersion).toBe(3);
+    migrated.close();
+
+    const checkDb = new DatabaseSync(join(dir, 'ai.sqlite'));
+    expect(checkDb.prepare('PRAGMA user_version').get()?.user_version).toBe(3);
+    const updatedRow = checkDb.prepare('SELECT revision, ciphertext FROM settings WHERE id=1').get() as { revision: number; ciphertext: string };
+    const persisted = JSON.parse(cipher.open(updatedRow.ciphertext, meta.database_id, `settings:${updatedRow.revision}`));
+    expect(persisted).not.toHaveProperty('deniedUserIds');
+    checkDb.close();
+    cipher.close();
   });
 });

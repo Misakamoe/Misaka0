@@ -104,9 +104,13 @@
   },
   "help": {
     "intro": "**御坂ゼロ**\n\n內建御坂網路 AI、RSS、匯率、天氣、貼紙轉碼、訂閱轉換、訊息中繼、風紀委員（群管理）、Emby、以圖搜圖與定時提醒\n傳送 /commands 檢視全部指令",
-    "table": "**常用指令**\n\n| 功能 | 指令 |\n| --- | --- |\n| 全部指令 | /commands |\n| 語言設定 | 私聊 /settings |\n| 御坂網路 AI | /ai、/chats、/memory、/tasks |\n| RSS / 提醒 | /rss、/remind |\n| 匯率 / 天氣 | /rate、/weather、/forecast |\n| 貼紙轉碼 | 私聊傳送貼紙或貼紙包連結 |\n| 訂閱 / 聯絡 | 私聊 /subconv、/contact |\n| 影音 / 識圖 | /emby、/sauce |\n| 風紀委員 | 群內 /mod、/report、/warn、/mute |",
-    "details": "**說明**\n\n- 私聊可直接使用常用工具\n- 群聊需先傳送 /addgroup 授權，之後可用 /ai、@提及或回覆觸發對話",
-    "adminPrivate": "**管理員指令**\n\n/webui · /stats · /addgroup · /listgroups · /alias · /contact · /shuo",
+    "guestIntro": "**御坂ゼロ**\n\n內建御坂網路 AI、RSS、匯率、天氣、貼紙轉碼、訂閱轉換、以圖搜圖、訊息中繼與定時提醒\n傳送 /commands 檢視全部指令",
+    "table": "**常用指令**\n\n| 功能 | 指令 |\n| --- | --- |\n| 全部指令 | /commands |\n| 語言 / 終端 | 私聊 /settings、/webui |\n| 御坂網路 AI | /ai、/chats、/memory、/tasks |\n| RSS / 提醒 | /rss、/remind |\n| 匯率 / 天氣 | /rate、/weather、/forecast |\n| 貼紙轉碼 | 私聊傳送貼紙或貼紙包連結 |\n| 訂閱 / 聯絡 | 私聊 /subconv、/contact |\n| 影音 / 識圖 | /emby、/sauce |\n| 風紀委員 | 群內 /mod、/report、/warn、/mute |",
+    "guestTable": "**常用指令**\n\n| 功能 | 指令 |\n| --- | --- |\n| 全部指令 | /commands |\n| 設定 / 終端 | /settings、/webui |\n| 御坂網路 AI | /ai、/chats、/memory、/tasks |\n| RSS / 提醒 | /rss、/remind |\n| 匯率 / 天氣 | /rate、/weather、/forecast |\n| 貼紙轉碼 | 傳送貼紙或貼紙包連結 |\n| 訂閱 / 聯絡 | /subconv、/contact |\n| 以圖搜圖 | /sauce |",
+    "details": "**說明**\n\n- 私聊可直接使用常用工具，可透過 /webui 管理個人資料與系統設定\n- 群聊需先傳送 /addgroup 授權，之後可用 /ai、@提及或回覆觸發對話",
+    "guestDetails": "**說明**\n\n- 私聊可直接使用常用工具，可透過 /webui 管理個人資料\n- 如需開通 AI 私聊權限或聯絡管理員，請傳送 /contact",
+    "groupDetails": "**說明**\n\n- 群內可直接用 /ai、@提及或回覆觸發對話\n- 私聊可使用更多個人工具並透過 /webui 管理個人資料",
+    "adminPrivate": "**管理員指令**\n\n/stats · /logs · /addgroup · /listgroups · /alias · /emby · /mail · /shuo",
     "adminGroup": "**群組授權**\n\n傳送 /addgroup 授權本群後，即可使用 /mod 開啟風紀委員面板",
     "githubStar": "**GitHub**\n[Misakamoe/Misaka0](https://github.com/Misakamoe/Misaka0)"
   },

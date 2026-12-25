@@ -15,6 +15,7 @@ import { BackupService } from './backup.js';
 import type { StartupConfig } from './config.js';
 import { ConfigurationService } from './configuration.js';
 import { GuestRetentionService } from './guest-retention.js';
+import { runDataMigrations, type DataMigrationReport } from './migrations.js';
 import { AliasService } from './modules/alias.js';
 import { RssService } from './modules/rss.js';
 import { RateService } from './modules/rate.js';
@@ -507,6 +508,15 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
     return stopTask;
   }
 
-  return { start, stop, done: completion.promise, status, executor, access, configuration,
+  function migrateData(migrateOptions?: { dryRun?: boolean }): Promise<DataMigrationReport> {
+    return runDataMigrations({
+      dataDir: config.dataDir,
+      schemas: storage.registeredSchemas(),
+      aiMasterKeyHex: config.ai?.masterKey,
+      dryRun: migrateOptions?.dryRun,
+    });
+  }
+
+  return { start, stop, migrateData, done: completion.promise, status, executor, access, configuration,
     get web() { return web; }, get runner() { return runner; } };
 }

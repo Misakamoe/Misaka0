@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { z } from 'zod';
 import { AppError, throwIfAborted } from './errors.js';
+import { pruneUnknownFields } from './migrations.js';
 
 export const JSON_DOCUMENT_MAX_BYTES = 8 * 1024 * 1024;
 
@@ -67,6 +68,10 @@ export class JsonDocument<T extends Versioned> {
     private readonly schema: z.ZodType<T>,
   ) {
     this.owner.register(this as unknown as JsonDocument<Versioned>);
+  }
+
+  get schemaDefinition(): z.ZodType<T> {
+    return this.schema;
   }
 
   async load(initial: T): Promise<void> {
@@ -183,6 +188,14 @@ export class JsonStorage {
     this.documents.set(document.filename, document);
   }
 
+  registeredSchemas(): ReadonlyMap<string, z.ZodType> {
+    const schemas = new Map<string, z.ZodType>();
+    for (const [filename, doc] of this.documents) {
+      schemas.set(filename, doc.schemaDefinition);
+    }
+    return schemas;
+  }
+
   snapshotDocuments(): Record<string, unknown> {
     const out: Record<string, unknown> = {};
     for (const [filename, doc] of this.documents) {
@@ -199,7 +212,8 @@ export class JsonStorage {
     for (const [filename, raw] of Object.entries(rawDocs)) {
       const doc = this.documents.get(filename);
       if (!doc) continue;
-      validated.push([doc, doc.validateRaw(raw)]);
+      const cleaned = pruneUnknownFields(raw, doc.schemaDefinition).value;
+      validated.push([doc, doc.validateRaw(cleaned)]);
     }
     const restored: string[] = [];
     for (const [doc, parsed] of validated) {

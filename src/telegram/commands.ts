@@ -106,7 +106,18 @@ export function menuLanguages(defaultLanguage: Locale): readonly (readonly ['' |
 
 export function helpMarkdown(language: Locale, admin: boolean, privateChat: boolean): string {
   const t = translator(language);
-  return [t('bot:help.intro'), t('bot:help.table'), t('bot:help.details'),
+  if (!admin && privateChat) {
+    return [
+      t('bot:help.guestIntro'),
+      t('bot:help.guestTable'),
+      t('bot:help.guestDetails'),
+      t('bot:help.githubStar'),
+    ].join('\n\n');
+  }
+  return [
+    t('bot:help.intro'),
+    t('bot:help.table'),
+    t(admin ? 'bot:help.details' : 'bot:help.groupDetails'),
     ...(admin ? [t(privateChat ? 'bot:help.adminPrivate' : 'bot:help.adminGroup')] : []),
     t('bot:help.githubStar'),
   ].join('\n\n');

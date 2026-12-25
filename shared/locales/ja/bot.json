@@ -104,9 +104,13 @@
   },
   "help": {
     "intro": "**御坂ゼロ**\n\nミサカネットワーク AI、RSS、為替、天気、スタンプ変換、購読変換、リレー、風紀委員、Emby、画像検索、リマインダーを搭載\n全コマンドは /commands をご覧ください",
-    "table": "**主なコマンド**\n\n| 機能 | コマンド |\n| --- | --- |\n| 全コマンド | /commands |\n| 言語設定 | DM /settings |\n| ミサカネットワーク AI | /ai、/chats、/memory、/tasks |\n| RSS / リマインダー | /rss、/remind |\n| 為替 / 天気 | /rate、/weather、/forecast |\n| スタンプ変換 | DM でスタンプまたはパック URL を送信 |\n| 購読変換 / 連絡 | DM /subconv、/contact |\n| Emby / 画像検索 | /emby、/sauce |\n| 風紀委員 | グループ内 /mod、/report、/warn、/mute |",
-    "details": "**説明**\n\n- 個人チャットでは主要ツールをそのまま利用できます\n- グループは先に /addgroup で認可し、以降は /ai・@メンション・返信で利用できます",
-    "adminPrivate": "**管理者**\n\n/webui · /stats · /addgroup · /listgroups · /alias · /contact · /shuo",
+    "guestIntro": "**御坂ゼロ**\n\nミサカネットワーク AI、RSS、為替、天気、スタンプ変換、購読変換、画像検索、リレー、リマインダーを搭載\n全コマンドは /commands をご覧ください",
+    "table": "**主なコマンド**\n\n| 機能 | コマンド |\n| --- | --- |\n| 全コマンド | /commands |\n| 設定 / ターミナル | DM /settings、/webui |\n| ミサカネットワーク AI | /ai、/chats、/memory、/tasks |\n| RSS / リマインダー | /rss、/remind |\n| 為替 / 天気 | /rate、/weather、/forecast |\n| スタンプ変換 | DM でスタンプまたはパック URL を送信 |\n| 購読変換 / 連絡 | DM /subconv、/contact |\n| Emby / 画像検索 | /emby、/sauce |\n| 風紀委員 | グループ内 /mod、/report、/warn、/mute |",
+    "guestTable": "**主なコマンド**\n\n| 機能 | コマンド |\n| --- | --- |\n| 全コマンド | /commands |\n| 設定 / ターミナル | /settings、/webui |\n| ミサカネットワーク AI | /ai、/chats、/memory、/tasks |\n| RSS / リマインダー | /rss、/remind |\n| 為替 / 天気 | /rate、/weather、/forecast |\n| スタンプ変換 | スタンプまたはパック URL を送信 |\n| 購読変換 / 連絡 | /subconv、/contact |\n| 画像検索 | /sauce |",
+    "details": "**説明**\n\n- 個人チャットでは主要ツールをそのまま利用でき、/webui でデータや設定を管理できます\n- グループは先に /addgroup で認可し、以降は /ai・@メンション・返信で利用できます",
+    "guestDetails": "**説明**\n\n- 個人チャットでは主要ツールをそのまま利用でき、/webui で個人データを管理できます\n- AI の DM 権限申請や管理者への連絡は /contact から行えます",
+    "groupDetails": "**説明**\n\n- グループ内では /ai・@メンション・返信でそのまま会話できます\n- 個人チャットでは各種ツールや /webui で個人データを管理できます",
+    "adminPrivate": "**管理者**\n\n/stats · /logs · /addgroup · /listgroups · /alias · /emby · /mail · /shuo",
     "adminGroup": "**グループ許可**\n\n/addgroup で許可すると /mod パネルが利用できます",
     "githubStar": "**GitHub**\n[Misakamoe/Misaka0](https://github.com/Misakamoe/Misaka0)"
   },

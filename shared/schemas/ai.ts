@@ -192,7 +192,7 @@ export function resolveSearchEngine(search?: { engine?: AiSearchEngine; provider
 export const aiSettingsSchema = z.strictObject({
   enabled: z.boolean(), providers: z.array(aiProviderSchema).max(16), presets: z.array(aiPresetSchema).max(64),
   defaultPresetId: name.optional(),
-  grants: z.array(aiGrantSchema).max(1000), deniedUserIds: z.array(positiveId).max(1000).refine(unique), limits: aiLimitsSchema,
+  grants: z.array(aiGrantSchema).max(1000), limits: aiLimitsSchema,
   search: z.strictObject({
     enabled: z.boolean(),
     engine: aiSearchEngineSchema.optional(),
@@ -294,7 +294,7 @@ export function aiInteractiveBudget(): AiBudget {
   return { maxToolCalls: 24, maxDurationMs: 120_000 };
 }
 export function aiDefaults(): AiSettings {
-  return { enabled: false, providers: [], presets: [], grants: [], deniedUserIds: [], limits: {
+  return { enabled: false, providers: [], presets: [], grants: [], limits: {
     maxConcurrentRuns: 1, maxQueuedRuns: 8, maxConversationsPerScope: 100, maxTurnsPerConversation: 10_000,
     maxStorageBytes: 67_108_864, dailyRuns: 0,
   } };
@@ -381,7 +381,7 @@ export const aiCredentialChangeSchema = z.discriminatedUnion('operation', [
   z.strictObject({ operation: z.literal('delete'), ref: aiCredentialRefSchema }),
 ]);
 export type AiCredentialChange = z.infer<typeof aiCredentialChangeSchema>;
-export const aiSafeStatusSchema = z.strictObject({ available: z.boolean(), schemaVersion: z.literal(2),
+export const aiSafeStatusSchema = z.strictObject({ available: z.boolean(), schemaVersion: z.literal(3),
   conversations: integer, turns: integer, memories: integer, pendingRuns: integer, records: integer,
   storageBytes: integer,
 });

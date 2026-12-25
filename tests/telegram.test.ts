@@ -274,6 +274,14 @@ describe('offline Telegram admission and commands', () => {
     expect(markdown).not.toContain('/shuo');
     for (const command of ['/ai', '/chats', '/memory', '/tasks']) expect(markdown).toContain(command);
     expect(markdown).not.toMatch(/^\/\w+/m);
+
+    await f.bot.handleUpdate(message('/help', { user: 10, chat: 10 }));
+    const guestHelp = (f.sent().at(-1)!.payload.rich_message as { markdown: string }).markdown;
+    expect(guestHelp).not.toContain('/emby');
+    expect(guestHelp).not.toContain('/addgroup');
+    expect(guestHelp).not.toContain('/mod');
+    expect(guestHelp).toContain('/webui');
+    expect(guestHelp).toContain('/contact');
     expect(markdown).toContain('御坂ゼロ');
     expect(markdown).not.toContain('Untrusted');
     expect(rich.payload).not.toHaveProperty('parse_mode');

@@ -15,6 +15,7 @@ import {
   type AiTurn, type AiTurnInput,
 } from '../../shared/schemas/ai.js';
 import { AppError } from '../errors.js';
+import { migrateAiSettingsRaw } from '../migrations.js';
 import { detectHardwareProfile } from '../resources.js';
 import { AiCipher, type AiCredentialBackend } from './vault.js';
 import { aiPersonalSetupSchema, type AiPersonalSetup } from '../../shared/schemas/ai-admin.js';
@@ -274,7 +275,7 @@ export class AiStore implements AiCredentialBackend {
         CREATE INDEX entries_due ON entries(scope,kind,state,due_at,sequence);
         CREATE INDEX entries_scheduler ON entries(kind,state,due_at,sequence);
         CREATE INDEX entries_usage ON entries(kind,parent);
-        PRAGMA user_version=2;`);
+        PRAGMA user_version=3;`);
       try {
         this.#db.prepare('INSERT INTO meta VALUES(1,?,?)').run(this.#databaseId, this.#cipher.seal('misaka-ai-key-check', this.#databaseId, 'key-check'));
         this.#db.prepare('INSERT INTO settings VALUES(1,0,?)').run(this.#cipher.seal(serialize(aiDefaults()), this.#databaseId, 'settings:0'));
@@ -282,18 +283,40 @@ export class AiStore implements AiCredentialBackend {
       } catch (error) { if (this.#db.isTransaction) this.#db.exec('ROLLBACK'); throw error; }
     }
     const version = this.#db.prepare('PRAGMA user_version').get()?.user_version;
-    if (version !== 2) throw new AppError('STORAGE_ERROR');
+    if (version !== 2 && version !== 3) throw new AppError('STORAGE_ERROR');
     const meta = this.#db.prepare('SELECT * FROM meta WHERE id=1').get();
     if (!meta || typeof meta.database_id !== 'string' || typeof meta.key_check !== 'string') throw new AppError('STORAGE_ERROR');
     this.#databaseId = meta.database_id;
     if (this.#cipher.open(meta.key_check, this.#databaseId, 'key-check') !== 'misaka-ai-key-check') throw new AppError('STORAGE_ERROR');
     if (this.#db.prepare('PRAGMA quick_check').get()?.quick_check !== 'ok') throw new AppError('STORAGE_ERROR');
+    if (version === 2) this.migrateV2ToV3();
     this.getSettings();
 
     for (const row of this.#db.prepare('SELECT * FROM entries ORDER BY sequence').iterate()) this.verifyRow(row);
 
     this.#db.exec('PRAGMA locking_mode=EXCLUSIVE; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA secure_delete=ON; PRAGMA wal_autocheckpoint=128; PRAGMA journal_size_limit=1048576;');
     this.setPageLimit(this.getSettings().settings.limits.maxStorageBytes);
+  }
+
+  private migrateV2ToV3(): void {
+    this.#db.exec('BEGIN IMMEDIATE');
+    try {
+      const row = this.#db.prepare('SELECT revision,ciphertext FROM settings WHERE id=1').get();
+      if (!row || typeof row.ciphertext !== 'string') throw new AppError('STORAGE_ERROR');
+      const revision = parse(number, row.revision, 'STORAGE_ERROR');
+      const raw = JSON.parse(this.#cipher.open(row.ciphertext, this.#databaseId, `settings:${revision}`));
+      const migrated = migrateAiSettingsRaw(raw);
+      const valid = parse(aiSettingsSchema, migrated.value, 'STORAGE_ERROR');
+      if (migrated.changed) {
+        this.#db.prepare('UPDATE settings SET ciphertext=? WHERE id=1 AND revision=?')
+          .run(this.#cipher.seal(serialize(valid, 262_144), this.#databaseId, `settings:${revision}`), revision);
+      }
+      this.#db.exec('PRAGMA user_version=3');
+      this.#db.exec('COMMIT');
+    } catch {
+      if (this.#db.isTransaction) this.#db.exec('ROLLBACK');
+      throw new AppError('STORAGE_ERROR');
+    }
   }
 
   private setPageLimit(bytes: number): void {
@@ -522,7 +545,6 @@ export class AiStore implements AiCredentialBackend {
     return this.transaction(() => {
       const current = this.getSettings();
       if (current.revision !== valid.revision) throw new AppError('CONFLICT');
-      if (current.settings.deniedUserIds.includes(ownerId)) throw new AppError('FORBIDDEN');
       if (current.settings.enabled || current.settings.providers.length || current.settings.presets.length || current.settings.grants.length) throw new AppError('CONFLICT');
       const suffix = randomUUID(); const providerId = `personal-${suffix}`; const presetId = `text-${suffix}`;
       const ref = `vault:personal-${suffix}`;
@@ -1421,7 +1443,7 @@ export class AiStore implements AiCredentialBackend {
       count(CASE WHEN kind IN ('artifact','automation','outbox','receipt') THEN 1 END) AS records FROM entries`).get()!;
     const pages = Number(this.statement('PRAGMA page_count').get()!.page_count);
     const bytes = Number(this.statement('PRAGMA page_size').get()!.page_size);
-    return parse(aiSafeStatusSchema, { available: true, schemaVersion: 2, ...counts, storageBytes: pages * bytes }, 'STORAGE_ERROR');
+    return parse(aiSafeStatusSchema, { available: true, schemaVersion: 3, ...counts, storageBytes: pages * bytes }, 'STORAGE_ERROR');
   }
 
   sealModuleSecret(plaintext: string, owner: string, purpose: string): string {
@@ -1465,7 +1487,7 @@ export class AiStore implements AiCredentialBackend {
   }
 
   importBackup(payload: BackupAiPayload): void {
-    const validSettings = parse(aiSettingsSchema, payload.settings);
+    const validSettings = parse(aiSettingsSchema, migrateAiSettingsRaw(payload.settings).value);
     serialize(validSettings, 262_144);
     this.transaction(() => {
       const current = this.getSettings();

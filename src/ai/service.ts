@@ -683,15 +683,13 @@ export class AiService implements AiTelegramPort {
         assertGroup(chatId);
         if (!this.options.access.isAllowed(chatId)) throw new AppError('FORBIDDEN');
         const data = store(); const snapshot = data.getSettings();
-        if (reporterId !== undefined && (!Number.isSafeInteger(reporterId) || reporterId <= 0 || reporterId === botId
-          || snapshot.settings.deniedUserIds.includes(reporterId))) throw new AppError('FORBIDDEN');
+        if (reporterId !== undefined && (!Number.isSafeInteger(reporterId) || reporterId <= 0 || reporterId === botId)) throw new AppError('FORBIDDEN');
         const selected = selectAiAudience('group', chatId, snapshot, this.options.access, this.now());
         if (!selected.preset.inputCapabilities.includes('text')) throw new AppError('AI_INPUT_DISABLED');
         if (!selected.preset.outputCapabilities.includes('text')) throw new AppError('AI_OUTPUT_UNSUPPORTED');
         if (!this.vault?.state('instance', selected.provider.credentialRef).hasValue) throw new AppError('AI_PROVIDER_AUTH');
         const keys = ['enabled', 'limits', 'defaultPresetId', `preset:${selected.preset.id}`,
-          `provider:${selected.provider.id}`, `credential:${selected.provider.credentialRef}`,
-          ...(reporterId === undefined ? [] : [`denied:${reporterId}`])];
+          `provider:${selected.provider.id}`, `credential:${selected.provider.credentialRef}`];
         const policyKey = createHash('sha256').update(JSON.stringify([data.policyPartsKey(keys), this.options.access.groupRevision?.(chatId) ?? null])).digest('hex');
         return { ...selected, policyKey };
       },
@@ -793,7 +791,7 @@ export class AiService implements AiTelegramPort {
       ]),
       ...(snapshot.settings.envVars ?? []).map(item => item.credentialRef)])];
     return { ...snapshot, credentials: this.vault ? refs.map(ref => this.vault!.state('instance', ref)) : [],
-      status: this.store?.safeStatus() ?? { available: false, schemaVersion: 2, conversations: 0, turns: 0, memories: 0,
+      status: this.store?.safeStatus() ?? { available: false, schemaVersion: 3, conversations: 0, turns: 0, memories: 0,
         pendingRuns: 0, records: 0, storageBytes: 0 } };
   }
 

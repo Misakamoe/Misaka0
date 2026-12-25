@@ -104,9 +104,13 @@
   },
   "help": {
     "intro": "**御坂ゼロ**\n\nMisaka Network AI, RSS, FX, weather, sticker conversion, subconv, relay, Judgment moderation, Emby, image search, and reminders.\nUse /commands for the full list.",
-    "table": "**Commands**\n\n| Feature | Commands |\n| --- | --- |\n| All commands | /commands |\n| Language | DM /settings |\n| Misaka Network AI | /ai, /chats, /memory, /tasks |\n| RSS / Remind | /rss, /remind |\n| FX / Weather | /rate, /weather, /forecast |\n| Stickers | Send a sticker or pack link in DM |\n| Subconv / Relay | DM /subconv, /contact |\n| Emby / Sauce | /emby, /sauce |\n| Judgment | Group /mod, /report, /warn, /mute |",
-    "details": "**Notes**\n\n- Common tools work directly in private chat.\n- Authorize a group with /addgroup first, then use /ai, @mention, or reply.",
-    "adminPrivate": "**Admin**\n\n/webui · /stats · /addgroup · /listgroups · /alias · /contact · /shuo",
+    "guestIntro": "**御坂ゼロ**\n\nMisaka Network AI, RSS, FX, weather, sticker conversion, subconv, image search, relay, and reminders.\nUse /commands for the full list.",
+    "table": "**Commands**\n\n| Feature | Commands |\n| --- | --- |\n| All commands | /commands |\n| Settings / WebUI | DM /settings, /webui |\n| Misaka Network AI | /ai, /chats, /memory, /tasks |\n| RSS / Remind | /rss, /remind |\n| FX / Weather | /rate, /weather, /forecast |\n| Stickers | Send a sticker or pack link in DM |\n| Subconv / Relay | DM /subconv, /contact |\n| Emby / Sauce | /emby, /sauce |\n| Judgment | Group /mod, /report, /warn, /mute |",
+    "guestTable": "**Commands**\n\n| Feature | Commands |\n| --- | --- |\n| All commands | /commands |\n| Settings / WebUI | /settings, /webui |\n| Misaka Network AI | /ai, /chats, /memory, /tasks |\n| RSS / Remind | /rss, /remind |\n| FX / Weather | /rate, /weather, /forecast |\n| Stickers | Send a sticker or pack link |\n| Subconv / Relay | /subconv, /contact |\n| Image Search | /sauce |",
+    "details": "**Notes**\n\n- Common tools work directly in private chat; use /webui to manage data and settings.\n- Authorize a group with /addgroup first, then use /ai, @mention, or reply.",
+    "guestDetails": "**Notes**\n\n- Common tools work directly in private chat; use /webui to manage your personal data.\n- Send /contact to reach the admin or request private AI access.",
+    "groupDetails": "**Notes**\n\n- Use /ai, @mention, or reply directly in authorized groups.\n- Open DM for personal tools and use /webui to manage your personal data.",
+    "adminPrivate": "**Admin**\n\n/stats · /logs · /addgroup · /listgroups · /alias · /emby · /mail · /shuo",
     "adminGroup": "**Group setup**\n\nSend /addgroup to authorize this group, then open /mod.",
     "githubStar": "**GitHub**\n[Misakamoe/Misaka0](https://github.com/Misakamoe/Misaka0)"
   },

@@ -17,6 +17,7 @@
     "test": "vitest run",
     "build": "tsc -p tsconfig.build.json && npm run build --workspace webui",
     "start": "node dist/src/index.js",
+    "migrate": "node dist/src/migrate-cli.js",
     "verify:dist": "node scripts/verify-dist.mjs"
   },
   "dependencies": {

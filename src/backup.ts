@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes, scrypt, type ScryptOptio
 import { copyFile, mkdir, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
+import { migrateAiSettingsRaw } from './migrations.js';
 import {
   backupArchiveInputSchema,
   backupEnvelopeSchema,
@@ -262,6 +263,12 @@ async function openBackupArchive(archiveText: string, passphrase: string): Promi
     decoded = JSON.parse(jsonText);
   } catch {
     throw new AppError('INVALID_INPUT');
+  }
+  if (decoded && typeof decoded === 'object' && !Array.isArray(decoded)) {
+    const obj = decoded as { ai?: { settings?: unknown } };
+    if (obj.ai && typeof obj.ai === 'object' && !Array.isArray(obj.ai) && obj.ai.settings !== undefined) {
+      obj.ai = { ...obj.ai, settings: migrateAiSettingsRaw(obj.ai.settings).value };
+    }
   }
   const payload = backupPayloadSchema.safeParse(decoded);
   if (!payload.success) throw new AppError('INVALID_INPUT');

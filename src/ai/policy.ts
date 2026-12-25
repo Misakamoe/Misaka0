@@ -46,7 +46,6 @@ export function aiPolicyParts(settings: AiSettings): Map<string, unknown> {
     ['conversationsMode', settings.conversations?.mode ?? 'rolling'],
     ['crossSessionTools', Boolean(settings.conversations?.crossSessionTools)],
     ['allowConfigWrite', Boolean(settings.tools?.allowConfigWrite)]]);
-  for (const id of settings.deniedUserIds) parts.set(`denied:${id}`, true);
   for (const grant of settings.grants) parts.set(`grant:${grant.kind}:${grant.subjectId}`, grant);
   for (const [kind, values] of [['provider', settings.providers], ['preset', settings.presets], ['skill', settings.skills ?? []],
     ['mcp', settings.mcp ?? []]] as const) {
@@ -59,7 +58,7 @@ export function aiPolicyParts(settings: AiSettings): Map<string, unknown> {
 export function aiPolicyDependencies(context: Pick<InvocationContext, 'actorId' | 'botId' | 'chat'>, settings: AiSettings, actionId = ''): string[] {
   const kind = context.chat.type === 'private' ? 'private' : 'group';
   const subject = kind === 'private' ? context.actorId : context.chat.id;
-  const keys = ['enabled', `denied:${context.actorId}`];
+  const keys = ['enabled'];
 
   if (/^ai\.(?:conversations\.|memory\.(?:delete|list)$)/.test(actionId)) return keys;
   keys.push('limits');
@@ -134,7 +133,6 @@ export function selectAi(context: InvocationContext, snapshot: AiSettingsSnapsho
   throwIfAborted(context.signal);
   const settings = snapshot.settings;
   if (!settings.enabled) throw new AppError('AI_DISABLED');
-  if (settings.deniedUserIds.includes(context.actorId)) throw new AppError('FORBIDDEN');
   const kind = context.chat.type === 'private' ? 'private' : 'group';
   const subject = kind === 'private' ? context.actorId : context.chat.id;
   const selected = selectAiAudience(kind, subject, snapshot, access, now);

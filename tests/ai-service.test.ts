@@ -288,12 +288,12 @@ describe('real AI service and Action executor boundary', () => {
     const pending = await f.executor.execute(alice(), 'ai.fixture.review', {});
     if (pending.status !== 'pending_confirmation') throw new Error('Missing fixture approval');
     const before = f.store.getSettings();
-    f.store.updateSettings({ ...before.settings, deniedUserIds: [5] }, before.revision);
+    f.store.updateSettings({ ...before.settings, grants: [...before.settings.grants, { id: 'other-private', kind: 'private', subjectId: 999 }] }, before.revision);
     expect(await f.executor.confirm(alice(), pending.confirmation.token)).toMatchObject({ status: 'succeeded' });
     const affected = await f.executor.execute(alice(), 'ai.fixture.review', {});
     if (affected.status !== 'pending_confirmation') throw new Error('Missing fixture approval');
     f.store.changeCredential('instance', { operation: 'replace', ref: 'vault:unrelated', value: 'isolated-test-value' }, before.revision + 1);
-    f.store.updateSettings({ ...before.settings, deniedUserIds: [3] }, before.revision + 2);
+    f.store.updateSettings({ ...before.settings, grants: before.settings.grants.filter(item => item.subjectId !== 3) }, before.revision + 2);
     expect(await f.executor.confirm(alice(), affected.confirmation.token)).toMatchObject({ error: { code: 'CONFIRMATION_EXPIRED' } });
   });
 
@@ -569,9 +569,8 @@ describe('real AI service and Action executor boundary', () => {
     expect(f.delivery.completed).toHaveBeenCalledWith(expect.anything(), 'Final answer after budget limit notice.', expect.any(AbortSignal));
   });
 
-  it.each(['default-off', 'denied', 'missing-grant', 'expired-grant', 'provider-disabled', 'group-revoked'] as const)('prevents provider work for %s', async kind => {
+  it.each(['default-off', 'missing-grant', 'expired-grant', 'provider-disabled', 'group-revoked'] as const)('prevents provider work for %s', async kind => {
     const selected = kind === 'default-off' ? aiDefaults() : settings();
-    if (kind === 'denied') selected.deniedUserIds = [3];
     if (kind === 'missing-grant') selected.grants = selected.grants.filter(item => item.subjectId !== 3);
     if (kind === 'expired-grant') selected.grants.find(item => item.subjectId === 3)!.expiresAt = '2000-01-01T00:00:00.000Z';
     if (kind === 'provider-disabled') selected.providers[0]!.enabled = false;
@@ -672,7 +671,7 @@ describe('AI approvals and uncertain outcomes', () => {
     f.generate.mockImplementation(async request => calls(request, [{ action: 'fixture.write' }]));
     const ticket = await start(f); await settled(f, ticket.runId, alice(), 'waiting-approval');
     const confirmation = f.delivery.approval.mock.calls[0]![1]; const snapshot = f.store.getSettings();
-    f.store.updateSettings({ ...snapshot.settings, deniedUserIds: [3] }, snapshot.revision);
+    f.store.updateSettings({ ...snapshot.settings, grants: snapshot.settings.grants.filter(item => item.subjectId !== 3) }, snapshot.revision);
     expect(await f.executor.execute(alice(), 'ai.run.confirm', { runId: ticket.runId, token: confirmation.token })).toHaveProperty('error');
     expect(await f.executor.confirm(alice(), confirmation.token)).toHaveProperty('error'); expect(native).not.toHaveBeenCalled();
     expect(f.ai.runView(alice(), ticket.runId)).toMatchObject({ state: 'waiting-approval' });
