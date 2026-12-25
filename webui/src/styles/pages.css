@@ -1328,7 +1328,6 @@ dialog::backdrop {
     display: flex;
     overflow-x: auto;
     overflow-y: hidden;
-    scroll-snap-type: x mandatory;
     overscroll-behavior-x: contain;
     scrollbar-width: none;
   }
@@ -1340,8 +1339,6 @@ dialog::backdrop {
     height: 100%;
     overflow-y: auto;
     overflow-x: hidden;
-    scroll-snap-align: start;
-    scroll-snap-stop: always;
     overscroll-behavior-y: none;
     scroll-padding-block: 16px calc(86px + var(--safe-bottom));
   }
@@ -1603,18 +1600,6 @@ dialog::backdrop {
 @keyframes fab-spin {
   to { transform: rotate(360deg); }
 }
-@keyframes slide-in-next {
-  from { transform: translate3d(32px, 0, 0); }
-  to { transform: none; }
-}
-@keyframes slide-in-prev {
-  from { transform: translate3d(-32px, 0, 0); }
-  to { transform: none; }
-}
-@keyframes subpage-enter {
-  from { transform: translate3d(24px, 0, 0); }
-  to { transform: none; }
-}
 
 @media (prefers-reduced-motion: no-preference) {
   button, .button, input, select, textarea, .module-card, .ai-card, .brand-mark {
@@ -1646,77 +1631,6 @@ dialog::backdrop {
   }
   .skeleton-line {
     animation: skeleton-shimmer 1.6s ease-in-out infinite;
-  }
-  .subpage-header {
-    animation: subpage-enter .2s cubic-bezier(.22, 1, .36, 1) backwards;
-  }
-  .page-slide[data-slide='next'] :is(
-    .bento-card,
-    .telemetry-card,
-    .authorize-form,
-    .section-tools,
-    .pagination,
-    .empty-state,
-    .ai-overview,
-    .ai-tabs,
-    .ai-model-switch,
-    .ai-form-card,
-    .ai-tool-picker,
-    .ai-conv-toolbar,
-    .ai-tool-scope,
-    .module-card,
-    .preferences-form,
-    .skeleton-card,
-    .subpage-header,
-    .ai-panel > h2,
-    .ai-panel > .help,
-    .ai-panel > .ai-form-grid,
-    .ai-panel > form > .ai-form-grid
-  ),
-  .page-slide[data-slide='next'] .ai-card:not(.ai-form-card .ai-card) {
-    animation: slide-in-next .22s cubic-bezier(.22, 1, .36, 1) backwards;
-  }
-  .page-slide[data-slide='prev'] :is(
-    .bento-card,
-    .telemetry-card,
-    .authorize-form,
-    .section-tools,
-    .pagination,
-    .empty-state,
-    .ai-overview,
-    .ai-tabs,
-    .ai-model-switch,
-    .ai-form-card,
-    .ai-tool-picker,
-    .ai-conv-toolbar,
-    .ai-tool-scope,
-    .module-card,
-    .preferences-form,
-    .skeleton-card,
-    .subpage-header,
-    .ai-panel > h2,
-    .ai-panel > .help,
-    .ai-panel > .ai-form-grid,
-    .ai-panel > form > .ai-form-grid
-  ),
-  .page-slide[data-slide='prev'] .ai-card:not(.ai-form-card .ai-card) {
-    animation: slide-in-prev .22s cubic-bezier(.22, 1, .36, 1) backwards;
-  }
-  @media (min-width: 801px) {
-    .page-slide[data-slide='next'] .table-scroll {
-      animation: slide-in-next .22s cubic-bezier(.22, 1, .36, 1) backwards;
-    }
-    .page-slide[data-slide='prev'] .table-scroll {
-      animation: slide-in-prev .22s cubic-bezier(.22, 1, .36, 1) backwards;
-    }
-  }
-  @media (max-width: 800px) {
-    .page-slide[data-slide='next'] .table-scroll tr {
-      animation: slide-in-next .22s cubic-bezier(.22, 1, .36, 1) backwards;
-    }
-    .page-slide[data-slide='prev'] .table-scroll tr {
-      animation: slide-in-prev .22s cubic-bezier(.22, 1, .36, 1) backwards;
-    }
   }
   @media (max-width: 800px) {
     dialog[open] {

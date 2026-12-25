@@ -40,7 +40,6 @@ function NavIcon({ page }: { page: Page }) {
 }
 
 type Page = 'status' | 'groups' | 'ai' | 'modules' | 'settings';
-type SlideDir = 'none' | 'next' | 'prev';
 type PendingDestination =
   | { kind: 'subpage-back' }
   | { kind: 'route'; page: Page; moduleId?: string; aiTab?: AiTab };
@@ -128,7 +127,6 @@ export function App() {
   const [dirtyMap, setDirtyMap] = useState<Partial<Record<Page, boolean>>>({});
   const [mountedPages, setMountedPages] = useState<ReadonlySet<Page>>(() => initialMountedPages(readRoute().page));
   const [destination, setDestination] = useState<PendingDestination>();
-  const [slideDir, setSlideDir] = useState<SlideDir>('none');
   const [logout, setLogout] = useState(false);
   const [busy, setBusy] = useState(false);
   const subpageBack = useSubpageBackController();
@@ -137,10 +135,9 @@ export function App() {
   const pagerRef = useRef<HTMLDivElement | null>(null);
   const pageRef = useRef<Page>(page);
   pageRef.current = page;
-  const pagerProgrammaticRef = useRef<number | null>(null);
-  const pagerScrollTimerRef = useRef<number | undefined>(undefined);
   const dirty = Boolean(dirtyMap[page]);
-  const pagerLocked = dirty || subpageBack.hasHandler || (page === 'modules' && Boolean(moduleId));
+  const inSubpage = subpageBack.hasHandler || (page === 'modules' && Boolean(moduleId));
+  const pagerLocked = dirty || inSubpage;
   useTheme();
 
   const dirtySetters = useMemo(() => {
@@ -173,24 +170,14 @@ export function App() {
     };
   }, []);
 
-  const scrollPagerTo = useCallback((target: Page, behavior: ScrollBehavior = 'smooth') => {
+  const scrollPagerTo = useCallback((target: Page) => {
     const el = pagerRef.current;
     if (!el) return;
     const idx = pages.indexOf(target);
     if (idx < 0) return;
     const left = idx * el.clientWidth;
     if (Math.abs(el.scrollLeft - left) < 2) return;
-    if (behavior === 'smooth') {
-      pagerProgrammaticRef.current = idx;
-      if (pagerScrollTimerRef.current !== undefined) window.clearTimeout(pagerScrollTimerRef.current);
-      pagerScrollTimerRef.current = window.setTimeout(() => {
-        pagerProgrammaticRef.current = null;
-        pagerScrollTimerRef.current = undefined;
-      }, 460);
-    } else {
-      pagerProgrammaticRef.current = null;
-    }
-    el.scrollTo({ left, behavior });
+    el.scrollLeft = left;
   }, []);
 
   useEffect(() => {
@@ -208,15 +195,20 @@ export function App() {
 
   useEffect(() => {
     if (!mobilePager || auth.state !== 'authenticated') return;
-    const align = () => scrollPagerTo(pageRef.current, 'instant');
+    const align = () => scrollPagerTo(pageRef.current);
     align();
     window.addEventListener('resize', align);
     return () => window.removeEventListener('resize', align);
   }, [mobilePager, auth.state, scrollPagerTo]);
 
-  useEffect(() => () => {
-    if (pagerScrollTimerRef.current !== undefined) window.clearTimeout(pagerScrollTimerRef.current);
-  }, []);
+  useEffect(() => {
+    if (auth.state !== 'authenticated') return;
+    const timer = window.setTimeout(() => {
+      void import('./AiAdminPage').catch(() => undefined);
+      void import('./ModuleConfigPage').catch(() => undefined);
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [auth.state]);
 
   useEffect(() => {
     const authError = errorCodeSchema.safeParse(new URL(window.location.href).searchParams.get('auth_error'));
@@ -274,22 +266,18 @@ export function App() {
 
   function openModule(id: string) {
     modulesScrollY.current = getScrollTop();
-    setSlideDir('next');
     setModuleId(id);
     writeRoute('modules', id);
     scrollToTop(0, 'instant');
   }
 
-  function navigate(next: Page, dir?: SlideDir) {
+  function navigate(next: Page) {
     if (next === page && !moduleId) return;
     if (dirty) { setDestination({ kind: 'route', page: next, aiTab: next === 'ai' ? 'models' : undefined }); return; }
-    const fromIdx = pages.indexOf(page);
-    const toIdx = pages.indexOf(next);
-    setSlideDir(dir ?? (moduleId ? 'prev' : toIdx > fromIdx ? 'next' : toIdx < fromIdx ? 'prev' : 'none'));
     setPage(next); setModuleId(undefined);
     if (next === 'ai') setAiTab('models');
     writeRoute(next, undefined, false, next === 'ai' ? 'models' : undefined);
-    if (mobilePager) window.requestAnimationFrame(() => scrollPagerTo(next, 'smooth'));
+    if (mobilePager) window.requestAnimationFrame(() => scrollPagerTo(next));
   }
 
   function handleBack() {
@@ -307,10 +295,9 @@ export function App() {
       setDestination({ kind: 'route', page: next });
       return;
     }
-    setSlideDir('prev');
     setPage(next); setModuleId(undefined); setAiTab('models');
     writeRoute(next);
-    if (mobilePager && next !== page) window.requestAnimationFrame(() => scrollPagerTo(next, 'smooth'));
+    if (mobilePager && next !== page) window.requestAnimationFrame(() => scrollPagerTo(next));
   }
 
   useEffect(() => {
@@ -321,11 +308,10 @@ export function App() {
         writeRoute(page, moduleId, true, aiTab);
         return;
       }
-      setSlideDir('prev');
       setPage(route.page);
       setModuleId(route.moduleId);
       setAiTab(route.aiTab);
-      if (mobilePager) scrollPagerTo(route.page, 'smooth');
+      if (mobilePager) scrollPagerTo(route.page);
     }
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -344,40 +330,30 @@ export function App() {
     if (auth.state !== 'authenticated') return;
     function onSwipe(event: Event) {
       const direction = (event as CustomEvent<'left' | 'right'>).detail;
-      const inSubpage = subpageBack.hasHandler || (page === 'modules' && Boolean(moduleId));
       if (inSubpage) {
         if (direction === 'right') backRef.current();
         return;
       }
       if (mobilePager) return;
       const idx = pages.indexOf(page);
-      if (direction === 'left' && idx < pages.length - 1) navigateRef.current(pages[idx + 1]!, 'next');
-      else if (direction === 'right' && idx > 0) navigateRef.current(pages[idx - 1]!, 'prev');
+      if (direction === 'left' && idx < pages.length - 1) navigateRef.current(pages[idx + 1]!);
+      else if (direction === 'right' && idx > 0) navigateRef.current(pages[idx - 1]!);
+    }
+    function onPagerTarget(event: Event) {
+      const idx = (event as CustomEvent<number>).detail;
+      const nextPage = pages[idx];
+      if (nextPage && nextPage !== pageRef.current) {
+        setPage(nextPage);
+        writeRoute(nextPage, undefined, true, nextPage === 'ai' ? aiTab : undefined);
+      }
     }
     window.addEventListener('misaka:swipe', onSwipe);
-    return () => window.removeEventListener('misaka:swipe', onSwipe);
-  }, [auth.state, page, moduleId, subpageBack.hasHandler, mobilePager]);
-
-  function onPagerScroll() {
-    const el = pagerRef.current;
-    if (!el || el.clientWidth <= 0) return;
-    const idx = Math.max(0, Math.min(pages.length - 1, Math.round(el.scrollLeft / el.clientWidth)));
-    if (pagerProgrammaticRef.current !== null) {
-      if (idx === pagerProgrammaticRef.current && Math.abs(el.scrollLeft - idx * el.clientWidth) < 2) {
-        pagerProgrammaticRef.current = null;
-        if (pagerScrollTimerRef.current !== undefined) {
-          window.clearTimeout(pagerScrollTimerRef.current);
-          pagerScrollTimerRef.current = undefined;
-        }
-      }
-      return;
-    }
-    const nextPage = pages[idx];
-    if (nextPage && nextPage !== page) {
-      setPage(nextPage);
-      writeRoute(nextPage, undefined, true, nextPage === 'ai' ? aiTab : undefined);
-    }
-  }
+    window.addEventListener('misaka:pager-target', onPagerTarget);
+    return () => {
+      window.removeEventListener('misaka:swipe', onSwipe);
+      window.removeEventListener('misaka:pager-target', onPagerTarget);
+    };
+  }, [auth.state, page, aiTab, inSubpage, mobilePager]);
 
   useEffect(() => {
     if (!telegram) return;
@@ -420,7 +396,7 @@ export function App() {
         className="pager-viewport"
         ref={pagerRef}
         data-locked={pagerLocked ? 'true' : undefined}
-        onScroll={onPagerScroll}
+        data-subpage={inSubpage ? 'true' : undefined}
       >
         {pages.map(item => {
           const isCurrent = page === item;
@@ -441,9 +417,7 @@ export function App() {
                       {item === 'settings' && <SettingsPage onDirty={dirtySetters.settings} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} onSaved={(preference) => { setAuth({ state: 'authenticated', me: { ...auth.me, ...preference } }); void setLocale(preference.resolvedLanguage); }} />}
                       {item === 'ai' && <Suspense fallback={<LoadingSkeleton />}><AiAdminPage initialTab={aiTab} onTabChange={next => { setAiTab(next); writeRoute('ai', undefined, false, next); }} onDirty={dirtySetters.ai} clearSensitive={logout || destination !== undefined} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} currentUser={auth.me.user} /></Suspense>}
                       {item === 'modules' && (moduleId ? (
-                        <div key={`module:${moduleId}`} className="page-slide" data-slide="next">
-                          <Suspense fallback={<LoadingSkeleton />}><ModuleConfigPage moduleId={moduleId} onDirty={dirtySetters.modules} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} /></Suspense>
-                        </div>
+                        <Suspense fallback={<LoadingSkeleton />}><ModuleConfigPage moduleId={moduleId} onDirty={dirtySetters.modules} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} /></Suspense>
                       ) : <ModulesPage configure={openModule} restoreScrollY={modulesScrollY.current} onScrollRestored={() => { modulesScrollY.current = 0; }} />)}
                     </>
                   ) : <LoadingSkeleton />}
@@ -471,7 +445,6 @@ export function App() {
         <div className="term-eyebrow mono" aria-hidden="true">{pageHeaders[page]}</div>
         {tgFullscreen && <div className="page-actions page-actions-inline" ref={setToolbar} />}
       </div>
-      <div key={`${page}:${moduleId ?? ''}`} className="page-slide" data-slide={slideDir === 'none' ? undefined : slideDir}>
       {page === 'status' && <StatusPage timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} />}
       {page === 'groups' && <GroupsPage onDirty={dirtySetters.groups} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} />}
       {page === 'settings' && <SettingsPage onDirty={dirtySetters.settings} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} onSaved={(preference) => { setAuth({ state: 'authenticated', me: { ...auth.me, ...preference } }); void setLocale(preference.resolvedLanguage); }} />}
@@ -479,7 +452,6 @@ export function App() {
       {page === 'modules' && (moduleId ? (
         <Suspense fallback={<LoadingSkeleton />}><ModuleConfigPage moduleId={moduleId} onDirty={dirtySetters.modules} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} /></Suspense>
       ) : <ModulesPage configure={openModule} restoreScrollY={modulesScrollY.current} onScrollRestored={() => { modulesScrollY.current = 0; }} />)}
-      </div>
       {!telegram && (subpageBack.hasHandler || (page === 'modules' && Boolean(moduleId))) && <PageActions>
         <button
           type="button"
@@ -504,10 +476,9 @@ export function App() {
         return;
       }
       const nextAiTab = target.page === 'ai' ? (target.aiTab ?? 'models') : 'models';
-      setSlideDir('prev');
       setPage(target.page); setModuleId(target.moduleId); setAiTab(nextAiTab);
       writeRoute(target.page, target.moduleId, false, target.page === 'ai' ? nextAiTab : undefined);
-      if (mobilePager) window.requestAnimationFrame(() => scrollPagerTo(target.page, 'smooth'));
+      if (mobilePager) window.requestAnimationFrame(() => scrollPagerTo(target.page));
     }}><p>{t('state.leaveHelp')}</p></ConfirmDialog>}
     {logout && <ConfirmDialog title={t('auth.logoutTitle')} confirm={t('common:actions.logout')} busy={busy} onCancel={() => setLogout(false)} onConfirm={() => {
       if (busy) return; setBusy(true);
