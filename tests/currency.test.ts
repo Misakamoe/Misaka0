@@ -51,11 +51,42 @@ describe('complete currency aliases and explicit conversion arguments', () => {
     expect(() => parseAmount(input)).toThrow();
   });
   it('preserves legacy crypto aliases and differentiates LUNA from LUNC', () => {
-    expect(cryptoCurrencies.length).toBeGreaterThan(60);
+    expect(cryptoCurrencies.length).toBeGreaterThan(100);
     expect(catalog.resolve('泰达币')[0]).toMatchObject({ code: 'USDT', coinId: 'tether' });
     expect(catalog.resolve('LUNA')[0]!.coinId).not.toBe(catalog.resolve('LUNC')[0]!.coinId);
     expect(catalog.resolve('crypto:AR').map(item => item.code)).toEqual(['AR']);
     expect(catalog.resolve('fiat:ARS').map(item => item.code)).toEqual(['ARS']);
+  });
+  it('covers mainstream crypto assets, fixed CoinGecko IDs, migrated aliases, and localized names without fiat code collisions', () => {
+    const fiatCodes = new Set(codes.map(([code]) => code));
+    const seenCodes = new Set<string>();
+    const seenCoinIds = new Set<string>();
+    for (const item of cryptoCurrencies) {
+      expect(item.code).toMatch(/^[A-Z0-9]{2,10}$/);
+      expect(fiatCodes.has(item.code), item.code).toBe(false);
+      expect(seenCodes.has(item.code), item.code).toBe(false);
+      expect(seenCoinIds.has(item.coinId!), item.coinId).toBe(false);
+      seenCodes.add(item.code);
+      seenCoinIds.add(item.coinId!);
+      expect(catalog.resolve(`crypto:${item.code}`).map(entry => entry.code)).toEqual([item.code]);
+    }
+    expect(catalog.resolve('TON')[0]).toMatchObject({ code: 'TON', coinId: 'the-open-network' });
+    expect(catalog.resolve('GRAM')[0]).toMatchObject({ code: 'TON', coinId: 'the-open-network' });
+    expect(catalog.resolve('MATIC')[0]).toMatchObject({ code: 'POL', coinId: 'polygon-ecosystem-token' });
+    expect(catalog.resolve('FTM')[0]).toMatchObject({ code: 'SONIC', coinId: 'sonic-3' });
+    expect(catalog.resolve('MIOTA')[0]).toMatchObject({ code: 'IOTA', coinId: 'iota' });
+    expect(catalog.resolve('SUSHI')[0]).toMatchObject({ code: 'SUSHI', coinId: 'sushi' });
+    expect(catalog.resolve('COMP')[0]).toMatchObject({ code: 'COMP', coinId: 'compound-governance-token' });
+    expect(catalog.resolve('BTT')[0]).toMatchObject({ code: 'BTT', coinId: 'bittorrent' });
+    expect(catalog.resolve('HYPE')[0]).toMatchObject({ code: 'HYPE', coinId: 'hyperliquid' });
+    expect(catalog.resolve('SUI')[0]).toMatchObject({ code: 'SUI', coinId: 'sui' });
+    expect(catalog.resolve('XAUT')[0]).toMatchObject({ code: 'XAUT', coinId: 'tether-gold' });
+    expect(catalog.parse('1 比特现金 USD')).toEqual({ kind: 'conversion', amount: '1', from: 'BCH', to: 'USD' });
+    expect(catalog.parse('1 ビットコインキャッシュ JPY')).toEqual({ kind: 'conversion', amount: '1', from: 'BCH', to: 'JPY' });
+    expect(catalog.parse('1 イーサリアムクラシック JPY')).toEqual({ kind: 'conversion', amount: '1', from: 'ETC', to: 'JPY' });
+    expect(catalog.parse('100 スイス フラン JPY')).toEqual({ kind: 'conversion', amount: '100', from: 'CHF', to: 'JPY' });
+    expect(catalog.parse('100 スイス JPY')).toEqual({ kind: 'conversion', amount: '100', from: 'CHF', to: 'JPY' });
+    expect(catalog.parse('100 スイ JPY')).toEqual({ kind: 'conversion', amount: '100', from: 'SUI', to: 'JPY' });
   });
   it.each(['100日元是多少人民币', 'How much is 100 yen in yuan?', '日本100换中国', '100円は何人民元', '100 USD to EUR'])('does not interpret conversion sentences: %s', query => {
     expect(() => catalog.parse(query)).toThrow();
