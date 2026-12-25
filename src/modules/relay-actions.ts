@@ -1,6 +1,6 @@
 import { emptyInputSchema } from '../../shared/schemas/index.js';
 import {
-  relayCancelResultSchema, relayContactInputSchema, relayContactListSchema, relayContactSchema, relayContactStatusSchema,
+  relayBlockedListSchema, relayBlockUserInputSchema, relayCancelResultSchema, relayContactInputSchema, relayContactListSchema, relayContactSchema, relayContactStatusSchema,
   relayHistoryInputSchema, relayHistorySchema, relayListInputSchema, relayMutationInputSchema, relayOwnerContactSchema,
   relaySendResultSchema, relaySettingsInputSchema, relaySettingsSchema, relaySourceInputSchema,
 } from '../../shared/schemas/relay.js';
@@ -26,11 +26,18 @@ export function registerRelayActions(executor: Pick<ActionExecutor, 'register'>,
     execute: (_input, context) => service.status(context) });
   executor.register({ ...common, id: 'relay.contact.request', input: relaySourceInputSchema, output: relayContactSchema, effect: 'personal_write',
     execute: (input, context) => service.request(context, input.source) });
-  for (const operation of ['accept', 'decline', 'close', 'block'] as const) {
-    executor.register({ ...(operation === 'close' ? common : owner), id: `relay.contact.${operation}`,
+  executor.register({ ...owner, sources: ['telegram', 'http'], id: 'relay.blocked.list', input: emptyInputSchema, output: relayBlockedListSchema, effect: 'read',
+    execute: (_input, context) => service.listBlocked(context) });
+  executor.register({ ...owner, sources: ['telegram', 'http'], id: 'relay.contact.block_user', input: relayBlockUserInputSchema, output: relayOwnerContactSchema, effect: 'personal_write',
+    execute: (input, context) => service.blockUser(context, input) });
+  for (const operation of ['accept', 'decline', 'close', 'block', 'unblock'] as const) {
+    const sources = operation === 'block' || operation === 'unblock' ? (['telegram', 'http'] as const) : (['telegram'] as const);
+    executor.register({ ...(operation === 'close' ? common : owner), sources, id: `relay.contact.${operation}`,
       input: relayMutationInputSchema, output: relayContactSchema, effect: 'personal_write',
       execute: (input, context) => service.change(context, operation, input) });
   }
+  executor.register({ ...owner, id: 'relay.contact.focus', input: relayMutationInputSchema, output: relayContactSchema, effect: 'personal_write',
+    execute: (input, context) => service.focusContact(context, input) });
   executor.register({ ...common, id: 'relay.contact.resume', input: relayMutationInputSchema, output: relayContactSchema, effect: 'personal_write',
     execute: (input, context) => service.resume(context, input) });
   executor.register({ ...common, id: 'relay.send', input: relaySourceInputSchema, output: relaySendResultSchema, effect: 'personal_write',

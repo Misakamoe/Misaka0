@@ -13,7 +13,7 @@ import type { ConfigurationService } from '../configuration.js';
 import { translator } from '../i18n.js';
 import type { EmbyService } from '../modules/emby.js';
 import { telegramSignal } from './effects.js';
-import { usageContent } from './rich.js';
+import { noticeBlock, usageContent } from './rich.js';
 import { anonymousSenderOf, effectiveActorId, messageTopicId, sessionKey } from './session.js';
 
 type RichContent = Parameters<Bot['api']['sendRichMessage']>[1];
@@ -30,10 +30,8 @@ interface EmbyPanelState {
     seasons: number[];
     selected: Set<number>;
   };
-  expiresAt: number;
 }
 
-const PANEL_TTL_MS = 15 * 60_000;
 const MAX_PANELS = 128;
 
 export function createEmbyTelegramAdapter(bot: Bot, deps: {
@@ -45,8 +43,6 @@ export function createEmbyTelegramAdapter(bot: Bot, deps: {
   const panels = new Map<string, EmbyPanelState>();
 
   function prune(): void {
-    const now = Date.now();
-    for (const [id, p] of panels) if (p.expiresAt <= now) panels.delete(id);
     while (panels.size > MAX_PANELS) {
       const oldest = panels.keys().next().value;
       if (oldest) panels.delete(oldest);
@@ -267,7 +263,6 @@ export function createEmbyTelegramAdapter(bot: Bot, deps: {
       threadId: inv.chat.threadId,
       items,
       index: 0,
-      expiresAt: Date.now() + PANEL_TTL_MS,
     };
     panels.set(id, panel);
     await renderNewPanel(ctx, panel);
@@ -288,18 +283,65 @@ export function createEmbyTelegramAdapter(bot: Bot, deps: {
     const t = translator(languageOf(ctx));
     const answer = (text?: string) => ctx.answerCallbackQuery(text ? { text } : undefined).catch(() => undefined);
 
+    if (data === 'emb:open') {
+      const msg = ctx.callbackQuery?.message;
+      const inv = invocationOf(ctx);
+      if (!msg || msg.from?.id !== ctx.me.id || !inv || !deps.emby.isChatAllowed(inv)) {
+        await answer(t('bot:emby.forbidden'));
+        return;
+      }
+      const res = await deps.executor.execute<EmbyRecommendResult>(inv, 'emby.recommend', { limit: 6 });
+      if (res.status !== 'succeeded') {
+        const code = res.status === 'failed' || res.status === 'rejected' ? res.error.code : undefined;
+        const msgKey = code === 'FORBIDDEN' ? 'bot:emby.forbidden'
+          : code === 'NOT_FOUND' ? 'bot:emby.notConfigured' : 'bot:emby.failed';
+        await answer(t(msgKey));
+        return;
+      }
+      const items = [...res.data.movies, ...res.data.tvs];
+      if (!items.length) {
+        await answer(t('bot:emby.empty'));
+        return;
+      }
+      prune();
+      const id = randomBytes(4).toString('hex');
+      const fresh: EmbyPanelState = {
+        id,
+        chatId: inv.chat.id,
+        threadId: inv.chat.threadId,
+        messageId: msg.message_id,
+        items,
+        index: 0,
+      };
+      panels.set(id, fresh);
+      await answer();
+      await updatePanel(ctx, fresh);
+      return;
+    }
+
     if (!panelId || !op) { await answer(); return; }
 
     prune();
     const panel = panels.get(panelId);
-    if (!panel) { await answer(t('bot:expired')); return; }
+    if (!panel) {
+      await answer(t('bot:expired'));
+      const msg = ctx.callbackQuery?.message;
+      if (msg && msg.from?.id === ctx.me.id) {
+        await bot.api.editMessageText(msg.chat.id, msg.message_id, {
+          blocks: [
+            noticeBlock(t('bot:expired'), t('bot:panels.notice')),
+            { type: 'buttons', buttons: [{ text: t('bot:panels.reopen', { command: 'emby' }), callback_data: 'emb:open' }] },
+          ],
+          skip_entity_detection: true,
+        }, { reply_markup: { inline_keyboard: [] } }, telegramSignal(deps.signal)).catch(() => undefined);
+      }
+      return;
+    }
     const inv = invocationOf(ctx);
     if (!inv || inv.chat.id !== panel.chatId || !deps.emby.isChatAllowed(inv)) {
       await answer(t('bot:emby.forbidden'));
       return;
     }
-
-    panel.expiresAt = Date.now() + PANEL_TTL_MS;
 
     if (op === 'prev' || op === 'next') {
       panel.seasonPicker = undefined;

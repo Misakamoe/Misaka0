@@ -23,11 +23,11 @@ import type { ConfigurationService } from '../configuration.js';
 import { AppError, safeError, throwIfAborted } from '../errors.js';
 import { translator } from '../i18n.js';
 import { commands, helpMarkdown, menuCommands, menuLanguages, suggestCommands, visibleCommands } from './commands.js';
-import { bestEffort, isMessageNotModified, plainValue, telegramCall, telegramSignal, type ApiHealth } from './effects.js';
+import { bestEffort, extractTelegramDcId, isMessageNotModified, plainValue, telegramCall, telegramSignal, type ApiHealth } from './effects.js';
 import { PanelStore, type Panel, type PanelBinding } from './panels.js';
 import { pageBounds, pageSelectionKeyboard, paginate, paginationKeyboard, type PageBounds } from './pagination.js';
 import { SessionStore, anonymousSenderOf, channelSessionKey, effectiveActorId, isAnonymousActorId, messageTopicId, sessionKey, type SubconvInputField } from './session.js';
-import { commandEntities, noticeBlock, panelContent, parseInlineCode, richButtonRows, richInlineText, richTableCell, usageContent } from './rich.js';
+import { commandEntities, noticeBlock, panelContent, parseInlineCode, richButtonRows, richInlineText, richTable, richTableCell, usageContent } from './rich.js';
 import { stickerSetName, telegramStickerFile } from './sticker.js';
 import type { AiTelegramPort } from '../ai/telegram-port.js';
 import { createAiTelegramAdapter } from './ai.js';
@@ -84,26 +84,27 @@ type PanelValue = { language: Locale; generation: number; signature?: string; la
   | { kind: 'groups'; page: number; revision: number; groups: { id: number; groupRevision: number }[] }
   | { kind: 'approval'; confirmation: Confirmation }
   | { kind: 'alias'; view: 'main' | 'add' | 'remove' | 'input'; page: number; revision: number; targets: string[]; removals: { command: string; alias: string }[] }
-  | { kind: 'rss'; view: 'list' | 'item' | 'filter' | 'input'; page: number; items: RssSubscriptionView[]; selected?: RssSubscriptionView; filterField?: 'include' | 'exclude'; recommendations?: { title: string; url: string }[] }
+  | { kind: 'rss'; view: 'list' | 'item' | 'filter' | 'input'; page: number; items: RssSubscriptionView[]; selected?: RssSubscriptionView; filterField?: 'include' | 'exclude'; recommendations?: { title: string; url: string }[]; recPage?: number }
   | { kind: 'rate'; view: 'result' | 'currencies'; page: number; result?: RateResult }
   | { kind: 'weather'; view: 'input' | 'locations' | 'result'; mode: 'current' | 'forecast'; days: number; locations: WeatherLocation[]; result?: WeatherResult; defaultRevision?: number }
   | { kind: 'sticker'; info: StickerView; delivery: StickerDelivery; busy: boolean; uncertain: boolean; terminalNotice?: string }
   | { kind: 'subconv'; snapshot: SubconvSnapshot; source: string; customParams: SubconvCustomParam[];
-    view: 'main' | 'targets' | 'presets' | 'options' | 'filters' | 'input' | 'result'; page: number; showExtraPresets?: boolean; input?: SubconvInputField; result?: SubconvResult }
+    view: 'main' | 'targets' | 'presets' | 'options' | 'filters' | 'input' | 'result'; page: number; input?: SubconvInputField; result?: SubconvResult }
 );
 type CorePanel = Panel<PanelValue>;
 interface PanelView { text: string; blocks?: InputRichMessage['blocks']; notice?: string; preformatted?: string; keyboard?: InlineKeyboard; buttonRows?: RichMessageButton[][]; buttonRowLabels?: Record<number, RichText>; entities?: MessageEntity[] }
 
 const subconvInputFields = ['source', 'backend', 'remoteConfig', 'include', 'exclude', 'filename', 'customParams'] as const;
 const subconvFlags = [...subconvBooleanFields, ...subconvTriStateFields];
+const RSS_REC_PAGE_SIZE = 6;
 
 function panelCallback(data: string) {
-  const subconv = /^mk:ui:(u):([a-f0-9]{24}):(0|[1-9]\d{0,5}):(uhome|utargets|upresets|upreextra|uoptions|ufilters|ugenerate|ureset|uclear|uinput:[0-6]|utarget:[0-5]|upreset:[0-6]|uflag:(?:[0-9]|1[01])|upage:[01])$/.exec(data);
+  const subconv = /^mk:ui:(u):([a-f0-9]{24}):(0|[1-9]\d{0,5}):(uhome|utargets|upresets|uoptions|ufilters|ugenerate|ureset|uclear|uinput:[0-6]|utarget:[0-5]|upreset:[0-2]|uflag:(?:[0-9]|1[01])|upage:[01])$/.exec(data);
   if (subconv) {
     const [operation, argument] = subconv[4]!.split(':');
     return { route: subconv[1]!, id: subconv[2]!, generation: Number(subconv[3]), operation: operation!, argument };
   }
-  const match = /^mk:ui:([scgarfwk]):([a-f0-9]{24}):(0|[1-9]\d{0,5}):(page:(?:0|[1-9]\d{0,5})|pick(?::(?:0|[1-9]\d{0,5}))?|lang:[a-zA-Z-]+|corelang:[a-zA-Z-]+|revoke:-[1-9]\d{0,15}|confirm|aliasadd|aliasremove|aliashome|aliastarget:(?:0|[1-9]\d{0,5})|aliasdelete:(?:0|[1-9]\d{0,5})|rssadd|rsshome|rssdetail|rsssilent|rsspause|rssremove|rssinclude|rssexclude|rssfilteradd|rssfilterdel:(?:0|[1-9]\d{0,5})|rssfilterclear|rssclearfield|rssitem:(?:0|[1-9]\d{0,5})|rssrec:(?:0|[1-9]\d{0,5})|fcurrencies|fswap|fchoose:(?:0|[1-9]\d{0,5})|wcurrent|wforecast|wsave|wclear|wlocation:(?:0|[1-9]\d{0,5})|stmode:(?:media|file)|stformat:(?:original|png|jpg|webp|gif)|stpack|stcancel)$/.exec(data);
+  const match = /^mk:ui:([scgarfwk]):([a-f0-9]{24}):(0|[1-9]\d{0,5}):(page:(?:0|[1-9]\d{0,5})|pick(?::(?:0|[1-9]\d{0,5}))?|lang:[a-zA-Z-]+|corelang:[a-zA-Z-]+|revoke:-[1-9]\d{0,15}|confirm|aliasadd|aliasremove|aliashome|aliastarget:(?:0|[1-9]\d{0,5})|aliasdelete:(?:0|[1-9]\d{0,5})|rssadd|rsshome|rssdetail|rsssilent|rsspause|rssremove|rssinclude|rssexclude|rssfilteradd|rssfilterdel:(?:0|[1-9]\d{0,5})|rssfilterclear|rssclearfield|rssitem:(?:0|[1-9]\d{0,5})|rssrec:(?:0|[1-9]\d{0,5})|rssrecpage:(?:0|[1-9]\d{0,5})|fcurrencies|fswap|fchoose:(?:0|[1-9]\d{0,5})|wcurrent|wforecast|wsave|wclear|wlocation:(?:0|[1-9]\d{0,5})|stmode:(?:media|file)|stformat:(?:original|png|jpg|webp|gif)|stpack|stcancel)$/.exec(data);
   if (!match) return undefined;
   const [operation, argument] = match[4]!.split(':');
   if ((operation === 'page' || operation === 'pick') && Number(argument) > 100_000) return undefined;
@@ -138,7 +139,7 @@ function operationAllowed(panel: CorePanel, operation: string): boolean {
       || panel.value.view === 'filter' && panel.value.selected !== undefined && panel.value.filterField !== undefined
         && ['rssfilteradd', 'rssfilterdel', 'rssclearfield', 'rssdetail'].includes(operation)
       || panel.value.view === 'input' && panel.value.selected !== undefined && ['rssclearfield', 'rssdetail'].includes(operation)
-      || panel.value.view === 'input' && panel.value.selected === undefined && operation === 'rssrec'
+      || panel.value.view === 'input' && panel.value.selected === undefined && ['rssrec', 'rssrecpage'].includes(operation)
       || panel.value.view === 'item' && ['rsssilent', 'rsspause', 'rssremove', 'rssinclude', 'rssexclude', 'rssfilterclear'].includes(operation);
     case 'rate': return operation === 'fcurrencies' || operation === 'page' || operation === 'pick'
       || operation === 'fswap' && panel.value.result?.kind === 'converted' || operation === 'fchoose' && panel.value.result?.kind === 'ambiguous';
@@ -151,7 +152,7 @@ function operationAllowed(panel: CorePanel, operation: string): boolean {
     case 'subconv': return operation === 'uhome'
       || panel.value.view === 'main' && ['utargets', 'upresets', 'uoptions', 'ufilters', 'ugenerate', 'ureset', 'uinput'].includes(operation)
       || panel.value.view === 'targets' && operation === 'utarget'
-      || panel.value.view === 'presets' && ['upreset', 'uinput', 'upreextra'].includes(operation)
+      || panel.value.view === 'presets' && ['upreset', 'uinput'].includes(operation)
       || panel.value.view === 'options' && ['uflag', 'upage'].includes(operation)
       || panel.value.view === 'filters' && operation === 'uinput'
       || panel.value.view === 'input' && operation === 'uclear';
@@ -261,8 +262,14 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       panel.value.source = ''; panel.value.customParams = []; delete panel.value.snapshot.settings.customParams; delete panel.value.result; delete panel.value.input; delete panel.value.signature; delete panel.value.lastView;
       if (stopped || signal.aborted || panel.messageId === undefined) return;
       const t = translator(panel.value.language);
-      const rich = panelContent(`${t('bot:subconv.title')}\n${t(reason === 'cancelled' ? 'bot:subconv.cancelled' : 'bot:subconv.expired')}`,
-        [], [[reopenButton('u', panel.binding.userId, panel.value.language)]]);
+      const rich: InputRichMessage = {
+        blocks: [
+          { type: 'paragraph', text: { type: 'bold', text: t('bot:subconv.title') } },
+          noticeBlock(t(reason === 'cancelled' ? 'bot:subconv.cancelled' : 'bot:subconv.expired'), t('bot:panels.notice')),
+          { type: 'buttons', buttons: [reopenButton('u', panel.binding.userId, panel.value.language)] },
+        ],
+        skip_entity_detection: true,
+      };
       await edit(() => bot.api.editMessageText(panel.binding.chatId, panel.messageId!, rich, { reply_markup: { inline_keyboard: [] } }, signal));
       return;
     }
@@ -279,11 +286,18 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       }, signal));
       return;
     }
-    const view = panel.value.lastView ?? { text: translator(panel.value.language)('bot:expired') };
+    const t = translator(panel.value.language);
+    const view = panel.value.lastView ?? { text: t('bot:expired') };
     const reopenRow = [reopenButton(panelRoute(panel), panel.binding.userId, panel.value.language)];
-    const rich: InputRichMessage = view.blocks
-      ? { blocks: [...view.blocks, { type: 'buttons', buttons: reopenRow }], skip_entity_detection: true }
+    const closeNotice = reason === 'cancelled'
+      ? noticeBlock(t('bot:cancelled'), t('bot:panels.notice'))
+      : reason === 'expired' ? noticeBlock(t('bot:expired'), t('bot:panels.notice')) : undefined;
+    const base = view.blocks
+      ? { blocks: [...view.blocks, ...(closeNotice ? [closeNotice] : []), { type: 'buttons' as const, buttons: reopenRow }], skip_entity_detection: true }
       : panelContent(view.text, view.entities, [reopenRow]);
+    const rich: InputRichMessage = !view.blocks && closeNotice
+      ? { ...base, blocks: [base.blocks[0]!, closeNotice, ...base.blocks.slice(1)] }
+      : base;
     await edit(() => bot.api.editMessageText(panel.binding.chatId, panel.messageId!, rich, {
       reply_markup: { inline_keyboard: [] },
     }, signal));
@@ -339,10 +353,18 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     return new InlineKeyboard().text(button.text, button.callback_data);
   }
 
+  const reopenTargets = new WeakMap<Context, number>();
+
   async function createPanel(ctx: Context, value: PanelValue): Promise<CorePanel> {
     const owner = binding(ctx);
-    await panels.closeOwned(owner.key, 'replaced', panel => panel.value.kind === value.kind);
-    return panels.create(owner, value, value.kind === 'commands' || value.kind === 'rate' ? null : undefined);
+    const targetMessageId = reopenTargets.get(ctx);
+    if (targetMessageId !== undefined) reopenTargets.delete(ctx);
+    await panels.closeOwned(owner.key, 'replaced', panel => panel.value.kind === value.kind && panel.messageId !== targetMessageId);
+    const readOnly = value.kind === 'commands' || value.kind === 'rate'
+      || (value.kind === 'weather' && owner.chatId < 0);
+    const panel = panels.create(owner, value, readOnly ? null : undefined);
+    if (targetMessageId !== undefined) await panels.attach(panel, targetMessageId);
+    return panel;
   }
 
   async function displayPanel(panel: CorePanel, view: PanelView, replyTo?: number): Promise<void> {
@@ -364,6 +386,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       ? {
         blocks: [
           ...view.blocks,
+          ...(view.preformatted !== undefined ? [{ type: 'pre' as const, text: view.preformatted }] : []),
           ...(noticeQuote ? [noticeQuote] : []),
           ...rows.flatMap((row, index) => {
             if (!row.length) return [];
@@ -371,7 +394,9 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
             return [...(label ? [{ type: 'paragraph' as const, text: label }] : []), { type: 'buttons' as const, buttons: [...row] }];
           }),
         ],
-        skip_entity_detection: !(hasNoticeCommand || view.entities?.some(entity => entity.type === 'bot_command')),
+        skip_entity_detection: view.preformatted !== undefined
+          ? true
+          : !(hasNoticeCommand || view.entities?.some(entity => entity.type === 'bot_command')),
       }
       : panelContent(view.text, view.entities, rows, view.buttonRowLabels);
     const bodyPrefix: InputRichMessage['blocks'] = [
@@ -380,9 +405,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       ...(!view.blocks && noticeQuote ? [noticeQuote] : []),
     ];
     const rich: InputRichMessage = view.blocks
-      ? (view.preformatted === undefined ? content : {
-        ...content, blocks: [content.blocks[0]!, { type: 'pre', text: view.preformatted }, ...content.blocks.slice(1)], skip_entity_detection: true,
-      })
+      ? content
       : (view.preformatted === undefined && !noticeQuote ? content : {
         ...content, blocks: [...bodyPrefix, ...content.blocks.slice(1)],
         ...(view.preformatted !== undefined ? { skip_entity_detection: true } : hasNoticeCommand ? { skip_entity_detection: false } : {}),
@@ -451,11 +474,16 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       }, signal)));
       return;
     }
-    const plain = (text: RichText): string => typeof text === 'string' ? text : Array.isArray(text) ? text.map(plain).join('')
-      : 'text' in text ? plain(text.text) : text.type === 'button' ? plain(text.button.text) : '';
-    const text = message.rich_message?.blocks.filter(block => block.type === 'paragraph').map(block => plain(block.text)).join('\n\n')
-      || message.text || translator(languageOf(ctx))('bot:expired');
-    const rich = panelContent(text, [], [[reopenButton(route, message.chat.type === 'channel' ? ctx.me.id : ctx.from!.id, languageOf(ctx))]]);
+    const lang = languageOf(ctx);
+    const t = translator(lang);
+    const reopenRow = [reopenButton(route, message.chat.type === 'channel' ? ctx.me.id : ctx.from!.id, lang)];
+    const preserved = message.rich_message?.blocks.filter((block): block is Extract<typeof block, { type: 'paragraph' | 'table' | 'footer' | 'pullquote' | 'pre' }> =>
+      block.type === 'paragraph' || block.type === 'table' || block.type === 'footer' || block.type === 'pullquote' || block.type === 'pre');
+    const expiredQuote = noticeBlock(t('bot:expired'), t('bot:panels.notice'));
+    const hasExpired = message.rich_message?.blocks.some(block => block.type === 'blockquote' || block.type === 'pullquote');
+    const rich: InputRichMessage = preserved?.length
+      ? { blocks: [...preserved, ...(hasExpired ? [] : [expiredQuote]), { type: 'buttons', buttons: reopenRow }], skip_entity_detection: true }
+      : { blocks: [{ type: 'paragraph', text: message.text || t('bot:expired') }, expiredQuote, { type: 'buttons', buttons: reopenRow }], skip_entity_detection: true };
     await bestEffort(() => edit(() => bot.api.editMessageText(message.chat.id, message.message_id, rich, {
       reply_markup: { inline_keyboard: [] },
     }, signal)));
@@ -500,6 +528,16 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     if (!message) return;
     const topic = message.chat.type === 'channel' ? undefined : messageTopicId(message);
     if (text.length > 4096) { text = translator(languageOf(ctx))('bot:outputTooLong'); entities = undefined; }
+    const targetMessageId = reopenTargets.get(ctx);
+    if (targetMessageId !== undefined) {
+      reopenTargets.delete(ctx);
+      const rows = keyboard && 'inline_keyboard' in keyboard ? richButtonRows(keyboard) : undefined;
+      const replyMarkup = keyboard && rows === undefined && 'inline_keyboard' in keyboard ? keyboard : { inline_keyboard: [] };
+      await edit(() => bot.api.editMessageText(message.chat.id, targetMessageId, panelContent(text, entities, rows), {
+        reply_markup: replyMarkup,
+      }, signal));
+      return targetMessageId;
+    }
     if (keyboard) {
       const rows = 'inline_keyboard' in keyboard ? richButtonRows(keyboard) : undefined;
       const sent = await call(() => bot.api.sendRichMessage(message.chat.id, panelContent(text, entities, rows), {
@@ -611,16 +649,32 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     if (current) refreshGeneration(panel);
     panel.value.language = language;
     panel.value.page = page.page;
-    let text = t('bot:catalog.heading', { page: page.page + 1, pages: page.pages, total: page.total });
+    const heading = t('bot:catalog.heading', { page: page.page + 1, pages: page.pages, total: page.total });
+    let text = heading;
     const entities: MessageEntity[] = [];
+    const tableRows: RichText[][] = [];
     for (const [index, command] of page.items.entries()) {
       const aliases = executor.aliasesFor(command.name);
       const label = `/${command.name}${aliases.length ? ` (${aliases.map(alias => `/${alias}`).join(', ')})` : ''}`;
       const prefix = index === 0 ? '\n\n' : '\n';
       entities.push(...commandEntities(label, text.length + prefix.length));
       text += `${prefix}${label} - ${t(`bot:commands.${command.name}`)}`;
+      const cmdCell: RichText[] = [{ type: 'bot_command', text: `/${command.name}`, bot_command: command.name }];
+      if (aliases.length) {
+        cmdCell.push(' (');
+        aliases.forEach((alias, aliasIdx) => {
+          if (aliasIdx) cmdCell.push(', ');
+          cmdCell.push({ type: 'bot_command', text: `/${alias}`, bot_command: alias });
+        });
+        cmdCell.push(')');
+      }
+      tableRows.push([cmdCell, t(`bot:commands.${command.name}`)]);
     }
-    await displayPanel(panel, selection ? pageSelection(panel, page, selection.window) : { text, entities, keyboard: navigation(panel, page) }, message.message_id);
+    const blocks: InputRichMessage['blocks'] = [
+      { type: 'paragraph', text: { type: 'bold', text: heading } },
+      richTable([t('bot:table.command'), t('bot:table.description')], tableRows),
+    ];
+    await displayPanel(panel, selection ? pageSelection(panel, page, selection.window) : { text, blocks, entities, keyboard: navigation(panel, page) }, message.message_id);
   }
 
   async function showGroups(ctx: Context, page: number, current?: CorePanel, notice?: string, selection?: { window?: number }): Promise<void> {
@@ -648,22 +702,35 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       await displayPanel(panel, pageSelection(panel, bounds, selection.window), supportedMessage(ctx)!.message_id);
       return;
     }
-    let text = data.total ? t('bot:groups.heading', { page: bounds.page + 1, pages: bounds.pages, total: data.total }) : t('bot:groups.empty');
+    const heading = data.total ? t('bot:groups.heading', { page: bounds.page + 1, pages: bounds.pages, total: data.total }) : t('bot:groups.empty');
+    let text = heading;
     const entities: MessageEntity[] = [];
+    const tableRows: RichText[][] = [];
     for (const group of data.items) {
       const at = formatDateTime(group.authorizedAt, languageOf(ctx), resolveBotTimeZone(process.env.TZ), { dateStyle: 'medium', timeStyle: 'short' });
+      const typeLabel = t(group.chatType === 'channel' ? 'bot:idInfo.channel' : 'bot:idInfo.group');
+      const titleText = plainValue(group.title);
+      const presentLabel = t(group.present ? 'bot:groups.presentYes' : 'bot:groups.presentNo');
       const row = t('bot:groups.row', {
-        type: t(group.chatType === 'channel' ? 'bot:idInfo.channel' : 'bot:idInfo.group'),
-        title: plainValue(group.title), chatId: group.id, at, present: t(group.present ? 'common:yes' : 'common:no'),
+        type: typeLabel, title: titleText, chatId: group.id, at, present: presentLabel,
       });
       entities.push({ type: 'date_time', offset: text.length + 2 + row.lastIndexOf(at), length: at.length,
         unix_time: Math.floor(Date.parse(group.authorizedAt) / 1000), date_time_format: 'Dt' });
       text += `\n\n${row}`;
+      tableRows.push([
+        `[${typeLabel}] ${titleText}`,
+        { type: 'code', text: String(group.id) },
+        [presentLabel, ' · ', { type: 'date_time', text: at, unix_time: Math.floor(Date.parse(group.authorizedAt) / 1000), date_time_format: 'Dt' }],
+      ]);
     }
+    const blocks: InputRichMessage['blocks'] = [
+      { type: 'paragraph', text: { type: 'bold', text: heading } },
+      ...(tableRows.length ? [richTable([t('bot:table.chat'), t('bot:table.id'), t('bot:table.status')], tableRows)] : []),
+    ];
     const keyboard = new InlineKeyboard();
     for (const group of data.items) keyboard.text(t('bot:groups.revoke', { chatId: group.id }), callbackData(panel, `revoke:${group.id}`)).danger().row();
     keyboard.add(...navigation(panel, bounds).inline_keyboard.flat());
-    await displayPanel(panel, { text, keyboard, entities, ...(notice ? { notice } : {}) }, supportedMessage(ctx)!.message_id);
+    await displayPanel(panel, { text, blocks, keyboard, entities, ...(notice ? { notice } : {}) }, supportedMessage(ctx)!.message_id);
   }
 
   async function showSettings(ctx: Context, current?: CorePanel, notice?: string): Promise<void> {
@@ -700,9 +767,16 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         .text(t('bot:modcfg.aiEntry'), 'ac:home');
     }
     const title = t('bot:settings.personalTitle');
+    const prefValue = preference.language === 'auto'
+      ? `${t('common:languages.auto')} (${t(`common:languages.${preference.resolvedLanguage}`)})`
+      : t(`common:languages.${preference.language}`);
+    const settingsRows: RichText[][] = [
+      [t('bot:settings.personalTitle'), prefValue],
+      ...(settings ? [[t('bot:settings.coreTitle'), t(`common:languages.${settings.saved.defaultLanguage}`)]] : []),
+    ];
     const blocks: InputRichMessage['blocks'] = [
       { type: 'paragraph', text: { type: 'bold', text: title } },
-      { type: 'paragraph', text: personalLine },
+      richTable([t('bot:ai.cfg.item'), t('bot:statsTable.value')], settingsRows),
     ];
     const text = [title, personalLine].join('\n\n');
     await displayPanel(panel, { text, blocks, keyboard, ...(notice ? { notice } : {}) }, supportedMessage(ctx)!.message_id);
@@ -739,13 +813,28 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     let text = t(view === 'main' ? 'bot:alias.title' : view === 'add' ? 'bot:alias.chooseCommand' : 'bot:alias.chooseAlias');
     const entities: MessageEntity[] = [];
     const keyboard = new InlineKeyboard();
+    let blocks: InputRichMessage['blocks'] | undefined;
     if (view === 'main') {
       text += `\n\n${t('bot:alias.description')}`;
+      const aliasRows: RichText[][] = [];
       for (const command of targets.slice(bounds.start, bounds.end)) {
-        const row = `/${command} (${snapshot.aliases[command]!.map(alias => `/${alias}`).join(', ')})`;
+        const list = snapshot.aliases[command]!;
+        const row = `/${command} (${list.map(alias => `/${alias}`).join(', ')})`;
         entities.push(...commandEntities(row, text.length + 2)); text += `\n\n${row}`;
+        const aliasNodes: RichText[] = [];
+        list.forEach((alias, idx) => {
+          if (idx) aliasNodes.push(', ');
+          aliasNodes.push({ type: 'bot_command', text: `/${alias}`, bot_command: alias });
+        });
+        aliasRows.push([{ type: 'bot_command', text: `/${command}`, bot_command: command }, aliasNodes]);
       }
       if (!targets.length) text += `\n\n${t('bot:alias.empty')}`;
+      blocks = [
+        { type: 'paragraph', text: { type: 'bold', text: t('bot:alias.title') } },
+        ...(aliasRows.length
+          ? [richTable([t('bot:table.command'), t('bot:table.aliases')], aliasRows)]
+          : [{ type: 'paragraph' as const, text: t('bot:alias.empty') }]),
+      ];
       keyboard.text(t('bot:alias.add'), callbackData(panel, 'aliasadd')).success()
         .text(t('bot:alias.remove'), callbackData(panel, 'aliasremove')).danger().row();
     } else if (view === 'add') {
@@ -756,7 +845,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     }
     keyboard.add(...navigation(panel, bounds).inline_keyboard.flat());
     if (view !== 'main') keyboard.row().text(t('bot:panels.back'), callbackData(panel, 'aliashome'));
-    await displayPanel(panel, { text, entities, keyboard, ...(notice ? { notice } : {}) }, supportedMessage(ctx)!.message_id);
+    await displayPanel(panel, { text, ...(blocks ? { blocks } : {}), entities, keyboard, ...(notice ? { notice } : {}) }, supportedMessage(ctx)!.message_id);
   }
 
   async function aliasInput(ctx: Context): Promise<boolean> {
@@ -796,7 +885,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       panel.value.view = 'input'; panel.value.targets = []; panel.value.removals = [];
       const t = translator(languageOf(ctx));
       const text = t('bot:alias.input', { command });
-      await displayPanel(panel, { text, entities: commandEntities(text), keyboard: new InlineKeyboard().text(t('common:actions.cancel'), callbackData(panel, 'aliashome')) });
+      await displayPanel(panel, { text, entities: commandEntities(text), keyboard: new InlineKeyboard().text(t('bot:panels.back'), callbackData(panel, 'aliashome')) });
       const promptMessageId = await inputPrompt(ctx, panel);
       sessions.setInput(sessionKey(ctx), 'aliasInput', { panelId: panel.id, messageId: panel.messageId!, promptMessageId, command, revision: panel.value.revision });
       return;
@@ -848,7 +937,9 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     if (selection) { await displayPanel(panel, pageSelection(panel, bounds, selection.window)); return; }
     const keyboard = new InlineKeyboard();
     const entities: MessageEntity[] = [];
-    let text = t('bot:rss.title', { count: snapshot.total });
+    const title = t('bot:rss.title', { count: snapshot.total });
+    let text = title;
+    const blocks: InputRichMessage['blocks'] = [];
     const status = (item: RssSubscriptionView) => t(item.paused ? 'bot:rss.paused' : 'bot:rss.active');
     const sound = (item: RssSubscriptionView) => t(item.silent ? 'bot:rss.silent' : 'bot:rss.normal');
     if (selected) {
@@ -867,26 +958,88 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       if (selected.deliveryError) text += '\n\n' + t(`bot:rss.deliveryErrors.${selected.deliveryError}`);
       const keywords = (words: string[]) => words.length ? words.slice(0, 5).map(word => plainValue(word, RSS_MAX_KEYWORD_LENGTH)).join(' / ')
         + (words.length > 5 ? t('bot:rss.moreKeywords', { count: words.length - 5 }) : '') : t('bot:rss.noKeywords');
-      text += '\n\n' + t('bot:rss.filterSummary', { include: keywords(selected.filters?.include ?? []), exclude: keywords(selected.filters?.exclude ?? []) });
+      const includeText = keywords(selected.filters?.include ?? []);
+      const excludeText = keywords(selected.filters?.exclude ?? []);
+      text += '\n\n' + t('bot:rss.filterSummary', { include: includeText, exclude: excludeText });
       text += '\n' + t('bot:rss.filterHelp');
+      blocks.push(
+        { type: 'paragraph', text: { type: 'bold', text: plainValue(selected.title) } },
+        richTable([t('bot:ai.cfg.item'), t('bot:statsTable.value')], [
+          [t('bot:table.id'), { type: 'code', text: selected.id }],
+          [t('bot:table.url'), { type: 'code', text: url }],
+          [t('bot:table.status'), `${status(selected)} · ${sound(selected)}`],
+          [t('bot:rss.fieldInterval'), `${Math.round(selected.intervalSeconds / 60)}m`],
+          [t('bot:rss.fieldLastCheck'), `${at(selected.lastCheckAt)} / ${at(selected.lastSuccessAt)}`],
+          [t('bot:rss.fieldStats'), `${selected.failures} / ${selected.totalFailures} (${selected.totalChecks})`],
+          [t('bot:rss.fieldQueue'), `${selected.pending} / ${selected.uncertain}`],
+          [t('bot:rss.includeKeywords'), includeText],
+          [t('bot:rss.excludeKeywords'), excludeText],
+        ]),
+      );
+      if (selected.lastError) blocks.push(noticeBlock(t(`bot:rss.errors.${selected.lastError}`), t('bot:panels.notice')));
+      if (selected.deliveryError) blocks.push(noticeBlock(t(`bot:rss.deliveryErrors.${selected.deliveryError}`), t('bot:panels.notice')));
+      blocks.push({ type: 'footer', text: t('bot:rss.filterHelp') });
       keyboard.text(t(selected.silent ? 'bot:rss.enableSound' : 'bot:rss.mute'), callbackData(panel, 'rsssilent'))
         .text(t(selected.paused ? 'bot:rss.resume' : 'bot:rss.pause'), callbackData(panel, 'rsspause')).row()
-        .text(t('bot:rss.editInclude'), callbackData(panel, 'rssinclude')).row()
+        .text(t('bot:rss.editInclude'), callbackData(panel, 'rssinclude'))
         .text(t('bot:rss.editExclude'), callbackData(panel, 'rssexclude')).row();
       if (selected.filters) keyboard.text(t('bot:rss.clearFilters'), callbackData(panel, 'rssfilterclear')).row();
-      keyboard.text(t('bot:rss.remove'), callbackData(panel, 'rssremove')).danger().row()
+      keyboard.text(t('bot:rss.remove'), callbackData(panel, 'rssremove')).danger()
         .text(t('bot:panels.back'), callbackData(panel, 'rsshome'));
     } else {
       text += '\n\n' + t('bot:rss.description');
-      if (!snapshot.total) text += '\n\n' + t('bot:rss.empty');
-      for (const [index, item] of snapshot.items.entries()) {
-        text += '\n\n' + t('bot:rss.row', { index: bounds.start + index + 1, title: plainValue(item.title), status: status(item), notification: sound(item) });
-        keyboard.text(`${bounds.start + index + 1}. ${plainValue(item.title).slice(0, 50)}`, callbackData(panel, `rssitem:${index}`)).row();
+      blocks.push({ type: 'paragraph', text: { type: 'bold', text: title } });
+      if (!snapshot.total) {
+        text += '\n\n' + t('bot:rss.empty');
+        blocks.push({ type: 'paragraph', text: t('bot:rss.empty') });
+      } else {
+        const listRows: RichText[][] = [];
+        for (const [index, item] of snapshot.items.entries()) {
+          const itemTitle = plainValue(item.title);
+          text += '\n\n' + t('bot:rss.row', { index: bounds.start + index + 1, title: itemTitle, status: status(item), notification: sound(item) });
+          listRows.push([String(bounds.start + index + 1), itemTitle, status(item), sound(item)]);
+          keyboard.text(`${bounds.start + index + 1}. ${itemTitle.slice(0, 50)}`, callbackData(panel, `rssitem:${index}`)).row();
+        }
+        blocks.push(richTable(['#', t('bot:table.name'), t('bot:table.status'), t('bot:table.notify')], listRows, ['right', 'left', 'left', 'left']));
       }
+      blocks.push({ type: 'footer', text: t('bot:rss.description') });
       keyboard.text(t('bot:rss.add'), callbackData(panel, 'rssadd')).success().row();
       keyboard.add(...navigation(panel, bounds).inline_keyboard.flat());
     }
-    await displayPanel(panel, { text, keyboard, entities, ...(notice ? { notice } : {}) }, activeMessage(ctx)!.message_id);
+    await displayPanel(panel, { text, blocks, keyboard, entities, ...(notice ? { notice } : {}) }, activeMessage(ctx)!.message_id);
+  }
+
+  async function renderRssAddPanel(ctx: Context, panel: CorePanel, recs: { title: string; url: string }[], requestedPage = 0): Promise<void> {
+    if (panel.value.kind !== 'rss') throw new AppError('FORBIDDEN');
+    const bounds = pageBounds(recs.length, requestedPage, RSS_REC_PAGE_SIZE);
+    refreshGeneration(panel);
+    panel.value.view = 'input';
+    panel.value.items = [];
+    panel.value.selected = undefined;
+    panel.value.filterField = undefined;
+    panel.value.recommendations = recs;
+    panel.value.recPage = bounds.page;
+    panel.value.language = languageOf(ctx);
+    const t = translator(panel.value.language);
+    const baseText = t('bot:rss.input');
+    const recHeader = bounds.pages > 1
+      ? `${t('bot:rss.recommended')} (${bounds.page + 1}/${bounds.pages})`
+      : t('bot:rss.recommended');
+    const text = recs.length ? `${baseText}\n\n${recHeader}` : baseText;
+    const kb = new InlineKeyboard();
+    for (const [offset, rec] of recs.slice(bounds.start, bounds.end).entries()) {
+      kb.text(`+ ${plainValue(rec.title).slice(0, 44)}`, callbackData(panel, `rssrec:${bounds.start + offset}`)).row();
+    }
+    if (bounds.pages > 1) {
+      if (bounds.page > 0) kb.text(t('bot:panels.previous'), callbackData(panel, `rssrecpage:${bounds.page - 1}`));
+      else kb.disabled(t('bot:panels.previous'));
+      kb.disabled(t('bot:panels.page', { page: bounds.page + 1, pages: bounds.pages }));
+      if (bounds.page + 1 < bounds.pages) kb.text(t('bot:panels.next'), callbackData(panel, `rssrecpage:${bounds.page + 1}`));
+      else kb.disabled(t('bot:panels.next'));
+      kb.row();
+    }
+    kb.text(t('bot:panels.back'), callbackData(panel, 'rsshome'));
+    await displayPanel(panel, { text, entities: commandEntities(baseText), keyboard: kb });
   }
 
   async function showRssFilter(ctx: Context, panel: CorePanel, field: 'include' | 'exclude', notice?: string): Promise<void> {
@@ -939,19 +1092,14 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       if (panel.messageId === undefined) throw new AppError('FORBIDDEN');
       const recRes = await executor.execute<{ items: { title: string; url: string }[] }>(invocation(ctx, 'rss-rec'), 'rss.recommendations', {});
       const recs = recRes.status === 'succeeded' ? recRes.data.items : [];
-      refreshGeneration(panel);
-      panel.value.view = 'input'; panel.value.items = []; panel.value.selected = undefined; panel.value.filterField = undefined; panel.value.recommendations = recs; panel.value.language = languageOf(ctx);
-      const t = translator(languageOf(ctx));
-      const baseText = t('bot:rss.input');
-      const text = recs.length ? `${baseText}\n\n${t('bot:rss.recommended')}` : baseText;
-      const kb = new InlineKeyboard();
-      for (const [index, rec] of recs.entries()) {
-        kb.text(`+ ${plainValue(rec.title).slice(0, 44)}`, callbackData(panel, `rssrec:${index}`)).row();
-      }
-      kb.text(t('common:actions.cancel'), callbackData(panel, 'rsshome'));
-      await displayPanel(panel, { text, entities: commandEntities(baseText), keyboard: kb });
+      await renderRssAddPanel(ctx, panel, recs, 0);
       const promptMessageId = await inputPrompt(ctx, panel);
       sessions.setInput(key, 'rssInput', { panelId: panel.id, messageId: panel.messageId!, promptMessageId });
+      return;
+    }
+    if (operation === 'rssrecpage') {
+      const recs = panel.value.recommendations ?? [];
+      await renderRssAddPanel(ctx, panel, recs, Number(argument));
       return;
     }
     if (operation === 'rssrec') {
@@ -989,7 +1137,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       await displayPanel(panel, {
         text: `${text}\n\n${label}\n${existing.length ? existing.join('\n') : t('bot:rss.noKeywords')}`,
         keyboard: new InlineKeyboard()
-          .text(t('common:actions.cancel'), callbackData(panel, 'rssdetail')),
+          .text(t('bot:panels.back'), callbackData(panel, 'rssdetail')),
       });
       const promptMessageId = await inputPrompt(ctx, panel);
       sessions.setInput(key, 'rssInput', { panelId: panel.id, messageId: panel.messageId!, promptMessageId,
@@ -1080,12 +1228,23 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     if (current) refreshGeneration(panel);
     Object.assign(panel.value, { language, result, view: directory ? 'currencies' : 'result', page: currencies?.page ?? page });
     const keyboard = new InlineKeyboard();
-    let text = t('bot:rate.title');
+    const title = t('bot:rate.title');
+    let text = title;
+    let blocks: InputRichMessage['blocks'] | undefined;
     if (currencies) {
-      text += '\n\n' + t('bot:rate.catalog', { total: currencies.total });
+      const catalogTitle = t('bot:rate.catalog', { total: currencies.total });
+      text += '\n\n' + catalogTitle;
       text += '\n' + currencies.items.map(currency => currencyLabel(currency, language)).join('\n');
       const bounds = pageBounds(currencies.total, currencies.page, 10);
       if (selection) { await displayPanel(panel, pageSelection(panel, bounds, selection.window)); return; }
+      const displayNames = new Intl.DisplayNames(language, { type: 'currency' });
+      blocks = [
+        { type: 'paragraph', text: { type: 'bold', text: `${title} · ${catalogTitle}` } },
+        richTable([t('bot:table.code'), t('bot:table.name')], currencies.items.map(currency => [
+          { type: 'code', text: currency.code },
+          currency.kind === 'fiat' ? (displayNames.of(currency.code) ?? currency.name) : currency.name,
+        ])),
+      ];
       keyboard.add(...navigation(panel, bounds).inline_keyboard.flat());
     } else if (result?.kind === 'converted') {
       const { Decimal } = await import('decimal.js');
@@ -1094,11 +1253,26 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         const number = new Decimal(value);
         return number.isZero() || number.abs().gte('0.000001') ? number.toDecimalPlaces(6).toFixed() : number.toSignificantDigits(6).toFixed();
       };
-      text += `\n\n${result.amount} ${currencyLabel(result.from, language)}\n≈ ${quoteNumber(result.result)} ${currencyLabel(result.to, language)}`;
-      text += '\n\n' + t('bot:rate.unitRate', { from: result.from.code, rate: quoteNumber(result.unitRate), to: result.to.code });
+      const fromText = `${result.amount} ${currencyLabel(result.from, language)}`;
+      const toText = `${quoteNumber(result.result)} ${currencyLabel(result.to, language)}`;
+      const unitText = t('bot:rate.unitRate', { from: result.from.code, rate: quoteNumber(result.unitRate), to: result.to.code });
+      text += `\n\n${fromText}\n≈ ${toText}`;
+      text += '\n\n' + unitText;
       if (result.stale) text += '\n\n' + t('bot:rate.stale');
       const zone = resolveBotTimeZone(process.env.TZ);
-      for (const source of result.sources) text += '\n\n' + t('bot:rate.source', { source: source.name, at: formatDateTime(source.updatedAt, language, zone, { dateStyle: 'short', timeStyle: 'short' }) });
+      const sourceLines = result.sources.map(source =>
+        t('bot:rate.source', { source: source.name, at: formatDateTime(source.updatedAt, language, zone, { dateStyle: 'short', timeStyle: 'short' }) }));
+      for (const line of sourceLines) text += '\n\n' + line;
+      blocks = [
+        { type: 'paragraph', text: { type: 'bold', text: title } },
+        richTable([t('bot:ai.cfg.item'), t('bot:statsTable.value')], [
+          [t('bot:rate.fieldFrom'), fromText],
+          [t('bot:rate.fieldTo'), { type: 'bold', text: `≈ ${toText}` }],
+          [t('bot:rate.fieldRate'), unitText],
+        ]),
+        ...(result.stale ? [noticeBlock(t('bot:rate.stale'), t('bot:panels.notice'))] : []),
+        ...(sourceLines.length ? [{ type: 'footer' as const, text: sourceLines.join('\n') }] : []),
+      ];
       keyboard.text(t('bot:rate.swap'), callbackData(panel, 'fswap')).row();
     } else if (result?.kind === 'ambiguous') {
       const choosingFrom = result.from.length > 1;
@@ -1120,7 +1294,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       await displayPanel(panel, { text: parsed.text, blocks: usageContent(text).blocks, keyboard, entities: parsed.entities }, supportedMessage(ctx)!.message_id);
       return;
     }
-    await displayPanel(panel, { text, keyboard }, supportedMessage(ctx)!.message_id);
+    await displayPanel(panel, { text, ...(blocks ? { blocks } : {}), keyboard }, supportedMessage(ctx)!.message_id);
   }
   async function rateCallback(ctx: Context, panel: CorePanel, operation: string, argument?: string): Promise<void> {
     if (panel.value.kind !== 'rate') throw new AppError('FORBIDDEN');
@@ -1519,10 +1693,21 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     const target = subconvTargets.find(target => target.id === options.target)!.label;
     const preset = subconvPresets.find(preset => preset.url === options.remoteConfig)?.label
       ?? t(options.remoteConfig ? 'bot:subconv.customPreset' : 'bot:subconv.empty');
+    const backendLabel = backend ? plainValue(new URL(backend).host, 256) : t('bot:subconv.empty');
+    const sourceCount = subconvSourceCount(value.source);
     let text = `${t('bot:subconv.title')}\n\n${t('bot:subconv.summary', {
-      backend: backend ? plainValue(new URL(backend).host, 256) : t('bot:subconv.empty'), target, preset,
-      count: subconvSourceCount(value.source), custom: value.customParams.length,
+      backend: backendLabel, target, preset, count: sourceCount, custom: value.customParams.length,
     })}`;
+    let blocks: InputRichMessage['blocks'] = [
+      { type: 'paragraph', text: { type: 'bold', text: t('bot:subconv.title') } },
+      richTable([t('bot:ai.cfg.item'), t('bot:statsTable.value')], [
+        [label('backend'), backendLabel],
+        [t('bot:subconv.targets'), target],
+        [t('bot:subconv.presets'), preset],
+        [label('source'), String(sourceCount)],
+        [label('customParams'), String(value.customParams.length)],
+      ]),
+    ];
     if (value.view === 'main') {
       buttonRows.push([inputButton('source'), inputButton('backend')],
         [button('targets', 'utargets'), button('presets', 'upresets')],
@@ -1535,25 +1720,9 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         })));
       }
     } else if (value.view === 'presets') {
-      const hasSelectedExtra = subconvPresets.some(p => p.group === 'extra' && p.url === options.remoteConfig);
-      const showExtra = value.showExtraPresets ?? hasSelectedExtra;
-      let lastGroup: string | undefined;
-      for (const [index, preset] of subconvPresets.entries()) {
-        if (preset.group === 'extra') continue;
-        if (preset.group !== lastGroup) {
-          buttonRowLabels[buttonRows.length] = [{ type: 'bold', text: t(`bot:subconv.presetGroups.${preset.group}`) }];
-          lastGroup = preset.group;
-        }
-        buttonRows.push([{ text: preset.label, callback_data: callbackData(panel, `upreset:${index}`),
-          ...(preset.url === options.remoteConfig ? { style: 'primary' as const } : {}) }]);
-      }
-      buttonRows.push([{ text: t(showExtra ? 'bot:subconv.hidePresets' : 'bot:subconv.morePresets'), callback_data: callbackData(panel, 'upreextra') }]);
-      if (showExtra) {
-        for (const [index, preset] of subconvPresets.entries()) {
-          if (preset.group !== 'extra') continue;
-          buttonRows.push([{ text: preset.label, callback_data: callbackData(panel, `upreset:${index}`),
-            ...(preset.url === options.remoteConfig ? { style: 'primary' as const } : {}) }]);
-        }
+      for (const [index, item] of subconvPresets.entries()) {
+        buttonRows.push([{ text: item.label, callback_data: callbackData(panel, `upreset:${index}`),
+          ...(item.url === options.remoteConfig ? { style: 'primary' as const } : {}) }]);
       }
       buttonRows.push([inputButton('remoteConfig')]);
     } else if (value.view === 'options') {
@@ -1577,18 +1746,33 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         buttonRows.push([{ ...inputButton(field), text: `${label(field)}: ${t(options[field] ? 'bot:subconv.set' : 'bot:subconv.unset')}` }]);
       }
     } else if (value.view === 'input') {
-      text += `\n\n${t('bot:subconv.input', { field: label(value.input!) })}\n${t('bot:subconv.inputHint')}`;
+      const promptLine = `${t('bot:subconv.input', { field: label(value.input!) })}\n${t('bot:subconv.inputHint')}`;
+      text += `\n\n${promptLine}`;
+      blocks.push({ type: 'paragraph', text: promptLine });
       buttonRows.push([button('clear', 'uclear')]);
     } else if (value.result) {
       const result = value.result;
+      const resultTarget = subconvTargets.find(target => target.id === result.target)?.label ?? t('bot:subconv.customPreset');
+      const resultBackend = plainValue(result.backendHost, 256);
       text = `${t('bot:subconv.title')}\n\n${t('bot:subconv.result', { count: result.sourceCount,
-        target: subconvTargets.find(target => target.id === result.target)?.label ?? t('bot:subconv.customPreset'),
-        backend: plainValue(result.backendHost, 256) })}\n${t('bot:subconv.copyHint')}`;
+        target: resultTarget, backend: resultBackend })}\n${t('bot:subconv.copyHint')}`;
+      blocks = [
+        { type: 'paragraph', text: { type: 'bold', text: t('bot:subconv.title') } },
+        richTable([t('bot:ai.cfg.item'), t('bot:statsTable.value')], [
+          [label('source'), String(result.sourceCount)],
+          [t('bot:subconv.targets'), resultTarget],
+          [label('backend'), resultBackend],
+        ]),
+        { type: 'footer', text: t('bot:subconv.copyHint') },
+      ];
       if (result.url.length <= 256) buttonRows.push([{ text: t('bot:subconv.copy'), copy_text: { text: result.url } }]);
     }
-    if (value.view === 'result' && value.result?.skipsCertVerification === null) text += `\n\n${t('bot:subconv.scvUnknown')}`;
+    if (value.view === 'result' && value.result?.skipsCertVerification === null) {
+      text += `\n\n${t('bot:subconv.scvUnknown')}`;
+      blocks.push(noticeBlock(t('bot:subconv.scvUnknown'), t('bot:panels.notice')));
+    }
     if (value.view !== 'main') buttonRows.push([button('back', 'uhome')]);
-    return { text, buttonRows, buttonRowLabels, ...(notice ? { notice } : {}), ...(value.view === 'result' && value.result ? { preformatted: value.result.url } : {}) };
+    return { text, blocks, buttonRows, buttonRowLabels, ...(notice ? { notice } : {}), ...(value.view === 'result' && value.result ? { preformatted: value.result.url } : {}) };
   }
 
   async function showSubconv(ctx: Context): Promise<void> {
@@ -1710,15 +1894,32 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       }
       if (!await saveSubconv(ctx, panel, settings)) return;
     } else if (operation === 'upage') value.page = Number(argument);
-    else if (operation === 'upreextra') {
-      const hasSelectedExtra = subconvPresets.some(p => p.group === 'extra' && p.url === value.snapshot.settings.options.remoteConfig);
-      value.showExtraPresets = !(value.showExtraPresets ?? hasSelectedExtra);
-    } else {
+    else {
       value.view = operation === 'utargets' ? 'targets' : operation === 'upresets' ? 'presets'
         : operation === 'uoptions' ? 'options' : operation === 'ufilters' ? 'filters' : 'main';
       value.page = 0;
     }
     await displayPanel(panel, subconvView(panel));
+  }
+
+  async function lookupChatDc(chatId: number): Promise<number | undefined> {
+    try {
+      const chat = await bot.api.getChat(chatId, signal);
+      return extractTelegramDcId(chat.photo?.small_file_id ?? chat.photo?.big_file_id);
+    } catch { return undefined; }
+  }
+
+  async function lookupUserDc(userId: number, fallbackChatId?: number): Promise<number | undefined> {
+    try {
+      const photos = await bot.api.getUserProfilePhotos(userId, { limit: 1 }, signal);
+      const dc = extractTelegramDcId(photos.photos?.[0]?.[0]?.file_id);
+      if (dc !== undefined) return dc;
+    } catch {}
+    return fallbackChatId !== undefined ? lookupChatDc(fallbackChatId) : undefined;
+  }
+
+  function formatDc(t: ReturnType<typeof translator>, dcId: number | undefined): string {
+    return dcId !== undefined ? `DC ${dcId} (${t(`bot:idInfo.dcRegions.${dcId}`)})` : t('bot:idInfo.dcUnknown');
   }
 
   async function handleCommand(ctx: Context, name: string, argument: string): Promise<void> {
@@ -1736,6 +1937,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       return;
     }
     if (metadata.admin && !admin) { await sendError(ctx, 'FORBIDDEN'); return; }
+    if ('privateAdmin' in metadata && metadata.privateAdmin && privateChat && !admin) { await sendError(ctx, 'FORBIDDEN'); return; }
     if (metadata.private && !privateChat) { await send(ctx, t('bot:privateOnly')); return; }
     if (await shuo?.command(ctx, name)) return;
     if (await remind?.command(ctx, name, argument)) return;
@@ -1769,35 +1971,51 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         const target = reply ?? message;
         const sender = target.sender_chat;
         const user = sender ? undefined : target.from;
-        const content: RichText[] = [];
-        const pushLine = (...parts: RichText[]) => {
-          if (content.length) content.push('\n');
-          content.push(...parts);
-        };
-        const row = (label: string, value: RichText) => { pushLine(t(`bot:idInfo.${label}`), value); };
-        const id = (label: string, value: number | undefined, missing = t('bot:idInfo.unavailable')) => {
-          if (value === undefined || !Number.isSafeInteger(value) || value === 0) { row(label, missing); return; }
-          row(label, { type: 'code', text: String(value) });
+        const isGroupChat = message.chat.type !== 'private';
+        const [senderDc, chatDc] = await Promise.all([
+          sender
+            ? lookupChatDc(sender.id)
+            : user
+              ? lookupUserDc(user.id, !isGroupChat && user.id === message.chat.id ? message.chat.id : undefined)
+              : Promise.resolve(undefined),
+          isGroupChat && (!sender || sender.id !== message.chat.id)
+            ? lookupChatDc(message.chat.id)
+            : Promise.resolve(undefined),
+        ]);
+        const effectiveChatDc = sender && sender.id === message.chat.id ? senderDc : chatDc;
+        const labelOf = (key: string) => t(`bot:idInfo.${key}`).replace(/[：:]\s*$/, '');
+        const rows: RichText[][] = [];
+        const addRow = (key: string, value: RichText) => { rows.push([labelOf(key), value]); };
+        const addId = (key: string, value: number | undefined, missing = t('bot:idInfo.unavailable')) => {
+          if (value === undefined || !Number.isSafeInteger(value) || value === 0) { addRow(key, missing); return; }
+          addRow(key, { type: 'code', text: String(value) });
         };
         if (sender) {
-          row('name', plainValue(sender.type === 'private' ? [sender.first_name, sender.last_name].filter(Boolean).join(' ') : sender.title, 128));
-          row('type', t(sender.type === 'channel' ? 'bot:idInfo.channel' : 'bot:idInfo.group'));
+          addRow('name', plainValue(sender.type === 'private' ? [sender.first_name, sender.last_name].filter(Boolean).join(' ') : sender.title, 128));
+          addRow('type', t(sender.type === 'channel' ? 'bot:idInfo.channel' : 'bot:idInfo.group'));
           const uname = 'username' in sender && sender.username ? plainValue(sender.username, 64) : undefined;
-          row('username', uname ? { type: 'mention', text: `@${uname}`, username: uname } : t('bot:idInfo.unavailable'));
-          id('senderChatId', sender.id);
-          if (target.author_signature) row('signature', plainValue(target.author_signature, 128));
-          pushLine(t('bot:idInfo.anonymous'));
+          addRow('username', uname ? { type: 'mention', text: `@${uname}`, username: uname } : t('bot:idInfo.unavailable'));
+          addId('senderChatId', sender.id);
+          addRow('senderDc', formatDc(t, senderDc));
+          if (target.author_signature) addRow('signature', plainValue(target.author_signature, 128));
         } else if (user) {
-          row('name', plainValue([user.first_name, user.last_name].filter(Boolean).join(' '), 128));
-          row('type', t(user.is_bot ? 'bot:idInfo.bot' : 'bot:idInfo.user'));
+          addRow('name', plainValue([user.first_name, user.last_name].filter(Boolean).join(' '), 128));
+          addRow('type', t(user.is_bot ? 'bot:idInfo.bot' : 'bot:idInfo.user'));
           const uname = user.username ? plainValue(user.username, 64) : undefined;
-          row('username', uname ? { type: 'mention', text: `@${uname}`, username: uname } : t('bot:idInfo.unavailable'));
-          id('userId', user.id);
-        } else pushLine(t('bot:idInfo.missing'));
-        id('chatId', message.chat.id);
+          addRow('username', uname ? { type: 'mention', text: `@${uname}`, username: uname } : t('bot:idInfo.unavailable'));
+          addId('userId', user.id);
+          addRow('userDc', formatDc(t, senderDc));
+        }
+        addId('chatId', message.chat.id);
+        if (isGroupChat) addRow('chatDc', formatDc(t, effectiveChatDc));
         const topicId = messageTopicId(message);
-        if (topicId !== undefined) id('threadId', topicId);
-        const blocks: InputRichMessage['blocks'] = [{ type: 'paragraph', text: content }];
+        if (topicId !== undefined) addId('threadId', topicId);
+        const blocks: InputRichMessage['blocks'] = [
+          { type: 'paragraph', text: { type: 'bold', text: t('bot:idInfo.title') } },
+          richTable([t('bot:ai.cfg.item'), t('bot:statsTable.value')], rows),
+          ...(!sender && !user ? [{ type: 'footer' as const, text: t('bot:idInfo.missing') }] : []),
+          ...(sender ? [{ type: 'footer' as const, text: t('bot:idInfo.anonymous') }] : []),
+        ];
         if (!reply && sender) {
           blocks.push({ type: 'buttons', buttons: [{ text: t('bot:idInfo.revealButton'), callback_data: 'mk:id:reveal' }] });
         }
@@ -1816,9 +2034,20 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
           if (panel.value.kind === 'sticker') stickers.release(invocation(ctx), panel.value.info.source);
           return panel.value.kind !== 'approval';
         });
-        await Promise.all([closed, aiCancelled, aiconfig.cancel(ctx), moduleConfig.cancel(ctx), relay.cancel(ctx), moderation.cancel(ctx), shuo?.cancel(ctx), remind?.cancel(ctx), mail?.cancel(ctx), ...(privateChat ? [executor.execute(invocation(ctx), 'sticker.cancel', {})] : [])]);
-        const cancelledId = await send(ctx, t('bot:cancelled'), { remove_keyboard: true, selective: true });
-        scheduleDelete(message.chat.id, cancelledId);
+        const [, , , , , relayNotice] = await Promise.all([closed, aiCancelled, aiconfig.cancel(ctx), moduleConfig.cancel(ctx), moderation.cancel(ctx), relay.cancel(ctx), shuo?.cancel(ctx), remind?.cancel(ctx), mail?.cancel(ctx), ...(privateChat ? [executor.execute(invocation(ctx), 'sticker.cancel', {})] : [])]);
+        if (relayNotice) {
+          const parsed = richInlineText(relayNotice);
+          await call(() => bot.api.sendRichMessage(message.chat.id, {
+            blocks: [{ type: 'paragraph', text: parsed.nodes }],
+            skip_entity_detection: !parsed.hasCommand,
+          }, {
+            message_thread_id: messageTopicId(message),
+            reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true },
+          }, signal));
+        } else {
+          const cancelledId = await send(ctx, t('bot:cancelled'), { remove_keyboard: true, selective: true });
+          scheduleDelete(message.chat.id, cancelledId);
+        }
         return;
       }
       case 'stats': {
@@ -1898,8 +2127,13 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       const channelReopen = message.chat.type === 'channel' && access.isAllowed(message.chat.id) && reopen.route === 'r' && reopen.userId === ctx.me.id;
       if ((reopen.userId !== ctx.from!.id && !anonymousReopen && !channelReopen) || !botAuthored(message, ctx.me.id)) throw new AppError('FORBIDDEN');
 
-      if (channelReopen) { await showRss(ctx); return; }
-      await handleCommand(ctx, reopenCommands[reopen.route], '');
+      reopenTargets.set(ctx, message.message_id);
+      try {
+        if (channelReopen) { await showRss(ctx); return; }
+        await handleCommand(ctx, reopenCommands[reopen.route], '');
+      } finally {
+        reopenTargets.delete(ctx);
+      }
       return;
     }
     const parsed = panelCallback(ctx.callbackQuery?.data ?? '');
@@ -2036,19 +2270,23 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     const language = configuration.settings().effective.defaultLanguage;
     const t = translator(language);
     if (command?.name === 'id') {
-      const content: RichText[] = [];
-      const pushLine = (...parts: RichText[]) => {
-        if (content.length) content.push('\n');
-        content.push(...parts);
-      };
+      const channelDc = await lookupChatDc(post.chat.id);
+      const labelOf = (key: string) => t(`bot:idInfo.${key}`).replace(/[：:]\s*$/, '');
       const title = 'title' in post.chat && post.chat.title ? plainValue(post.chat.title, 128) : '';
-      if (title) pushLine(t('bot:idInfo.name'), title);
-      pushLine(t('bot:idInfo.type'), t('bot:idInfo.channel'));
       const uname = 'username' in post.chat && post.chat.username ? plainValue(post.chat.username, 64) : undefined;
-      pushLine(t('bot:idInfo.username'), uname ? { type: 'mention', text: `@${uname}`, username: uname } : t('bot:idInfo.unavailable'));
-      pushLine(t('bot:idInfo.chatId'), { type: 'code', text: String(post.chat.id) });
+      const rows: RichText[][] = [
+        ...(title ? [[labelOf('name'), title]] : []),
+        [labelOf('type'), t('bot:idInfo.channel')],
+        [labelOf('username'), uname ? { type: 'mention', text: `@${uname}`, username: uname } : t('bot:idInfo.unavailable')],
+        [labelOf('chatId'), { type: 'code', text: String(post.chat.id) }],
+        [labelOf('chatDc'), formatDc(t, channelDc)],
+      ];
       await bestEffort(() => call(() => bot.api.sendRichMessage(post.chat.id, {
-        blocks: [{ type: 'paragraph', text: content }], skip_entity_detection: true,
+        blocks: [
+          { type: 'paragraph', text: { type: 'bold', text: t('bot:idInfo.title') } },
+          richTable([t('bot:ai.cfg.item'), t('bot:statsTable.value')], rows),
+        ],
+        skip_entity_detection: true,
       }, {
         reply_parameters: { message_id: post.message_id, allow_sending_without_reply: true },
       }, signal)));
@@ -2103,10 +2341,12 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
             return;
           }
           const fullName = plainValue([user.first_name, user.last_name].filter(Boolean).join(' '), 64);
+          const userDc = await lookupUserDc(user.id);
           const lines = [
             ...(fullName ? [`${t('bot:idInfo.name')}${fullName}`] : []),
             ...(user.username ? [`${t('bot:idInfo.username')}@${plainValue(user.username, 64)}`] : []),
             `${t('bot:idInfo.userId')}${user.id}`,
+            `${t('bot:idInfo.userDc')}${formatDc(t, userDc)}`,
           ];
           await bestEffort(() => call(() => bot.api.answerCallbackQuery(ctx.callbackQuery!.id, {
             text: lines.join('\n').slice(0, 200),
@@ -2304,7 +2544,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       if (relay.ownsAlbum(ctx)) { await relay.input(ctx); return; }
       if (command) {
         ai.suspendInput(ctx);
-        if (command.name !== 'contact') relay.suspend(ctx);
+        if (command.name !== 'contact' && command.name !== 'cancel') relay.suspend(ctx);
         await handleCommand(ctx, command.name, command.argument); return;
       }
       if (content?.startsWith('/') && !literal) {
@@ -2366,7 +2606,9 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       }
       else if (await ai.input(ctx)) return;
       else if (message.chat.type === 'private' && message.text && isWeatherIntent(message.text)) await weatherCommand(ctx, message.text);
-      else if (message.chat.type === 'private' && message.text) await send(ctx, translator(languageOf(ctx))('bot:fallback'));
+      else if (message.chat.type === 'private' && message.text) {
+        await send(ctx, translator(languageOf(ctx))(isSuperadmin(ctx) ? 'bot:fallback' : 'bot:fallbackGuest'));
+      }
     } catch (error) {
       const safe = safeError(error);
       if (safe.code === 'CANCELLED') throw error;

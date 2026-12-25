@@ -8,7 +8,7 @@ import { Bot, Context, GrammyError, InputFile } from 'grammy';
 import type { InputRichMessageWithoutUpload, Message, RichBlock, RichMessageButton, RichText } from 'grammy/types';
 import { aiOutputTextLimits, aiTotalOutputTextLimits, type AiConversation, type AiMemory, type AiPage, type AiTurn } from '../../shared/schemas/ai.js';
 import type { AutomationView } from '../../shared/schemas/ai-automation.js';
-import { confirmationSchema, errorCodeSchema, type ActionResult, type Confirmation, type Locale } from '../../shared/schemas/index.js';
+import { confirmationSchema, errorCodeSchema, supportedLocales, type ActionResult, type Confirmation, type Locale } from '../../shared/schemas/index.js';
 import { formatDateTime, resolveBotTimeZone } from '../../shared/time.js';
 import { createInvocation, type ActionExecutor, type InvocationContext } from '../actions.js';
 import type { AccessService } from '../access.js';
@@ -22,7 +22,7 @@ import { detectHardwareProfile } from '../resources.js';
 import { isMessageNotModified, plainValue, telegramSignal, type ApiHealth } from './effects.js';
 import { PanelStore, type Panel } from './panels.js';
 import { anonymousSenderOf, effectiveActorId, isAnonymousActorId, messageTopicId, sessionKey } from './session.js';
-import { panelContent, richInlineText, usageContent } from './rich.js';
+import { noticeBlock, richInlineText, richTable, usageContent } from './rich.js';
 import { downloadTelegramAiFile } from './ai-photo.js';
 
 const maxUploadBytes = () => detectHardwareProfile().aiMaxFileBytes;
@@ -438,8 +438,9 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
   }
 
   function controlContent(panel: Panel<Controls>, notice: string, rows: RichMessageButton[][] = []): StructuredMessage {
-    if (!panel.value.proposal) return rich(notice, rows);
-    return { blocks: [...panel.value.proposal.blocks, { type: 'paragraph', text: notice },
+    const noticeQuote = noticeBlock(notice, translator(panel.binding.language)('bot:panels.notice'));
+    if (!panel.value.proposal) return { blocks: [noticeQuote, ...rows.map(buttons => ({ type: 'buttons' as const, buttons }))], skip_entity_detection: true };
+    return { blocks: [...panel.value.proposal.blocks, noticeQuote,
       ...rows.map(buttons => ({ type: 'buttons' as const, buttons }))], skip_entity_detection: true };
   }
   const panels = new PanelStore<Controls>({ capacity: 128, onClose: async (panel, reason) => {
@@ -466,7 +467,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       } catch {}
     }
     const edit = () => api(s => bot.api.editMessageText(panel.binding.chatId, panel.messageId!,
-      panel.value.proposal ? controlContent(panel, text, rows) : panelContent(text, [], rows), { reply_markup: { inline_keyboard: [] } }, s)).then(() => undefined);
+      controlContent(panel, text, rows), { reply_markup: { inline_keyboard: [] } }, s)).then(() => undefined);
 
     const render = () => edit().catch(error => safeError(error).code === 'FORBIDDEN' ? undefined : edit());
     if (fresh) await panels.render(fresh, render);
@@ -490,16 +491,28 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     'ai.memory.list', 'ai.memory.detail', 'ai.automations.list', 'ai.automations.detail'].includes(action);
   function navigation(ctx: InvocationContext, action: string): Control | undefined {
     const t = translator(ctx.language);
-    const route = action.startsWith('ai.conversations.') ? ['ai.conversations.list', 'chatsTitle']
-      : action.startsWith('ai.memory.') ? ['ai.memory.list', 'memoryTitle']
-        : action.startsWith('ai.automations.') ? ['ai.automations.list', 'tasksTitle'] : undefined;
-    return route ? { action: route[0]!, label: t(`bot:ai.${route[1]}`), input: {} } : undefined;
+    const route = action.startsWith('ai.conversations.') ? ['ai.conversations.list', 'chats']
+      : action.startsWith('ai.memory.') ? ['ai.memory.list', 'memory']
+        : action.startsWith('ai.automations.') ? ['ai.automations.list', 'tasks'] : undefined;
+    return route ? { action: route[0]!, label: t('bot:panels.reopen', { command: route[1]! }), input: {} } : undefined;
+  }
+  function staleAiCommand(msg: Message): 'chats' | 'memory' | 'tasks' | undefined {
+    const first = (extractRichBlocks((msg.rich_message?.blocks ?? []) as RichBlock[]) || msg.text || '').split('\n', 1)[0]?.trim();
+    if (!first) return undefined;
+    for (const locale of supportedLocales) {
+      const lt = translator(locale);
+      if (first.startsWith(lt('bot:ai.chatsTitle'))) return 'chats';
+      if (first.startsWith(lt('bot:ai.memoryTitle'))) return 'memory';
+      if (first.startsWith(lt('bot:ai.tasksTitle'))) return 'tasks';
+    }
+    return undefined;
   }
 
   async function show(ctx: InvocationContext, text: string | StructuredMessage, items: Control[], panel?: Panel<Controls>, reopen?: Control, replyTo?: number) {
     if (items.length > 64) throw new AppError('INVALID_OUTPUT');
     if (!panel) {
-      const fresh = panels.create(binding(ctx), { items, reopen });
+      const readOnly = items.length > 0 && items.every(item => readAction(item.action));
+      const fresh = panels.create(binding(ctx), { items, reopen }, readOnly ? null : undefined);
       await send(ctx, text, [], undefined, { panel: fresh, ...(replyTo === undefined ? {} : { replyTo, allowMissingReply: true }) });
       return;
     }
@@ -1247,7 +1260,10 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       const content: StructuredMessage = {
         blocks: [
           { type: 'paragraph', text: { type: 'bold', text: item.title } },
-          { type: 'paragraph', text: `ID：${item.id} · v${item.revision}` },
+          richTable([t('bot:ai.cfg.item'), t('bot:statsTable.value')], [
+            [t('bot:table.id'), { type: 'code', text: item.id }],
+            [t('bot:table.version'), `v${item.revision}`],
+          ]),
         ],
         skip_entity_detection: true,
       };
@@ -1272,11 +1288,18 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       const pageIndex = typeof input.page === 'number' ? input.page : 0;
       const controls: Control[] = [{ label: t('bot:ai.newChat'), action: 'ai.conversations.new', input: {}, style: 'success' }];
       const blocks: StructuredMessage['blocks'] = [{ type: 'paragraph', text: { type: 'bold', text: t('bot:ai.chatsTitle') } }];
-      for (const item of page.items) {
-        blocks.push({ type: 'paragraph', text: t('bot:ai.conversation', { title: item.title, id: item.id, revision: item.revision }) });
-        controls.push({ label: item.title.slice(0, 48) || item.id, action: 'ai.conversations.detail', input: { id: item.id, page: pageIndex } });
+      if (!page.items.length) {
+        blocks.push({ type: 'paragraph', text: t('bot:ai.empty') });
+      } else {
+        blocks.push(richTable([t('bot:table.name'), t('bot:table.id'), t('bot:table.version')], page.items.map(item => [
+          item.title,
+          { type: 'code', text: item.id },
+          `v${item.revision}`,
+        ])));
+        for (const item of page.items) {
+          controls.push({ label: item.title.slice(0, 48) || item.id, action: 'ai.conversations.detail', input: { id: item.id, page: pageIndex } });
+        }
       }
-      if (!page.items.length) blocks.push({ type: 'paragraph', text: t('bot:ai.empty') });
       await display({ blocks, skip_entity_detection: true }, [...controls, ...pages]); return;
     }
     if (action === 'ai.memory.detail') {
@@ -1357,12 +1380,11 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       if (!page.items.length) {
         blocks.push({ type: 'paragraph', text: t('bot:ai.empty') });
       } else {
-        blocks.push({
-          type: 'paragraph',
-          text: page.items.map((item, idx) => t('bot:ai.memoryItem', {
-            index: idx + 1, name: item.name ?? item.id, id: item.id, revision: item.revision,
-          })).join('\n'),
-        });
+        blocks.push(richTable(['#', t('bot:table.name'), t('bot:table.version')], page.items.map((item, idx) => [
+          String(idx + 1),
+          item.name ?? item.id,
+          `v${item.revision}`,
+        ]), ['right', 'left', 'right']));
         for (const [idx, item] of page.items.entries()) {
           controls.push({
             label: (item.name ?? item.id).slice(0, 32),
@@ -1378,7 +1400,7 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     if (action === 'ai.conversations.history') {
       if (ctx.chat.type === 'private' && ctx.actorId !== ctx.chat.id) throw new AppError('FORBIDDEN');
       const page = data as AiPage<AiTurn>;
-      const next = [...paging(page), reopen!];
+      const next = [...paging(page), { action: 'ai.conversations.list', label: t('bot:ai.chatsTitle'), input: {} }];
       const text = page.items.map(item => `${item.role} (${item.actorId})\n${item.content}`).join('\n\n');
       if (text.length > maxText) {
         await api(s => bot.api.sendDocument(ctx.chat.id, new InputFile(Buffer.from(text), 'history.txt'), {
@@ -1398,30 +1420,25 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       }
       const stateLabel = t(`bot:ai.taskStates.${item.state}`);
       const runsText = item.maxRuns != null ? `${item.completedRuns} / ${item.maxRuns}` : `${item.completedRuns} / ${t('bot:ai.taskUnlimited')}`;
+      const stripColon = (s: string) => s.replace(/[：:]\s*$/, '');
+      const detailRows: RichText[][] = [
+        [t('bot:table.status'), stateLabel],
+        [t('bot:table.schedule'), `${formatAutomationTrigger(t, item.trigger)} (${item.trigger.timeZone})`],
+        [stripColon(t('bot:ai.taskRuns')), runsText],
+        ...(item.nextAt ? [[stripColon(t('bot:ai.nextRun')), {
+          type: 'date_time' as const,
+          text: new Intl.DateTimeFormat(ctx.language, { dateStyle: 'medium', timeStyle: 'short', timeZone: item.trigger.timeZone }).format(new Date(item.nextAt)),
+          unix_time: Math.floor(Date.parse(item.nextAt) / 1000),
+          date_time_format: 'Dt' as const,
+        }]] : []),
+        ...(item.tools.length ? [[stripColon(t('bot:ai.taskTools')), item.tools.join(', ')]] : []),
+      ];
       const blocks: StructuredMessage['blocks'] = [
         { type: 'paragraph', text: { type: 'bold', text: item.title } },
-        {
-          type: 'paragraph',
-          text: [
-            `${stateLabel} · ${formatAutomationTrigger(t, item.trigger)} (${item.trigger.timeZone})`,
-            `${t('bot:ai.taskRuns')}${runsText}`,
-            ...(item.tools.length ? [`${t('bot:ai.taskTools')}${item.tools.join(', ')}`] : []),
-          ].join('\n'),
-        },
+        richTable([t('bot:ai.cfg.item'), t('bot:statsTable.value')], detailRows),
         { type: 'blockquote', blocks: [{ type: 'paragraph', text: item.instruction.slice(0, 1200) }] },
+        { type: 'footer', text: `ID：${item.id} · v${item.revision}` },
       ];
-      if (item.nextAt) {
-        blocks.push({
-          type: 'paragraph',
-          text: [t('bot:ai.nextRun'), {
-            type: 'date_time',
-            text: new Intl.DateTimeFormat(ctx.language, { dateStyle: 'medium', timeStyle: 'short', timeZone: item.trigger.timeZone }).format(new Date(item.nextAt)),
-            unix_time: Math.floor(Date.parse(item.nextAt) / 1000),
-            date_time_format: 'Dt',
-          }],
-        });
-      }
-      blocks.push({ type: 'footer', text: `ID：${item.id} · v${item.revision}` });
       const controls: Control[] = [
         { label: t('bot:ai.runNow'), action: 'ai.automations.run', input: { id: item.id, revision: item.revision }, style: 'primary' },
         ...(item.state === 'active'
@@ -1440,30 +1457,32 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
       const pageIndex = typeof input.page === 'number' ? input.page : 0;
       const content: StructuredMessage = { blocks: [{ type: 'paragraph', text: { type: 'bold', text: t('bot:ai.tasksTitle') } }], skip_entity_detection: true };
       const controls: Control[] = [];
-      for (const [idx, item] of page.items.entries()) {
-        const icon = item.state === 'active' ? '•' : item.state === 'paused' ? '‖' : item.state === 'completed' ? '✓' : '!';
-        const runsText = item.maxRuns != null ? `${item.completedRuns}/${item.maxRuns}` : String(item.completedRuns);
-        const line: RichText[] = [
-          { type: 'bold', text: `${icon} ${item.title}` },
-          `\n${formatAutomationTrigger(t, item.trigger)} · ${t(`bot:ai.taskStates.${item.state}`)} · #${runsText}`,
-        ];
-        if (item.nextAt) {
-          line.push(' · ', {
-            type: 'date_time',
-            text: new Intl.DateTimeFormat(ctx.language, { dateStyle: 'short', timeStyle: 'short', timeZone: item.trigger.timeZone }).format(new Date(item.nextAt)),
-            unix_time: Math.floor(Date.parse(item.nextAt) / 1000),
-            date_time_format: 'Dt',
+      if (!page.items.length) {
+        content.blocks.push({ type: 'paragraph', text: t('bot:ai.empty') });
+      } else {
+        const taskRows: RichText[][] = [];
+        for (const [idx, item] of page.items.entries()) {
+          const icon = item.state === 'active' ? '•' : item.state === 'paused' ? '‖' : item.state === 'completed' ? '✓' : '!';
+          const runsText = item.maxRuns != null ? `${item.completedRuns}/${item.maxRuns}` : String(item.completedRuns);
+          const statusCell: RichText[] = [`${t(`bot:ai.taskStates.${item.state}`)} (#${runsText})`];
+          if (item.nextAt) {
+            statusCell.push('\n', {
+              type: 'date_time',
+              text: new Intl.DateTimeFormat(ctx.language, { dateStyle: 'short', timeStyle: 'short', timeZone: item.trigger.timeZone }).format(new Date(item.nextAt)),
+              unix_time: Math.floor(Date.parse(item.nextAt) / 1000),
+              date_time_format: 'Dt',
+            });
+          }
+          taskRows.push([`${icon} ${item.title}`, formatAutomationTrigger(t, item.trigger), statusCell]);
+          controls.push({
+            label: item.title.slice(0, 32),
+            action: 'ai.automations.detail',
+            input: { id: item.id, page: pageIndex },
+            ...(idx % 2 === 1 ? { sameRow: true } : {}),
           });
         }
-        content.blocks.push({ type: 'paragraph', text: line });
-        controls.push({
-          label: item.title.slice(0, 32),
-          action: 'ai.automations.detail',
-          input: { id: item.id, page: pageIndex },
-          ...(idx % 2 === 1 ? { sameRow: true } : {}),
-        });
+        content.blocks.push(richTable([t('bot:table.name'), t('bot:table.schedule'), t('bot:table.status')], taskRows));
       }
-      if (!page.items.length) content.blocks.push({ type: 'paragraph', text: t('bot:ai.empty') });
       const taskHint = richInlineText(t('bot:ai.taskHint'));
       content.blocks.push({ type: 'footer', text: taskHint.nodes });
       if (taskHint.hasCommand) content.skip_entity_detection = false;
@@ -1563,6 +1582,27 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
     },
     async callback(ctx: Context): Promise<boolean> {
       if (!ctx.callbackQuery?.data?.startsWith('mk:ai:')) return false;
+      const openMatch = /^mk:ai:open:(chats|memory|tasks)$/.exec(ctx.callbackQuery.data);
+      if (openMatch) {
+        const message = ctx.callbackQuery.message;
+        let inv: InvocationContext | undefined;
+        let openCode: string | undefined;
+        try {
+          inv = context(ctx);
+          if (!message || message.from?.id !== ctx.me.id) throw new AppError('CONFIRMATION_EXPIRED');
+          if (inv.chat.type !== 'private' && !deps.access.isAllowed(inv.chat.id)) throw new AppError('FORBIDDEN');
+        } catch (error) { openCode = safeError(error).code; }
+        await api(s => bot.api.answerCallbackQuery(ctx.callbackQuery!.id, {
+          text: openCode ? translator(inv?.language ?? 'en')(openCode === 'CONFIRMATION_EXPIRED' ? 'bot:ai.expired' : `common:errors.${openCode}`) : undefined,
+        }, s), signal, false, true).catch(() => undefined);
+        if (openCode || !inv || !message) return true;
+        const targetAction = openMatch[1] === 'chats' ? 'ai.conversations.list'
+          : openMatch[1] === 'memory' ? 'ai.memory.list' : 'ai.automations.list';
+        const fresh = panels.create(binding(inv), { items: [], reopen: navigation(inv, targetAction) }, null);
+        await panels.attach(fresh, message.message_id);
+        await view(inv, targetAction, {}, fresh);
+        return true;
+      }
       let panel: Panel<Controls> | undefined;
       let control: Control | undefined;
       let invocation: InvocationContext | undefined;
@@ -1589,7 +1629,25 @@ export function createAiTelegramAdapter(bot: Bot, deps: AiAdapterDependencies) {
         text: code ? translator(invocation?.language ?? 'en')(code === 'BUSY' ? 'bot:ai.busy'
           : code === 'CONFIRMATION_EXPIRED' ? 'bot:ai.expired' : `common:errors.${code}`) : undefined,
       }, s), signal, false, true).catch(() => undefined);
-      if (code || !claimed || !panel || !control || !invocation) return true;
+      if (code || !claimed || !panel || !control || !invocation) {
+        const msg = ctx.callbackQuery.message;
+        if (code === 'CONFIRMATION_EXPIRED' && !panel && msg && msg.from?.id === ctx.me.id && invocation
+          && !panels.hasMessage(invocation.botId, msg.chat.id, msg.message_id)) {
+          const t = translator(invocation.language);
+          const cmd = staleAiCommand(msg);
+          const staleContent = cmd
+            ? {
+                blocks: [
+                  noticeBlock(t('bot:ai.expired'), t('bot:panels.notice')),
+                  { type: 'buttons' as const, buttons: [{ text: t('bot:panels.reopen', { command: cmd }), callback_data: `mk:ai:open:${cmd}` }] },
+                ],
+                skip_entity_detection: true,
+              }
+            : { blocks: [{ type: 'paragraph' as const, text: t('bot:ai.expired') }], skip_entity_detection: true };
+          await api(s => bot.api.editMessageText(msg.chat.id, msg.message_id, staleContent, { reply_markup: { inline_keyboard: [] } }, s)).catch(() => undefined);
+        }
+        return true;
+      }
       try {
         panels.get(panel.id, { ...binding(invocation), messageId: ctx.callbackQuery.message!.message_id }, allowAnonymous);
         if (panel.value.signal?.aborted || !panel.value.items.includes(control)) return true;

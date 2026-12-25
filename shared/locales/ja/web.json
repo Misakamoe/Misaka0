@@ -152,15 +152,12 @@
     },
     "grants": {
       "title": "アクセス権限",
-      "groupFollowHelp": "管理者と許可グループは自動で AI 有効；ここでは他の個人許可と拒否リストを管理",
+      "groupFollowHelp": "管理者と許可グループは自動で AI 有効；ここでは他の個人ユーザー権限を管理",
       "private": "個人ユーザー",
       "userId": "Telegram ユーザー ID",
       "add": "権限を追加",
       "empty": "ユーザー権限はありません",
       "duplicate": "このユーザーには既に権限があります",
-      "deniedTitle": "ブロックユーザー",
-      "addDenied": "ブロック追加",
-      "noDenied": "ブロックユーザーはいません",
       "invalidUser": "正のユーザー ID を入力してください"
     },
     "limits": {
@@ -1082,7 +1079,17 @@
         "declined": "拒否",
         "closed": "終了",
         "blocked": "ブロック済"
-      }
+      },
+      "block": "ブロック",
+      "unblock": "ブロック解除",
+      "blockedTitle": "リレーブロックリスト",
+      "blockedHelp": "ブロックされた訪問者はリレー申請やメッセージ送信ができません（7 日間自動削除の対象外・永続保持）",
+      "blockUserId": "Telegram ユーザー ID",
+      "blockUserAdd": "ブロック追加",
+      "invalidUserId": "正のユーザー ID を入力してください",
+      "noBlocked": "ブロック中の訪問者はいません",
+      "blockConfirm": "訪問者 {{name}} をブロックしますか？以降リレー経由の連絡はできなくなります。",
+      "unblockConfirm": "訪問者 {{name}} のブロックを解除しますか？"
     },
     "moderation": {
       "noGroups": "許可されたグループがありません。先にグループを許可してください",
@@ -1322,5 +1329,40 @@
     "revokeToken": "Key を失効",
     "revokeTitle": "現在の MCP API Key を失効させますか？",
     "revokeHelp": "内蔵 MCP Server を無効化し、旧 Key を直ちに失効させます"
+  },
+  "guest": {
+    "badge": "ゲスト",
+    "aiUnavailableTitle": "AI DM 権限が有効ではありません",
+    "aiUnavailableHelp": "個人 AI チャット・メモリ・定期タスクを利用するには、Telegram の DM で /contact を送信して管理者へご連絡ください。",
+    "data": {
+      "title": "マイデータとプライバシー",
+      "retentionHelp": "ゲストの個人データは、有効な RSS 購読・リマインダー・AI 定期タスクがない状態で {{days}} 日間連続して操作がない場合に自動削除されます。",
+      "statusProtected": "保護中（有効な機能を利用中）",
+      "statusExpiring": "非アクティブ時に自動削除",
+      "lastActive": "最終利用",
+      "expiresAt": "削除予定",
+      "activeCount": "{{count}} 件稼働中",
+      "items": {
+        "aiConversations": "AI 会話",
+        "aiMemories": "個人メモリ",
+        "aiTasks": "AI 定期タスク",
+        "rss": "RSS 購読",
+        "reminders": "リマインダー",
+        "personalSettings": "個人設定",
+        "relay": "リレー履歴"
+      },
+      "tags": {
+        "language": "言語設定",
+        "weather": "既定の天気都市",
+        "subconv": "購読変換設定"
+      },
+      "purgeWarning": "削除後は元に戻せません（管理者によるブロック制限は維持されます）",
+      "purgeButton": "個人データを一括削除",
+      "purgeConfirmTitle": "個人データをすべて削除しますか？",
+      "purgeConfirmAction": "完全に削除",
+      "purgeConfirmHelp": "個人の AI 会話・メモリ・定期タスク・RSS 購読・リマインダー・個人設定・リレー履歴を直ちに削除します。この操作は取り消せません。",
+      "purgedSuccess": "個人データをすべて削除しました",
+      "nothingToPurge": "削除対象の個人データはありません"
+    }
   }
 }

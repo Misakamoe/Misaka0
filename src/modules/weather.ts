@@ -217,6 +217,24 @@ export class WeatherService {
   }
   async initialize(): Promise<void> { await this.file.load({ schema_version: 1, revision: 0, users: {} }); }
   getDefault(userId: number) { return this.file.snapshot().users[String(userId)] ?? { revision: 0, location: null }; }
+  hasUserDefault(userId: number): boolean {
+    const entry = this.file.snapshot().users[String(userId)];
+    return Boolean(entry && entry.location !== null);
+  }
+  listUsers(): number[] {
+    return Object.keys(this.file.snapshot().users).map(Number).filter(id => Number.isSafeInteger(id) && id > 0);
+  }
+  async clearUserDefault(userId: number, signal?: AbortSignal): Promise<boolean> {
+    const key = String(userId);
+    let removed = false;
+    await this.file.update(state => {
+      if (Object.prototype.hasOwnProperty.call(state.users, key)) {
+        delete state.users[key];
+        removed = true;
+      }
+    }, { signal });
+    return removed;
+  }
   async setDefault(userId: number, value: z.infer<typeof weatherDefaultInputSchema>, signal: AbortSignal) {
     weatherDefaultInputSchema.parse(value);
     await this.file.update(state => {

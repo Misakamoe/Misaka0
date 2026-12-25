@@ -37,7 +37,7 @@ export const rssListSchema = z.strictObject({
   items: z.array(rssSubscriptionSchema).max(5), page: z.number().int().nonnegative(), pageSize: z.literal(5), total: z.number().int().nonnegative(),
 });
 export const rssRecommendationsSchema = z.strictObject({
-  items: z.array(z.strictObject({ title: z.string().min(1).max(200), url: z.string().min(1).max(2048) })).max(8),
+  items: z.array(z.strictObject({ title: z.string().min(1).max(200), url: z.string().min(1).max(2048) })).max(64),
 });
 export type RssSubscriptionView = z.infer<typeof rssSubscriptionSchema>;
 export type RssList = z.infer<typeof rssListSchema>;

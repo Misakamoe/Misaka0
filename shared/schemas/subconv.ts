@@ -7,15 +7,10 @@ export const subconvTargets = [
   { id: 'loon', label: 'Loon' }, { id: 'surfboard', label: 'Surfboard' },
 ] as const;
 const gist = 'https://gist.githubusercontent.com/Misakamoe/f9eb77a91fd1a582cedf13e362123cf6/raw/';
-const yx = 'https://raw.githubusercontent.com/Yixie2020/clashrule/master/';
 export const subconvPresets = [
-  { id: 'basic', label: 'BASIC', group: 'universal', url: `${gist}Basic.ini` },
-  { id: 'misaka', label: 'Misaka', group: 'customized', url: `${gist}Custom.ini` },
-  { id: 'yx-full', label: 'YX-ADFull', group: 'customized', url: `${yx}YX-ADFull.ini` },
-  { id: 'ynd', label: 'YND', group: 'customized', url: `${gist}DYNSS.ini` },
-  { id: 'adlite', label: 'ADLite', group: 'extra', url: `${gist}ADLite.ini` },
-  { id: 'yx-lite', label: 'YX-ADLite', group: 'extra', url: `${yx}YX-ADLite.ini` },
-  { id: 'ddj', label: 'DDJ', group: 'extra', url: `${gist}DGJ.ini` },
+  { id: 'basic', label: 'BASIC', url: `${gist}Basic.ini` },
+  { id: 'misaka', label: 'Misaka', url: `${gist}Custom.ini` },
+  { id: 'adlite', label: 'ADLite', url: `${gist}ADLite.ini` },
 ] as const;
 export const subconvBooleanFields = ['emoji', 'nodeList', 'scv', 'expand', 'sort', 'appendType', 'insert', 'newName', 'surgeDoh', 'clashDoh'] as const;
 export const subconvTriStateFields = ['udp', 'tfo'] as const;

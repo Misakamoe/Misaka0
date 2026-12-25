@@ -145,13 +145,17 @@ export function TasksPanel({
   settings,
   disabled,
   timeZone = DEFAULT_BOT_TIME_ZONE,
+  mode = 'admin',
   onDirty,
 }: {
-  settings: AiSettings;
+  settings?: AiSettings;
   disabled: boolean;
   timeZone?: string;
+  mode?: 'admin' | 'guest';
   onDirty(dirty: boolean): void;
 }) {
+  const isGuest = mode === 'guest';
+  const apiBase = isGuest ? '/api/me/ai/automations' : '/api/ai/admin/automations';
   const { t, i18n } = useTranslation();
   const captureScroll = useCaptureSubpageScroll();
   const [items, setItems] = useState<AutomationView[]>([]);
@@ -174,9 +178,10 @@ export function TasksPanel({
     setLoading(true);
     setError(undefined);
     setItems([]);
+    const listUrl = isGuest ? `${apiBase}?page=0` : `${apiBase}?after=0`;
     void Promise.all([
-      query<{ items: AutomationView[]; nextCursor: number | null }>('/api/ai/admin/automations?after=0'),
-      authorizedGroups().catch(() => [] as GroupItem[]),
+      query<{ items: AutomationView[]; nextCursor: number | null }>(listUrl),
+      isGuest ? Promise.resolve([] as GroupItem[]) : authorizedGroups().catch(() => [] as GroupItem[]),
     ]).then(([tasksRes, groupItems]) => {
       if (!active) return;
        setItems(tasksRes.items);
@@ -188,7 +193,7 @@ export function TasksPanel({
       if (active) setLoading(false);
     });
     return () => { active = false; };
-  }, [version]);
+  }, [apiBase, isGuest, version]);
 
   function reload() {
     setVersion(v => v + 1);
@@ -198,7 +203,8 @@ export function TasksPanel({
     if (nextCursor === null || busy || loading) return;
     setLoading(true);
     try {
-      const result = await query<{ items: AutomationView[]; nextCursor: number | null }>(`/api/ai/admin/automations?after=${nextCursor}`);
+      const nextUrl = isGuest ? `${apiBase}?page=${nextCursor}` : `${apiBase}?after=${nextCursor}`;
+      const result = await query<{ items: AutomationView[]; nextCursor: number | null }>(nextUrl);
       setItems(current => [...current, ...result.items]);
       setNextCursor(result.nextCursor);
     } catch (failure) { setError(errorCode(failure)); }
@@ -300,7 +306,7 @@ export function TasksPanel({
       instruction,
       trigger,
       ...(form.conversationMode === 'active' ? { conversationMode: 'active' as const } : {}),
-      tools: form.tools ?? inheritPresetTools(settings),
+      tools: form.tools ?? (settings ? inheritPresetTools(settings) : []),
       maxRuns,
       expiresAt,
       maxInputTokens: form.maxInputTokens ?? null,
@@ -317,7 +323,11 @@ export function TasksPanel({
       return;
     }
     if (draft.id !== undefined && draft.revision !== undefined) {
-      await runMutation('/api/ai/admin/automations', 'PUT', { id: draft.id, revision: draft.revision, definition: def }, t('state.saved'), () => setDraft(null));
+      await runMutation(apiBase, 'PUT', { id: draft.id, revision: draft.revision, definition: def }, t('state.saved'), () => setDraft(null));
+      return;
+    }
+    if (isGuest) {
+      await runMutation(apiBase, 'POST', { definition: def }, t('state.saved'), () => setDraft(null));
       return;
     }
     let target: AdminAutomationTarget;
@@ -336,7 +346,7 @@ export function TasksPanel({
     } else {
       target = { kind: 'private' };
     }
-    await runMutation('/api/ai/admin/automations', 'POST', { target, definition: def }, t('state.saved'), () => setDraft(null));
+    await runMutation(apiBase, 'POST', { target, definition: def }, t('state.saved'), () => setDraft(null));
   }
 
   const targetOptions = [
@@ -351,8 +361,9 @@ export function TasksPanel({
 
   const closeDraft = () => { setDraft(null); setError(undefined); };
 
-  const confirmDialog = pendingMutation && <ConfirmDialog title={t(pendingMutation.confirmation.actionId === 'ai.admin.automations.remove' ? 'ai.tasks.deleteTitle' : 'common:actions.confirm')}
-    danger={pendingMutation.confirmation.actionId === 'ai.admin.automations.remove'} confirm={t('common:actions.confirm')}
+  const isDeleteAction = (id: string) => id === 'ai.admin.automations.remove' || id === 'ai.automations.remove';
+  const confirmDialog = pendingMutation && <ConfirmDialog title={t(isDeleteAction(pendingMutation.confirmation.actionId) ? 'ai.tasks.deleteTitle' : 'common:actions.confirm')}
+    danger={isDeleteAction(pendingMutation.confirmation.actionId)} confirm={t('common:actions.confirm')}
     onCancel={() => setPendingMutation(undefined)} onConfirm={() => {
       if (busy) return;
       setBusy(true); setError(undefined);
@@ -362,7 +373,7 @@ export function TasksPanel({
         reload();
       }).catch(failure => setError(errorCode(failure))).finally(() => { setPendingMutation(undefined); setBusy(false); });
     }} busy={busy}>
-    <p>{pendingMutation.confirmation.actionId === 'ai.admin.automations.remove'
+    <p>{isDeleteAction(pendingMutation.confirmation.actionId)
       ? t('ai.tasks.deleteHelp', { title: pendingMutation.title })
       : `${pendingMutation.title} · ${pendingMutation.confirmation.actionId} · ${pendingMutation.confirmation.target}`}</p>
   </ConfirmDialog>;
@@ -379,7 +390,7 @@ export function TasksPanel({
             <input id="ai-task-name" type="text" required maxLength={80} value={draft.title} placeholder={t('ai.tasks.namePlaceholder')}
               onChange={e => setDraft({ ...draft, title: e.target.value })} />
           </div>
-          {!draft.id && <div>
+          {!isGuest && !draft.id && <div>
             <label htmlFor="ai-task-target">{t('ai.tasks.targetLabel')}</label>
             <MiuixSelect id="ai-task-target" value={draft.targetKind === 'private' ? 'private' : draft.groupChatId} disabled={disabled || busy}
               options={targetOptions}
@@ -388,7 +399,7 @@ export function TasksPanel({
                 else setDraft({ ...draft, targetKind: 'group', groupChatId: next });
               }} />
           </div>}
-          {!draft.id && draft.targetKind === 'group' && <div>
+          {!isGuest && !draft.id && draft.targetKind === 'group' && <div>
             <label htmlFor="ai-task-topic">{t('ai.tasks.topicIdLabel')}</label>
             <input id="ai-task-topic" type="text" inputMode="numeric" value={draft.threadId} placeholder={t('ai.tasks.optionalPlaceholder')}
               onChange={e => setDraft({ ...draft, threadId: e.target.value })} />
@@ -513,7 +524,7 @@ export function TasksPanel({
         <h2 id="ai-tasks-heading">{t('ai.tasks.title')}</h2>
         <p className="help" style={{ marginTop: 4 }}>{t('ai.tasks.help')}</p>
       </div>
-      <button type="button" className="primary" disabled={disabled || busy || !settings.presets.length}
+      <button type="button" className="primary" disabled={disabled || busy || (!isGuest && !settings?.presets.length)}
         onClick={() => { captureScroll(); setError(undefined); setNotice(undefined); const next = emptyDraft(timeZone); setInitialDraftJson(JSON.stringify(next)); setDraft(next); }}>
         {t('ai.tasks.add')}
       </button>
@@ -537,22 +548,22 @@ export function TasksPanel({
             </div>
             <div className="ai-overview-actions">
               <button type="button" className="primary" disabled={disabled || busy}
-                onClick={() => void runMutation('/api/ai/admin/automations/run', 'POST', { id: item.id, revision: item.revision }, t('ai.tasks.runQueued'))}>
+                onClick={() => void runMutation(`${apiBase}/run`, 'POST', { id: item.id, revision: item.revision }, t('ai.tasks.runQueued'))}>
                 {t('ai.tasks.runNow')}
               </button>
               {item.state === 'active'
                 ? <button type="button" disabled={disabled || busy}
-                    onClick={() => void runMutation('/api/ai/admin/automations/pause', 'POST', { id: item.id, revision: item.revision })}>
+                    onClick={() => void runMutation(`${apiBase}/pause`, 'POST', { id: item.id, revision: item.revision })}>
                     {t('ai.tasks.pause')}
                   </button>
                 : (item.state === 'paused' || item.state === 'unknown')
                   ? <button type="button" disabled={disabled || busy}
-                      onClick={() => void runMutation('/api/ai/admin/automations/resume', 'POST', { id: item.id, revision: item.revision })}>
+                      onClick={() => void runMutation(`${apiBase}/resume`, 'POST', { id: item.id, revision: item.revision })}>
                       {t('ai.tasks.resume')}
                     </button>
                   : null}
               <button type="button" disabled={disabled || busy} onClick={() => { captureScroll(); setError(undefined); setNotice(undefined); const next = draftFromView(item); setInitialDraftJson(JSON.stringify(next)); setDraft(next); }}>{t('ai.providers.edit')}</button>
-              <button type="button" className="danger-text" disabled={disabled || busy} onClick={() => void runMutation('/api/ai/admin/automations/delete', 'POST', { id: item.id, revision: item.revision })}>{t('common:actions.delete')}</button>
+              <button type="button" className="danger-text" disabled={disabled || busy} onClick={() => void runMutation(`${apiBase}/delete`, 'POST', { id: item.id, revision: item.revision })}>{t('common:actions.delete')}</button>
             </div>
           </div>
           <p style={{ margin: '0 0 10px', whiteSpace: 'pre-wrap' }}>{item.instruction}</p>

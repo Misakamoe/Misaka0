@@ -1,4 +1,4 @@
-import type { InlineKeyboardMarkup, InputRichBlockButtons, InputRichBlockParagraph, InputRichBlockPullQuotation, MessageEntity, RichBlockTableCell, RichMessageButton, RichText } from 'grammy/types';
+import type { InlineKeyboardMarkup, InputRichBlockButtons, InputRichBlockParagraph, InputRichBlockPullQuotation, InputRichBlockTable, MessageEntity, RichBlockTableCell, RichMessageButton, RichText } from 'grammy/types';
 import { AppError } from '../errors.js';
 
 export function commandEntities(text: string, offset = 0): MessageEntity[] {
@@ -223,6 +223,23 @@ export function richTableCell(
   align: RichBlockTableCell['align'] = 'left',
 ): RichBlockTableCell {
   return { text, align, valign: 'top', ...(header ? { is_header: true as const } : {}) };
+}
+
+export function richTable(
+  headers: readonly RichText[],
+  rows: readonly (readonly RichText[])[],
+  aligns?: readonly RichBlockTableCell['align'][],
+): InputRichBlockTable {
+  return {
+    type: 'table',
+    is_bordered: true,
+    is_striped: true,
+    is_compact: true,
+    cells: [
+      headers.map((text, index) => richTableCell(text, true, aligns?.[index] ?? 'left')),
+      ...rows.map(row => row.map((text, index) => richTableCell(text, false, aligns?.[index] ?? 'left'))),
+    ],
+  };
 }
 
 export function joinRichText(values: readonly RichText[], options?: { skipEmpty?: boolean; emptyValue?: '' | [] }): RichText {

@@ -62,11 +62,22 @@ function expectClosed(message: Message, route: 's' | 'c' | 'g' | 'a', userId = 1
   expect(liveCallbacks(message)).toEqual([]);
 }
 function expectNativeCommands(rich: unknown, commands: string[]): void {
-  expect(rich).toMatchObject({ blocks: expect.arrayContaining([{ type: 'paragraph', text: expect.any(Array) }]), skip_entity_detection: false });
-  const inline = (rich as { blocks: { type: string; text?: (string | { type: string })[] }[] }).blocks.flatMap(block => block.type === 'paragraph' ? block.text ?? [] : []);
-  expect(inline.filter(text => typeof text !== 'string' && text.type === 'bot_command'))
+  expect(rich).toMatchObject({ skip_entity_detection: false });
+  const collect = (node: unknown): { type: string; text?: string; bot_command?: string }[] => {
+    if (!node || typeof node !== 'object') return [];
+    if (Array.isArray(node)) return node.flatMap(collect);
+    const obj = node as Record<string, unknown>;
+    if (obj.type === 'bot_command' || obj.type === 'code') return [obj as { type: string; text?: string; bot_command?: string }];
+    const out: { type: string; text?: string; bot_command?: string }[] = [];
+    if ('blocks' in obj) out.push(...collect(obj.blocks));
+    if ('cells' in obj) out.push(...collect(obj.cells));
+    if ('text' in obj) out.push(...collect(obj.text));
+    return out;
+  };
+  const inline = collect(rich);
+  expect(inline.filter(node => node.type === 'bot_command'))
     .toEqual(commands.map(text => ({ type: 'bot_command', text, bot_command: text.slice(1) })));
-  expect(inline.filter(text => typeof text !== 'string' && text.type === 'code')).toEqual([]);
+  expect(inline.filter(node => node.type === 'code')).toEqual([]);
 }
 function group(id: number, title = `Group ${id}`): GroupPage['items'][number] {
   return { id, title, authorizedBy: 1, authorizedAt: '2026-11-08T00:00:00.000Z', present: true, groupRevision: 1 };
@@ -75,7 +86,7 @@ type ApiRecord = { method: string; payload: Record<string, unknown>; signal: Abo
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
-function fixture() {
+function fixture(options: { chatPhotoId?: string; userPhotoId?: string } = {}) {
   const calls: ApiRecord[] = [];
   const messages: Message[] = [];
   const bot = new Bot(config.botToken, { botInfo: me, client: { fetch: vi.fn(() => { throw new Error('Network forbidden'); }) } });
@@ -90,6 +101,11 @@ function fixture() {
     if (fail?.(record)) return { ok: false, error_code: errorCode, description: errorDescription };
     let result: unknown = true;
     if (method === 'getMe') result = { ...bot.botInfo };
+    if (method === 'getUserProfilePhotos') {
+      result = options.userPhotoId
+        ? { total_count: 1, photos: [[{ file_id: options.userPhotoId, file_unique_id: 'u', width: 160, height: 160 }]] }
+        : { total_count: 0, photos: [] };
+    }
     if (method === 'setMySettings') {
       const p = record.payload;
       bot.botInfo = {
@@ -108,7 +124,12 @@ function fixture() {
         ...(typeof p.has_topic_sidebar === 'boolean' ? { has_topic_sidebar: p.has_topic_sidebar } : {}),
       };
     }
-    if (method === 'getChat') result = { id: -100, type: 'supergroup', title: '<b>Group</b>', accent_color_id: 1 };
+    if (method === 'getChat') {
+      result = {
+        id: -100, type: 'supergroup', title: '<b>Group</b>', accent_color_id: 1,
+        ...(options.chatPhotoId ? { photo: { small_file_id: options.chatPhotoId, small_file_unique_id: 's', big_file_id: options.chatPhotoId, big_file_unique_id: 'b' } } : {}),
+      };
+    }
     if (method === 'getChatMember') result = { user: me, status: 'member' };
     if (method === 'sendMessage' || method === 'sendRichMessage') {
       const chatId = Number(record.payload.chat_id);
@@ -264,7 +285,7 @@ describe('offline Telegram admission and commands', () => {
     for (const command of ['/start', '/stats', '/id', '/commands', '/cancel']) await f.bot.handleUpdate(message(command, { thread: 42 }));
     expect(f.execute.mock.calls.map(call => call[1])).toEqual(['core.info', 'core.status', 'sticker.cancel']);
     expect(f.sent().every(call => call.payload.message_thread_id === 42)).toBe(true);
-    expect(f.messages.some(message => richText(message).includes('User ID: 1'))).toBe(true);
+    expect(f.messages.some(message => richText(message).includes('User ID | 1'))).toBe(true);
     expect(f.sent().some(call => String(call.payload.text).includes('Natural-language AI'))).toBe(false);
     expect(f.execute.mock.calls[0]![0]).toMatchObject({ actorId: 1, source: 'telegram', botId: me.id, chat: { id: 1, type: 'private', threadId: 42 }, language: 'en' });
   });
@@ -287,7 +308,7 @@ describe('offline Telegram admission and commands', () => {
     expect(serialized).not.toContain('callback_data');
     expect(f.calls.at(-1)?.payload).toMatchObject({ reply_parameters: { message_id: update.message!.message_id } });
     expect(f.execute).not.toHaveBeenCalled();
-    expect(f.calls.some(call => call.method === 'getChat' || call.method === 'getChatMember')).toBe(false);
+    expect(f.calls.some(call => call.method === 'getChatMember')).toBe(false);
   });
 
   it.each(['channel', 'supergroup'] as const)('does not mistake a %s sender for the anonymous placeholder user', async type => {
@@ -456,7 +477,7 @@ describe('offline Telegram admission and commands', () => {
       reply_to_message: undefined, from: { id: 42, is_bot: false, first_name: 'Visible sender' },
       forward_origin: { type: 'user', date: 10, sender_user: { id: 99, is_bot: false, first_name: 'Original author' } } };
     await f.bot.handleUpdate(update);
-    expect(richText(f.last())).toContain('User ID: 42');
+    expect(richText(f.last())).toContain('User ID | 42');
     expect(JSON.stringify(f.last().rich_message)).not.toContain('"type":"code","text":"99"');
     expect(richText(f.last())).not.toContain('Original author');
   });
@@ -478,11 +499,71 @@ describe('offline Telegram admission and commands', () => {
     const f = fixture(); const key = `${me.id}:1:1:0`;
     f.adapter.sessions.setInput(key, 'rssInput', { panelId: 'rss', messageId: 12, promptMessageId: 13 });
     await f.bot.handleUpdate(message('/id'));
-    expect(richText(f.last())).toContain('User ID: 1');
+    expect(richText(f.last())).toContain('User ID | 1');
     expect(JSON.stringify(f.last().rich_message)).toContain('"type":"code","text":"1"');
     expect(JSON.stringify(f.last().rich_message)).not.toContain('"type":"button"');
     expect(f.adapter.sessions.get(key)?.rssInput).toEqual({ panelId: 'rss', messageId: 12, promptMessageId: 13 });
     expect(f.execute).not.toHaveBeenCalled();
+  });
+
+  it('detects user and group DC from Telegram file_id in /id and renders them in a RichText table', async () => {
+    // Build valid v4 TDLib file_ids for DC 5 (user) and DC 2 (group)
+    const makeFileId = (dc: number) => {
+      const buf = Buffer.alloc(18);
+      buf.writeInt32LE(1, 0); // FileType::ProfilePhoto
+      buf.writeInt32LE(dc, 4);
+      buf[16] = 32; // sub_version
+      buf[17] = 4;  // version 4
+      const rle: number[] = [];
+      for (let i = 0; i < buf.length; i++) {
+        if (buf[i] === 0) {
+          let count = 0;
+          while (i < buf.length && buf[i] === 0 && count < 255) { count++; i++; }
+          rle.push(0, count);
+          i--;
+        } else rle.push(buf[i]!);
+      }
+      return Buffer.from(rle).toString('base64url');
+    };
+    const f = fixture({ userPhotoId: makeFileId(5), chatPhotoId: makeFileId(2) });
+    await f.bot.handleUpdate(message('/id', { chat: -100, user: 10 }));
+    const reply = f.last(-100);
+    expect(reply.rich_message?.blocks.some(block => block.type === 'table')).toBe(true);
+    expect(richText(reply)).toContain('User DC | DC 5 (Singapore)');
+    expect(richText(reply)).toContain('Chat DC | DC 2 (Amsterdam)');
+  });
+
+  it('paginates reusable RSS recommendations in the /rss add panel when there are many feeds', async () => {
+    const f = fixture();
+    const recs = Array.from({ length: 13 }, (_, idx) => ({ title: `Feed ${idx + 1}`, url: `https://feed${idx + 1}.example/rss` }));
+    f.execute.mockImplementation(async (_ctx, id) => {
+      if (id === 'rss.list') return { status: 'succeeded', invocationId: 'test', data: { page: 0, pageSize: 5, total: 0, items: [] } };
+      if (id === 'rss.recommendations') return { status: 'succeeded', invocationId: 'test', data: { items: recs } };
+      if (id === 'rss.add') return { status: 'succeeded', invocationId: 'test', data: { id: 'abcdef012345', changed: true } };
+      return { status: 'succeeded', invocationId: 'test', data: {} };
+    });
+    await f.bot.handleUpdate(message('/rss'));
+    const pane = f.last();
+    await f.bot.handleUpdate(f.click('rssadd', pane));
+    expect(callbacks(pane).filter(data => /:rssrec:\d+$/.test(data))).toHaveLength(6);
+    expect(callbacks(pane).some(data => data.endsWith(':rssrecpage:1'))).toBe(true);
+    await f.bot.handleUpdate(f.click('rssrecpage:1', pane));
+    expect(callbacks(pane).filter(data => /:rssrec:\d+$/.test(data))).toHaveLength(6);
+    expect(callbacks(pane).some(data => data.endsWith(':rssrec:6'))).toBe(true);
+    expect(callbacks(pane).some(data => data.endsWith(':rssrecpage:2'))).toBe(true);
+    await f.bot.handleUpdate(f.click('rssrecpage:2', pane));
+    expect(callbacks(pane).filter(data => /:rssrec:\d+$/.test(data))).toHaveLength(1);
+    expect(callbacks(pane).some(data => data.endsWith(':rssrec:12'))).toBe(true);
+  });
+
+  it('replies with guest-specific /help and /contact guidance when an unauthorized guest chats directly', async () => {
+    const f = fixture();
+    await f.bot.handleUpdate(message('hello from guest', { user: 10 }));
+    expect(f.sent()).toHaveLength(1);
+    expect(f.sent()[0]!.payload.text).toBe(translator('en')('bot:fallbackGuest'));
+    expect(String(f.sent()[0]!.payload.text)).toContain('/help');
+    expect(String(f.sent()[0]!.payload.text)).toContain('/contact');
+    expect(String(f.sent()[0]!.payload.text)).not.toContain('/settings');
   });
 
   it('sends stats as literal native RichText only after core.status, without forwarding resource parameters', async () => {
@@ -687,7 +768,8 @@ describe('safe callbacks and bounded interaction', () => {
     expect(f.sent()[0]!.method).toBe('sendRichMessage');
     const pane = f.last(user);
     expect(pane.from?.id).toBe(me.id);
-    expect(richText(pane)).toContain('Preference:');
+    expect(pane.rich_message?.blocks.some(block => block.type === 'table')).toBe(true);
+    expect(richText(pane)).toContain('Language |');
     expect(richText(pane)).not.toContain('Panel expires at');
     expect(richText(pane)).not.toMatch(/revision|\{\{/i);
     expect(f.sent()[0]!.payload).not.toHaveProperty('text');
@@ -762,7 +844,7 @@ describe('safe callbacks and bounded interaction', () => {
     const pages = Math.ceil(privateCommands.length / 10);
     expectNativeCommands(catalogue!.payload.rich_message,
       ['/start', '/help', '/帮助', '/幫助', '/ヘルプ', '/id', '/commands', '/cancel', '/settings', '/stats', '/logs', '/addgroup', '/listgroups']);
-    expect(richText(pane).split('\n').filter(line => /^\/\w+(?: \([^\n]+\))? - /.test(line))).toHaveLength(10);
+    expect(richText(pane).split('\n').filter(line => /^\/\w+(?: \([^\n]+\))? \| /.test(line))).toHaveLength(10);
     expect(pane.reply_markup?.inline_keyboard ?? []).toEqual([]);
     expect(buttonRows(pane)).toHaveLength(1);
     const firstRow = buttonRows(pane)[0]!;
@@ -772,16 +854,16 @@ describe('safe callbacks and bounded interaction', () => {
     expect(firstRow[1]).toHaveProperty('callback_data', buttonData(pane, 'pick'));
     await f.bot.handleUpdate(f.click('page:1', pane));
     expectNativeCommands(f.calls.filter(call => call.method === 'editMessageText').at(-1)!.payload.rich_message,
-      ['/webui', '/alias', '/别名', '/別名', '/エイリアス', '/rss', '/rate', '/weather', '/forecast', '/sticker', '/subconv', '/contact', '/relay']);
-    expect(richText(pane)).toContain('/webui -');
-    expect(richText(pane).split('\n').filter(line => /^\/\w+(?: \([^\n]+\))? - /.test(line))).toHaveLength(10);
+      ['/webui', '/alias', '/别名', '/別名', '/エイリアス', '/rss', '/rate', '/weather', '/forecast', '/sticker', '/subconv', '/contact', '/shuo']);
+    expect(richText(pane)).toContain('/webui |');
+    expect(richText(pane).split('\n').filter(line => /^\/\w+(?: \([^\n]+\))? \| /.test(line))).toHaveLength(10);
     expect(buttonRows(pane)[0]![2]).toHaveProperty('callback_data');
     for (let page = 2; page < pages; page++) {
       await f.bot.handleUpdate(f.click(`page:${page}`, pane));
       const expected = privateCommands.slice(page * 10, (page + 1) * 10);
       expectNativeCommands(f.calls.filter(call => call.method === 'editMessageText').at(-1)!.payload.rich_message,
         expected.flatMap(command => [`/${command.name}`, ...(f.aliases[command.name] ?? []).map(alias => `/${alias}`)]));
-      expect(richText(pane).split('\n').filter(line => /^\/\w+(?: \([^\n]+\))? - /.test(line))).toHaveLength(expected.length);
+      expect(richText(pane).split('\n').filter(line => /^\/\w+(?: \([^\n]+\))? \| /.test(line))).toHaveLength(expected.length);
       if (page < pages - 1) expect(buttonRows(pane)[0]![2]).toHaveProperty('callback_data');
     }
     expect(buttonRows(pane)[0]![2]).not.toHaveProperty('callback_data');
@@ -828,7 +910,7 @@ describe('safe callbacks and bounded interaction', () => {
     const f = fixture();
     await f.bot.handleUpdate(message('/commands', { user, chat }));
     const pane = f.last(chat);
-    const names = () => [...richText(pane).matchAll(/^\/(\w+)(?: \([^\n]+\))? - /gm)].map(match => match[1]);
+    const names = () => [...richText(pane).matchAll(/^\/(\w+)(?: \([^\n]+\))? \| /gm)].map(match => match[1]);
     const shown = names();
     for (let page = 1; page < Math.ceil(commands.length / 6) && callbacks(pane).some(data => data.endsWith(`:page:${page}`)); page++) {
       await f.bot.handleUpdate(f.click('pick', pane, { user, chat }));
@@ -836,9 +918,11 @@ describe('safe callbacks and bounded interaction', () => {
       shown.push(...names());
     }
     const expected = commands.filter(command => (!command.admin || admin) && (!command.private || privateChat)
+      && (!('privateAdmin' in command && command.privateAdmin) || !privateChat || admin)
       && (!('group' in command && command.group) || !privateChat)).map(command => command.name);
     expect(shown).toEqual(expected);
     if (!admin) expect(shown).not.toContain('stats');
+    if (!admin && privateChat) expect(shown).not.toContain('emby');
     if (!privateChat) for (const name of ['settings', 'alias', 'sticker', 'subconv']) expect(shown).not.toContain(name);
   });
 
@@ -859,7 +943,7 @@ describe('safe callbacks and bounded interaction', () => {
     await f.bot.handleUpdate(stale);
     expect(pane.rich_message).toEqual(selection);
     await f.bot.handleUpdate(f.click('page:1', pane, { thread: 9 }));
-    expect(richText(pane)).toContain('/webui -');
+    expect(richText(pane)).toContain('/webui |');
     expect(buttonRows(pane)[0]!.map(button => button.text)).toEqual(['\u25c1', `2/${pages}`, '\u25b7']);
     await f.bot.handleUpdate(f.click('pick', pane, { thread: 9 }));
     expect(buttonRows(pane)[0]![1]).toMatchObject({ text: '2', style: 'primary' });
@@ -943,7 +1027,7 @@ describe('safe callbacks and bounded interaction', () => {
     expect(f.calls.filter(call => call.method.startsWith('editMessage'))).toHaveLength(0);
     expect(f.calls.filter(call => call.method === 'answerCallbackQuery')).toHaveLength(6);
     await f.bot.handleUpdate(callback(data, { thread: 9 }, pane));
-    expect(richText(pane)).toContain('/webui -');
+    expect(richText(pane)).toContain('/webui |');
     await f.bot.handleUpdate(f.click('pick', pane, { thread: 9 }));
     expect(richText(pane)).toContain(`Select page (2/${Math.ceil(commands.filter(command => !('group' in command && command.group)).length / 10)})`);
     await vi.advanceTimersByTimeAsync(600_001);
@@ -1148,9 +1232,15 @@ describe('safe callbacks and bounded interaction', () => {
     expect(richText(f.sent()[0]!.payload.rich_message).length).toBeLessThan(4096);
     expect(f.sent()[0]!.payload).not.toHaveProperty('parse_mode');
     expect(f.sent()[0]!.payload).not.toHaveProperty('text');
-    expect(f.sent()[0]!.payload.rich_message).toMatchObject({ blocks: expect.arrayContaining([{ type: 'paragraph', text: expect.arrayContaining([
-      expect.objectContaining({ type: 'date_time', unix_time: Date.parse('2026-11-08T00:00:00.000Z') / 1000, date_time_format: 'Dt' }),
-    ]) }]), skip_entity_detection: true });
+    expect(JSON.stringify(f.sent()[0]!.payload.rich_message)).toContain(JSON.stringify({
+      type: 'date_time', text: expect.any(String),
+    }).slice(0, 18));
+    expect(f.sent()[0]!.payload.rich_message).toMatchObject({
+      blocks: expect.arrayContaining([expect.objectContaining({ type: 'table' })]),
+      skip_entity_detection: true,
+    });
+    expect(JSON.stringify(f.sent()[0]!.payload.rich_message)).toContain(`"unix_time":${Date.parse('2026-11-08T00:00:00.000Z') / 1000}`);
+    expect(JSON.stringify(f.sent()[0]!.payload.rich_message)).toContain('"date_time_format":"Dt"');
     expect(richText(f.sent()[0]!.payload.rich_message)).toContain('<b>unsafe</b>');
     const pane = f.last();
     expect(buttonData(pane, 'page:1')).toMatch(/^mk:ui:g:[a-f0-9]{24}:\d{1,6}:page:1$/);
@@ -1253,7 +1343,8 @@ describe('safe callbacks and bounded interaction', () => {
     release.resolve();
     await opening;
     expectClosed(f.last(), 's');
-    expect(richText(f.last())).toBe(body);
+    expect(richText(f.last())).toContain(body);
+    expect(richText(f.last())).toContain('Panel expired.');
     expect(f.adapter.panels.size).toBe(0);
   });
 
@@ -1337,7 +1428,8 @@ describe('safe callbacks and bounded interaction', () => {
     const f = fixture(); f.messages.push(pane);
     await f.bot.handleUpdate(callback(data, {}, pane));
     expectClosed(pane, 's');
-    expect(richText(pane)).toBe(body);
+    expect(richText(pane)).toContain(body);
+    expect(richText(pane)).toContain('Panel expired.');
     expect(f.execute).not.toHaveBeenCalled();
     expect(f.confirm).not.toHaveBeenCalled();
     expect(f.calls.filter(call => call.method.startsWith('editMessage')).map(call => call.method)).toEqual(['editMessageText']);
@@ -1388,7 +1480,7 @@ describe('subconv native admission and recovery', () => {
     expect(restarted.execute).not.toHaveBeenCalled();
     await restarted.bot.handleUpdate(callback('mk:open:u:10', { user: 10 }, pane));
     expect(restarted.execute.mock.calls.map(call => call[1])).toEqual(['subconv.settings.get']);
-    expect(restarted.last(10).message_id).not.toBe(pane.message_id);
+    expect(restarted.last(10).message_id).toBe(pane.message_id);
   });
 
   it('preserves command priority and rejects unsupported edited, business, bot and sender-chat input', async () => {
@@ -1511,7 +1603,7 @@ describe('Unicode aliases and safe panel reopen', () => {
     const pane = f.last(10);
     expect(richText(pane)).toContain('/幫助');
     expectNativeCommands(f.sent()[0]!.payload.rich_message,
-      ['/start', '/help', '/帮助', '/幫助', '/ヘルプ', '/id', '/commands', '/cancel', '/settings', '/rss', '/rate', '/weather', '/forecast']);
+      ['/start', '/help', '/帮助', '/幫助', '/ヘルプ', '/id', '/commands', '/cancel', '/settings', '/webui', '/rss', '/rate', '/weather']);
     expect(richText(pane)).not.toContain('private_status');
     expect(f.aliasesFor.mock.calls.flat()).not.toContain('stats');
     expect(f.aliasesFor.mock.calls.flat()).not.toContain('alias');
@@ -1521,11 +1613,11 @@ describe('Unicode aliases and safe panel reopen', () => {
     expect(richText(pane)).toContain('/动态帮助');
     expect(richText(pane)).not.toContain('/幫助');
     expectNativeCommands(f.calls.filter(call => call.method === 'editMessageText').at(-1)!.payload.rich_message,
-      ['/start', '/help', '/动态帮助', '/id', '/commands', '/cancel', '/settings', '/rss', '/rate', '/weather', '/forecast']);
+      ['/start', '/help', '/动态帮助', '/id', '/commands', '/cancel', '/settings', '/webui', '/rss', '/rate', '/weather']);
     expect(f.sent()).toHaveLength(1);
   });
 
-  it('reopens an expired settings panel as a new rich message with a fresh token and generation zero', async () => {
+  it('reopens an expired settings panel in place with a fresh token and generation zero', async () => {
     vi.useFakeTimers();
     const f = fixture();
     await f.bot.handleUpdate(message('/settings', { thread: 9 }));
@@ -1538,14 +1630,13 @@ describe('Unicode aliases and safe panel reopen', () => {
     expect(reopen.callback_query!.message).not.toHaveProperty('text');
     f.execute.mockClear();
     await f.bot.handleUpdate(reopen);
-    const fresh = f.last(1, 9);
-    expect(fresh.message_id).not.toBe(expired.message_id);
+    const fresh = expired;
+    expect(f.last(1, 9).message_id).toBe(expired.message_id);
     expect(buttonData(fresh, 'lang:en')).toMatch(/^mk:ui:s:[a-f0-9]{24}:0:lang:en$/);
     expect(buttonData(fresh, 'lang:en').split(':')[3]).not.toBe(oldToken);
     expect(f.execute.mock.calls.map(call => call[1])).toEqual(['preferences.get', 'core.settings.get']);
     expect(f.adapter.sessions.size).toBe(0);
     expect(f.adapter.panels.size).toBe(1);
-    expectClosed(expired, 's');
   });
 
   it.each(['/settings', '/cancel'])('reopens a settings panel closed by %s without retaining old pending choices', async closingCommand => {
@@ -1557,9 +1648,7 @@ describe('Unicode aliases and safe panel reopen', () => {
     expectClosed(closed, 's');
     f.execute.mockClear();
     await f.bot.handleUpdate(callback('mk:open:s:1', {}, closed));
-    const fresh = f.last();
-    expect(fresh.message_id).not.toBe(closed.message_id);
-    expect(buttonData(fresh, 'corelang:ja')).toMatch(/^mk:ui:s:[a-f0-9]{24}:0:corelang:ja$/);
+    expect(buttonData(closed, 'corelang:ja')).toMatch(/^mk:ui:s:[a-f0-9]{24}:0:corelang:ja$/);
     await f.bot.handleUpdate(oldButton);
     expect(f.execute.mock.calls.map(call => call[1])).toEqual(['preferences.get', 'core.settings.get']);
     expect(f.settings.revision).toBe(0);
@@ -1577,7 +1666,8 @@ describe('Unicode aliases and safe panel reopen', () => {
     await fresh.bot.handleUpdate(callback(expired, {}, pane));
     expectClosed(pane, 's');
     await fresh.bot.handleUpdate(callback('mk:open:s:1', {}, pane));
-    expect(fresh.last().message_id).not.toBe(pane.message_id);
+    expect(fresh.last().message_id).toBe(pane.message_id);
+    expect(buttonData(pane, 'corelang:en')).toMatch(/^mk:ui:s:[a-f0-9]{24}:0:corelang:en$/);
     expect(fresh.execute.mock.calls.map(call => call[1])).toEqual(['preferences.get', 'core.settings.get']);
     expect(fresh.confirm).not.toHaveBeenCalled();
     expect(fresh.choices.size).toBe(0);
@@ -1597,14 +1687,11 @@ describe('Unicode aliases and safe panel reopen', () => {
     f.execute.mockClear();
     expectClosed(closed, 'c');
     await f.bot.handleUpdate(callback('mk:open:c:1', {}, closed));
-    const fresh = f.last();
-    expect(fresh.message_id).not.toBe(closed.message_id);
-    expect(buttonData(fresh, 'page:1')).toMatch(/^mk:ui:c:[a-f0-9]{24}:0:page:1$/);
-    expect(buttonData(fresh, 'page:1').split(':')[3]).not.toBe(oldToken);
-    const markup = structuredClone(fresh.rich_message);
+    expect(buttonData(closed, 'page:1')).toMatch(/^mk:ui:c:[a-f0-9]{24}:0:page:1$/);
+    expect(buttonData(closed, 'page:1').split(':')[3]).not.toBe(oldToken);
+    const markup = structuredClone(closed.rich_message);
     await f.bot.handleUpdate(stale);
-    expect(fresh.rich_message).toEqual(markup);
-    expectClosed(closed, 'c');
+    expect(closed.rich_message).toEqual(markup);
     expect(f.adapter.panels.size).toBe(1);
     expect(vi.getTimerCount()).toBe(command === '/cancel' ? 1 : 0);
     await vi.advanceTimersByTimeAsync(8_000);
@@ -1625,10 +1712,9 @@ describe('Unicode aliases and safe panel reopen', () => {
     expectClosed(pane, 'c');
     expect(fresh.adapter.panels.size).toBe(0);
     await fresh.bot.handleUpdate(callback('mk:open:c:1', { thread: 9 }, pane));
-    const reopened = fresh.last(1, 9);
-    expect(reopened.message_id).not.toBe(pane.message_id);
-    expect(buttonData(reopened, 'page:1')).toMatch(/^mk:ui:c:[a-f0-9]{24}:0:page:1$/);
-    expect(buttonData(reopened, 'page:1').split(':')[3]).not.toBe(data.split(':')[3]);
+    expect(fresh.last(1, 9).message_id).toBe(pane.message_id);
+    expect(buttonData(pane, 'page:1')).toMatch(/^mk:ui:c:[a-f0-9]{24}:0:page:1$/);
+    expect(buttonData(pane, 'page:1').split(':')[3]).not.toBe(data.split(':')[3]);
     expect(fresh.adapter.panels.size).toBe(1);
     expect(vi.getTimerCount()).toBe(0);
     expect(fresh.execute).not.toHaveBeenCalled();
@@ -1684,9 +1770,8 @@ describe('Unicode aliases and safe panel reopen', () => {
     f.access.isAdmin.mockReturnValue(false);
     f.execute.mockClear();
     await f.bot.handleUpdate(callback('mk:open:s:1', {}, pane));
-    expect(f.last().message_id).not.toBe(pane.message_id);
-    expect(callbacks(f.last()).some(data => data.includes(':corelang:'))).toBe(false);
-    expect(callbacks(f.last()).filter(data => data.includes(':lang:'))).toHaveLength(5);
+    expect(callbacks(pane).some(data => data.includes(':corelang:'))).toBe(false);
+    expect(callbacks(pane).filter(data => data.includes(':lang:'))).toHaveLength(5);
     expect(f.execute.mock.calls.map(call => call[1])).toEqual(['preferences.get']);
   });
 

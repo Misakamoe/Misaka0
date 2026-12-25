@@ -14,9 +14,12 @@ import { SubpageBackProvider, SubpageStack, useSubpageBackController } from './S
 import { getScrollTop, scrollToTop, telegram, triggerOverlayBack, useHasOverlayBack, useTelegramFullscreen, useTheme } from './platform';
 import i18n, { setLocale } from './i18n';
 import type { AiTab } from './AiAdminPage';
+import type { GuestAiTab } from './GuestPages';
 
 const AiAdminPage = lazy(() => import('./AiAdminPage').then((module) => ({ default: module.AiAdminPage })));
 const ModuleConfigPage = lazy(() => import('./ModuleConfigPage').then((module) => ({ default: module.ModuleConfigPage })));
+const GuestAiPage = lazy(() => import('./GuestPages').then((module) => ({ default: module.GuestAiPage })));
+const GuestSettingsPage = lazy(() => import('./GuestPages').then((module) => ({ default: module.GuestSettingsPage })));
 
 function BrandMark() {
   return <span className="brand-mark" aria-hidden="true">
@@ -44,8 +47,30 @@ type PendingDestination =
   | { kind: 'subpage-back' }
   | { kind: 'route'; page: Page; moduleId?: string; aiTab?: AiTab };
 type Auth = { state: 'checking' } | { state: 'signedOut'; reason?: string } | { state: 'authenticated'; me: Me };
-const pages: Page[] = ['status', 'groups', 'ai', 'modules', 'settings'];
+const adminPages: Page[] = ['status', 'groups', 'ai', 'modules', 'settings'];
+const guestPages: Page[] = ['ai', 'modules', 'settings'];
+const pages: Page[] = adminPages;
+const guestModuleIds = new Set(['rss', 'remind', 'weather', 'subconv']);
 const aiTabs: AiTab[] = ['models', 'tasks', 'memory', 'grants', 'limits', 'conversations', 'env', 'sandbox', 'skills', 'mcp', 'tools', 'other'];
+const guestAiTabs: readonly GuestAiTab[] = ['conversations', 'memory', 'tasks'];
+function defaultPageFor(me: Me): Page {
+  if (me.role === 'admin') return 'status';
+  return me.capabilities.ai ? 'ai' : 'modules';
+}
+function pagesFor(me: Me): Page[] {
+  return me.role === 'admin' ? adminPages : guestPages;
+}
+function normalizeRouteFor(me: Me, route: { page: Page; moduleId?: string; aiTab: AiTab }): { page: Page; moduleId?: string; aiTab: AiTab } {
+  const allowed = pagesFor(me);
+  const page = allowed.includes(route.page) ? route.page : defaultPageFor(me);
+  const moduleId = page === 'modules' && route.moduleId && (me.role === 'admin' || guestModuleIds.has(route.moduleId))
+    ? route.moduleId
+    : undefined;
+  const aiTab: AiTab = me.role === 'admin'
+    ? route.aiTab
+    : (guestAiTabs.includes(route.aiTab as GuestAiTab) ? route.aiTab : 'conversations');
+  return { page, moduleId, aiTab };
+}
 function readRoute(): { page: Page; moduleId?: string; aiTab: AiTab } {
   const params = new URLSearchParams(window.location.search);
   const candidate = params.get('page') as Page | null;
@@ -105,11 +130,11 @@ function useMobilePager(): boolean {
   return mobile;
 }
 
-function initialMountedPages(current: Page): ReadonlySet<Page> {
-  const idx = pages.indexOf(current);
+function initialMountedPages(current: Page, activePages: Page[] = pages): ReadonlySet<Page> {
+  const idx = activePages.indexOf(current);
   const next = new Set<Page>([current]);
-  if (idx > 0) next.add(pages[idx - 1]!);
-  if (idx < pages.length - 1) next.add(pages[idx + 1]!);
+  if (idx > 0) next.add(activePages[idx - 1]!);
+  if (idx >= 0 && idx < activePages.length - 1) next.add(activePages[idx + 1]!);
   return next;
 }
 
@@ -136,6 +161,13 @@ export function App() {
   const pagerRef = useRef<HTMLDivElement | null>(null);
   const pageRef = useRef<Page>(page);
   pageRef.current = page;
+  const isAdmin = auth.state === 'authenticated' ? auth.me.role === 'admin' : true;
+  const activePages = useMemo(
+    () => (auth.state === 'authenticated' ? pagesFor(auth.me) : adminPages),
+    [auth],
+  );
+  const activePagesRef = useRef<Page[]>(activePages);
+  activePagesRef.current = activePages;
   const dirty = Boolean(dirtyMap[page]);
   const inSubpage = subpageBack.hasHandler || (page === 'modules' && Boolean(moduleId));
   const pagerLocked = dirty || inSubpage;
@@ -174,7 +206,7 @@ export function App() {
   const scrollPagerTo = useCallback((target: Page) => {
     const el = pagerRef.current;
     if (!el) return;
-    const idx = pages.indexOf(target);
+    const idx = activePagesRef.current.indexOf(target);
     if (idx < 0) return;
     const left = idx * el.clientWidth;
     if (Math.abs(el.scrollLeft - left) < 2) return;
@@ -183,16 +215,16 @@ export function App() {
 
   useEffect(() => {
     setMountedPages(current => {
-      const idx = pages.indexOf(page);
+      const idx = activePages.indexOf(page);
       const needed: Page[] = [page];
-      if (idx > 0) needed.push(pages[idx - 1]!);
-      if (idx < pages.length - 1) needed.push(pages[idx + 1]!);
+      if (idx > 0) needed.push(activePages[idx - 1]!);
+      if (idx >= 0 && idx < activePages.length - 1) needed.push(activePages[idx + 1]!);
       if (needed.every(item => current.has(item))) return current;
       const next = new Set(current);
       for (const item of needed) next.add(item);
       return next;
     });
-  }, [page]);
+  }, [page, activePages]);
 
   useEffect(() => {
     if (!mobilePager || auth.state !== 'authenticated') return;
@@ -205,18 +237,28 @@ export function App() {
   useEffect(() => {
     if (auth.state !== 'authenticated') return;
     const timer = window.setTimeout(() => {
-      void import('./AiAdminPage').catch(() => undefined);
+      if (auth.me.role === 'admin') void import('./AiAdminPage').catch(() => undefined);
+      else void import('./GuestPages').catch(() => undefined);
       void import('./ModuleConfigPage').catch(() => undefined);
     }, 600);
     return () => window.clearTimeout(timer);
-  }, [auth.state]);
+  }, [auth]);
 
   useEffect(() => {
     const authError = errorCodeSchema.safeParse(new URL(window.location.href).searchParams.get('auth_error'));
     const currentUrl = new URL(window.location.href);
     currentUrl.searchParams.delete('auth_error');
     window.history.replaceState(window.history.state, '', `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`);
-    void authenticate().then((me) => { setAuth({ state: 'authenticated', me }); void setLocale(me.resolvedLanguage); })
+    void authenticate().then((me) => {
+      const normalized = normalizeRouteFor(me, readRoute());
+      setPage(normalized.page);
+      setModuleId(normalized.moduleId);
+      setAiTab(normalized.aiTab);
+      setMountedPages(initialMountedPages(normalized.page, pagesFor(me)));
+      writeRoute(normalized.page, normalized.moduleId, true, normalized.page === 'ai' ? normalized.aiTab : undefined);
+      setAuth({ state: 'authenticated', me });
+      void setLocale(me.resolvedLanguage);
+    })
       .catch((error: unknown) => { clearSession(); setAuth({ state: 'signedOut', reason: authError.success ? authError.data : errorCode(error) === 'UNAUTHORIZED' ? undefined : errorCode(error) }); });
     function expire() {
       clearSession(); setAuth((current) => current.state === 'authenticated' ? { state: 'signedOut', reason: 'expired' } : current);
@@ -290,10 +332,11 @@ export function App() {
 
   function navigate(next: Page) {
     if (next === page && !moduleId) return;
-    if (dirty) { setDestination({ kind: 'route', page: next, aiTab: next === 'ai' ? 'models' : undefined }); return; }
+    const defaultAiTab: AiTab = isAdmin ? 'models' : 'conversations';
+    if (dirty) { setDestination({ kind: 'route', page: next, aiTab: next === 'ai' ? defaultAiTab : undefined }); return; }
     setPage(next); setModuleId(undefined);
-    if (next === 'ai') setAiTab('models');
-    writeRoute(next, undefined, false, next === 'ai' ? 'models' : undefined);
+    if (next === 'ai') setAiTab(defaultAiTab);
+    writeRoute(next, undefined, false, next === 'ai' ? defaultAiTab : undefined);
     if (mobilePager) window.requestAnimationFrame(() => scrollPagerTo(next));
   }
 
@@ -308,12 +351,13 @@ export function App() {
       subpageBack.triggerBack();
       return;
     }
-    const next: Page = moduleId ? 'modules' : 'status';
+    const homePage: Page = auth.state === 'authenticated' ? defaultPageFor(auth.me) : 'status';
+    const next: Page = moduleId ? 'modules' : homePage;
     if (dirty) {
       setDestination({ kind: 'route', page: next });
       return;
     }
-    setPage(next); setModuleId(undefined); setAiTab('models');
+    setPage(next); setModuleId(undefined); setAiTab(isAdmin ? 'models' : 'conversations');
     writeRoute(next);
     if (mobilePager && next !== page) window.requestAnimationFrame(() => scrollPagerTo(next));
   }
@@ -324,7 +368,8 @@ export function App() {
         writeRoute(page, moduleId, true, aiTab);
         return;
       }
-      const route = readRoute();
+      const rawRoute = readRoute();
+      const route = auth.state === 'authenticated' ? normalizeRouteFor(auth.me, rawRoute) : rawRoute;
       if (dirty) {
         setDestination({ kind: 'route', ...route });
         writeRoute(page, moduleId, true, aiTab);
@@ -337,7 +382,7 @@ export function App() {
     }
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [dirty, page, moduleId, aiTab, mobilePager, scrollPagerTo]);
+  }, [auth, dirty, page, moduleId, aiTab, mobilePager, scrollPagerTo]);
   useEffect(() => {
     if (moduleId) scrollToTop(0, 'instant');
   }, [moduleId]);
@@ -361,13 +406,13 @@ export function App() {
         return;
       }
       if (mobilePager) return;
-      const idx = pages.indexOf(page);
-      if (direction === 'left' && idx < pages.length - 1) navigateRef.current(pages[idx + 1]!);
-      else if (direction === 'right' && idx > 0) navigateRef.current(pages[idx - 1]!);
+      const idx = activePages.indexOf(page);
+      if (direction === 'left' && idx >= 0 && idx < activePages.length - 1) navigateRef.current(activePages[idx + 1]!);
+      else if (direction === 'right' && idx > 0) navigateRef.current(activePages[idx - 1]!);
     }
     function onPagerTarget(event: Event) {
       const idx = (event as CustomEvent<number>).detail;
-      const nextPage = pages[idx];
+      const nextPage = activePages[idx];
       if (nextPage && nextPage !== pageRef.current) {
         setPage(nextPage);
         writeRoute(nextPage, undefined, true, nextPage === 'ai' ? aiTab : undefined);
@@ -379,16 +424,17 @@ export function App() {
       window.removeEventListener('misaka:swipe', onSwipe);
       window.removeEventListener('misaka:pager-target', onPagerTarget);
     };
-  }, [auth.state, page, aiTab, inSubpage, mobilePager]);
+  }, [auth.state, activePages, page, aiTab, inSubpage, mobilePager]);
 
   useEffect(() => {
     if (!telegram) return;
     const back = () => { backRef.current(); };
-    if (auth.state === 'authenticated' && (hasOverlay || page !== 'status' || moduleId || subpageBack.hasHandler)) telegram.BackButton.show();
+    const homePage: Page = auth.state === 'authenticated' ? defaultPageFor(auth.me) : 'status';
+    if (auth.state === 'authenticated' && (hasOverlay || page !== homePage || moduleId || subpageBack.hasHandler)) telegram.BackButton.show();
     else telegram.BackButton.hide();
     telegram.BackButton.onClick(back);
     return () => telegram?.BackButton.offClick(back);
-  }, [auth.state, hasOverlay, page, moduleId, subpageBack.hasHandler]);
+  }, [auth, hasOverlay, page, moduleId, subpageBack.hasHandler]);
 
   if (auth.state !== 'authenticated') return <><AcademyCityBackdrop /><div className="login-layout"><header className="login-header"><span className="brand"><BrandMark />{t('common:appName')}</span></header>
     <main className="login-main"><p className="eyebrow">{t(telegram ? 'auth.miniapp' : 'auth.browser')}</p><h1>{t('auth.title')}</h1><p className="login-description">{t('auth.description')}</p>
@@ -405,21 +451,27 @@ export function App() {
 
   const renderPage = (item: Page, isCurrent: boolean, stackModules: boolean) => (
     <>
-      {item === 'status' && <StatusPage active={isCurrent} timeZone={botTimeZone} />}
-      {item === 'groups' && <GroupsPage onDirty={dirtySetters.groups} timeZone={botTimeZone} />}
-      {item === 'settings' && <SettingsPage onDirty={dirtySetters.settings} timeZone={botTimeZone} onSaved={handleLanguageSaved} />}
-      {item === 'ai' && <Suspense fallback={<LoadingSkeleton />}><AiAdminPage initialTab={aiTab} onTabChange={handleAiTabChange} onDirty={dirtySetters.ai} clearSensitive={clearSensitive} timeZone={botTimeZone} currentUser={auth.me.user} /></Suspense>}
+      {isAdmin && item === 'status' && <StatusPage active={isCurrent} timeZone={botTimeZone} />}
+      {isAdmin && item === 'groups' && <GroupsPage onDirty={dirtySetters.groups} timeZone={botTimeZone} />}
+      {item === 'settings' && (isAdmin
+        ? <SettingsPage onDirty={dirtySetters.settings} timeZone={botTimeZone} onSaved={handleLanguageSaved} />
+        : <Suspense fallback={<LoadingSkeleton />}><GuestSettingsPage onDirty={dirtySetters.settings} timeZone={botTimeZone} onSaved={handleLanguageSaved} /></Suspense>
+      )}
+      {item === 'ai' && (isAdmin
+        ? <Suspense fallback={<LoadingSkeleton />}><AiAdminPage initialTab={aiTab} onTabChange={handleAiTabChange} onDirty={dirtySetters.ai} clearSensitive={clearSensitive} timeZone={botTimeZone} currentUser={auth.me.user} /></Suspense>
+        : <Suspense fallback={<LoadingSkeleton />}><GuestAiPage canUseAi={auth.me.capabilities.ai} initialTab={guestAiTabs.includes(aiTab as GuestAiTab) ? aiTab as GuestAiTab : 'conversations'} onTabChange={next => handleAiTabChange(next)} onDirty={dirtySetters.ai} timeZone={botTimeZone} /></Suspense>
+      )}
       {item === 'modules' && (stackModules ? (
         <SubpageStack
           open={Boolean(moduleId)}
-          overlay={moduleId ? <Suspense fallback={<LoadingSkeleton />}><ModuleConfigPage moduleId={moduleId} onDirty={dirtySetters.modules} timeZone={botTimeZone} /></Suspense> : null}
+          overlay={moduleId ? <Suspense fallback={<LoadingSkeleton />}><ModuleConfigPage moduleId={moduleId} onDirty={dirtySetters.modules} timeZone={botTimeZone} isAdmin={isAdmin} /></Suspense> : null}
         >
-          <ModulesPage configure={openModule} restoreScrollY={moduleId ? 0 : modulesScrollY.current} onScrollRestored={handleScrollRestored} />
+          <ModulesPage configure={openModule} restoreScrollY={moduleId ? 0 : modulesScrollY.current} onScrollRestored={handleScrollRestored} isAdmin={isAdmin} />
         </SubpageStack>
       ) : moduleId ? (
-        <Suspense fallback={<LoadingSkeleton />}><ModuleConfigPage moduleId={moduleId} onDirty={dirtySetters.modules} timeZone={botTimeZone} /></Suspense>
+        <Suspense fallback={<LoadingSkeleton />}><ModuleConfigPage moduleId={moduleId} onDirty={dirtySetters.modules} timeZone={botTimeZone} isAdmin={isAdmin} /></Suspense>
       ) : (
-        <ModulesPage configure={openModule} restoreScrollY={modulesScrollY.current} onScrollRestored={handleScrollRestored} />
+        <ModulesPage configure={openModule} restoreScrollY={modulesScrollY.current} onScrollRestored={handleScrollRestored} isAdmin={isAdmin} />
       ))}
     </>
   );
@@ -452,8 +504,8 @@ export function App() {
       </div>}
     </header>
     <aside className="sidebar"><div className="brand"><BrandMark />{t('common:appName')}</div><p className="sidebar-caption">{t('tagline')}</p>
-      <nav aria-label={t('nav.label')}>{pages.map((item) => <button key={item} aria-current={page === item ? 'page' : undefined} onClick={() => navigate(item)}><NavIcon page={item} /><span>{t(`nav.${item}`)}</span></button>)}</nav>
-      <div className="sidebar-bottom"><span className="help">{t(telegram ? 'auth.miniapp' : 'auth.browser')}</span><span className="mono">{auth.me.user.id}</span></div>
+      <nav aria-label={t('nav.label')}>{activePages.map((item) => <button key={item} aria-current={page === item ? 'page' : undefined} onClick={() => navigate(item)}><NavIcon page={item} /><span>{t(`nav.${item}`)}</span></button>)}</nav>
+      <div className="sidebar-bottom"><span className="help">{t(isAdmin ? (telegram ? 'auth.miniapp' : 'auth.browser') : 'guest.badge')}</span><span className="mono">{auth.me.user.id}</span></div>
     </aside>
     <SubpageBackProvider value={subpageBack.value}>
     {mobilePager ? (
@@ -463,7 +515,7 @@ export function App() {
         data-locked={pagerLocked ? 'true' : undefined}
         data-subpage={inSubpage ? 'true' : undefined}
       >
-        {pages.map(item => {
+        {activePages.map(item => {
           const isCurrent = page === item;
           const isMounted = mountedPages.has(item);
           const paneToolbarTarget = isCurrent ? (tgFullscreen ? (paneToolbars[item] ?? null) : toolbar) : null;

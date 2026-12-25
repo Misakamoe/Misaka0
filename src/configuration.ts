@@ -75,6 +75,26 @@ export class ConfigurationService {
     return this.getPreference(userId, hint);
   }
 
+  hasPreference(userId: number): boolean {
+    return Object.prototype.hasOwnProperty.call(this.preferencesFile.snapshot().users, String(userId));
+  }
+
+  listPreferenceUsers(): number[] {
+    return Object.keys(this.preferencesFile.snapshot().users).map(Number).filter(id => Number.isSafeInteger(id) && id > 0);
+  }
+
+  async clearPreference(userId: number, signal?: AbortSignal): Promise<boolean> {
+    const key = String(userId);
+    let removed = false;
+    await this.preferencesFile.update(candidate => {
+      if (Object.prototype.hasOwnProperty.call(candidate.users, key)) {
+        delete candidate.users[key];
+        removed = true;
+      }
+    }, { signal });
+    return removed;
+  }
+
   mcpServerConfig(publicBaseUrl?: string): McpServerConfig {
     const stored: McpServerStored = this.settingsFile.snapshot().mcpServer ?? { enabled: false, mode: 'readonly' };
     return {

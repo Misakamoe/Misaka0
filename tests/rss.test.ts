@@ -1202,4 +1202,21 @@ describe('RSS shared Action authorization', () => {
     expect(await f.executor.execute(invocation({ source: 'ai' }), 'rss.add', { url })).toMatchObject({ status: 'rejected' });
     expect(await f.executor.execute(invocation({ chat: { id: -200, type: 'supergroup' } }), 'rss.add', { url })).toMatchObject({ status: 'rejected', error: { code: 'FORBIDDEN' } });
   });
+
+  it('returns all reusable feeds beyond 8 and protects secret-like query parameters for non-admins', async () => {
+    const f = await fixture();
+    const otherTarget = { chatId: 2, kind: 'private' as const };
+    for (let i = 1; i <= 10; i++) {
+      await f.rss.add(otherTarget, { url: `https://feeds.example.com/feed-${i}.xml` }, 'en');
+    }
+    await f.rss.add(otherTarget, { url: 'https://feeds.example.com/rss?format=atom&limit=20' }, 'en');
+    await f.rss.add(otherTarget, { url: 'https://feeds.example.com/private?token=secret123' }, 'en');
+    const guestRecs = f.rss.recommendations(target, false);
+    expect(guestRecs.items).toHaveLength(11);
+    expect(guestRecs.items.some(item => item.url.includes('format=atom'))).toBe(true);
+    expect(guestRecs.items.some(item => item.url.includes('token=secret123'))).toBe(false);
+    const adminRecs = f.rss.recommendations(target, true);
+    expect(adminRecs.items).toHaveLength(12);
+    expect(adminRecs.items.some(item => item.url.includes('token=secret123'))).toBe(true);
+  });
 });

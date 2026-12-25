@@ -1715,6 +1715,88 @@ export class AiService implements AiTelegramPort {
     return this.deleteConversationInScope(this.adminStore(), this.adminConversationScope(context, input.scope), input.id, input.revision, context.signal);
   }
 
+  private userPrivateScope(context: InvocationContext, threadId?: number): AiScope {
+    if (context.chat.type !== 'private' || context.chat.id !== context.actorId) throw new AppError('FORBIDDEN');
+    return {
+      botId: context.botId,
+      chatId: context.actorId,
+      ...(threadId !== undefined ? { threadId } : {}),
+      ownerId: context.actorId,
+    };
+  }
+
+  userListConversations(context: InvocationContext, input: { offset?: number; limit?: number }) {
+    const store = this.data(context);
+    if (context.chat.type !== 'private' || context.chat.id !== context.actorId) throw new AppError('FORBIDDEN');
+    return store.adminConversationList(context.botId, context.actorId, {
+      kind: 'private',
+      offset: input.offset,
+      limit: input.limit,
+    });
+  }
+
+  userConversationHistory(context: InvocationContext, input: { threadId?: number; id: string; after?: number; limit?: number }) {
+    const store = this.data(context);
+    const scope = this.userPrivateScope(context, input.threadId);
+    return store.conversationHistory(scope, input.id, { after: input.after ?? 0, limit: input.limit ?? 30 });
+  }
+
+  userRenameConversation(context: InvocationContext, input: { threadId?: number; id: string; revision: number; title: string }): AiConversation {
+    const store = this.data(context);
+    const scope = this.userPrivateScope(context, input.threadId);
+    return store.conversationRename(scope, input.id, input.title, input.revision);
+  }
+
+  userDeleteConversation(
+    context: InvocationContext,
+    input: { threadId?: number; id: string; revision: number },
+  ): Promise<{ deleted: boolean }> {
+    const store = this.data(context);
+    const scope = this.userPrivateScope(context, input.threadId);
+    return this.deleteConversationInScope(store, scope, input.id, input.revision, context.signal);
+  }
+
+  userSaveMemory(context: InvocationContext, input: { id?: string; name: string; text: string; expectedRevision?: number }): AiMemory {
+    const store = this.data(context);
+    if (context.chat.type !== 'private' || context.chat.id !== context.actorId) throw new AppError('FORBIDDEN');
+    return store.memoryPut(aiScope(context), {
+      ...(input.id ? { id: input.id } : {}),
+      name: input.name,
+      text: input.text,
+      ...(input.expectedRevision !== undefined ? { expectedRevision: input.expectedRevision } : {}),
+    });
+  }
+
+  listPrivateUsers(): number[] {
+    if (!this.store || this.closed) return [];
+    const botId = Number(this.options.config.botToken.split(':', 1)[0]);
+    if (!Number.isSafeInteger(botId) || botId <= 0) return [];
+    return this.store.listPrivateUsers(botId);
+  }
+
+  userPrivateSummary(userId: number): { conversations: number; memories: number; automations: number; activeAutomations: number } {
+    if (!this.store || this.closed) return { conversations: 0, memories: 0, automations: 0, activeAutomations: 0 };
+    const botId = Number(this.options.config.botToken.split(':', 1)[0]);
+    if (!Number.isSafeInteger(botId) || botId <= 0) return { conversations: 0, memories: 0, automations: 0, activeAutomations: 0 };
+    return this.store.userPrivateSummary(botId, userId);
+  }
+
+  async purgePrivateUser(userId: number, signal?: AbortSignal): Promise<{ conversations: number; memories: number; automations: number }> {
+    if (!this.store || this.closed) return { conversations: 0, memories: 0, automations: 0 };
+    const botId = Number(this.options.config.botToken.split(':', 1)[0]);
+    if (!Number.isSafeInteger(botId) || botId <= 0) return { conversations: 0, memories: 0, automations: 0 };
+    for (const active of [...this.activeRuns.values()]) {
+      if (active.scope.botId === botId && active.scope.chatId === userId && active.scope.ownerId === userId) {
+        await this.cancelStoredRun(active.scope, active.run).catch(() => undefined);
+      }
+    }
+    throwIfAborted(signal);
+    const result = this.store.purgePrivateUser(botId, userId);
+    if (result.automations > 0) this.automations?.refreshSchedule();
+    if (result.deletedEntries > 0) this.maybeAutoCompactStorage(0);
+    return { conversations: result.conversations, memories: result.memories, automations: result.automations };
+  }
+
   private maybeAutoCompactStorage(minIntervalMs = 6 * 3_600_000): { beforeBytes: number; afterBytes: number; reclaimedBytes: number; freelistBytes: number } | undefined {
     if (!this.store || this.closed || this.stopping || this.configuring || this.activeRuns.size > 0 || this.activeModeration) return undefined;
     const now = this.now();

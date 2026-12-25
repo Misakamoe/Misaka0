@@ -1514,6 +1514,66 @@ export class AiStore implements AiCredentialBackend {
     catch { this.close(); throw new AppError('OUTCOME_UNKNOWN'); }
   }
 
+  listPrivateUsers(botId: number): number[] {
+    parse(number.min(1), botId);
+    const ids = new Set<number>();
+    for (const raw of this.statement("SELECT DISTINCT scope FROM entries WHERE scope LIKE ? AND kind IN ('conversation','memory','automation')").iterate(`[${botId},%`)) {
+      const key = (raw as { scope?: string }).scope;
+      if (!key) continue;
+      try {
+        const scope = storedScope(key);
+        if (scope.botId === botId && scope.chatId > 0 && scope.ownerId === scope.chatId) ids.add(scope.ownerId);
+      } catch {}
+    }
+    return [...ids];
+  }
+
+  userPrivateSummary(botId: number, userId: number): { conversations: number; memories: number; automations: number; activeAutomations: number } {
+    parse(number.min(1), botId);
+    parse(number.min(1), userId);
+    let conversations = 0;
+    let memories = 0;
+    let automations = 0;
+    let activeAutomations = 0;
+    for (const raw of this.statement("SELECT scope, kind, state FROM entries WHERE scope LIKE ? AND kind IN ('conversation','memory','automation')").iterate(`[${botId},${userId},%`)) {
+      const row = raw as { scope: string; kind: string; state: string };
+      let scope: AiScope;
+      try { scope = storedScope(row.scope); } catch { continue; }
+      if (scope.botId !== botId || scope.chatId !== userId || scope.ownerId !== userId) continue;
+      if (row.kind === 'conversation') conversations += 1;
+      else if (row.kind === 'memory') memories += 1;
+      else if (row.kind === 'automation') {
+        automations += 1;
+        if (row.state === 'active') activeAutomations += 1;
+      }
+    }
+    return { conversations, memories, automations, activeAutomations };
+  }
+
+  purgePrivateUser(botId: number, userId: number): { conversations: number; memories: number; automations: number; deletedEntries: number } {
+    parse(number.min(1), botId);
+    parse(number.min(1), userId);
+    const summary = this.userPrivateSummary(botId, userId);
+    const matchingScopes: string[] = [];
+    for (const raw of this.statement('SELECT DISTINCT scope FROM entries WHERE scope LIKE ?').iterate(`[${botId},${userId},%`)) {
+      const key = (raw as { scope?: string }).scope;
+      if (!key) continue;
+      try {
+        const scope = storedScope(key);
+        if (scope.botId === botId && scope.chatId === userId && scope.ownerId === userId) matchingScopes.push(key);
+      } catch {}
+    }
+    if (!matchingScopes.length) return { ...summary, deletedEntries: 0 };
+    let deletedEntries = 0;
+    this.transaction(() => {
+      const del = this.statement('DELETE FROM entries WHERE scope=?');
+      for (const key of matchingScopes) {
+        deletedEntries += Number(del.run(key).changes ?? 0);
+      }
+    });
+    return { ...summary, deletedEntries };
+  }
+
   close(): void {
     if (this.#closed) return;
     this.#closed = true;

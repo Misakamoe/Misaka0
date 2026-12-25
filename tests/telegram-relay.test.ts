@@ -138,20 +138,23 @@ async function fixture() {
   };
   const click = async (name: string, original = last(), actor = original.chat.id) => handle(callback(operation(original, name), original, actor));
   const enable = async (thread: number | null = 7) => {
-    await handle(text('/relay', 2, thread)); const panel = last(2, thread);
-    await click('enable', panel); expect(runtime.relay.settings(scope(2, thread)).ownerBound).toBe(false);
-    await click('apply', panel); expect(runtime.relay.settings(scope(2, thread))).toMatchObject({ enabled: true, ownerBound: true }); return panel;
+    await handle(text('/contact', 2, thread)); const panel = last(2, thread);
+    await click('enable', panel); expect(runtime.relay.settings(scope(2, thread))).toMatchObject({ enabled: true, ownerBound: true }); return panel;
   };
-  const request = async (actor = 10, thread = 9) => {
-    await handle(text('/contact', actor, thread)); const contact = runtime.relay.status(scope(actor, thread)).contact;
+  const request = async (actor = 10, thread = 9, greeting?: string) => {
+    await handle(text(greeting ? `/contact ${greeting}` : '/contact', actor, thread));
+    if (!greeting) {
+      const introPanel = last(actor, thread);
+      await click('req', introPanel, actor);
+    }
+    const contact = runtime.relay.status(scope(actor, thread)).contact;
     if (!contact) throw new Error('No contact after /contact');
-    const notice = messages.findLast(item => item.chat.id === 2 && callbacks(item).includes(`rn:${contact.id}`));
+    const notice = messages.findLast(item => item.chat.id === 2 && callbacks(item).includes(`ra:accept:${contact.id}`));
     if (!notice) throw new Error('No owner request notice'); return { contact, notice, visitorPanel: last(actor, thread) };
   };
   const accept = async (actor = 10, thread = 9) => {
     const requestResult = await request(actor, thread);
-    await handle(callback(`rn:${requestResult.contact.id}`, requestResult.notice, 2)); const panel = last(2, 7);
-    await click('accept', panel, 2);
+    await handle(callback(`ra:accept:${requestResult.contact.id}`, requestResult.notice, 2)); const panel = last(2, 7);
     expect(runtime.relay.status(scope(actor, thread)).contact).toMatchObject({ status: 'accepted', routingActive: true });
     return { ...requestResult, panel, receipt: last(actor, thread), contact: runtime.relay.status(scope(actor, thread)).contact! };
   };
@@ -187,42 +190,50 @@ async function forms(f: Fixture) {
 }
 
 describe('real Telegram relay actions and transport', () => {
-  it('requires owner Enable and Confirm, binds the chosen admin and true topic, then accepts a contact through read-only Open', async () => {
-    const f = await fixture(); await f.handle(text('/relay', 2, 7)); const panel = f.last(2, 7);
+  it('enables relay in one click, binds the chosen admin and true topic, and shows clickable username and commands', async () => {
+    const f = await fixture(); await f.handle(text('/contact', 2, 7)); const panel = f.last(2, 7);
     expect(f.relay.settings(scope(2, 7))).toEqual({ enabled: false, ownerBound: false, revision: 0 });
     expect(f.execute.mock.calls.some(call => call[1] === 'relay.settings.set')).toBe(false);
-    await f.click('enable', panel); expect(f.relay.settings(scope(2, 7)).enabled).toBe(false);
-    await f.click('apply', panel);
+    await f.click('enable', panel);
     const set = f.execute.mock.calls.find(call => call[1] === 'relay.settings.set')!;
     expect(set[0]).toMatchObject({ actorId: 2, botId: me.id, source: 'telegram', chat: { id: 2, type: 'private', threadId: 7 } });
     expect(set[2]).toEqual({ enabled: true, revision: 0 });
     expect(() => f.relay.settings(scope(1, 7))).toThrow('FORBIDDEN'); expect(() => f.relay.settings(scope(2, 8))).toThrow('FORBIDDEN');
     const pending = await f.request(); expect(pending.contact.status).toBe('pending');
-    expect(callbacks(pending.notice)).toEqual([`rn:${pending.contact.id}`]);
+    expect(callbacks(pending.notice)).toEqual([
+      `ra:accept:${pending.contact.id}`,
+      `ra:decline:${pending.contact.id}`,
+      'rh:o',
+      `ra:block:${pending.contact.id}`,
+    ]);
     expect(richText(pending.notice)).toContain('Visitor 10');
+    expect(JSON.stringify(pending.notice.rich_message)).toContain('"url":"https://t.me/visitor_10"');
     expect(richText(pending.visitorPanel)).not.toMatch(/Owner Display Secret|owner_private_name|ID: 2/);
-    await f.handle(callback(`rn:${pending.contact.id}`, pending.notice, 2));
-    expect(f.relay.status(scope()).contact?.status).toBe('pending');
-    await f.click('accept', f.last(2, 7));
+    await f.handle(callback(`ra:accept:${pending.contact.id}`, pending.notice, 2));
     expect(f.relay.status(scope()).contact).toMatchObject({ status: 'accepted', routingActive: true });
     for (const call of f.calls.filter(call => ['sendRichMessage', 'editMessageText'].includes(call.method))) {
       expect(call.payload.rich_message).toMatchObject({ skip_entity_detection: true });
       expect(call.payload.parse_mode).toBeUndefined();
     }
+    // Visitor /cancel pauses manually and replies with clickable /contact (skip_entity_detection: false)
+    await f.handle(text('/cancel', 10, 9));
+    const cancelReply = f.last(10, 9);
+    expect(cancelReply.rich_message).toMatchObject({ skip_entity_detection: false });
+    expect(JSON.stringify(cancelReply.rich_message)).toContain('"type":"bot_command","text":"/contact"');
   });
 
   it('ignores incidental non-topic thread IDs when binding the owner', async () => {
     const f = await fixture();
-    await f.handle(text('/relay', 2, 77, { is_topic_message: false })); const panel = f.last(2, null);
+    await f.handle(text('/contact', 2, 77, { is_topic_message: false })); const panel = f.last(2, null);
     expect(panel.message_thread_id).toBeUndefined();
-    await f.click('enable', panel); await f.click('apply', panel);
+    await f.click('enable', panel);
     expect(f.relay.settings(scope(2, null)).enabled).toBe(true);
     expect(() => f.relay.settings(scope(2, 77))).toThrow('FORBIDDEN');
   });
 
   it('keeps group commands and non-private callbacks from enabling or managing the private relay', async () => {
     const f = await fixture();
-    await f.handle(text('/relay', 2, 7, { chat: { id: -100, type: 'supergroup', title: 'Untrusted group' } }));
+    await f.handle(text('/contact', 2, 7, { chat: { id: -100, type: 'supergroup', title: 'Untrusted group' } }));
     expect(f.relay.settings(scope(2, 7))).toMatchObject({ enabled: false, ownerBound: false });
     const panel = await f.enable(); const pending = await f.request();
     await f.handle(callback(`rn:${pending.contact.id}`, { ...pending.notice, chat: { id: -100, type: 'supergroup', title: 'Untrusted group' } }, 2));
@@ -231,15 +242,18 @@ describe('real Telegram relay actions and transport', () => {
     expect(f.execute.mock.calls.filter(call => call[1] === 'relay.settings.set')).toHaveLength(1);
   });
 
-  it('executes owner Decline and Block controls and the visitor close control without exposing owner management', async () => {
+  it('executes owner Decline and silent Block controls and the visitor close control without exposing owner management', async () => {
     const f = await fixture(); await f.enable();
     const declined = await f.request();
-    await f.handle(text('/contact')); expect(f.messages.filter(item => item.chat.id === 2 && callbacks(item).includes(`rn:${declined.contact.id}`))).toHaveLength(1);
-    await f.handle(callback(`rn:${declined.contact.id}`, declined.notice, 2)); await f.click('decline', f.last(2, 7));
+    await f.handle(text('/contact')); expect(f.messages.filter(item => item.chat.id === 2 && callbacks(item).includes(`ra:accept:${declined.contact.id}`))).toHaveLength(1);
+    await f.handle(callback(`ra:decline:${declined.contact.id}`, declined.notice, 2));
     expect(f.relay.status(scope()).contact?.status).toBe('declined');
     const blocked = await f.request(11);
-    await f.handle(callback(`rn:${blocked.contact.id}`, blocked.notice, 2)); await f.click('block', f.last(2, 7));
+    const visitorMsgsBeforeBlock = f.messages.filter(item => item.chat.id === 11).length;
+    await f.handle(callback(`ra:block:${blocked.contact.id}`, blocked.notice, 2));
     expect(f.relay.status(scope(11)).contact?.status).toBe('blocked');
+    // Blocking must not actively notify the visitor
+    expect(f.messages.filter(item => item.chat.id === 11)).toHaveLength(visitorMsgsBeforeBlock);
     await f.handle(callback(`rn:${blocked.contact.id}`, f.last(11), 11));
     expect(callbacks(f.last(11)).some(data => /:(accept|decline|block|resume)$/.test(data))).toBe(false);
     await f.accept(12); await f.visitorAction('close', 12);
@@ -250,12 +264,15 @@ describe('real Telegram relay actions and transport', () => {
   it('localizes visitor acceptance using the captured visitor language rather than the owner locale', async () => {
     const f = await fixture();
     expect(await f.executor.execute(scope(2, 7), 'preferences.set', { language: 'en' })).toMatchObject({ status: 'succeeded' });
-    await f.enable(); const request = text('/contact');
-    request.message.from = { ...request.message.from!, language_code: 'ja' }; await f.handle(request);
+    await f.enable(); const requestCmd = text('/contact');
+    requestCmd.message.from = { ...requestCmd.message.from!, language_code: 'ja' }; await f.handle(requestCmd);
+    const reqClick = callback(operation(f.last(), 'req'), f.last(), 10);
+    reqClick.callback_query!.from = { ...reqClick.callback_query!.from, language_code: 'ja' };
+    await f.handle(reqClick);
     const contact = f.relay.status(scope()).contact!;
-    const notice = f.messages.findLast(item => item.chat.id === 2 && callbacks(item).includes(`rn:${contact.id}`))!;
+    const notice = f.messages.findLast(item => item.chat.id === 2 && callbacks(item).includes(`ra:accept:${contact.id}`))!;
     expect(richText(notice)).toContain(translator('en')('bot:relay.newRequest'));
-    await f.handle(callback(`rn:${contact.id}`, notice, 2)); await f.click('accept', f.last(2, 7));
+    await f.handle(callback(`ra:accept:${contact.id}`, notice, 2));
     expect(richText(f.last())).toContain(translator('ja')('bot:relay.states.accepted'));
     expect(richText(f.last())).not.toMatch(/owner_private_name|Owner Display Secret/);
     expect(await f.executor.execute(scope(), 'preferences.set', { language: 'en' })).toMatchObject({ status: 'succeeded' });
@@ -264,14 +281,16 @@ describe('real Telegram relay actions and transport', () => {
     expect(richText(f.last())).toContain(translator('en')('bot:relay.states.closed'));
   });
 
-  it('copies bidirectional text and media with owner labels but no visitor-side owner provenance or controls', async () => {
-    const f = await fixture(); await f.enable(); const accepted = await f.accept();
+  it('delivers visitor text as clean RichText and media/stickers with a sender banner and button-free copy', async () => {
+    const f = await fixture(); await f.enable(); await f.accept();
     const visitorText = text('Literal <b>hello</b>'); await f.handle(visitorText);
     const inbox = f.last(2, 7);
-    expect(inbox.text).toBe(visitorText.message.text); expect(inbox.has_protected_content).toBe(true);
-    expect(buttonRows(inbox)).toEqual([[{ text: 'Visitor 10', callback_data: `rn:${accepted.contact.id}` }]]);
-    expect(f.copies().at(-1)?.payload).toMatchObject({ chat_id: 2, from_chat_id: 10, message_id: visitorText.message.message_id,
-      message_thread_id: 7, protect_content: true });
+    expect(richText(inbox)).toContain('Visitor 10');
+    expect(JSON.stringify(inbox.rich_message)).toContain('"url":"https://t.me/visitor_10"');
+    expect(richText(inbox)).toContain(visitorText.message.text!);
+    expect(inbox.has_protected_content).toBe(true);
+    expect(buttonRows(inbox)).toEqual([]);
+    expect(inbox.reply_markup).toBeUndefined();
     const ownerReply = reply('A private answer', inbox, 2, 7);
     await f.handle(ownerReply); const answer = f.last();
     expect(answer).toMatchObject({ from: me, text: 'A private answer', reply_markup: { inline_keyboard: [] } });
@@ -279,13 +298,72 @@ describe('real Telegram relay actions and transport', () => {
     expect(answer.reply_to_message?.message_id).toBe(visitorText.message.message_id);
     expect(JSON.stringify(answer)).not.toMatch(/Owner Display Secret|owner_private_name|sender_chat|author_signature/);
     expect(f.copies().at(-1)?.payload).toMatchObject({ chat_id: 10, from_chat_id: 2, protect_content: false, reply_markup: { inline_keyboard: [] } });
-    await f.handle(photo('Visitor media caption')); const inboxPhoto = f.last(2, 7);
+    const ownerMsgsBeforePhoto = f.messages.filter(item => item.chat.id === 2).length;
+    await f.handle(photo('Visitor media caption'));
+    const ownerMsgsAfterPhoto = f.messages.filter(item => item.chat.id === 2);
+    // Standalone photo must include a sender banner right before the copied media!
+    expect(ownerMsgsAfterPhoto.length).toBe(ownerMsgsBeforePhoto + 2);
+    const mediaBanner = ownerMsgsAfterPhoto.at(-2)!;
+    expect(richText(mediaBanner)).toContain('Visitor 10');
+    expect(JSON.stringify(mediaBanner.rich_message)).toContain('"url":"https://t.me/visitor_10"');
+    const inboxPhoto = ownerMsgsAfterPhoto.at(-1)!;
     expect(inboxPhoto.photo?.[0]?.file_id).toBe('offline-photo'); expect(inboxPhoto.caption).toBe('Visitor media caption');
+    expect(buttonRows(inboxPhoto)).toEqual([]);
+    expect(inboxPhoto.reply_markup).toEqual({ inline_keyboard: [] });
     const ownerPhoto = reply('', inboxPhoto, 2, 7, { text: undefined,
       document: { file_id: 'owner-document', file_unique_id: 'owner-document-unique', file_name: 'answer.txt', mime_type: 'text/plain', file_size: 8 }, caption: 'Owner media answer' });
     await f.handle(ownerPhoto); expect(f.last().document?.file_id).toBe('owner-document'); expect(f.last().caption).toBe('Owner media answer');
     expect(buttonRows(f.last())).toEqual([]); expect(f.aiStarts()).toEqual([]); expect(f.ai.capture).not.toHaveBeenCalled();
     expect(f.calls.some(call => ['getFile', 'forwardMessage', 'sendPhoto', 'sendDocument'].includes(call.method))).toBe(false);
+  });
+
+  it('supports owner active chat focus mode, /cancel feedback, consistent right-aligned block/unblock, and greeting requests', async () => {
+    const f = await fixture(); await f.enable();
+    const first = await f.request(10, 9, 'Hello admin!');
+    expect(richText(first.notice)).toContain('Hello admin!');
+    await f.handle(callback(`ra:accept:${first.contact.id}`, first.notice, 2));
+    const second = await f.accept(11);
+    await f.handle(text('Second visitor ping', 11));
+    const secondMsg = f.last(2, 7);
+    // Re-open first visitor's panel and focus owner onto first visitor
+    await f.handle(callback(`rn:${first.contact.id}`, first.notice, 2));
+    const panel = first.notice;
+    await f.click('focus', panel, 2);
+    expect(richText(panel)).toContain('Direct chat active');
+    expect(richText(panel)).not.toContain('/cancel');
+    await f.handle(text('Direct message while focused', 2, 7));
+    expect(f.last(10, 9).text).toBe('Direct message while focused');
+    // Explicit reply to second visitor still routes strictly to second visitor!
+    await f.handle(reply('Reply to second while focused on first', secondMsg, 2, 7));
+    expect(f.last(11, 9).text).toBe('Reply to second while focused on first');
+    // /cancel exits active focus with clear feedback (not "Panel expired")
+    await f.handle(text('/cancel', 2, 7));
+    expect(richText(f.last(2, 7))).toContain('Exited direct chat with Visitor 10');
+    expect(richText(panel)).toContain('Exited direct chat with Visitor 10');
+    expect(richText(panel)).not.toContain('Panel expired');
+    const beforeCopies = f.copies().length;
+    await f.handle(text('Back to AI', 2, 7));
+    expect(f.copies()).toHaveLength(beforeCopies);
+    expect(f.aiStarts()).toHaveLength(1);
+    // Block and Unblock sit in the exact same right-hand button slot
+    await f.handle(callback(`rn:${second.contact.id}`, second.notice, 2));
+    const acceptedRows = buttonRows(second.notice);
+    const blockRow = acceptedRows.find(r => r.some(b => 'callback_data' in b && b.callback_data.endsWith(':block')))!;
+    expect(blockRow.at(-1)).toMatchObject({ callback_data: expect.stringMatching(/:block$/) });
+    await f.click('block', second.notice, 2);
+    expect(f.relay.status(scope(11)).contact?.status).toBe('blocked');
+    const blockedRows = buttonRows(second.notice);
+    const unblockRow = blockedRows.find(r => r.some(b => 'callback_data' in b && b.callback_data.endsWith(':unblock')))!;
+    expect(unblockRow.at(-1)).toMatchObject({ callback_data: expect.stringMatching(/:unblock$/) });
+    await f.click('unblock', second.notice, 2);
+    expect(f.relay.status(scope(11)).contact?.status).toBe('closed');
+    // Closed detail panel must not show ownerHint, and replying to an ended visitor message reports sessionEnded
+    expect(richText(second.notice)).not.toContain('Start chat');
+    await f.handle(reply('Late reply after session ended', secondMsg, 2, 7));
+    expect(richText(f.last(2, 7))).toBe(translator('en')('bot:relay.sessionEnded'));
+    await f.handle(reply('Late visitor reply after close', second.receipt, 11, 9));
+    expect(richText(f.last(11, 9))).toBe(translator('en')('bot:relay.sessionEndedVisitor'));
+    expect(f.last(11, 9).rich_message).toMatchObject({ skip_entity_detection: false });
   });
 
   it('routes multiple visitors only by the exact owner reply, never by the most recent contact', async () => {
@@ -297,12 +375,12 @@ describe('real Telegram relay actions and transport', () => {
     await f.handle(text('/ai Explicitly choose the assistant', 2, 7));
     await f.handle(text('Assistant follow-up, not a contact reply', 2, 7));
     expect(f.aiStarts()).toHaveLength(3);
-    await f.handle(text('/relay', 2, 7));
+    await f.handle(text('/contact', 2, 7));
     await f.handle(text('Unaddressed inbox text goes to AI instead of being hijacked', 2, 7));
     expect(f.aiStarts()).toHaveLength(4); expect(f.copies()).toHaveLength(before);
     await f.handle(reply('Answer first only', firstCopy, 2, 7)); expect(f.copies().at(-1)?.payload.chat_id).toBe(10);
     await f.handle(reply('Answer second only', secondCopy, 2, 7)); expect(f.copies().at(-1)?.payload.chat_id).toBe(11);
-    await f.handle(callback(`rn:${first.contact.id}`, firstCopy, 2)); expect(richText(f.last(2, 7))).toContain('Visitor 10');
+    await f.handle(callback(`rn:${first.contact.id}`, firstCopy, 2)); expect(richText(firstCopy)).toContain('Visitor 10');
     expect(f.relay.status(scope(11)).contact?.id).toBe(second.contact.id);
     const count = f.copies().length;
     await f.handle(reply('wrong topic', firstCopy, 2, 8)); await f.handle(reply('wrong visitor', firstCopy, 11));
@@ -331,11 +409,11 @@ describe('real Telegram relay actions and transport', () => {
   it('pauses on other commands, resumes explicitly, and keeps mapped replies separate from default AI', async () => {
     const f = await fixture(); await f.enable(); const accepted = await f.accept();
     await f.handle(text('/help')); expect(f.relay.status(scope()).contact?.routingActive).toBe(false);
-    const count = f.copies().length; await f.handle(text('Explicitly switched to normal input'));
-    expect(f.aiStarts().at(-1)?.[2]).toEqual({ text: 'Explicitly switched to normal input' }); expect(f.copies()).toHaveLength(count);
-    await f.handle(reply('Mapped relay reply while paused', accepted.receipt)); expect(f.copies()).toHaveLength(count + 1);
+    const count = f.execute.mock.calls.filter(call => call[1] === 'relay.send').length; await f.handle(text('Explicitly switched to normal input'));
+    expect(f.aiStarts().at(-1)?.[2]).toEqual({ text: 'Explicitly switched to normal input' }); expect(f.execute.mock.calls.filter(call => call[1] === 'relay.send')).toHaveLength(count);
+    await f.handle(reply('Mapped relay reply while paused', accepted.receipt)); expect(f.execute.mock.calls.filter(call => call[1] === 'relay.send')).toHaveLength(count + 1);
     await f.visitorAction('resume'); expect(f.relay.status(scope()).contact?.routingActive).toBe(true);
-    await f.handle(text('Resumed relay payload')); expect(f.copies()).toHaveLength(count + 2);
+    await f.handle(text('Resumed relay payload')); expect(f.execute.mock.calls.filter(call => call[1] === 'relay.send')).toHaveLength(count + 2);
     await f.visitorAction('pause'); expect(f.relay.status(scope()).contact?.routingActive).toBe(false);
     expect(f.execute.mock.calls.some(call => call[1] === 'relay.contact.resume')).toBe(true);
     expect(f.execute.mock.calls.some(call => call[1] === 'relay.cancel')).toBe(true);
@@ -371,7 +449,7 @@ describe('real Telegram relay actions and transport', () => {
     const f = await fixture(); await f.enable(); await f.accept(); f.execute.mockClear();
     const forward_origin = { type: 'hidden_user' as const, date: Math.floor(Date.now() / 1000), sender_user_name: 'Forwarded source' };
     await f.handle(text('/cancel', 10, 9, { forward_origin }));
-    expect(f.last(2, 7).text).toBe('/cancel'); expect(f.relay.status(scope()).contact?.routingActive).toBe(true);
+    expect(richText(f.last(2, 7))).toContain('/cancel'); expect(f.relay.status(scope()).contact?.routingActive).toBe(true);
     await f.handle(photo('/contact', 10, 9, { forward_origin, caption_entities: [{ type: 'bot_command', offset: 0, length: 8 }] }));
     expect(f.last(2, 7).caption).toBe('/contact'); expect(f.last(2, 7).forward_origin).toBeUndefined();
     expect(f.execute.mock.calls.map(call => call[1])).toEqual(['relay.send', 'relay.send']); expect(f.aiStarts()).toEqual([]);
@@ -415,7 +493,7 @@ describe('relay and simultaneous module forms', () => {
     expect(f.copies()).toEqual([]); expect(f.aiStarts()).toEqual([]); expect(f.ai.capture).not.toHaveBeenCalled();
     expect(f.fetcher).not.toHaveBeenCalled(); expect(f.weatherJson).not.toHaveBeenCalled();
     await f.handle(reply('Explicit relay message, not a form value', accepted.receipt, 1));
-    expect(f.copies()).toHaveLength(1); expect(f.copies()[0]?.payload.chat_id).toBe(2);
+    expect(richText(f.last(2, 7))).toContain('Explicit relay message, not a form value');
     expect(f.adapter.sessions.get(form.key)).toEqual(form.pending);
   });
 });
@@ -430,7 +508,7 @@ describe('relay album, restart and delivery boundaries', () => {
     expect(f.copies()).toEqual([]); expect(f.aiStarts()).toEqual([]); expect(f.ai.capture).not.toHaveBeenCalled();
     expect(f.adapter.sessions.get(form.key)).toEqual(form.pending);
     await f.handle(reply('An explicitly addressed relay reply', accepted.receipt, 1));
-    expect(f.copies()).toHaveLength(1); expect(f.adapter.sessions.get(form.key)).toEqual(form.pending);
+    expect(richText(f.last(2, 7))).toContain('An explicitly addressed relay reply'); expect(f.adapter.sessions.get(form.key)).toEqual(form.pending);
   });
 
   it('does not forward cross-chat replies or the rest of their album as bare relay input', async () => {
@@ -445,7 +523,7 @@ describe('relay album, restart and delivery boundaries', () => {
 
   it.each(['pause', 'close', 'block'] as const)('never reinterprets a delivered relay update as AI after %s and restart', async operation => {
     const f = await fixture(); await f.enable(); const accepted = await f.accept();
-    const update = text('Relay-only private message'); await f.handle(update);
+    const update = photo('Relay-only private message'); await f.handle(update);
     if (operation !== 'pause') expect(await f.executor.execute(scope(2, 7), `relay.contact.${operation}`, {
       id: accepted.contact.id, revision: accepted.contact.revision,
     })).toMatchObject({ status: 'succeeded' });
@@ -459,7 +537,7 @@ describe('relay album, restart and delivery boundaries', () => {
     const f = await fixture(); await f.enable(); await f.accept();
     if (kind === 'known') f.fail(call => call.method === 'copyMessage' ? 403 : undefined);
     else f.before(call => { if (call.method === 'copyMessage') throw new Error('Offline uncertain copy'); });
-    const update = text('Attempted relay-only private message'); await f.handle(update);
+    const update = photo('Attempted relay-only private message'); await f.handle(update);
     f.fail(); f.before(); await f.restart(); await f.handle(text('/cancel')); f.execute.mockClear();
     await f.handle(update);
     expect(f.copies()).toHaveLength(1); expect(f.aiStarts()).toEqual([]); expect(f.ai.capture).not.toHaveBeenCalled();
@@ -481,7 +559,7 @@ describe('relay album, restart and delivery boundaries', () => {
     if (operation === 'accept') {
       const pending = await f.request(); await f.handle(callback(`rn:${pending.contact.id}`, pending.notice, 2));
       const panel = f.last(2, 7); update = callback(callbacks(panel).find(data => data.endsWith(':accept'))!, panel, 2);
-    } else update = text('/contact');
+    } else update = text('/contact Hi admin');
     const entered = Promise.withResolvers<AbortSignal>(); const release = Promise.withResolvers<void>();
     let held = false;
     f.before(async call => {
@@ -521,15 +599,18 @@ describe('relay album, restart and delivery boundaries', () => {
     expect(f.copies().at(-1)?.payload.chat_id).toBe(10); expect(f.copies()).toHaveLength(before + 1);
   });
 
-  it.each(['expire', 'restart'] as const)('falls back to default AI for accepted contacts after %s until explicit resume', async transition => {
+  it.each(['expire', 'restart'] as const)('auto-ends accepted contacts after idle expire and pauses after restart until explicit resume', async transition => {
     const f = await fixture(); await f.enable(); await f.accept();
     if (transition === 'expire') f.expire(); else await f.restart();
     f.ai.available.mockClear(); f.execute.mockClear();
     await f.handle(text('Ordinary message after relay expires or restarts'));
     expect(f.copies()).toEqual([]); expect(f.aiStarts()).toHaveLength(1);
-    expect(f.relay.status(scope()).contact).toMatchObject({ status: 'accepted', routingActive: false });
+    expect(f.relay.status(scope()).contact).toMatchObject({
+      status: transition === 'expire' ? 'closed' : 'accepted',
+      routingActive: false,
+    });
     if (transition === 'restart') {
-      await f.visitorAction('resume'); await f.handle(text('Explicitly resumed after restart')); expect(f.copies()).toHaveLength(1);
+      await f.visitorAction('resume'); await f.handle(photo('Explicitly resumed after restart')); expect(f.copies()).toHaveLength(1);
     }
   });
 
@@ -537,7 +618,7 @@ describe('relay album, restart and delivery boundaries', () => {
     const f = await fixture(); await f.enable(); const accepted = await f.accept();
     const entered = Promise.withResolvers<AbortSignal>(); const release = Promise.withResolvers<void>();
     f.before(async call => { if (call.method === 'copyMessage') { entered.resolve(call.signal!); await release.promise; throw new Error('Offline interrupted transport'); } });
-    const delivering = f.dispatch(text('Interrupt this relay copy')); const signal = await entered.promise;
+    const delivering = f.dispatch(photo('Interrupt this relay copy')); const signal = await entered.promise;
     let finished = false; const cancelling = f.dispatch(text('/cancel')).then(() => { finished = true; });
     try { await vi.waitFor(() => expect(signal.aborted).toBe(true)); expect(finished).toBe(false); }
     finally { release.resolve(); }
@@ -554,7 +635,7 @@ describe('relay album, restart and delivery boundaries', () => {
     f.before(async call => {
       if (call.method === 'copyMessage') { entered.resolve(call.signal!); await release.promise; throw new Error('Offline interrupted copy'); }
     });
-    const delivering = f.dispatch(text('Cancel before resuming')); const signal = await entered.promise;
+    const delivering = f.dispatch(photo('Cancel before resuming')); const signal = await entered.promise;
     const cancelling = f.dispatch(text('/cancel'));
     await vi.waitFor(() => expect(signal.aborted).toBe(true));
     const reopening = f.dispatch(text('/contact'));
@@ -568,7 +649,7 @@ describe('relay album, restart and delivery boundaries', () => {
     const f = await fixture(); await f.enable(); await f.accept();
     if (kind === 'known') f.fail(call => call.method === 'copyMessage' ? 403 : undefined);
     else f.before(call => { if (call.method === 'copyMessage') throw new Error('Offline connection lost after possible send'); });
-    const update = text('Do not deliver this twice'); await f.handle(update); await f.handle(update);
+    const update = photo('Do not deliver this twice'); await f.handle(update); await f.handle(update);
     const index = f.execute.mock.calls.findLastIndex(call => call[1] === 'relay.send');
     expect(await f.execute.mock.results[index]!.value).toMatchObject({ status: 'failed', error: { code: kind === 'known' ? 'FORBIDDEN' : 'OUTCOME_UNKNOWN' } });
     expect(f.copies()).toHaveLength(1);

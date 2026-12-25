@@ -152,15 +152,12 @@
     },
     "grants": {
       "title": "Access Grants",
-      "groupFollowHelp": "Admins and authorized groups have automatic AI access; manage other private users and deny list here",
+      "groupFollowHelp": "Admins and authorized groups have automatic AI access; manage other private user grants here",
       "private": "Private user",
       "userId": "Telegram user ID",
       "add": "Add grant",
       "empty": "No user grants configured.",
       "duplicate": "A grant already exists for this user.",
-      "deniedTitle": "Denied Users",
-      "addDenied": "Deny user",
-      "noDenied": "No denied users.",
       "invalidUser": "Enter a valid positive user ID."
     },
     "limits": {
@@ -1084,7 +1081,17 @@
         "declined": "Declined",
         "closed": "Closed",
         "blocked": "Blocked"
-      }
+      },
+      "block": "Block",
+      "unblock": "Unblock",
+      "blockedTitle": "Relay Blocklist",
+      "blockedHelp": "Blocked visitors cannot send relay requests or messages (retained permanently, exempt from 7-day cleanup)",
+      "blockUserId": "Telegram user ID",
+      "blockUserAdd": "Add to blocklist",
+      "invalidUserId": "Enter a valid positive user ID.",
+      "noBlocked": "No blocked visitors.",
+      "blockConfirm": "Block visitor {{name}}? They will no longer be able to contact you via relay.",
+      "unblockConfirm": "Unblock visitor {{name}}?"
     },
     "moderation": {
       "noGroups": "No authorized groups yet. Authorize a group first.",
@@ -1324,5 +1331,40 @@
     "revokeToken": "Revoke Key",
     "revokeTitle": "Revoke current MCP API Key?",
     "revokeHelp": "Disables the built-in MCP Server and invalidates the previous key immediately"
+  },
+  "guest": {
+    "badge": "Guest",
+    "aiUnavailableTitle": "Private AI access not enabled",
+    "aiUnavailableHelp": "To request private AI chat, memory, and scheduled task access, send /contact to the bot in DM.",
+    "data": {
+      "title": "My Data & Privacy",
+      "retentionHelp": "Guest data is automatically deleted after {{days}} consecutive days of inactivity when no active RSS feeds, reminders, or AI tasks are running.",
+      "statusProtected": "Protected (active features running)",
+      "statusExpiring": "Auto-cleanup when inactive",
+      "lastActive": "Last active",
+      "expiresAt": "Scheduled cleanup",
+      "activeCount": "{{count}} active",
+      "items": {
+        "aiConversations": "AI Conversations",
+        "aiMemories": "Personal Memories",
+        "aiTasks": "AI Scheduled Tasks",
+        "rss": "RSS Subscriptions",
+        "reminders": "Reminders",
+        "personalSettings": "Personal Settings",
+        "relay": "Relay Message History"
+      },
+      "tags": {
+        "language": "Language",
+        "weather": "Default City",
+        "subconv": "Subconv"
+      },
+      "purgeWarning": "This action cannot be undone (admin blocklists remain enforced)",
+      "purgeButton": "Delete All My Data",
+      "purgeConfirmTitle": "Delete all of your personal data?",
+      "purgeConfirmAction": "Delete Permanently",
+      "purgeConfirmHelp": "Immediately removes your private AI conversations, memories, scheduled tasks, RSS feeds, reminders, personal settings, and relay chat history.",
+      "purgedSuccess": "All of your personal data has been deleted",
+      "nothingToPurge": "There is no personal data to delete"
+    }
   }
 }

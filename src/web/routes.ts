@@ -64,7 +64,6 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     try { path = decodeURIComponent(request.url.split('?')[0] ?? ''); } catch { throw new AppError('INVALID_INPUT'); }
     if (path === '/api' || path.startsWith('/api/')) {
       const { session } = authenticate(request);
-      if (!deps.access.isAdmin(session.id)) throw new AppError('FORBIDDEN');
       request.webSession = session;
       if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method)) mutation(request, base, session);
     }
@@ -130,10 +129,17 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
 
   app.get('/api/me', async (request, reply) => {
     const session = request.webSession!;
-    const result = await deps.executor.execute<Preference>(context(request), 'preferences.get', request.query);
+    const inv = context(request);
+    const result = await deps.executor.execute<Preference>(inv, 'preferences.get', request.query);
     if (result.status !== 'succeeded') return sendResult(reply, result);
+    const isAdmin = deps.access.isAdmin(session.id);
+    const aiPrivate = deps.ai ? deps.ai.userPrivateSummary(session.id) : { conversations: 0, memories: 0, automations: 0, activeAutomations: 0 };
+    const aiCapability = isAdmin || Boolean(deps.ai && (deps.ai.available(inv) || aiPrivate.conversations > 0 || aiPrivate.memories > 0 || aiPrivate.automations > 0));
     const me: Me = {
-      user: { id: session.id, name: session.name }, language: result.data.language,
+      user: { id: session.id, name: session.name },
+      role: isAdmin ? 'admin' : 'guest',
+      capabilities: { ai: aiCapability },
+      language: result.data.language,
       resolvedLanguage: result.data.resolvedLanguage, csrfToken: session.csrfToken,
       expiresAt: new Date(session.expiresAt).toISOString(), method: session.method,
       botTimeZone: resolveBotTimeZone(process.env.TZ),
@@ -153,6 +159,7 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     ['/api/weather/provider', 'weather.provider.get'],
     ['/api/subconv/settings', 'subconv.settings.get'],
     ['/api/relay/settings', 'relay.settings.get'],
+    ['/api/relay/blocked', 'relay.blocked.list'],
     ['/api/emby/config', 'emby.config.get'],
     ['/api/sauce/config', 'sauce.config.get'],
     ['/api/mail/config', 'mail.config.get'],
@@ -160,6 +167,7 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     ['/api/sandbox/config', 'sandbox.config.get'],
     ['/api/modules/shuo/schema', 'shuo.settings.schema'],
     ['/api/modules/shuo/config', 'shuo.settings.get'],
+    ['/api/me/data/summary', 'guest.data.summary'],
   ]) {
     app.get(path!, async (request, reply) => sendResult(reply, await deps.executor.execute(context(request), action!, request.query)));
   }
@@ -177,6 +185,9 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     ['/api/ai/admin/conversations', 'ai.admin.conversations.list', { offset: 'nonneg', limit: 'pos' }],
     ['/api/ai/admin/memories', 'ai.admin.memories.list', { after: 'nonneg', limit: 'pos' }],
     ['/api/ai/admin/automations', 'ai.admin.automations.list', { after: 'nonneg' }],
+    ['/api/me/ai/conversations', 'ai.user.conversations.list', { offset: 'nonneg', limit: 'pos' }],
+    ['/api/me/ai/memories', 'ai.user.memories.list', { after: 'nonneg', limit: 'pos' }],
+    ['/api/me/ai/automations', 'ai.automations.list', { page: 'nonneg' }],
     ['/api/relay/contacts', 'relay.contacts.list', { page: 'nonneg' }],
     ['/api/groups', 'groups.list', { page: 'nonneg' }],
     ['/api/rss', 'rss.list', { page: 'nonneg', chatId: 'neg' }],
@@ -208,6 +219,18 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     ['POST', '/api/ai/admin/automations/resume', 'ai.admin.automations.resume'],
     ['POST', '/api/ai/admin/automations/run', 'ai.admin.automations.run'],
     ['POST', '/api/ai/admin/automations/delete', 'ai.admin.automations.remove'],
+    ['POST', '/api/me/ai/conversations/history', 'ai.user.conversations.history'],
+    ['POST', '/api/me/ai/conversations/rename', 'ai.user.conversations.rename'],
+    ['POST', '/api/me/ai/conversations/delete', 'ai.user.conversations.delete'],
+    ['POST', '/api/me/ai/memories/save', 'ai.user.memories.save'],
+    ['POST', '/api/me/ai/memories/delete', 'ai.user.memories.delete'],
+    ['POST', '/api/me/ai/automations', 'ai.automations.create'],
+    ['PUT', '/api/me/ai/automations', 'ai.automations.update'],
+    ['POST', '/api/me/ai/automations/pause', 'ai.automations.pause'],
+    ['POST', '/api/me/ai/automations/resume', 'ai.automations.resume'],
+    ['POST', '/api/me/ai/automations/run', 'ai.automations.run'],
+    ['POST', '/api/me/ai/automations/delete', 'ai.automations.remove'],
+    ['POST', '/api/me/data/purge', 'guest.data.purge'],
     ['POST', '/api/ai/admin/extensions/skills/install', 'ai.skills.install'],
     ['POST', '/api/ai/admin/extensions/skills/fetch-url', 'ai.skills.fetch_url'],
     ['POST', '/api/ai/admin/extensions/skills/unpack', 'ai.skills.unpack'],
@@ -221,6 +244,9 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     ['POST', '/api/alias/add', 'alias.add'], ['POST', '/api/alias/remove', 'alias.remove'],
     ['PUT', '/api/subconv/settings', 'subconv.settings.set'], ['POST', '/api/subconv/settings/reset', 'subconv.settings.reset'],
     ['PUT', '/api/relay/settings', 'relay.settings.set'],
+    ['POST', '/api/relay/blocked', 'relay.contact.block_user'],
+    ['POST', '/api/relay/contacts/block', 'relay.contact.block'],
+    ['POST', '/api/relay/contacts/unblock', 'relay.contact.unblock'],
     ['PUT', '/api/emby/config', 'emby.config.update'], ['POST', '/api/emby/test', 'emby.test'],
     ['PUT', '/api/sauce/config', 'sauce.config.update'],
     ['PUT', '/api/mail/config', 'mail.config.update'],
@@ -299,6 +325,9 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
   });
 
   await app.register(async backupPlugin => {
+    backupPlugin.addHook('onRequest', async request => {
+      if (!deps.access.isAdmin(request.webSession!.id)) throw new AppError('FORBIDDEN');
+    });
     const backupLimit = 48 * 1024 * 1024;
     backupPlugin.removeContentTypeParser('application/json');
     backupPlugin.addContentTypeParser('application/json', { parseAs: 'string', bodyLimit: backupLimit }, (_req, body, done) => {

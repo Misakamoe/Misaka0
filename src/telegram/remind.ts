@@ -10,7 +10,7 @@ import { translator } from '../i18n.js';
 import type { RemindTransport } from '../modules/remind.js';
 import { telegramCall, telegramSignal } from './effects.js';
 import { PanelStore, type Panel, type PanelBinding } from './panels.js';
-import { noticeBlock, richInlineText, usageContent } from './rich.js';
+import { noticeBlock, richInlineText, richTable, usageContent } from './rich.js';
 import { anonymousSenderOf, effectiveActorId, isAnonymousActorId, messageTopicId, sessionKey, type RemindInputField, type SessionStore } from './session.js';
 
 type Screen = 'list' | 'new' | 'once_day' | 'time' | 'weekly_days' | 'interval' | 'text';
@@ -126,7 +126,13 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
       if (reason === 'replaced' || panel.messageId === undefined) return;
       const t = translator(panel.binding.language);
       const text = reason === 'expired' ? t('bot:expired') : t('bot:cancelled');
-      await call(() => bot.api.editMessageText(panel.binding.chatId, panel.messageId!, { blocks: [{ type: 'paragraph', text }], skip_entity_detection: true }, {}, apiSignal)).catch(() => undefined);
+      await call(() => bot.api.editMessageText(panel.binding.chatId, panel.messageId!, {
+        blocks: [
+          noticeBlock(text, t('bot:panels.notice')),
+          { type: 'buttons', buttons: [{ text: t('bot:panels.reopen', { command: 'remind' }), callback_data: 'rm:open' }] },
+        ],
+        skip_entity_detection: true,
+      }, {}, apiSignal)).catch(() => undefined);
     },
   });
 
@@ -196,16 +202,22 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
     const title = (text: string) => blocks.push({ type: 'paragraph', text: { type: 'bold', text } });
     const addRows = (rows: RichMessageButton[][]) => { for (const row of rows) if (row.length) blocks.push({ type: 'buttons', buttons: row }); };
 
+    let hasCommand = false;
     if (v.screen === 'list') {
       title(t('bot:remind.title'));
       if (v.notice) blocks.push(noticeBlock(v.notice, t('bot:panels.notice')));
       const list = v.list;
-      if (!list?.items.length) blocks.push({ type: 'paragraph', text: richInlineText(t('bot:remind.empty')).nodes });
-      else for (const item of list.items) {
-        const icon = item.state === 'active' ? '•' : item.state === 'paused' ? '‖' : item.state === 'unknown' ? '!' : '✓';
-        const zone = 'timeZone' in item.schedule ? item.schedule.timeZone : tz;
-        const nextText = item.nextAt ? formatDateTime(item.nextAt, panel.binding.language, zone, { showZone: true }) : t(`bot:remind.state.${item.state}`);
-        blocks.push({ type: 'paragraph', text: `${icon} ${item.text}\n${itemScheduleLabel(t, item.schedule)} · ${nextText}` });
+      if (!list?.items.length) {
+        const empty = richInlineText(t('bot:remind.empty'));
+        hasCommand = empty.hasCommand;
+        blocks.push({ type: 'paragraph', text: empty.nodes });
+      } else {
+        blocks.push(richTable([t('bot:table.content'), t('bot:table.schedule'), t('bot:table.next')], list.items.map(item => {
+          const icon = item.state === 'active' ? '•' : item.state === 'paused' ? '‖' : item.state === 'unknown' ? '!' : '✓';
+          const zone = 'timeZone' in item.schedule ? item.schedule.timeZone : tz;
+          const nextText = item.nextAt ? formatDateTime(item.nextAt, panel.binding.language, zone, { showZone: true }) : t(`bot:remind.state.${item.state}`);
+          return [`${icon} ${item.text}`, itemScheduleLabel(t, item.schedule), nextText];
+        })));
       }
       const rows: RichMessageButton[][] = [[{ ...btn(t('bot:remind.newButton'), 'new'), style: 'success' }]];
       for (const item of list?.items ?? []) {
@@ -221,7 +233,6 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
         if (list.page + 1 < list.totalPages) nav.push(btn(t('bot:panels.next'), `pg:${list.page + 1}`));
         rows.push(nav);
       }
-      rows.push([btn(t('common:actions.close'), 'cls')]);
       addRows(rows);
     } else if (v.screen === 'new') {
       title(t('bot:remind.newTitle'));
@@ -270,7 +281,7 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
         [btn(t('bot:panels.back'), 'new')],
       ]);
     }
-    return { blocks, skip_entity_detection: true };
+    return { blocks, skip_entity_detection: !hasCommand };
   }
 
   async function render(panel: RemindPanel): Promise<void> {
@@ -384,7 +395,20 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
 
   async function acknowledge(ctx: Context): Promise<boolean> {
     if (!isCallback(ctx)) return false;
-    await call(() => ctx.answerCallbackQuery({}, apiSignal)).catch(() => undefined);
+    const raw = ctx.callbackQuery?.data ?? '';
+    const message = ctx.callbackQuery?.message;
+    let notice: string | undefined;
+    if (raw.startsWith('rm:') && raw !== 'rm:open' && message) {
+      const panelId = raw.split(':')[1];
+      if (panelId) {
+        try {
+          panels.get(panelId, { ...binding(ctx), messageId: message.message_id }, (_value, owner) => message.chat.type !== 'private' && deps.access.isAllowed(message.chat.id) && isAnonymousActorId(owner.userId));
+        } catch (error) {
+          if (safeError(error).code === 'CONFIRMATION_EXPIRED') notice = translator(language(ctx))('bot:expired');
+        }
+      }
+    }
+    await call(() => ctx.answerCallbackQuery(notice ? { text: notice } : {}, apiSignal)).catch(() => undefined);
     return true;
   }
 
@@ -392,6 +416,17 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
     const raw = ctx.callbackQuery?.data;
     const message = ctx.callbackQuery?.message;
     if (!raw || !message) return;
+    if (raw === 'rm:open') {
+      if (message.from?.id !== ctx.me.id) return;
+      const inv = invocation(ctx);
+      const list = unwrap(await deps.executor.execute<RemindList>(inv, 'remind.list', { page: 0 }));
+      const bind = binding(ctx);
+      await panels.closeOwned(bind.key, 'replaced', other => other.messageId !== message.message_id);
+      const panel = panels.create(bind, { screen: 'list', generation: 0, page: 0, list });
+      await panels.attach(panel, message.message_id);
+      await call(() => bot.api.editMessageText(bind.chatId, message.message_id, buildContent(panel), { reply_markup: { inline_keyboard: [] } }, apiSignal)).catch(() => undefined);
+      return;
+    }
     if (raw.startsWith('rms:')) {
       const [, id, action] = raw.split(':');
       const inv = invocation(ctx);
@@ -429,7 +464,20 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
     const [, panelId, generation, op, ...args] = raw.split(':');
     if (!panelId || !op) return;
     let panel: RemindPanel;
-    try { panel = panels.get(panelId, { ...binding(ctx), messageId: message.message_id }, (_value, owner) => message.chat.type !== 'private' && deps.access.isAllowed(message.chat.id) && isAnonymousActorId(owner.userId)); } catch { return; }
+    try { panel = panels.get(panelId, { ...binding(ctx), messageId: message.message_id }, (_value, owner) => message.chat.type !== 'private' && deps.access.isAllowed(message.chat.id) && isAnonymousActorId(owner.userId)); }
+    catch (error) {
+      if (safeError(error).code === 'CONFIRMATION_EXPIRED' && message.from?.id === ctx.me.id) {
+        const t = translator(language(ctx));
+        await call(() => bot.api.editMessageText(message.chat.id, message.message_id, {
+          blocks: [
+            noticeBlock(t('bot:expired'), t('bot:panels.notice')),
+            { type: 'buttons', buttons: [{ text: t('bot:panels.reopen', { command: 'remind' }), callback_data: 'rm:open' }] },
+          ],
+          skip_entity_detection: true,
+        }, { reply_markup: { inline_keyboard: [] } }, apiSignal)).catch(() => undefined);
+      }
+      return;
+    }
     if (String(panel.value.generation) !== generation || !buildContent(panel).blocks?.some(block =>
       block.type === 'buttons' && block.buttons.some(button => 'callback_data' in button && button.callback_data === raw))) return;
     const inv = invocation(ctx);

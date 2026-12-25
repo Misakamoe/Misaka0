@@ -1,5 +1,5 @@
 import type { Bot, Context } from 'grammy';
-import type { InputRichMessage, RichMessageButton } from 'grammy/types';
+import type { InputRichMessage, RichMessageButton, RichText } from 'grammy/types';
 import type {
   Mailbox,
   MailboxKind,
@@ -17,7 +17,7 @@ import type { MailService } from '../modules/mail.js';
 import { telegramCall, telegramSignal } from './effects.js';
 import { createAdminPanelHost, type AdminPanelHostDeps } from './panel-host.js';
 import type { Panel } from './panels.js';
-import { noticeBlock, richTableCell as cell } from './rich.js';
+import { noticeBlock, richTable, richTableCell as cell } from './rich.js';
 import { messageTopicId, sessionKey } from './session.js';
 
 interface MailTelegramDependencies extends AdminPanelHostDeps {
@@ -90,15 +90,16 @@ export function createMailNotifier(
   return async (mailbox, message) => {
     const language = configuration.resolveLanguage(mailbox.createdBy);
     const t = translator(language);
+    const metaRows: RichText[][] = [
+      [t('bot:mail.to'), { type: 'code', text: message.mailboxAddress }],
+      [t('bot:mail.from'), formatFrom(message)],
+      [t('bot:mail.subject'), message.subject || t('bot:mail.noSubject')],
+      ...(message.verificationCode ? [[t('bot:mail.code'), { type: 'code' as const, text: message.verificationCode }]] : []),
+    ];
     const blocks: InputRichMessage['blocks'] = [
       { type: 'paragraph', text: { type: 'bold', text: t('bot:mail.newMailTitle') } },
-      { type: 'paragraph', text: [`${t('bot:mail.to')}: `, { type: 'code', text: message.mailboxAddress }] },
-      { type: 'paragraph', text: `${t('bot:mail.from')}: ${formatFrom(message)}` },
-      { type: 'paragraph', text: `${t('bot:mail.subject')}: ${message.subject || t('bot:mail.noSubject')}` },
+      richTable([t('bot:ai.cfg.item'), t('bot:statsTable.value')], metaRows),
     ];
-    if (message.verificationCode) {
-      blocks.push({ type: 'paragraph', text: [`${t('bot:mail.code')}: `, { type: 'code', text: message.verificationCode }] });
-    }
     if (message.snippet) {
       blocks.push({ type: 'blockquote', blocks: [{ type: 'paragraph', text: message.snippet }] });
     }
@@ -121,7 +122,7 @@ export function createMailTelegramAdapter(bot: Bot, deps: MailTelegramDependenci
     inputKey: 'mailInput',
     expiredKey: 'bot:mail.expired',
     reopenKey: 'bot:mail.reopen',
-    reopenCallback: 'ml:open',
+    reopenCallback: 'ml:reopen',
     ttlMs: PANEL_TTL_MS,
   });
   const { apiSignal, panels, call, binding: bindingOf, execute: exec, executeConfirmed: execConfirmed, clearPrompt, cancel, stop } = host;
@@ -183,15 +184,12 @@ export function createMailTelegramAdapter(bot: Bot, deps: MailTelegramDependenci
       } else {
         const start = v.page * PAGE_SIZE;
         const pageItems = list.items.slice(start, start + PAGE_SIZE);
-        for (const box of pageItems) {
+        blocks.push(richTable([t('bot:mail.title'), t('bot:mail.fieldKind'), t('bot:table.status')], pageItems.map(box => {
           const kindTag = box.kind === 'permanent' ? t('bot:mail.kindPermanent') : t('bot:mail.kindTemporary');
-          const unread = box.unreadCount > 0 ? ` · ${box.unreadCount} unread` : '';
-          const exp = box.expiresAt ? ` · ${formatTs(box.expiresAt, language)}` : '';
-          blocks.push({
-            type: 'paragraph',
-            text: [{ type: 'code', text: box.address }, ` [${kindTag}${unread}${exp}]`],
-          });
-        }
+          const statusParts: string[] = [`${box.unreadCount}/${box.messageCount}`];
+          if (box.expiresAt) statusParts.push(formatTs(box.expiresAt, language));
+          return [{ type: 'code', text: box.address }, kindTag, statusParts.join(' · ')];
+        })));
         for (let i = 0; i < pageItems.length; i += 2) {
           row(...pageItems.slice(i, i + 2).map(box => btn(`box:${box.id}`, box.address.slice(0, 26))));
         }
@@ -274,19 +272,14 @@ export function createMailTelegramAdapter(bot: Bot, deps: MailTelegramDependenci
       if (result.items.length === 0) {
         blocks.push({ type: 'paragraph', text: t('bot:mail.noMessages') });
       } else {
-        for (const msg of result.items) {
+        blocks.push(richTable([t('bot:mail.subject'), t('bot:mail.from'), t('bot:mail.receivedAt')], result.items.map(msg => {
           const unreadMark = msg.isRead ? '' : '• ';
-          const codePart = msg.verificationCode ? ` [${t('bot:mail.code')}: ${msg.verificationCode}]` : '';
-          blocks.push({
-            type: 'paragraph',
-            text: [
-              { type: 'bold', text: `${unreadMark}${msg.subject || t('bot:mail.noSubject')}` },
-              `\n${formatFrom(msg)} → `,
-              { type: 'code', text: msg.mailboxAddress },
-              `${codePart}\n${formatTs(msg.receivedAt, language)}`,
-            ],
-          });
-        }
+          const subj = `${unreadMark}${msg.subject || t('bot:mail.noSubject')}`;
+          const subjCell: RichText = msg.verificationCode
+            ? [{ type: 'bold', text: subj }, ' [', { type: 'code', text: msg.verificationCode }, ']']
+            : { type: 'bold', text: subj };
+          return [subjCell, formatFrom(msg), formatTs(msg.receivedAt, language)];
+        })));
         for (let i = 0; i < result.items.length; i += 2) {
           row(...result.items.slice(i, i + 2).map(msg =>
             btn(`msg:${msg.id}`, `${t('bot:mail.btnRead')}: ${(msg.subject || msg.fromAddress).slice(0, 20)}`)));
@@ -304,13 +297,12 @@ export function createMailTelegramAdapter(bot: Bot, deps: MailTelegramDependenci
         ? `${msg.textBody.slice(0, MAX_BODY_PREVIEW)}…`
         : (msg.textBody || '—');
       blocks.push({ type: 'paragraph', text: { type: 'bold', text: msg.subject || t('bot:mail.noSubject') } });
-      blocks.push({
-        type: 'paragraph',
-        text: [`${t('bot:mail.from')}: ${formatFrom(msg)}\n${t('bot:mail.to')}: `, { type: 'code', text: msg.mailboxAddress }, `\n${t('bot:mail.receivedAt')}: ${formatTs(msg.receivedAt, language)}`],
-      });
-      if (msg.verificationCode) {
-        blocks.push({ type: 'paragraph', text: [`${t('bot:mail.code')}: `, { type: 'code', text: msg.verificationCode }] });
-      }
+      blocks.push(richTable([t('bot:ai.cfg.item'), t('bot:statsTable.value')], [
+        [t('bot:mail.from'), formatFrom(msg)],
+        [t('bot:mail.to'), { type: 'code', text: msg.mailboxAddress }],
+        [t('bot:mail.receivedAt'), formatTs(msg.receivedAt, language)],
+        ...(msg.verificationCode ? [[t('bot:mail.code'), { type: 'code' as const, text: msg.verificationCode }]] : []),
+      ]));
       blocks.push({ type: 'blockquote', blocks: [{ type: 'paragraph', text: bodyText }] });
       if (msg.attachments.length > 0) {
         const names = msg.attachments.map(a => `${a.filename} (${Math.max(1, Math.round(a.size / 1024))} KB)`).join(', ');
@@ -327,10 +319,11 @@ export function createMailTelegramAdapter(bot: Bot, deps: MailTelegramDependenci
 
   const paint = (panel: MailPanel) => host.paint(panel, render);
 
-  async function openPanel(ctx: Context, replyTo?: number): Promise<void> {
+  async function openPanel(ctx: Context, replyTo?: number, editMessageId?: number): Promise<void> {
     await host.open(ctx, { screen: 'mailboxes', generation: 0, allowed: [], ready: false, page: 0 }, render, {
       load: panel => loadView(ctx, panel),
       replyTo,
+      editMessageId,
     });
   }
 
@@ -378,7 +371,17 @@ export function createMailTelegramAdapter(bot: Bot, deps: MailTelegramDependenci
 
   async function acknowledge(ctx: Context): Promise<boolean> {
     if (!isCallback(ctx)) return false;
-    await call(() => ctx.answerCallbackQuery()).catch(() => undefined);
+    const data = ctx.callbackQuery?.data ?? '';
+    const msg = ctx.callbackQuery?.message;
+    let notice: string | undefined;
+    const match = /^ml:([a-f0-9]{24}):([a-z0-9]{1,8}):(.+)$/.exec(data);
+    if (match && msg && host.isPrivateAdmin(ctx)) {
+      try { panels.get(match[1]!, { ...bindingOf(ctx), messageId: msg.message_id }); }
+      catch (error) {
+        if (safeError(error).code === 'CONFIRMATION_EXPIRED') notice = translator(languageOf(ctx))('bot:mail.expired');
+      }
+    }
+    await call(() => ctx.answerCallbackQuery(notice ? { text: notice } : {})).catch(() => undefined);
     return true;
   }
 
@@ -390,8 +393,9 @@ export function createMailTelegramAdapter(bot: Bot, deps: MailTelegramDependenci
     const language = languageOf(ctx);
     const t = translator(language);
 
-    if (data === 'ml:open') {
-      await openPanel(ctx).catch(() => undefined);
+    if (data === 'ml:open' || data === 'ml:reopen') {
+      const editId = data === 'ml:reopen' ? ctx.callbackQuery?.message?.message_id : undefined;
+      await openPanel(ctx, undefined, editId).catch(() => undefined);
       return;
     }
 
@@ -406,8 +410,12 @@ export function createMailTelegramAdapter(bot: Bot, deps: MailTelegramDependenci
             : (detail.textBody || '—');
           const blocks: InputRichMessage['blocks'] = [
             { type: 'paragraph', text: { type: 'bold', text: detail.subject || t('bot:mail.noSubject') } },
-            { type: 'paragraph', text: [`${t('bot:mail.from')}: ${formatFrom(detail)}\n${t('bot:mail.to')}: `, { type: 'code', text: detail.mailboxAddress }, `\n${t('bot:mail.receivedAt')}: ${formatTs(detail.receivedAt, language)}`] },
-            ...(detail.verificationCode ? [{ type: 'paragraph' as const, text: [`${t('bot:mail.code')}: `, { type: 'code' as const, text: detail.verificationCode }] }] : []),
+            richTable([t('bot:ai.cfg.item'), t('bot:statsTable.value')], [
+              [t('bot:mail.from'), formatFrom(detail)],
+              [t('bot:mail.to'), { type: 'code', text: detail.mailboxAddress }],
+              [t('bot:mail.receivedAt'), formatTs(detail.receivedAt, language)],
+              ...(detail.verificationCode ? [[t('bot:mail.code'), { type: 'code' as const, text: detail.verificationCode }]] : []),
+            ]),
             { type: 'blockquote', blocks: [{ type: 'paragraph', text: bodyText }] },
             {
               type: 'buttons',
@@ -446,7 +454,10 @@ export function createMailTelegramAdapter(bot: Bot, deps: MailTelegramDependenci
 
     let panel: MailPanel;
     try { panel = panels.get(match[1]!, { ...bindingOf(ctx), messageId: message.message_id }); }
-    catch { return; }
+    catch (error) {
+      if (safeError(error).code === 'CONFIRMATION_EXPIRED') await host.expireStale(ctx);
+      return;
+    }
 
     const v = panel.value;
     if (!v.ready || match[2] !== v.generation.toString(36) || !v.allowed.includes(match[3]!)) return;

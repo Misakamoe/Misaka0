@@ -295,6 +295,9 @@ export class EmbyService {
   }
 
   private assertUsable(context: InvocationContext): { baseUrl: string; username: string; password: string } {
+    if (context.chat.type === 'private' && !this.isAdmin(context.actorId)) {
+      throw new AppError('FORBIDDEN');
+    }
     const doc = this.doc.snapshot();
     if (!doc.enabled || !doc.baseUrl || !doc.username || !this.hasEffectivePassword(doc)) {
       throw new AppError('NOT_FOUND');

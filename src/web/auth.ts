@@ -313,7 +313,7 @@ export class WebAuth {
   }
 
   private issue(identity: Identity, method: Session['method'], previousCookie?: string): { token: string; session: Session } {
-    if (!validId(identity.id) || !this.options.isAdmin(identity.id)) throw new AppError('FORBIDDEN');
+    if (!validId(identity.id)) throw new AppError('FORBIDDEN');
     const token = opaque();
     const session: Session = { ...identity, name: identity.name.slice(0, 128), method, expiresAt: this.now() + SESSION_TTL, csrfToken: method === 'oidc' ? opaque() : null };
     this.sessions.set(digest(token), session);

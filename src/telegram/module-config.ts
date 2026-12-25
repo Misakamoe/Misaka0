@@ -61,7 +61,7 @@ export function createModuleConfigTelegramAdapter(bot: Bot, deps: Dependencies) 
     inputKey: 'moduleConfigInput',
     expiredKey: 'bot:modcfg.expired',
     reopenKey: 'bot:modcfg.reopen',
-    reopenCallback: 'mc:menu',
+    reopenCallback: 'mc:reopen',
     ttlMs: PANEL_TTL_MS,
     onClearPrompt: panel => { panel.value.field = undefined; },
   });
@@ -350,11 +350,12 @@ export function createModuleConfigTelegramAdapter(bot: Bot, deps: Dependencies) 
 
   const paint = (panel: ModuleConfigPanel) => host.paint(panel, render);
 
-  async function open(ctx: Context, screen: ModuleConfigScreen = 'menu'): Promise<void> {
+  async function open(ctx: Context, screen: ModuleConfigScreen = 'menu', editMessageId?: number): Promise<void> {
     await host.open(ctx, { screen, generation: 0, allowed: [], ready: false }, render, {
       phase: `open:${screen}`,
       load: panel => loadScreen(ctx, panel, screen),
       protectContent: true,
+      editMessageId,
     });
   }
 
@@ -405,6 +406,15 @@ export function createModuleConfigTelegramAdapter(bot: Bot, deps: Dependencies) 
       await answer(translator(deps.configuration.settings().effective.defaultLanguage)('common:errors.FORBIDDEN'));
       return true;
     }
+    if (raw === 'mc:reopen') {
+      try {
+        await open(ctx, 'menu', ctx.callbackQuery?.message?.message_id);
+        await answer();
+      } catch (error) {
+        await answer(translator(context(ctx).language)(`common:errors.${safeError(error).code}`));
+      }
+      return true;
+    }
     const direct = /^mc:(menu|weather|rate|sauce|mail|emby|shuo|sandbox)$/.exec(raw);
     if (direct) {
       try {
@@ -420,7 +430,11 @@ export function createModuleConfigTelegramAdapter(bot: Bot, deps: Dependencies) 
     if (!match || !message) { await answer(); return true; }
     let panel: ModuleConfigPanel;
     try { panel = panels.get(match[1]!, { ...binding(ctx), messageId: message.message_id }); }
-    catch { await answer(translator(context(ctx).language)('bot:ai.expired')); return true; }
+    catch {
+      await answer(translator(context(ctx).language)('bot:ai.expired'));
+      await host.expireStale(ctx);
+      return true;
+    }
     const v = panel.value;
     if (!v.ready || match[2] !== v.generation.toString(36) || !v.allowed.includes(match[3]!)) {
       await answer(translator(panel.binding.language)('bot:ai.expired'));

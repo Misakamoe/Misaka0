@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { aiToolCatalogSchema, type AiToolCatalog } from '../shared/schemas/ai-admin.js';
 import {
   chatSendInputSchema, chatSendResultSchema, confirmationSubjectSchema, coreSettingsMetadata, coreSettingsSchema, emptyInputSchema, groupMutationResultSchema,
-  groupMutationSchema, groupPageInputSchema, groupPageSchema, groupStateInputSchema, groupStateSchema, infoSchema, inputJsonSchema,
+  groupMutationSchema, groupPageInputSchema, groupPageSchema, groupStateInputSchema, groupStateSchema, guestDataPurgeResultSchema, guestDataSummarySchema, infoSchema, inputJsonSchema,
   localeSchema, logExportInputSchema, logExportSchema, mcpServerConfigSchema, mcpServerUpdateInputSchema, mcpServerUpdateResultSchema, moduleListSchema, preferenceInputSchema, preferenceSchema, settingsSnapshotSchema,
   settingsUpdateSchema, statusSchema, telegramBotSettingsSchema, telegramBotSettingsUpdateSchema, userIdSchema,
   type ActionResult, type Confirmation, type ConfirmationSubject, type Locale, type LogExport, type LogExportInput, type McpServerMode, type RuntimeStatus,
@@ -12,6 +12,7 @@ import {
 } from '../shared/schemas/index.js';
 import type { AccessService } from './access.js';
 import type { ConfigurationService } from './configuration.js';
+import type { GuestRetentionService } from './guest-retention.js';
 import { AppError, safeError, throwIfAborted } from './errors.js';
 import { detectHardwareProfile } from './resources.js';
 import { registerAiActions } from './ai/actions.js';
@@ -178,6 +179,7 @@ export interface ActionServices {
   sauce?: SauceService;
   mail?: MailService;
   sandbox?: SandboxService;
+  guestRetention?: GuestRetentionService;
   effects: TelegramEffects;
   status: () => RuntimeStatus;
   logs?: (filter?: LogExportInput) => LogExport;
@@ -731,6 +733,9 @@ export class ActionExecutor {
       const projected = original.source === 'ai' && action.modelOutput ? action.aiOutput!.parse(action.modelOutput(parsed.data, context)) : parsed.data;
       if (Buffer.byteLength(canonical(projected)) > MAX_ACTION_BYTES) throw new AppError('INVALID_OUTPUT');
       result = { status: 'succeeded', invocationId: original.invocationId, data: structuredClone(projected) };
+      if (action.id !== 'guest.data.purge' && original.source !== 'policy' && !original.anonymousSender && original.actorId > 0) {
+        this.services.guestRetention?.touch(original.actorId);
+      }
     } catch (error) {
       const cancelled = controller.signal.aborted;
       result = {
@@ -920,5 +925,37 @@ export class ActionExecutor {
         return { ...result, menuSynced };
       },
     });
+    if (this.services.guestRetention) {
+      const retention = this.services.guestRetention;
+      this.register({
+        ...common,
+        sources: ['telegram', 'http'],
+        id: 'guest.data.summary',
+        input: emptyInputSchema,
+        output: guestDataSummarySchema,
+        effect: 'read',
+        permission: 'self',
+        aiVisible: false,
+        execute: (_input, context) => {
+          if (context.chat.type !== 'private' || context.chat.id !== context.actorId) throw new AppError('FORBIDDEN');
+          return retention.summary(context.actorId);
+        },
+      });
+      this.register({
+        ...common,
+        sources: ['telegram', 'http'],
+        id: 'guest.data.purge',
+        input: emptyInputSchema,
+        output: guestDataPurgeResultSchema,
+        effect: 'personal_write',
+        permission: 'self',
+        aiVisible: false,
+        execute: (_input, context) => {
+          if (context.chat.type !== 'private' || context.chat.id !== context.actorId) throw new AppError('FORBIDDEN');
+          if (this.services.access.isAdmin(context.actorId)) throw new AppError('FORBIDDEN');
+          return retention.purgeUser(context.actorId, { respectActive: false, signal: context.signal });
+        },
+      });
+    }
   }
 }

@@ -187,19 +187,23 @@ export class RssService {
     if (this.closed) throw new AppError('CANCELLED');
     if (!targetSchema.safeParse(target).success || !this.options.allowed(target)) throw new AppError('FORBIDDEN');
   }
-  recommendations(target: RssTarget): { items: { title: string; url: string }[] } {
+  recommendations(target: RssTarget, includeSecretParams = false): { items: { title: string; url: string }[] } {
     this.assertTarget(target);
     const state = this.snapshot();
     const subscribed = new Set(state.subscriptions.filter(sub => sameTarget(sub.target, target)).map(sub => sub.sourceId));
     const activeElsewhere = new Set(state.subscriptions.filter(sub => !sameTarget(sub.target, target)).map(sub => sub.sourceId));
+    const secretParam = /(?:token|key|secret|auth|pass|sig|pwd|cookie|session|credential|bearer|private)/i;
     const items: { title: string; url: string }[] = [];
     for (const source of state.sources) {
       if (subscribed.has(source.id) || !activeElsewhere.has(source.id)) continue;
-      try {
-        if (new URL(source.url).search) continue;
-      } catch { continue; }
+      if (!includeSecretParams) {
+        try {
+          const parsed = new URL(source.url);
+          if ([...parsed.searchParams.keys()].some(name => secretParam.test(name))) continue;
+        } catch { continue; }
+      }
       items.push({ title: source.title || source.url, url: source.url });
-      if (items.length >= 8) break;
+      if (items.length >= 64) break;
     }
     return { items };
   }
@@ -487,6 +491,37 @@ export class RssService {
       collectEntries(state);
       state.subscriptions.find(item => item.id === subscription.id)!.deliveryError = null;
     });
+  }
+  userSummary(userId: number): { total: number; active: number } {
+    const subs = this.file.snapshot().subscriptions.filter(sub => sub.target.kind === 'private' && sub.target.chatId === userId);
+    return { total: subs.length, active: subs.filter(sub => !sub.paused).length };
+  }
+  listPrivateUsers(): number[] {
+    const ids = new Set<number>();
+    for (const sub of this.file.snapshot().subscriptions) {
+      if (sub.target.kind === 'private' && sub.target.chatId > 0) ids.add(sub.target.chatId);
+    }
+    return [...ids];
+  }
+  async clearPrivateUser(userId: number, signal?: AbortSignal): Promise<number> {
+    let removed = 0;
+    await this.lock.run(async () => {
+      await this.file.update(state => {
+        const dropIds = new Set(state.subscriptions
+          .filter(sub => sub.target.kind === 'private' && sub.target.chatId === userId)
+          .map(sub => sub.id));
+        if (!dropIds.size) return false;
+        removed = dropIds.size;
+        state.subscriptions = state.subscriptions.filter(sub => !dropIds.has(sub.id));
+        state.queue = state.queue.filter(job => !dropIds.has(job.subscriptionId));
+        const usedSources = new Set(state.subscriptions.map(sub => sub.sourceId));
+        state.sources = state.sources.filter(source => usedSources.has(source.id));
+        delete state.lastSent[String(userId)];
+        collectEntries(state);
+      }, { signal });
+    }, signal);
+    if (removed > 0) this.refreshSchedule();
+    return removed;
   }
   async stop(): Promise<void> {
     this.closed = true; this.started = false;

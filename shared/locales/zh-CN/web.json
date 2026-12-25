@@ -152,15 +152,12 @@
     },
     "grants": {
       "title": "访问授权",
-      "groupFollowHelp": "管理员与已授权群聊自动开放 AI；此处管理其他私聊白名单与黑名单",
+      "groupFollowHelp": "管理员与已授权群聊自动开放 AI；此处管理其他私聊用户授权",
       "private": "私聊用户",
       "userId": "Telegram 用户 ID",
       "add": "添加授权",
       "empty": "暂无用户授权",
       "duplicate": "该用户已配置过授权",
-      "deniedTitle": "黑名单用户",
-      "addDenied": "加入黑名单",
-      "noDenied": "暂无黑名单用户",
       "invalidUser": "请输入有效的正整数用户 ID"
     },
     "limits": {
@@ -1082,7 +1079,17 @@
         "declined": "已拒绝",
         "closed": "已结束",
         "blocked": "已屏蔽"
-      }
+      },
+      "block": "屏蔽",
+      "unblock": "解除屏蔽",
+      "blockedTitle": "中继黑名单",
+      "blockedHelp": "被屏蔽的访客无法再次发起中继申请或发送消息（永久保留，不受 7 天自动清理影响）",
+      "blockUserId": "Telegram 用户 ID",
+      "blockUserAdd": "加入黑名单",
+      "invalidUserId": "请输入有效的正整数用户 ID",
+      "noBlocked": "暂无黑名单用户",
+      "blockConfirm": "确认屏蔽访客 {{name}}？屏蔽后对方将无法再通过中继联系你。",
+      "unblockConfirm": "确认解除对访客 {{name}} 的屏蔽？"
     },
     "moderation": {
       "noGroups": "暂无已授权群聊，请先在「授权群聊」中添加",
@@ -1322,5 +1329,40 @@
     "revokeToken": "吊销 Key",
     "revokeTitle": "吊销当前 MCP API Key？",
     "revokeHelp": "吊销后将停用内置 MCP Server，旧 Key 立即失效"
+  },
+  "guest": {
+    "badge": "访客",
+    "aiUnavailableTitle": "暂未开通 AI 私聊权限",
+    "aiUnavailableHelp": "如需开通私聊 AI 对话、记忆与定时任务，请在 Telegram 私聊发送 /contact 联系管理员。",
+    "data": {
+      "title": "我的数据与隐私",
+      "retentionHelp": "访客个人数据在连续 {{days}} 天无互动且没有启用的 RSS 订阅、提醒或 AI 定时任务时会自动清理。",
+      "statusProtected": "正常使用中（受活跃功能保护）",
+      "statusExpiring": "闲置到期自动清理",
+      "lastActive": "上次互动",
+      "expiresAt": "预计清理",
+      "activeCount": "{{count}} 项启用中",
+      "items": {
+        "aiConversations": "AI 对话",
+        "aiMemories": "个人记忆",
+        "aiTasks": "AI 定时任务",
+        "rss": "RSS 订阅",
+        "reminders": "定时提醒",
+        "personalSettings": "个人配置",
+        "relay": "中继历史消息"
+      },
+      "tags": {
+        "language": "语言偏好",
+        "weather": "默认天气城市",
+        "subconv": "订阅转换设置"
+      },
+      "purgeWarning": "删除后不可恢复（管理员拉黑限制不受影响）",
+      "purgeButton": "一键删除我的数据",
+      "purgeConfirmTitle": "确认删除你的全部个人数据？",
+      "purgeConfirmAction": "确认永久删除",
+      "purgeConfirmHelp": "将立即清空你的个人 AI 对话、记忆、定时任务、RSS 订阅、定时提醒、个人配置与中继聊天记录，此操作不可撤销。",
+      "purgedSuccess": "已删除你的全部个人数据",
+      "nothingToPurge": "当前没有可删除的个人数据"
+    }
   }
 }

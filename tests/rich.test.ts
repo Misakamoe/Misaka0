@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { InlineKeyboard } from 'grammy';
 import type { Message, MessageEntity, RichMessageButton } from 'grammy/types';
-import { commandEntities, panelContent, richButtonRows } from '../src/telegram/rich.js';
+import { commandEntities, panelContent, richButtonRows, richTable } from '../src/telegram/rich.js';
+import { extractTelegramDcId } from '../src/telegram/effects.js';
 import { helpMarkdown } from '../src/telegram/commands.js';
 import { buttonRows, callbacks, liveCallbacks, recordContent, richText, telegramMessage } from './support/telegram.js';
 
@@ -232,5 +233,53 @@ describe('literal native panel content', () => {
       expect(markdown).not.toContain('{{count}}');
       expect(markdown).toContain('御坂ゼロ');
     }
+  });
+
+  it('builds compact bordered striped RichText tables', () => {
+    const table = richTable(['Metric', 'Value'], [['Uptime', '1h'], ['DC', 'DC 5']], ['left', 'right']);
+    expect(table).toEqual({
+      type: 'table', is_bordered: true, is_striped: true, is_compact: true,
+      cells: [
+        [{ text: 'Metric', align: 'left', valign: 'top', is_header: true }, { text: 'Value', align: 'right', valign: 'top', is_header: true }],
+        [{ text: 'Uptime', align: 'left', valign: 'top' }, { text: '1h', align: 'right', valign: 'top' }],
+        [{ text: 'DC', align: 'left', valign: 'top' }, { text: 'DC 5', align: 'right', valign: 'top' }],
+      ],
+    });
+  });
+
+  it('extracts DC IDs 1-5 from Telegram Bot API v2 and v4 RLE file_ids and rejects invalid inputs', () => {
+    const encodeRle = (buf: Buffer) => {
+      const out: number[] = [];
+      for (let i = 0; i < buf.length; i++) {
+        if (buf[i] === 0) {
+          let count = 0;
+          while (i < buf.length && buf[i] === 0 && count < 255) { count++; i++; }
+          out.push(0, count);
+          i--;
+        } else out.push(buf[i]!);
+      }
+      return Buffer.from(out).toString('base64url');
+    };
+    for (const dc of [1, 2, 3, 4, 5]) {
+      const v4 = Buffer.alloc(18);
+      v4.writeInt32LE(0x02000001, 0);
+      v4.writeInt32LE(dc, 4);
+      v4[16] = 32; v4[17] = 4;
+      expect(extractTelegramDcId(encodeRle(v4))).toBe(dc);
+
+      const v2 = Buffer.alloc(17);
+      v2.writeInt32LE(1, 0);
+      v2.writeInt32LE(dc, 4);
+      v2[16] = 2;
+      expect(extractTelegramDcId(encodeRle(v2))).toBe(dc);
+    }
+    const invalidDc = Buffer.alloc(18);
+    invalidDc.writeInt32LE(1, 0);
+    invalidDc.writeInt32LE(99, 4);
+    invalidDc[16] = 32; invalidDc[17] = 4;
+    expect(extractTelegramDcId(encodeRle(invalidDc))).toBeUndefined();
+    expect(extractTelegramDcId('')).toBeUndefined();
+    expect(extractTelegramDcId(undefined)).toBeUndefined();
+    expect(extractTelegramDcId('not-a-valid-file-id')).toBeUndefined();
   });
 });

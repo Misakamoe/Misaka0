@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { InlineKeyboard, InputFile, type Bot, type Context } from 'grammy';
-import type { Message } from 'grammy/types';
+import type { InputRichMessage, Message, RichText } from 'grammy/types';
 import { z } from 'zod';
 import type { ActionResult, Confirmation, Locale } from '../../shared/schemas/index.js';
 import { moderationMemberInputSchema, moderationSettingsSchema, type ModerationMemberInput,
@@ -15,7 +15,7 @@ import type { ModerationMessage } from '../modules/moderation-port.js';
 import { isMessageNotModified, telegramCall, telegramSignal, type ApiHealth } from './effects.js';
 import { moderationReceiptText } from './moderation-effects.js';
 import { PanelStore, type Panel, type PanelBinding } from './panels.js';
-import { panelContent, richButtonRows } from './rich.js';
+import { noticeBlock, panelContent, richButtonRows, richInlineText, richTable } from './rich.js';
 import { anonymousSenderOf, effectiveActorId, isAnonymousActorId, messageTopicId, sessionKey } from './session.js';
 
 const names = new Set(['mod', 'report', 'warn', 'warnings', 'unwarn', 'mute', 'unmute', 'kick', 'ban', 'unban', 'pin', 'unpin']);
@@ -78,12 +78,17 @@ export function createModerationAdapter(bot: Bot, options: {
     if (stopped || panel.messageId === undefined) return;
     const t = translator(panel.binding.language);
     try {
-      const body = reason === 'used'
-        ? t('bot:moderation.title')
-        : `${t('bot:moderation.title')}\n${t(reason === 'expired' ? 'bot:moderation.expired' : 'bot:moderation.cancelled')}`;
-      await telegramCall(health, signal, () => bot.api.editMessageText(panel.binding.chatId, panel.messageId!,
-        panelContent(body),
-        { reply_markup: { inline_keyboard: [] } }, telegramSignal(signal)));
+      const notice = reason === 'used'
+        ? undefined
+        : richInlineText(t(reason === 'expired' ? 'bot:moderation.expired' : 'bot:moderation.cancelled'));
+      await telegramCall(health, signal, () => bot.api.editMessageText(panel.binding.chatId, panel.messageId!, {
+        blocks: [
+          { type: 'paragraph', text: { type: 'bold', text: t('bot:moderation.title') } },
+          ...(notice ? [noticeBlock(notice.nodes, t('bot:panels.notice'))] : []),
+          ...(reason === 'used' ? [] : [{ type: 'buttons' as const, buttons: [{ text: t('bot:panels.reopen', { command: 'mod' }), callback_data: 'mk:md:open' }] }]),
+        ],
+        skip_entity_detection: !notice?.hasCommand,
+      }, { reply_markup: { inline_keyboard: [] } }, telegramSignal(signal)));
     } catch (error) { if (signal.aborted) throw error; }
   } });
 
@@ -113,15 +118,18 @@ export function createModerationAdapter(bot: Bot, options: {
       chatId: msg.chat.id, userId: actorId, language: language(ctx), messageId: msg.message_id,
       ...(messageTopicId(msg) === undefined ? {} : { threadId: messageTopicId(msg) }) };
   }
-  async function send(ctx: Context, text: string, temporary = true): Promise<void> {
+  async function sendRich(ctx: Context, content: InputRichMessage, temporary = true): Promise<void> {
     if (!ctx.chat || stopped) return;
     const replyTo = ctx.message?.message_id;
-    const message = await telegramCall(health, signal, () => bot.api.sendRichMessage(ctx.chat!.id, panelContent(text), {
+    const message = await telegramCall(health, signal, () => bot.api.sendRichMessage(ctx.chat!.id, content, {
       message_thread_id: messageTopicId(ctx.message ?? ctx.callbackQuery?.message ?? {}), disable_notification: true,
       ...(replyTo === undefined ? {} : { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } }),
     }, telegramSignal(signal)));
     if (temporary && service && ctx.chat.type === 'supergroup') await service.trackTemporary(ctx.chat.id,
       { chatId: ctx.chat.id, messageId: message.message_id }, Date.now() + 300_000);
+  }
+  async function send(ctx: Context, text: string, temporary = true): Promise<void> {
+    await sendRich(ctx, panelContent(text), temporary);
   }
   async function json(ctx: Context, value: unknown, expiresAt = Date.now() + 300_000): Promise<string | undefined> {
     const content = JSON.stringify(value, null, 2);
@@ -150,8 +158,32 @@ export function createModerationAdapter(bot: Bot, options: {
       blocked: s.rules.blockedDomains.length, allowed: s.rules.allowedDomains.length, pending: snapshot.pendingReports, warnings: snapshot.warningCount,
     })}${snapshot.paused ? `\n${t('bot:moderation.paused')}` : ''}`;
   }
-  async function display(panel: ModPanel, text: string, keyboard: InlineKeyboard, replyTo?: number): Promise<void> {
-    const rich = panelContent(text, [], richButtonRows(keyboard) ?? []);
+  function summaryBlocks(snapshot: ModerationSnapshot, locale: Locale, note = ''): NonNullable<InputRichMessage['blocks']> {
+    const t = translator(locale);
+    const active = (value: boolean) => t(value ? 'bot:moderation.on' : 'bot:moderation.off');
+    const s = snapshot.settings;
+    const rows: RichText[][] = [
+      [t('bot:moderation.listening'), active(s.listening)],
+      [t('bot:moderation.rules'), active(s.rules.enabled)],
+      [t('bot:moderation.verification'), active(s.verification.enabled)],
+      [t('bot:moderation.reports'), active(s.reports.enabled)],
+      [t('bot:moderation.digest'), `${active(s.digest.enabled)} · ${s.digest.time} (${s.digest.timeZone ?? snapshot.botTimeZone})`],
+      [t('bot:moderation.cleanup'), active(s.cleanup.enabled)],
+      [t('bot:moderation.fieldRulesStats'), `${s.rules.keywordGroups.length} / ${s.rules.blockedDomains.length} / ${s.rules.allowedDomains.length}`],
+      [t('bot:moderation.fieldPendingWarnings'), `${snapshot.pendingReports} / ${snapshot.warningCount}`],
+    ];
+    return [
+      { type: 'paragraph', text: [{ type: 'bold', text: t('bot:moderation.title') }, ` · ${snapshot.chatId} (v${snapshot.revision})`] },
+      richTable([t('bot:ai.cfg.item'), t('bot:statsTable.value')], rows),
+      ...(snapshot.paused ? [noticeBlock(t('bot:moderation.paused'), t('bot:panels.notice'))] : []),
+      ...(note ? [noticeBlock(note, t('bot:panels.notice'))] : []),
+    ];
+  }
+  async function display(panel: ModPanel, textOrBlocks: string | NonNullable<InputRichMessage['blocks']>, keyboard: InlineKeyboard, replyTo?: number): Promise<void> {
+    const buttonRows = richButtonRows(keyboard) ?? [];
+    const rich = typeof textOrBlocks === 'string'
+      ? panelContent(textOrBlocks, [], buttonRows)
+      : { blocks: [...textOrBlocks, ...buttonRows.map(buttons => ({ type: 'buttons' as const, buttons }))], skip_entity_detection: true };
     const t = translator(panel.binding.language);
     if (panel.expiresAt !== null) rich.blocks.push({ type: 'paragraph', text: [t('bot:moderation.expires'), ' ',
       { type: 'date_time', text: new Date(panel.expiresAt).toISOString(), unix_time: Math.floor(panel.expiresAt / 1000), date_time_format: 'r' }] });
@@ -171,11 +203,12 @@ export function createModerationAdapter(bot: Bot, options: {
         { chatId: panel.binding.chatId, messageId: message.message_id }, panel.expiresAt);
     }
   }
-  async function show(ctx: Context, old?: ModPanel, note = ''): Promise<void> {
+  async function show(ctx: Context, old?: ModPanel, note = '', editMessageId?: number): Promise<void> {
     const actor = context(ctx, old ? `refresh.${old.value.generation}` : 'view');
     const snapshot = data(await executor.execute<ModerationSnapshot>(actor, 'moderation.settings.get', {}));
-    if (!old) await panels.closeOwned(binding(ctx).key, 'replaced');
+    if (!old) await panels.closeOwned(binding(ctx).key, 'replaced', other => other.messageId !== editMessageId);
     const panel = old ?? panels.create(binding(ctx), { generation: 0 });
+    if (!old && editMessageId !== undefined) await panels.attach(panel, editMessageId);
     panel.value = { generation: panel.value.generation + 1, snapshot };
     const t = translator(panel.binding.language);
     const keyboard = new InlineKeyboard();
@@ -187,7 +220,7 @@ export function createModerationAdapter(bot: Bot, options: {
     }
     keyboard.text(t('bot:moderation.help'), callbackData(panel, 'help'));
     if (snapshot.paused) keyboard.row().text(t('bot:moderation.resume'), callbackData(panel, 'resume'));
-    await display(panel, `${summary(snapshot, panel.binding.language)}${note ? `\n${note}` : ''}`, keyboard, old ? undefined : ctx.message?.message_id);
+    await display(panel, summaryBlocks(snapshot, panel.binding.language, note), keyboard, old || editMessageId !== undefined ? undefined : ctx.message?.message_id);
   }
   async function result(ctx: Context, actionId: string, actionResult: ActionResult, preview: string): Promise<void> {
     const t = translator(language(ctx));
@@ -304,6 +337,8 @@ export function createModerationAdapter(bot: Bot, options: {
         const value = ctx.callbackQuery.data ?? '';
         if (value.startsWith(challengePrefix)) {
           if (ctx.callbackQuery.message.chat.type !== 'private' || !/^mk:mv:([A-Za-z0-9_.:-]{1,48}):([0-3])$/.test(value)) throw new AppError('FORBIDDEN');
+        } else if (value === 'mk:md:open') {
+          if (source.chat.type !== 'supergroup' || !access.isAllowed(source.chat.id)) throw new AppError('FORBIDDEN');
         } else {
           const match = /^mk:md:([a-f0-9]{24}):(\d{1,6}):([a-z]+)$/.exec(value);
           if (!match) throw new AppError('FORBIDDEN');
@@ -316,7 +351,22 @@ export function createModerationAdapter(bot: Bot, options: {
       } catch (error) { code = safeError(error).code; }
       const t = translator(ctx.from ? language(ctx) : 'en');
       try { await telegramCall(health, signal, () => bot.api.answerCallbackQuery(ctx.callbackQuery!.id,
-        { text: code === 'CONFLICT' ? t('bot:panels.updated') : code ? t(`common:errors.${code}`) : undefined }, telegramSignal(signal))); } catch {}
+        { text: code === 'CONFLICT' ? t('bot:panels.updated') : code === 'CONFIRMATION_EXPIRED' ? t('bot:expired') : code ? t(`common:errors.${code}`) : undefined }, telegramSignal(signal))); } catch {}
+      if (code === 'CONFIRMATION_EXPIRED') {
+        const msg = ctx.callbackQuery?.message;
+        const data = ctx.callbackQuery?.data ?? '';
+        if (msg && msg.from?.id === ctx.me.id && data.startsWith(prefix)) {
+          const expired = richInlineText(t('bot:moderation.expired'));
+          await telegramCall(health, signal, () => bot.api.editMessageText(msg.chat.id, msg.message_id, {
+            blocks: [
+              { type: 'paragraph', text: { type: 'bold', text: t('bot:moderation.title') } },
+              noticeBlock(expired.nodes, t('bot:panels.notice')),
+              { type: 'buttons', buttons: [{ text: t('bot:panels.reopen', { command: 'mod' }), callback_data: 'mk:md:open' }] },
+            ],
+            skip_entity_detection: !expired.hasCommand,
+          }, { reply_markup: { inline_keyboard: [] } }, telegramSignal(signal))).catch(() => undefined);
+        }
+      }
       return !code;
     },
     async callback(ctx: Context): Promise<void> {
@@ -328,6 +378,12 @@ export function createModerationAdapter(bot: Bot, options: {
           const message = ctx.callbackQuery!.message!;
           await service.answerChallenge({ id: challenge[1]!, choice: Number(challenge[2]), userId: ctx.from!.id,
             chatId: message.chat.id, messageId: message.message_id });
+          return;
+        }
+        if (value === 'mk:md:open') {
+          const message = ctx.callbackQuery?.message;
+          if (!message || message.from?.id !== ctx.me.id) throw new AppError('FORBIDDEN');
+          await show(ctx, undefined, '', message.message_id);
           return;
         }
         const match = /^mk:md:([a-f0-9]{24}):(\d{1,6}):([a-z]+)$/.exec(value);
@@ -385,9 +441,19 @@ export function createModerationAdapter(bot: Bot, options: {
             : reply?.from && !reply.from.is_bot && !reply.sender_chat ? reply.from.id
               : anon ? (() => { throw new AppError('INVALID_INPUT'); })() : effectiveActorId(ctx)!;
           const warnings = data(await executor.execute<{ items: ModerationWarning[] }>(context(ctx), 'moderation.warnings.list', { userId }));
-          await send(ctx, `${t('bot:moderation.warningsTitle')}\n${t('bot:moderation.memberId', { id: userId })}\n${warnings.items.length
-            ? warnings.items.map(item => t('bot:moderation.warning', { id: item.id, reason: item.reason, created: item.createdAt, expires: item.expiresAt })).join('\n\n')
-            : t('bot:moderation.warningsEmpty')}`);
+          await sendRich(ctx, {
+            blocks: [
+              { type: 'paragraph', text: [{ type: 'bold', text: t('bot:moderation.warningsTitle') }, ` · ${t('bot:moderation.memberId', { id: userId })}`] },
+              ...(warnings.items.length
+                ? [richTable([t('bot:table.id'), t('bot:table.reason'), t('bot:table.expires')], warnings.items.map(item => [
+                  { type: 'code', text: item.id },
+                  item.reason,
+                  item.expiresAt,
+                ]))]
+                : [{ type: 'paragraph' as const, text: t('bot:moderation.warningsEmpty') }]),
+            ],
+            skip_entity_detection: true,
+          });
         } else {
           const input = targetInput(ctx, name, argument);
           const preview = `${t('bot:moderation.confirmOperation', { operation: t(`bot:moderation.operations.${input.operation}`) })}\n`

@@ -13,7 +13,7 @@ export const commands = [
   { name: 'logs', admin: true, private: true },
   { name: 'addgroup', admin: true, private: false },
   { name: 'listgroups', admin: true, private: true },
-  { name: 'webui', admin: true, private: true, menu: true },
+  { name: 'webui', admin: false, private: true, menu: true },
   { name: 'alias', admin: true, private: true },
   { name: 'rss', admin: false, private: false, menu: true },
   { name: 'rate', admin: false, private: false, menu: true },
@@ -21,11 +21,10 @@ export const commands = [
   { name: 'forecast', admin: false, private: false },
   { name: 'sticker', admin: false, private: true },
   { name: 'subconv', admin: false, private: true, menu: true },
-  { name: 'contact', admin: false, private: true },
-  { name: 'relay', admin: true, private: true, menu: true },
+  { name: 'contact', admin: false, private: true, menu: true },
   { name: 'shuo', admin: true, private: true, menu: true },
   { name: 'remind', admin: false, private: false, menu: true },
-  { name: 'emby', admin: false, private: false, menu: true },
+  { name: 'emby', admin: false, private: false, privateAdmin: true, menu: true },
   { name: 'sauce', admin: false, private: false, menu: true },
   { name: 'mail', admin: true, private: true, menu: true },
   { name: 'mod', admin: false, private: false, group: true, menu: true },
@@ -48,12 +47,13 @@ export const commands = [
 
 const menuPriority: readonly string[] = [
   'ai', 'settings', 'mail', 'emby', 'sauce', 'remind', 'weather', 'rate', 'rss',
-  'shuo', 'subconv', 'report', 'mod', 'relay', 'webui', 'stats',
+  'shuo', 'subconv', 'report', 'mod', 'contact', 'webui', 'stats',
   'help',
 ];
 
 export function visibleCommands(admin: boolean, privateChat: boolean) {
   return commands.filter(command => (!command.admin || admin) && (!command.private || privateChat)
+    && (!('privateAdmin' in command && command.privateAdmin) || !privateChat || admin)
     && (!(('group' in command) && command.group) || !privateChat));
 }
 

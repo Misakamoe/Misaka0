@@ -658,7 +658,9 @@ function ModuleIcon({ id }: { id: string }) {
   }
 }
 
-export const ModulesPage = memo(function ModulesPage({ configure, restoreScrollY = 0, onScrollRestored }: { configure(id: string): void; restoreScrollY?: number; onScrollRestored?(): void }) {
+const guestModuleIds = new Set(['rss', 'remind', 'weather', 'subconv']);
+
+export const ModulesPage = memo(function ModulesPage({ configure, restoreScrollY = 0, onScrollRestored, isAdmin = true }: { configure(id: string): void; restoreScrollY?: number; onScrollRestored?(): void; isAdmin?: boolean }) {
   const { t } = useTranslation();
   const { data, error, refresh } = useResource<ModuleMetadata[]>('/api/modules', moduleListSchema);
   useEffect(() => {
@@ -670,13 +672,14 @@ export const ModulesPage = memo(function ModulesPage({ configure, restoreScrollY
     return () => cancelAnimationFrame(frame);
   }, [data, restoreScrollY, onScrollRestored]);
   if (!data) return <LoadingGate error={error} onRetry={refresh} />;
-  if (!data.length) return <div className="empty-state modules-empty"><span className="empty-mark" aria-hidden="true">[ ]</span><h2>{t('modules.empty')}</h2><p>{t('modules.emptyHelp')}</p></div>;
+  const visible = isAdmin ? data : data.filter(item => guestModuleIds.has(item.id));
+  if (!visible.length) return <div className="empty-state modules-empty"><span className="empty-mark" aria-hidden="true">[ ]</span><h2>{t('modules.empty')}</h2><p>{t('modules.emptyHelp')}</p></div>;
   const rank = (module: ModuleMetadata) => {
     const idx = moduleOrder.indexOf(module.id);
     if (idx !== -1) return idx;
     return module.configurable ? moduleOrder.length : moduleOrder.length + 1;
   };
-  const ordered = [...data].sort((left, right) => rank(left) - rank(right));
+  const ordered = [...visible].sort((left, right) => rank(left) - rank(right));
   return <div className="modules-grid">{ordered.map((module) => <article key={module.id} className="module-card">
     <div className="module-card-main">
       <span className="setting-row-icon" aria-hidden="true"><ModuleIcon id={module.id} /></span>

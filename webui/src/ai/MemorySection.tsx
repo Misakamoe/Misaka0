@@ -8,17 +8,19 @@ import { SubpageHeader, SubpageStack, useCaptureSubpageScroll } from '../Subpage
 import { TransientStatus } from '../TransientStatus';
 
 export function MemorySection({
-  settings, disabled, timeZone = DEFAULT_BOT_TIME_ZONE, onDirty, onSaveSettings,
+  settings, disabled, timeZone = DEFAULT_BOT_TIME_ZONE, mode = 'admin', onDirty, onSaveSettings,
 }: {
-  settings: AiSettings;
+  settings?: AiSettings;
   disabled: boolean;
   timeZone?: string;
+  mode?: 'admin' | 'guest';
   onDirty(dirty: boolean): void;
-  onSaveSettings(next: AiSettings): Promise<void>;
+  onSaveSettings?(next: AiSettings): Promise<void>;
 }) {
+  const isGuest = mode === 'guest';
   const { t, i18n } = useTranslation();
   const captureScroll = useCaptureSubpageScroll();
-  const [scope, setScope] = useState<AiMemoryScope>('global');
+  const [scope, setScope] = useState<AiMemoryScope>(isGuest ? 'user' : 'global');
   const [items, setItems] = useState<AiMemory[]>([]);
   const [nextCursor, setNextCursor] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -42,7 +44,10 @@ export function MemorySection({
     setError(undefined);
     if (after === 0) setItems([]);
     try {
-      const raw = await query<unknown>(`/api/ai/admin/memories?scope=${targetScope}&after=${after}&limit=50`);
+      const url = isGuest
+        ? `/api/me/ai/memories?after=${after}&limit=50`
+        : `/api/ai/admin/memories?scope=${targetScope}&after=${after}&limit=50`;
+      const raw = await query<unknown>(url);
       const parsed = aiMemoryPageSchema.safeParse(raw);
       if (!parsed.success) throw new ApiError('INVALID_OUTPUT');
       if (generation === loadGeneration.current) {
@@ -54,7 +59,7 @@ export function MemorySection({
     } finally {
       if (generation === loadGeneration.current) setLoading(false);
     }
-  }, []);
+  }, [isGuest]);
 
   async function loadMore() {
     if (nextCursor === null || loading || mutating) return;
@@ -107,10 +112,14 @@ export function MemorySection({
     }
     setMutating(true);
     try {
-      const payload = editing === 'new'
-        ? { scope, name: trimmedName, text: trimmedText }
-        : { scope, id: editing.id, name: trimmedName, text: trimmedText, expectedRevision: editing.revision };
-      const raw = await query<unknown>('/api/ai/admin/memories/save', 'POST', payload);
+      const payload = isGuest
+        ? (editing === 'new'
+            ? { name: trimmedName, text: trimmedText }
+            : { id: editing.id, name: trimmedName, text: trimmedText, expectedRevision: editing.revision })
+        : (editing === 'new'
+            ? { scope, name: trimmedName, text: trimmedText }
+            : { scope, id: editing.id, name: trimmedName, text: trimmedText, expectedRevision: editing.revision });
+      const raw = await query<unknown>(isGuest ? '/api/me/ai/memories/save' : '/api/ai/admin/memories/save', 'POST', payload);
       const parsed = aiMemorySchema.safeParse(raw);
       if (!parsed.success) throw new ApiError('INVALID_OUTPUT');
       setItems(current => editing === 'new'
@@ -131,9 +140,13 @@ export function MemorySection({
     setError(undefined);
     setNotice(undefined);
     try {
-      await query<{ deleted: boolean }>('/api/ai/admin/memories/delete', 'POST', {
-        scope, id: deleting.id, revision: deleting.revision,
-      });
+      await query<{ deleted: boolean }>(
+        isGuest ? '/api/me/ai/memories/delete' : '/api/ai/admin/memories/delete',
+        'POST',
+        isGuest
+          ? { id: deleting.id, revision: deleting.revision }
+          : { scope, id: deleting.id, revision: deleting.revision },
+      );
       setItems(current => current.filter(item => item.id !== deleting.id));
       if (editing && editing !== 'new' && editing.id === deleting.id) setEditing(null);
       setDeleting(undefined);
@@ -146,7 +159,7 @@ export function MemorySection({
     }
   }
 
-  const allowDirectGlobalEdit = Boolean(settings.memory?.allowDirectGlobalEdit);
+  const allowDirectGlobalEdit = Boolean(settings?.memory?.allowDirectGlobalEdit);
   const locked = disabled || mutating;
   const closeEditor = () => { setEditing(null); setError(undefined); };
 
@@ -205,17 +218,17 @@ export function MemorySection({
       </button>
     </div>
 
-    <div className="ai-conv-filters" role="group" aria-label={t('ai.memory.scopeLabel')} style={{ marginBottom: 10 }}>
+    {!isGuest && <div className="ai-conv-filters" role="group" aria-label={t('ai.memory.scopeLabel')} style={{ marginBottom: 10 }}>
       {(['global', 'user'] as const).map(item => (
         <button key={item} type="button" className={scope === item ? 'primary' : undefined} aria-pressed={scope === item}
           disabled={locked} onClick={() => { setScope(item); setEditing(null); setNotice(undefined); }}>
           {t(`ai.memory.scopes.${item}`)}
         </button>
       ))}
-    </div>
+    </div>}
     <p className="help" style={{ marginBottom: 10 }}>{t(`ai.memory.scopeHelp.${scope}`)}</p>
 
-    {scope === 'global' && <div className="ai-check-row" style={{ marginBottom: 14 }}>
+    {!isGuest && scope === 'global' && settings && onSaveSettings && <div className="ai-check-row" style={{ marginBottom: 14 }}>
       <label>
         <input type="checkbox" checked={allowDirectGlobalEdit} disabled={locked}
           onChange={event => void onSaveSettings({ ...settings, memory: { allowDirectGlobalEdit: event.target.checked } }).catch(() => {})} />

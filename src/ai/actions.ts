@@ -486,6 +486,89 @@ export function registerAiActions(executor: Pick<ActionExecutor, 'register' | 'l
   executor.register({ ...admin, sources: ['http'], id: 'ai.admin.memories.delete', input: aiAdminMemoryDeleteInputSchema, output: z.strictObject({ deleted: z.boolean() }),
     effect: 'personal_write', execute: (input, context) => service.adminDeleteMemory(context, input) });
 
+  const userHttp = { ...personal, sources: ['http'] } as const;
+  const userConversationScopeInput = z.strictObject({
+    threadId: z.number().int().positive().optional(),
+  });
+  executor.register({
+    ...userHttp,
+    id: 'ai.user.conversations.list',
+    input: z.strictObject({
+      offset: z.number().int().min(0).max(10_000).optional(),
+      limit: z.number().int().min(1).max(50).optional(),
+    }),
+    output: aiAdminConversationListSchema,
+    effect: 'read',
+    execute: (input, context) => service.userListConversations(context, input),
+  });
+  executor.register({
+    ...userHttp,
+    id: 'ai.user.conversations.history',
+    input: userConversationScopeInput.extend({
+      id: aiOpaqueIdSchema,
+      after: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+      limit: z.number().int().min(1).max(100).optional(),
+    }),
+    output: aiAdminConversationHistorySchema,
+    effect: 'read',
+    execute: (input, context) => service.userConversationHistory(context, input),
+  });
+  executor.register({
+    ...userHttp,
+    id: 'ai.user.conversations.rename',
+    input: userConversationScopeInput.extend({
+      id: aiOpaqueIdSchema,
+      revision: z.number().int().nonnegative(),
+      title: z.string().trim().min(1).max(160),
+    }),
+    output: aiConversationSchema,
+    effect: 'personal_write',
+    execute: (input, context) => service.userRenameConversation(context, input),
+  });
+  executor.register({
+    ...userHttp,
+    id: 'ai.user.conversations.delete',
+    input: userConversationScopeInput.extend({
+      id: aiOpaqueIdSchema,
+      revision: z.number().int().nonnegative(),
+    }),
+    output: z.strictObject({ deleted: z.boolean() }),
+    effect: 'personal_write',
+    execute: (input, context) => service.userDeleteConversation(context, input),
+  });
+  executor.register({
+    ...userHttp,
+    id: 'ai.user.memories.list',
+    input: z.strictObject({
+      after: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+      limit: z.number().int().min(1).max(100).optional(),
+    }),
+    output: aiAdminMemoryPageSchema,
+    effect: 'read',
+    execute: (input, context) => service.data(context).memoryList(aiScope(context), { after: input.after ?? 0, limit: input.limit ?? 50 }),
+  });
+  executor.register({
+    ...userHttp,
+    id: 'ai.user.memories.save',
+    input: z.strictObject({
+      id: aiOpaqueIdSchema.optional(),
+      name: aiMemoryNameSchema,
+      text: z.string().min(1).max(16_384),
+      expectedRevision: z.number().int().nonnegative().optional(),
+    }),
+    output: aiAdminMemorySchema,
+    effect: 'personal_write',
+    execute: (input, context) => service.userSaveMemory(context, input),
+  });
+  executor.register({
+    ...userHttp,
+    id: 'ai.user.memories.delete',
+    input: aiControlMutationSchema,
+    output: z.strictObject({ deleted: z.boolean() }),
+    effect: 'personal_write',
+    execute: (input, context) => ({ deleted: service.data(context).memoryDelete(aiScope(context), input.id, input.revision) }),
+  });
+
   executor.register({ ...owner, id: 'ai.run.start', input: aiRunStartSchema, output: aiRunTicketSchema, effect: 'personal_write',
     execute: (input, context) => service.startRunWithPolicy(context, input) });
   executor.register({ ...owner, id: 'ai.run.stop', input: z.strictObject({ runId: aiOpaqueIdSchema.optional() }), output: z.strictObject({ stopped: z.number().int().nonnegative() }),

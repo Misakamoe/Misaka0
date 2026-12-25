@@ -30,9 +30,8 @@ export function GrantPanel({
   const { t } = useTranslation();
   const [labels, setLabels] = useState<Record<string, SubjectLabel>>({});
   const [subjectId, setSubjectId] = useState('');
-  const [deniedInput, setDeniedInput] = useState('');
   const [formError, setFormError] = useState<string>();
-  const [confirmRemove, setConfirmRemove] = useState<{ kind: 'grant'; id: string; label: string } | { kind: 'denied'; userId: number; label: string }>();
+  const [confirmRemove, setConfirmRemove] = useState<{ id: string; label: string }>();
 
   const visibleGrants = useMemo(
     () => settings.grants.filter(grant => !(currentUser && grant.subjectId === currentUser.id)),
@@ -40,9 +39,9 @@ export function GrantPanel({
   );
 
   const subjectIdsKey = useMemo(() => {
-    const ids = [...new Set([...visibleGrants.map(grant => grant.subjectId), ...settings.deniedUserIds])].slice(0, 64);
+    const ids = [...new Set(visibleGrants.map(grant => grant.subjectId))].slice(0, 64);
     return ids.join(',');
-  }, [visibleGrants, settings.deniedUserIds]);
+  }, [visibleGrants]);
 
   useEffect(() => {
     if (!subjectIdsKey) { setLabels({}); return; }
@@ -85,27 +84,6 @@ export function GrantPanel({
     await onSave({ ...settings, grants: settings.grants.filter(item => item.id !== id) }, true).catch(() => {});
   }
 
-  async function addDenied(event: React.FormEvent) {
-    event.preventDefault();
-    setFormError(undefined);
-    const parsedId = Number(deniedInput.trim());
-    if (!Number.isSafeInteger(parsedId) || parsedId <= 0) {
-      setFormError(t('ai.grants.invalidUser'));
-      return;
-    }
-    if (settings.deniedUserIds.includes(parsedId)) { setDeniedInput(''); return; }
-    try {
-      await onSave({ ...settings, deniedUserIds: [...settings.deniedUserIds, parsedId] });
-      setDeniedInput('');
-    } catch (failure) {
-      setFormError(t(`common:errors.${errorCode(failure)}`));
-    }
-  }
-
-  async function removeDenied(userId: number) {
-    await onSave({ ...settings, deniedUserIds: settings.deniedUserIds.filter(item => item !== userId) }, true).catch(() => {});
-  }
-
   return <section aria-labelledby="ai-grants-heading">
     <h2 id="ai-grants-heading">{t('ai.grants.title')}</h2>
     <p className="help" style={{ marginBottom: 14 }}>{t('ai.grants.groupFollowHelp')}</p>
@@ -137,31 +115,13 @@ export function GrantPanel({
               </> : <strong><code>{grant.subjectId}</code></strong>}
             </div>
             <div className="ai-overview-actions">
-              <button type="button" className="danger-text" disabled={disabled} onClick={() => setConfirmRemove({ kind: 'grant', id: grant.id, label: name ? `${name} (${grant.subjectId})` : String(grant.subjectId) })}>{t('common:actions.delete')}</button>
+              <button type="button" className="danger-text" disabled={disabled} onClick={() => setConfirmRemove({ id: grant.id, label: name ? `${name} (${grant.subjectId})` : String(grant.subjectId) })}>{t('common:actions.delete')}</button>
             </div>
           </div>
         </article>;
       })}
     </div>}
 
-    <div className="log-line" style={{ marginTop: 16 }}>
-      <h3>{t('ai.grants.deniedTitle')}</h3>
-      <form className="authorize-form" style={{ border: 0, padding: '10px 0', boxShadow: 'none', background: 'transparent', marginBottom: 10 }} noValidate onSubmit={event => void addDenied(event)}>
-        <div>
-          <label htmlFor="ai-denied-user">{t('ai.grants.userId')}</label>
-          <input id="ai-denied-user" inputMode="numeric" value={deniedInput} disabled={disabled} placeholder="123456789" onChange={event => setDeniedInput(event.target.value)} />
-        </div>
-        <button type="submit" disabled={disabled || !deniedInput.trim()}>{t('ai.grants.addDenied')}</button>
-      </form>
-      {settings.deniedUserIds.length ? <div className="ai-preset-chips">
-        {settings.deniedUserIds.map(userId => {
-          const name = displayLabel(userId);
-          return <button key={userId} type="button" disabled={disabled} onClick={() => setConfirmRemove({ kind: 'denied', userId, label: name ? `${name} (${userId})` : String(userId) })}>
-            × {name ? `${name} (${userId})` : userId}
-          </button>;
-        })}
-      </div> : <p className="help">{t('ai.grants.noDenied')}</p>}
-    </div>
     {confirmRemove && <ConfirmDialog
       title={t('moduleConfig.confirmDeleteTitle')}
       confirm={t('common:actions.delete')}
@@ -171,8 +131,7 @@ export function GrantPanel({
       onConfirm={() => {
         const target = confirmRemove;
         setConfirmRemove(undefined);
-        if (target.kind === 'grant') void removeGrant(target.id);
-        else void removeDenied(target.userId);
+        void removeGrant(target.id);
       }}
     >
       <p>{t('moduleConfig.confirmDeleteItem', { item: confirmRemove.label })}</p>

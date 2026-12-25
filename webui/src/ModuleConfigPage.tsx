@@ -4,7 +4,7 @@ import { NumberInput } from './NumberInput';
 import { supportedLocales, type Confirmation, type GroupPage, type Locale } from '../../shared/schemas';
 import type { AliasSnapshot } from '../../shared/schemas/alias';
 import type { ModerationSettings, ModerationSnapshot } from '../../shared/schemas/moderation';
-import type { RelayContactList, RelayHistory, RelaySettings } from '../../shared/schemas/relay';
+import type { RelayBlockedList, RelayContactList, RelayHistory, RelayOwnerContact, RelaySettings } from '../../shared/schemas/relay';
 import { DEFAULT_BOT_TIME_ZONE, formatDateTime } from '../../shared/time';
 import type { RssList, RssRecommendations, RssSubscriptionView } from '../../shared/schemas/rss';
 import type { ShuoSettings, ShuoSettingsSnapshot } from '../../shared/schemas/shuo';
@@ -183,7 +183,7 @@ function AliasConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   </section>;
 }
 
-function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
+function RssConfig({ onDirty, isAdmin = true }: { onDirty(dirty: boolean): void; isAdmin?: boolean }) {
   const { t } = useTranslation();
   const [groups, setGroups] = useState<GroupPage['items']>([]);
   const [targetChatId, setTargetChatId] = useState<number | undefined>(undefined);
@@ -202,6 +202,7 @@ function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   const { busy, error, saved, setError, setSaved, run } = useActionState();
 
   useEffect(() => {
+    if (!isAdmin) return;
     let active = true;
     void (async () => {
       try {
@@ -210,7 +211,7 @@ function RssConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
       } catch {}
     })();
     return () => { active = false; };
-  }, []);
+  }, [isAdmin]);
 
   const chatParam = targetChatId !== undefined ? `&chatId=${targetChatId}` : '';
   const chatBody = targetChatId !== undefined ? { chatId: targetChatId } : {};
@@ -419,7 +420,7 @@ function RateConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   </section>;
 }
 
-function WeatherConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
+function WeatherConfig({ onDirty, isAdmin = true }: { onDirty(dirty: boolean): void; isAdmin?: boolean }) {
   const { t } = useTranslation();
   const [current, setCurrent] = useState<{ revision: number; location: WeatherLocation | null }>();
   const [provider, setProvider] = useState<WeatherProviderConfig>();
@@ -434,13 +435,17 @@ function WeatherConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   const load = useCallback(async () => {
     setError(undefined);
     try {
-      const [def, prov] = await Promise.all([
-        query<{ revision: number; location: WeatherLocation | null }>('/api/weather/default'),
-        query<WeatherProviderConfig>('/api/weather/provider'),
-      ]);
-      setCurrent(def); setProvider(prov); setQweatherHost(prov.qweatherHost);
+      if (isAdmin) {
+        const [def, prov] = await Promise.all([
+          query<{ revision: number; location: WeatherLocation | null }>('/api/weather/default'),
+          query<WeatherProviderConfig>('/api/weather/provider'),
+        ]);
+        setCurrent(def); setProvider(prov); setQweatherHost(prov.qweatherHost);
+      } else {
+        setCurrent(await query<{ revision: number; location: WeatherLocation | null }>('/api/weather/default'));
+      }
     } catch (failure) { setError(errorCode(failure)); }
-  }, [setError]);
+  }, [isAdmin, setError]);
   useEffect(() => { void load(); onDirty(false); }, [load, onDirty]);
 
   const providerDirty = Boolean(provider && (qweatherKey.trim() !== '' || openWeatherKey.trim() !== '' || qweatherHost.trim() !== provider.qweatherHost));
@@ -487,7 +492,7 @@ function WeatherConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
     });
   };
 
-  if (!current || !provider) return <LoadingGate error={error} onRetry={() => void load()} />;
+  if (!current || (isAdmin && !provider)) return <LoadingGate error={error} onRetry={() => void load()} />;
   return <section className="ai-panel">
     <PanelHeader title={t('weather.name')} description={t('moduleConfig.weather.help')} error={error} saved={saved} />
     <p><strong>{t('moduleConfig.weather.current')}:</strong> {current.location ? current.location.label : t('moduleConfig.weather.none')}</p>
@@ -501,22 +506,24 @@ function WeatherConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
       <td><button type="button" disabled={busy} onClick={() => applyDefault(loc)}>{t('moduleConfig.weather.setDefault')}</button></td>
     </tr>)}</tbody></table></div>}
 
-    <hr style={{ margin: '24px 0', border: 0, borderTop: '1px solid var(--line)' }} />
-    <h3>{t('moduleConfig.weather.providersTitle')}</h3>
-    <p className="help">{t('moduleConfig.weather.providersHelp')}</p>
-    <form noValidate onSubmit={saveProvider}>
-      <div className="ai-form-grid">
-        <ProviderKeyField id="weather-qw-host" label={t('moduleConfig.weather.qweatherHost')} source={provider.qweatherHostSource} value={qweatherHost} busy={busy} password={false}
-          placeholder="abc.re.qweatherapi.com" onChange={v => { setQweatherHost(v); setSaved(false); }} onClear={() => clearProviderField('qweatherHost')} />
-        <ProviderKeyField id="weather-qw-key" label={t('moduleConfig.weather.qweatherKey')} source={provider.qweatherKeySource} value={qweatherKey} busy={busy}
-          placeholder={provider.qweatherKeyConfigured ? t('moduleConfig.providerKeepPlaceholder') : 'QWeather API Key'}
-          onChange={v => { setQweatherKey(v); setSaved(false); }} onClear={() => clearProviderField('qweatherKey')} />
-        <ProviderKeyField id="weather-ow-key" label={t('moduleConfig.weather.openWeatherKey')} source={provider.openWeatherSource} value={openWeatherKey} busy={busy} full
-          placeholder={provider.openWeatherConfigured ? t('moduleConfig.providerKeepPlaceholder') : 'OpenWeatherMap API Key'}
-          onChange={v => { setOpenWeatherKey(v); setSaved(false); }} onClear={() => clearProviderField('openWeatherKey')} />
-      </div>
-      <SaveFooter dirty={providerDirty} busy={busy} />
-    </form>
+    {isAdmin && provider && <>
+      <hr style={{ margin: '24px 0', border: 0, borderTop: '1px solid var(--line)' }} />
+      <h3>{t('moduleConfig.weather.providersTitle')}</h3>
+      <p className="help">{t('moduleConfig.weather.providersHelp')}</p>
+      <form noValidate onSubmit={saveProvider}>
+        <div className="ai-form-grid">
+          <ProviderKeyField id="weather-qw-host" label={t('moduleConfig.weather.qweatherHost')} source={provider.qweatherHostSource} value={qweatherHost} busy={busy} password={false}
+            placeholder="abc.re.qweatherapi.com" onChange={v => { setQweatherHost(v); setSaved(false); }} onClear={() => clearProviderField('qweatherHost')} />
+          <ProviderKeyField id="weather-qw-key" label={t('moduleConfig.weather.qweatherKey')} source={provider.qweatherKeySource} value={qweatherKey} busy={busy}
+            placeholder={provider.qweatherKeyConfigured ? t('moduleConfig.providerKeepPlaceholder') : 'QWeather API Key'}
+            onChange={v => { setQweatherKey(v); setSaved(false); }} onClear={() => clearProviderField('qweatherKey')} />
+          <ProviderKeyField id="weather-ow-key" label={t('moduleConfig.weather.openWeatherKey')} source={provider.openWeatherSource} value={openWeatherKey} busy={busy} full
+            placeholder={provider.openWeatherConfigured ? t('moduleConfig.providerKeepPlaceholder') : 'OpenWeatherMap API Key'}
+            onChange={v => { setOpenWeatherKey(v); setSaved(false); }} onClear={() => clearProviderField('openWeatherKey')} />
+        </div>
+        <SaveFooter dirty={providerDirty} busy={busy} />
+      </form>
+    </>}
     {confirmClearCity && current.location && <ConfirmDialog
       title={t('moduleConfig.confirmDeleteTitle')}
       confirm={t('moduleConfig.weather.clear')}
@@ -622,6 +629,10 @@ function RelayConfig({ onDirty, timeZone }: { onDirty(dirty: boolean): void; tim
   const [data, setData] = useState<RelaySettings>();
   const [enabled, setEnabled] = useState(false);
   const [contacts, setContacts] = useState<RelayContactList>();
+  const [blocked, setBlocked] = useState<RelayOwnerContact[]>([]);
+  const [blockUserInput, setBlockUserInput] = useState('');
+  const [blockFormError, setBlockFormError] = useState<string>();
+  const [confirmAction, setConfirmAction] = useState<{ kind: 'block' | 'unblock'; item: RelayOwnerContact }>();
   const [contactPage, setContactPage] = useState(0);
   const [selectedId, setSelectedId] = useState<string>();
   const [history, setHistory] = useState<RelayHistory>();
@@ -632,6 +643,13 @@ function RelayConfig({ onDirty, timeZone }: { onDirty(dirty: boolean): void; tim
   const loadContacts = useCallback(async (page: number) => {
     try { setContacts(await query<RelayContactList>(`/api/relay/contacts?page=${page}`)); }
     catch { setContacts(undefined); }
+  }, []);
+
+  const loadBlocked = useCallback(async () => {
+    try {
+      const res = await query<RelayBlockedList>('/api/relay/blocked');
+      setBlocked(res.items);
+    } catch { setBlocked([]); }
   }, []);
 
   const loadHistory = useCallback(async (id: string, page: number) => {
@@ -648,6 +666,7 @@ function RelayConfig({ onDirty, timeZone }: { onDirty(dirty: boolean): void; tim
     } catch (failure) { setError(errorCode(failure)); }
   }, [setError]);
   useEffect(() => { void load(); onDirty(false); }, [load, onDirty]);
+  useEffect(() => { void loadBlocked(); }, [loadBlocked]);
   useEffect(() => { if (data?.ownerBound) void loadContacts(contactPage); }, [data?.ownerBound, contactPage, loadContacts]);
   useEffect(() => { if (selectedId) void loadHistory(selectedId, historyPage); }, [selectedId, historyPage, loadHistory]);
   const dirty = Boolean(data && enabled !== data.enabled);
@@ -659,7 +678,32 @@ function RelayConfig({ onDirty, timeZone }: { onDirty(dirty: boolean): void; tim
     void run(async () => {
       const next = await query<RelaySettings>('/api/relay/settings', 'PUT', { enabled, revision: data.revision });
       setData(next); setEnabled(next.enabled);
+      await loadBlocked();
       if (next.ownerBound) await loadContacts(contactPage);
+    });
+  };
+
+  const addBlockedUser = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    setBlockFormError(undefined);
+    const parsedId = Number(blockUserInput.trim());
+    if (!Number.isSafeInteger(parsedId) || parsedId <= 0) {
+      setBlockFormError(t('moduleConfig.relay.invalidUserId'));
+      return;
+    }
+    void run(async () => {
+      await query('/api/relay/blocked', 'POST', { userId: parsedId });
+      setBlockUserInput('');
+      await Promise.all([load(), loadBlocked(), loadContacts(contactPage)]);
+    });
+  };
+
+  const runBlockMutation = (kind: 'block' | 'unblock', item: RelayOwnerContact) => {
+    if (busy) return;
+    void run(async () => {
+      await query(`/api/relay/contacts/${kind}`, 'POST', { id: item.id, revision: item.revision });
+      await Promise.all([loadBlocked(), loadContacts(contactPage)]);
     });
   };
 
@@ -707,7 +751,16 @@ function RelayConfig({ onDirty, timeZone }: { onDirty(dirty: boolean): void; tim
             <tbody>{contacts.items.map(item => <tr key={item.id}>
               <th scope="row"><span>{item.visitor.name}</span>{item.visitor.username && <span className="help"> @{item.visitor.username}</span>} <code>{item.visitor.id}</code></th>
               <td>{t(`moduleConfig.relay.states.${item.status}`)}</td>
-              <td><button type="button" onClick={() => { subpageHost.captureScroll(); setHistory(undefined); setSelectedId(item.id); setHistoryPage(0); }}>{t('moduleConfig.relay.viewHistory')}</button></td>
+              <td>
+                <div className="ai-pill-row">
+                  <button type="button" onClick={() => { subpageHost.captureScroll(); setHistory(undefined); setSelectedId(item.id); setHistoryPage(0); }}>{t('moduleConfig.relay.viewHistory')}</button>
+                  {item.status === 'blocked' ? (
+                    <button type="button" disabled={busy} onClick={() => setConfirmAction({ kind: 'unblock', item })}>{t('moduleConfig.relay.unblock')}</button>
+                  ) : (
+                    <button type="button" className="danger-text" disabled={busy} onClick={() => setConfirmAction({ kind: 'block', item })}>{t('moduleConfig.relay.block')}</button>
+                  )}
+                </div>
+              </td>
             </tr>)}</tbody>
           </table></div>
           {contacts.totalPages > 1 && <div className="pagination">
@@ -717,6 +770,43 @@ function RelayConfig({ onDirty, timeZone }: { onDirty(dirty: boolean): void; tim
           </div>}
         </> : <p className="help">{t('moduleConfig.relay.noContacts')}</p>}
       </section>}
+      <section className="log-line" style={{ marginTop: 16 }}>
+        <h2>{t('moduleConfig.relay.blockedTitle')}</h2>
+        <p className="help" style={{ marginBottom: 10 }}>{t('moduleConfig.relay.blockedHelp')}</p>
+        {blockFormError && <TransientStatus variant="error" onDismiss={() => setBlockFormError(undefined)}>{blockFormError}</TransientStatus>}
+        <form className="authorize-form" style={{ border: 0, padding: '8px 0', boxShadow: 'none', background: 'transparent', marginBottom: 10 }} noValidate onSubmit={addBlockedUser}>
+          <div>
+            <label htmlFor="relay-block-user">{t('moduleConfig.relay.blockUserId')}</label>
+            <input id="relay-block-user" inputMode="numeric" value={blockUserInput} disabled={busy} placeholder="123456789" onChange={event => setBlockUserInput(event.target.value)} />
+          </div>
+          <button type="submit" disabled={busy || !blockUserInput.trim()}>{t('moduleConfig.relay.blockUserAdd')}</button>
+        </form>
+        {blocked.length ? <div className="ai-preset-chips">
+          {blocked.map(item => (
+            <button key={item.id} type="button" disabled={busy} onClick={() => setConfirmAction({ kind: 'unblock', item })}>
+              × {item.visitor.name !== String(item.visitor.id) ? `${item.visitor.name} (${item.visitor.id})` : item.visitor.id}
+            </button>
+          ))}
+        </div> : <p className="help">{t('moduleConfig.relay.noBlocked')}</p>}
+      </section>
+      {confirmAction && <ConfirmDialog
+        title={t(confirmAction.kind === 'block' ? 'moduleConfig.relay.block' : 'moduleConfig.relay.unblock')}
+        confirm={t(confirmAction.kind === 'block' ? 'moduleConfig.relay.block' : 'moduleConfig.relay.unblock')}
+        danger={confirmAction.kind === 'block'}
+        busy={busy}
+        onCancel={() => setConfirmAction(undefined)}
+        onConfirm={() => {
+          const target = confirmAction;
+          setConfirmAction(undefined);
+          runBlockMutation(target.kind, target.item);
+        }}
+      >
+        <p>{t(confirmAction.kind === 'block' ? 'moduleConfig.relay.blockConfirm' : 'moduleConfig.relay.unblockConfirm', {
+          name: confirmAction.item.visitor.name !== String(confirmAction.item.visitor.id)
+            ? `${confirmAction.item.visitor.name} (${confirmAction.item.visitor.id})`
+            : String(confirmAction.item.visitor.id),
+        })}</p>
+      </ConfirmDialog>}
       </div>
     </SubpageStack>
   </SubpageHostProvider>;
@@ -1386,12 +1476,21 @@ function SauceConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   </section>;
 }
 
-export function ModuleConfigPage({ moduleId, onDirty, timeZone = DEFAULT_BOT_TIME_ZONE }: { moduleId: string; onDirty(dirty: boolean): void; timeZone?: string }) {
+export function ModuleConfigPage({ moduleId, onDirty, timeZone = DEFAULT_BOT_TIME_ZONE, isAdmin = true }: { moduleId: string; onDirty(dirty: boolean): void; timeZone?: string; isAdmin?: boolean }) {
+  if (!isAdmin) {
+    switch (moduleId) {
+      case 'rss': return <RssConfig onDirty={onDirty} isAdmin={false} />;
+      case 'remind': return <RemindConfig onDirty={onDirty} timeZone={timeZone} />;
+      case 'weather': return <WeatherConfig onDirty={onDirty} isAdmin={false} />;
+      case 'subconv': return <SubconvConfig onDirty={onDirty} />;
+      default: return null;
+    }
+  }
   switch (moduleId) {
     case 'alias': return <AliasConfig onDirty={onDirty} />;
-    case 'rss': return <RssConfig onDirty={onDirty} />;
+    case 'rss': return <RssConfig onDirty={onDirty} isAdmin />;
     case 'rate': return <RateConfig onDirty={onDirty} />;
-    case 'weather': return <WeatherConfig onDirty={onDirty} />;
+    case 'weather': return <WeatherConfig onDirty={onDirty} isAdmin />;
     case 'subconv': return <SubconvConfig onDirty={onDirty} />;
     case 'relay': return <RelayConfig onDirty={onDirty} timeZone={timeZone} />;
     case 'moderation': return <ModerationConfig onDirty={onDirty} />;

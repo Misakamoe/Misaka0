@@ -112,7 +112,7 @@ export function createAiConfigTelegramAdapter(bot: Bot, deps: AdminPanelHostDeps
     inputKey: 'aiconfigInput',
     expiredKey: 'bot:ai.cfg.expired',
     reopenKey: 'bot:ai.cfg.reopen',
-    reopenCallback: 'ac:home',
+    reopenCallback: 'ac:reopen',
     ttlMs: PANEL_TTL_MS,
     onClearPrompt: panel => { panel.value.field = undefined; },
   });
@@ -328,9 +328,12 @@ export function createAiConfigTelegramAdapter(bot: Bot, deps: AdminPanelHostDeps
 
   const paint = (panel: AiConfigPanel) => host.paint(panel, render);
 
-  async function openPanel(ctx: Context): Promise<void> {
+  async function openPanel(ctx: Context, editMessageId?: number): Promise<void> {
     const snap = await execute<AiAdminSnapshot>(ctx, 'ai.admin.get', {}, 'open');
-    await host.open(ctx, { screen: 'home', generation: 0, allowed: [], ready: false, snapshot: snap }, render, { protectContent: true });
+    await host.open(ctx, { screen: 'home', generation: 0, allowed: [], ready: false, snapshot: snap }, render, {
+      protectContent: true,
+      editMessageId,
+    });
   }
 
   async function loadSnapshot(ctx: Context, panel: AiConfigPanel): Promise<AiAdminSnapshot> {
@@ -382,9 +385,10 @@ export function createAiConfigTelegramAdapter(bot: Bot, deps: AdminPanelHostDeps
       await answer(translator(deps.configuration.settings().effective.defaultLanguage)('common:errors.FORBIDDEN'));
       return true;
     }
-    if (raw === 'ac:home') {
+    if (raw === 'ac:home' || raw === 'ac:reopen') {
       try {
-        await openPanel(ctx);
+        const editId = raw === 'ac:reopen' ? ctx.callbackQuery?.message?.message_id : undefined;
+        await openPanel(ctx, editId);
         await answer();
       } catch (error) {
         const t = translator(context(ctx).language);
@@ -400,6 +404,7 @@ export function createAiConfigTelegramAdapter(bot: Bot, deps: AdminPanelHostDeps
       panel = panels.get(match[1]!, { ...binding(ctx), messageId: message.message_id });
     } catch {
       await answer(translator(context(ctx).language)('bot:ai.expired'));
+      await host.expireStale(ctx);
       return true;
     }
     const v = panel.value;

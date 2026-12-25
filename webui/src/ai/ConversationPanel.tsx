@@ -49,12 +49,15 @@ function renderToolTurn(content: string, emptyText: string, t: (key: string) => 
 }
 
 export function ConversationPanel({
-  disabled, timeZone = DEFAULT_BOT_TIME_ZONE, onStorageChanged,
+  disabled, timeZone = DEFAULT_BOT_TIME_ZONE, mode = 'admin', onStorageChanged,
 }: {
   disabled: boolean;
   timeZone?: string;
+  mode?: 'admin' | 'guest';
   onStorageChanged(): void;
 }) {
+  const isGuest = mode === 'guest';
+  const apiBase = isGuest ? '/api/me/ai/conversations' : '/api/ai/admin/conversations';
   const { t, i18n } = useTranslation();
   const captureScroll = useCaptureSubpageScroll();
   const [filter, setFilter] = useState<ScopeFilter>('all');
@@ -80,8 +83,11 @@ export function ConversationPanel({
     setLoading(true);
     setError(undefined);
     try {
+      const params = isGuest
+        ? new URLSearchParams({ offset: String(targetPage * CONVERSATION_PAGE_SIZE), limit: String(CONVERSATION_PAGE_SIZE) })
+        : new URLSearchParams({ kind: filter, offset: String(targetPage * CONVERSATION_PAGE_SIZE), limit: String(CONVERSATION_PAGE_SIZE) });
       const parsed = aiAdminConversationListSchema.safeParse(
-        await query<unknown>(`/api/ai/admin/conversations?${new URLSearchParams({ kind: filter, offset: String(targetPage * CONVERSATION_PAGE_SIZE), limit: String(CONVERSATION_PAGE_SIZE) })}`),
+        await query<unknown>(`${apiBase}?${params}`),
       );
       if (!parsed.success) throw new ApiError('INVALID_OUTPUT');
       if (req !== listReqRef.current) return;
@@ -89,7 +95,7 @@ export function ConversationPanel({
       setTotal(parsed.data.total);
     } catch (failure) { if (req === listReqRef.current) setError(errorCode(failure)); }
     finally { if (req === listReqRef.current) setLoading(false); }
-  }, [filter]);
+  }, [apiBase, filter, isGuest]);
 
   useEffect(() => { void loadList(page); }, [loadList, page]);
 
@@ -98,8 +104,11 @@ export function ConversationPanel({
     setTurnsLoading(true);
     setTurnsError(undefined);
     try {
+      const body = isGuest
+        ? { ...(item.scope.threadId !== undefined ? { threadId: item.scope.threadId } : {}), id: item.id, after, limit: 30 }
+        : { scope: scopeOf(item), id: item.id, after, limit: 30 };
       const parsed = aiAdminConversationHistorySchema.safeParse(
-        await query<unknown>('/api/ai/admin/conversations/history', 'POST', { scope: scopeOf(item), id: item.id, after, limit: 30 }),
+        await query<unknown>(`${apiBase}/history`, 'POST', body),
       );
       if (!parsed.success) throw new ApiError('INVALID_OUTPUT');
       if (req !== historyReqRef.current) return;
@@ -107,7 +116,7 @@ export function ConversationPanel({
       setTurnsCursor(parsed.data.nextCursor);
     } catch (failure) { if (req === historyReqRef.current) setTurnsError(errorCode(failure)); }
     finally { if (req === historyReqRef.current) setTurnsLoading(false); }
-  }, []);
+  }, [apiBase, isGuest]);
 
   async function runModal() {
     if (!modal || mutating) return;
@@ -117,17 +126,19 @@ export function ConversationPanel({
     const key = keyOf(item);
     try {
       if (modal.kind === 'rename') {
-        const res = await query<{ revision: number; title: string; updatedAt: string }>('/api/ai/admin/conversations/rename', 'POST', {
-          scope: scopeOf(item), id: item.id, revision: item.revision, title: modal.title.trim(),
-        });
+        const body = isGuest
+          ? { ...(item.scope.threadId !== undefined ? { threadId: item.scope.threadId } : {}), id: item.id, revision: item.revision, title: modal.title.trim() }
+          : { scope: scopeOf(item), id: item.id, revision: item.revision, title: modal.title.trim() };
+        const res = await query<{ revision: number; title: string; updatedAt: string }>(`${apiBase}/rename`, 'POST', body);
         const patch = (e: AiAdminConversationItem) => keyOf(e) === key ? { ...e, ...res } : e;
         setItems(cur => cur.map(patch));
         setSelected(cur => cur ? patch(cur) : cur);
         setNotice(t('ai.conversations.renamed'));
       } else {
-        await query<{ deleted: boolean }>('/api/ai/admin/conversations/delete', 'POST', {
-          scope: scopeOf(item), id: item.id, revision: item.revision,
-        });
+        const body = isGuest
+          ? { ...(item.scope.threadId !== undefined ? { threadId: item.scope.threadId } : {}), id: item.id, revision: item.revision }
+          : { scope: scopeOf(item), id: item.id, revision: item.revision };
+        await query<{ deleted: boolean }>(`${apiBase}/delete`, 'POST', body);
         setItems(cur => cur.filter(e => keyOf(e) !== key));
         setTotal(cur => Math.max(0, cur - 1));
         if (items.length === 1 && page > 0) setPage(current => current - 1);
@@ -234,20 +245,20 @@ export function ConversationPanel({
       <span className="help mono">{t('ai.conversations.total', { count: total })}</span>
     </div>
     <div className="ai-conv-toolbar">
-      <div className="ai-conv-filters" role="group" aria-label={t('ai.conversations.filterLabel')}>
+      {!isGuest && <div className="ai-conv-filters" role="group" aria-label={t('ai.conversations.filterLabel')}>
         {(['all', 'private', 'group'] as const).map(kind => (
           <button key={kind} type="button" className={filter === kind ? 'primary' : undefined} aria-pressed={filter === kind}
             disabled={loading || mutating} onClick={() => { historyReqRef.current++; setFilter(kind); setPage(0); setSelected(undefined); }}>
             {t(`ai.conversations.filter.${kind}`)}
           </button>
         ))}
-      </div>
+      </div>}
       <div className="ai-conv-search">
         <input type="search" value={search} placeholder={t('ai.conversations.searchPlaceholder')}
           aria-label={t('ai.conversations.searchPlaceholder')} onChange={e => setSearch(e.target.value)} />
       </div>
     </div>
-    <p className="help" style={{ marginBottom: 14 }}>{t('ai.conversations.privacyNote')}</p>
+    {!isGuest && <p className="help" style={{ marginBottom: 14 }}>{t('ai.conversations.privacyNote')}</p>}
     {!selected && error && <div className="notice error" role="alert"><p>{t(`common:errors.${error}`)}</p><button type="button" onClick={() => void loadList(page)}>{t('common:actions.refresh')}</button></div>}
     {!selected && notice && <TransientStatus>{notice}</TransientStatus>}
 

@@ -241,6 +241,31 @@ export class RemindService {
     return { deleted };
   }
 
+  userSummary(userId: number): { total: number; active: number } {
+    const items = this.file.snapshot().items.filter(item => item.chatKind === 'private' && item.ownerId === userId);
+    return { total: items.length, active: items.filter(item => item.state === 'active').length };
+  }
+
+  listPrivateUsers(): number[] {
+    const ids = new Set<number>();
+    for (const item of this.file.snapshot().items) {
+      if (item.chatKind === 'private' && item.ownerId > 0) ids.add(item.ownerId);
+    }
+    return [...ids];
+  }
+
+  async clearPrivateUser(userId: number, signal?: AbortSignal): Promise<number> {
+    let removed = 0;
+    await this.file.update(doc => {
+      const before = doc.items.length;
+      doc.items = doc.items.filter(item => !(item.chatKind === 'private' && item.ownerId === userId));
+      removed = before - doc.items.length;
+      if (removed === 0) return false;
+    }, { signal });
+    if (removed > 0) this.reschedule();
+    return removed;
+  }
+
   async remove(context: InvocationContext, id: string, revision: number): Promise<{ deleted: boolean }> {
     throwIfAborted(context.signal);
     await this.file.update(doc => {

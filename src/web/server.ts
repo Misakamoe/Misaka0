@@ -11,6 +11,7 @@ import type { ActionExecutor } from '../actions.js';
 import type { AccessService } from '../access.js';
 import type { ConfigurationService } from '../configuration.js';
 import type { MailService } from '../modules/mail.js';
+import type { AiService } from '../ai/service.js';
 import type { BackupService } from '../backup.js';
 import type { StartupConfig } from '../config.js';
 import { AppError, httpStatus, safeError, throwIfAborted } from '../errors.js';
@@ -23,6 +24,7 @@ export interface WebDependencies {
   configuration: Pick<ConfigurationService, 'resolveLanguage' | 'verifyMcpBearer'>;
   access: Pick<AccessService, 'isAdmin'>;
   mail?: Pick<MailService, 'verifyWebhookSignature' | 'ingestInbound'>;
+  ai?: Pick<AiService, 'available' | 'userPrivateSummary'>;
   backup?: Pick<BackupService, 'exportArchive' | 'inspectArchive' | 'restoreArchive' | 'getWebdavConfig' | 'updateWebdavConfig' | 'testWebdav' | 'runWebdavBackup' | 'listWebdavBackups' | 'inspectWebdavBackup' | 'restoreWebdavBackup'>;
   sendBackupDocument?: (chatId: number, filename: string, archive: string, caption: string, signal: AbortSignal) => Promise<void>;
   botId: () => number;

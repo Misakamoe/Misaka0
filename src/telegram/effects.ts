@@ -40,6 +40,35 @@ export function isMessageNotModified(error: unknown): boolean {
   return error instanceof GrammyError && error.error_code === 400 && /message is not modified/i.test(error.description);
 }
 
+export function extractTelegramDcId(fileId: string | undefined): number | undefined {
+  if (!fileId || fileId.length > 512) return undefined;
+  let raw: Buffer;
+  try { raw = Buffer.from(fileId, 'base64url'); } catch { return undefined; }
+  if (raw.length < 4) return undefined;
+  const decoded: number[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const byte = raw[i]!;
+    if (byte === 0) {
+      if (i + 1 >= raw.length) return undefined;
+      const count = raw[++i]!;
+      for (let j = 0; j < count; j++) {
+        decoded.push(0);
+        if (decoded.length > 512) return undefined;
+      }
+    } else {
+      decoded.push(byte);
+      if (decoded.length > 512) return undefined;
+    }
+  }
+  if (decoded.length < 9) return undefined;
+  const version = decoded[decoded.length - 1]!;
+  if (version !== 2 && version !== 4) return undefined;
+  const payloadLength = version === 4 ? decoded.length - 2 : decoded.length - 1;
+  if (payloadLength < 8) return undefined;
+  const dcId = Buffer.from(decoded.slice(0, 8)).readInt32LE(4);
+  return dcId >= 1 && dcId <= 5 ? dcId : undefined;
+}
+
 const TELEGRAM_FILE_PATH_RE = /^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*$/;
 
 export async function downloadTelegramFile(

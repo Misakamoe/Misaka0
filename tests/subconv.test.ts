@@ -54,15 +54,13 @@ describe('subconv public contracts', () => {
     expect(subconvSettingsSchema.safeParse({ ...subconvDefaults(), backend: `${backend}?auth=allowed` }).success).toBe(true);
   });
 
-  it('exports exactly the six targets, seven presets, field lists and fresh fork defaults', () => {
+  it('exports exactly the six targets, three Misaka presets, field lists and fresh fork defaults', () => {
     expect(subconvTargets).toEqual([
       { id: 'clash', label: 'Clash / Mihomo' }, { id: 'singbox', label: 'sing-box' }, { id: 'surge', label: 'Surge' },
       { id: 'quanx', label: 'Quantumult X' }, { id: 'loon', label: 'Loon' }, { id: 'surfboard', label: 'Surfboard' },
     ]);
-    expect(subconvPresets.map(p => [p.id, p.label, p.group, new URL(p.url).pathname.split('/').at(-1)])).toEqual([
-      ['basic', 'BASIC', 'universal', 'Basic.ini'], ['misaka', 'Misaka', 'customized', 'Custom.ini'],
-      ['yx-full', 'YX-ADFull', 'customized', 'YX-ADFull.ini'], ['ynd', 'YND', 'customized', 'DYNSS.ini'],
-      ['adlite', 'ADLite', 'extra', 'ADLite.ini'], ['yx-lite', 'YX-ADLite', 'extra', 'YX-ADLite.ini'], ['ddj', 'DDJ', 'extra', 'DGJ.ini'],
+    expect(subconvPresets.map(p => [p.id, p.label, new URL(p.url).pathname.split('/').at(-1)])).toEqual([
+      ['basic', 'BASIC', 'Basic.ini'], ['misaka', 'Misaka', 'Custom.ini'], ['adlite', 'ADLite', 'ADLite.ini'],
     ]);
     expect(subconvBooleanFields).toEqual(['emoji', 'nodeList', 'scv', 'expand', 'sort', 'appendType', 'insert', 'newName', 'surgeDoh', 'clashDoh']);
     expect(subconvTriStateFields).toEqual(['udp', 'tfo']);

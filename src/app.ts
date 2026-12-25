@@ -14,6 +14,7 @@ import { ActionExecutor, APP_VERSION } from './actions.js';
 import { BackupService } from './backup.js';
 import type { StartupConfig } from './config.js';
 import { ConfigurationService } from './configuration.js';
+import { GuestRetentionService } from './guest-retention.js';
 import { AliasService } from './modules/alias.js';
 import { RssService } from './modules/rss.js';
 import { RateService } from './modules/rate.js';
@@ -251,6 +252,17 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
     onError: error => { if (!stopping) logger.warn({ event: 'mail_error', code: error instanceof AppError ? error.code : 'INTERNAL_ERROR' }); },
   });
   const sandbox = new SandboxService({ storage, cipher: secretCipher });
+  const guestRetention = new GuestRetentionService(storage, {
+    isAdmin: userId => access.isAdmin(userId),
+    configuration,
+    weather,
+    subconv,
+    rss,
+    remind,
+    relay,
+    ai,
+    logger,
+  });
   const backup = new BackupService({
     storage,
     cipher: secretCipher,
@@ -274,7 +286,7 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
     },
   });
   const executor: ActionExecutor = new ActionExecutor({
-    access, configuration, aliases, rss, rate, weather, stickers, subconv, relay, moderation, shuo, remind, emby, sauce, mail, sandbox, ai, effects: createTelegramEffects(bot, configuration, metrics, config.adminIds), status,
+    access, configuration, aliases, rss, rate, weather, stickers, subconv, relay, moderation, shuo, remind, emby, sauce, mail, sandbox, ai, guestRetention, effects: createTelegramEffects(bot, configuration, metrics, config.adminIds), status,
     publicBaseUrl: config.web.publicBaseUrl,
     logs: filter => logBuffer.exportText(undefined, filter),
     aiPolicy: { available: context => ai.available(context), authorize: (context, id, effect) => ai.authorize(context, id, effect),
@@ -364,8 +376,8 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
         const stoppedModeration = moderation.stop();
 
         const stoppedAi = stoppedModeration.then(() => ai.stop(false), async error => { await ai.stop(false); throw error; });
-        const results = await Promise.allSettled([stoppedRunner, stoppedWeb, stoppedRss, rate.stop(), weather.stop(), stickers.stop(), stoppedModeration, stoppedAi, subconv.stop(), relay.stop(), shuo.stop(), remind.stop(), mail.stop(), backup.stop(), statusMetrics.stop(), ...inFlight]);
-        if (!failure && (results.slice(0, 15).some(result => result.status === 'rejected')
+        const results = await Promise.allSettled([stoppedRunner, stoppedWeb, stoppedRss, rate.stop(), weather.stop(), stickers.stop(), stoppedModeration, stoppedAi, subconv.stop(), relay.stop(), shuo.stop(), remind.stop(), mail.stop(), backup.stop(), guestRetention.stop(), statusMetrics.stop(), ...inFlight]);
+        if (!failure && (results.slice(0, 16).some(result => result.status === 'rejected')
           || !shutdown.signal.aborted && results.some(result => result.status === 'rejected'))) failure = new AppError('UNAVAILABLE');
         shutdown.abort();
         for (const close of [() => executor.close(), () => telegram.stop(), () => ai.stop(), () => storage.close()]) {
@@ -427,7 +439,7 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
           const createWebServer = options.webFactory ?? (await import('./web/server.js')).createWebServer;
           throwIfAborted(shutdown.signal);
           web = await createWebServer({
-            config, executor, configuration, access, mail, backup,
+            config, executor, configuration, access, mail, backup, ai,
             sendBackupDocument: async (chatId, filename, archive, caption, signal) => {
               const buffer = Buffer.from(archive, 'utf8');
               if (buffer.length > 48 * 1024 * 1024) throw new AppError('CAPACITY');
@@ -449,6 +461,7 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
         if (bot.botInfo.id !== Number(config.botToken.split(':')[0])) throw new AppError('UNAUTHORIZED');
         await bot.api.deleteWebhook({ drop_pending_updates: config.dropPendingUpdates }, telegramSignal(shutdown.signal));
         await telegram.registerMenus();
+        await guestRetention.initialize();
         ai.startBackground();
         throwIfAborted(shutdown.signal);
         if (web) {
@@ -471,6 +484,7 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
         mail.start();
         moderation.start();
         backup.start();
+        guestRetention.start();
         void task.then(() => unexpected('polling'), () => unexpected('polling'));
         logger.info({ event: 'application_ready', botId: bot.botInfo.id, webEnabled: config.web.enabled });
       } catch (error) {

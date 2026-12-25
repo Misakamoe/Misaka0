@@ -209,8 +209,53 @@ export const actionResultSchema = z.discriminatedUnion('status', [
   z.strictObject({ status: z.enum(['rejected', 'failed']), invocationId: z.string().min(1), error: safeErrorSchema }),
 ]);
 
+export const guestDataSummarySchema = z.strictObject({
+  retentionDays: z.number().int().positive(),
+  lastActiveAt: z.iso.datetime().nullable(),
+  expiresAt: z.iso.datetime().nullable(),
+  protectedByActiveFeatures: z.boolean(),
+  activeFeatures: z.strictObject({
+    rss: z.number().int().nonnegative(),
+    reminders: z.number().int().nonnegative(),
+    aiTasks: z.number().int().nonnegative(),
+  }),
+  counts: z.strictObject({
+    preference: z.boolean(),
+    weatherDefault: z.boolean(),
+    subconvSettings: z.boolean(),
+    rss: z.number().int().nonnegative(),
+    reminders: z.number().int().nonnegative(),
+    aiConversations: z.number().int().nonnegative(),
+    aiMemories: z.number().int().nonnegative(),
+    aiTasks: z.number().int().nonnegative(),
+    relayMessages: z.number().int().nonnegative(),
+    relayContact: z.boolean(),
+  }),
+});
+export type GuestDataSummary = z.infer<typeof guestDataSummarySchema>;
+
+export const guestDataPurgeResultSchema = z.strictObject({
+  purged: z.boolean(),
+  counts: z.strictObject({
+    preference: z.boolean(),
+    weatherDefault: z.boolean(),
+    subconvSettings: z.boolean(),
+    rss: z.number().int().nonnegative(),
+    reminders: z.number().int().nonnegative(),
+    aiConversations: z.number().int().nonnegative(),
+    aiMemories: z.number().int().nonnegative(),
+    aiTasks: z.number().int().nonnegative(),
+    relayCleared: z.boolean(),
+  }),
+});
+export type GuestDataPurgeResult = z.infer<typeof guestDataPurgeResultSchema>;
+
 export interface Me {
   user: { id: number; name: string };
+  role: 'admin' | 'guest';
+  capabilities: {
+    ai: boolean;
+  };
   language: LanguagePreference;
   resolvedLanguage: Locale;
   csrfToken: string | null;

@@ -412,15 +412,26 @@ describe('HTTP authentication and CSRF', () => {
     expect((await h.inject({ method: 'PUT', url: '/api/preferences', headers: b.headers, payload: { language: 'zh-CN' } })).statusCode).toBe(200);
   });
 
-  it.each([true, false])('rejects nonadmins at login and rechecks current admin status on every API request (OIDC configured: %s)', async oidcConfigured => {
+  it.each([true, false])('allows guest login with role=guest while enforcing admin-only API boundaries (OIDC configured: %s)', async oidcConfigured => {
     const h = await fixture({ oidcConfigured });
-    expect((await h.inject({ method: 'POST', url: '/auth/miniapp', headers: { origin }, payload: { initData: signedInit(43) } })).statusCode).toBe(403);
+    const guestLogin = await h.inject({ method: 'POST', url: '/auth/miniapp', headers: { origin }, payload: { initData: signedInit(43) } });
+    expect(guestLogin.statusCode).toBe(200);
+    const guestHeaders = { authorization: `Bearer ${guestLogin.json<{ token: string }>().token}`, origin };
+    const guestMe = await h.inject({ method: 'GET', url: '/api/me', headers: guestHeaders });
+    expect(guestMe.statusCode).toBe(200);
+    expect(guestMe.json()).toMatchObject({ user: { id: 43 }, role: 'guest' });
+    for (const url of ['/api/status', '/api/settings/core', '/api/groups?page=0', '/api/backup/webdav']) {
+      const response = await h.inject({ method: 'GET', url, headers: guestHeaders });
+      expect(response.statusCode).toBe(403);
+    }
     const b = await h.bearer();
     vi.spyOn(h.access, 'isAdmin').mockReturnValue(false);
-    for (const url of ['/api/me', '/api/status', '/api/unknown']) {
+    const demotedMe = await h.inject({ method: 'GET', url: '/api/me', headers: b.headers });
+    expect(demotedMe.statusCode).toBe(200);
+    expect(demotedMe.json()).toMatchObject({ user: { id: 42 }, role: 'guest' });
+    for (const url of ['/api/status', '/api/settings/core', '/api/backup/webdav']) {
       const response = await h.inject({ method: 'GET', url, headers: b.headers });
       expect(response.statusCode).toBe(403);
-      expect(response.json()).toEqual({ error: { code: 'FORBIDDEN' } });
     }
     expect((await h.inject({ method: 'POST', url: '/auth/logout', headers: b.headers })).statusCode).toBe(204);
   });
@@ -503,8 +514,10 @@ describe('HTTP adapters share the real Action executor', () => {
     const url = '/api/ai/admin/tools';
     const host = { host: 'console.example' };
     expect((await server.inject({ method: 'GET', url, headers: host })).statusCode).toBe(401);
-    expect((await server.inject({ method: 'POST', url: '/auth/miniapp', headers: { ...host, origin },
-      payload: { initData: signedInit(43) } })).statusCode).toBe(403);
+    const guestLogin = await server.inject({ method: 'POST', url: '/auth/miniapp', headers: { ...host, origin },
+      payload: { initData: signedInit(43) } });
+    expect(guestLogin.statusCode).toBe(200);
+    expect((await server.inject({ method: 'GET', url, headers: { ...host, authorization: `Bearer ${guestLogin.json<{ token: string }>().token}` } })).statusCode).toBe(403);
     const login = await server.inject({ method: 'POST', url: '/auth/miniapp', headers: { ...host, origin }, payload: { initData: signedInit() } });
     expect(login.statusCode).toBe(200);
     const headers = { ...host, authorization: `Bearer ${login.json<{ token: string }>().token}` };

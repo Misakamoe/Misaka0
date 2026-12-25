@@ -191,13 +191,14 @@ describe('relay consent and temporary routing', () => {
     await expect(f.service.resume(f.owner, { id: accepted.id, revision: accepted.revision })).rejects.toThrow('FORBIDDEN');
     await expect(f.service.resume(f.visitor, { id: accepted.id, revision: 0 })).rejects.toThrow('CONFLICT');
     expect(await f.service.resume(f.visitor, { id: accepted.id, revision: accepted.revision })).toMatchObject({ routingActive: true });
-    f.advance(600_001); expect(f.service.classify(f.visitor)).toBe('none');
-    expect(f.service.classify(f.visitor, notice)).toBe('reply');
-    expect(await f.service.resume(context(10, 9), { id: accepted.id, revision: accepted.revision })).toMatchObject({ routingActive: true });
     const restored = await f.restart();
     expect(restored.classify(f.visitor)).toBe('none');
     expect(restored.classify(f.visitor, notice)).toBe('reply');
     expect(await restored.resume(context(10, 9), { id: accepted.id, revision: accepted.revision })).toMatchObject({ routingActive: true });
+    f.advance(600_001);
+    expect(restored.classify(f.visitor)).toBe('none');
+    expect(restored.classify(f.visitor, notice)).toBe('blocked');
+    expect(restored.status(f.visitor).contact).toMatchObject({ status: 'closed', routingActive: false });
   });
   it('does not reactivate after another prompt during acceptance or acceptance after restart', async () => {
     const f = await fixture(); await f.enable(); const pending = await f.request();
@@ -288,12 +289,20 @@ describe('relay consent and temporary routing', () => {
     const restored = await f.restart(); expect(restored.classify(f.visitor)).toBe('none');
     expect(f.transport.copy).not.toHaveBeenCalled();
   });
-  it.each(['accept', 'decline', 'close', 'block'] as const)('uses the persisted visitor language hint for %s notifications', async operation => {
+  it.each(['accept', 'decline', 'close'] as const)('uses the persisted visitor language hint for %s notifications', async operation => {
     const f = await fixture(); await f.enable();
     const visitor = context(10, 9, { language: 'ja' }); const pending = await f.request(visitor);
     expect(f.transport.notify.mock.calls[0]?.[0].languageHint).toBeUndefined();
     const restored = await f.restart(); await restored.change(f.owner, operation, { id: pending.id, revision: pending.revision });
     expect(f.transport.notify.mock.calls.at(-1)?.[0]).toMatchObject({ chatId: 10, threadId: 9, languageHint: 'ja' });
+  });
+  it('silently blocks a visitor without notifying them', async () => {
+    const f = await fixture(); await f.enable();
+    const pending = await f.request();
+    const before = f.transport.notify.mock.calls.length;
+    const blocked = await f.service.change(f.owner, 'block', { id: pending.id, revision: pending.revision });
+    expect(blocked.status).toBe('blocked');
+    expect(f.transport.notify).toHaveBeenCalledTimes(before);
   });
   it('does not use the visitor language hint for owner notifications', async () => {
     const f = await fixture(); await f.enable(); const visitor = context(10, 9, { language: 'zh-TW' });
@@ -512,7 +521,7 @@ describe('relay durable failures and bounded lifetimes', () => {
     expect(f.service.list(f.owner).items).toHaveLength(2);
   });
   it('expires reply mappings and rejects old updates even after dedupe metadata is pruned', async () => {
-    const f = await fixture(); await f.enable(); const accepted = await f.accept();
+    const f = await fixture(); await f.enable(); await f.accept();
     const header = await f.transport.notify.mock.results[0]!.value;
     await f.service.send(f.visitor, f.capture(f.visitor, 2)); const oldDate = f.now();
     f.advance(7 * 86_400_000 + 1);
@@ -520,7 +529,9 @@ describe('relay durable failures and bounded lifetimes', () => {
     await expect(f.service.send(f.owner, f.capture(f.owner, 100, header))).rejects.toThrow('FORBIDDEN');
     expect(() => f.capture(f.visitor, 2, undefined, { sentAt: oldDate })).toThrow('INVALID_INPUT');
     await f.request(context(11, 9));
-    await f.service.resume(f.visitor, { id: accepted.id, revision: accepted.revision });
+    // Re-request & re-accept after idle auto-end, then confirm old messageId <= visitorHighWater is still rejected
+    const renewed = await f.request(f.visitor, 5);
+    await f.service.change(f.owner, 'accept', { id: renewed.id, revision: renewed.revision });
     await expect(f.service.send(f.visitor, f.capture(f.visitor, 2))).rejects.toThrow('OUTCOME_UNKNOWN');
     expect(f.transport.copy).toHaveBeenCalledTimes(1);
   });

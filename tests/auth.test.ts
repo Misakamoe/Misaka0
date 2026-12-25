@@ -233,11 +233,13 @@ describe('one-use browser-bound attempts and memory sessions', () => {
     expect(auth.miniapp(signedInit({ auth_date: String(Math.floor(now / 1000)) }), signal()).session.id).toBe(42);
   });
 
-  it('denies valid identities that are not current configured admins', async () => {
+  it('issues authenticated sessions for valid non-admin guest identities too', async () => {
     const auth = make({ isAdmin: () => false });
-    expect(() => auth.miniapp(signedInit(), signal())).toThrow('FORBIDDEN');
+    const miniapp = auth.miniapp(signedInit(), signal());
+    expect(miniapp.session).toMatchObject({ id: 42, method: 'miniapp' });
     const login = await auth.begin(signal());
-    await expect(auth.finish(finishUrl(login.url), login.binding, undefined, signal())).rejects.toThrow('FORBIDDEN');
+    const oidc = await auth.finish(finishUrl(login.url), login.binding, undefined, signal());
+    expect(oidc.session).toMatchObject({ id: 42, method: 'oidc' });
   });
 
   it('does not fall back from invalid bearer to valid cookie or mix credential types', async () => {
@@ -259,7 +261,7 @@ describe('one-use browser-bound attempts and memory sessions', () => {
 });
 
 describe('Mini App without OIDC configuration', () => {
-  it('constructs without an OIDC adapter and keeps bearer-only sessions, admin checks and absolute expiry', () => {
+  it('constructs without an OIDC adapter and keeps bearer-only sessions and absolute expiry', () => {
     const fetch = vi.fn(() => { throw new Error('No live network'); }); vi.stubGlobal('fetch', fetch);
     let now = Date.now();
     const auth = new WebAuth({ config: miniappConfig, isAdmin: id => id === 42, now: () => now });
@@ -267,7 +269,8 @@ describe('Mini App without OIDC configuration', () => {
     const login = auth.miniapp(signedInit(), signal());
     expect(auth.authenticate(`Bearer ${login.token}`, undefined).session).toMatchObject({ id: 42, method: 'miniapp', csrfToken: null });
     expect(() => auth.authenticate(undefined, login.token)).toThrow('AUTH_INVALID');
-    expect(() => auth.miniapp(signedInit({ user: '{"id":43,"first_name":"Other"}' }), signal())).toThrow('FORBIDDEN');
+    const guest = auth.miniapp(signedInit({ user: '{"id":43,"first_name":"Other"}' }), signal());
+    expect(auth.authenticate(`Bearer ${guest.token}`, undefined).session).toMatchObject({ id: 43, method: 'miniapp', csrfToken: null });
     now += 3_600_000;
     expect(() => auth.authenticate(`Bearer ${login.token}`, undefined)).toThrow('AUTH_EXPIRED');
     expect(fetch).not.toHaveBeenCalled();

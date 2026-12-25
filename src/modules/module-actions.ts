@@ -69,7 +69,7 @@ export function registerRssActions(executor: Pick<ActionExecutor, 'register'>, s
     aiOutput: rssListSchema.extend({ items: z.array(modelSubscription).max(5) }), modelOutput: output => ({ ...output, items: output.items.map(project) }),
     aiDescription: 'List scoped RSS subscriptions (IDs, titles, filters, health; source URLs hidden). Superadmins may pass chatId for an authorized group/channel.', execute: (input, context) => service.list(resolveTarget(context, input.chatId), input.page) });
   executor.register({ ...common, sources: ['telegram', 'http'], aiVisible: false, id: 'rss.recommendations', input: rssRecommendationsInputSchema, output: rssRecommendationsSchema, effect: 'read',
-    execute: (input, context) => service.recommendations(resolveTarget(context, input.chatId)) });
+    execute: (input, context) => service.recommendations(resolveTarget(context, input.chatId), Boolean(access?.isAdmin(context.actorId))) });
   executor.register({ ...common, id: 'rss.get', input: rssGetInputSchema, output: rssSubscriptionSchema, effect: 'read',
     aiOutput: modelSubscription, modelOutput: project,
     aiDescription: 'Read one RSS subscription\'s metadata, filters, and revision (source URL hidden).', execute: (input, context) => service.get(resolveTarget(context, input.chatId), input.id) });

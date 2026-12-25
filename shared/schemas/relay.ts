@@ -9,6 +9,7 @@ export const relaySettingsSchema = z.strictObject({ enabled: z.boolean(), ownerB
 export const relaySourceInputSchema = z.strictObject({ source: relaySourceSchema });
 export const relayContactInputSchema = z.strictObject({ id: relayIdSchema });
 export const relayMutationInputSchema = z.strictObject({ id: relayIdSchema, revision: revisionSchema });
+export const relayBlockUserInputSchema = z.strictObject({ userId: userIdSchema });
 export const relayListInputSchema = z.strictObject({ page: z.number().int().min(0).max(255).default(0) });
 export const relayHistoryInputSchema = z.strictObject({ id: relayIdSchema, page: z.number().int().min(0).max(255).default(0) });
 export const relayContactSchema = z.strictObject({
@@ -21,6 +22,9 @@ export const relayOwnerContactSchema = relayContactSchema.extend({
 export const relayContactStatusSchema = z.strictObject({ available: z.boolean(), contact: relayContactSchema.nullable() });
 export const relayContactListSchema = z.strictObject({
   items: z.array(relayOwnerContactSchema).max(5), page: z.number().int().nonnegative(), totalPages: z.number().int().min(1),
+});
+export const relayBlockedListSchema = z.strictObject({
+  items: z.array(relayOwnerContactSchema).max(256),
 });
 const relayMessageSchema = z.strictObject({
   sender: z.enum(['owner', 'visitor']),
@@ -44,6 +48,8 @@ export type RelayContact = z.infer<typeof relayContactSchema>;
 export type RelayOwnerContact = z.infer<typeof relayOwnerContactSchema>;
 export type RelayContactStatus = z.infer<typeof relayContactStatusSchema>;
 export type RelayContactList = z.infer<typeof relayContactListSchema>;
+export type RelayBlockedList = z.infer<typeof relayBlockedListSchema>;
+export type RelayBlockUserInput = z.infer<typeof relayBlockUserInputSchema>;
 export type RelayHistoryInput = z.infer<typeof relayHistoryInputSchema>;
 export type RelayHistory = z.infer<typeof relayHistorySchema>;
 export type RelaySendResult = z.infer<typeof relaySendResultSchema>;

@@ -171,6 +171,30 @@ export class SubconvService {
     this.expiryTimer = undefined;
     this.#sources.clear(); this.#sourceBytes = 0;
   }
+  hasUserSettings(userId: number): boolean {
+    return Object.prototype.hasOwnProperty.call(this.file.snapshot().users, String(userId));
+  }
+  listUsers(): number[] {
+    return Object.keys(this.file.snapshot().users).map(Number).filter(id => Number.isSafeInteger(id) && id > 0);
+  }
+  async clearUser(userId: number, signal?: AbortSignal): Promise<boolean> {
+    const key = String(userId);
+    let removed = false;
+    await this.file.update(state => {
+      if (Object.prototype.hasOwnProperty.call(state.users, key)) {
+        delete state.users[key];
+        removed = true;
+      }
+    }, { signal });
+    const suffix = `:${userId}`;
+    for (const [ref, source] of this.#sources) {
+      if (source.owner.endsWith(suffix)) {
+        this.#sources.delete(ref);
+        this.#sourceBytes -= source.bytes;
+      }
+    }
+    return removed;
+  }
   private scope(context: InvocationContext): string { return `${context.botId}:${context.actorId}:${context.chat.id}:${context.chat.threadId ?? 0}`; }
   private remember(context: InvocationContext, input: GenerateInput, sourceCount: number): void {
     this.pruneSources();

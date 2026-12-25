@@ -1,5 +1,5 @@
 import { InputFile, type Bot, type Context } from 'grammy';
-import type { InputRichMessage, Message, RichMessageButton } from 'grammy/types';
+import type { InputRichMessage, Message, RichMessageButton, RichText } from 'grammy/types';
 import type { Confirmation } from '../../shared/schemas/index.js';
 import { SHUO_SOURCE_MAX_CHARS, shuoInputTagsSchema, type ShuoGet, type ShuoList,
   type ShuoPrepared, type ShuoPrepareInput, type ShuoReceipt, type ShuoSettingsSnapshot,
@@ -11,7 +11,7 @@ import { AppError, safeError } from '../errors.js';
 import { translator } from '../i18n.js';
 import { telegramCall, telegramSignal } from './effects.js';
 import { PanelStore, type Panel, type PanelBinding } from './panels.js';
-import { noticeBlock } from './rich.js';
+import { noticeBlock, richTable } from './rich.js';
 import { messageTopicId, sessionKey, type SessionStore, type ShuoInputField } from './session.js';
 
 type Composer = { source: string; tags: string[]; format: 'markdown' | 'html' | 'text'; index?: number; sha?: string };
@@ -85,7 +85,7 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
     try { await tell(ctx, t(code === 'OUTCOME_UNKNOWN' ? 'bot:shuo.unknown' : `common:errors.${code}`), true); }
     catch {}
   }
-  const panels = new PanelStore<View>({ ttlMs: ttl, capacity: 32, onClose: async panel => {
+  const panels = new PanelStore<View>({ ttlMs: ttl, capacity: 32, onClose: async (panel, reason) => {
     const firstClose = owned.delete(panel);
     deps.sessions.clearInput(panel.binding.key, 'shuoInput', panel.id);
     panel.value.ready = false; panel.value.allowed = []; delete panel.value.confirmation; delete panel.value.prepared;
@@ -99,7 +99,7 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
     try {
       const t = translator(panel.binding.language);
       await call(() => bot.api.editMessageText(panel.binding.chatId, panel.messageId!, {
-        blocks: [noticeBlock(t('bot:shuo.expired'), t('bot:panels.notice')),
+        blocks: [noticeBlock(t(reason === 'cancelled' ? 'bot:cancelled' : 'bot:shuo.expired'), t('bot:panels.notice')),
           { type: 'buttons', buttons: [reopen(panel.binding.language)] }], skip_entity_detection: true,
       }, {}, apiSignal));
     } catch {}
@@ -122,10 +122,12 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
     const target = v.prepared?.target ?? v.entry?.target ?? v.receipt?.target ?? v.list?.target ?? v.status?.target;
     if (v.screen === 'busy') text(t('bot:shuo.busy'));
     else if (v.screen === 'home') {
-      const infoLines: string[] = [];
-      if (target) infoLines.push(`${t('bot:shuo.target')}: ${targetText(target)}`);
-      infoLines.push(t('bot:shuo.status', { enabled: active(v.status!.enabled), credential: active(v.status!.credentialReady) }));
-      text(infoLines.join('\n'));
+      const homeRows: RichText[][] = [
+        [t('bot:table.status'), active(v.status!.enabled)],
+        ['Token', active(v.status!.credentialReady)],
+        ...(target ? [[t('bot:shuo.target'), `${target.repository} (${target.branch}) · ${target.path}`]] : []),
+      ];
+      blocks.push(richTable([t('bot:ai.cfg.item'), t('bot:statsTable.value')], homeRows));
       if (v.status!.blocked) text(t('bot:shuo.unknown'));
       row({ ...button('new', t('bot:shuo.new')), style: 'success' }, button('list', t('bot:shuo.list')));
       const operations = v.status!.operations.filter(item => item.status === 'unknown');
@@ -133,8 +135,12 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
       for (let i = 0; i < opButtons.length; i += 2) row(...opButtons.slice(i, i + 2));
       if (operations.length > 5) text(t('bot:shuo.moreUnknown', { count: operations.length }));
     } else if (v.screen === 'compose') {
-      if (target) text(`${t('bot:shuo.target')}: ${targetText(target)}`);
-      text(`${t('bot:shuo.composer', { format: t(`bot:shuo.formats.${v.composer!.format}`), count: v.composer!.source.length })}\n${t('bot:shuo.tagsValue', { tags: v.composer!.tags.join(', ') || t('bot:shuo.emptyValue') })}`);
+      const composeRows: RichText[][] = [
+        ...(target ? [[t('bot:shuo.target'), `${target.repository} (${target.branch}) · ${target.path}`]] : []),
+        [t('bot:table.format'), `${t(`bot:shuo.formats.${v.composer!.format}`)} · ${v.composer!.source.length}`],
+        [t('bot:table.tags'), v.composer!.tags.join(', ') || t('bot:shuo.emptyValue')],
+      ];
+      blocks.push(richTable([t('bot:ai.cfg.item'), t('bot:statsTable.value')], composeRows));
       if (!v.field) {
         row(button('input:source', t('bot:shuo.editSource')), button('input:tags', t('bot:shuo.editTags')));
         row(...formats.map(format => ({ ...button(`format:${format}`, t(`bot:shuo.formats.${format}`)), ...(v.composer!.format === format ? { style: 'primary' as const } : {}) })));
@@ -144,7 +150,10 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
       text(t('bot:shuo.listPage', { page: v.list!.page + 1, total: v.list!.total }));
       if (!v.list!.items.length) text(t('bot:shuo.emptyList'));
       else {
-        text(v.list!.items.map(item => `${item.index + 1}. ${item.summary}`).join('\n'));
+        blocks.push(richTable(['#', t('bot:table.content')], v.list!.items.map(item => [
+          String(item.index + 1),
+          item.summary,
+        ]), ['right', 'left']));
         const itemButtons = v.list!.items.map(item => button(`get:${item.index}`, `${t('bot:shuo.view')} ${item.index + 1}`));
         for (let i = 0; i < itemButtons.length; i += 3) row(...itemButtons.slice(i, i + 3));
       }
@@ -193,9 +202,9 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
       row(...fieldRow);
     }
     const footerRow: RichMessageButton[] = [];
-    if (v.screen !== 'home' && v.screen !== 'busy') footerRow.push(button('home', t('bot:shuo.home')));
-    footerRow.push(button('cancel', t('common:actions.cancel')));
-    row(...footerRow);
+    if (v.screen !== 'home' && v.screen !== 'busy' && !v.field) footerRow.push(button('home', t('bot:shuo.home')));
+    if (v.screen === 'busy' || v.confirmation) footerRow.push(button('cancel', t('common:actions.cancel')));
+    if (footerRow.length) row(...footerRow);
     return { blocks, skip_entity_detection: true };
   }
   async function display(panel: ShuoPanel, replyTo?: number): Promise<void> {
@@ -223,10 +232,10 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
     if (cancelDraft) await execute(ctx, 'shuo.cancel', {}, `invalidate:${panel.id}:${generation}`);
     panel.value = { ...next, generation, allowed: [], ready: false };
   }
-  async function open(ctx: Context, screen: 'home' | 'list' | 'compose', current?: ShuoPanel, page = 0): Promise<ShuoPanel> {
+  async function open(ctx: Context, screen: 'home' | 'list' | 'compose', current?: ShuoPanel, page = 0, editMessageId?: number): Promise<ShuoPanel> {
     const owner = binding(ctx);
     if (jobs.has(owner.key)) throw new AppError('CONFLICT');
-    if (!current) await panels.closeOwned(owner.key, 'replaced');
+    if (!current) await panels.closeOwned(owner.key, 'replaced', other => other.messageId !== editMessageId);
     const status = await execute<ShuoStatus>(ctx, 'shuo.status', {});
     const next: Omit<View, 'generation' | 'allowed' | 'ready'> = { screen, revision: status.revision };
     if (screen === 'home') next.status = status;
@@ -235,9 +244,10 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
     const panel = current ?? panels.create(owner, { ...next, generation: 0, allowed: [], ready: false });
     owned.add(panel);
     if (current) await advance(ctx, panel, next);
-    try { await display(panel, current ? undefined : ctx.message?.message_id); }
+    else if (editMessageId !== undefined) await panels.attach(panel, editMessageId);
+    try { await display(panel, current || editMessageId !== undefined ? undefined : ctx.message?.message_id); }
     catch (error) {
-      if (panel.messageId === undefined) {
+      if (panel.messageId === undefined || (!current && editMessageId !== undefined && !panel.value.ready)) {
 
         owned.delete(panel);
         deps.sessions.clearInput(owner.key, 'shuoInput', panel.id);
@@ -426,14 +436,23 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
       const actor = context(ctx); const input = message(ctx)!;
       if (input.from?.id !== ctx.me.id) throw new AppError('FORBIDDEN');
       const raw = ctx.callbackQuery?.data ?? '';
-      if (raw === 'sh:home') { await open(ctx, 'home'); return; }
+      if (raw === 'sh:home') { await open(ctx, 'home', undefined, 0, input.message_id); return; }
       const match = /^sh:([a-f0-9]{24}):([a-z0-9]+):([a-z]+)(?::([a-z]+|\d+))?$/.exec(raw);
       if (!match) throw new AppError('CONFIRMATION_EXPIRED');
       let panel: ShuoPanel;
       try { panel = panels.get(match[1]!, { ...binding(ctx), messageId: input.message_id }); }
       catch (error) {
         if (safeError(error).code !== 'CONFIRMATION_EXPIRED') throw error;
-        await tell(ctx, translator(actor.language)('bot:shuo.expired'), true); return;
+        const t = translator(actor.language);
+        try {
+          await call(() => bot.api.editMessageText(input.chat.id, input.message_id, {
+            blocks: [noticeBlock(t('bot:shuo.expired'), t('bot:panels.notice')),
+              { type: 'buttons', buttons: [reopen(actor.language)] }], skip_entity_detection: true,
+          }, { reply_markup: { inline_keyboard: [] } }, apiSignal));
+        } catch {
+          await tell(ctx, t('bot:shuo.expired'), true);
+        }
+        return;
       }
       const v = panel.value; const op = match[3]!; const arg = match[4];
       if (v.generation !== parseInt(match[2]!, 36) || !v.ready) {

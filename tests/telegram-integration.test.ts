@@ -74,20 +74,28 @@ function expectClosed(message: Message, route: 's' | 'c' | 'g' | 'a' | 'r' | 'k'
     text: expect.stringContaining(`/${command}`), callback_data: `mk:open:${route}:${userId}`,
   }]]);
   const blocks = message.rich_message?.blocks ?? [];
-  expect(blocks[0]).toEqual({ type: 'paragraph', text: expect.any(Array) });
+  expect(blocks[0]).toEqual({ type: 'paragraph', text: expect.anything() });
   expect(blocks.at(-1)).toEqual({ type: 'buttons', buttons: buttonRows(message)[0] });
-  expect(blocks.slice(1, -1).every(block => block.type === 'pullquote')).toBe(true);
+  expect(blocks.slice(1, -1).every(block => block.type === 'blockquote' || block.type === 'pullquote' || block.type === 'table' || block.type === 'paragraph' || block.type === 'footer')).toBe(true);
   expect(liveCallbacks(message)).toEqual([]);
 }
 function expectNativeCommands(rich: unknown, commands: string[]): void {
-  expect(rich).toMatchObject({ blocks: expect.arrayContaining([{ type: 'paragraph', text: expect.any(Array) }]), skip_entity_detection: false });
-  const inline = (rich as { blocks: { type: string; text?: string | (string | { type: string })[] }[] }).blocks.flatMap(block =>
-    block.type === 'paragraph' || block.type === 'pullquote'
-      ? (Array.isArray(block.text) ? block.text : block.text ? [block.text] : [])
-      : []);
-  expect(inline.filter(text => typeof text !== 'string' && text.type === 'bot_command'))
+  expect(rich).toMatchObject({ skip_entity_detection: false });
+  const collect = (node: unknown): { type: string; text?: string; bot_command?: string }[] => {
+    if (!node || typeof node !== 'object') return [];
+    if (Array.isArray(node)) return node.flatMap(collect);
+    const obj = node as Record<string, unknown>;
+    if (obj.type === 'bot_command' || obj.type === 'code') return [obj as { type: string; text?: string; bot_command?: string }];
+    const out: { type: string; text?: string; bot_command?: string }[] = [];
+    if ('blocks' in obj) out.push(...collect(obj.blocks));
+    if ('cells' in obj) out.push(...collect(obj.cells));
+    if ('text' in obj) out.push(...collect(obj.text));
+    return out;
+  };
+  const inline = collect(rich);
+  expect(inline.filter(node => node.type === 'bot_command'))
     .toEqual(commands.map(text => ({ type: 'bot_command', text, bot_command: text.slice(1) })));
-  expect(inline.filter(text => typeof text !== 'string' && text.type === 'code')).toEqual([]);
+  expect(inline.filter(node => node.type === 'code')).toEqual([]);
 }
 function joined(actor = 10, chatId = -200): Update {
   return { update_id: ++sequence, my_chat_member: {
@@ -287,11 +295,7 @@ describe('private native subconv frontend', () => {
     await f.bot.handleUpdate(f.click('uhome', pane, 10));
     await f.bot.handleUpdate(f.click('upresets', pane, 10));
 
-    expect(callbacks(pane).filter(data => /:upreset:\d$/.test(data))).toHaveLength(4);
-    expect(callbacks(pane).some(data => data.endsWith(':upreextra'))).toBe(true);
-    await f.bot.handleUpdate(f.click('upreextra', pane, 10));
-    expect(callbacks(pane).filter(data => /:upreset:\d$/.test(data))).toHaveLength(7);
-    expect(pane.rich_message?.blocks.filter(block => block.type === 'paragraph')).toHaveLength(3);
+    expect(callbacks(pane).filter(data => /:upreset:\d$/.test(data))).toHaveLength(3);
     for (const [index, preset] of subconvPresets.entries()) {
       await f.bot.handleUpdate(f.click(`upreset:${index}`, pane, 10));
       expect(f.subconv.settings(owner()).settings.options.remoteConfig).toBe(preset.url);
@@ -393,7 +397,7 @@ describe('private native subconv frontend', () => {
     expect(new URL(output).searchParams.get('url')).toBe(raw);
     expect(new URL(output).searchParams.get('token')).toBe('CUSTOM_SECRET=a=b');
     expect(new URL(output).searchParams.get('scv')).toBe('true');
-    expect(pane.rich_message?.blocks[1]).toEqual({ type: 'pre', text: output });
+    expect(pane.rich_message?.blocks.find(block => block.type === 'pre')).toEqual({ type: 'pre', text: output });
     expect(richText(pane.rich_message?.blocks[0])).not.toMatch(/PRIVATE_|CUSTOM_SECRET/);
     expect(buttonRows(pane).flat().some(button => 'copy_text' in button)).toBe(false);
     native(pane);
@@ -527,10 +531,9 @@ describe('private native subconv frontend', () => {
     expect(JSON.stringify(panel.value)).not.toMatch(/PRIVATE_SOURCE_TOKEN|CUSTOM_SECRET/);
     expect(JSON.stringify(pane.rich_message)).not.toMatch(/PRIVATE_|CUSTOM_SECRET/);
     await f.bot.handleUpdate(button(callbacks(pane)[0]!, pane, 10));
-    const reopened = f.last(10);
-    expect(reopened.message_id).not.toBe(pane.message_id);
+    expect(f.last(10).message_id).toBe(pane.message_id);
     expect(execute.mock.calls.map(call => call[1])).toEqual(['subconv.settings.get']);
-    await f.bot.handleUpdate(f.click('ugenerate', reopened, 10));
+    await f.bot.handleUpdate(f.click('ugenerate', pane, 10));
     expect(execute).toHaveBeenCalledTimes(1);
   });
 
@@ -997,11 +1000,10 @@ describe('Telegram with real Actions and persistent services', () => {
     const total = (await f.rate.currencies(0, new AbortController().signal)).total;
     for (let page = 0; page < Math.ceil(total / 10); page++) {
       if (page) await f.bot.handleUpdate(f.click(`page:${page}`, pane, 10));
-      const rich = f.calls.filter(call => call.payload.rich_message).at(-1)!.payload.rich_message as { blocks: { type: string; text?: (string | { type: string; text: string })[] }[] };
-      const bold = rich.blocks.flatMap(block => block.type === 'paragraph' ? block.text ?? [] : []).filter((part): part is { type: string; text: string } => typeof part === 'object' && part.type === 'bold');
-      expect(bold.map(part => part.text)).toEqual(['FX Converter', `Currencies (${total})`]);
+      const rich = f.calls.filter(call => call.payload.rich_message).at(-1)!.payload.rich_message as { blocks: { type: string; text?: unknown }[] };
+      expect(rich.blocks.some(block => block.type === 'table')).toBe(true);
       const items = (await f.rate.currencies(page, new AbortController().signal)).items;
-      expect(bold.some(part => items.some(item => part.text.startsWith(item.code + ' ')))).toBe(false);
+      expect(rich.blocks.filter(block => block.type === 'paragraph').some(block => items.some(item => richText(block).startsWith(item.code + ' ')))).toBe(false);
     }
   });
   it('queries district weather without silently saving it, then persists an explicit personal default', async () => {
@@ -1122,7 +1124,7 @@ describe('Telegram with real Actions and persistent services', () => {
     expect(f.weather.getDefault(10).location).toBeNull();
     expect(f.weather.getDefault(11).location).toBeNull();
   });
-  it('rejects shared weather access after group revocation or panel expiry', async () => {
+  it('rejects shared weather access after group revocation while keeping read-only group weather panels active without expiry', async () => {
     vi.useFakeTimers();
     const f = await fixture({}, undefined, lookupProviders());
     await f.access.authorize(-100, 'Group', 1, 0);
@@ -1135,8 +1137,8 @@ describe('Telegram with real Actions and persistent services', () => {
     await f.access.authorize(-100, 'Group', 1, f.access.snapshot().revision);
     await vi.advanceTimersByTimeAsync(1_800_001);
     await f.bot.handleUpdate(button(data, pane, 11));
-    expect(execute).not.toHaveBeenCalled();
-    expect(callbacks(pane)).toEqual(['mk:open:w:10']);
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(execute.mock.calls[0]![1]).toBe('weather.query');
   });
   it.each([
     [null, '🌡️', 'Unknown'], [-10, '🥶', 'Cold'], [0, '🥶', 'Cold'], [9.9, '🥶', 'Cold'],
@@ -1234,7 +1236,7 @@ describe('Telegram with real Actions and persistent services', () => {
     await f.bot.handleUpdate(detail);
     const serialized = JSON.stringify(pane.rich_message);
     expect(serialized).toContain(JSON.stringify({ type: 'code', text: url }));
-    expect(serialized.match(/"type":"code"/g)).toHaveLength(1);
+    expect(serialized.match(/"type":"code"/g)).toHaveLength(2);
     expect(serialized).not.toContain('\\u0000');
     expect(serialized).not.toContain('"type":"url"');
     expect(pane.rich_message).toMatchObject({ skip_entity_detection: true });
@@ -1249,7 +1251,7 @@ describe('Telegram with real Actions and persistent services', () => {
     const saved = new URL(url).href;
     const serialized = JSON.stringify(pane.rich_message);
     expect(serialized).toContain(JSON.stringify({ type: 'code', text: saved }));
-    expect(serialized.match(/"type":"code"/g)).toHaveLength(1);
+    expect(serialized.match(/"type":"code"/g)).toHaveLength(2);
     expect(serialized).not.toContain('\\u0000');
   });
 
@@ -1481,7 +1483,7 @@ describe('Telegram with real Actions and persistent services', () => {
     await f.bot.handleUpdate(formReply('https://feeds.example.com/rss', prompt, 10));
     expect(fetcher).not.toHaveBeenCalled();
     await f.bot.handleUpdate(button('mk:open:r:10', pane, 10));
-    expect(richText(f.last(10))).toContain('RSS Feeds (0)');
+    expect(richText(pane)).toContain('RSS Feeds (0)');
     expect(f.rss.snapshot().subscriptions).toEqual([]);
   });
 
@@ -1603,7 +1605,7 @@ describe('Telegram with real Actions and persistent services', () => {
     await f.bot.handleUpdate(text('/commands', 10));
     expect(richText(f.last(10))).toContain('/新别名');
     expectNativeCommands(f.sent().at(-1)!.payload.rich_message,
-      ['/start', '/help', '/帮助', '/幫助', '/ヘルプ', '/新别名', '/id', '/commands', '/cancel', '/settings', '/rss', '/rate', '/weather', '/forecast']);
+      ['/start', '/help', '/帮助', '/幫助', '/ヘルプ', '/新别名', '/id', '/commands', '/cancel', '/settings', '/webui', '/rss', '/rate', '/weather']);
     await removeAliasViaPanel(f, '新别名', pane);
     expect(execute).toHaveBeenCalledWith(expect.anything(), 'alias.remove', { command: 'help', alias: '新别名', revision: 1 });
     expect(f.aliases.resolve('新别名')).toBeUndefined();
@@ -1694,8 +1696,7 @@ describe('Telegram with real Actions and persistent services', () => {
     expect(f.aliases.snapshot().revision).toBe(0);
     const execute = vi.spyOn(f.executor, 'execute');
     await f.bot.handleUpdate(button('mk:open:a:1', pane));
-    expect(f.last().message_id).not.toBe(pane.message_id);
-    expect(buttonData(f.last(), 'aliasadd')).toMatch(/^mk:ui:a:[a-f0-9]{24}:0:aliasadd$/);
+    expect(buttonData(pane, 'aliasadd')).toMatch(/^mk:ui:a:[a-f0-9]{24}:0:aliasadd$/);
     expect(execute.mock.calls.map(call => call[1])).toEqual(['alias.list']);
     expect(f.adapter.sessions.size).toBe(0);
   });
@@ -1881,11 +1882,10 @@ describe('Telegram with real Actions and persistent services', () => {
     const confirm = vi.spyOn(f.executor, 'confirm');
     const prepare = vi.spyOn(f.executor, 'prepare');
     await f.bot.handleUpdate(button('mk:open:g:1', approval));
-    const fresh = f.last();
-    expect(fresh.message_id).not.toBe(approval.message_id);
-    if (state === 'used') expect(buttonData(fresh, 'revoke:-200')).toMatch(/^mk:ui:g:[a-f0-9]{24}:0:revoke:-200$/);
-    else expect(callbacks(fresh).some(data => data.includes(':revoke:'))).toBe(false);
-    expect(callbacks(fresh).some(data => data.endsWith(':confirm'))).toBe(false);
+    expect(f.last().message_id).toBe(approval.message_id);
+    if (state === 'used') expect(buttonData(approval, 'revoke:-200')).toMatch(/^mk:ui:g:[a-f0-9]{24}:0:revoke:-200$/);
+    else expect(callbacks(approval).some(data => data.includes(':revoke:'))).toBe(false);
+    expect(callbacks(approval).some(data => data.endsWith(':confirm'))).toBe(false);
     expect(execute.mock.calls.map(call => call[1])).toEqual(['groups.list']);
     expect(confirm).not.toHaveBeenCalled();
     expect(prepare).not.toHaveBeenCalled();
@@ -2403,7 +2403,7 @@ describe('Telegram sticker panels with real scoped Actions', () => {
     expect(pane.reply_markup?.inline_keyboard ?? []).toEqual([]);
     expect(pane.rich_message?.blocks[0]?.type).toBe('paragraph');
     const rest = pane.rich_message!.blocks.slice(1);
-    const rows = rest[0]?.type === 'pullquote' ? rest.slice(1) : rest;
+    const rows = rest[0]?.type === 'blockquote' || rest[0]?.type === 'pullquote' ? rest.slice(1) : rest;
     expect(rows).toEqual(buttonRows(pane).map(buttons => ({ type: 'buttons', buttons })));
     for (const row of buttonRows(pane)) {
       expect(row.length).toBeGreaterThan(0);
@@ -2749,10 +2749,10 @@ describe('Telegram sticker panels with real scoped Actions', () => {
     await f.bot.handleUpdate(button('mk:open:k:10', pane, 11));
     expect(f.sent()).toHaveLength(1);
     await f.bot.handleUpdate(button('mk:open:k:10', pane, 10));
-    expect(richText(f.last(10))).toBe(t('bot:sticker.usage'));
-    expect(richText(f.last(10))).toContain('ZIP');
-    expect(f.last(10).message_id).not.toBe(pane.message_id);
-    expect(callbacks(f.last(10))).toEqual([]);
+    expect(richText(pane)).toBe(t('bot:sticker.usage'));
+    expect(richText(pane)).toContain('ZIP');
+    expect(f.last(10).message_id).toBe(pane.message_id);
+    expect(callbacks(pane)).toEqual([]);
     expect(f.adapter.panels.size).toBe(0);
     expect(execute).not.toHaveBeenCalled();
     expect(f.transport.send).not.toHaveBeenCalled();
@@ -2791,11 +2791,9 @@ describe('Telegram sticker panels with real scoped Actions', () => {
     await f.bot.handleUpdate(button('mk:open:k:10', pane, 11));
     expect(f.sent()).toEqual([]);
     await f.bot.handleUpdate(button('mk:open:k:10', pane, 10));
-    const fresh = f.last(10, 9);
-    expect(fresh.message_id).not.toBe(pane.message_id);
-    expect(richText(fresh)).toBe(t('bot:sticker.usage'));
-    expect(callbacks(fresh)).toEqual([]);
-    expectClosed(pane, 'k', 10);
+    expect(f.last(10, 9).message_id).toBe(pane.message_id);
+    expect(richText(pane)).toBe(t('bot:sticker.usage'));
+    expect(callbacks(pane)).toEqual([]);
     expect(f.adapter.panels.size).toBe(0);
     expect(execute).not.toHaveBeenCalled();
     expect(f.transport.getSet).not.toHaveBeenCalled();

@@ -6,7 +6,7 @@ import type { ConfigurationService } from '../configuration.js';
 import { translator } from '../i18n.js';
 import type { SauceService } from '../modules/sauce.js';
 import { downloadTelegramFile, telegramSignal } from './effects.js';
-import { richInlineText, usageContent } from './rich.js';
+import { richInlineText, richTable, usageContent } from './rich.js';
 import { anonymousSenderOf, effectiveActorId, messageTopicId, sessionKey } from './session.js';
 
 type RichContent = Parameters<Bot['api']['sendRichMessage']>[1];
@@ -83,20 +83,20 @@ function buildResultRichContent(t: ReturnType<typeof translator>, result: SauceS
     if (grouped && group.engine) {
       blocks.push({ type: 'paragraph', text: { type: 'bold', text: `▸ ${ENGINE_LABEL[group.engine]}` } });
     }
-    for (let i = 0; i < group.items.length; i++) {
-      const m = group.items[i]!;
-      const runs: RichText[] = [
-        { type: 'bold', text: `${i + 1}. [${m.similarity.toFixed(1)}%] ` },
-        m.urls[0] ? { type: 'url', text: m.title, url: m.urls[0] } : m.title,
-      ];
+    const rows: RichText[][] = group.items.map((m, i) => {
       const details: string[] = [];
       if (m.author) details.push(`${t('bot:sauce.author')}: ${m.author}`);
       if (m.episode) details.push(`EP ${m.episode}${m.timestamp ? ` @ ${m.timestamp}` : ''}`);
       else if (m.timestamp) details.push(m.timestamp);
       if (m.sourceName) details.push(m.sourceName);
-      if (details.length) runs.push('\n', details.join(' · '));
-      blocks.push({ type: 'paragraph', text: runs });
-    }
+      const titleCell: RichText = m.urls[0] ? { type: 'url', text: m.title, url: m.urls[0] } : m.title;
+      return [
+        String(i + 1),
+        `${m.similarity.toFixed(1)}%`,
+        details.length ? [titleCell, '\n', details.join(' · ')] : titleCell,
+      ];
+    });
+    blocks.push(richTable(['#', t('bot:sauce.similarity'), t('bot:table.result')], rows, ['right', 'right', 'left']));
   }
   let hasCommand = false;
   if (result.warnings.includes('saucenao_key_missing')) {

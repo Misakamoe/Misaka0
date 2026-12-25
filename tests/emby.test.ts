@@ -143,6 +143,19 @@ describe('EmbyService', () => {
     expect(sub.status).toBe('requested');
     expect(sub.message).toContain('2,3');
 
+    await expect(service.recommend(makeContext({ actorId: 2002, chatId: 2002, type: 'private' }), 5)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
     cipher.close();
+  });
+
+  it('rejects private guest access with FORBIDDEN even before Emby is configured', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'misaka-emby-unconfigured-'));
+    dirs.push(dir);
+    const storage = new JsonStorage(dir);
+    await storage.initialize();
+    const service = new EmbyService(storage, { isAdmin: id => id === 1001 });
+    await service.initialize();
+    await expect(service.recommend(makeContext({ actorId: 2002, chatId: 2002, type: 'private' }), 5)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(service.recommend(makeContext({ actorId: 1001, chatId: 1001, type: 'private' }), 5)).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 });

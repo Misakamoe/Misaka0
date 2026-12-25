@@ -112,7 +112,7 @@ export function createAdminPanelHost<
   const panels = new PanelStore<View>({
     ttlMs: options.ttlMs,
     capacity: options.capacity ?? 32,
-    onClose: async panel => {
+    onClose: async (panel, reason) => {
       await clearPrompt(panel);
       panel.value.ready = false;
       panel.value.allowed = [];
@@ -120,7 +120,7 @@ export function createAdminPanelHost<
       const t = translator(panel.binding.language);
       await call(() => bot.api.editMessageText(panel.binding.chatId, panel.messageId!, {
         blocks: [
-          noticeBlock(t(options.expiredKey), t('bot:panels.notice')),
+          noticeBlock(t(reason === 'cancelled' ? 'bot:cancelled' : options.expiredKey), t('bot:panels.notice')),
           { type: 'buttons', buttons: [{ text: t(options.reopenKey), callback_data: options.reopenCallback }] },
         ],
         skip_entity_detection: true,
@@ -145,19 +145,31 @@ export function createAdminPanelHost<
       load?: (panel: Panel<View>) => Promise<void>;
       protectContent?: boolean;
       replyTo?: number;
+      editMessageId?: number;
     },
   ): Promise<Panel<View>> {
     const actor = context(ctx, opts?.phase ?? 'open');
-    const panel = panels.create(binding(ctx), initial);
+    const bind = binding(ctx);
+    if (opts?.editMessageId !== undefined) {
+      await panels.closeOwned(bind.key, 'replaced', other => other.messageId !== opts.editMessageId);
+    }
+    const panel = panels.create(bind, initial);
     try {
       if (opts?.load) await opts.load(panel);
       const content = render(panel);
-      const sent = await call(() => bot.api.sendRichMessage(actor.chat.id, content, {
-        ...(actor.chat.threadId === undefined ? {} : { message_thread_id: actor.chat.threadId }),
-        ...(opts?.protectContent ? { protect_content: true } : {}),
-        ...(opts?.replyTo === undefined ? {} : { reply_parameters: { message_id: opts.replyTo, allow_sending_without_reply: true } }),
-      }, apiSignal));
-      await panels.attach(panel, sent.message_id);
+      if (opts?.editMessageId !== undefined) {
+        await call(() => bot.api.editMessageText(actor.chat.id, opts.editMessageId!, content, {
+          reply_markup: { inline_keyboard: [] },
+        }, apiSignal));
+        await panels.attach(panel, opts.editMessageId);
+      } else {
+        const sent = await call(() => bot.api.sendRichMessage(actor.chat.id, content, {
+          ...(actor.chat.threadId === undefined ? {} : { message_thread_id: actor.chat.threadId }),
+          ...(opts?.protectContent ? { protect_content: true } : {}),
+          ...(opts?.replyTo === undefined ? {} : { reply_parameters: { message_id: opts.replyTo, allow_sending_without_reply: true } }),
+        }, apiSignal));
+        await panels.attach(panel, sent.message_id);
+      }
       panel.value.ready = true;
       return panel;
     } catch (error) {
@@ -207,14 +219,16 @@ export function createAdminPanelHost<
     const key = sessionKey(ctx);
     if (!key) return;
     const waiting = deps.sessions.get(key)?.[options.inputKey];
-    if (!waiting) return;
-    const promptId = prompts.get(waiting.panelId);
-    prompts.delete(waiting.panelId);
-    deps.sessions.clearInput(key, options.inputKey, waiting.panelId);
-    if (promptId !== undefined) {
-      const msg = msgOf(ctx);
-      if (msg) await call(() => bot.api.deleteMessage(msg.chat.id, promptId, apiSignal)).catch(() => undefined);
+    if (waiting) {
+      const promptId = prompts.get(waiting.panelId);
+      prompts.delete(waiting.panelId);
+      deps.sessions.clearInput(key, options.inputKey, waiting.panelId);
+      if (promptId !== undefined) {
+        const msg = msgOf(ctx);
+        if (msg) await call(() => bot.api.deleteMessage(msg.chat.id, promptId, apiSignal)).catch(() => undefined);
+      }
     }
+    await panels.closeOwned(key, 'cancelled');
   }
 
   async function stop(): Promise<void> {
@@ -222,6 +236,20 @@ export function createAdminPanelHost<
     shutdown.abort();
     prompts.clear();
     await panels.stop();
+  }
+
+  async function expireStale(ctx: Context): Promise<void> {
+    const msg = msgOf(ctx);
+    if (stopped || !msg || msg.from?.id !== ctx.me.id) return;
+    const lang = deps.configuration.resolveLanguage(ctx.from?.id ?? 0, ctx.from?.language_code);
+    const t = translator(lang);
+    await call(() => bot.api.editMessageText(msg.chat.id, msg.message_id, {
+      blocks: [
+        noticeBlock(t(options.expiredKey), t('bot:panels.notice')),
+        { type: 'buttons', buttons: [{ text: t(options.reopenKey), callback_data: options.reopenCallback }] },
+      ],
+      skip_entity_detection: true,
+    }, { reply_markup: { inline_keyboard: [] } }, apiSignal)).catch(() => undefined);
   }
 
   return {
@@ -241,6 +269,7 @@ export function createAdminPanelHost<
     sendPrompt,
     button,
     answerCallback,
+    expireStale,
     cancel,
     stop,
   };

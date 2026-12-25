@@ -91,7 +91,7 @@ export class AiAutomations {
   register(executor: Pick<ActionExecutor, 'register'>): void {
     const common = {
       scopes: ['private', 'group'],
-      sources: ['telegram', 'ai'],
+      sources: ['telegram', 'http', 'ai'],
       permission: 'self',
       aiVisible: true,
       timeoutMs: 60_000,
@@ -609,6 +609,10 @@ export class AiAutomations {
       if (page.nextCursor === null) break;
       after = page.nextCursor;
     }
+  }
+
+  refreshSchedule(): void {
+    this.changed();
   }
 
   private changed(): void {

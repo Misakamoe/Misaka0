@@ -152,15 +152,12 @@
     },
     "grants": {
       "title": "存取授權",
-      "groupFollowHelp": "管理員與已授權群組自動開放 AI；此處管理其他私聊白名單與黑名單",
+      "groupFollowHelp": "管理員與已授權群組自動開放 AI；此處管理其他私聊使用者授權",
       "private": "私聊使用者",
       "userId": "Telegram 使用者 ID",
       "add": "新增授權",
       "empty": "尚無使用者授權",
       "duplicate": "此使用者已設定過授權",
-      "deniedTitle": "黑名單使用者",
-      "addDenied": "加入黑名單",
-      "noDenied": "尚無黑名單使用者",
       "invalidUser": "請輸入有效的正整數使用者 ID"
     },
     "limits": {
@@ -1082,7 +1079,17 @@
         "declined": "已拒絕",
         "closed": "已結束",
         "blocked": "已封鎖"
-      }
+      },
+      "block": "封鎖",
+      "unblock": "解除封鎖",
+      "blockedTitle": "中繼黑名單",
+      "blockedHelp": "被封鎖的訪客無法再次發起中繼申請或傳送訊息（永久保留，不受 7 天自動清理影響）",
+      "blockUserId": "Telegram 使用者 ID",
+      "blockUserAdd": "加入黑名單",
+      "invalidUserId": "請輸入有效的正整數使用者 ID",
+      "noBlocked": "尚無黑名單使用者",
+      "blockConfirm": "確認封鎖訪客 {{name}}？封鎖後對方將無法再透過中繼聯絡你。",
+      "unblockConfirm": "確認解除對訪客 {{name}} 的封鎖？"
     },
     "moderation": {
       "noGroups": "尚無已授權群組，請先在「授權群組」中新增",
@@ -1322,5 +1329,40 @@
     "revokeToken": "撤銷 Key",
     "revokeTitle": "撤銷目前的 MCP API Key？",
     "revokeHelp": "撤銷後將停用內建 MCP Server，舊 Key 立即失效"
+  },
+  "guest": {
+    "badge": "訪客",
+    "aiUnavailableTitle": "尚未開通 AI 私聊權限",
+    "aiUnavailableHelp": "如需開通私聊 AI 對話、記憶與定時任務，請在 Telegram 私聊傳送 /contact 聯絡管理員。",
+    "data": {
+      "title": "我的資料與隱私",
+      "retentionHelp": "訪客個人資料在連續 {{days}} 天無互動且沒有啟用的 RSS 訂閱、提醒或 AI 定時任務時會自動清理。",
+      "statusProtected": "正常使用中（受活躍功能保護）",
+      "statusExpiring": "閒置到期自動清理",
+      "lastActive": "上次互動",
+      "expiresAt": "預計清理",
+      "activeCount": "{{count}} 項啟用中",
+      "items": {
+        "aiConversations": "AI 對話",
+        "aiMemories": "個人記憶",
+        "aiTasks": "AI 定時任務",
+        "rss": "RSS 訂閱",
+        "reminders": "定時提醒",
+        "personalSettings": "個人設定",
+        "relay": "中繼歷史訊息"
+      },
+      "tags": {
+        "language": "語言偏好",
+        "weather": "預設天氣城市",
+        "subconv": "訂閱轉換設定"
+      },
+      "purgeWarning": "刪除後無法復原（管理員封鎖限制不受影響）",
+      "purgeButton": "一鍵刪除我的資料",
+      "purgeConfirmTitle": "確認刪除你的全部個人資料？",
+      "purgeConfirmAction": "確認永久刪除",
+      "purgeConfirmHelp": "將立即清空你的個人 AI 對話、記憶、定時任務、RSS 訂閱、定時提醒、個人設定與中繼聊天紀錄，此操作無法復原。",
+      "purgedSuccess": "已刪除你的全部個人資料",
+      "nothingToPurge": "目前沒有可刪除的個人資料"
+    }
   }
 }

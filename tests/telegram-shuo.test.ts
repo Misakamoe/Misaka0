@@ -423,7 +423,7 @@ describe('native shuo Telegram management', () => {
     expect(changes[1]).toEqual(changes[0]);
     expect(changes[2]).toMatchObject({ change: { type: 'update', index: 0, sha: shuoBlobSha(JSON.stringify([original])),
       source: '<p>Edited after recovery</p>', format: 'html', tags: ['keep'] } });
-    await f.click('cancel', panel);
+    await f.adapter.cancel(f.context(text('/cancel')));
     expect(callbacks(panel)).toEqual(['sh:home']); expect(f.write).not.toHaveBeenCalled(); expect(f.confirm).not.toHaveBeenCalled();
   });
 
@@ -451,7 +451,7 @@ describe('native shuo Telegram management', () => {
     expect(preparations[1]![2]).toMatchObject({ change: { source, tags: ['retained-tag'] } });
     await f.click('input:source', panel); await f.reply('corrected source'); await f.click('preview', panel);
     expect(richText(panel)).toContain('corrected source');
-    await f.click('cancel', panel);
+    await f.adapter.cancel(f.context(text('/cancel')));
     expect(f.write).not.toHaveBeenCalled(); expect(f.confirm).not.toHaveBeenCalled();
     expect(JSON.stringify(f.messages)).not.toContain('private-preview-diagnostic');
   });
@@ -494,7 +494,7 @@ describe('native shuo Telegram management', () => {
       type: 'update', index: 0, sha: shuoBlobSha(JSON.stringify([original])), source: original.content, format: 'html', tags: ['research', 'development'],
     } });
     expect(richText(panel)).toContain('Preserved source');
-    await f.click('cancel', panel); expect(f.write).not.toHaveBeenCalled(); expect(f.confirm).not.toHaveBeenCalled();
+    await f.adapter.cancel(f.context(text('/cancel'))); expect(f.write).not.toHaveBeenCalled(); expect(f.confirm).not.toHaveBeenCalled();
   });
 
   it('restores the original read-only post after a failed deletion preparation', async () => {
@@ -505,7 +505,7 @@ describe('native shuo Telegram management', () => {
     expect(richText(panel)).toContain('Do not lose this view');
     expect(op(panel, 'edit')).toBeDefined(); expect(op(panel, 'remove')).toBeDefined();
     expect(callbacks(panel).some(value => value.endsWith(':publish'))).toBe(false);
-    await f.click('cancel', panel); expect(f.write).not.toHaveBeenCalled();
+    await f.adapter.cancel(f.context(text('/cancel'))); expect(f.write).not.toHaveBeenCalled();
   });
 
   it.each(['cancel', 'replace', 'stop'] as const)('does not restore a preparing composer after %s closes it', async operation => {
