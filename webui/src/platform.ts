@@ -432,10 +432,9 @@ export function useTheme() {
     let pagerSnapRaf: number | undefined;
     let subpageDragX = 0;
     let subpageStack: HTMLElement | null = null;
-    let subpageOverlay: HTMLElement | null = null;
-    let subpageUnderlay: HTMLElement | null = null;
+    let subpageWidth = 0;
     let subpageRaf: number | undefined;
-    let subpageResetTimer: number | undefined;
+    let subpageSnapRaf: number | undefined;
 
     function dampPull(raw: number): number {
       const abs = Math.abs(raw);
@@ -571,147 +570,103 @@ export function useTheme() {
       pagerSnapRaf = window.requestAnimationFrame(step);
     }
 
-    function cancelSubpageRaf() {
+    function cancelSubpageMotion() {
       if (subpageRaf !== undefined) {
         window.cancelAnimationFrame(subpageRaf);
         subpageRaf = undefined;
       }
+      if (subpageSnapRaf !== undefined) {
+        window.cancelAnimationFrame(subpageSnapRaf);
+        subpageSnapRaf = undefined;
+      }
     }
 
     function clearSubpageDragImmediate() {
-      cancelSubpageRaf();
-      if (subpageResetTimer !== undefined) {
-        window.clearTimeout(subpageResetTimer);
-        subpageResetTimer = undefined;
-      }
+      cancelSubpageMotion();
       if (subpageStack) {
         delete subpageStack.dataset.peeking;
+        subpageStack.scrollLeft = 0;
         subpageStack = null;
       }
-      if (subpageOverlay) {
-        subpageOverlay.style.willChange = '';
-        subpageOverlay.style.transition = '';
-        subpageOverlay.style.transform = '';
-        subpageOverlay = null;
-      }
-      if (subpageUnderlay) {
-        subpageUnderlay.style.willChange = '';
-        subpageUnderlay.style.transition = '';
-        subpageUnderlay.style.transform = '';
-        subpageUnderlay.style.opacity = '';
-        subpageUnderlay = null;
-      }
+      subpageWidth = 0;
       subpageDragX = 0;
     }
 
-    function findActiveSubpageLayers(): { stack: HTMLElement | null; overlay: HTMLElement | null; underlay: HTMLElement | null } {
+    function findActiveSubpageStack(): HTMLElement | null {
       const scope = document.querySelector<HTMLElement>('.pager-pane[data-active="true"]') ?? document.body;
       const stacks = scope.querySelectorAll<HTMLElement>('.subpage-stack[data-subpage-open="true"]');
-      const innermost = stacks.length ? stacks[stacks.length - 1]! : null;
-      if (innermost) {
-        const overlay = innermost.querySelector<HTMLElement>(':scope > .subpage-overlay');
-        const underlay = innermost.querySelector<HTMLElement>(':scope > .subpage-underlay');
-        if (overlay) return { stack: innermost, overlay, underlay };
-      }
-      const fallback = document.querySelector<HTMLElement>('.pager-pane[data-active="true"] > .main-content')
-        ?? document.querySelector<HTMLElement>('.main-content');
-      return { stack: null, overlay: fallback, underlay: null };
+      return stacks.length ? stacks[stacks.length - 1]! : null;
     }
 
     function scheduleSubpagePaint() {
       if (subpageRaf !== undefined) return;
       subpageRaf = window.requestAnimationFrame(() => {
         subpageRaf = undefined;
-        if (!subpageOverlay) return;
-        const width = Math.max(1, window.innerWidth);
-        const progress = Math.min(1, Math.max(0, subpageDragX / width));
-        subpageOverlay.style.transform = `translate3d(${subpageDragX.toFixed(1)}px, 0, 0)`;
-        if (subpageUnderlay) {
-          const parallax = (-22 * (1 - progress)).toFixed(2);
-          subpageUnderlay.style.transform = `translate3d(${parallax}%, 0, 0)`;
-          subpageUnderlay.style.opacity = (0.58 + 0.42 * progress).toFixed(3);
-        }
+        if (!subpageStack || subpageWidth <= 0) return;
+        subpageStack.scrollLeft = Math.max(0, subpageWidth - subpageDragX);
       });
     }
 
     function applySubpageDrag(nextX: number) {
       if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-      if (subpageResetTimer !== undefined) {
-        window.clearTimeout(subpageResetTimer);
-        subpageResetTimer = undefined;
-      }
-      if (!subpageOverlay) {
-        const layers = findActiveSubpageLayers();
-        if (!layers.overlay) return;
-        subpageStack = layers.stack;
-        subpageOverlay = layers.overlay;
-        subpageUnderlay = layers.underlay;
-        if (subpageStack) subpageStack.dataset.peeking = 'true';
-        subpageOverlay.style.willChange = 'transform';
-        subpageOverlay.style.transition = 'none';
-        if (subpageUnderlay) {
-          subpageUnderlay.style.willChange = 'transform, opacity';
-          subpageUnderlay.style.transition = 'none';
+      if (!subpageStack) {
+        const stack = findActiveSubpageStack();
+        if (!stack) return;
+        stack.dataset.peeking = 'true';
+        const width = stack.clientWidth;
+        if (width <= 0) {
+          delete stack.dataset.peeking;
+          return;
         }
+        subpageStack = stack;
+        subpageWidth = width;
+        stack.scrollLeft = width;
       }
-      subpageDragX = Math.max(0, Math.min(window.innerWidth, nextX));
+      subpageDragX = Math.max(0, Math.min(subpageWidth, nextX));
       scheduleSubpagePaint();
     }
 
     function releaseSubpageDrag(commit: boolean) {
-      cancelSubpageRaf();
+      cancelSubpageMotion();
       const stack = subpageStack;
-      const overlay = subpageOverlay;
-      const underlay = subpageUnderlay;
+      const width = subpageWidth;
       const dragged = subpageDragX;
       subpageDragX = 0;
-      if (!overlay || dragged <= 0) {
+      if (!stack || width <= 0 || dragged <= 0) {
         clearSubpageDragImmediate();
         if (commit) window.dispatchEvent(new CustomEvent<'left' | 'right'>('misaka:swipe', { detail: 'right' }));
         return;
       }
-      const finishReset = () => {
-        subpageResetTimer = undefined;
-        if (stack) delete stack.dataset.peeking;
-        overlay.style.willChange = '';
-        overlay.style.transition = '';
-        overlay.style.transform = '';
-        if (underlay) {
-          underlay.style.willChange = '';
-          underlay.style.transition = '';
-          underlay.style.transform = '';
-          underlay.style.opacity = '';
-        }
-        if (subpageOverlay === overlay) {
+      const fromLeft = Math.max(0, width - dragged);
+      const targetLeft = commit ? 0 : width;
+      const duration = commit ? 155 : 165;
+      const finish = () => {
+        subpageSnapRaf = undefined;
+        delete stack.dataset.peeking;
+        stack.scrollLeft = 0;
+        if (subpageStack === stack) {
           subpageStack = null;
-          subpageOverlay = null;
-          subpageUnderlay = null;
+          subpageWidth = 0;
         }
+        if (commit) window.dispatchEvent(new CustomEvent<'left' | 'right'>('misaka:swipe', { detail: 'right' }));
       };
-      if (commit) {
-        overlay.style.transition = 'transform 150ms cubic-bezier(.22, 1, .36, 1)';
-        overlay.style.transform = `translate3d(${window.innerWidth}px, 0, 0)`;
-        if (underlay) {
-          underlay.style.transition = 'transform 150ms cubic-bezier(.22, 1, .36, 1), opacity 150ms ease-out';
-          underlay.style.transform = 'translate3d(0%, 0, 0)';
-          underlay.style.opacity = '1';
-        }
-        if (subpageResetTimer !== undefined) window.clearTimeout(subpageResetTimer);
-        subpageResetTimer = window.setTimeout(() => {
-          finishReset();
-          window.dispatchEvent(new CustomEvent<'left' | 'right'>('misaka:swipe', { detail: 'right' }));
-        }, 150);
+      if (Math.abs(fromLeft - targetLeft) < 1) {
+        finish();
         return;
       }
-      overlay.style.transition = 'transform 170ms cubic-bezier(.2, .9, .3, 1)';
-      overlay.style.transform = 'translate3d(0, 0, 0)';
-      if (underlay) {
-        underlay.style.transition = 'transform 170ms cubic-bezier(.2, .9, .3, 1), opacity 170ms ease-out';
-        underlay.style.transform = 'translate3d(-22%, 0, 0)';
-        underlay.style.opacity = '0.58';
-      }
-      if (subpageResetTimer !== undefined) window.clearTimeout(subpageResetTimer);
-      subpageResetTimer = window.setTimeout(finishReset, 180);
+      const animStart = performance.now();
+      const step = (now: number) => {
+        const progress = Math.min(1, (now - animStart) / duration);
+        const eased = 1 - (1 - progress) ** 3;
+        stack.scrollLeft = fromLeft + (targetLeft - fromLeft) * eased;
+        if (progress < 1) {
+          subpageSnapRaf = window.requestAnimationFrame(step);
+        } else {
+          stack.scrollLeft = targetLeft;
+          finish();
+        }
+      };
+      subpageSnapRaf = window.requestAnimationFrame(step);
     }
 
     function hasHorizontalScroll(target: EventTarget | null): boolean {
@@ -746,7 +701,7 @@ export function useTheme() {
 
     function onTouchStart(event: TouchEvent) {
       if (bounceResetTimer !== undefined) clearBounceImmediate();
-      if (subpageResetTimer !== undefined) clearSubpageDragImmediate();
+      if (subpageSnapRaf !== undefined || subpageStack) clearSubpageDragImmediate();
       cancelPagerMotion();
       axis = 'none';
       activeScroller = null;
@@ -846,7 +801,7 @@ export function useTheme() {
         const dx = lastX - startX;
         const vx = dx / Math.max(1, dt);
         if (allowSubpageBackDrag) {
-          const commit = dx >= window.innerWidth * 0.24 || (vx >= 0.32 && dx >= 32);
+          const commit = dx >= window.innerWidth * 0.22 || (vx >= 0.28 && dx >= 28);
           releaseSubpageDrag(commit);
         } else if (dt < 800 && Math.abs(dx) >= 48) {
           window.dispatchEvent(new CustomEvent<'left' | 'right'>('misaka:swipe', { detail: dx > 0 ? 'right' : 'left' }));

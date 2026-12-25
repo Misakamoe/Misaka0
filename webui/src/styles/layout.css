@@ -270,6 +270,7 @@ th p { margin-bottom: 0; }
   border-radius: var(--radius-md);
   margin-bottom: 20px;
 }
+.table-scroll:last-child { margin-bottom: 0; }
 .table-scroll table { min-width: 580px; }
 
 

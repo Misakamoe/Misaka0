@@ -8,6 +8,7 @@
   padding: 18px 20px;
   margin: 0 0 20px;
 }
+.ai-tool-picker:last-child { margin-bottom: 0; }
 
 .ai-tool-picker legend {
   padding: 2px 10px;

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { haptic } from './platform';
 
@@ -11,6 +11,12 @@ function ensureToastRoot(): HTMLElement {
     document.body.appendChild(root);
   }
   return root;
+}
+
+function stableContentKey(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(stableContentKey).join('');
+  return '';
 }
 
 export function TransientStatus({
@@ -28,6 +34,9 @@ export function TransientStatus({
 }) {
   const [visible, setVisible] = useState(true);
   const timeoutMs = delay ?? (variant === 'error' ? 7500 : 5000);
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
+  const contentKey = stableContentKey(children);
 
   useEffect(() => {
     setVisible(true);
@@ -35,10 +44,10 @@ export function TransientStatus({
     if (timeoutMs <= 0) return;
     const timer = window.setTimeout(() => {
       setVisible(false);
-      onDismiss?.();
+      onDismissRef.current?.();
     }, timeoutMs);
     return () => window.clearTimeout(timer);
-  }, [children, timeoutMs, variant, onDismiss]);
+  }, [contentKey, timeoutMs, variant]);
 
   if (!visible) return null;
 

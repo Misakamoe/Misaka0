@@ -323,6 +323,10 @@ export function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, [dirty, page, moduleId, aiTab, mobilePager, scrollPagerTo]);
   useEffect(() => {
+    if (moduleId) scrollToTop(0, 'instant');
+  }, [moduleId]);
+
+  useEffect(() => {
     if (!mobilePager) scrollToTop(0, 'instant');
     if (page !== 'modules') modulesScrollY.current = 0;
   }, [page, mobilePager]);
@@ -427,7 +431,7 @@ export function App() {
                           open={Boolean(moduleId)}
                           overlay={moduleId ? <Suspense fallback={<LoadingSkeleton />}><ModuleConfigPage moduleId={moduleId} onDirty={dirtySetters.modules} timeZone={auth.me.botTimeZone ?? DEFAULT_BOT_TIME_ZONE} /></Suspense> : null}
                         >
-                          <ModulesPage configure={openModule} restoreScrollY={modulesScrollY.current} onScrollRestored={() => { modulesScrollY.current = 0; }} />
+                          <ModulesPage configure={openModule} restoreScrollY={moduleId ? 0 : modulesScrollY.current} onScrollRestored={() => { modulesScrollY.current = 0; }} />
                         </SubpageStack>
                       )}
                     </>
