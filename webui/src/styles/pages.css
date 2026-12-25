@@ -360,11 +360,6 @@
 .settings-stack {
   display: grid;
   gap: 24px;
-  max-width: 960px;
-}
-.settings-stack .preferences-form {
-  max-width: none;
-  width: 100%;
 }
 .settings-card-heading {
   position: relative;
@@ -783,7 +778,6 @@ details > summary + * {
 
 
 .preferences-form {
-  max-width: 780px;
   padding: 24px 26px;
   border-radius: var(--radius-md);
 }
@@ -1132,7 +1126,6 @@ input[type='file']::file-selector-button:hover {
 .preferences-form > .help { margin-top: 10px; }
 
 
-.ai-panel { max-width: 960px; }
 .ai-panel > form { margin-bottom: 20px; }
 .ai-panel > form:last-child { margin-bottom: 0; }
 .ai-form-grid + .table-scroll,
@@ -1275,7 +1268,7 @@ dialog::backdrop {
 .login-layout {
   position: relative;
   z-index: 1;
-  min-height: var(--tg-viewport-stable-height, 100dvh);
+  min-height: 100%;
   display: flex;
   flex-direction: column;
   background: transparent;
@@ -1319,7 +1312,7 @@ dialog::backdrop {
   #root:has(.pager-viewport) { overflow: hidden; }
   html[data-tg-fullscreen='true'] #root { scroll-padding-block: calc(16px + var(--safe-top)) calc(86px + var(--safe-bottom)); }
   .app-shell { display: flex; flex-direction: column; }
-  .app-shell:has(.pager-viewport) { height: 100%; overflow: hidden; }
+  .app-shell:has(.pager-viewport) { min-height: 0; height: 100%; overflow: hidden; }
   .topbar {
     position: sticky;
     top: 0;
@@ -1406,8 +1399,8 @@ dialog::backdrop {
     color: var(--accent-hi);
   }
   .nav-icon { width: 18px; height: 18px; }
-  .main-content { padding: 18px calc(14px + var(--safe-right)) calc(92px + var(--safe-bottom)) calc(14px + var(--safe-left)); }
-  .main-content:has(.form-footer[data-dirty='true']) { padding-bottom: calc(140px + var(--safe-bottom)); }
+  .main-content { padding: 18px calc(14px + var(--safe-right)) calc(max(10px, var(--safe-bottom)) + 82px) calc(14px + var(--safe-left)); }
+  .main-content:has(.form-footer[data-dirty='true']) { padding-bottom: calc(max(10px, var(--safe-bottom)) + 144px); }
   input, textarea, select, .miuix-select-trigger {
     scroll-margin-top: calc(78px + var(--safe-top));
     scroll-margin-bottom: calc(160px + var(--safe-bottom));
@@ -1424,10 +1417,10 @@ dialog::backdrop {
   }
   .form-footer[data-dirty='true'] {
     position: sticky;
-    bottom: calc(76px + var(--safe-bottom));
+    bottom: calc(max(10px, var(--safe-bottom)) + 80px);
     z-index: 25;
     width: 100%;
-    max-width: 340px;
+    max-width: 332px;
     margin-top: 16px;
     margin-inline: auto;
     padding: 8px 12px 8px 14px;

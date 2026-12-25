@@ -497,8 +497,7 @@ export function useTheme() {
       if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
       const target = bounceTarget
         ?? document.querySelector<HTMLElement>('.pager-pane[data-active="true"] > .main-content')
-        ?? document.querySelector<HTMLElement>('.main-content')
-        ?? document.querySelector<HTMLElement>('.login-layout');
+        ?? document.querySelector<HTMLElement>('.main-content');
       if (!target) return;
       if (bounceResetTimer !== undefined) {
         window.clearTimeout(bounceResetTimer);
