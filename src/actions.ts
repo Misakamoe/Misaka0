@@ -788,16 +788,16 @@ export class ActionExecutor {
     const humanAdmin = { scopes: ['private'], sources: ['telegram', 'http'], permission: 'superadmin', aiVisible: false, timeoutMs: 30_000 } as const;
     const aiAdmin = { scopes: ['private'], sources: ['telegram', 'http', 'ai'], permission: 'superadmin', aiVisible: true, timeoutMs: 30_000 } as const;
     this.register({ ...common, id: 'core.info', input: emptyInputSchema, output: infoSchema, permission: 'any', effect: 'read', aiVisible: true,
-      aiDescription: 'Read basic bot metadata: runtime type, application version, registered module count, and AI availability.',
+      aiDescription: 'Read bot metadata: runtime, version, module count, and AI availability.',
       execute: (_input, context) => ({ runtime: 'grammy' as const, version: APP_VERSION, moduleCount: modules.length, aiAvailable: this.aiAvailable(context) }) });
     this.register({ ...common, id: 'modules.list', input: emptyInputSchema, output: moduleListSchema, permission: 'any', effect: 'read', aiVisible: true,
-      aiDescription: 'List all registered native bot modules with their identifiers, capabilities, and metadata.',
+      aiDescription: 'List registered native modules and their capabilities.',
       execute: () => modules.map(module => module.metadata) });
     this.register({ ...aiAdmin, id: 'core.status', input: emptyInputSchema, output: statusSchema, effect: 'read',
-      aiDescription: 'Inspect runtime health, uptime, polling/HTTP state, recent Telegram API error code, AI usage counters, and CPU/memory resource metrics (private superadmin only).',
+      aiDescription: 'Inspect runtime health, uptime, polling/HTTP state, recent Telegram error, AI usage, and CPU/memory metrics.',
       execute: () => this.services.status() });
     this.register({ ...aiAdmin, id: 'core.logs.export', input: logExportInputSchema, output: logExportSchema, aiOutput: logExportSchema, effect: 'read',
-      aiDescription: 'Read recent redacted diagnostic logs (timestamps, levels, action/error codes, stages, durations; secrets stripped; optional level/component/event/limit filters and source="current"|"previous"|"all" where "previous" reads the persisted backup from before the last restart; private superadmin only).',
+      aiDescription: 'Read recent redacted diagnostic logs (source="current"|"previous"|"all"; "previous" reads pre-restart backup).',
       modelOutput: output => {
         if (Buffer.byteLength(output.content) <= 12_000) return output;
         const lines = output.content.split('\n');
@@ -815,10 +815,10 @@ export class ActionExecutor {
       },
       execute: input => this.services.logs ? this.services.logs(input) : { generatedAt: new Date().toISOString(), botTimeZone: 'Asia/Shanghai', count: 0, capacity: 500, content: '(no logs yet)\n' } });
     this.register({ ...aiAdmin, id: 'groups.list', input: groupPageInputSchema, output: groupPageSchema, effect: 'read',
-      aiDescription: 'List authorized Telegram groups with pagination, presence, and revisions (private superadmin only).',
+      aiDescription: 'List authorized Telegram groups with presence and revisions.',
       execute: input => this.services.access.list(input.page) });
     this.register({ ...aiAdmin, id: 'groups.state', input: groupStateInputSchema, output: groupStateSchema, effect: 'read',
-      aiDescription: 'Read authorization revision state for a specific Telegram group chatId (private superadmin only).',
+      aiDescription: 'Read authorization revision state for a group chatId.',
       execute: input => this.services.access.state(input.chatId) });
     this.register({ ...humanAdmin, scopes: ['private', 'group'], id: 'groups.authorize', input: groupMutationSchema, output: groupMutationResultSchema,
       effect: 'permission', target: input => ({ kind: 'chat', id: input.chatId }),
@@ -835,7 +835,7 @@ export class ActionExecutor {
     });
     this.register({ ...aiAdmin, id: 'groups.send', input: chatSendInputSchema, output: chatSendResultSchema,
       effect: 'write', target: input => ({ kind: 'chat', id: input.chatId }),
-      aiDescription: 'Send a plain text message to an authorized Telegram group or channel (private superadmin only; requires explicit confirmation).',
+      aiDescription: 'Send a plain text message to an authorized Telegram group or channel.',
       execute: async (input, context) => {
         if (!this.services.access.isAllowed(input.chatId)) throw new AppError('FORBIDDEN');
         if (!this.services.effects.sendMessage) throw new AppError('UNAVAILABLE');
@@ -861,10 +861,10 @@ export class ActionExecutor {
       },
     });
     this.register({ ...aiAdmin, id: 'core.settings.get', input: emptyInputSchema, output: settingsSnapshotSchema, effect: 'read',
-      aiDescription: 'Read-only admin config: inspect saved and effective core bot settings (language, timezone, access mode) and revision (distinct from AI settings in ai.admin.inspect). Private superadmin only.',
+      aiDescription: 'Inspect saved/effective core bot settings (language, timezone, access mode) and revision (distinct from ai.admin.inspect).',
       execute: () => this.services.configuration.settings() });
     this.register({ ...aiAdmin, id: 'core.settings.update', input: settingsUpdateSchema, output: settingsSnapshotSchema, effect: 'permission',
-      aiDescription: 'Modify core bot settings (language, timezone, access mode) at the current revision (distinct from AI settings in ai.admin.settings.update). Private superadmin only; requires explicit confirmation.',
+      aiDescription: 'Modify core bot settings (language, timezone, access mode) at current revision (distinct from ai.admin.settings.update).',
       execute: (input, context) => this.services.configuration.updateSettings(input.settings, input.revision, context.signal) });
     this.register({ ...humanAdmin, sources: ['http'], id: 'core.mcp_server.get', input: emptyInputSchema, output: mcpServerConfigSchema, effect: 'read',
       execute: () => this.services.configuration.mcpServerConfig(this.services.publicBaseUrl) });
@@ -874,16 +874,16 @@ export class ActionExecutor {
       output: z.strictObject({ id: z.string(), schema_version: z.number().int(), nameKey: z.string(), descriptionKey: z.string(),
         schema: z.record(z.string(), z.unknown()), fields: z.record(z.string(), z.unknown()), order: z.array(z.string()) }),
       effect: 'read',
-      aiDescription: 'Read-only metadata: inspect the JSON schema and field definitions for core bot settings (distinct from current values in core.settings.get). Private superadmin only.',
+      aiDescription: 'Inspect JSON schema and field definitions for core bot settings.',
       execute: () => ({ ...coreSettingsMetadata, order: [...coreSettingsMetadata.order], schema: inputJsonSchema(coreSettingsSchema) }) });
     this.register({ ...aiAdmin, id: 'telegram.bot.settings.get', input: emptyInputSchema, output: telegramBotSettingsSchema, effect: 'read',
-      aiDescription: 'Read-only Telegram Bot API config: inspect live Bot API 10.5 BotFullInfo settings (privacy mode, group join, inline mode, private forum topics & sidebar, guest/business flags). Private superadmin only.',
+      aiDescription: 'Inspect live Telegram Bot API 10.5 settings (privacy mode, group join, inline, forum topics, etc.).',
       execute: async (_input, context) => {
         if (!this.services.effects.getBotSettings) throw new AppError('UNAVAILABLE');
         return this.services.effects.getBotSettings(context.signal);
       } });
     this.register({ ...aiAdmin, id: 'telegram.bot.settings.update', input: telegramBotSettingsUpdateSchema, output: telegramBotSettingsSchema, effect: 'permission',
-      aiDescription: 'Modify live Telegram Bot API 10.5 settings via setMySettings (privacy mode, canJoinGroups, canCommunicateWithBots, forum topics, inline/callback modes). Private superadmin only; requires explicit confirmation.',
+      aiDescription: 'Modify live Telegram Bot API 10.5 settings via setMySettings.',
       execute: async (input, context) => {
         if (!this.services.effects.updateBotSettings) throw new AppError('UNAVAILABLE');
         if (!Object.values(input).some(value => value !== undefined)) throw new AppError('INVALID_INPUT');

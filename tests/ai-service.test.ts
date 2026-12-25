@@ -1758,7 +1758,7 @@ describe('search readiness, accounting and real model roundtrips', () => {
     });
     const t1 = await start(f1, alice(), { text: 'draw a poster' });
     await settled(f1, t1.runId);
-    const invokeTool = capturedTools1?.find(tool => tool.name === 'ai__preset__invoke' || tool.description.includes('Available presetIds:'));
+    const invokeTool = capturedTools1?.find(tool => tool.name === 'ai__preset__invoke' || tool.description.startsWith('[ai.preset.invoke]'));
     expect(invokeTool).toBeDefined();
     expect(invokeTool!.description).toContain('"I" (inputs: text; outputs: image; Poster generator)');
     expect(invokeTool!.description).not.toContain('"D"');
@@ -1776,7 +1776,7 @@ describe('search readiness, accounting and real model roundtrips', () => {
     });
     const t2 = await start(f2, alice(), { text: 'draw a poster' });
     await settled(f2, t2.runId);
-    expect(capturedTools2?.some(tool => tool.description.includes('callable model preset'))).toBe(false);
+    expect(capturedTools2?.some(tool => tool.description.startsWith('[ai.preset.invoke]'))).toBe(false);
   });
 
   it('exposes private superadmin self-diagnosis and approval-gated self-configuration tools without leaking secrets', async () => {
@@ -2411,8 +2411,8 @@ describe('search readiness, accounting and real model roundtrips', () => {
     const conv = f.ai.current(ctx);
     for (let i = 0; i < 30; i++) {
       f.store.turnAppend(aiScope(ctx), conv.id, [
-        { actorId: ctx.actorId, role: 'user', content: `Turn ${i}: {"escaped":"value\\nwith\\nquotes\\"${'x'.repeat(400)}"}` },
-        { actorId: ctx.actorId, role: 'assistant', content: `Reply ${i}: {"status":"ok","detail":"${'y'.repeat(400)}"}` },
+        { actorId: ctx.actorId, role: 'user', content: `Turn ${i}: {"escaped":"value\\nwith\\nquotes\\"${'x'.repeat(550)}"}` },
+        { actorId: ctx.actorId, role: 'assistant', content: `Reply ${i}: {"status":"ok","detail":"${'y'.repeat(550)}"}` },
       ]);
     }
 

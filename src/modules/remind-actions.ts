@@ -30,7 +30,7 @@ export function registerRemindActions(executor: Pick<ActionExecutor, 'register'>
     input: remindListInputSchema,
     output: remindListSchema,
     effect: 'read',
-    aiDescription: 'List this caller\'s alarm-grade reminders in the current chat/topic (zero-token direct notifications, no AI run on fire).',
+    aiDescription: 'List zero-token alarm reminders in this chat/topic.',
     execute: (input, context) => service.list(context, input.page),
   });
 
@@ -40,7 +40,7 @@ export function registerRemindActions(executor: Pick<ActionExecutor, 'register'>
     input: remindCreateInputSchema,
     output: remindViewSchema,
     effect: 'personal_write',
-    aiDescription: 'Create an alarm-grade reminder that directly sends a Telegram notification at the scheduled time without consuming AI tokens. Pass either afterMinutes (1..525600) for a quick relative alarm, or schedule (once with ISO timestamp+offset, daily with HH:MM and IANA timeZone, weekly with weekdays 0=Sun..6=Sat + HH:MM + timeZone, or interval with minutes>=1).',
+    aiDescription: 'Create a zero-token Telegram alarm reminder via afterMinutes or schedule (once/daily/weekly/interval).',
     execute: (input, context) => service.create(context, input),
   });
 
@@ -50,7 +50,7 @@ export function registerRemindActions(executor: Pick<ActionExecutor, 'register'>
     input: remindMutationInputSchema,
     output: remindViewSchema,
     effect: 'personal_write',
-    aiDescription: 'Pause an active reminder or resume a paused reminder at its current revision.',
+    aiDescription: 'Pause or resume a reminder at current revision.',
     execute: (input, context) => service.toggle(context, input.id, input.revision),
   });
 
@@ -82,7 +82,7 @@ export function registerRemindActions(executor: Pick<ActionExecutor, 'register'>
     input: remindMutationInputSchema,
     output: remindDeleteResultSchema,
     effect: 'destructive',
-    aiDescription: 'Delete one of this caller\'s reminders in the current chat/topic at its current revision.',
+    aiDescription: 'Delete a reminder at current revision.',
     execute: (input, context) => service.remove(context, input.id, input.revision),
   });
 }

@@ -514,8 +514,8 @@ describe('web fetch image extraction and direct image download', () => {
     const provider = vi.fn((): AiProvider => ({
       generate: async request => {
         step++;
-        const fetchTool = request.tools!.find(t => t.description.includes('Fetch a public HTTP(S)'))!.name;
-        const deliverTool = request.tools!.find(t => t.description.includes('Send a file directly'))!.name;
+        const fetchTool = request.tools!.find(t => t.description.startsWith('[ai.fetch]'))!.name;
+        const deliverTool = request.tools!.find(t => t.description.startsWith('[ai.files.deliver]'))!.name;
         if (step === 1) {
           return {
             text: '',
@@ -618,9 +618,9 @@ describe('web fetch image extraction and direct image download', () => {
     const provider = vi.fn((): AiProvider => ({
       generate: async request => {
         step++;
-        const uploadTool = request.tools!.find(t => t.description.includes('Upload a file into the configured remote sandbox'))!.name;
-        const downloadTool = request.tools!.find(t => t.description.includes('Download a file from the configured remote sandbox'))!.name;
-        const deliverTool = request.tools!.find(t => t.description.includes('Send a file directly'))!.name;
+        const uploadTool = request.tools!.find(t => t.description.startsWith('[sandbox.upload]'))!.name;
+        const downloadTool = request.tools!.find(t => t.description.startsWith('[sandbox.download]'))!.name;
+        const deliverTool = request.tools!.find(t => t.description.startsWith('[ai.files.deliver]'))!.name;
         if (step === 1) {
           const text = request.messages.map(m => m.content.filter(p => p.type === 'text').map(p => p.text).join('\n')).join('\n');
           const userRef = /"reference":"([^"]+)"/.exec(text)![1]!;

@@ -31,7 +31,7 @@ export function registerEmbyActions(
     ...adminConfig,
     id: 'emby.config.get',
     effect: 'read',
-    aiDescription: 'Read-only admin config: inspect saved Emby request portal connection settings (enabled, baseUrl, username, password status/source, allowed groups) and revision. Private superadmin only.',
+    aiDescription: 'Inspect saved Emby portal settings and revision.',
     input: emptyInputSchema,
     output: embyConfigViewSchema,
     execute: () => service.config(),
@@ -41,7 +41,7 @@ export function registerEmbyActions(
     ...adminConfig,
     id: 'emby.config.update',
     effect: 'permission',
-    aiDescription: 'Modify saved Emby request portal connection configuration (enabled, baseUrl, username, optional password/clearPassword, group permissions) at the current revision. Private superadmin only; requires confirmation.',
+    aiDescription: 'Modify saved Emby portal settings at current revision.',
     input: embyConfigUpdateInputSchema,
     output: embyConfigViewSchema,
     execute: input => service.updateConfig(input),
@@ -51,7 +51,7 @@ export function registerEmbyActions(
     ...adminConfig,
     id: 'emby.test',
     effect: 'read',
-    aiDescription: 'Test connectivity and login against the configured Emby request portal. Private superadmin only.',
+    aiDescription: 'Test connectivity and login to the Emby request portal.',
     timeoutMs: 20_000,
     input: emptyInputSchema,
     output: embyTestResultSchema,
@@ -72,7 +72,7 @@ export function registerEmbyActions(
     timeoutMs: 25_000,
     input: embySearchInputSchema,
     output: embySearchResultSchema,
-    aiDescription: 'Search movies and TV shows on the configured Emby request portal. Returns title, year, type, rating, posterUrl, and status: "not_in_library" means NOT in Emby yet and CAN be requested via emby.subscribe; "in_library" means already in Emby; "requested" means already queued; "partial" means some TV seasons are missing (check emby.seasons). When called by AI, caches the top match poster as an owned reference (poster) and attaches it for visual inspection when supported—call ai.files.deliver with poster.reference to send it to the chat.',
+    aiDescription: 'Search movies/TV on Emby portal. Status: not_in_library (can emby.subscribe), in_library, requested, partial (check emby.seasons). Caches top poster reference (send via ai.files.deliver).',
     execute: async (input, context) => {
       const result = await service.search(context, input.keyword, input.limit);
       const cachedPoster = await cachePoster(context, result.items.find(item => item.posterUrl)?.posterUrl);
@@ -87,7 +87,7 @@ export function registerEmbyActions(
     timeoutMs: 25_000,
     input: embyRecommendInputSchema,
     output: embyRecommendResultSchema,
-    aiDescription: 'Fetch currently popular/recommended movies and TV series from the Emby request portal, including posterUrl and status ("not_in_library" = not yet in Emby, can request; "in_library" = already in Emby; "requested" = already queued; "partial" = missing some seasons). When called by AI, caches the lead poster as an owned reference (poster) and attaches it for visual inspection when supported—call ai.files.deliver with poster.reference to send it to the chat.',
+    aiDescription: 'Fetch trending movies/TV from Emby portal with availability status (not_in_library/in_library/requested/partial) and cached lead poster reference.',
     execute: async (input, context) => {
       const result = await service.recommend(context, input.limit);
       const cachedPoster = await cachePoster(context, result.movies.find(item => item.posterUrl)?.posterUrl ?? result.tvs.find(item => item.posterUrl)?.posterUrl);
@@ -102,7 +102,7 @@ export function registerEmbyActions(
     timeoutMs: 20_000,
     input: embyMediaTargetSchema,
     output: embySeasonsResultSchema,
-    aiDescription: 'Check which seasons of a TV show are missing from Emby before submitting a request. Pass title, type ("电视剧"), and tmdbId/doubanId from emby.search or emby.recommend.',
+    aiDescription: 'Check missing TV seasons on Emby before requesting (pass title, type="电视剧", and tmdbId/doubanId).',
     execute: (input, context) => service.seasons(context, input),
   });
 
@@ -113,7 +113,7 @@ export function registerEmbyActions(
     timeoutMs: 25_000,
     input: embySubscribeInputSchema,
     output: embySubscribeResultSchema,
-    aiDescription: 'Request/subscribe a movie or TV series (with optional requestedSeasons array for multi-season TV shows) to be downloaded and added to the Emby library.',
+    aiDescription: 'Request/subscribe a movie or TV series (optional requestedSeasons) on Emby.',
     execute: (input, context) => service.subscribe(context, input),
   });
 }
