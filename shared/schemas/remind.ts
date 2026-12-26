@@ -86,6 +86,7 @@ export const remindAcknowledgeInputSchema = z.strictObject({
 
 export const remindDeleteResultSchema = z.strictObject({
   deleted: z.boolean(),
+  text: z.string().max(500).optional(),
 });
 
 export const remindDocumentSchema = z.strictObject({

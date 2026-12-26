@@ -89,6 +89,7 @@ afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(
 function fixture(options: { chatPhotoId?: string; userPhotoId?: string } = {}) {
   const calls: ApiRecord[] = [];
   const messages: Message[] = [];
+  const groupAdmins = new Set<number>();
   const bot = new Bot(config.botToken, { botInfo: me, client: { fetch: vi.fn(() => { throw new Error('Network forbidden'); }) } });
   let fail: ((call: ApiRecord) => boolean) | undefined;
   let errorCode = 403;
@@ -130,7 +131,10 @@ function fixture(options: { chatPhotoId?: string; userPhotoId?: string } = {}) {
         ...(options.chatPhotoId ? { photo: { small_file_id: options.chatPhotoId, small_file_unique_id: 's', big_file_id: options.chatPhotoId, big_file_unique_id: 'b' } } : {}),
       };
     }
-    if (method === 'getChatMember') result = { user: me, status: 'member' };
+    if (method === 'getChatMember') {
+      const userId = Number(record.payload.user_id);
+      result = { user: userId === me.id ? me : { id: userId, is_bot: false, first_name: `User ${userId}` }, status: groupAdmins.has(userId) ? 'administrator' : 'member' };
+    }
     if (method === 'sendMessage' || method === 'sendRichMessage') {
       const chatId = Number(record.payload.chat_id);
       const sent = {
@@ -221,7 +225,7 @@ function fixture(options: { chatPhotoId?: string; userPhotoId?: string } = {}) {
   };
   const click = (operation: string, original = last(), options: Parameters<typeof message>[1] = {}) =>
     callback(buttonData(original, operation), options, original);
-  return { bot, calls, sent, messages, last, click, adapter, executor, execute, confirm, prepare, pending, access, allowed, groups, settings, configuration, health, controller, choices, aliases, resolveAlias, aliasesFor,
+  return { bot, calls, sent, messages, last, click, adapter, executor, execute, confirm, prepare, pending, access, allowed, groupAdmins, groups, settings, configuration, health, controller, choices, aliases, resolveAlias, aliasesFor,
     failApi: (predicate: (call: ApiRecord) => boolean, code = 403, description = 'sensitive-token-should-not-leak') => {
       fail = predicate; errorCode = code; errorDescription = description;
     },
@@ -246,6 +250,11 @@ describe('offline Telegram admission and commands', () => {
     expect(helpMarkdown('en', false, true)).not.toBe(helpMarkdown('en', true, true));
     expect(helpMarkdown('en', true, false)).not.toBe(helpMarkdown('en', true, true));
     expect(helpMarkdown('en', false, true)).not.toContain('| /stats |');
+    expect(helpMarkdown('en', false, true)).toContain('Judgment moderation, Emby');
+    expect(helpMarkdown('en', true, true)).not.toContain('/alias · /emby');
+    expect(helpMarkdown('en', false, false, false)).not.toContain('/mod');
+    expect(helpMarkdown('en', false, false, false)).toContain('/report');
+    expect(helpMarkdown('en', false, false, true)).toContain('/mod');
   });
 
   it('does not fail startup when an admin has not opened the private chat', async () => {
@@ -604,9 +613,11 @@ describe('offline Telegram admission and commands', () => {
     expect(f.execute).not.toHaveBeenCalled();
     expect(f.allowed.has(-200)).toBe(false);
     for (const text of ['hello', '/help@other_bot', '@other_bot']) await f.bot.handleUpdate(message(text, { chat: -200 }));
+    expect(f.sent()).toHaveLength(4);
     await f.bot.handleUpdate(message('/help', { chat: -200, user: 10 }));
     await f.bot.handleUpdate(message('/addgroup', { chat: -200, user: 10 }));
-    expect(f.sent()).toHaveLength(4);
+    expect(f.sent()).toHaveLength(6);
+    expect(f.sent().slice(4).every(call => String(call.payload.text).includes('not enabled') && !String(call.payload.text).includes('/addgroup'))).toBe(true);
     await f.bot.handleUpdate(message('/addgroup -300', { chat: -200 }));
     expect(f.execute).not.toHaveBeenCalled();
     await f.bot.handleUpdate(message('/addgroup', { chat: -200 }));
@@ -758,6 +769,7 @@ describe('offline Telegram admission and commands', () => {
     const serialized = JSON.stringify(sent.payload.rich_message);
     expect(serialized).toContain('https://example.test');
     expect(serialized).not.toContain('evil.test');
+    expect(serialized).not.toContain('admin only');
     expect(serialized).toContain('web_app');
     const blocks = (sent.payload.rich_message as { blocks: Array<{ type: string; buttons?: Array<Record<string, unknown>>; align?: string }> }).blocks;
     const btnBlocks = blocks.filter(b => b.type === 'buttons');
@@ -859,7 +871,7 @@ describe('safe callbacks and bounded interaction', () => {
     expect(firstRow).toHaveLength(3);
     expect(firstRow.map(button => button.text)).toEqual(['\u25c1', `1/${pages}`, '\u25b7']);
     expect(firstRow[0]).not.toHaveProperty('callback_data');
-    expect(firstRow[1]).toHaveProperty('callback_data', buttonData(pane, 'pick'));
+    expect(firstRow[1]).not.toHaveProperty('callback_data');
     await f.bot.handleUpdate(f.click('page:1', pane));
     expectNativeCommands(f.calls.filter(call => call.method === 'editMessageText').at(-1)!.payload.rich_message,
       ['/webui', '/alias', '/别名', '/別名', '/エイリアス', '/rss', '/rate', '/weather', '/forecast', '/sticker', '/subconv', '/contact', '/shuo']);
@@ -905,40 +917,52 @@ describe('safe callbacks and bounded interaction', () => {
     expect(f.calls.filter(call => call.method === 'answerCallbackQuery')).toHaveLength(2);
     expect(f.calls.filter(call => call.method === 'answerCallbackQuery').at(-1)!.payload.text).toContain('Permission denied.');
     expect(f.adapter.panels.size).toBe(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(f.calls.some(call => call.method === 'deleteMessage' && call.payload.message_id === groupPane.message_id)).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
     expect(f.execute).not.toHaveBeenCalled();
   });
 
   it.each([
-    { user: 10, chat: 10, admin: false, privateChat: true },
-    { user: 1, chat: 1, admin: true, privateChat: true },
-    { user: 10, chat: -100, admin: false, privateChat: false },
-    { user: 1, chat: -100, admin: true, privateChat: false },
-  ])('shows only the commands allowed to user $user in chat $chat', async ({ user, chat, admin, privateChat }) => {
+    { user: 10, chat: 10, admin: false, privateChat: true, groupAdmin: false },
+    { user: 1, chat: 1, admin: true, privateChat: true, groupAdmin: false },
+    { user: 10, chat: -100, admin: false, privateChat: false, groupAdmin: false },
+    { user: 11, chat: -100, admin: false, privateChat: false, groupAdmin: true },
+    { user: 1, chat: -100, admin: true, privateChat: false, groupAdmin: true },
+  ])('shows only the commands allowed to user $user in chat $chat (groupAdmin=$groupAdmin)', async ({ user, chat, admin, privateChat, groupAdmin }) => {
     const f = fixture();
+    if (groupAdmin && !admin) f.groupAdmins.add(user);
     await f.bot.handleUpdate(message('/commands', { user, chat }));
     const pane = f.last(chat);
     const names = () => [...richText(pane).matchAll(/^\/(\w+)(?: \([^\n]+\))? \| /gm)].map(match => match[1]);
     const shown = names();
     for (let page = 1; page < Math.ceil(commands.length / 6) && callbacks(pane).some(data => data.endsWith(`:page:${page}`)); page++) {
-      await f.bot.handleUpdate(f.click('pick', pane, { user, chat }));
       await f.bot.handleUpdate(f.click(`page:${page}`, pane, { user, chat }));
       shown.push(...names());
     }
     const expected = commands.filter(command => (!command.admin || admin) && (!command.private || privateChat)
       && (!('privateAdmin' in command && command.privateAdmin) || !privateChat || admin)
-      && (!('group' in command && command.group) || !privateChat)).map(command => command.name);
+      && (!('group' in command && command.group) || !privateChat)
+      && (!('groupAdmin' in command && command.groupAdmin) || privateChat || admin || groupAdmin)).map(command => command.name);
     expect(shown).toEqual(expected);
     if (!admin) expect(shown).not.toContain('stats');
     if (!admin && privateChat) expect(shown).not.toContain('emby');
+    if (!privateChat && !admin && !groupAdmin) {
+      for (const name of ['rss', 'mod', 'warn', 'mute', 'ban', 'pin']) expect(shown).not.toContain(name);
+      expect(shown).toContain('report');
+    }
+    if (!privateChat && groupAdmin) {
+      for (const name of ['rss', 'mod', 'warn', 'report']) expect(shown).toContain(name);
+    }
     if (!privateChat) for (const name of ['settings', 'alias', 'sticker', 'subconv']) expect(shown).not.toContain(name);
   });
 
-  it('opens a page grid from the counter and selects or returns in place without accepting stale or foreign buttons', async () => {
+  it('opens a page grid from the counter for 5+ page panels and selects or returns in place without accepting stale or foreign buttons', async () => {
     const f = fixture();
-    await f.bot.handleUpdate(message('/commands', { thread: 9 }));
+    f.groups.push(...Array.from({ length: 50 }, (_, index) => group(-100 - index)));
+    await f.bot.handleUpdate(message('/listgroups', { thread: 9 }));
     const pane = f.last(1, 9);
-    const pages = Math.ceil(commands.filter(command => !('group' in command && command.group)).length / 10);
+    const pages = 5;
     const original = structuredClone(pane.rich_message);
     const stale = f.click('page:1', pane, { thread: 9 });
     await f.bot.handleUpdate(f.click('pick', pane, { user: 2, thread: 9 }));
@@ -951,14 +975,13 @@ describe('safe callbacks and bounded interaction', () => {
     await f.bot.handleUpdate(stale);
     expect(pane.rich_message).toEqual(selection);
     await f.bot.handleUpdate(f.click('page:1', pane, { thread: 9 }));
-    expect(richText(pane)).toContain('/webui |');
-    expect(buttonRows(pane)[0]!.map(button => button.text)).toEqual(['\u25c1', `2/${pages}`, '\u25b7']);
+    expect(richText(pane)).toContain('Group -110');
+    expect(buttonRows(pane).at(-1)!.map(button => button.text)).toEqual(['\u25c1', `2/${pages}`, '\u25b7']);
     await f.bot.handleUpdate(f.click('pick', pane, { thread: 9 }));
     expect(buttonRows(pane)[0]![1]).toMatchObject({ text: '2', style: 'primary' });
     await f.bot.handleUpdate(f.click('page:1', pane, { thread: 9 }));
     expect(f.sent()).toHaveLength(1);
     expect(f.adapter.panels.size).toBe(1);
-    expect(f.execute).not.toHaveBeenCalled();
     expect(pane.message_thread_id).toBe(9);
   });
 
@@ -978,7 +1001,7 @@ describe('safe callbacks and bounded interaction', () => {
     await f.bot.handleUpdate(f.click('pick:1', pane));
     expect(numbers().map(button => button.text)).toEqual(['21', '22']);
     await f.bot.handleUpdate(f.click('page:21', pane));
-    expect(richText(pane)).toContain('22/22');
+    expect(buttonRows(pane).at(-1)!.map(button => button.text)).toContain('22/22');
     expect(callbacks(pane).filter(data => data.includes(':revoke:'))).toEqual([buttonData(pane, 'revoke:-310')]);
     expect(f.sent()).toHaveLength(1);
     expect(f.calls.some(call => call.method === 'getChat' || call.method === 'getChatMember')).toBe(false);
@@ -989,7 +1012,7 @@ describe('safe callbacks and bounded interaction', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-11-08T00:00:00Z'));
     const f = fixture();
-    f.groups.push(...Array.from({ length: 11 }, (_, index) => group(-100 - index)));
+    f.groups.push(...Array.from({ length: 50 }, (_, index) => group(-100 - index)));
     await f.bot.handleUpdate(message('/listgroups'));
     const pane = f.last();
     await vi.advanceTimersByTimeAsync(1_790_000);
@@ -1006,6 +1029,8 @@ describe('safe callbacks and bounded interaction', () => {
     expect(f.execute).toHaveBeenCalledTimes(executions);
     expect(f.execute.mock.calls.every(call => call[1] === 'groups.list')).toBe(true);
     expect(f.confirm).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(f.calls.some(call => call.method === 'deleteMessage' && call.payload.message_id === pane.message_id)).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -1036,13 +1061,11 @@ describe('safe callbacks and bounded interaction', () => {
     expect(f.calls.filter(call => call.method === 'answerCallbackQuery')).toHaveLength(6);
     await f.bot.handleUpdate(callback(data, { thread: 9 }, pane));
     expect(richText(pane)).toContain('/webui |');
-    await f.bot.handleUpdate(f.click('pick', pane, { thread: 9 }));
-    expect(richText(pane)).toContain(`Select page (2/${Math.ceil(commands.filter(command => !('group' in command && command.group)).length / 10)})`);
     await vi.advanceTimersByTimeAsync(600_001);
     await f.bot.handleUpdate(f.click('page:0', pane, { thread: 9 }));
     expect(richText(pane)).toContain('/help (');
     expect(f.sent()).toHaveLength(1);
-    expect(f.calls.filter(call => call.method === 'editMessageText')).toHaveLength(3);
+    expect(f.calls.filter(call => call.method === 'editMessageText')).toHaveLength(2);
     expect(f.adapter.panels.size).toBe(1);
     expect(vi.getTimerCount()).toBe(0);
     expect(f.execute).not.toHaveBeenCalled();
@@ -1316,6 +1339,9 @@ describe('safe callbacks and bounded interaction', () => {
     expect(f.settings.revision).toBe(0);
     expect(f.allowed.has(-100)).toBe(true);
     expect(f.adapter.panels.size).toBe(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    const deletedIds = new Set(f.calls.filter(call => call.method === 'deleteMessage').map(call => call.payload.message_id));
+    expect(deletedIds).toEqual(new Set([settings.message_id, groups.message_id, approval.message_id]));
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -1367,6 +1393,7 @@ describe('safe callbacks and bounded interaction', () => {
     f.failApi(call => call.method === 'editMessageText', code, description);
     await vi.advanceTimersByTimeAsync(1_800_000);
     expect(f.adapter.panels.size).toBe(0);
+    await vi.advanceTimersByTimeAsync(60_000);
     expect(vi.getTimerCount()).toBe(0);
     if (description.endsWith('is not modified')) expect(f.health.recordApiError).not.toHaveBeenCalled();
     else expect(f.health.recordApiError).toHaveBeenCalledWith(`TELEGRAM_${code}`);
@@ -1588,17 +1615,20 @@ describe('Unicode aliases and safe panel reopen', () => {
     expect(f.execute).toHaveBeenCalledOnce();
   });
 
-  it('never admits aliases from other bots, bot/anonymous/business/edited senders or unauthorized ordinary groups', async () => {
+  it('never admits aliases from other bots, bot/anonymous/business/edited senders and notifies unauthorized ordinary groups without executing', async () => {
     const f = fixture();
     const base = message('/幫助').message!;
     delete base.entities;
-    const updates = [message('/幫助@other_bot'), message('/幫助', { bot: true }), message('/幫助', { user: 10, chat: -200 }),
+    const updates = [message('/幫助@other_bot'), message('/幫助', { bot: true }),
       { update_id: ++sequence, message: { ...base, sender_chat: { id: -100, type: 'supergroup', title: 'Anonymous' } } },
       { update_id: ++sequence, edited_message: base }, { update_id: ++sequence, business_message: base },
       { update_id: ++sequence, message: { ...base, business_connection_id: 'business' } },
       { update_id: ++sequence, message: { ...base, guest_query_id: 'guest' } }];
     for (const update of updates) await f.bot.handleUpdate(update as Update);
     expect(f.calls).toEqual([]);
+    await f.bot.handleUpdate(message('/幫助', { user: 10, chat: -200 }));
+    expect(f.sent()).toHaveLength(1);
+    expect(String(f.sent()[0]!.payload.text)).toContain('not enabled');
     expect(f.execute).not.toHaveBeenCalled();
     expect(f.adapter.sessions.size).toBe(0);
     expect(f.adapter.panels.size).toBe(0);
@@ -1701,8 +1731,8 @@ describe('Unicode aliases and safe panel reopen', () => {
     await f.bot.handleUpdate(stale);
     expect(closed.rich_message).toEqual(markup);
     expect(f.adapter.panels.size).toBe(1);
-    expect(vi.getTimerCount()).toBe(command === '/cancel' ? 1 : 0);
-    await vi.advanceTimersByTimeAsync(8_000);
+    expect(vi.getTimerCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(60_000);
     expect(vi.getTimerCount()).toBe(0);
     expect(f.execute).not.toHaveBeenCalled();
   });

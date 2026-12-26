@@ -5,7 +5,7 @@ import { actionData, createInvocation, type ActionExecutor, type InvocationConte
 import type { ConfigurationService } from '../configuration.js';
 import { AppError } from '../errors.js';
 import { translator } from '../i18n.js';
-import { telegramCall, telegramSignal, type ApiHealth } from './effects.js';
+import { AUTO_CLEANUP_DELAY_MS, AutoDeleteQueue, telegramCall, telegramSignal, type ApiHealth } from './effects.js';
 import { PanelStore, type Panel, type PanelBinding } from './panels.js';
 import { noticeBlock } from './rich.js';
 import { anonymousSenderOf, messageTopicId, sessionKey, type SessionData, type SessionStore } from './session.js';
@@ -50,6 +50,7 @@ export function createAdminPanelHost<
   let stopped = false;
 
   const call = <T>(work: () => Promise<T>): Promise<T> => telegramCall(deps.health, signal, work);
+  const autoDelete = new AutoDeleteQueue((chatId, messageId) => call(() => bot.api.deleteMessage(chatId, messageId, apiSignal)));
   const msgOf = (ctx: Context) => ctx.update.message ?? ctx.callbackQuery?.message;
   const isPrivateAdmin = (ctx: Context) => Boolean(
     !stopped
@@ -125,6 +126,7 @@ export function createAdminPanelHost<
         ],
         skip_entity_detection: true,
       }, {}, apiSignal)).catch(() => undefined);
+      if (reason !== 'used') autoDelete.schedule(panel.binding.chatId, panel.messageId!, AUTO_CLEANUP_DELAY_MS);
     },
   });
 
@@ -158,6 +160,7 @@ export function createAdminPanelHost<
       if (opts?.load) await opts.load(panel);
       const content = render(panel);
       if (opts?.editMessageId !== undefined) {
+        autoDelete.cancel(actor.chat.id, opts.editMessageId);
         await call(() => bot.api.editMessageText(actor.chat.id, opts.editMessageId!, content, {
           reply_markup: { inline_keyboard: [] },
         }, apiSignal));
@@ -233,6 +236,7 @@ export function createAdminPanelHost<
 
   async function stop(): Promise<void> {
     stopped = true;
+    autoDelete.stop();
     shutdown.abort();
     prompts.clear();
     await panels.stop();
@@ -250,6 +254,7 @@ export function createAdminPanelHost<
       ],
       skip_entity_detection: true,
     }, { reply_markup: { inline_keyboard: [] } }, apiSignal)).catch(() => undefined);
+    autoDelete.schedule(msg.chat.id, msg.message_id, AUTO_CLEANUP_DELAY_MS);
   }
 
   return {

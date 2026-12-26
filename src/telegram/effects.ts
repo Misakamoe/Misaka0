@@ -8,6 +8,48 @@ import { menuCommands, menuLanguages } from './commands.js';
 
 export interface ApiHealth { recordApiError(code: string): void }
 
+export const AUTO_CLEANUP_DELAY_MS = 60_000;
+
+export class AutoDeleteQueue {
+  private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
+  private stopped = false;
+
+  constructor(private readonly remove: (chatId: number, messageId: number) => Promise<unknown>) {}
+
+  private key(chatId: number, messageId: number): string {
+    return `${chatId}:${messageId}`;
+  }
+
+  schedule(chatId: number, messageId: number | undefined, delayMs = AUTO_CLEANUP_DELAY_MS): void {
+    if (this.stopped || messageId === undefined || !Number.isSafeInteger(messageId) || messageId < 1) return;
+    const key = this.key(chatId, messageId);
+    const prev = this.timers.get(key);
+    if (prev) clearTimeout(prev);
+    const timer = setTimeout(() => {
+      this.timers.delete(key);
+      if (!this.stopped) void this.remove(chatId, messageId).catch(() => undefined);
+    }, delayMs);
+    timer.unref();
+    this.timers.set(key, timer);
+  }
+
+  cancel(chatId: number, messageId: number | undefined): void {
+    if (messageId === undefined) return;
+    const key = this.key(chatId, messageId);
+    const timer = this.timers.get(key);
+    if (timer) {
+      clearTimeout(timer);
+      this.timers.delete(key);
+    }
+  }
+
+  stop(): void {
+    this.stopped = true;
+    for (const timer of this.timers.values()) clearTimeout(timer);
+    this.timers.clear();
+  }
+}
+
 export function telegramSignal(signal: AbortSignal): AbortSignal & NonNullable<Parameters<Bot['api']['getMe']>[0]> {
   return signal as AbortSignal & NonNullable<Parameters<Bot['api']['getMe']>[0]>;
 }

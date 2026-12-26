@@ -663,6 +663,15 @@ const guestModuleIds = new Set(['rss', 'remind', 'weather', 'subconv']);
 export const ModulesPage = memo(function ModulesPage({ configure, restoreScrollY = 0, onScrollRestored, isAdmin = true }: { configure(id: string): void; restoreScrollY?: number; onScrollRestored?(): void; isAdmin?: boolean }) {
   const { t } = useTranslation();
   const { data, error, refresh } = useResource<ModuleMetadata[]>('/api/modules', moduleListSchema);
+  const [hasModerationGroups, setHasModerationGroups] = useState(false);
+  useEffect(() => {
+    if (isAdmin) { setHasModerationGroups(false); return; }
+    let cancelled = false;
+    void query<{ items: { id: number }[] }>('/api/me/moderation/groups')
+      .then(res => { if (!cancelled) setHasModerationGroups(res.items.length > 0); })
+      .catch(() => { if (!cancelled) setHasModerationGroups(false); });
+    return () => { cancelled = true; };
+  }, [isAdmin]);
   useEffect(() => {
     if (!data || restoreScrollY <= 0) return;
     const frame = requestAnimationFrame(() => {
@@ -672,7 +681,9 @@ export const ModulesPage = memo(function ModulesPage({ configure, restoreScrollY
     return () => cancelAnimationFrame(frame);
   }, [data, restoreScrollY, onScrollRestored]);
   if (!data) return <LoadingGate error={error} onRetry={refresh} />;
-  const visible = isAdmin ? data : data.filter(item => guestModuleIds.has(item.id));
+  const visible = isAdmin
+    ? data
+    : data.filter(item => guestModuleIds.has(item.id) || (item.id === 'moderation' && hasModerationGroups));
   if (!visible.length) return <div className="empty-state modules-empty"><span className="empty-mark" aria-hidden="true">[ ]</span><h2>{t('modules.empty')}</h2><p>{t('modules.emptyHelp')}</p></div>;
   const rank = (module: ModuleMetadata) => {
     const idx = moduleOrder.indexOf(module.id);

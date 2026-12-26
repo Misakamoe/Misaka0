@@ -48,6 +48,7 @@ const challengeSchema = z.strictObject({
   revision: time, accessRevision: time, answer: z.number().int().min(0).max(3), wrong: z.number().int().min(0).max(2),
   left: z.number().int().min(1).max(9), right: z.number().int().min(1).max(9), choices: z.array(z.number().int()).length(4),
   phase: z.enum(['sending', 'delivered', 'answered', 'done', 'invalid', 'unknown']), messageId: id.optional(),
+  mode: z.enum(['request', 'member']).optional(), userName: z.string().max(128).optional(),
 });
 const digestSchema = z.strictObject({
   id: key, chatId, revision: time, accessRevision: time, aiFingerprint: hash, start: time, end: time,

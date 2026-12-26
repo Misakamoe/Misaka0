@@ -9,6 +9,7 @@ export interface ModerationMember {
 }
 export interface ModerationActor {
   actorId: number; botId: number; chat: { id: number; type: 'private' | 'group' | 'supergroup' | 'channel'; threadId?: number };
+  anonymousSender?: { readonly chatId: number; readonly chatType: 'group' | 'supergroup' | 'channel'; readonly isGroupAdmin: boolean };
   language: Locale; signal: AbortSignal; deadline: number; invocationId: string;
 }
 export interface ModerationPhoto { fileId: string; uniqueId: string; size: number }
@@ -19,7 +20,7 @@ export interface ModerationMessage {
 }
 export interface ModerationTarget { chatId: number; threadId?: number }
 export type ModerationNotice =
-  | { kind: 'challenge'; id: string; left: number; right: number; choices: number[]; expiresAt: number; feedback?: 'wrong' }
+  | { kind: 'challenge'; id: string; left: number; right: number; choices: number[]; expiresAt: number; feedback?: 'wrong'; userName?: string }
   | { kind: 'report'; id: string; state: 'queued' | 'done' | 'uncertain' | 'failed' | 'duplicate'; verdict?: ModerationVerdict; receipt?: ModerationReceipt }
   | { kind: 'digest'; digest: ModerationDigest; start: number; end: number; analyzed: number; collected: number; incomplete: boolean; timeZone: string }
   | { kind: 'notice'; code: string };

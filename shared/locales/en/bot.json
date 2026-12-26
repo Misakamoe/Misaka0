@@ -25,7 +25,7 @@
     "back": "Back",
     "textOnly": "Plain text only.",
     "invalidInput": "Invalid input or over limit.",
-    "listPage": "Page {{page}} · {{total}} total",
+    "listPage": "{{total}} total",
     "emptyList": "No posts yet.",
     "view": "View",
     "edit": "Edit",
@@ -103,19 +103,19 @@
     "mail": "Manage mailboxes and inbox"
   },
   "help": {
-    "intro": "**御坂ゼロ**\n\nMisaka Network AI, RSS, FX, weather, sticker conversion, subconv, relay, Judgment moderation, Emby, image search, and reminders.\nUse /commands for the full list.",
-    "guestIntro": "**御坂ゼロ**\n\nMisaka Network AI, RSS, FX, weather, sticker conversion, subconv, image search, relay, and reminders.\nUse /commands for the full list.",
+    "intro": "**御坂ゼロ**\n\nMisaka Network AI, RSS, FX, weather, sticker conversion, subconv, mail, relay, Judgment moderation, Emby, image search, and reminders.\nUse /commands for the full list.",
     "table": "**Commands**\n\n| Feature | Commands |\n| --- | --- |\n| All commands | /commands |\n| Settings / WebUI | DM /settings, /webui |\n| Misaka Network AI | /ai, /chats, /memory, /tasks |\n| RSS / Remind | /rss, /remind |\n| FX / Weather | /rate, /weather, /forecast |\n| Stickers | Send a sticker or pack link in DM |\n| Subconv / Relay | DM /subconv, /contact |\n| Emby / Sauce | /emby, /sauce |\n| Judgment | Group /mod, /report, /warn, /mute |",
     "guestTable": "**Commands**\n\n| Feature | Commands |\n| --- | --- |\n| All commands | /commands |\n| Settings / WebUI | /settings, /webui |\n| Misaka Network AI | /ai, /chats, /memory, /tasks |\n| RSS / Remind | /rss, /remind |\n| FX / Weather | /rate, /weather, /forecast |\n| Stickers | Send a sticker or pack link |\n| Subconv / Relay | /subconv, /contact |\n| Image Search | /sauce |",
+    "groupTable": "**Commands**\n\n| Feature | Commands |\n| --- | --- |\n| All commands | /commands |\n| Settings / WebUI | DM /settings, /webui |\n| Misaka Network AI | /ai, /chats, /tasks (DM /memory) |\n| RSS / Remind | /remind (DM /rss) |\n| FX / Weather | /rate, /weather, /forecast |\n| Stickers | Send a sticker or pack link in DM |\n| Subconv / Relay | DM /subconv, /contact |\n| Emby / Sauce | /emby, /sauce |\n| Judgment | /report |",
     "details": "**Notes**\n\n- Common tools work directly in private chat; use /webui to manage data and settings.\n- Authorize a group with /addgroup first, then use /ai, @mention, or reply.",
     "guestDetails": "**Notes**\n\n- Common tools work directly in private chat; use /webui to manage your personal data.\n- Send /contact to reach the admin or request private AI access.",
     "groupDetails": "**Notes**\n\n- Use /ai, @mention, or reply directly in authorized groups.\n- Open DM for personal tools and use /webui to manage your personal data.",
-    "adminPrivate": "**Admin**\n\n/stats · /logs · /addgroup · /listgroups · /alias · /emby · /mail · /shuo",
+    "adminPrivate": "**Admin**\n\n/stats · /logs · /addgroup · /listgroups · /alias · /mail · /shuo",
     "adminGroup": "**Group setup**\n\nSend /addgroup to authorize this group, then open /mod.",
     "githubStar": "**GitHub**\n[Misakamoe/Misaka0](https://github.com/Misakamoe/Misaka0)"
   },
   "catalog": {
-    "heading": "Commands ({{total}}) {{page}}/{{pages}}"
+    "heading": "Commands ({{total}})"
   },
   "panels": {
     "previous": "◁",
@@ -127,7 +127,7 @@
     "reopen": "Reopen /{{command}}",
     "notice": "Notice"
   },
-  "start": "御坂ゼロ (Misaka0)\n\nOpen-source Telegram all-in-one assistant with Misaka Network AI, RSS, weather, exchange rates, sticker conversion, reminders, group moderation, Emby, and reverse image search\n\nUse /help for help · /commands for all commands",
+  "start": "御坂ゼロ (Misaka0)\n\nOpen-source Telegram all-in-one assistant with Misaka Network AI, RSS, weather, exchange rates, sticker conversion, mail, reminders, group moderation, Emby, and reverse image search\n\nUse /help for help · /commands for all commands",
   "githubStarButton": "GitHub",
   "remind": {
     "title": "⏰ Reminders",
@@ -471,15 +471,60 @@
   "moderation": {
     "title": "Judgment (Moderation)",
     "groupOnly": "Authorized supergroups only.",
-    "usage": "Admins: /mod, or reply with /warn, /mute [10m], /unmute, /kick, /ban, /unban, /pin, /unpin.\nMembers: reply with /report.",
-    "settingsHelp": "[General]\n/mod config — Show config\n/mod history — Recent actions\n/mod listening|rules|verification|reports|digest|cleanup on|off\n\n[Anti-spam]\n/mod keywords w1 & w2 | w3 (or clear)\n/mod block|allow domain.example (or clear)\n/mod exempt userId (or clear)\n/mod invites on|off\n\n[Digest & Language]\n/mod cutoff HH:mm\n/mod timezone Asia/Shanghai (or bot)\n/mod topic here|general\n/mod language zh-CN|zh-TW|en|ja (or bot)",
-    "settingsSummary": "Group {{chatId}} (v{{revision}})\nListening: {{listening}} · Rules: {{rules}}\nVerification: {{verification}} · AI Reports: {{reports}}\nDigest: {{digest}} · Cleanup: {{cleanup}}\nDigest time: {{time}} ({{zone}}) · Topic: {{topic}}\nKeywords: {{keywords}} · Blocked: {{blocked}} · Allowed: {{allowed}}\nPending: {{pending}} · Warnings: {{warnings}}",
+    "cmdUsage": {
+      "warn": "Reply with `/warn [reason]`, or use `/warn <userId> [reason]`.",
+      "unwarn": "Reply with `/unwarn`, or use `/unwarn <userId>`.",
+      "mute": "Reply with `/mute [duration]` (default 10m), or use `/mute <userId> 10m`.",
+      "unmute": "Reply with `/unmute`, or use `/unmute <userId>`.",
+      "kick": "Reply with `/kick [reason]`, or use `/kick <userId>`.",
+      "ban": "Reply with `/ban [reason]`, or use `/ban <userId>`.",
+      "unban": "Reply with `/unban`, or use `/unban <userId>`.",
+      "pin": "Reply to a message with `/pin`.",
+      "unpin": "Reply to a message with `/unpin`."
+    },
+    "helpView": {
+      "title": "Judgment · Quick Commands",
+      "cmdMod": "Open interactive moderation panel (all toggles & rules)",
+      "cmdWarn": "Warn, list, or revoke warnings (reply or pass user ID)",
+      "cmdMute": "Mute or unmute a member (default 10m)",
+      "cmdBan": "Kick, ban, or unban a member",
+      "cmdPin": "Reply to pin or unpin a message",
+      "cmdReport": "Members reply to spam to report (requires AI Reports)",
+      "footer": "Join verification supports both direct joins and join requests; also configurable in DM /webui."
+    },
+    "sub": {
+      "rules": "Anti-Spam Rules",
+      "digest": "More Settings",
+      "history": "Recent Log",
+      "invites": "Block Invites",
+      "keywords": "Keywords",
+      "blockedDomains": "Blocked Domains",
+      "allowedDomains": "Allowed Domains",
+      "exemptUsers": "Exempt Users",
+      "digestTime": "Digest Time",
+      "digestTimeZone": "Timezone",
+      "digestTopic": "Digest Topic",
+      "currentTopic": "Current Topic",
+      "verifyTimeout": "Join Verify Timeout",
+      "language": "Group Language",
+      "clear": "Clear"
+    },
+    "prompts": {
+      "keywords": "Reply to this message with keyword groups (one per line; combine terms with &):",
+      "blockedDomains": "Reply to this message with blocked domains (space or newline separated):",
+      "allowedDomains": "Reply to this message with allowed domains (space or newline separated):",
+      "exemptUsers": "Reply to this message with exempt user IDs (space or newline separated):",
+      "digestTime": "Reply to this message with daily digest time (24h HH:mm, e.g. 23:00):",
+      "digestTimeZone": "Reply to this message with an IANA timezone (e.g. Asia/Shanghai), or tap Clear for default:"
+    },
+    "settingsSummary": "Group {{chatId}} (v{{revision}})\nListening: {{listening}} · Rules: {{rules}}\nVerification: {{verification}} · AI Reports: {{reports}}\nDigest: {{digest}} · Cleanup: {{cleanup}}\nAuto-unpin: {{autoUnpin}}\nDigest time: {{time}} ({{zone}}) · Topic: {{topic}}\nKeywords: {{keywords}} · Blocked: {{blocked}} · Allowed: {{allowed}}\nPending: {{pending}} · Warnings: {{warnings}}",
     "listening": "Listening",
     "rules": "Rules",
     "verification": "Verification",
     "reports": "AI Reports",
     "digest": "Daily Digest",
     "cleanup": "Cleanup",
+    "autoUnpin": "Auto-unpin",
     "on": "On",
     "off": "Off",
     "general": "Default",
@@ -543,8 +588,34 @@
       "pin": "Pin",
       "unpin": "Unpin"
     },
-    "fieldRulesStats": "Keywords / Block / Allow",
-    "fieldPendingWarnings": "Pending / Warnings"
+    "doneOperations": {
+      "warn": "⚠️ Warned",
+      "unwarn": "✅ Warning revoked",
+      "mute": "🔇 Muted",
+      "unmute": "🔊 Unmuted",
+      "kick": "🚪 Kicked",
+      "ban": "🚫 Banned",
+      "unban": "✅ Unbanned",
+      "pin": "📌 Message pinned",
+      "unpin": "📌 Message unpinned"
+    },
+    "warnCount": "{{count}} active",
+    "errors": {
+      "botNotAdmin": "Permission denied: please promote 御坂ゼロ to group administrator first.",
+      "botMissingRights": "Permission denied: 御坂ゼロ is missing group admin rights ({{rights}}).",
+      "actorNotAdmin": "Permission denied: only group administrators can perform this action.",
+      "actorMissingRights": "Permission denied: you are missing required admin rights ({{rights}}).",
+      "reportsDisabled": "AI Reports is disabled in this group. Enable it in /mod first.",
+      "targetProtected": "Cannot apply this action to group admins, superadmins, or bots.",
+      "targetExempt": "This member is exempt from moderation rules."
+    },
+    "rights": {
+      "can_delete_messages": "delete messages",
+      "can_restrict_members": "restrict members",
+      "can_invite_users": "invite users",
+      "can_pin_messages": "pin messages",
+      "can_change_info": "change group info"
+    }
   },
   "table": {
     "command": "Command",
@@ -645,7 +716,6 @@
     "day": "{{date}} · {{condition}}\n🌡️ {{min}} ~ {{max}} °C\n🌧️ Rain: {{rain}} mm · ☔ {{probability}}%",
     "source": "Source: {{source}} · {{at}}",
     "missing": "--",
-    "model": "Model estimate",
     "fallback": "Primary source unavailable; using fallback.",
     "now": "Current",
     "forecast": "Forecast",
@@ -749,7 +819,7 @@
     "sessionEnded": "This conversation has ended and can no longer be replied to.",
     "sessionEndedVisitor": "This conversation has ended. Send /contact to start a new request.",
     "active": "Connected. Send messages directly (auto-ends after 10m idle).",
-    "deliveryUnknown": "Delivery uncertain; check if received.",
+    "deliveryUnknown": "Delivery uncertain.",
     "unsupported": "Message type not supported by relay.",
     "expired": "Panel expired.",
     "newRequest": "New relay contact request",
@@ -776,7 +846,7 @@
   },
   "subconv": {
     "title": "Subconv",
-    "summary": "Backend: {{backend}}\nTarget: {{target}}\nPreset: {{preset}}\nSources: {{count}} · Custom: {{custom}}",
+    "summary": "Backend: {{backend}}\nTarget: {{target}}\nPreset: {{preset}}\nLinks: {{count}} · Custom: {{custom}}",
     "empty": "None",
     "customPreset": "Custom",
     "set": "Set",
@@ -794,12 +864,13 @@
     "copyHint": "Tap the code block above to copy.",
     "cancelled": "Cancelled.",
     "expired": "Panel expired.",
-    "result": "Sources: {{count}} · Target: {{target}}\nBackend: {{backend}}",
+    "result": "Links: {{count}} · Target: {{target}}\nBackend: {{backend}}",
     "input": "Send {{field}}:",
-    "inputHint": "Send one item per line (custom params as name=value)",
+    "sourceHint": "One per line; supports http(s) subscriptions and common proxy node links.",
+    "customParamsHint": "One per line in name=value format.",
     "invalidInput": "Invalid {{field}}.",
     "fields": {
-      "source": "sources",
+      "source": "subscription links",
       "backend": "backend URL",
       "remoteConfig": "remote config URL",
       "include": "include filter",
@@ -909,6 +980,7 @@
     "changed": "Aliases changed; refresh and retry."
   },
   "cancelled": "Cancelled.",
+  "awaitingReply": "Reply to this message with your input.",
   "privateOnly": "Private chat only.",
   "unknownCommand": "Unknown command. Send /help for commands.",
   "unknownCommandSuggestion": "Unknown command. Did you mean {{commands}}?",
@@ -920,6 +992,7 @@
   "groups": {
     "usage": "In a group: send /addgroup to authorize this group\nPrivate chat: `/addgroup -1001234567890`",
     "waiting": "Group not authorized; admin notified.",
+    "notEnabled": "This group is not enabled yet. Please ask an admin to enable it.",
     "adminGuide": "Group not authorized. Send /addgroup or /addgroup@{{username}}.",
     "approval": "Group authorization request\nTitle: {{title}}\nID: {{chatId}}",
     "authorized": "Group authorized. Send /help for commands.",
@@ -927,7 +1000,7 @@
     "authorizeReceipt": "Group {{chatId}} authorized (changed: {{changed}} · notified: {{notified}}).",
     "revokeReceipt": "Group {{chatId}} revoked (changed: {{changed}} · notified: {{notified}} · left: {{left}}).",
     "empty": "No authorized groups or channels",
-    "heading": "Authorized Chats ({{total}}) {{page}}/{{pages}}",
+    "heading": "Authorized Chats ({{total}})",
     "row": "[{{type}}] {{title}}\nID: {{chatId}} · Authorized {{at}} · Present: {{present}}",
     "presentYes": "Joined",
     "presentNo": "Left",
@@ -948,7 +1021,7 @@
   },
   "webui": {
     "disabled": "Web Console is disabled.",
-    "intro": "Open Web Console (admin only):",
+    "intro": "Open Web Console:",
     "miniapp": "Open Mini App",
     "browser": "Open in Browser"
   },

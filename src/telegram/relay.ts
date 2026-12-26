@@ -8,7 +8,7 @@ import type { ConfigurationService } from '../configuration.js';
 import { AppError, safeError, throwIfAborted } from '../errors.js';
 import { translator } from '../i18n.js';
 import { RelayTransportError, type RelayService, type RelayTransport } from '../modules/relay.js';
-import { telegramCall, telegramSignal } from './effects.js';
+import { AUTO_CLEANUP_DELAY_MS, AutoDeleteQueue, telegramCall, telegramSignal } from './effects.js';
 import { PanelStore, type Panel } from './panels.js';
 import { noticeBlock, richInlineText, richTable } from './rich.js';
 import { messageTopicId, sessionKey } from './session.js';
@@ -171,6 +171,7 @@ export function createRelayTelegramAdapter(bot: Bot, deps: Dependencies) {
   const cancelRuns = new Map<number, Promise<string | undefined>>();
   let stopped = false;
   const call = <T>(work: () => Promise<T>) => telegramCall(deps.health, signal, work);
+  const autoDelete = new AutoDeleteQueue((chatId, messageId) => call(() => bot.api.deleteMessage(chatId, messageId, signal)));
   const message = (ctx: Context) => ctx.update.message ?? ctx.callbackQuery?.message;
   const eligible = (ctx: Context) => Boolean(deps.relay && sessionKey(ctx) && message(ctx)?.chat.type === 'private' && message(ctx)?.chat.id === ctx.from?.id);
   function context(ctx: Context, phase = ''): InvocationContext {
@@ -212,6 +213,7 @@ export function createRelayTelegramAdapter(bot: Bot, deps: Dependencies) {
         skip_entity_detection: !hasCommand, blocks: [noticeBlock(noticeText, t('bot:panels.notice')),
           { type: 'buttons', buttons: [homeButton(panel.value.owner, panel.binding.language)] }],
       }, {}, signal));
+      if (reason !== 'used') autoDelete.schedule(panel.binding.chatId, panel.messageId!, AUTO_CLEANUP_DELAY_MS);
     } catch {}
   } });
   async function execute<T>(ctx: Context, id: string, input: unknown, phase = id): Promise<T> {
@@ -538,7 +540,11 @@ export function createRelayTelegramAdapter(bot: Bot, deps: Dependencies) {
       const invocation = context(ctx); const input = message(ctx)!;
       if (input.from?.id !== ctx.me.id) throw new AppError('FORBIDDEN');
       const data = ctx.callbackQuery?.data ?? '';
-      if (data === 'rh:o' || data === 'rh:v') { await show(ctx, data === 'rh:o', { editMessageId: input.message_id }); return; }
+      if (data === 'rh:o' || data === 'rh:v') {
+        autoDelete.cancel(input.chat.id, input.message_id);
+        await show(ctx, data === 'rh:o', { editMessageId: input.message_id });
+        return;
+      }
       const visitorRead = /^rv:([a-f0-9]{24})$/.exec(data);
       if (visitorRead) {
         await show(ctx, false, { contact: visitorRead[1]!, editMessageId: input.message_id }); return;
@@ -716,7 +722,7 @@ export function createRelayTelegramAdapter(bot: Bot, deps: Dependencies) {
       return run;
     },
     async stop(): Promise<void> {
-      stopped = true; shutdown.abort(); albums.clear(); cancelRuns.clear();
+      stopped = true; autoDelete.stop(); shutdown.abort(); albums.clear(); cancelRuns.clear();
       await panels.stop(); await Promise.allSettled([...tasks]);
     },
   };

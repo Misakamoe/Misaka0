@@ -8,7 +8,7 @@ import type { ConfigurationService } from '../configuration.js';
 import { AppError, safeError } from '../errors.js';
 import { translator } from '../i18n.js';
 import type { RemindTransport } from '../modules/remind.js';
-import { telegramCall, telegramSignal } from './effects.js';
+import { AUTO_CLEANUP_DELAY_MS, AutoDeleteQueue, telegramCall, telegramSignal } from './effects.js';
 import { PanelStore, type Panel, type PanelBinding } from './panels.js';
 import { noticeBlock, richInlineText, richTable, usageContent } from './rich.js';
 import { anonymousSenderOf, effectiveActorId, isAnonymousActorId, messageTopicId, sessionKey, type RemindInputField, type SessionStore } from './session.js';
@@ -112,6 +112,7 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
   const apiSignal = telegramSignal(signal);
   const prompts = new Map<string, number>();
   const call = <T>(work: () => Promise<T>): Promise<T> => telegramCall(deps.health, signal, work);
+  const autoDelete = new AutoDeleteQueue((chatId, messageId) => call(() => bot.api.deleteMessage(chatId, messageId, apiSignal)));
   const threadOpt = (threadId?: number) => threadId === undefined ? {} : { message_thread_id: threadId };
   const sendText = (chatId: number, threadId: number | undefined, text: string, replyTo?: number) =>
     call(() => bot.api.sendMessage(chatId, text, {
@@ -133,6 +134,7 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
         ],
         skip_entity_detection: true,
       }, {}, apiSignal)).catch(() => undefined);
+      if (reason !== 'used') autoDelete.schedule(panel.binding.chatId, panel.messageId!, AUTO_CLEANUP_DELAY_MS);
     },
   });
 
@@ -205,7 +207,6 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
     let hasCommand = false;
     if (v.screen === 'list') {
       title(t('bot:remind.title'));
-      if (v.notice) blocks.push(noticeBlock(v.notice, t('bot:panels.notice')));
       const list = v.list;
       if (!list?.items.length) {
         const empty = richInlineText(t('bot:remind.empty'));
@@ -213,17 +214,18 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
         blocks.push({ type: 'paragraph', text: empty.nodes });
       } else {
         blocks.push(richTable([t('bot:table.content'), t('bot:table.schedule'), t('bot:table.next')], list.items.map(item => {
-          const icon = item.state === 'active' ? '•' : item.state === 'paused' ? '‖' : item.state === 'unknown' ? '!' : '✓';
+          const icon = item.state === 'active' ? '●' : item.state === 'paused' ? '⏸' : item.state === 'unknown' ? '!' : '✓';
           const zone = 'timeZone' in item.schedule ? item.schedule.timeZone : tz;
           const nextText = item.nextAt ? formatDateTime(item.nextAt, panel.binding.language, zone, { showZone: true }) : t(`bot:remind.state.${item.state}`);
           return [`${icon} ${item.text}`, itemScheduleLabel(t, item.schedule), nextText];
         })));
       }
+      if (v.notice) blocks.push(noticeBlock(v.notice, t('bot:panels.notice')));
       const rows: RichMessageButton[][] = [[{ ...btn(t('bot:remind.newButton'), 'new'), style: 'success' }]];
       for (const item of list?.items ?? []) {
         const short = Array.from(item.text).slice(0, 14).join('');
         rows.push([
-          ...(item.state === 'completed' || item.state === 'unknown' && item.schedule.kind === 'once' ? [] : [btn(`${item.state === 'active' ? '‖' : '▷'} ${short}`, `tg:${item.id}:${item.revision}`)]),
+          ...(item.state === 'completed' || item.state === 'unknown' && item.schedule.kind === 'once' ? [] : [btn(`${item.state === 'active' ? '⏸' : '▶'} ${short}`, `tg:${item.id}:${item.revision}`)]),
           { ...btn(t('bot:remind.deleteButton'), `dl:${item.id}:${item.revision}`), style: 'danger' },
         ]);
       }
@@ -417,6 +419,7 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
     const message = ctx.callbackQuery?.message;
     if (!raw || !message) return;
     if (raw === 'rm:open') {
+      if (message) autoDelete.cancel(message.chat.id, message.message_id);
       if (message.from?.id !== ctx.me.id) return;
       const inv = invocation(ctx);
       const list = unwrap(await deps.executor.execute<RemindList>(inv, 'remind.list', { page: 0 }));
@@ -433,16 +436,17 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
       const t = translator(inv.language);
       if (!id) return;
       if (action === 'ok') {
-        const res = await deps.executor.execute(inv, 'remind.acknowledge', { id }).catch(() => undefined);
+        const res = await deps.executor.execute<{ deleted: boolean; text?: string }>(inv, 'remind.acknowledge', { id }).catch(() => undefined);
         if (!res || res.status !== 'succeeded') return;
-        const body = ('text' in message && typeof message.text === 'string' && message.text.trim())
-          ? message.text.trim()
-          : t('bot:remind.firedTitle');
+        const itemText = res.data.text?.trim()
+          || ('text' in message && typeof message.text === 'string' ? message.text.trim() : '');
+        const blocks: InputRichMessage['blocks'] = [
+          { type: 'paragraph', text: { type: 'bold', text: t('bot:remind.firedTitle') } },
+          ...(itemText ? [{ type: 'paragraph' as const, text: itemText }] : []),
+          { type: 'footer', text: `✓ ${t('bot:remind.acknowledge')}` },
+        ];
         await call(() => bot.api.editMessageText(message.chat.id, message.message_id, {
-          blocks: [
-            { type: 'paragraph', text: body },
-            { type: 'paragraph', text: `✓ ${t('bot:remind.acknowledge')}` },
-          ],
+          blocks,
           skip_entity_detection: true,
         }, {}, apiSignal)).catch(() => undefined);
         return;
@@ -453,7 +457,12 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
         const snoozed = unwrap(await deps.executor.execute<RemindView>(inv, 'remind.snooze', { id, minutes }));
         const notice = t('bot:remind.snoozedNotice', { minutes, nextAt: snoozed.nextAt ? formatDateTime(snoozed.nextAt, inv.language, resolveBotTimeZone()) : '' });
         await call(() => bot.api.editMessageText(message.chat.id, message.message_id, {
-          blocks: [{ type: 'paragraph', text: `${t('bot:remind.firedTitle')}\n${snoozed.text}\n\n${notice}` }], skip_entity_detection: true,
+          blocks: [
+            { type: 'paragraph', text: { type: 'bold', text: t('bot:remind.firedTitle') } },
+            { type: 'paragraph', text: snoozed.text },
+            { type: 'footer', text: notice },
+          ],
+          skip_entity_detection: true,
         }, {}, apiSignal)).catch(() => undefined);
       } catch (error) {
         await sendText(inv.chat.id, inv.chat.threadId, t(`common:errors.${safeError(error).code}`)).catch(() => undefined);
@@ -524,7 +533,15 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
         await finalizeCreate(ctx, panel, presets[Number(args[0])]!);
       }
     } catch (error) {
-      panel.value.notice = t(`common:errors.${safeError(error).code}`);
+      const code = safeError(error).code;
+      const notice = code === 'NOT_FOUND' || code === 'CONFLICT'
+        ? t('bot:panels.updated')
+        : t(`common:errors.${code}`);
+      if (panel.value.screen === 'list' && (code === 'NOT_FOUND' || code === 'CONFLICT')) {
+        await refreshList(inv, panel, panel.value.page, notice).catch(() => undefined);
+        return;
+      }
+      panel.value.notice = notice;
       await render(panel).catch(() => undefined);
     }
   }
@@ -563,7 +580,7 @@ export function createRemindTelegramAdapter(bot: Bot, deps: RemindTelegramDepend
     await panels.closeOwned(key, 'cancelled');
   }
 
-  async function stop(): Promise<void> { shutdown.abort(); await panels.stop(); }
+  async function stop(): Promise<void> { autoDelete.stop(); shutdown.abort(); await panels.stop(); }
 
   return { command, isCallback, acknowledge, callback, input, cancel, stop };
 }

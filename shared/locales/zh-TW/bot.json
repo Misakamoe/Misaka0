@@ -25,7 +25,7 @@
     "back": "返回",
     "textOnly": "僅支援純文字輸入",
     "invalidInput": "格式有誤或超出限制，請重試",
-    "listPage": "第 {{page}} 頁 · 共 {{total}} 筆",
+    "listPage": "共 {{total}} 筆",
     "emptyList": "暫無動態紀錄",
     "view": "檢視",
     "edit": "編輯",
@@ -103,19 +103,19 @@
     "mail": "管理信箱與收件匣"
   },
   "help": {
-    "intro": "**御坂ゼロ**\n\n內建御坂網路 AI、RSS、匯率、天氣、貼紙轉碼、訂閱轉換、訊息中繼、風紀委員（群管理）、Emby、以圖搜圖與定時提醒\n傳送 /commands 檢視全部指令",
-    "guestIntro": "**御坂ゼロ**\n\n內建御坂網路 AI、RSS、匯率、天氣、貼紙轉碼、訂閱轉換、以圖搜圖、訊息中繼與定時提醒\n傳送 /commands 檢視全部指令",
+    "intro": "**御坂ゼロ**\n\n內建御坂網路 AI、RSS、匯率、天氣、貼紙轉碼、訂閱轉換、信箱、訊息中繼、風紀委員（群管理）、Emby、以圖搜圖與定時提醒\n傳送 /commands 檢視全部指令",
     "table": "**常用指令**\n\n| 功能 | 指令 |\n| --- | --- |\n| 全部指令 | /commands |\n| 語言 / 終端 | 私聊 /settings、/webui |\n| 御坂網路 AI | /ai、/chats、/memory、/tasks |\n| RSS / 提醒 | /rss、/remind |\n| 匯率 / 天氣 | /rate、/weather、/forecast |\n| 貼紙轉碼 | 私聊傳送貼紙或貼紙包連結 |\n| 訂閱 / 聯絡 | 私聊 /subconv、/contact |\n| 影音 / 識圖 | /emby、/sauce |\n| 風紀委員 | 群內 /mod、/report、/warn、/mute |",
     "guestTable": "**常用指令**\n\n| 功能 | 指令 |\n| --- | --- |\n| 全部指令 | /commands |\n| 設定 / 終端 | /settings、/webui |\n| 御坂網路 AI | /ai、/chats、/memory、/tasks |\n| RSS / 提醒 | /rss、/remind |\n| 匯率 / 天氣 | /rate、/weather、/forecast |\n| 貼紙轉碼 | 傳送貼紙或貼紙包連結 |\n| 訂閱 / 聯絡 | /subconv、/contact |\n| 以圖搜圖 | /sauce |",
+    "groupTable": "**常用指令**\n\n| 功能 | 指令 |\n| --- | --- |\n| 全部指令 | /commands |\n| 語言 / 終端 | 私聊 /settings、/webui |\n| 御坂網路 AI | /ai、/chats、/tasks（私聊 /memory） |\n| RSS / 提醒 | /remind（私聊 /rss） |\n| 匯率 / 天氣 | /rate、/weather、/forecast |\n| 貼紙轉碼 | 私聊傳送貼紙或貼紙包連結 |\n| 訂閱 / 聯絡 | 私聊 /subconv、/contact |\n| 影音 / 識圖 | /emby、/sauce |\n| 風紀委員 | /report |",
     "details": "**說明**\n\n- 私聊可直接使用常用工具，可透過 /webui 管理個人資料與系統設定\n- 群聊需先傳送 /addgroup 授權，之後可用 /ai、@提及或回覆觸發對話",
     "guestDetails": "**說明**\n\n- 私聊可直接使用常用工具，可透過 /webui 管理個人資料\n- 如需開通 AI 私聊權限或聯絡管理員，請傳送 /contact",
     "groupDetails": "**說明**\n\n- 群內可直接用 /ai、@提及或回覆觸發對話\n- 私聊可使用更多個人工具並透過 /webui 管理個人資料",
-    "adminPrivate": "**管理員指令**\n\n/stats · /logs · /addgroup · /listgroups · /alias · /emby · /mail · /shuo",
+    "adminPrivate": "**管理員指令**\n\n/stats · /logs · /addgroup · /listgroups · /alias · /mail · /shuo",
     "adminGroup": "**群組授權**\n\n傳送 /addgroup 授權本群後，即可使用 /mod 開啟風紀委員面板",
     "githubStar": "**GitHub**\n[Misakamoe/Misaka0](https://github.com/Misakamoe/Misaka0)"
   },
   "catalog": {
-    "heading": "指令列表（{{total}}） {{page}}/{{pages}}"
+    "heading": "指令列表（{{total}}）"
   },
   "panels": {
     "previous": "◁",
@@ -127,7 +127,7 @@
     "reopen": "重新開啟 /{{command}}",
     "notice": "提示"
   },
-  "start": "御坂ゼロ（Misaka0）\n\n開源 Telegram 多功能助手，整合御坂網路 AI、RSS、天氣、匯率、貼圖轉碼、定時提醒、風紀委員（群管理）、Emby 與以圖搜圖等模組\n\n傳送 /help 查看說明 · /commands 全部指令",
+  "start": "御坂ゼロ（Misaka0）\n\n開源 Telegram 多功能助手，整合御坂網路 AI、RSS、天氣、匯率、貼圖轉碼、信箱、定時提醒、風紀委員（群管理）、Emby 與以圖搜圖等模組\n\n傳送 /help 查看說明 · /commands 全部指令",
   "githubStarButton": "GitHub",
   "remind": {
     "title": "⏰ 定時提醒",
@@ -471,19 +471,64 @@
   "moderation": {
     "title": "風紀委員（群管理）",
     "groupOnly": "僅限已授權的超級群使用",
-    "usage": "群管可發 /mod 開啟面板；回覆訊息可發 /warn、/mute [10m]、/unmute、/kick、/ban、/unban、/pin、/unpin\n成員可回覆廣告發 /report 檢舉",
-    "settingsHelp": "【基礎開關】\n/mod config — 檢視設定\n/mod history — 處分紀錄\n/mod listening|rules|verification|reports|digest|cleanup on|off\n\n【反廣告規則】\n/mod keywords 詞1 & 詞2 | 詞3（或 clear）\n/mod block|allow domain.example（或 clear）\n/mod exempt 使用者ID（或 clear）\n/mod invites on|off\n\n【摘要與語言】\n/mod cutoff HH:mm\n/mod timezone Asia/Shanghai（或 bot）\n/mod topic here|general\n/mod language zh-CN|zh-TW|en|ja（或 bot）",
-    "settingsSummary": "群 {{chatId}}（v{{revision}}）\n監聽：{{listening}} · 規則過濾：{{rules}}\n入群驗證：{{verification}} · AI 檢舉審核：{{reports}}\n每日摘要：{{digest}} · 清理服務訊息：{{cleanup}}\n摘要時間：{{time}}（{{zone}}）· 話題：{{topic}}\n關鍵詞組：{{keywords}} · 攔截網域：{{blocked}} · 白名單：{{allowed}}\n待審事件：{{pending}} · 有效警告：{{warnings}}",
+    "cmdUsage": {
+      "warn": "回覆目標訊息傳送 `/warn [原因]`，或 `/warn <使用者ID> [原因]`",
+      "unwarn": "回覆目標訊息傳送 `/unwarn`，或 `/unwarn <使用者ID>`",
+      "mute": "回覆目標訊息傳送 `/mute [時長]`（預設 10m），或 `/mute <使用者ID> 10m`",
+      "unmute": "回覆目標訊息傳送 `/unmute`，或 `/unmute <使用者ID>`",
+      "kick": "回覆目標訊息傳送 `/kick [原因]`，或 `/kick <使用者ID>`",
+      "ban": "回覆目標訊息傳送 `/ban [原因]`，或 `/ban <使用者ID>`",
+      "unban": "回覆目標訊息傳送 `/unban`，或 `/unban <使用者ID>`",
+      "pin": "回覆目標訊息傳送 `/pin` 置頂訊息",
+      "unpin": "回覆目標訊息傳送 `/unpin` 取消置頂"
+    },
+    "helpView": {
+      "title": "風紀委員 · 快捷指令",
+      "cmdMod": "開啟按鈕管理面板（所有開關與規則皆在面板中設定）",
+      "cmdWarn": "警告、查看或撤銷警告（回覆訊息或附使用者 ID）",
+      "cmdMute": "禁言或解除禁言（預設 10m）",
+      "cmdBan": "移出、封鎖或解封成員",
+      "cmdPin": "回覆訊息置頂或取消置頂",
+      "cmdReport": "群成員回覆廣告檢舉（需開啟 AI 檢舉審核）",
+      "footer": "入群驗證同時支援直接入群與審批入群；也可私聊 /webui 在網頁端設定"
+    },
+    "sub": {
+      "rules": "反廣告規則",
+      "digest": "更多設定",
+      "history": "近期紀錄",
+      "invites": "攔截邀請連結",
+      "keywords": "關鍵詞過濾",
+      "blockedDomains": "攔截網域",
+      "allowedDomains": "白名單網域",
+      "exemptUsers": "豁免使用者",
+      "digestTime": "摘要時間",
+      "digestTimeZone": "摘要時區",
+      "digestTopic": "摘要話題",
+      "currentTopic": "目前話題",
+      "verifyTimeout": "入群驗證逾時",
+      "language": "群語言",
+      "clear": "清空"
+    },
+    "prompts": {
+      "keywords": "請回覆本訊息傳送關鍵詞組（每行一組，同組多詞以 & 連接）：",
+      "blockedDomains": "請回覆本訊息傳送要攔截的網域（多個以空格或換行分隔）：",
+      "allowedDomains": "請回覆本訊息傳送白名單網域（多個以空格或換行分隔）：",
+      "exemptUsers": "請回覆本訊息傳送豁免使用者 ID（多個以空格或換行分隔）：",
+      "digestTime": "請回覆本訊息傳送每日摘要時間（24 小時制 HH:mm，如 23:00）：",
+      "digestTimeZone": "請回覆本訊息傳送 IANA 時區（如 Asia/Shanghai），點擊下方清空恢復預設："
+    },
+    "settingsSummary": "群 {{chatId}}（v{{revision}}）\n監聽：{{listening}} · 規則過濾：{{rules}}\n入群驗證：{{verification}} · AI 檢舉審核：{{reports}}\n每日摘要：{{digest}} · 清理服務訊息：{{cleanup}}\n自動取消置頂：{{autoUnpin}}\n摘要時間：{{time}}（{{zone}}）· 話題：{{topic}}\n關鍵詞組：{{keywords}} · 攔截網域：{{blocked}} · 白名單：{{allowed}}\n待審事件：{{pending}} · 有效警告：{{warnings}}",
     "listening": "訊息監聽",
     "rules": "規則過濾",
     "verification": "入群驗證",
     "reports": "AI 檢舉審核",
     "digest": "每日摘要",
     "cleanup": "清理服務訊息",
+    "autoUnpin": "自動取消置頂",
     "on": "開啟",
     "off": "關閉",
     "general": "預設",
-    "help": "指令說明",
+    "help": "快捷指令",
     "resume": "恢復自動管理",
     "paused": "自動群管已暫停，檢查後可點擊恢復",
     "confirmSettings": "確認儲存群管設定？",
@@ -543,8 +588,34 @@
       "pin": "置頂",
       "unpin": "取消置頂"
     },
-    "fieldRulesStats": "關鍵字 / 攔截 / 白名單",
-    "fieldPendingWarnings": "待審 / 警告"
+    "doneOperations": {
+      "warn": "⚠️ 已警告",
+      "unwarn": "✅ 已撤銷警告",
+      "mute": "🔇 已禁言",
+      "unmute": "🔊 已解除禁言",
+      "kick": "🚪 已移出群組",
+      "ban": "🚫 已封鎖",
+      "unban": "✅ 已解除封鎖",
+      "pin": "📌 已置頂訊息",
+      "unpin": "📌 已取消置頂"
+    },
+    "warnCount": "累計 {{count}} 次",
+    "errors": {
+      "botNotAdmin": "權限不足：請先將御坂ゼロ設為本群管理員",
+      "botMissingRights": "權限不足：御坂ゼロ缺少群管權限（{{rights}}）",
+      "actorNotAdmin": "權限不足：僅群管理員可執行此操作",
+      "actorMissingRights": "權限不足：您缺少所需群管權限（{{rights}}）",
+      "reportsDisabled": "本群未開啟 AI 檢舉審核，請先在 /mod 中開啟",
+      "targetProtected": "無法對群管理員、超管或機器人執行此操作",
+      "targetExempt": "該成員在規則豁免名單中，無法檢舉"
+    },
+    "rights": {
+      "can_delete_messages": "刪除訊息",
+      "can_restrict_members": "封禁/禁言成員",
+      "can_invite_users": "邀請使用者",
+      "can_pin_messages": "置頂訊息",
+      "can_change_info": "修改群資訊"
+    }
   },
   "table": {
     "command": "指令",
@@ -645,7 +716,6 @@
     "day": "{{date}} · {{condition}}\n🌡️ {{min}} ~ {{max}} °C\n🌧️ 降水：{{rain}} mm · ☔ {{probability}}%",
     "source": "來源：{{source}} · {{at}}",
     "missing": "--",
-    "model": "模型估算資料",
     "fallback": "主資料來源暫不可用，已切換備用源",
     "now": "即時天氣",
     "forecast": "未來預報",
@@ -749,7 +819,7 @@
     "sessionEnded": "該對話已結束，無法繼續回覆",
     "sessionEndedVisitor": "該對話已結束，發 /contact 可重新發起聯絡",
     "active": "已接通，直接發訊息即可轉達（10 分鐘無訊息自動結束）",
-    "deliveryUnknown": "轉達結果未確認，請先核實對方是否收到",
+    "deliveryUnknown": "轉達結果未確認",
     "unsupported": "暫不支援轉發此類訊息",
     "expired": "面板已過期",
     "newRequest": "收到新的中繼聯絡申請",
@@ -776,12 +846,12 @@
   },
   "subconv": {
     "title": "訂閱轉換",
-    "summary": "後端：{{backend}}\n目標：{{target}}\n預設：{{preset}}\n來源：{{count}} 項 · 自訂參數：{{custom}} 項",
+    "summary": "後端：{{backend}}\n目標：{{target}}\n預設：{{preset}}\n連結：{{count}} 項 · 自訂參數：{{custom}} 項",
     "empty": "未設定",
     "customPreset": "自訂",
     "set": "已設定",
     "unset": "未設定",
-    "scvUnknown": "自訂 scv 參數無法識別，請核實後端行為",
+    "scvUnknown": "自訂 scv 參數無法識別",
     "targets": "目標用戶端",
     "presets": "規則預設",
     "options": "選項",
@@ -794,12 +864,13 @@
     "copyHint": "點擊上方程式碼區塊複製連結",
     "cancelled": "已取消",
     "expired": "面板已過期",
-    "result": "來源：{{count}} 項 · 目標：{{target}}\n後端：{{backend}}",
+    "result": "連結：{{count}} 項 · 目標：{{target}}\n後端：{{backend}}",
     "input": "請傳送{{field}}：",
-    "inputHint": "多項請每行一條（自訂參數用 name=value）",
+    "sourceHint": "多條請每行一條，支援 http(s) 訂閱及常見節點連結",
+    "customParamsHint": "每行一條，格式：name=value",
     "invalidInput": "{{field}}格式無效或超出限制，請重試",
     "fields": {
-      "source": "訂閱來源",
+      "source": "訂閱連結",
       "backend": "轉換後端",
       "remoteConfig": "遠端設定 URL",
       "include": "包含篩選",
@@ -909,6 +980,7 @@
     "changed": "別名已更新，請重新整理重試"
   },
   "cancelled": "已取消",
+  "awaitingReply": "請回覆本訊息傳送內容",
   "privateOnly": "僅限私聊使用",
   "unknownCommand": "未識別的指令，傳送 /help 檢視說明",
   "unknownCommandSuggestion": "未識別的指令，你是否想輸入 {{commands}}？",
@@ -920,6 +992,7 @@
   "groups": {
     "usage": "群內：直接傳送 /addgroup 授權本群\n私聊：`/addgroup -1001234567890`",
     "waiting": "該群未授權，已通知管理員審核",
+    "notEnabled": "本群未開啟服務，請聯絡管理員啟用",
     "adminGuide": "該群未授權，傳送 /addgroup 或 /addgroup@{{username}} 啟用",
     "approval": "群組授權申請\n群名：{{title}}\n群 ID：{{chatId}}",
     "authorized": "本群已獲授權，傳送 /help 檢視指令",
@@ -927,7 +1000,7 @@
     "authorizeReceipt": "群 {{chatId}} 已授權（變更：{{changed}} · 通知：{{notified}}）",
     "revokeReceipt": "群 {{chatId}} 已撤銷（變更：{{changed}} · 通知：{{notified}} · 退群：{{left}}）",
     "empty": "暫無已授權群聊或頻道",
-    "heading": "已授權群聊與頻道（{{total}}） {{page}}/{{pages}}",
+    "heading": "已授權群聊與頻道（{{total}}）",
     "row": "[{{type}}] {{title}}\nID：{{chatId}} · 授權時間 {{at}} · 線上：{{present}}",
     "presentYes": "已加入",
     "presentNo": "未加入",
@@ -948,7 +1021,7 @@
   },
   "webui": {
     "disabled": "管理控制台未啟用",
-    "intro": "開啟控制台（僅管理員）：",
+    "intro": "開啟控制台：",
     "miniapp": "開啟 Mini App",
     "browser": "瀏覽器開啟"
   },

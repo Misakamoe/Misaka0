@@ -147,7 +147,7 @@ export function createShuoTelegramAdapter(bot: Bot, deps: Dependencies) {
         if (v.composer!.source) row({ ...button('preview', t('bot:shuo.preview')), style: 'primary' });
       }
     } else if (v.screen === 'list') {
-      text(t('bot:shuo.listPage', { page: v.list!.page + 1, total: v.list!.total }));
+      text(t('bot:shuo.listPage', { total: v.list!.total }));
       if (!v.list!.items.length) text(t('bot:shuo.emptyList'));
       else {
         blocks.push(richTable(['#', t('bot:table.content')], v.list!.items.map(item => [

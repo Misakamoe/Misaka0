@@ -1027,7 +1027,7 @@ export function aiAnswerContent(text: string, onFallback?: (reason: string) => v
                 const cellNodes = column === columns - 1 && row.length > columns
                   ? row.slice(column).flatMap((part, idx) => (idx ? [{ type: RuleType.text, text: ' | ' }, ...part] : part))
                   : (row[column] ?? []);
-                return { text: inline(cellNodes, depth + 3), align: node.align[column] ?? 'left', valign: 'top' as const,
+                return { text: inline(cellNodes, depth + 3), align: node.align[column] ?? (rowIndex === 0 ? 'center' : 'left'), valign: 'top' as const,
                   ...(rowIndex === 0 ? { is_header: true as const } : {}) };
               });
             }) });

@@ -249,7 +249,11 @@ function canonical(value: unknown, depth = 0, budget = { nodes: 0, bytes: 0 }): 
 }
 
 export function actionData<T>(result: ActionResult<T>): T {
-  if (result.status !== 'succeeded') throw new AppError(result.status === 'pending_confirmation' ? 'CONFIRMATION_REQUIRED' : result.error.code);
+  if (result.status !== 'succeeded') {
+    throw result.status === 'pending_confirmation'
+      ? new AppError('CONFIRMATION_REQUIRED')
+      : new AppError(result.error.code, result.error.fields);
+  }
   return result.data;
 }
 
@@ -282,7 +286,7 @@ export class ActionExecutor {
     registerStickerActions(this, services.stickers);
     registerSubconvActions(this, services.subconv, services.aiNativeDelivery);
     if (services.relay) registerRelayActions(this, services.relay);
-    if (services.moderation) registerModerationActions(this, services.moderation);
+    if (services.moderation) registerModerationActions(this, services.moderation, services.access);
     if (services.shuo) registerShuoActions(this, services.shuo);
     if (services.remind) registerRemindActions(this, services.remind);
     if (services.emby) registerEmbyActions(this, services.emby, { cacheArtifact: services.aiCacheArtifact });

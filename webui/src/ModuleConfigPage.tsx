@@ -812,9 +812,9 @@ function RelayConfig({ onDirty, timeZone }: { onDirty(dirty: boolean): void; tim
   </SubpageHostProvider>;
 }
 
-function ModerationConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
+function ModerationConfig({ onDirty, isAdmin = true }: { onDirty(dirty: boolean): void; isAdmin?: boolean }) {
   const { t } = useTranslation();
-  const [groups, setGroups] = useState<GroupPage['items']>();
+  const [groups, setGroups] = useState<{ id: number; title: string }[]>();
   const [chatId, setChatId] = useState<number>();
   const [snapshot, setSnapshot] = useState<ModerationSnapshot>();
   const [draft, setDraft] = useState<ModerationSettings>();
@@ -830,11 +830,13 @@ function ModerationConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
   const loadGroups = useCallback(async () => {
     setError(undefined);
     try {
-      const items = await authorizedGroups();
+      const items = isAdmin
+        ? await authorizedGroups()
+        : (await query<{ items: { id: number; title: string }[] }>('/api/me/moderation/groups')).items;
       setGroups(items);
       setChatId(current => current ?? items[0]?.id);
     } catch (failure) { setError(errorCode(failure)); }
-  }, [setError]);
+  }, [isAdmin, setError]);
   useEffect(() => { void loadGroups(); onDirty(false); }, [loadGroups, onDirty]);
 
   const syncSnapshot = useCallback((value: ModerationSnapshot) => {
@@ -942,6 +944,7 @@ function ModerationConfig({ onDirty }: { onDirty(dirty: boolean): void }) {
             setDraft({ ...draft, listening: on ? true : draft.listening, digest: { ...draft.digest, enabled: on } });
           }} />{t('moduleConfig.moderation.digest')}</label>
           <label><input type="checkbox" checked={draft.cleanup.enabled} disabled={busy} onChange={event => setDraft({ ...draft, cleanup: { ...draft.cleanup, enabled: event.target.checked } })} />{t('moduleConfig.moderation.cleanup')}</label>
+          <label><input type="checkbox" checked={draft.autoUnpin.enabled} disabled={busy} onChange={event => setDraft({ ...draft, autoUnpin: { ...draft.autoUnpin, enabled: event.target.checked } })} />{t('moduleConfig.moderation.autoUnpin')}</label>
         </div>
         <div>
           <label htmlFor="mod-lang">{t('moduleConfig.moderation.language')}</label>
@@ -1483,6 +1486,7 @@ export function ModuleConfigPage({ moduleId, onDirty, timeZone = DEFAULT_BOT_TIM
       case 'remind': return <RemindConfig onDirty={onDirty} timeZone={timeZone} />;
       case 'weather': return <WeatherConfig onDirty={onDirty} isAdmin={false} />;
       case 'subconv': return <SubconvConfig onDirty={onDirty} />;
+      case 'moderation': return <ModerationConfig onDirty={onDirty} isAdmin={false} />;
       default: return null;
     }
   }

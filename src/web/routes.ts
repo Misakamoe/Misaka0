@@ -168,6 +168,7 @@ export async function registerWebRoutes(app: FastifyInstance, deps: WebDependenc
     ['/api/modules/shuo/schema', 'shuo.settings.schema'],
     ['/api/modules/shuo/config', 'shuo.settings.get'],
     ['/api/me/data/summary', 'guest.data.summary'],
+    ['/api/me/moderation/groups', 'moderation.groups.list'],
   ]) {
     app.get(path!, async (request, reply) => sendResult(reply, await deps.executor.execute(context(request), action!, request.query)));
   }

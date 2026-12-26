@@ -27,7 +27,7 @@ describe('native shuo previews', () => {
     expect(preview.blocks).toContainEqual({ type: 'blockquote', blocks: [{ type: 'paragraph', text: 'quote' }] });
     expect(preview.blocks).toContainEqual(expect.objectContaining({ type: 'pre', language: 'ts', text: expect.stringContaining('a < b') }));
     expect(preview.blocks).toContainEqual({ type: 'table', is_bordered: true, is_compact: true, cells: [
-      [{ text: 'one', align: 'left', valign: 'top', is_header: true }, { text: 'two', align: 'right', valign: 'top', is_header: true }],
+      [{ text: 'one', align: 'center', valign: 'top', is_header: true }, { text: 'two', align: 'right', valign: 'top', is_header: true }],
       [{ text: 'a', align: 'left', valign: 'top' }, { text: 'b', align: 'right', valign: 'top' }],
     ] });
     expect(preview.skip_entity_detection).toBe(true);

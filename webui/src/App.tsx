@@ -50,7 +50,7 @@ type Auth = { state: 'checking' } | { state: 'signedOut'; reason?: string } | { 
 const adminPages: Page[] = ['status', 'groups', 'ai', 'modules', 'settings'];
 const guestPages: Page[] = ['ai', 'modules', 'settings'];
 const pages: Page[] = adminPages;
-const guestModuleIds = new Set(['rss', 'remind', 'weather', 'subconv']);
+const guestModuleIds = new Set(['rss', 'remind', 'weather', 'subconv', 'moderation']);
 const aiTabs: AiTab[] = ['models', 'tasks', 'memory', 'grants', 'limits', 'conversations', 'env', 'sandbox', 'skills', 'mcp', 'tools', 'other'];
 const guestAiTabs: readonly GuestAiTab[] = ['conversations', 'memory', 'tasks'];
 function defaultPageFor(me: Me): Page {

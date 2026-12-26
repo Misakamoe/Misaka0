@@ -137,7 +137,7 @@ function formattedBody(entry: FeedEntry, links: readonly FeedLink[], images: rea
         return [{ type: 'table', is_bordered: true, is_compact: true,
           cells: block.cells.map(row => Array.from({ length: columns }, (_, index) => {
             const cell = row[index];
-            return richTableCell(cell ? text(cell) : '', Boolean(cell?.header), cell?.align ?? 'left');
+            return richTableCell(cell ? text(cell) : '', Boolean(cell?.header), cell?.align ?? (cell?.header ? 'center' : 'left'));
           })),
         }];
       }

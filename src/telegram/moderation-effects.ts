@@ -37,17 +37,48 @@ function moderationMember(member: ChatMember): ModerationMember {
 
 export function moderationReceiptText(receipt: ModerationReceipt, language: Locale): string {
   const t = translator(language);
-  return [t(`bot:moderation.results.${receipt.result}`),
+  const headline = receipt.result === 'done'
+    ? t(`bot:moderation.doneOperations.${receipt.operation}`, { defaultValue: t('bot:moderation.results.done') })
+    : t(`bot:moderation.results.${receipt.result}`);
+  return [headline,
     ...(receipt.userId === undefined ? [] : [t('bot:moderation.memberId', { id: receipt.userId })]),
     ...(receipt.messageId === undefined ? [] : [t('bot:moderation.messageId', { id: receipt.messageId })]),
     ...(receipt.code ? [t('bot:moderation.resultCode', { code: receipt.code })] : []),
   ].join('\n');
 }
 
+export function moderationReceiptMessage(receipt: ModerationReceipt, language: Locale, warningCount?: number): InputRichMessage {
+  const t = translator(language);
+  const doneKey = `bot:moderation.doneOperations.${receipt.operation}`;
+  const headline = receipt.result === 'done'
+    ? t(doneKey, { defaultValue: t('bot:moderation.results.done') })
+    : t(`bot:moderation.results.${receipt.result}`);
+  const parts: (string | { type: 'code'; text: string })[] = [headline];
+  if (receipt.userId !== undefined) {
+    parts.push(' ', { type: 'code', text: String(receipt.userId) });
+  }
+  if (receipt.result === 'done' && receipt.operation === 'warn' && warningCount !== undefined && warningCount > 0) {
+    parts.push(` (${t('bot:moderation.warnCount', { count: warningCount })})`);
+  }
+  const blocks: NonNullable<InputRichMessage['blocks']> = [
+    { type: 'paragraph', text: parts.length === 1 ? parts[0]! : parts },
+  ];
+  if (receipt.messageId !== undefined && receipt.operation !== 'pin' && receipt.operation !== 'unpin') {
+    blocks.push({ type: 'footer', text: [t('bot:moderation.messageId', { id: '' }).trim(), ' ', { type: 'code', text: String(receipt.messageId) }] });
+  }
+  if (receipt.code) {
+    blocks.push({ type: 'footer', text: t('bot:moderation.resultCode', { code: receipt.code }) });
+  }
+  return { blocks, skip_entity_detection: true };
+}
+
 export function moderationNotice(notice: ModerationNotice, language: Locale): InputRichMessage {
   const t = translator(language);
   if (notice.kind === 'challenge') {
-    const text = `${t('bot:moderation.verificationTitle')}\n${t('bot:moderation.challenge', { left: notice.left, right: notice.right })}\n${t('bot:moderation.challengeHint')}`
+    const title = notice.userName
+      ? `${t('bot:moderation.verificationTitle')} · ${notice.userName}`
+      : t('bot:moderation.verificationTitle');
+    const text = `${title}\n${t('bot:moderation.challenge', { left: notice.left, right: notice.right })}\n${t('bot:moderation.challengeHint')}`
       + (notice.feedback === 'wrong' ? `\n${t('bot:moderation.challengeWrong')}` : '');
     const rows = [notice.choices.slice(0, 2), notice.choices.slice(2, 4)].map((row, rowIndex) => row.map((choice, index) => {
       const data = `mk:mv:${notice.id}:${rowIndex * 2 + index}`;

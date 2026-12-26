@@ -227,18 +227,20 @@ export class RemindService {
     return toView(snoozed!);
   }
 
-  async acknowledge(context: InvocationContext, id: string): Promise<{ deleted: boolean }> {
+  async acknowledge(context: InvocationContext, id: string): Promise<{ deleted: boolean; text?: string }> {
     throwIfAborted(context.signal);
     let deleted = false;
+    let text: string | undefined;
     await this.file.update(doc => {
       const index = doc.items.findIndex(item => item.id === id && sameScope(item, context));
       if (index === -1) return;
+      text = doc.items[index]!.text;
       if (doc.items[index]!.state !== 'completed') return;
       doc.items.splice(index, 1);
       deleted = true;
     }, { signal: context.signal });
     if (deleted) this.reschedule();
-    return { deleted };
+    return { deleted, ...(text ? { text } : {}) };
   }
 
   userSummary(userId: number): { total: number; active: number } {

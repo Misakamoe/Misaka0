@@ -30,6 +30,8 @@ function checkedCallback(data: string): string {
   return data;
 }
 
+export const PAGE_PICKER_MIN_PAGES = 5;
+
 export function paginationKeyboard(
   bounds: PageBounds,
   callback: (page: number) => string,
@@ -42,7 +44,9 @@ export function paginationKeyboard(
   const data = (target: number) => checkedCallback(callback(target));
   if (page === 0) keyboard.disabled(labels.previous);
   else keyboard.text(labels.previous, data(page - 1));
-  keyboard.text(labels.page(page + 1, pages), checkedCallback(selectPage));
+  const pickData = checkedCallback(selectPage);
+  if (pages >= PAGE_PICKER_MIN_PAGES) keyboard.text(labels.page(page + 1, pages), pickData);
+  else keyboard.disabled(labels.page(page + 1, pages));
   if (page === pages - 1) keyboard.disabled(labels.next);
   else keyboard.text(labels.next, data(page + 1));
   return keyboard;

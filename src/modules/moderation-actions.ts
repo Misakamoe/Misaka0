@@ -1,14 +1,37 @@
 import { z } from 'zod';
 import { emptyInputSchema } from '../../shared/schemas/index.js';
-import { moderationMemberInputSchema, moderationReceiptSchema, moderationReceiptPageSchema, moderationReportInputSchema, moderationReportTicketSchema,
+import { moderationGroupListSchema, moderationMemberInputSchema, moderationReceiptSchema, moderationReceiptPageSchema, moderationReportInputSchema, moderationReportTicketSchema,
   moderationSettingsUpdateSchema, moderationSnapshotSchema, moderationWarningPageSchema } from '../../shared/schemas/moderation.js';
+import type { AccessService } from '../access.js';
 import type { ActionExecutor, InvocationContext } from '../actions.js';
 import type { ModerationService } from './moderation.js';
 
-export function registerModerationActions(executor: Pick<ActionExecutor, 'register'>, service: ModerationService): void {
+export function registerModerationActions(
+  executor: Pick<ActionExecutor, 'register'>,
+  service: ModerationService,
+  access?: Pick<AccessService, 'snapshot'>,
+): void {
   const target = (_input: unknown, context: InvocationContext) => ({ kind: 'chat' as const, id: context.chat.id });
   const common = { permission: 'chat_manager', scopes: ['group'], sources: ['telegram'], aiVisible: false, timeoutMs: 60_000, target } as const;
   const settings = { ...common, sources: ['telegram', 'http'] } as const;
+  executor.register({
+    id: 'moderation.groups.list',
+    permission: 'self',
+    scopes: ['private'],
+    sources: ['http'],
+    aiVisible: false,
+    timeoutMs: 30_000,
+    input: emptyInputSchema,
+    output: moderationGroupListSchema,
+    effect: 'read',
+    execute: async (_input, context) => {
+      if (!access) return { items: [] };
+      const candidates = Object.values(access.snapshot().groups).map(group => ({
+        id: group.id, title: group.title, chatType: group.chatType ?? 'supergroup',
+      }));
+      return { items: await service.manageableGroups(context.actorId, candidates, context.signal) };
+    },
+  });
   executor.register({ ...settings, id: 'moderation.settings.get', input: emptyInputSchema, output: moderationSnapshotSchema,
     effect: 'read', execute: (_input, context) => service.settings(context) });
   executor.register({ ...settings, id: 'moderation.settings.update', input: moderationSettingsUpdateSchema, output: moderationSnapshotSchema,

@@ -176,6 +176,213 @@ describe('native moderation integration', () => {
     expect(f.calls.find(call => call.method === 'unpinChatMessage')?.payload).toMatchObject({ chat_id: -100, message_id: source.message_id });
     expect(f.calls.some(call => call.method === 'unpinAllChatMessages')).toBe(false);
   });
+
+  it('checks permission before showing command-specific usage for bare moderation commands and explains /report blocks', async () => {
+    const f = await fixture();
+    await f.bot.handleUpdate(message('/warn', 3));
+    expect(richText(f.latest())).toContain('Permission denied');
+    await f.bot.handleUpdate(message('/pin', 3));
+    expect(richText(f.latest())).toContain('Permission denied');
+    await f.bot.handleUpdate(message('/warn', 4));
+    expect(richText(f.latest())).toContain('/warn');
+    expect(richText(f.latest())).not.toContain('Invalid input');
+    await f.bot.handleUpdate(message('/ban', 4));
+    expect(richText(f.latest())).toContain('/ban');
+    expect(richText(f.latest())).not.toContain('[1d]');
+
+    // Reporting when AI Reports is disabled gives a clear explanation
+    const memberMsg = message('Buy cheap spam', 10).message!;
+    await f.bot.handleUpdate(reply('/report', memberMsg, 3));
+    expect(richText(f.latest())).toContain('AI Reports is disabled');
+
+    // Reporting an admin's message gives a clear protected-target explanation
+    await f.configure(settings => { settings.reports.enabled = true; });
+    const adminMsg = message('Admin message', 4).message!;
+    await f.bot.handleUpdate(reply('/report', adminMsg, 3));
+    expect(richText(f.latest())).toContain('group admins');
+  });
+
+  it('auto-unpins linked channel automatic forwards only when autoUnpin is enabled', async () => {
+    const f = await fixture();
+    const autoForward = (mediaGroupId?: string): Update => {
+      const update = message('RSS channel post', 777000);
+      update.message!.is_automatic_forward = true;
+      update.message!.sender_chat = { id: -100999, type: 'channel', title: 'Channel' };
+      if (mediaGroupId) update.message!.media_group_id = mediaGroupId;
+      return update;
+    };
+
+    // Disabled by default: automatic forward is not unpinned
+    await f.bot.handleUpdate(autoForward());
+    expect(f.calls.some(call => call.method === 'unpinChatMessage')).toBe(false);
+
+    // Enable via /mod panel button
+    await f.bot.handleUpdate(message('/mod', 4));
+    await f.bot.handleUpdate(click(f.latest(), 'autoUnpin', 4));
+    expect(f.moderation.snapshot(-100).settings.autoUnpin.enabled).toBe(true);
+
+    // Automatic forward is unpinned with specific message_id (never unpinAllChatMessages)
+    const first = autoForward();
+    await f.bot.handleUpdate(first);
+    expect(f.calls.filter(call => call.method === 'unpinChatMessage')).toHaveLength(1);
+    expect(f.calls.find(call => call.method === 'unpinChatMessage')?.payload).toMatchObject({
+      chat_id: -100,
+      message_id: first.message!.message_id,
+    });
+    expect(f.calls.some(call => call.method === 'unpinAllChatMessages')).toBe(false);
+
+    // Album automatic forwards only call unpinChatMessage once per media_group_id
+    const album1 = autoForward('album-1');
+    const album2 = autoForward('album-1');
+    await f.bot.handleUpdate(album1);
+    await f.bot.handleUpdate(album2);
+    expect(f.calls.filter(call => call.method === 'unpinChatMessage')).toHaveLength(2);
+
+    // Disable via /mod panel button again
+    await f.bot.handleUpdate(click(f.latest(), 'autoUnpin', 4));
+    expect(f.moderation.snapshot(-100).settings.autoUnpin.enabled).toBe(false);
+    await f.bot.handleUpdate(autoForward());
+    expect(f.calls.filter(call => call.method === 'unpinChatMessage')).toHaveLength(2);
+  });
+
+  it('allows anonymous group admins to manage /mod and explains when the bot lacks admin or pin rights', async () => {
+    const f = await fixture();
+    const anonMod = message('/mod', 1087968824);
+    anonMod.message!.from = { id: 1087968824, is_bot: true, first_name: 'Group', username: 'GroupAnonymousBot' };
+    anonMod.message!.sender_chat = { id: -100, type: 'supergroup', title: 'Group' };
+    await f.bot.handleUpdate(anonMod);
+    const panelMsg = f.latest();
+    expect(richText(panelMsg)).not.toContain('-100 (v');
+    expect(richText(panelMsg)).not.toContain('Expires:');
+    await f.bot.handleUpdate(click(panelMsg, 'autoUnpin', 4));
+    expect(f.moderation.snapshot(-100).settings.autoUnpin.enabled).toBe(true);
+
+    // When bot loses administrator status, tell the user clearly
+    f.roles.set(me.id, { status: 'member' });
+    await f.bot.handleUpdate(click(panelMsg, 'listening', 4));
+    expect(richText(panelMsg)).toContain('promote');
+
+    // When bot is admin but missing pin right, report the exact missing right
+    f.roles.set(me.id, { status: 'administrator', pin: false });
+    await f.bot.handleUpdate(click(panelMsg, 'autoUnpin', 4));
+    await f.bot.handleUpdate(click(panelMsg, 'autoUnpin', 4));
+    expect(richText(panelMsg)).toContain('pin messages');
+  });
+
+  it('edits /mod panel in place across switches, sub-panels, reply inputs, help view, and other group admins without sending duplicate messages', async () => {
+    const f = await fixture();
+    f.roles.set(5, { status: 'administrator' });
+    await f.bot.handleUpdate(message('/mod', 4, -100, 9));
+    const panelMsg = f.latest();
+    const sentCount = f.calls.filter(call => call.method === 'sendRichMessage').length;
+
+    // Another group admin (5) toggles a switch in place
+    await f.bot.handleUpdate(click(panelMsg, 'listening', 5));
+    expect(f.moderation.snapshot(-100).settings.listening).toBe(true);
+    expect(f.calls.filter(call => call.method === 'sendRichMessage')).toHaveLength(sentCount);
+    expect(richText(panelMsg)).not.toContain('Cancelled');
+
+    // Rules sub-panel: toggle invites and enter blocked domain via reply
+    await f.bot.handleUpdate(click(panelMsg, 'rulesMenu', 5));
+    await f.bot.handleUpdate(click(panelMsg, 'invites', 5));
+    expect(f.moderation.snapshot(-100).settings.rules.blockInvites).toBe(true);
+    await f.bot.handleUpdate(click(panelMsg, 'inBlocked', 5));
+    await f.bot.handleUpdate(reply('spam.example', panelMsg, 5, -100, 9));
+    expect(f.moderation.snapshot(-100).settings.rules.blockedDomains).toEqual(['spam.example']);
+    await f.bot.handleUpdate(click(panelMsg, 'back', 5));
+
+    // Digest sub-panel: cycle timeout and language in place
+    await f.bot.handleUpdate(click(panelMsg, 'digestMenu', 4));
+    await f.bot.handleUpdate(click(panelMsg, 'timeout', 4));
+    expect(f.moderation.snapshot(-100).settings.verification.timeoutSeconds).toBe(180);
+    await f.bot.handleUpdate(click(panelMsg, 'lang', 4));
+    expect(f.moderation.snapshot(-100).settings.language).toBe('zh-CN');
+    await f.bot.handleUpdate(click(panelMsg, 'back', 4));
+
+    // Help view opens in place and returns to switches in place
+    await f.bot.handleUpdate(click(panelMsg, 'help', 5));
+    expect(richText(panelMsg)).toContain('Quick Commands');
+    expect(f.calls.filter(call => call.method === 'sendRichMessage')).toHaveLength(sentCount);
+    await f.bot.handleUpdate(click(panelMsg, 'back', 4));
+    expect(richText(panelMsg)).toContain('Listening');
+    expect(f.calls.filter(call => call.method === 'sendRichMessage')).toHaveLength(sentCount);
+  });
+
+  it('verifies direct chat_member joins in-group even when Telegram fires a bot-restriction chat_member update concurrently', async () => {
+    const f = await fixture();
+    await f.configure(settings => { settings.verification.enabled = true; });
+    f.roles.set(20, { status: 'member' });
+    const joinUpdateId = ++sequence;
+    const joinUpdate: Update = {
+      update_id: joinUpdateId,
+      chat_member: {
+        chat: { id: -100, type: 'supergroup', title: 'Group' },
+        from: { id: 20, is_bot: false, first_name: 'Alice' },
+        date: Math.floor(Date.now() / 1000),
+        old_chat_member: { status: 'left', user: { id: 20, is_bot: false, first_name: 'Alice' } },
+        new_chat_member: { status: 'member', user: { id: 20, is_bot: false, first_name: 'Alice' } },
+      },
+    };
+    await f.bot.handleUpdate(joinUpdate);
+    // Simulate Telegram delivering the bot's own restrictChatMember chat_member update right after muting
+    await f.bot.handleUpdate({
+      update_id: ++sequence,
+      chat_member: {
+        chat: { id: -100, type: 'supergroup', title: 'Group' },
+        from: { id: me.id, is_bot: true, first_name: 'Offline' },
+        date: Math.floor(Date.now() / 1000),
+        old_chat_member: { status: 'member', user: { id: 20, is_bot: false, first_name: 'Alice' } },
+        new_chat_member: { status: 'restricted', is_member: true, user: { id: 20, is_bot: false, first_name: 'Alice' },
+          can_send_messages: false, can_send_audios: false, can_send_documents: false, can_send_photos: false, can_send_videos: false,
+          can_send_video_notes: false, can_send_voice_notes: false, can_send_polls: false, can_send_other_messages: false,
+          can_add_web_page_previews: false, can_change_info: false, can_invite_users: false, can_pin_messages: false, can_manage_topics: false,
+          can_react_to_messages: false, can_edit_tag: false, until_date: 0 },
+      },
+    });
+    expect(f.roles.get(20)?.status).toBe('restricted');
+    const challengeMsg = f.latest();
+    expect(challengeMsg.chat.id).toBe(-100);
+    expect(richText(challengeMsg)).toContain('Alice');
+    const match = /(\d+)\s*\+\s*(\d+)/.exec(richText(challengeMsg))!;
+    const expectedSum = String(Number(match[1]) + Number(match[2]));
+    const rightBtn = buttonRows(challengeMsg).flat().find(btn => btn.text === expectedSum && 'callback_data' in btn);
+    expect(rightBtn).toBeDefined();
+    const rightSuffix = (rightBtn as { callback_data: string }).callback_data.split(':').at(-1)!;
+
+    // Another member (3) clicking the challenge is rejected and user 20 stays restricted
+    await f.bot.handleUpdate(click(challengeMsg, rightSuffix, 3));
+    expect(f.roles.get(20)?.status).toBe('restricted');
+
+    // User 20 clicking the correct answer unmutes them
+    await f.bot.handleUpdate(click(challengeMsg, rightSuffix, 20));
+    expect(f.roles.get(20)?.status).toBe('member');
+  });
+
+  it('tracks join/leave/pinned service messages and group command messages for 1-minute auto-cleanup', async () => {
+    const f = await fixture();
+    const joinSvc = message('', 10);
+    delete joinSvc.message!.text;
+    joinSvc.message!.new_chat_members = [{ id: 10, is_bot: false, first_name: 'Newbie' }];
+    await f.bot.handleUpdate(joinSvc);
+
+    const leaveSvc = message('', 10);
+    delete leaveSvc.message!.text;
+    leaveSvc.message!.left_chat_member = { id: 10, is_bot: false, first_name: 'Newbie' };
+    await f.bot.handleUpdate(leaveSvc);
+
+    const cmdMsg = message('/mod', 4);
+    await f.bot.handleUpdate(cmdMsg);
+
+    const state = JSON.parse(await (await import('node:fs/promises')).readFile(`${f.directory}/moderation.json`, 'utf8')) as {
+      leases: { chatId: number; messageId: number; expiresAt: number; createdAt: number }[];
+    };
+    const trackedIds = state.leases.map(lease => lease.messageId);
+    expect(trackedIds).toContain(joinSvc.message!.message_id);
+    expect(trackedIds).toContain(leaveSvc.message!.message_id);
+    expect(trackedIds).toContain(cmdMsg.message!.message_id);
+    const cmdLease = state.leases.find(lease => lease.messageId === cmdMsg.message!.message_id)!;
+    expect(cmdLease.expiresAt - cmdLease.createdAt).toBeLessThanOrEqual(61_000);
+  });
   it('closes pending moderation controls on cancel without replaying the mutation', async () => {
     const f = await fixture(), source = message('Member message', 10).message!;
     await f.bot.handleUpdate(reply('/kick', source, 4));
@@ -212,16 +419,15 @@ describe('native moderation integration', () => {
     expect(f.roles.get(10)?.status).toBe('member');
   });
 
-  it('deletes a matching rule message before executing its bound kick', async () => {
+  it('deletes a matching rule message without kicking the member', async () => {
     const f = await fixture();
     await f.configure(settings => { settings.listening = true; settings.rules.enabled = true; settings.rules.blockedDomains = ['ads.invalid']; });
     const update = message('Visit https://ads.invalid', 10);
     await f.bot.handleUpdate(update);
-    await vi.waitFor(() => expect(f.calls.some(call => call.method === 'unbanChatMember')).toBe(true));
-    const deleted = f.calls.findIndex(call => call.method === 'deleteMessage'), kicked = f.calls.findIndex(call => call.method === 'unbanChatMember');
-    expect(deleted).toBeLessThan(kicked);
-    expect(f.calls[deleted]?.payload).toMatchObject({ chat_id: -100, message_id: update.message!.message_id });
-    expect(f.calls[kicked]?.payload).toMatchObject({ user_id: 10, only_if_banned: false });
+    await vi.waitFor(() => expect(f.calls.some(call => call.method === 'deleteMessage')).toBe(true));
+    const deleted = f.calls.find(call => call.method === 'deleteMessage');
+    expect(deleted?.payload).toMatchObject({ chat_id: -100, message_id: update.message!.message_id });
+    expect(f.calls.some(call => call.method === 'unbanChatMember')).toBe(false);
     expect(f.run).not.toHaveBeenCalled();
   });
 

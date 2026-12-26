@@ -240,7 +240,7 @@ describe('literal native panel content', () => {
     expect(table).toEqual({
       type: 'table', is_bordered: true, is_striped: true, is_compact: true,
       cells: [
-        [{ text: 'Metric', align: 'left', valign: 'top', is_header: true }, { text: 'Value', align: 'right', valign: 'top', is_header: true }],
+        [{ text: 'Metric', align: 'center', valign: 'top', is_header: true }, { text: 'Value', align: 'center', valign: 'top', is_header: true }],
         [{ text: 'Uptime', align: 'left', valign: 'top' }, { text: '1h', align: 'right', valign: 'top' }],
         [{ text: 'DC', align: 'left', valign: 'top' }, { text: 'DC 5', align: 'right', valign: 'top' }],
       ],

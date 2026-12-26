@@ -114,7 +114,7 @@ export function shuoContentPreview(html: string): { blocks: Blocks; skip_entity_
             take(depth + 2);
             const align = child.attrs.align;
             return [{ text: inline(child.children, depth + 3), valign: 'top',
-              align: align === 'center' || align === 'right' ? align : 'left',
+              align: align === 'center' || align === 'right' ? align : child.tag === 'th' ? 'center' : 'left',
               ...(child.tag === 'th' ? { is_header: true as const } : {}) }];
           });
           if (!cells.length || cells.length > 20) throw new LiteralPreview();

@@ -80,6 +80,7 @@ export function sessionKey(ctx: Context): string | undefined {
 export type SubconvInputField = 'source' | 'backend' | 'remoteConfig' | 'include' | 'exclude' | 'filename' | 'customParams';
 export type ShuoInputField = 'source' | 'tags';
 export type RemindInputField = 'text' | 'time' | 'interval';
+export type ModerationInputField = 'keywords' | 'blockedDomains' | 'allowedDomains' | 'exemptUsers' | 'digestTime' | 'digestTimeZone';
 export type AiConfigInputField = 'wizardBaseUrl' | 'wizardModel' | 'wizardKey' | 'providerId' | 'providerBaseUrl' | 'providerKey' | 'presetId' | 'presetModel';
 export type ModuleConfigInputField =
   | 'qweatherKey' | 'qweatherHost' | 'openWeatherKey'
@@ -103,6 +104,7 @@ export interface SessionData {
   mailInput?: { panelId: string; messageId: number; promptMessageId?: number };
   aiconfigInput?: { panelId: string; messageId: number; promptMessageId?: number; field: AiConfigInputField; generation: number };
   moduleConfigInput?: { panelId: string; messageId: number; promptMessageId?: number; field: ModuleConfigInputField; generation: number };
+  moderationInput?: { panelId: string; messageId: number; promptMessageId?: number; field: ModerationInputField; generation: number };
 }
 
 export class SessionStore {
@@ -169,6 +171,27 @@ export class SessionStore {
     delete entry.data[field]; delete entry.expiresAt[field];
     if (!Object.keys(entry.data).length) this.entries.delete(key!);
     return true;
+  }
+
+  findByPrompt<K extends keyof SessionData>(
+    botId: number,
+    chatId: number,
+    promptMessageId: number,
+    fields: readonly K[],
+  ): { key: string; field: K; entry: NonNullable<SessionData[K]> } | undefined {
+    this.prune();
+    if (this.closed) return undefined;
+    const prefix = `${botId}:${chatId}:`;
+    for (const [key, record] of this.entries) {
+      if (!key.startsWith(prefix)) continue;
+      for (const field of fields) {
+        const entry = record.data[field];
+        if (entry && entry.promptMessageId === promptMessageId) {
+          return { key, field, entry: structuredClone(entry) as NonNullable<SessionData[K]> };
+        }
+      }
+    }
+    return undefined;
   }
 
   delete(key: string | undefined): boolean { return key ? this.entries.delete(key) : false; }

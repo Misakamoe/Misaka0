@@ -21,7 +21,7 @@
     "pids": "进程数",
     "cpusValue": "逻辑 {{logical}} / 可用 {{available}}",
     "loadValue": "1m {{one}} / 5m {{five}} / 15m {{fifteen}}",
-    "systemNote": "主机可见总量，仅供参考",
+    "systemNote": "主机可见总量",
     "cgroupNote": "按当前或上级 cgroup 统计",
     "v1Unavailable": "暂不支持 cgroup v1",
     "states": {

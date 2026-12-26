@@ -311,11 +311,12 @@ describe('AI delivery control lane', () => {
       expiresAt: new Date(Date.now() + 1000).toISOString() }, 'rss.remove', controller.signal, { id: 'feed-1', revision: 1 });
     await f.delivery().retire(target());
     const deleted = vi.spyOn(Map.prototype, 'delete');
-    expect(vi.getTimerCount()).toBe(1);
+    expect(vi.getTimerCount()).toBe(2);
     await vi.advanceTimersByTimeAsync(999);
     expect(deleted).not.toHaveBeenCalledWith('idle-proposal-token');
     await vi.advanceTimersByTimeAsync(1);
     expect(deleted).toHaveBeenCalledWith('idle-proposal-token');
+    await vi.advanceTimersByTimeAsync(60_000);
     expect(vi.getTimerCount()).toBe(0);
   });
 

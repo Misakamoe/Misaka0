@@ -91,7 +91,7 @@ describe('moderation authority and manual management', () => {
   it('starts with every automatic feature off, while cleanup is scoped and enabled', async () => {
     const f = await fixture();
     expect(f.service.snapshot(-100).settings).toMatchObject({ listening: false, rules: { enabled: false }, reports: { enabled: false },
-      verification: { enabled: false }, digest: { enabled: false }, cleanup: { enabled: true } });
+      verification: { enabled: false }, digest: { enabled: false }, cleanup: { enabled: true }, autoUnpin: { enabled: false } });
     expect(await f.service.observe(f.message())).toBe(false); expect(f.ai.put).not.toHaveBeenCalled();
     await expect(f.service.settings(f.actor(10))).rejects.toThrow('FORBIDDEN');
     await expect(f.service.update(f.actor(10), moderationSettingsSchema.parse({ listening: true }), 0)).rejects.toThrow('FORBIDDEN');
@@ -211,14 +211,15 @@ describe('literal rules and one-shot policy effects', () => {
     expect(matchesRules(f.message({ urls: ['https://github.com@bad.example/a'] }), rules)).toBe(true);
     expect(matchesRules(f.message({ urls: ['https://t.me/+something'] }), rules)).toBe(true);
   });
-  it('deletes before kicking through central policy and persists replay protection', async () => {
+  it('deletes matching rule messages without kicking through central policy and persists replay protection', async () => {
     const f = await fixture(); await f.configure({ listening: true, rules: { enabled: true, keywordGroups: [['spam']] } });
     const order: string[] = []; f.effects.deleteMessage.mockImplementation(async () => { order.push('delete'); }); f.effects.kick.mockImplementation(async () => { order.push('kick'); });
-    expect(await f.service.observe(f.message({ text: 'SPAM' }))).toBe(true); expect(order).toEqual(['delete', 'kick']);
+    expect(await f.service.observe(f.message({ text: 'SPAM' }))).toBe(true); expect(order).toEqual(['delete']);
     const claim = (await f.disk()).claims.find(item => item.kind === 'rule')!;
     expect(claim.result).toMatchObject({ result: 'done', deleted: true });
     await expect(f.service.authorizePolicy(claim.id)).rejects.toThrow();
-    await f.restart(); await f.service.observe(f.message({ text: 'SPAM' })); expect(f.effects.kick).toHaveBeenCalledTimes(1);
+    await f.restart(); await f.service.observe(f.message({ text: 'SPAM' })); expect(f.effects.deleteMessage).toHaveBeenCalledTimes(1);
+    expect(f.effects.kick).not.toHaveBeenCalled();
     expect(f.runPolicy).toHaveBeenCalledTimes(1);
   });
   it.each([new Error('ambiguous delete'), new ModerationEffectError('NOT_FOUND'), new ModerationEffectError('FORBIDDEN')])('never kicks after refused or ambiguous deletion: %s', async error => {
@@ -238,7 +239,7 @@ describe('literal rules and one-shot policy effects', () => {
   it('pauses after the aggregate five-removal burst and sends one policy-backed notice', async () => {
     const f = await fixture(); await f.configure({ listening: true, rules: { enabled: true, keywordGroups: [['spam']] } });
     for (let i = 0; i < 8; i++) await f.service.observe(f.message({ messageId: i + 1, userId: i + 10, text: 'spam' }));
-    expect(f.effects.kick).toHaveBeenCalledTimes(5); expect(f.service.snapshot(-100).paused).toBe(true);
+    expect(f.effects.deleteMessage).toHaveBeenCalledTimes(5); expect(f.effects.kick).not.toHaveBeenCalled(); expect(f.service.snapshot(-100).paused).toBe(true);
     expect(f.effects.send.mock.calls.filter(call => call[1].kind === 'notice')).toHaveLength(1);
   });
   it('does not dispatch after claim persistence fails', async () => {
@@ -251,7 +252,7 @@ describe('literal rules and one-shot policy effects', () => {
     const f = await fixture(); await f.configure({ listening: true, rules: { enabled: true, keywordGroups: [['spam']] } });
     f.members.get(999)!.rights = { ...allRights, pin: false };
     await f.service.membership({ chatId: -100, userId: 999, actorId: 2, updateId: 100 });
-    expect(f.service.snapshot(-100).paused).toBe(false); await f.service.observe(f.message({ text: 'spam' })); expect(f.effects.kick).toHaveBeenCalledTimes(1);
+    expect(f.service.snapshot(-100).paused).toBe(false); await f.service.observe(f.message({ text: 'spam' })); expect(f.effects.deleteMessage).toHaveBeenCalledTimes(1);
   });
   it('keeps a durable policy grant stable across locale-only settings changes', async () => {
     const f = await fixture(); await f.configure({ listening: true, rules: { enabled: true, keywordGroups: [['spam']] } });
@@ -261,31 +262,27 @@ describe('literal rules and one-shot policy effects', () => {
       expect(await f.service.authorizePolicy(id)).toEqual(before);
       return f.service.applyPolicy(id, signal);
     });
-    await f.service.observe(f.message({ text: 'spam' })); expect(f.effects.kick).toHaveBeenCalledTimes(1);
+    await f.service.observe(f.message({ text: 'spam' })); expect(f.effects.deleteMessage).toHaveBeenCalledTimes(1);
   });
   it('applies text rules to captions on reporting-unsupported media', async () => {
     const f = await fixture(); await f.configure({ listening: true, rules: { enabled: true, keywordGroups: [['spam']] } });
     expect(await f.service.observe(f.message({ unsupported: true, text: 'spam caption' }))).toBe(true);
-    expect(f.effects.kick).toHaveBeenCalledTimes(1);
+    expect(f.effects.deleteMessage).toHaveBeenCalledTimes(1);
+    expect(f.effects.kick).not.toHaveBeenCalled();
   });
-  it.each(['rule', 'report'] as const)('rechecks new exemptions after an acknowledged %s deletion', async kind => {
-    const f = await fixture(); await f.configure(kind === 'rule'
-      ? { listening: true, rules: { enabled: true, keywordGroups: [['spam']] } } : { reports: { enabled: true } });
-    const entered = Promise.withResolvers<void>(); const release = Promise.withResolvers<void>(); const cancelled = Promise.withResolvers<void>();
-    f.effects.deleteMessage.mockImplementation(async (_chatId, _messageId, signal) => {
-      signal.addEventListener('abort', () => cancelled.resolve(), { once: true }); entered.resolve(); await release.promise;
-    });
-    if (kind === 'report') {
-      const ref = await f.service.captureReport(f.actor(20), f.message()); await f.service.submitReport(f.actor(20), ref);
-    }
-    const execution = kind === 'rule' ? f.service.observe(f.message({ text: 'spam' })) : f.flush();
+  it('rechecks new exemptions after an acknowledged report deletion', async () => {
+    const f = await fixture(); await f.configure({ reports: { enabled: true } });
+    const entered = Promise.withResolvers<void>(); const release = Promise.withResolvers<void>();
+    f.effects.deleteMessage.mockImplementation(async () => { entered.resolve(); await release.promise; });
+    const ref = await f.service.captureReport(f.actor(20), f.message()); await f.service.submitReport(f.actor(20), ref);
+    const execution = f.flush();
     await entered.promise;
     const settings = f.service.snapshot(-100).settings;
     const changing = f.configure({ ...settings, rules: { ...settings.rules, exemptUserIds: [10] } });
-    if (kind === 'rule') await cancelled.promise; else await changing;
-    release.resolve(); await execution; await changing;
+    await changing;
+    release.resolve(); await execution;
     expect(f.effects.kick).not.toHaveBeenCalled();
-    expect((await f.disk()).claims.find(item => item.kind === kind)?.result).toMatchObject({ result: 'partial', deleted: true });
+    expect((await f.disk()).claims.find(item => item.kind === 'report')?.result).toMatchObject({ result: 'partial', deleted: true });
   });
   it('retains unknown plus the known deletion when deletion-ACK persistence fails', async () => {
     let fail = false; const f = await fixture({ beforeCommit: async () => { if (fail) { fail = false; throw new Error('ACK write failed'); } } });
@@ -302,7 +299,7 @@ describe('literal rules and one-shot policy effects', () => {
     claim.phase = phase; delete claim.result;
     await writeFile(join(f.directory, 'moderation.json'), JSON.stringify(state)); await f.restart();
     expect((await f.disk()).claims.find(item => item.kind === 'rule')?.result).toMatchObject({ result: 'unknown', deleted: true });
-    await f.flush(); expect(f.effects.kick).toHaveBeenCalledTimes(1);
+    await f.flush(); expect(f.effects.deleteMessage).toHaveBeenCalledTimes(1); expect(f.effects.kick).not.toHaveBeenCalled();
   });
   it.each(['deleted', 'applying'] as const)('preserves known report deletion when recovering a %s claim', async phase => {
     const f = await fixture(); await f.configure({ reports: { enabled: true } });

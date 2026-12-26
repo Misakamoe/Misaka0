@@ -38,6 +38,7 @@ export class ModerationEffectError extends Error {
 interface Job { groupId: number; controller: AbortController; promise: Promise<void>; deadline: number }
 interface SourceVersion { hash: string; generation: number; expiresAt: number }
 const MAX_SOURCE_VERSIONS = 8192;
+const CLEANUP_DELAY_MS = 60_000;
 type Policy = keyof Group['policies'];
 const policy = (kind: Claim['kind']): Policy | undefined => {
   if (kind === 'rule') return 'rules';
@@ -154,6 +155,7 @@ export class ModerationService {
   private async human(actor: ModerationActor, rights: ModerationRight[]): Promise<void> {
     this.scope(actor);
     if (this.options.isAdmin(actor.actorId)) return;
+    if (actor.anonymousSender?.isGroupAdmin && actor.anonymousSender.chatId === actor.chat.id) return;
     const member = await this.options.effects.member(actor.chat.id, actor.actorId, actor.signal);
     this.scope(actor);
     if (member.id !== actor.actorId || member.bot || !member.present) throw new AppError('FORBIDDEN');
@@ -176,11 +178,15 @@ export class ModerationService {
     return bot;
   }
   private async eligible(chatId: number, userId: number, signal: AbortSignal, banned = false): Promise<ModerationMember> {
-    if (userId === this.options.botId || this.options.isAdmin(userId)) throw new AppError('FORBIDDEN');
+    if (userId === this.options.botId || this.options.isAdmin(userId)) throw new AppError('FORBIDDEN', ['target.protected']);
     const member = await this.options.effects.member(chatId, userId, signal);
     this.live(signal);
-    if (member.id !== userId || member.bot || this.options.isAdmin(userId) || ['creator', 'administrator'].includes(member.status)
-      || (banned ? member.status !== 'kicked' : !member.present || !['member', 'restricted'].includes(member.status))) throw new AppError('FORBIDDEN');
+    if (member.id !== userId || member.bot || this.options.isAdmin(userId) || ['creator', 'administrator'].includes(member.status)) {
+      throw new AppError('FORBIDDEN', ['target.protected']);
+    }
+    if (banned ? member.status !== 'kicked' : !member.present || !['member', 'restricted'].includes(member.status)) {
+      throw new AppError('FORBIDDEN');
+    }
     return member;
   }
   private group(chatId: number, state = this.file.snapshot()): Group | undefined { return state.groups.find(group => group.chatId === chatId); }
@@ -216,6 +222,27 @@ export class ModerationService {
       || group.settings.listening && (group.settings.rules.enabled || group.settings.digest.enabled))
       && this.options.allowed(chatId) && group.accessRevision === this.options.accessRevision(chatId));
   }
+  async manageableGroups(
+    actorId: number,
+    candidates: readonly { id: number; title: string; chatType: 'group' | 'supergroup' | 'channel' }[],
+    signal: AbortSignal,
+  ): Promise<{ id: number; title: string; chatType: 'group' | 'supergroup' | 'channel' }[]> {
+    const eligible = candidates.filter(group => group.chatType !== 'channel' && this.options.allowed(group.id));
+    if (this.options.isAdmin(actorId)) return eligible;
+    const results: { id: number; title: string; chatType: 'group' | 'supergroup' | 'channel' }[] = [];
+    for (let i = 0; i < eligible.length; i += 5) {
+      throwIfAborted(signal);
+      const chunk = eligible.slice(i, i + 5);
+      const checks = await Promise.allSettled(chunk.map(async group => {
+        const member = await this.options.effects.member(group.id, actorId, signal);
+        return member.id === actorId && !member.bot && member.present
+          && (member.status === 'creator' || member.status === 'administrator')
+          ? group : undefined;
+      }));
+      for (const check of checks) if (check.status === 'fulfilled' && check.value) results.push(check.value);
+    }
+    return results;
+  }
   async settings(actor: ModerationActor): Promise<ModerationSnapshot> { await this.human(actor, []); return this.snapshot(actor.chat.id); }
   async receipts(actor: ModerationActor): Promise<{ items: ModerationReceipt[] }> {
     await this.human(actor, []);
@@ -230,23 +257,27 @@ export class ModerationService {
   private rights(old: ModerationSettings, next: ModerationSettings): ModerationRight[] {
     const rights = new Set<ModerationRight>();
     if (old.listening !== next.listening || old.language !== next.language || !isDeepStrictEqual(old.digest, next.digest)) rights.add('change');
-    if (!old.listening && next.listening && next.rules.enabled) { rights.add('delete'); rights.add('restrict'); }
-    if (!isDeepStrictEqual(old.rules, next.rules) || !isDeepStrictEqual(old.reports, next.reports)) { rights.add('delete'); rights.add('restrict'); }
+    if (!old.listening && next.listening && next.rules.enabled) rights.add('delete');
+    if (!isDeepStrictEqual(old.rules, next.rules)) rights.add('delete');
+    if (!isDeepStrictEqual(old.reports, next.reports)) { rights.add('delete'); rights.add('restrict'); }
     if (!isDeepStrictEqual(old.verification, next.verification)) rights.add('invite');
     if (!isDeepStrictEqual(old.cleanup, next.cleanup)) rights.add('delete');
+    if (!isDeepStrictEqual(old.autoUnpin, next.autoUnpin)) rights.add('pin');
     return [...rights];
   }
   private enabledRights(settings: ModerationSettings): ModerationRight[] {
     const rights = new Set<ModerationRight>();
-    if (settings.listening && settings.rules.enabled || settings.reports.enabled) { rights.add('delete'); rights.add('restrict'); }
+    if (settings.listening && settings.rules.enabled) rights.add('delete');
+    if (settings.reports.enabled) { rights.add('delete'); rights.add('restrict'); }
     if (settings.verification.enabled) rights.add('invite');
+    if (settings.autoUnpin.enabled) rights.add('pin');
     return [...rights];
   }
   async update(actor: ModerationActor, raw: ModerationSettings, revision: number): Promise<ModerationSnapshot> {
     this.scope(actor);
     const settings = moderationSettingsSchema.parse(raw);
     settings.rules.keywordGroups = settings.rules.keywordGroups.map(group => group.map(word => normalize(word).trim()));
-    if (settings.rules.keywordGroups.some(group => group.some(word => word.length < 2))) throw new AppError('INVALID_INPUT');
+    if (settings.rules.keywordGroups.some(group => group.some(word => word.length < 1))) throw new AppError('INVALID_INPUT');
     for (const field of ['blockedDomains', 'allowedDomains'] as const) settings.rules[field] = settings.rules[field].map(value => {
       const host = domain(value); if (!host) throw new AppError('INVALID_INPUT'); return host;
     });
@@ -263,7 +294,8 @@ export class ModerationService {
 
       const enabling = settings.listening && !previous.settings.listening || settings.rules.enabled && !previous.settings.rules.enabled
         || settings.reports.enabled && !previous.settings.reports.enabled || settings.verification.enabled && !previous.settings.verification.enabled
-        || settings.digest.enabled && !previous.settings.digest.enabled;
+        || settings.digest.enabled && !previous.settings.digest.enabled
+        || settings.autoUnpin.enabled && !previous.settings.autoUnpin.enabled;
       if (enabling) await this.bot(actor.chat.id, this.enabledRights(settings), signal);
       if ((settings.reports.enabled && !previous.settings.reports.enabled
         || settings.listening && settings.digest.enabled && (!previous.settings.listening || !previous.settings.digest.enabled))
@@ -597,7 +629,8 @@ export class ModerationService {
         this.checkClaim(claim, signal);
         if (claim.retryAt > this.now()) throw new AppError('CONFLICT');
         if (claim.kind === 'rule' || claim.kind === 'report') {
-          await this.bot(claim.chatId, ['delete', 'restrict'], signal);
+          const isRule = claim.kind === 'rule';
+          await this.bot(claim.chatId, isRule ? ['delete'] : ['delete', 'restrict'], signal);
           await this.eligible(claim.chatId, claim.userId!, signal);
           const group = this.checkClaim(claim, signal);
           if (group.burst.filter(at => at > this.now() - 60_000).length >= 5) {
@@ -608,25 +641,48 @@ export class ModerationService {
           await this.phase(id, 'deleting', signal); reserved = true; this.checkClaim(claim, signal); dispatched = true;
           await this.options.effects.deleteMessage(claim.chatId, claim.messageId!, signal);
           dispatched = false; deleted = true; ackPending = true;
-          await this.phase(id, 'deleted'); ackPending = false; claim = this.currentClaim(id);
           this.cleanupContent(claim.chatId, this.captureId(claim.messageId!));
-          await this.bot(claim.chatId, ['restrict'], signal); await this.eligible(claim.chatId, claim.userId!, signal);
-          this.checkClaim(claim, signal);
-          await this.file.update(state => {
-            state.claims.find(item => item.id === id)!.phase = 'applying';
-            const current = this.group(claim.chatId, state)!; current.burst = current.burst.filter(at => at > this.now() - 60_000); current.burst.push(this.now());
-          }, { signal });
-          this.checkClaim(claim, signal); dispatched = true;
-          await this.options.effects.kick(claim.chatId, claim.userId!, signal);
-          dispatched = false; ackPending = true;
+          if (isRule) {
+            await this.file.update(state => {
+              const current = this.group(claim.chatId, state)!; current.burst = current.burst.filter(at => at > this.now() - 60_000); current.burst.push(this.now());
+            }, { signal });
+          } else {
+            await this.phase(id, 'deleted'); ackPending = false; claim = this.currentClaim(id);
+            await this.bot(claim.chatId, ['restrict'], signal); await this.eligible(claim.chatId, claim.userId!, signal);
+            this.checkClaim(claim, signal);
+            await this.file.update(state => {
+              state.claims.find(item => item.id === id)!.phase = 'applying';
+              const current = this.group(claim.chatId, state)!; current.burst = current.burst.filter(at => at > this.now() - 60_000); current.burst.push(this.now());
+            }, { signal });
+            this.checkClaim(claim, signal); dispatched = true;
+            await this.options.effects.kick(claim.chatId, claim.userId!, signal);
+            dispatched = false; ackPending = true;
+          }
         } else if (claim.kind === 'approve' || claim.kind === 'decline') {
-          await this.bot(claim.chatId, ['invite'], signal);
-          const member = await this.options.effects.member(claim.chatId, claim.userId!, signal);
-          this.checkClaim(claim, signal);
-          if (member.id !== claim.userId || member.bot || member.present || member.status === 'kicked') throw new AppError('CONFLICT');
-          await this.phase(id, 'applying', signal); reserved = true; this.checkClaim(claim, signal); dispatched = true;
-          await this.options.effects[claim.kind](claim.chatId, claim.userId!, signal);
-          dispatched = false; ackPending = true;
+          const challenge = this.file.snapshot().challenges.find(item => item.id === claim.reference);
+          if (challenge?.mode === 'member') {
+            await this.bot(claim.chatId, ['restrict'], signal);
+            const member = await this.options.effects.member(claim.chatId, claim.userId!, signal);
+            this.checkClaim(claim, signal);
+            if (member.id !== claim.userId || member.bot || !member.present || ['creator', 'administrator'].includes(member.status)) throw new AppError('CONFLICT');
+            if (claim.kind === 'approve') {
+              const restore = Object.fromEntries(Object.keys(await this.options.effects.permissions(claim.chatId, signal)).map(key => [key, true]));
+              await this.phase(id, 'applying', signal); reserved = true; this.checkClaim(claim, signal); dispatched = true;
+              await this.options.effects.restrict(claim.chatId, claim.userId!, restore, 0, signal);
+            } else {
+              await this.phase(id, 'applying', signal); reserved = true; this.checkClaim(claim, signal); dispatched = true;
+              await this.options.effects.kick(claim.chatId, claim.userId!, signal);
+            }
+            dispatched = false; ackPending = true;
+          } else {
+            await this.bot(claim.chatId, ['invite'], signal);
+            const member = await this.options.effects.member(claim.chatId, claim.userId!, signal);
+            this.checkClaim(claim, signal);
+            if (member.id !== claim.userId || member.bot || member.present || member.status === 'kicked') throw new AppError('CONFLICT');
+            await this.phase(id, 'applying', signal); reserved = true; this.checkClaim(claim, signal); dispatched = true;
+            await this.options.effects[claim.kind](claim.chatId, claim.userId!, signal);
+            dispatched = false; ackPending = true;
+          }
         } else if (claim.kind === 'digest') {
           await this.bot(claim.chatId, [], signal); const group = this.checkClaim(claim, signal);
           const digest = this.file.snapshot().digests.find(item => item.id === claim.reference);
@@ -645,20 +701,31 @@ export class ModerationService {
           const challenge = this.file.snapshot().challenges.find(item => item.id === claim.reference)!;
           const notice: ModerationNotice = claim.noticeCode === 'VERIFICATION_WRONG'
             ? { kind: 'challenge', id: challenge.id, left: challenge.left, right: challenge.right, choices: challenge.choices,
-              expiresAt: challenge.expiresAt, feedback: 'wrong' }
+              expiresAt: challenge.expiresAt, feedback: 'wrong', ...(challenge.userName ? { userName: challenge.userName } : {}) }
             : { kind: 'notice', code: claim.noticeCode! };
+          const destChatId = challenge.mode === 'member' ? challenge.chatId : challenge.userChatId;
           await this.phase(id, 'applying', signal); reserved = true; this.checkClaim(claim, signal); dispatched = true;
-          await this.options.effects.edit({ chatId: challenge.userChatId, messageId: challenge.messageId! }, notice, claim.language, signal);
+          await this.options.effects.edit({ chatId: destChatId, messageId: challenge.messageId! }, notice, claim.language, signal);
           dispatched = false; ackPending = true;
         } else if (['challenge', 'notice', 'report_status'].includes(claim.kind)) {
           this.checkClaim(claim, signal);
           let destination = target(claim.chatId, claim.threadId);
           let notice: ModerationNotice;
           if (claim.kind === 'challenge') {
-            await this.bot(claim.chatId, ['invite'], signal); this.checkClaim(claim, signal);
             const challenge = this.file.snapshot().challenges.find(item => item.id === claim.reference)!;
-            destination = target(challenge.userChatId);
-            notice = { kind: 'challenge', id: challenge.id, left: challenge.left, right: challenge.right, choices: challenge.choices, expiresAt: challenge.expiresAt };
+            await this.bot(claim.chatId, [challenge.mode === 'member' ? 'restrict' : 'invite'], signal); this.checkClaim(claim, signal);
+            if (challenge.mode === 'member') {
+              const member = await this.options.effects.member(claim.chatId, challenge.userId, signal);
+              this.checkClaim(claim, signal);
+              if (member.id !== challenge.userId || member.bot || !member.present || ['creator', 'administrator'].includes(member.status)) throw new AppError('CONFLICT');
+              const basePermissions = await this.options.effects.permissions(claim.chatId, signal);
+              const muted = Object.fromEntries(Object.keys(basePermissions).map(key => [key, false]));
+              await this.options.effects.restrict(claim.chatId, challenge.userId, muted, Math.floor((challenge.expiresAt + 60_000) / 1000), signal);
+              this.checkClaim(claim, signal);
+            }
+            destination = target(challenge.mode === 'member' ? challenge.chatId : challenge.userChatId);
+            notice = { kind: 'challenge', id: challenge.id, left: challenge.left, right: challenge.right, choices: challenge.choices,
+              expiresAt: challenge.expiresAt, ...(challenge.userName ? { userName: challenge.userName } : {}) };
           } else if (claim.kind === 'report_status') {
             const report = this.file.snapshot().reports.find(item => item.id === claim.reference);
             if (!report) throw new AppError('NOT_FOUND');
@@ -684,7 +751,7 @@ export class ModerationService {
           });
           const permanentReceipt = notice.kind === 'report' && notice.receipt && notice.receipt.result !== 'skipped';
           if (!permanentReceipt) await this.trackTemporary(claim.chatId, { chatId: destination.chatId, messageId }, claim.kind === 'challenge'
-            ? this.file.snapshot().challenges.find(item => item.id === claim.reference)!.expiresAt : this.now() + 300_000);
+            ? this.file.snapshot().challenges.find(item => item.id === claim.reference)!.expiresAt : this.now() + CLEANUP_DELAY_MS);
         } else {
           const lease = this.file.snapshot().leases.find(item => item.id === claim.reference)!;
           if (lease.chatId < 0) await this.bot(claim.chatId, [], signal);
@@ -980,7 +1047,8 @@ export class ModerationService {
       if (mute && currentMember?.id === input.userId && currentMember.status === 'restricted'
         && currentMember.untilDate === mute.untilDate && isDeepStrictEqual(currentMember.permissions, mute.permissions)) mute.epoch = epoch;
       for (const challenge of state.challenges) if (challenge.chatId === input.chatId && challenge.userId === input.userId
-        && input.updateId > challenge.updateId && !['done', 'unknown'].includes(challenge.phase)) challenge.phase = 'invalid';
+        && input.updateId > challenge.updateId && !['done', 'unknown'].includes(challenge.phase)
+        && !(challenge.mode === 'member' && input.actorId === this.options.botId)) challenge.phase = 'invalid';
     });
     if (input.userId === this.options.botId) {
       const bot = await this.options.effects.member(input.chatId, this.options.botId, this.abort.signal);
@@ -991,7 +1059,8 @@ export class ModerationService {
       await this.file.update(state => {
         this.group(input.chatId, state)!.incomplete = true;
         for (const claim of state.claims) if (claim.chatId === input.chatId && !finalPhases.has(claim.phase)
-          && (['rule', 'report'].includes(claim.kind) && (!bot.rights.delete || !bot.rights.restrict)
+          && (claim.kind === 'rule' && !bot.rights.delete
+            || claim.kind === 'report' && (!bot.rights.delete || !bot.rights.restrict)
             || ['approve', 'decline', 'challenge'].includes(claim.kind) && !bot.rights.invite
             || claim.kind === 'cleanup' && !bot.rights.delete)) claim.expiresAt = this.now();
       });
@@ -1026,11 +1095,18 @@ export class ModerationService {
           next.settings = structuredClone(old.settings); next.settings.listening = false;
           next.settings.rules.enabled = false; next.settings.reports.enabled = false;
           next.settings.verification.enabled = false; next.settings.digest.enabled = false;
+          next.settings.autoUnpin.enabled = false;
           next.settings.digest.threadId = null; next.revision++;
         }
         for (const lease of state.leases) if (lease.groupId === oldId && lease.phase === 'owned') lease.phase = 'uncertain';
       }, { signal });
     });
+  }
+  isCleanupEnabled(chatId: number): boolean {
+    if (this.closed || !this.options.allowed(chatId)) return false;
+    const group = this.group(chatId);
+    if (!group) return true;
+    return group.settings.cleanup.enabled && !group.paused && group.accessRevision === this.options.accessRevision(chatId);
   }
   async trackTemporary(groupId: number, destination: { chatId: number; messageId: number }, expiresAt: number): Promise<void> {
     this.live();
@@ -1038,21 +1114,47 @@ export class ModerationService {
       || destination.messageId <= 0 || !Number.isFinite(expiresAt) || expiresAt > this.now() + 47 * HOUR
       || destination.chatId < 0 && destination.chatId !== groupId) throw new AppError('INVALID_INPUT');
 
+    const clamped = Math.max(0, expiresAt);
     await this.file.update(state => {
       if (!this.options.allowed(groupId)) throw new AppError('FORBIDDEN');
       this.ensureGroup(state, groupId);
       const old = state.leases.find(item => item.chatId === destination.chatId && item.messageId === destination.messageId);
-      if (old) return false;
+      if (old) {
+        if (old.phase === 'owned' && clamped < old.expiresAt) { old.expiresAt = clamped; return; }
+        return false;
+      }
       this.prune(state); if (state.leases.length >= MAX_LEASES) throw new AppError('CAPACITY');
-      state.leases.push({ id: opaque(), groupId, ...destination, createdAt: this.now(), expiresAt: Math.max(0, expiresAt), phase: 'owned' });
+      state.leases.push({ id: opaque(), groupId, ...destination, createdAt: this.now(), expiresAt: clamped, phase: 'owned' });
     }, { sizeError: 'CAPACITY' });
     this.arm();
+  }
+  async untrackTemporary(chatId: number, messageId: number): Promise<void> {
+    if (this.closed) return;
+    await this.file.update(state => {
+      const before = state.leases.length;
+      state.leases = state.leases.filter(item => !(item.chatId === chatId && item.messageId === messageId && item.phase === 'owned'));
+      if (state.leases.length === before) return false;
+    });
   }
   async pinned(chatId: number, messageId: number): Promise<void> {
     this.live();
     await this.file.update(state => {
       for (const lease of state.leases) if (lease.chatId === chatId && lease.messageId === messageId) lease.phase = 'pinned';
     });
+  }
+  shouldAutoUnpin(chatId: number): boolean {
+    const group = this.group(chatId);
+    return !this.closed && Boolean(group?.settings.autoUnpin.enabled
+      && !group.paused && this.options.allowed(chatId)
+      && group.accessRevision === this.options.accessRevision(chatId));
+  }
+  async unpinAutoForward(chatId: number, messageId: number, signal?: AbortSignal): Promise<void> {
+    if (!this.shouldAutoUnpin(chatId)) return;
+    try {
+      await this.options.effects.unpin(chatId, messageId, signal ?? this.abort.signal);
+    } catch {
+      // Best-effort: message may already be unpinned, part of an album, or bot lost pin right.
+    }
   }
 
   async joinRequest(input: { chatId: number; userId: number; userChatId: number; date: number; updateId: number }): Promise<void> {
@@ -1105,14 +1207,72 @@ export class ModerationService {
       this.arm();
     });
   }
+  async memberJoined(input: { chatId: number; userId: number; userName?: string; date: number; updateId: number }): Promise<void> {
+    this.live();
+    if (!Number.isSafeInteger(input.userId) || input.userId <= 0 || input.userId === this.options.botId
+      || this.options.isAdmin(input.userId) || !Number.isSafeInteger(input.updateId) || input.updateId < 0
+      || !Number.isFinite(input.date)) return;
+    const group = this.group(input.chatId);
+    if (!group?.settings.verification.enabled || group.paused || !this.options.allowed(input.chatId)
+      || group.accessRevision !== this.options.accessRevision(input.chatId)) return;
+    await this.serial(input.chatId, undefined, async signal => {
+      const previous = [...this.file.snapshot().challenges].reverse().find(item => item.chatId === input.chatId && item.userId === input.userId);
+      if (previous && previous.updateId >= input.updateId) {
+        if (previous.updateId === input.updateId) this.observedRequests.add(previous.id);
+        this.arm(); return;
+      }
+      const event = this.file.snapshot().members.find(item => item.chatId === input.chatId && item.userId === input.userId);
+      if (event && event.updateId > input.updateId) return;
+      if (input.date > this.now() + 60_000 || input.date + 300_000 <= this.now()) return;
+      await this.bot(input.chatId, ['restrict'], signal);
+      const member = await this.options.effects.member(input.chatId, input.userId, signal);
+      if (member.id !== input.userId || member.bot || !member.present || member.status !== 'member' || this.options.isAdmin(input.userId)) return;
+      const expiresAt = Math.min(this.now() + group.settings.verification.timeoutSeconds * 1000, input.date + 300_000);
+      const left = randomInt(1, 10); const right = randomInt(1, 10); const answer = randomInt(0, 4);
+      const choices = [left + right - 2, left + right - 1, left + right + 1, left + right + 2]; choices[answer] = left + right;
+      const challenge: Challenge = { id: opaque(), chatId: input.chatId, userId: input.userId, userChatId: input.userId,
+        updateId: input.updateId, date: input.date, revision: group.policies.verification, accessRevision: group.accessRevision,
+        expiresAt, answer, wrong: 0, phase: 'sending', left, right, choices, mode: 'member',
+        ...(input.userName ? { userName: input.userName.slice(0, 128) } : {}) };
+      let claim: Claim | undefined;
+      await this.file.update(state => {
+        const current = this.group(input.chatId, state)!;
+        if (current.policies.verification !== group.policies.verification || current.accessRevision !== this.options.accessRevision(input.chatId)
+          || (state.members.find(item => item.chatId === input.chatId && item.userId === input.userId)?.updateId ?? -1) > input.updateId) return false;
+        this.prune(state); if (state.challenges.length >= MAX_CHALLENGES) throw new AppError('CAPACITY');
+        for (const older of state.challenges) if (older.chatId === input.chatId && older.userId === input.userId && !['done', 'unknown'].includes(older.phase)) older.phase = 'invalid';
+        this.bumpMember(state, input.chatId, input.userId, input.updateId, input.userId);
+        state.challenges.push(challenge);
+        claim = this.newClaim(state, this.group(input.chatId, state)!, { kind: 'challenge', reference: challenge.id,
+          userId: input.userId, expiresAt: challenge.expiresAt, triggerId: input.userId });
+      }, { signal, sizeError: 'CAPACITY' });
+      if (!claim) return;
+      this.observedRequests.add(challenge.id);
+      try {
+        const receipt = await this.dispatch(claim.id, signal);
+        if (receipt.result !== 'done') await this.file.update(state => { state.challenges.find(item => item.id === challenge.id)!.phase = receipt.result === 'unknown' ? 'unknown' : 'invalid'; });
+      } catch (error) {
+        await this.file.update(state => { state.challenges.find(item => item.id === challenge.id)!.phase = 'unknown'; }); this.error(error);
+      }
+      this.arm();
+    });
+  }
+  canAnswerChallenge(id: string, userId: number, chatId: number, messageId: number): boolean {
+    const original = this.file.snapshot().challenges.find(item => item.id === id);
+    if (!original) return false;
+    const expectedChatId = original.mode === 'member' ? original.chatId : original.userChatId;
+    return original.userId === userId && expectedChatId === chatId && original.messageId === messageId;
+  }
   async answerChallenge(input: { id: string; choice: number; userId: number; chatId: number; messageId: number }): Promise<'approved' | 'wrong' | 'expired'> {
     this.live(); const original = this.file.snapshot().challenges.find(item => item.id === input.id); if (!original) return 'expired';
-    if (input.userId !== original.userId || input.chatId !== original.userChatId || input.messageId !== original.messageId
+    const expectedChatId = original.mode === 'member' ? original.chatId : original.userChatId;
+    if (input.userId !== original.userId || input.chatId !== expectedChatId || input.messageId !== original.messageId
       || !Number.isInteger(input.choice) || input.choice < 0 || input.choice > 3) return 'expired';
     let claimId: string | undefined;
     const answer = await this.serial(original.chatId, undefined, async signal => {
       const challenge = this.file.snapshot().challenges.find(item => item.id === input.id)!; const group = this.group(challenge.chatId)!;
-      if (input.userId !== challenge.userId || input.chatId !== challenge.userChatId || input.messageId !== challenge.messageId
+      const targetChatId = challenge.mode === 'member' ? challenge.chatId : challenge.userChatId;
+      if (input.userId !== challenge.userId || input.chatId !== targetChatId || input.messageId !== challenge.messageId
         || !Number.isInteger(input.choice) || input.choice < 0 || input.choice > 3 || challenge.phase !== 'delivered'
         || challenge.expiresAt <= this.now() || challenge.revision !== group.policies.verification || challenge.accessRevision !== this.options.accessRevision(challenge.chatId)
         || !group.settings.verification.enabled || group.paused || !this.options.allowed(challenge.chatId)) return 'expired' as const;
@@ -1154,6 +1314,11 @@ export class ModerationService {
         const code = approved ? 'VERIFICATION_APPROVED' : expired ? 'VERIFICATION_EXPIRED'
           : challenge.phase === 'delivered' && challenge.wrong === 1 ? 'VERIFICATION_WRONG' : undefined;
         if (!code || state.claims.some(item => item.reference === id && item.kind === 'challenge_edit' && item.noticeCode === code)) return false;
+        if (code === 'VERIFICATION_APPROVED' || code === 'VERIFICATION_EXPIRED') {
+          const destChat = challenge.mode === 'member' ? challenge.chatId : challenge.userChatId;
+          const lease = state.leases.find(item => item.chatId === destChat && item.messageId === challenge.messageId && item.phase === 'owned');
+          if (lease) lease.expiresAt = Math.min(lease.expiresAt, this.now() + CLEANUP_DELAY_MS);
+        }
         claim = this.newClaim(state, group, { kind: 'challenge_edit', reference: id, userId: challenge.userId,
           messageId: challenge.messageId, triggerId: challenge.wrong || undefined, noticeCode: code, expiresAt: this.now() + 60_000 });
       }, { signal });
@@ -1166,17 +1331,19 @@ export class ModerationService {
     if (message.chatId !== actor.chat.id || message.threadId !== actor.chat.threadId || message.unsupported
       || message.date <= this.now() - 47 * HOUR || !message.text.trim() && !message.photo) throw new AppError('INVALID_INPUT');
     const group = this.group(actor.chat.id);
-    if (!group?.settings.reports.enabled || group.paused || group.accessRevision !== this.options.accessRevision(actor.chat.id)
-      || !this.options.ai.available(actor.chat.id, actor.actorId)) throw new AppError('FORBIDDEN');
+    if (!group?.settings.reports.enabled) throw new AppError('FORBIDDEN', ['reports.disabled']);
+    if (group.paused || group.accessRevision !== this.options.accessRevision(actor.chat.id)) throw new AppError('FORBIDDEN');
+    if (!this.options.ai.available(actor.chat.id, actor.actorId)) throw new AppError('AI_DISABLED');
     const version = hashValue(message); const source = this.sourceVersion(message, version, false);
     if (!source) throw new AppError('CAPACITY');
     const generation = source.generation;
     const assertAdmission = (state = this.file.snapshot()) => {
       const current = this.group(actor.chat.id, state);
       this.scope(actor);
-      if (!current || current.paused || !current.settings.reports.enabled || current.policies.reports !== group.policies.reports
-        || current.accessRevision !== group.accessRevision || this.options.accessRevision(actor.chat.id) !== group.accessRevision
-        || current.settings.rules.exemptUserIds.includes(message.userId)) throw new AppError('FORBIDDEN');
+      if (!current || !current.settings.reports.enabled) throw new AppError('FORBIDDEN', ['reports.disabled']);
+      if (current.paused || current.policies.reports !== group.policies.reports
+        || current.accessRevision !== group.accessRevision || this.options.accessRevision(actor.chat.id) !== group.accessRevision) throw new AppError('FORBIDDEN');
+      if (current.settings.rules.exemptUserIds.includes(message.userId)) throw new AppError('FORBIDDEN', ['target.exempt']);
       if ((this.sourceOverflow.get(message.chatId) ?? 0) > this.now()) throw new AppError('CAPACITY');
       if (this.sourceVersions.get(`${message.chatId}:${message.messageId}`) !== source || source.generation !== generation
         || source.hash !== version || source.expiresAt <= this.now()) throw new AppError('CONFLICT');
@@ -1184,8 +1351,11 @@ export class ModerationService {
     assertAdmission();
     return this.serial(actor.chat.id, actor.signal, async signal => {
       assertAdmission();
-      const reporter = await this.options.effects.member(actor.chat.id, actor.actorId, signal);
-      if (reporter.id !== actor.actorId || reporter.bot || !reporter.present) throw new AppError('FORBIDDEN');
+      const verifiedAnon = Boolean(actor.anonymousSender?.isGroupAdmin && actor.anonymousSender.chatId === actor.chat.id);
+      if (!verifiedAnon) {
+        const reporter = await this.options.effects.member(actor.chat.id, actor.actorId, signal);
+        if (reporter.id !== actor.actorId || reporter.bot || !reporter.present) throw new AppError('FORBIDDEN');
+      }
       await this.bot(actor.chat.id, ['delete', 'restrict'], signal); await this.eligible(actor.chat.id, message.userId, signal);
       assertAdmission();
       if (message.photo && (message.photo.size > 1_048_576 || message.photo.size <= 0)) throw new AppError('INVALID_INPUT');

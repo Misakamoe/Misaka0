@@ -244,7 +244,7 @@ describe('private native subconv frontend', () => {
     expect(pane.rich_message?.blocks[0]?.type).toBe('paragraph');
     expect(JSON.stringify(pane.rich_message)).not.toMatch(/"type":"(?:heading|button)"|"(?:html|markdown|url|web_app|login_url)":/);
     expect(callbacks(pane).every(value => Buffer.byteLength(value) <= 64)).toBe(true);
-    expect(pane.rich_message?.blocks.at(-1)?.type).toBe('buttons');
+    expect(['buttons', 'footer']).toContain(pane.rich_message?.blocks.at(-1)?.type);
   };
   async function open(f: Awaited<ReturnType<typeof fixture>>, actor = 10, thread?: number) {
     await f.bot.handleUpdate(text('/subconv', actor, actor, thread));
@@ -1972,7 +1972,7 @@ describe('Telegram with real Actions and persistent services', () => {
     const execute = vi.spyOn(f.executor, 'execute');
     await f.bot.handleUpdate(next);
     expect(execute.mock.calls.filter(call => call[1] === 'groups.list').map(call => call[2])).toEqual([{ page: 1 }, { page: 0 }]);
-    expect(richText(pane)).toContain('1/1');
+    expect(richText(pane)).toContain('Authorized Chats (10)');
     expect(callbacks(pane).filter(data => data.includes(':revoke:'))).toHaveLength(10);
     expect(callbacks(pane).some(data => data.includes(':page:'))).toBe(false);
     expect(f.sent()).toHaveLength(1);

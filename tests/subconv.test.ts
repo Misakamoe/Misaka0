@@ -279,9 +279,11 @@ describe('subconv URL validation and encoded size budget', () => {
     'https://example/\t', 'ss://example\u202e', 'https://example/\ud800', 'ss://valid|/etc/passwd'])('rejects invalid or unsafe source %j', value => {
     expect(subconvSourceSchema.safeParse(value).success).toBe(false);
   });
-  it.each(['http://localhost:1234/sub', 'https://example/sub#literal', 'ss://example', 'ssr://example', 'ssd://example', 'vmess://eyJ0ZXN0Ijp0cnVlfQ==',
-    'vless://id@example:443#name', 'trojan://password@example:443#name', 'hysteria2://test@example:443', 'tuic://test@example:443',
-    'socks5://test@example:1080', 'wireguard://test@example:51820', 'anytls://test@example:443', 'data:text/plain;base64,c3M6Ly9leGFtcGxl'])('accepts a literal URL or common node/data share %s without fetching or decoding', value => {
+  it.each(['http://localhost:1234/sub', 'https://example/sub#literal', 'ss://example', 'ssr://example', 'ssd://example', 'ssconf://example/sub.json', 'vmess://eyJ0ZXN0Ijp0cnVlfQ==',
+    'vless://id@example:443#name', 'trojan://password@example:443#name', 'hysteria2://test@example:443', 'hy2://pass@1.2.3.4:443,10000-20000/?sni=example.com#HY2',
+    'hysteria2://pass@1.2.3.4:443-8443/?sni=example.com#HY2', 'hy://1.2.3.4:443?auth=pass#HY1', 'tuic://test@example:443',
+    'socks5://test@example:1080', 'wireguard://test@example:51820', 'anytls://test@example:443', 'naive+http://user:pass@example:443#Naive',
+    'naive+quic://user:pass@example:443#Naive', 'http2://user:pass@example:443#H2', 'data:text/plain;base64,c3M6Ly9leGFtcGxl'])('accepts a literal URL or common node/data share %s without fetching or decoding', value => {
     expect(subconvSourceSchema.parse(value)).toBe(value);
   });
   it('validates final url/config custom overrides and inherited configs, not discarded intermediate values', async () => {

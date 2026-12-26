@@ -23,7 +23,7 @@ import type { ConfigurationService } from '../configuration.js';
 import { AppError, safeError, throwIfAborted } from '../errors.js';
 import { translator } from '../i18n.js';
 import { commands, helpMarkdown, menuCommands, menuLanguages, suggestCommands, visibleCommands } from './commands.js';
-import { bestEffort, extractTelegramDcId, isMessageNotModified, plainValue, telegramCall, telegramSignal, type ApiHealth } from './effects.js';
+import { AUTO_CLEANUP_DELAY_MS, AutoDeleteQueue, bestEffort, extractTelegramDcId, isMessageNotModified, plainValue, telegramCall, telegramSignal, type ApiHealth } from './effects.js';
 import { PanelStore, type Panel, type PanelBinding } from './panels.js';
 import { pageBounds, pageSelectionKeyboard, paginate, paginationKeyboard, type PageBounds } from './pagination.js';
 import { SessionStore, anonymousSenderOf, channelSessionKey, effectiveActorId, isAnonymousActorId, messageTopicId, sessionKey, type SubconvInputField } from './session.js';
@@ -228,6 +228,21 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     return anon ? configuration.settings().effective.defaultLanguage : configuration.resolveLanguage(effectiveActorId(ctx)!, ctx.from?.language_code);
   };
   const isSuperadmin = (ctx: Context) => !ctx.update.channel_post && !anonymousSenderOf(ctx) && access.isAdmin(effectiveActorId(ctx)!);
+  async function isGroupAdmin(ctx: Context): Promise<boolean> {
+    const message = supportedMessage(ctx);
+    if (!message || message.chat.type === 'private' || message.chat.type === 'channel') return false;
+    if (isSuperadmin(ctx)) return true;
+    const anon = anonymousSenderOf(ctx);
+    if (anon) return anon.isGroupAdmin;
+    const userId = ctx.from?.id;
+    if (!userId) return false;
+    try {
+      const member = await call(() => bot.api.getChatMember(message.chat.id, userId, signal));
+      return member.status === 'administrator' || member.status === 'creator';
+    } catch {
+      return false;
+    }
+  }
   const activeMessage = (ctx: Context): Message | undefined => supportedMessage(ctx) ?? ctx.update.channel_post;
   const call = <T>(operation: () => Promise<T>) => telegramCall(health, signal, operation);
   const ai = createAiTelegramAdapter(bot, { ai: deps.ai, executor, access, configuration, health, logger: deps.logger, signal, token: config.botToken });
@@ -237,7 +252,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     hasEmby: Boolean(deps.emby), hasSauce: Boolean(deps.sauce), hasMail: Boolean(deps.mail), hasShuo: Boolean(deps.shuo), hasSandbox: Boolean(deps.ai),
   });
   const relay = createRelayTelegramAdapter(bot, { relay: deps.relay, executor, access, configuration, health, signal });
-  const moderation = createModerationAdapter(bot, { service: deps.moderation, executor, access, configuration, health, signal });
+  const moderation = createModerationAdapter(bot, { service: deps.moderation, executor, access, configuration, sessions, health, signal });
   const shuo = deps.shuo ? createShuoTelegramAdapter(bot, { executor, access, configuration, sessions, health, signal }) : undefined;
   const remind = deps.remind ? createRemindTelegramAdapter(bot, { executor, access, configuration, sessions, health, signal }) : undefined;
   const emby = deps.emby ? createEmbyTelegramAdapter(bot, { executor, emby: deps.emby, configuration, signal }) : undefined;
@@ -271,6 +286,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         skip_entity_detection: true,
       };
       await edit(() => bot.api.editMessageText(panel.binding.chatId, panel.messageId!, rich, { reply_markup: { inline_keyboard: [] } }, signal));
+      scheduleClosedPanelCleanup(panel.binding.chatId, panel.messageId!);
       return;
     }
     if (stopped || signal.aborted || panel.messageId === undefined) return;
@@ -284,6 +300,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       await edit(() => bot.api.editMessageText(panel.binding.chatId, panel.messageId!, closedRich, {
         reply_markup: { inline_keyboard: [] },
       }, signal));
+      scheduleClosedPanelCleanup(panel.binding.chatId, panel.messageId!);
       return;
     }
     const t = translator(panel.value.language);
@@ -301,6 +318,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     await edit(() => bot.api.editMessageText(panel.binding.chatId, panel.messageId!, rich, {
       reply_markup: { inline_keyboard: [] },
     }, signal));
+    if (reason !== 'used') scheduleClosedPanelCleanup(panel.binding.chatId, panel.messageId!);
   } });
 
   function binding(ctx: Context): PanelBinding {
@@ -363,7 +381,11 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     const readOnly = value.kind === 'commands' || value.kind === 'rate'
       || (value.kind === 'weather' && owner.chatId < 0);
     const panel = panels.create(owner, value, readOnly ? null : undefined);
-    if (targetMessageId !== undefined) await panels.attach(panel, targetMessageId);
+    if (targetMessageId !== undefined) {
+      autoDelete.cancel(owner.chatId, targetMessageId);
+      void moderation.untrackCleanup(owner.chatId, targetMessageId);
+      await panels.attach(panel, targetMessageId);
+    }
     return panel;
   }
 
@@ -383,21 +405,26 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       : undefined;
     const hasNoticeCommand = Boolean(parsedNotice?.hasCommand);
     const content = view.blocks
-      ? {
-        blocks: [
-          ...view.blocks,
-          ...(view.preformatted !== undefined ? [{ type: 'pre' as const, text: view.preformatted }] : []),
-          ...(noticeQuote ? [noticeQuote] : []),
-          ...rows.flatMap((row, index) => {
-            if (!row.length) return [];
-            const label = view.buttonRowLabels?.[index];
-            return [...(label ? [{ type: 'paragraph' as const, text: label }] : []), { type: 'buttons' as const, buttons: [...row] }];
-          }),
-        ],
-        skip_entity_detection: view.preformatted !== undefined
-          ? true
-          : !(hasNoticeCommand || view.entities?.some(entity => entity.type === 'bot_command')),
-      }
+      ? (() => {
+        const bodyBlocks = view.blocks.filter(block => block.type !== 'footer');
+        const footerBlocks = view.blocks.filter(block => block.type === 'footer');
+        return {
+          blocks: [
+            ...bodyBlocks,
+            ...(view.preformatted !== undefined ? [{ type: 'pre' as const, text: view.preformatted }] : []),
+            ...(noticeQuote ? [noticeQuote] : []),
+            ...rows.flatMap((row, index) => {
+              if (!row.length) return [];
+              const label = view.buttonRowLabels?.[index];
+              return [...(label ? [{ type: 'paragraph' as const, text: label }] : []), { type: 'buttons' as const, buttons: [...row] }];
+            }),
+            ...footerBlocks,
+          ],
+          skip_entity_detection: view.preformatted !== undefined
+            ? true
+            : !(hasNoticeCommand || view.entities?.some(entity => entity.type === 'bot_command')),
+        };
+      })()
       : panelContent(view.text, view.entities, rows, view.buttonRowLabels);
     const bodyPrefix: InputRichMessage['blocks'] = [
       content.blocks[0]!,
@@ -472,6 +499,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       await bestEffort(() => edit(() => bot.api.editMessageText(message.chat.id, message.message_id, rich, {
         reply_markup: { inline_keyboard: [] },
       }, signal)));
+      scheduleClosedPanelCleanup(message.chat.id, message.message_id);
       return;
     }
     const lang = languageOf(ctx);
@@ -487,6 +515,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     await bestEffort(() => edit(() => bot.api.editMessageText(message.chat.id, message.message_id, rich, {
       reply_markup: { inline_keyboard: [] },
     }, signal)));
+    scheduleClosedPanelCleanup(message.chat.id, message.message_id);
   }
 
   function invocation(ctx: Context, phase = '') {
@@ -512,15 +541,20 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     });
   }
 
-  const ephemeralTimers = new Set<ReturnType<typeof setTimeout>>();
+  const autoDelete = new AutoDeleteQueue((chatId, messageId) => bestEffort(() => bot.api.deleteMessage(chatId, messageId)));
   function scheduleDelete(chatId: number, messageId: number | undefined, delayMs = 8_000): void {
     if (stopped || messageId === undefined) return;
-    const timer = setTimeout(() => {
-      ephemeralTimers.delete(timer);
-      if (!stopped) void bestEffort(() => bot.api.deleteMessage(chatId, messageId));
-    }, delayMs);
-    timer.unref();
-    ephemeralTimers.add(timer);
+    autoDelete.schedule(chatId, messageId, delayMs);
+  }
+  function scheduleClosedPanelCleanup(chatId: number, messageId: number): void {
+    if (stopped) return;
+    if (chatId < 0) {
+      void moderation.trackCleanup(chatId, messageId, AUTO_CLEANUP_DELAY_MS).then(tracked => {
+        if (!tracked) autoDelete.schedule(chatId, messageId, AUTO_CLEANUP_DELAY_MS);
+      });
+    } else {
+      autoDelete.schedule(chatId, messageId, AUTO_CLEANUP_DELAY_MS);
+    }
   }
 
   async function send(ctx: Context, text: string, keyboard?: InlineKeyboard | ReplyKeyboardRemove, entities?: MessageEntity[]): Promise<number | undefined> {
@@ -643,13 +677,15 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     const message = supportedMessage(ctx)!;
     const language = languageOf(ctx);
     const t = translator(language);
-    const page = paginate(visibleCommands(isSuperadmin(ctx), message.chat.type === 'private'), requestedPage, 10);
+    const privateChat = message.chat.type === 'private';
+    const groupAdmin = privateChat ? false : await isGroupAdmin(ctx);
+    const page = paginate(visibleCommands(isSuperadmin(ctx), privateChat, groupAdmin), requestedPage, 10);
     const panel = current ?? await createPanel(ctx, { kind: 'commands', language, generation: 0, page: page.page });
     if (panel.value.kind !== 'commands') throw new AppError('FORBIDDEN');
     if (current) refreshGeneration(panel);
     panel.value.language = language;
     panel.value.page = page.page;
-    const heading = t('bot:catalog.heading', { page: page.page + 1, pages: page.pages, total: page.total });
+    const heading = t('bot:catalog.heading', { total: page.total });
     let text = heading;
     const entities: MessageEntity[] = [];
     const tableRows: RichText[][] = [];
@@ -702,7 +738,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       await displayPanel(panel, pageSelection(panel, bounds, selection.window), supportedMessage(ctx)!.message_id);
       return;
     }
-    const heading = data.total ? t('bot:groups.heading', { page: bounds.page + 1, pages: bounds.pages, total: data.total }) : t('bot:groups.empty');
+    const heading = data.total ? t('bot:groups.heading', { total: data.total }) : t('bot:groups.empty');
     let text = heading;
     const entities: MessageEntity[] = [];
     const tableRows: RichText[][] = [];
@@ -978,7 +1014,6 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       );
       if (selected.lastError) blocks.push(noticeBlock(t(`bot:rss.errors.${selected.lastError}`), t('bot:panels.notice')));
       if (selected.deliveryError) blocks.push(noticeBlock(t(`bot:rss.deliveryErrors.${selected.deliveryError}`), t('bot:panels.notice')));
-      blocks.push({ type: 'footer', text: t('bot:rss.filterHelp') });
       keyboard.text(t(selected.silent ? 'bot:rss.enableSound' : 'bot:rss.mute'), callbackData(panel, 'rsssilent'))
         .text(t(selected.paused ? 'bot:rss.resume' : 'bot:rss.pause'), callbackData(panel, 'rsspause')).row()
         .text(t('bot:rss.editInclude'), callbackData(panel, 'rssinclude'))
@@ -1070,7 +1105,12 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     }
     if (existing.length) keyboard.text(t('bot:rss.clearKeywords'), callbackData(panel, 'rssclearfield')).danger().row();
     keyboard.text(t('bot:panels.back'), callbackData(panel, 'rssdetail'));
-    await displayPanel(panel, { text, keyboard, ...(notice ? { notice } : {}) });
+    const filterBlocks: InputRichMessage['blocks'] = [
+      { type: 'paragraph', text: { type: 'bold', text: `${plainValue(selected.title)} · ${label} (${existing.length}/${RSS_MAX_KEYWORDS})` } },
+      { type: 'paragraph', text: existing.length ? existing.join('\n') : t('bot:rss.noKeywords') },
+      { type: 'footer', text: t('bot:rss.filterHelp') },
+    ];
+    await displayPanel(panel, { text, blocks: filterBlocks, keyboard, ...(notice ? { notice } : {}) });
   }
 
   async function rssCallback(ctx: Context, panel: CorePanel, operation: string, argument?: string): Promise<void> {
@@ -1172,9 +1212,9 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     await showRss(ctx, panel.value.page, panel, rssNotice(ctx, result, operation === 'rssremove' ? 'removed' : 'saved'), operation === 'rssremove' ? undefined : selected.id);
   }
 
-  async function rssInput(ctx: Context): Promise<boolean> {
-    const key = rssSessionKey(ctx);
-    const pending = sessions.get(key)?.rssInput;
+  async function rssInput(ctx: Context, matched?: { key: string; entry: NonNullable<import('./session.js').SessionData['rssInput']> }): Promise<boolean> {
+    const key = matched?.key ?? rssSessionKey(ctx);
+    const pending = matched?.entry ?? sessions.get(key)?.rssInput;
     const post = ctx.update.channel_post;
     const text = post ? post.text : ctx.message?.text;
     if (!pending || !text || pending.promptMessageId === undefined) return false;
@@ -1185,7 +1225,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     } else if (!inputReply(ctx, pending.promptMessageId)) return false;
     sessions.clearInput(key, 'rssInput', pending.panelId);
     let panel: CorePanel;
-    try { panel = panels.get(pending.panelId, { ...binding(ctx), messageId: pending.messageId }); }
+    try { panel = panels.get(pending.panelId, { ...binding(ctx), messageId: pending.messageId }, () => Boolean(anonymousSenderOf(ctx)?.isGroupAdmin)); }
     catch { await send(ctx, translator(languageOf(ctx))('bot:expired'), closedKeyboard('r', post ? ctx.me.id : effectiveActorId(ctx)!, languageOf(ctx))); return true; }
     if (panel.value.kind !== 'rss' || panel.value.view !== 'input') return true;
     if (pending.filter) {
@@ -1445,7 +1485,6 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       }).format(new Date(result.observedAt ?? result.fetchedAt)) + ` (${result.location.timezone ?? 'UTC'})` });
       text += '\n\n' + sourceText;
       const footerLines = [sourceText];
-      if (result.model) { text += '\n' + t('bot:weather.model'); footerLines.push(t('bot:weather.model')); }
       if (result.fallback) { text += '\n' + t('bot:weather.fallback'); footerLines.push(t('bot:weather.fallback')); }
       blocks.push({ type: 'footer', text: footerLines.join('\n') });
       keyboard.text(t(mode === 'current' ? 'bot:weather.forecast' : 'bot:weather.now'), callbackData(panel, mode === 'current' ? 'wforecast' : 'wcurrent')).row();
@@ -1479,12 +1518,13 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     }
     await weatherPrompt(ctx, request.mode, request.days, undefined, supportedMessage(ctx)!.chat.type === 'private' ? undefined : t('bot:weather.privateDefault') + '\n' + t('bot:weather.input'));
   }
-  async function weatherInput(ctx: Context): Promise<boolean> {
-    const waiting = sessions.get(sessionKey(ctx))?.weatherInput;
+  async function weatherInput(ctx: Context, matched?: { key: string; entry: NonNullable<import('./session.js').SessionData['weatherInput']> }): Promise<boolean> {
+    const key = matched?.key ?? sessionKey(ctx);
+    const waiting = matched?.entry ?? sessions.get(key)?.weatherInput;
     if (!waiting || (!ctx.message?.text && !ctx.message?.location) || waiting.promptMessageId === undefined || !inputReply(ctx, waiting.promptMessageId)) return false;
     let panel: CorePanel;
-    try { panel = panels.get(waiting.panelId, { ...binding(ctx), messageId: waiting.messageId }); }
-    catch { sessions.clearInput(sessionKey(ctx), 'weatherInput', waiting.panelId); return true; }
+    try { panel = panels.get(waiting.panelId, { ...binding(ctx), messageId: waiting.messageId }, () => Boolean(anonymousSenderOf(ctx)?.isGroupAdmin)); }
+    catch { sessions.clearInput(key, 'weatherInput', waiting.panelId); return true; }
     if (panel.value.kind !== 'weather' || panel.value.view !== 'input') return true;
     if (ctx.message.location) await showWeather(ctx, { latitude: ctx.message.location.latitude, longitude: ctx.message.location.longitude }, waiting.mode, waiting.days, panel);
     else {
@@ -1732,6 +1772,15 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         buttonRows.push([{ text: `${label(field)}: ${t(`bot:subconv.states.${state === null ? 'default' : String(state)}`)}`,
           callback_data: callbackData(panel, `uflag:${index}`), ...(state === true ? { style: 'primary' as const } : {}) }]);
       }
+      if (value.page === 1) {
+        blocks.push({
+          type: 'footer',
+          text: t('bot:ai.cfg.optionsLine', {
+            label: `${label('udp')} / ${label('tfo')}`,
+            values: [t('bot:subconv.states.default'), t('bot:subconv.states.true'), t('bot:subconv.states.false')].join(' / '),
+          }),
+        });
+      }
       buttonRows.push([
         value.page === 0
           ? { text: t('bot:panels.previous'), disabled: true }
@@ -1746,7 +1795,14 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         buttonRows.push([{ ...inputButton(field), text: `${label(field)}: ${t(options[field] ? 'bot:subconv.set' : 'bot:subconv.unset')}` }]);
       }
     } else if (value.view === 'input') {
-      const promptLine = `${t('bot:subconv.input', { field: label(value.input!) })}\n${t('bot:subconv.inputHint')}`;
+      const hint = value.input === 'source'
+        ? t('bot:subconv.sourceHint')
+        : value.input === 'customParams'
+          ? t('bot:subconv.customParamsHint')
+          : undefined;
+      const promptLine = hint
+        ? `${t('bot:subconv.input', { field: label(value.input!) })}\n${hint}`
+        : t('bot:subconv.input', { field: label(value.input!) });
       text += `\n\n${promptLine}`;
       blocks.push({ type: 'paragraph', text: promptLine });
       buttonRows.push([button('clear', 'uclear')]);
@@ -1835,8 +1891,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
   async function subconvInput(ctx: Context): Promise<boolean> {
     const pending = sessions.get(sessionKey(ctx))?.subconvInput;
     const message = ctx.update.message;
-    const reply = message?.reply_to_message;
-    if (!pending || !message?.text || !reply || !inputReply(ctx, pending.promptMessageId)) return false;
+    if (!pending || !message?.text || !inputReply(ctx, pending.promptMessageId)) return false;
     if (message.chat.type !== 'private') return false;
     let panel: CorePanel;
     try { panel = panels.get(pending.panelId, { ...binding(ctx), messageId: pending.messageId }); }
@@ -1923,22 +1978,32 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
   }
 
   async function handleCommand(ctx: Context, name: string, argument: string): Promise<void> {
+    const message = supportedMessage(ctx)!;
+    if (!ctx.callbackQuery && message.chat.type === 'supergroup' && access.isAllowed(message.chat.id)
+      && !(name === 'ai' && argument.trim().length > 0)) {
+      await moderation.trackCleanup(message.chat.id, message.message_id, AUTO_CLEANUP_DELAY_MS);
+    }
     if (await moderation.command(ctx, name, argument)) return;
     const t = translator(languageOf(ctx));
-    const message = supportedMessage(ctx)!;
     const admin = isSuperadmin(ctx);
     const privateChat = message.chat.type === 'private';
     const metadata = commands.find(command => command.name === name);
     if (!metadata) {
-      const suggestions = suggestCommands(name, admin, privateChat, command => executor.aliasesFor(command));
-      await send(ctx, suggestions.length
+      const groupAdmin = privateChat ? false : await isGroupAdmin(ctx);
+      const suggestions = suggestCommands(name, admin, privateChat, command => executor.aliasesFor(command), groupAdmin);
+      const id = await send(ctx, suggestions.length
         ? t('bot:unknownCommandSuggestion', { commands: suggestions.map(command => `/${command}`).join(', ') })
         : t('bot:unknownCommand'));
+      scheduleDelete(message.chat.id, id, AUTO_CLEANUP_DELAY_MS);
       return;
     }
     if (metadata.admin && !admin) { await sendError(ctx, 'FORBIDDEN'); return; }
     if ('privateAdmin' in metadata && metadata.privateAdmin && privateChat && !admin) { await sendError(ctx, 'FORBIDDEN'); return; }
-    if (metadata.private && !privateChat) { await send(ctx, t('bot:privateOnly')); return; }
+    if (metadata.private && !privateChat) {
+      const id = await send(ctx, t('bot:privateOnly'));
+      scheduleDelete(message.chat.id, id, AUTO_CLEANUP_DELAY_MS);
+      return;
+    }
     if (await shuo?.command(ctx, name)) return;
     if (await remind?.command(ctx, name, argument)) return;
     if (await emby?.command(ctx, name, argument)) return;
@@ -1956,7 +2021,8 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         return;
       }
       case 'help': {
-        const markdown = helpMarkdown(languageOf(ctx), admin, privateChat);
+        const groupAdmin = privateChat ? false : await isGroupAdmin(ctx);
+        const markdown = helpMarkdown(languageOf(ctx), admin, privateChat, groupAdmin);
         if (Array.from(markdown).length > 32768) { await send(ctx, t('bot:outputTooLong')); return; }
         await call(() => bot.api.raw.sendRichMessage({
           chat_id: message.chat.id, rich_message: { markdown }, message_thread_id: messageTopicId(message),
@@ -2013,12 +2079,10 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         const blocks: InputRichMessage['blocks'] = [
           { type: 'paragraph', text: { type: 'bold', text: t('bot:idInfo.title') } },
           richTable([t('bot:ai.cfg.item'), t('bot:statsTable.value')], rows),
+          ...(!reply && sender ? [{ type: 'buttons' as const, buttons: [{ text: t('bot:idInfo.revealButton'), callback_data: 'mk:id:reveal' }] }] : []),
           ...(!sender && !user ? [{ type: 'footer' as const, text: t('bot:idInfo.missing') }] : []),
           ...(sender ? [{ type: 'footer' as const, text: t('bot:idInfo.anonymous') }] : []),
         ];
-        if (!reply && sender) {
-          blocks.push({ type: 'buttons', buttons: [{ text: t('bot:idInfo.revealButton'), callback_data: 'mk:id:reveal' }] });
-        }
         await call(() => bot.api.sendRichMessage(message.chat.id, { blocks, skip_entity_detection: true }, {
           message_thread_id: topicId, reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true },
         }, signal));
@@ -2507,7 +2571,11 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
           }, signal));
         } else if ((isSuperadmin(ctx) && ((!ctx.callbackQuery && (command || mentionsBot(ctx))) || reopen))
           || (Boolean(anon) && !ctx.callbackQuery && Boolean(command))) {
-          await send(ctx, translator(languageOf(ctx))('bot:groups.adminGuide', { username: ctx.me.username }));
+          const id = await send(ctx, translator(languageOf(ctx))('bot:groups.adminGuide', { username: ctx.me.username }));
+          scheduleDelete(message.chat.id, id, AUTO_CLEANUP_DELAY_MS);
+        } else if (!ctx.callbackQuery && command && commands.some(item => item.name === command.name)) {
+          const id = await send(ctx, translator(languageOf(ctx))('bot:groups.notEnabled'));
+          scheduleDelete(message.chat.id, id, AUTO_CLEANUP_DELAY_MS);
         }
         return;
       }
@@ -2552,19 +2620,30 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
         relay.suspend(ctx);
 
         if (/^\/[^\s@]+@[a-z0-9_]+/i.test(content)) return;
-        await send(ctx, translator(languageOf(ctx))('bot:unknownCommand'));
+        const id = await send(ctx, translator(languageOf(ctx))('bot:unknownCommand'));
+        scheduleDelete(message.chat.id, id, AUTO_CLEANUP_DELAY_MS);
         return;
       }
       const waiting = sessions.get(sessionKey(ctx));
       const replyId = message.reply_to_message?.message_id;
-      const inputFields = ['aliasInput', 'rssInput', 'weatherInput', 'subconvInput', 'shuoInput', 'remindInput', 'mailInput', 'aiconfigInput', 'moduleConfigInput'] as const;
-      const matchedField = replyId !== undefined
+      const inputFields = ['aliasInput', 'rssInput', 'weatherInput', 'subconvInput', 'shuoInput', 'remindInput', 'mailInput', 'aiconfigInput', 'moduleConfigInput', 'moderationInput'] as const;
+      const bareCandidates = replyId === undefined
+        ? inputFields.filter(field => field !== 'moderationInput' && waiting?.[field]?.promptMessageId !== undefined
+            && (Boolean(message.text) || (field === 'weatherInput' && Boolean(message.location))))
+        : [];
+      let matchedField = replyId !== undefined
         ? inputFields.find(field => waiting?.[field]?.promptMessageId === replyId)
-        : inputFields
-            .filter(field => waiting?.[field]?.promptMessageId !== undefined
-              && (Boolean(message.text) || (field === 'weatherInput' && Boolean(message.location))))
-            .sort((a, b) => (waiting![b]!.promptMessageId ?? 0) - (waiting![a]!.promptMessageId ?? 0))[0];
-      const pendingEntry = matchedField ? waiting?.[matchedField] : undefined;
+        : bareCandidates.length === 1 ? bareCandidates[0] : undefined;
+      let matchedCrossSession: { key: string; field: 'moderationInput' | 'rssInput' | 'weatherInput'; entry: NonNullable<import('./session.js').SessionData['moderationInput' | 'rssInput' | 'weatherInput']> } | undefined;
+      if (!matchedField && replyId !== undefined && message.chat.type !== 'private') {
+        const cross = sessions.findByPrompt(ctx.me.id, message.chat.id, replyId, ['moderationInput', 'rssInput', 'weatherInput']);
+        if (cross && (cross.field === 'moderationInput' || Boolean(anonymousSenderOf(ctx)?.isGroupAdmin))) {
+          matchedField = cross.field;
+          matchedCrossSession = cross;
+        }
+      }
+      const pendingEntry = matchedCrossSession ? matchedCrossSession.entry : matchedField ? waiting?.[matchedField] : undefined;
+      const ownerSessionKey = matchedCrossSession?.key ?? sessionKey(ctx);
       const promptId = pendingEntry?.promptMessageId;
       const panelMessageId = pendingEntry?.messageId;
       if (matchedField && promptId !== undefined) {
@@ -2575,11 +2654,14 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
               : matchedField === 'mailInput' ? await mail?.input(ctx)
                 : matchedField === 'aiconfigInput' ? await aiconfig.input(ctx)
                   : matchedField === 'moduleConfigInput' ? await moduleConfig.input(ctx)
-                    : await ({ aliasInput, rssInput, weatherInput, subconvInput }[matchedField])(ctx);
+                    : matchedField === 'moderationInput' ? await moderation.input(ctx, matchedCrossSession?.field === 'moderationInput' ? { key: matchedCrossSession.key, entry: matchedCrossSession.entry as NonNullable<import('./session.js').SessionData['moderationInput']> } : undefined)
+                      : matchedField === 'rssInput' ? await rssInput(ctx, matchedCrossSession?.field === 'rssInput' ? { key: matchedCrossSession.key, entry: matchedCrossSession.entry as NonNullable<import('./session.js').SessionData['rssInput']> } : undefined)
+                        : matchedField === 'weatherInput' ? await weatherInput(ctx, matchedCrossSession?.field === 'weatherInput' ? { key: matchedCrossSession.key, entry: matchedCrossSession.entry as NonNullable<import('./session.js').SessionData['weatherInput']> } : undefined)
+                          : await ({ aliasInput, subconvInput }[matchedField])(ctx);
           if (!handled) await sendError(ctx, 'INVALID_INPUT');
         } finally {
-          const remaining = sessions.get(sessionKey(ctx));
-          const selfCleaned = matchedField === 'remindInput' || matchedField === 'mailInput' || matchedField === 'aiconfigInput' || matchedField === 'moduleConfigInput';
+          const remaining = sessions.get(ownerSessionKey);
+          const selfCleaned = matchedField === 'remindInput' || matchedField === 'mailInput' || matchedField === 'aiconfigInput' || matchedField === 'moduleConfigInput' || matchedField === 'moderationInput';
           if (!remaining?.[matchedField] && promptId !== panelMessageId && !selfCleaned) {
             void bestEffort(() => bot.api.deleteMessage(message.chat.id, promptId));
           }
@@ -2607,7 +2689,8 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       else if (await ai.input(ctx)) return;
       else if (message.chat.type === 'private' && message.text && isWeatherIntent(message.text)) await weatherCommand(ctx, message.text);
       else if (message.chat.type === 'private' && message.text) {
-        await send(ctx, translator(languageOf(ctx))(isSuperadmin(ctx) ? 'bot:fallback' : 'bot:fallbackGuest'));
+        const id = await send(ctx, translator(languageOf(ctx))(isSuperadmin(ctx) ? 'bot:fallback' : 'bot:fallbackGuest'));
+        scheduleDelete(message.chat.id, id, AUTO_CLEANUP_DELAY_MS);
       }
     } catch (error) {
       const safe = safeError(error);
@@ -2638,8 +2721,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
     },
     async stop(): Promise<void> {
       suppressedAlbums.clear();
-      for (const timer of ephemeralTimers) clearTimeout(timer);
-      ephemeralTimers.clear();
+      autoDelete.stop();
       stopped = true;
       shutdown.abort();
       sessions.stop();

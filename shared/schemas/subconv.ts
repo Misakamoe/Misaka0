@@ -50,20 +50,30 @@ export const subconvSnapshotSchema = z.strictObject({ revision: revisionSchema, 
 export const subconvUpdateSchema = subconvSnapshotSchema;
 export const subconvResetSchema = z.strictObject({ revision: revisionSchema });
 
-const nodeProtocols = new Set(['ss:', 'ssr:', 'ssd:', 'vmess:', 'vless:', 'trojan:', 'trojan-go:', 'hysteria:', 'hysteria2:', 'hy2:',
-  'tuic:', 'snell:', 'socks:', 'socks4:', 'socks4a:', 'socks5:', 'socks5h:', 'wireguard:', 'wg:', 'anytls:', 'mieru:', 'naive+https:', 'juicity:', 'shadowtls:']);
+const nodeProtocols = new Set([
+  'ss:', 'ssr:', 'ssd:', 'ssconf:', 'vmess:', 'vless:', 'trojan:', 'trojan-go:',
+  'hysteria:', 'hy:', 'hysteria2:', 'hy2:', 'tuic:', 'snell:',
+  'socks:', 'socks4:', 'socks4a:', 'socks5:', 'socks5h:', 'socks5+tls:',
+  'wireguard:', 'wg:', 'warp:', 'anytls:', 'mieru:',
+  'naive:', 'naive+http:', 'naive+https:', 'naive+quic:',
+  'juicity:', 'shadowtls:', 'http2:', 'https2:', 'ssh:', 'brook:', 'gost:', 'sub:',
+]);
 export function subconvSourceCount(source: string): number { return source.split(/[|\r\n]/).filter(piece => piece.trim()).length; }
 export const subconvSourceSchema = z.string().min(1).max(8192).refine(source => {
   if (source.length > 8192 || unsafeText.test(source.replace(/\r\n|\r|\n/g, ''))) return false;
   const pieces = source.split(/[|\r\n]/).map(piece => piece.trim()).filter(Boolean);
   if (!pieces.length || pieces.length > 16) return false;
   return pieces.every(piece => {
-    try {
-      const url = new URL(piece);
-      if (url.protocol === 'http:' || url.protocol === 'https:') return /^https?:\/\//i.test(piece) && Boolean(url.hostname) && !piece.includes('\\');
-      if (url.protocol === 'data:') return /^data:[^,]*,.+/i.test(piece);
-      return nodeProtocols.has(url.protocol) && /^[a-z][a-z0-9+.-]*:\/\/\S+/i.test(piece);
-    } catch { return false; }
+    if (/^https?:\/\//i.test(piece)) {
+      if (piece.includes('\\')) return false;
+      try {
+        const url = new URL(piece);
+        return (url.protocol === 'http:' || url.protocol === 'https:') && Boolean(url.hostname);
+      } catch { return false; }
+    }
+    if (/^data:/i.test(piece)) return /^data:[^,]*,.+/i.test(piece);
+    const scheme = /^([a-z][a-z0-9+.-]*:)\/\/(\S.*)$/i.exec(piece);
+    return Boolean(scheme && nodeProtocols.has(scheme[1]!.toLowerCase()));
   });
 }, { message: 'INVALID_INPUT' });
 export const subconvGenerateInputSchema = z.strictObject({ revision: revisionSchema, source: subconvSourceSchema, customParams: subconvCustomParamsSchema });

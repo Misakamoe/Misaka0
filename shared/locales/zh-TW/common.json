@@ -21,7 +21,7 @@
     "pids": "程序數",
     "cpusValue": "邏輯 {{logical}} / 可用 {{available}}",
     "loadValue": "1m {{one}} / 5m {{five}} / 15m {{fifteen}}",
-    "systemNote": "主機可見總量，僅供參考",
+    "systemNote": "主機可見總量",
     "cgroupNote": "依目前或上層 cgroup 統計",
     "v1Unavailable": "暫不支援 cgroup v1",
     "states": {

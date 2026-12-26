@@ -25,7 +25,7 @@
     "back": "返回",
     "textOnly": "仅支持纯文本输入",
     "invalidInput": "格式有误或超出限制，请重试",
-    "listPage": "第 {{page}} 页 · 共 {{total}} 条",
+    "listPage": "共 {{total}} 条",
     "emptyList": "暂无动态记录",
     "view": "查看",
     "edit": "编辑",
@@ -103,19 +103,19 @@
     "mail": "管理邮箱与收件箱"
   },
   "help": {
-    "intro": "**御坂ゼロ**\n\n内置御坂网络 AI、RSS、汇率、天气、贴纸转码、订阅转换、消息中继、风纪委员（群管理）、Emby、以图搜图与定时提醒\n发送 /commands 查看全部指令",
-    "guestIntro": "**御坂ゼロ**\n\n内置御坂网络 AI、RSS、汇率、天气、贴纸转码、订阅转换、以图搜图、消息中继与定时提醒\n发送 /commands 查看全部指令",
+    "intro": "**御坂ゼロ**\n\n内置御坂网络 AI、RSS、汇率、天气、贴纸转码、订阅转换、邮箱、消息中继、风纪委员（群管理）、Emby、以图搜图与定时提醒\n发送 /commands 查看全部指令",
     "table": "**常用指令**\n\n| 功能 | 指令 |\n| --- | --- |\n| 全部指令 | /commands |\n| 语言 / 终端 | 私聊 /settings、/webui |\n| 御坂网络 AI | /ai、/chats、/memory、/tasks |\n| RSS / 提醒 | /rss、/remind |\n| 汇率 / 天气 | /rate、/weather、/forecast |\n| 贴纸转码 | 私聊发送贴纸或贴纸包链接 |\n| 订阅 / 联系 | 私聊 /subconv、/contact |\n| 影音 / 识图 | /emby、/sauce |\n| 风纪委员 | 群内 /mod、/report、/warn、/mute |",
     "guestTable": "**常用指令**\n\n| 功能 | 指令 |\n| --- | --- |\n| 全部指令 | /commands |\n| 设置 / 终端 | /settings、/webui |\n| 御坂网络 AI | /ai、/chats、/memory、/tasks |\n| RSS / 提醒 | /rss、/remind |\n| 汇率 / 天气 | /rate、/weather、/forecast |\n| 贴纸转码 | 发送贴纸或贴纸包链接 |\n| 订阅 / 联系 | /subconv、/contact |\n| 以图搜图 | /sauce |",
+    "groupTable": "**常用指令**\n\n| 功能 | 指令 |\n| --- | --- |\n| 全部指令 | /commands |\n| 语言 / 终端 | 私聊 /settings、/webui |\n| 御坂网络 AI | /ai、/chats、/tasks（私聊 /memory） |\n| RSS / 提醒 | /remind（私聊 /rss） |\n| 汇率 / 天气 | /rate、/weather、/forecast |\n| 贴纸转码 | 私聊发送贴纸或贴纸包链接 |\n| 订阅 / 联系 | 私聊 /subconv、/contact |\n| 影音 / 识图 | /emby、/sauce |\n| 风纪委员 | /report |",
     "details": "**说明**\n\n- 私聊可直接使用常用工具，可通过 /webui 管理个人数据与系统配置\n- 群聊需先发送 /addgroup 授权，之后可用 /ai、@提及或回复触发对话",
     "guestDetails": "**说明**\n\n- 私聊可直接使用常用工具，可通过 /webui 管理个人数据\n- 如需开通 AI 私聊权限或联系管理员，请发送 /contact",
     "groupDetails": "**说明**\n\n- 群内可直接用 /ai、@提及或回复触发对话\n- 私聊可使用更多个人工具并通过 /webui 管理个人数据",
-    "adminPrivate": "**管理员指令**\n\n/stats · /logs · /addgroup · /listgroups · /alias · /emby · /mail · /shuo",
+    "adminPrivate": "**管理员指令**\n\n/stats · /logs · /addgroup · /listgroups · /alias · /mail · /shuo",
     "adminGroup": "**群聊授权**\n\n发送 /addgroup 授权本群后，即可使用 /mod 打开风纪委员面板",
     "githubStar": "**GitHub**\n[Misakamoe/Misaka0](https://github.com/Misakamoe/Misaka0)"
   },
   "catalog": {
-    "heading": "指令列表（{{total}}） {{page}}/{{pages}}"
+    "heading": "指令列表（{{total}}）"
   },
   "panels": {
     "previous": "◁",
@@ -127,7 +127,7 @@
     "reopen": "重新打开 /{{command}}",
     "notice": "提示"
   },
-  "start": "御坂ゼロ（Misaka0）\n\n开源 Telegram 多功能助手，集成御坂网络 AI、RSS、天气、汇率、贴纸转码、定时提醒、风纪委员（群管理）、Emby 与以图搜图等模块\n\n发送 /help 查看帮助 · /commands 全部指令",
+  "start": "御坂ゼロ（Misaka0）\n\n开源 Telegram 多功能助手，集成御坂网络 AI、RSS、天气、汇率、贴纸转码、邮箱、定时提醒、风纪委员（群管理）、Emby 与以图搜图等模块\n\n发送 /help 查看帮助 · /commands 全部指令",
   "githubStarButton": "GitHub",
   "remind": {
     "title": "⏰ 定时提醒",
@@ -471,19 +471,64 @@
   "moderation": {
     "title": "风纪委员（群管理）",
     "groupOnly": "仅限已授权的超级群使用",
-    "usage": "群管可发 /mod 打开面板；回复消息可发 /warn、/mute [10m]、/unmute、/kick、/ban、/unban、/pin、/unpin\n成员可回复广告发 /report 举报",
-    "settingsHelp": "【基础开关】\n/mod config — 查看配置\n/mod history — 处分记录\n/mod listening|rules|verification|reports|digest|cleanup on|off\n\n【反广告规则】\n/mod keywords 词1 & 词2 | 词3（或 clear）\n/mod block|allow domain.example（或 clear）\n/mod exempt 用户ID（或 clear）\n/mod invites on|off\n\n【摘要与语言】\n/mod cutoff HH:mm\n/mod timezone Asia/Shanghai（或 bot）\n/mod topic here|general\n/mod language zh-CN|zh-TW|en|ja（或 bot）",
-    "settingsSummary": "群 {{chatId}}（v{{revision}}）\n监听：{{listening}} · 规则过滤：{{rules}}\n入群验证：{{verification}} · AI 举报审核：{{reports}}\n每日摘要：{{digest}} · 清理服务消息：{{cleanup}}\n摘要时间：{{time}}（{{zone}}）· 话题：{{topic}}\n关键词组：{{keywords}} · 拦截域名：{{blocked}} · 白名单：{{allowed}}\n待审事件：{{pending}} · 有效警告：{{warnings}}",
+    "cmdUsage": {
+      "warn": "回复目标消息发送 `/warn [原因]`，或 `/warn <用户ID> [原因]`",
+      "unwarn": "回复目标消息发送 `/unwarn`，或 `/unwarn <用户ID>`",
+      "mute": "回复目标消息发送 `/mute [时长]`（默认 10m），或 `/mute <用户ID> 10m`",
+      "unmute": "回复目标消息发送 `/unmute`，或 `/unmute <用户ID>`",
+      "kick": "回复目标消息发送 `/kick [原因]`，或 `/kick <用户ID>`",
+      "ban": "回复目标消息发送 `/ban [原因]`，或 `/ban <用户ID>`",
+      "unban": "回复目标消息发送 `/unban`，或 `/unban <用户ID>`",
+      "pin": "回复目标消息发送 `/pin` 置顶消息",
+      "unpin": "回复目标消息发送 `/unpin` 取消置顶"
+    },
+    "helpView": {
+      "title": "风纪委员 · 快捷指令",
+      "cmdMod": "打开按钮管理面板（所有开关与规则均在面板中配置）",
+      "cmdWarn": "警告、查看或撤销警告（回复消息或附用户 ID）",
+      "cmdMute": "禁言或解除禁言（默认 10m）",
+      "cmdBan": "移出、封禁或解封成员",
+      "cmdPin": "回复消息置顶或取消置顶",
+      "cmdReport": "群成员回复广告举报（需开启 AI 举报审核）",
+      "footer": "入群验证同时支持直接入群与审批入群；也可私聊 /webui 在网页端配置"
+    },
+    "sub": {
+      "rules": "反广告规则",
+      "digest": "更多设置",
+      "history": "近期记录",
+      "invites": "拦截邀请链接",
+      "keywords": "关键词过滤",
+      "blockedDomains": "拦截域名",
+      "allowedDomains": "白名单域名",
+      "exemptUsers": "豁免用户",
+      "digestTime": "摘要时间",
+      "digestTimeZone": "摘要时区",
+      "digestTopic": "摘要话题",
+      "currentTopic": "当前话题",
+      "verifyTimeout": "入群验证超时",
+      "language": "群语言",
+      "clear": "清空"
+    },
+    "prompts": {
+      "keywords": "请回复本消息发送关键词组（每行一组，同组多个词用 & 连接）：",
+      "blockedDomains": "请回复本消息发送要拦截的域名（多个用空格或换行分隔）：",
+      "allowedDomains": "请回复本消息发送白名单域名（多个用空格或换行分隔）：",
+      "exemptUsers": "请回复本消息发送豁免用户 ID（多个用空格或换行分隔）：",
+      "digestTime": "请回复本消息发送每日摘要时间（24 小时制 HH:mm，如 23:00）：",
+      "digestTimeZone": "请回复本消息发送 IANA 时区（如 Asia/Shanghai），点击下方清空恢复默认："
+    },
+    "settingsSummary": "群 {{chatId}}（v{{revision}}）\n监听：{{listening}} · 规则过滤：{{rules}}\n入群验证：{{verification}} · AI 举报审核：{{reports}}\n每日摘要：{{digest}} · 清理服务消息：{{cleanup}}\n自动取消置顶：{{autoUnpin}}\n摘要时间：{{time}}（{{zone}}）· 话题：{{topic}}\n关键词组：{{keywords}} · 拦截域名：{{blocked}} · 白名单：{{allowed}}\n待审事件：{{pending}} · 有效警告：{{warnings}}",
     "listening": "消息监听",
     "rules": "规则过滤",
     "verification": "入群验证",
     "reports": "AI 举报审核",
     "digest": "每日摘要",
     "cleanup": "清理服务消息",
+    "autoUnpin": "自动取消置顶",
     "on": "开启",
     "off": "关闭",
     "general": "默认",
-    "help": "指令说明",
+    "help": "快捷指令",
     "resume": "恢复自动管理",
     "paused": "自动群管已暂停，检查后可点击恢复",
     "confirmSettings": "确认保存群管配置？",
@@ -543,8 +588,34 @@
       "pin": "置顶",
       "unpin": "取消置顶"
     },
-    "fieldRulesStats": "关键词 / 拦截 / 白名单",
-    "fieldPendingWarnings": "待审 / 警告"
+    "doneOperations": {
+      "warn": "⚠️ 已警告",
+      "unwarn": "✅ 已撤销警告",
+      "mute": "🔇 已禁言",
+      "unmute": "🔊 已解除禁言",
+      "kick": "🚪 已移出群聊",
+      "ban": "🚫 已封禁",
+      "unban": "✅ 已解除封禁",
+      "pin": "📌 已置顶消息",
+      "unpin": "📌 已取消置顶"
+    },
+    "warnCount": "累计 {{count}} 次",
+    "errors": {
+      "botNotAdmin": "权限不足：请先将御坂ゼロ设为本群管理员",
+      "botMissingRights": "权限不足：御坂ゼロ缺少群管权限（{{rights}}）",
+      "actorNotAdmin": "权限不足：仅群管理员可执行此操作",
+      "actorMissingRights": "权限不足：您缺少所需群管权限（{{rights}}）",
+      "reportsDisabled": "本群未开启 AI 举报审核，请先在 /mod 中开启",
+      "targetProtected": "无法对群管理员、超管或机器人执行此操作",
+      "targetExempt": "该成员在规则豁免名单中，无法举报"
+    },
+    "rights": {
+      "can_delete_messages": "删除消息",
+      "can_restrict_members": "封禁/禁言成员",
+      "can_invite_users": "邀请用户",
+      "can_pin_messages": "置顶消息",
+      "can_change_info": "修改群信息"
+    }
   },
   "table": {
     "command": "指令",
@@ -645,7 +716,6 @@
     "day": "{{date}} · {{condition}}\n🌡️ {{min}} ~ {{max}} °C\n🌧️ 降水：{{rain}} mm · ☔ {{probability}}%",
     "source": "来源：{{source}} · {{at}}",
     "missing": "--",
-    "model": "模型估算数据",
     "fallback": "主数据源暂不可用，已切换备用源",
     "now": "实时天气",
     "forecast": "未来预报",
@@ -749,7 +819,7 @@
     "sessionEnded": "该对话已结束，无法继续回复",
     "sessionEndedVisitor": "该对话已结束，发 /contact 可重新发起联系",
     "active": "已接通，直接发消息即可转达（10 分钟无消息自动结束）",
-    "deliveryUnknown": "转达结果未确认，请先核实对方是否收到",
+    "deliveryUnknown": "转达结果未确认",
     "unsupported": "暂不支持转发此类消息",
     "expired": "面板已过期",
     "newRequest": "收到新的中继联系申请",
@@ -776,12 +846,12 @@
   },
   "subconv": {
     "title": "订阅转换",
-    "summary": "后端：{{backend}}\n目标：{{target}}\n预设：{{preset}}\n来源：{{count}} 项 · 自定义参数：{{custom}} 项",
+    "summary": "后端：{{backend}}\n目标：{{target}}\n预设：{{preset}}\n链接：{{count}} 项 · 自定义参数：{{custom}} 项",
     "empty": "未设置",
     "customPreset": "自定义",
     "set": "已设置",
     "unset": "未设置",
-    "scvUnknown": "自定义 scv 参数无法识别，请核实后端行为",
+    "scvUnknown": "自定义 scv 参数无法识别",
     "targets": "目标客户端",
     "presets": "规则预设",
     "options": "选项",
@@ -794,12 +864,13 @@
     "copyHint": "点击上方代码块复制链接",
     "cancelled": "已取消",
     "expired": "面板已过期",
-    "result": "来源：{{count}} 项 · 目标：{{target}}\n后端：{{backend}}",
+    "result": "链接：{{count}} 项 · 目标：{{target}}\n后端：{{backend}}",
     "input": "请发送{{field}}：",
-    "inputHint": "多项请每行一条（自定义参数用 name=value）",
+    "sourceHint": "多条请每行一条，支持 http(s) 订阅及常见节点链接",
+    "customParamsHint": "每行一条，格式：name=value",
     "invalidInput": "{{field}}格式无效或超出限制，请重试",
     "fields": {
-      "source": "订阅来源",
+      "source": "订阅链接",
       "backend": "转换后端",
       "remoteConfig": "远程配置 URL",
       "include": "包含筛选",
@@ -909,6 +980,7 @@
     "changed": "别名已更新，请刷新重试"
   },
   "cancelled": "已取消",
+  "awaitingReply": "请回复本消息发送内容",
   "privateOnly": "仅限私聊使用",
   "unknownCommand": "未识别的指令，发送 /help 查看帮助",
   "unknownCommandSuggestion": "未识别的指令，你是否想输入 {{commands}}？",
@@ -920,6 +992,7 @@
   "groups": {
     "usage": "群内：直接发送 /addgroup 授权本群\n私聊：`/addgroup -1001234567890`",
     "waiting": "该群未授权，已通知管理员审核",
+    "notEnabled": "本群未开启服务，请联系管理员启用",
     "adminGuide": "该群未授权，发送 /addgroup 或 /addgroup@{{username}} 启用",
     "approval": "群聊授权申请\n群名：{{title}}\n群 ID：{{chatId}}",
     "authorized": "本群已获授权，发送 /help 查看指令",
@@ -927,7 +1000,7 @@
     "authorizeReceipt": "群 {{chatId}} 已授权（变更：{{changed}} · 通知：{{notified}}）",
     "revokeReceipt": "群 {{chatId}} 已撤销（变更：{{changed}} · 通知：{{notified}} · 退群：{{left}}）",
     "empty": "暂无已授权群聊或频道",
-    "heading": "已授权群聊与频道（{{total}}） {{page}}/{{pages}}",
+    "heading": "已授权群聊与频道（{{total}}）",
     "row": "[{{type}}] {{title}}\nID：{{chatId}} · 授权时间 {{at}} · 在线：{{present}}",
     "presentYes": "已加入",
     "presentNo": "未加入",
@@ -948,7 +1021,7 @@
   },
   "webui": {
     "disabled": "管理控制台未启用",
-    "intro": "打开控制台（仅管理员）：",
+    "intro": "打开控制台：",
     "miniapp": "打开 Mini App",
     "browser": "浏览器打开"
   },

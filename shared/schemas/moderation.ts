@@ -13,7 +13,7 @@ export const moderationSettingsSchema = z.strictObject({
   language: locale.nullable().default(null),
   rules: z.strictObject({
     enabled: z.boolean().default(false),
-    keywordGroups: z.array(z.array(z.string().min(2).max(64)).min(1).max(8)).max(20).default([]),
+    keywordGroups: z.array(z.array(z.string().min(1).max(64)).min(1).max(8)).max(20).default([]),
     blockedDomains: z.array(z.string().min(1).max(253)).max(100).default([]),
     allowedDomains: z.array(z.string().min(1).max(253)).max(100).default([]),
     blockInvites: z.boolean().default(false),
@@ -28,6 +28,7 @@ export const moderationSettingsSchema = z.strictObject({
     timeZone: zone.nullable().default(null), threadId: id.nullable().default(null),
   }).default({ enabled: false, time: '23:00', timeZone: null, threadId: null }),
   cleanup: z.strictObject({ enabled: z.boolean().default(true) }).default({ enabled: true }),
+  autoUnpin: z.strictObject({ enabled: z.boolean().default(false) }).default({ enabled: false }),
 });
 export type ModerationSettings = z.infer<typeof moderationSettingsSchema>;
 export const moderationSettingsUpdateSchema = z.strictObject({ revision, settings: moderationSettingsSchema });
@@ -80,3 +81,11 @@ export type ModerationDigest = z.infer<typeof moderationDigestSchema>;
 export const moderationConfirmationSubjectSchema = z.strictObject({
   kind: z.literal('moderation'), operation: z.string().min(1).max(64), userId: id.optional(), messageId: id.optional(),
 });
+export const moderationGroupItemSchema = z.strictObject({
+  id: chatId, title: z.string().max(256), chatType: z.enum(['group', 'supergroup', 'channel']),
+});
+export const moderationGroupListSchema = z.strictObject({
+  items: z.array(moderationGroupItemSchema).max(256),
+});
+export type ModerationGroupItem = z.infer<typeof moderationGroupItemSchema>;
+export type ModerationGroupList = z.infer<typeof moderationGroupListSchema>;

@@ -106,7 +106,7 @@ describe('RSS Telegram publishing', () => {
     if (!table) throw new Error('Missing native table');
     expect(table).toMatchObject({ is_bordered: true, is_compact: true });
     expect(table.cells.map(row => row.map(cell => plainText(cell.text ?? '')))).toEqual([['Name', 'Value'], ['one', '42']]);
-    expect(table.cells[0]?.every(cell => cell.is_header && cell.align === 'left' && cell.valign === 'top')).toBe(true);
+    expect(table.cells[0]?.every(cell => cell.is_header && cell.align === 'center' && cell.valign === 'top')).toBe(true);
     expect(nodes(body, 'italic').length).toBeGreaterThan(0);
     expect(nodes(body, 'url').map(node => node.url)).toEqual(['https://link.example.com/#part']);
     expect(nodes(body, 'code').map(node => plainText(node.text as RichText))).toContain('https://code.example.com/');

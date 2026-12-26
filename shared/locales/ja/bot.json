@@ -25,7 +25,7 @@
     "back": "戻る",
     "textOnly": "テキストのみ入力できます",
     "invalidInput": "形式が無効または上限超過です",
-    "listPage": "{{page}} ページ · 全 {{total}} 件",
+    "listPage": "全 {{total}} 件",
     "emptyList": "投稿はありません",
     "view": "表示",
     "edit": "編集",
@@ -103,19 +103,19 @@
     "mail": "メールボックスと受信トレイを管理"
   },
   "help": {
-    "intro": "**御坂ゼロ**\n\nミサカネットワーク AI、RSS、為替、天気、スタンプ変換、購読変換、リレー、風紀委員、Emby、画像検索、リマインダーを搭載\n全コマンドは /commands をご覧ください",
-    "guestIntro": "**御坂ゼロ**\n\nミサカネットワーク AI、RSS、為替、天気、スタンプ変換、購読変換、画像検索、リレー、リマインダーを搭載\n全コマンドは /commands をご覧ください",
+    "intro": "**御坂ゼロ**\n\nミサカネットワーク AI、RSS、為替、天気、スタンプ変換、購読変換、メール、リレー、風紀委員、Emby、画像検索、リマインダーを搭載\n全コマンドは /commands をご覧ください",
     "table": "**主なコマンド**\n\n| 機能 | コマンド |\n| --- | --- |\n| 全コマンド | /commands |\n| 設定 / ターミナル | DM /settings、/webui |\n| ミサカネットワーク AI | /ai、/chats、/memory、/tasks |\n| RSS / リマインダー | /rss、/remind |\n| 為替 / 天気 | /rate、/weather、/forecast |\n| スタンプ変換 | DM でスタンプまたはパック URL を送信 |\n| 購読変換 / 連絡 | DM /subconv、/contact |\n| Emby / 画像検索 | /emby、/sauce |\n| 風紀委員 | グループ内 /mod、/report、/warn、/mute |",
     "guestTable": "**主なコマンド**\n\n| 機能 | コマンド |\n| --- | --- |\n| 全コマンド | /commands |\n| 設定 / ターミナル | /settings、/webui |\n| ミサカネットワーク AI | /ai、/chats、/memory、/tasks |\n| RSS / リマインダー | /rss、/remind |\n| 為替 / 天気 | /rate、/weather、/forecast |\n| スタンプ変換 | スタンプまたはパック URL を送信 |\n| 購読変換 / 連絡 | /subconv、/contact |\n| 画像検索 | /sauce |",
+    "groupTable": "**主なコマンド**\n\n| 機能 | コマンド |\n| --- | --- |\n| 全コマンド | /commands |\n| 設定 / ターミナル | DM /settings、/webui |\n| ミサカネットワーク AI | /ai、/chats、/tasks（DM /memory） |\n| RSS / リマインダー | /remind（DM /rss） |\n| 為替 / 天気 | /rate、/weather、/forecast |\n| スタンプ変換 | DM でスタンプまたはパック URL を送信 |\n| 購読変換 / 連絡 | DM /subconv、/contact |\n| Emby / 画像検索 | /emby、/sauce |\n| 風紀委員 | /report |",
     "details": "**説明**\n\n- 個人チャットでは主要ツールをそのまま利用でき、/webui でデータや設定を管理できます\n- グループは先に /addgroup で認可し、以降は /ai・@メンション・返信で利用できます",
     "guestDetails": "**説明**\n\n- 個人チャットでは主要ツールをそのまま利用でき、/webui で個人データを管理できます\n- AI の DM 権限申請や管理者への連絡は /contact から行えます",
     "groupDetails": "**説明**\n\n- グループ内では /ai・@メンション・返信でそのまま会話できます\n- 個人チャットでは各種ツールや /webui で個人データを管理できます",
-    "adminPrivate": "**管理者**\n\n/stats · /logs · /addgroup · /listgroups · /alias · /emby · /mail · /shuo",
+    "adminPrivate": "**管理者**\n\n/stats · /logs · /addgroup · /listgroups · /alias · /mail · /shuo",
     "adminGroup": "**グループ許可**\n\n/addgroup で許可すると /mod パネルが利用できます",
     "githubStar": "**GitHub**\n[Misakamoe/Misaka0](https://github.com/Misakamoe/Misaka0)"
   },
   "catalog": {
-    "heading": "コマンド一覧（{{total}}） {{page}}/{{pages}}"
+    "heading": "コマンド一覧（{{total}}）"
   },
   "panels": {
     "previous": "◁",
@@ -127,7 +127,7 @@
     "reopen": "/{{command}} を再表示",
     "notice": "ヒント"
   },
-  "start": "御坂ゼロ（Misaka0）\n\nミサカネットワーク AI・RSS・天気・為替・スタンプ変換・リマインダー・グループ管理・Emby・画像検索を備えたオープンソース Telegram アシスタント\n\n/help ヘルプ · /commands 全コマンド",
+  "start": "御坂ゼロ（Misaka0）\n\nミサカネットワーク AI・RSS・天気・為替・スタンプ変換・メール・リマインダー・グループ管理・Emby・画像検索を備えたオープンソース Telegram アシスタント\n\n/help ヘルプ · /commands 全コマンド",
   "githubStarButton": "GitHub",
   "remind": {
     "title": "⏰ リマインダー",
@@ -471,19 +471,64 @@
   "moderation": {
     "title": "風紀委員（グループ管理）",
     "groupOnly": "許可済みスーパーグループ専用です",
-    "usage": "管理者：/mod、または返信で /warn・/mute [10m]・/unmute・/kick・/ban・/unban・/pin・/unpin\nメンバー：返信で /report",
-    "settingsHelp": "【基本設定】\n/mod config — 設定表示\n/mod history — 処分履歴\n/mod listening|rules|verification|reports|digest|cleanup on|off\n\n【スパム対策】\n/mod keywords 語1 & 語2 | 語3（または clear）\n/mod block|allow domain.example（または clear）\n/mod exempt ユーザーID（または clear）\n/mod invites on|off\n\n【要約・言語】\n/mod cutoff HH:mm\n/mod timezone Asia/Tokyo（または bot）\n/mod topic here|general\n/mod language zh-CN|zh-TW|en|ja（または bot）",
-    "settingsSummary": "グループ {{chatId}}（v{{revision}}）\n監視：{{listening}} · ルール：{{rules}}\n参加認証：{{verification}} · AI 報告審査：{{reports}}\n日次要約：{{digest}} · サービス整理：{{cleanup}}\n要約時刻：{{time}}（{{zone}}）· トピック：{{topic}}\nキーワード：{{keywords}} · 拒否ドメイン：{{blocked}} · 許可：{{allowed}}\n保留：{{pending}} · 警告：{{warnings}}",
+    "cmdUsage": {
+      "warn": "対象メッセージに返信して `/warn [理由]`、または `/warn <ユーザーID> [理由]`",
+      "unwarn": "対象メッセージに返信して `/unwarn`、または `/unwarn <ユーザーID>`",
+      "mute": "対象メッセージに返信して `/mute [時間]`（既定 10m）、または `/mute <ユーザーID> 10m`",
+      "unmute": "対象メッセージに返信して `/unmute`、または `/unmute <ユーザーID>`",
+      "kick": "対象メッセージに返信して `/kick [理由]`、または `/kick <ユーザーID>`",
+      "ban": "対象メッセージに返信して `/ban [理由]`、または `/ban <ユーザーID>`",
+      "unban": "対象メッセージに返信して `/unban`、または `/unban <ユーザーID>`",
+      "pin": "対象メッセージに返信して `/pin` でピン留め",
+      "unpin": "対象メッセージに返信して `/unpin` でピン解除"
+    },
+    "helpView": {
+      "title": "風紀委員 · ショートカット",
+      "cmdMod": "ボタン管理パネルを開く（全スイッチ・ルールを設定可能）",
+      "cmdWarn": "警告・履歴確認・警告取消（返信またはユーザー ID）",
+      "cmdMute": "ミュート・解除（既定 10m）",
+      "cmdBan": "キック・BAN・解除",
+      "cmdPin": "返信メッセージをピン留め・解除",
+      "cmdReport": "メンバーがスパムに返信して報告（AI 報告審査が必要）",
+      "footer": "参加認証は直接参加・承認制の両方に対応。DM の /webui でも設定可能です"
+    },
+    "sub": {
+      "rules": "スパム対策ルール",
+      "digest": "その他設定",
+      "history": "処分履歴",
+      "invites": "招待リンク遮断",
+      "keywords": "キーワード",
+      "blockedDomains": "拒否ドメイン",
+      "allowedDomains": "許可ドメイン",
+      "exemptUsers": "除外ユーザー",
+      "digestTime": "要約時刻",
+      "digestTimeZone": "タイムゾーン",
+      "digestTopic": "要約トピック",
+      "currentTopic": "現在のトピック",
+      "verifyTimeout": "参加認証タイムアウト",
+      "language": "グループ言語",
+      "clear": "クリア"
+    },
+    "prompts": {
+      "keywords": "このメッセージに返信してキーワード組を送信してください（1行1組、同組は & 区切り）：",
+      "blockedDomains": "このメッセージに返信して拒否ドメインを送信してください（空白または改行区切り）：",
+      "allowedDomains": "このメッセージに返信して許可ドメインを送信してください（空白または改行区切り）：",
+      "exemptUsers": "このメッセージに返信して除外ユーザー ID を送信してください（空白または改行区切り）：",
+      "digestTime": "このメッセージに返信して要約時刻を送信してください（24時間制 HH:mm、例 23:00）：",
+      "digestTimeZone": "このメッセージに返信して IANA タイムゾーン（例 Asia/Tokyo）を送信するか、クリアで既定に戻します："
+    },
+    "settingsSummary": "グループ {{chatId}}（v{{revision}}）\n監視：{{listening}} · ルール：{{rules}}\n参加認証：{{verification}} · AI 報告審査：{{reports}}\n日次要約：{{digest}} · サービス整理：{{cleanup}}\n自動ピン解除：{{autoUnpin}}\n要約時刻：{{time}}（{{zone}}）· トピック：{{topic}}\nキーワード：{{keywords}} · 拒否ドメイン：{{blocked}} · 許可：{{allowed}}\n保留：{{pending}} · 警告：{{warnings}}",
     "listening": "監視",
     "rules": "ルール",
     "verification": "参加認証",
     "reports": "AI 報告審査",
     "digest": "日次要約",
     "cleanup": "サービス整理",
+    "autoUnpin": "自動ピン解除",
     "on": "オン",
     "off": "オフ",
     "general": "既定",
-    "help": "コマンド一覧",
+    "help": "ショートカット",
     "resume": "自動管理を再開",
     "paused": "自動管理は一時停止中です。確認後に再開してください",
     "confirmSettings": "グループ管理設定を保存しますか？",
@@ -543,8 +588,34 @@
       "pin": "ピン留め",
       "unpin": "ピン解除"
     },
-    "fieldRulesStats": "キーワード / 拒否 / 許可",
-    "fieldPendingWarnings": "保留 / 警告"
+    "doneOperations": {
+      "warn": "⚠️ 警告しました",
+      "unwarn": "✅ 警告を取り消しました",
+      "mute": "🔇 ミュートしました",
+      "unmute": "🔊 ミュートを解除しました",
+      "kick": "🚪 キックしました",
+      "ban": "🚫 BAN しました",
+      "unban": "✅ BAN を解除しました",
+      "pin": "📌 ピン留めしました",
+      "unpin": "📌 ピン留めを解除しました"
+    },
+    "warnCount": "有効 {{count}} 件",
+    "errors": {
+      "botNotAdmin": "権限不足：先に御坂ゼロをグループ管理者に設定してください",
+      "botMissingRights": "権限不足：御坂ゼロに必要な管理者権限がありません（{{rights}}）",
+      "actorNotAdmin": "権限不足：グループ管理者のみ実行できます",
+      "actorMissingRights": "権限不足：必要な管理者権限がありません（{{rights}}）",
+      "reportsDisabled": "このグループでは AI 報告審査が無効です。/mod で有効にしてください",
+      "targetProtected": "グループ管理者・スーパー管理者・ボットには実行できません",
+      "targetExempt": "このメンバーはルール除外対象のため報告できません"
+    },
+    "rights": {
+      "can_delete_messages": "メッセージ削除",
+      "can_restrict_members": "メンバー制限",
+      "can_invite_users": "ユーザー招待",
+      "can_pin_messages": "ピン留め",
+      "can_change_info": "グループ情報変更"
+    }
   },
   "table": {
     "command": "コマンド",
@@ -645,7 +716,6 @@
     "day": "{{date}} · {{condition}}\n🌡️ {{min}} ~ {{max}} °C\n🌧️ 降水：{{rain}} mm · ☔ {{probability}}%",
     "source": "提供：{{source}} · {{at}}",
     "missing": "--",
-    "model": "モデル推計値",
     "fallback": "主データソース一時不可のため予備源を使用中",
     "now": "現在の天気",
     "forecast": "天気予報",
@@ -776,7 +846,7 @@
   },
   "subconv": {
     "title": "購読変換",
-    "summary": "バックエンド：{{backend}}\nターゲット：{{target}}\nプリセット：{{preset}}\nソース：{{count}} 件 · カスタム：{{custom}} 件",
+    "summary": "バックエンド：{{backend}}\nターゲット：{{target}}\nプリセット：{{preset}}\nリンク：{{count}} 件 · カスタム：{{custom}} 件",
     "empty": "未設定",
     "customPreset": "カスタム",
     "set": "設定済",
@@ -794,12 +864,13 @@
     "copyHint": "上のコードブロックをタップしてコピー",
     "cancelled": "キャンセルしました",
     "expired": "パネル期限切れ",
-    "result": "ソース：{{count}} 件 · ターゲット：{{target}}\nバックエンド：{{backend}}",
+    "result": "リンク：{{count}} 件 · ターゲット：{{target}}\nバックエンド：{{backend}}",
     "input": "{{field}}を送信してください：",
-    "inputHint": "複数項目は1行ずつ送信（カスタム引数は name=value）",
+    "sourceHint": "複数件は1行ずつ送信（http(s) 購読・各種ノードリンク対応）",
+    "customParamsHint": "1行ずつ name=value 形式で送信",
     "invalidInput": "{{field}}の形式が無効です",
     "fields": {
-      "source": "購読ソース",
+      "source": "購読リンク",
       "backend": "バックエンド URL",
       "remoteConfig": "リモート設定 URL",
       "include": "含むフィルタ",
@@ -909,6 +980,7 @@
     "changed": "別名が更新されました。再読み込みしてください"
   },
   "cancelled": "キャンセルしました",
+  "awaitingReply": "このメッセージに返信して入力してください",
   "privateOnly": "個人チャット専用です",
   "unknownCommand": "不明なコマンドです。/help をご確認ください",
   "unknownCommandSuggestion": "不明なコマンドです。{{commands}} ではありませんか？",
@@ -920,6 +992,7 @@
   "groups": {
     "usage": "グループ内：/addgroup でこのグループを認可\n個人チャット：`/addgroup -1001234567890`",
     "waiting": "未許可のグループです。管理者に通知しました",
+    "notEnabled": "このグループでは未有効です。管理者に有効化を依頼してください",
     "adminGuide": "未許可のグループです。/addgroup または /addgroup@{{username}} で許可してください",
     "approval": "グループ許可申請\nグループ名：{{title}}\nID：{{chatId}}",
     "authorized": "このグループを許可しました。/help でコマンドを確認できます",
@@ -927,7 +1000,7 @@
     "authorizeReceipt": "グループ {{chatId}} を許可しました（変更：{{changed}} · 通知：{{notified}}）",
     "revokeReceipt": "グループ {{chatId}} を取消しました（変更：{{changed}} · 通知：{{notified}} · 退出：{{left}}）",
     "empty": "認可済みのグループやチャンネルはありません",
-    "heading": "認可済みグループ・チャンネル（{{total}}） {{page}}/{{pages}}",
+    "heading": "認可済みグループ・チャンネル（{{total}}）",
     "row": "[{{type}}] {{title}}\nID：{{chatId}} · 認可日時 {{at}} · 在室：{{present}}",
     "presentYes": "参加中",
     "presentNo": "未参加",
@@ -948,7 +1021,7 @@
   },
   "webui": {
     "disabled": "管理コンソールは無効です",
-    "intro": "管理コンソールを開く（管理者専用）：",
+    "intro": "コンソールを開く：",
     "miniapp": "Mini App を開く",
     "browser": "ブラウザで開く"
   },

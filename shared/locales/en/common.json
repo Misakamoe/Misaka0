@@ -21,7 +21,7 @@
     "pids": "Processes",
     "cpusValue": "{{logical}} logical / {{available}} available",
     "loadValue": "1m {{one}} / 5m {{five}} / 15m {{fifteen}}",
-    "systemNote": "Host-visible totals for reference.",
+    "systemNote": "Host-visible totals",
     "cgroupNote": "Reported from current or parent cgroup.",
     "v1Unavailable": "cgroup v1 is not supported.",
     "states": {

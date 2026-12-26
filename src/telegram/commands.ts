@@ -15,7 +15,7 @@ export const commands = [
   { name: 'listgroups', admin: true, private: true },
   { name: 'webui', admin: false, private: true, menu: true },
   { name: 'alias', admin: true, private: true },
-  { name: 'rss', admin: false, private: false, menu: true },
+  { name: 'rss', admin: false, private: false, groupAdmin: true, menu: true },
   { name: 'rate', admin: false, private: false, menu: true },
   { name: 'weather', admin: false, private: false, menu: true },
   { name: 'forecast', admin: false, private: false },
@@ -27,18 +27,18 @@ export const commands = [
   { name: 'emby', admin: false, private: false, privateAdmin: true, menu: true },
   { name: 'sauce', admin: false, private: false, menu: true },
   { name: 'mail', admin: true, private: true, menu: true },
-  { name: 'mod', admin: false, private: false, group: true, menu: true },
+  { name: 'mod', admin: false, private: false, group: true, groupAdmin: true, menu: true },
   { name: 'report', admin: false, private: false, group: true, menu: true },
-  { name: 'warn', admin: false, private: false, group: true },
-  { name: 'warnings', admin: false, private: false, group: true },
-  { name: 'unwarn', admin: false, private: false, group: true },
-  { name: 'mute', admin: false, private: false, group: true },
-  { name: 'unmute', admin: false, private: false, group: true },
-  { name: 'kick', admin: false, private: false, group: true },
-  { name: 'ban', admin: false, private: false, group: true },
-  { name: 'unban', admin: false, private: false, group: true },
-  { name: 'pin', admin: false, private: false, group: true },
-  { name: 'unpin', admin: false, private: false, group: true },
+  { name: 'warn', admin: false, private: false, group: true, groupAdmin: true },
+  { name: 'warnings', admin: false, private: false, group: true, groupAdmin: true },
+  { name: 'unwarn', admin: false, private: false, group: true, groupAdmin: true },
+  { name: 'mute', admin: false, private: false, group: true, groupAdmin: true },
+  { name: 'unmute', admin: false, private: false, group: true, groupAdmin: true },
+  { name: 'kick', admin: false, private: false, group: true, groupAdmin: true },
+  { name: 'ban', admin: false, private: false, group: true, groupAdmin: true },
+  { name: 'unban', admin: false, private: false, group: true, groupAdmin: true },
+  { name: 'pin', admin: false, private: false, group: true, groupAdmin: true },
+  { name: 'unpin', admin: false, private: false, group: true, groupAdmin: true },
   { name: 'ai', admin: false, private: false, menu: true },
   { name: 'chats', admin: false, private: false },
   { name: 'memory', admin: false, private: true },
@@ -51,18 +51,19 @@ const menuPriority: readonly string[] = [
   'help',
 ];
 
-export function visibleCommands(admin: boolean, privateChat: boolean) {
+export function visibleCommands(admin: boolean, privateChat: boolean, groupAdmin = false) {
   return commands.filter(command => (!command.admin || admin) && (!command.private || privateChat)
     && (!('privateAdmin' in command && command.privateAdmin) || !privateChat || admin)
-    && (!(('group' in command) && command.group) || !privateChat));
+    && (!(('group' in command) && command.group) || !privateChat)
+    && (!('groupAdmin' in command && command.groupAdmin) || privateChat || admin || groupAdmin));
 }
 
-export function suggestCommands(name: string, admin: boolean, privateChat: boolean, aliasesFor: (command: string) => readonly string[]): string[] {
+export function suggestCommands(name: string, admin: boolean, privateChat: boolean, aliasesFor: (command: string) => readonly string[], groupAdmin = false): string[] {
   const input = Array.from(name.normalize('NFKC').toLowerCase());
   if (input.length < 2 || input.length > 32) return [];
   const limit = input.length >= 6 ? 2 : 1;
   const matches: { name: string; distance: number }[] = [];
-  for (const command of visibleCommands(admin, privateChat)) {
+  for (const command of visibleCommands(admin, privateChat, groupAdmin)) {
     let best = limit + 1;
     for (const candidate of [command.name, ...aliasesFor(command.name)]) {
       const target = Array.from(candidate);
@@ -88,13 +89,13 @@ export function suggestCommands(name: string, admin: boolean, privateChat: boole
   return matches.filter(match => match.distance === matches[0]?.distance).slice(0, 3).map(match => match.name);
 }
 
-export function menuCommands(language: Locale, admin: boolean, privateChat: boolean): BotCommand[] {
+export function menuCommands(language: Locale, admin: boolean, privateChat: boolean, groupAdmin = false): BotCommand[] {
   const t = translator(language);
   const rank = (name: string) => {
     const idx = menuPriority.indexOf(name);
     return idx === -1 ? menuPriority.length : idx;
   };
-  return visibleCommands(admin, privateChat)
+  return visibleCommands(admin, privateChat, groupAdmin)
     .filter(command => 'menu' in command && command.menu)
     .sort((a, b) => rank(a.name) - rank(b.name))
     .map(command => ({ command: command.name, description: t(`bot:commands.${command.name}`) }));
@@ -104,20 +105,22 @@ export function menuLanguages(defaultLanguage: Locale): readonly (readonly ['' |
   return [['', defaultLanguage], ['en', 'en'], ['zh', defaultLanguage === 'zh-TW' ? 'zh-TW' : 'zh-CN'], ['ja', 'ja']];
 }
 
-export function helpMarkdown(language: Locale, admin: boolean, privateChat: boolean): string {
+export function helpMarkdown(language: Locale, admin: boolean, privateChat: boolean, groupAdmin = false): string {
   const t = translator(language);
-  if (!admin && privateChat) {
-    return [
-      t('bot:help.guestIntro'),
-      t('bot:help.guestTable'),
-      t('bot:help.guestDetails'),
-      t('bot:help.githubStar'),
-    ].join('\n\n');
-  }
+  const tableKey = admin || (!privateChat && groupAdmin)
+    ? 'bot:help.table'
+    : privateChat
+      ? 'bot:help.guestTable'
+      : 'bot:help.groupTable';
+  const detailsKey = admin
+    ? 'bot:help.details'
+    : privateChat
+      ? 'bot:help.guestDetails'
+      : 'bot:help.groupDetails';
   return [
     t('bot:help.intro'),
-    t('bot:help.table'),
-    t(admin ? 'bot:help.details' : 'bot:help.groupDetails'),
+    t(tableKey),
+    t(detailsKey),
     ...(admin ? [t(privateChat ? 'bot:help.adminPrivate' : 'bot:help.adminGroup')] : []),
     t('bot:help.githubStar'),
   ].join('\n\n');

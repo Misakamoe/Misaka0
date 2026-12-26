@@ -70,17 +70,27 @@ describe('localized native pagination keyboards', () => {
     expect(page).not.toHaveBeenCalled();
   });
 
-  it('disables the first boundary and makes the compact page counter selectable', () => {
+  it('disables the first boundary and keeps the page counter as a placeholder below 5 pages', () => {
     const callback = vi.fn((page: number) => `mk:ui:${'a'.repeat(24)}:page:${page}`);
     const current = vi.fn(labels.page);
     const keyboard = paginationKeyboard(pageBounds(11, 0, 5), callback, { ...labels, page: current }, 'choose-page');
     expect(keyboard.inline_keyboard).toEqual([[
-      InlineKeyboard.disabled(labels.previous), InlineKeyboard.text('1/3', 'choose-page'),
+      InlineKeyboard.disabled(labels.previous), InlineKeyboard.disabled('1/3'),
       InlineKeyboard.text(labels.next, `mk:ui:${'a'.repeat(24)}:page:1`),
     ]]);
     expect(current).toHaveBeenCalledExactlyOnceWith(1, 3);
     expect(callback).toHaveBeenCalledExactlyOnceWith(1);
     expect(keyboard.inline_keyboard[0]![0]).not.toHaveProperty('callback_data');
+    expect(keyboard.inline_keyboard[0]![1]).not.toHaveProperty('callback_data');
+  });
+
+  it('makes the page counter selectable when there are at least 5 pages', () => {
+    const callback = vi.fn((page: number) => `target:${page}`);
+    const keyboard = paginationKeyboard(pageBounds(25, 0, 5), callback, labels, 'choose-page');
+    expect(keyboard.inline_keyboard).toEqual([[
+      InlineKeyboard.disabled(labels.previous), InlineKeyboard.text('1/5', 'choose-page'),
+      InlineKeyboard.text(labels.next, 'target:1'),
+    ]]);
     expect(keyboard.inline_keyboard[0]![1]).toHaveProperty('callback_data', 'choose-page');
   });
 
@@ -88,7 +98,7 @@ describe('localized native pagination keyboards', () => {
     const callback = vi.fn((page: number) => `target:${page}`);
     const keyboard = paginationKeyboard(pageBounds(11, 1, 5), callback, labels, 'choose-page');
     expect(keyboard.inline_keyboard).toEqual([[
-      InlineKeyboard.text(labels.previous, 'target:0'), InlineKeyboard.text('2/3', 'choose-page'), InlineKeyboard.text(labels.next, 'target:2'),
+      InlineKeyboard.text(labels.previous, 'target:0'), InlineKeyboard.disabled('2/3'), InlineKeyboard.text(labels.next, 'target:2'),
     ]]);
     expect(callback.mock.calls).toEqual([[0], [2]]);
   });
@@ -97,7 +107,7 @@ describe('localized native pagination keyboards', () => {
     const callback = vi.fn((page: number) => `target:${page}`);
     const keyboard = paginationKeyboard(pageBounds(11, 999, 5), callback, labels, 'choose-page');
     expect(keyboard.inline_keyboard).toEqual([[
-      InlineKeyboard.text(labels.previous, 'target:1'), InlineKeyboard.text('3/3', 'choose-page'), InlineKeyboard.disabled(labels.next),
+      InlineKeyboard.text(labels.previous, 'target:1'), InlineKeyboard.disabled('3/3'), InlineKeyboard.disabled(labels.next),
     ]]);
     expect(callback).toHaveBeenCalledExactlyOnceWith(1);
     expect(keyboard.inline_keyboard[0]![2]).not.toHaveProperty('callback_data');
@@ -112,7 +122,7 @@ describe('localized native pagination keyboards', () => {
   });
 
   it.each(['x', 'x'.repeat(64), '\u00e9'.repeat(32), '\u{1f600}'.repeat(16)])('accepts valid UTF-8 callback byte lengths', data => {
-    const keyboard = paginationKeyboard(pageBounds(6, 0, 5), () => data, labels, data);
+    const keyboard = paginationKeyboard(pageBounds(25, 0, 5), () => data, labels, data);
     expect(keyboard.inline_keyboard[0]![2]).toHaveProperty('callback_data', data);
     expect(keyboard.inline_keyboard[0]![1]).toHaveProperty('callback_data', data);
   });

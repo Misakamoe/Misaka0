@@ -130,9 +130,9 @@ export function panelContent(text: string, entities: readonly MessageEntity[] = 
   const ranges = [...entities];
   let start = 0;
   for (const paragraph of text.split('\n\n')) {
-    const length = paragraph.indexOf('\n') < 0 ? paragraph.length : paragraph.indexOf('\n');
-    if (length && !ranges.some(range => range.offset < start + length && range.offset + range.length > start)) {
-      ranges.push({ type: 'bold', offset: start, length });
+    const newline = paragraph.indexOf('\n');
+    if (newline > 0 && !ranges.some(range => range.offset < start + newline && range.offset + range.length > start)) {
+      ranges.push({ type: 'bold', offset: start, length: newline });
     }
     start += paragraph.length + 2;
   }
@@ -220,9 +220,9 @@ export function noticeBlock(text: RichText, credit?: string): InputRichBlockPull
 export function richTableCell(
   text: RichText,
   header = false,
-  align: RichBlockTableCell['align'] = 'left',
+  align?: RichBlockTableCell['align'],
 ): RichBlockTableCell {
-  return { text, align, valign: 'top', ...(header ? { is_header: true as const } : {}) };
+  return { text, align: align ?? (header ? 'center' : 'left'), valign: 'top', ...(header ? { is_header: true as const } : {}) };
 }
 
 export function richTable(
@@ -236,7 +236,7 @@ export function richTable(
     is_striped: true,
     is_compact: true,
     cells: [
-      headers.map((text, index) => richTableCell(text, true, aligns?.[index] ?? 'left')),
+      headers.map(text => richTableCell(text, true, 'center')),
       ...rows.map(row => row.map((text, index) => richTableCell(text, false, aligns?.[index] ?? 'left'))),
     ],
   };
