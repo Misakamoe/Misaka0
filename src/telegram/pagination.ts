@@ -30,7 +30,7 @@ function checkedCallback(data: string): string {
   return data;
 }
 
-export const PAGE_PICKER_MIN_PAGES = 5;
+const PAGE_PICKER_MIN_PAGES = 5;
 
 export function paginationKeyboard(
   bounds: PageBounds,

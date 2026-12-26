@@ -113,35 +113,90 @@ function decodeHrefFilename(rawHref: string): string | undefined {
   }
 }
 
-export function parseWebdavAutoBackupNames(xml: string): string[] {
+function asArray<T>(value: T | T[] | undefined | null): T[] {
+  if (value === undefined || value === null) return [];
+  return Array.isArray(value) ? value : [value];
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function textValue(value: unknown): string | undefined {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  const rec = asRecord(value);
+  if (rec && typeof rec['#text'] === 'string') return rec['#text'];
+  return undefined;
+}
+
+async function parseWebdavResponses(xml: string): Promise<Record<string, unknown>[]> {
+  if (!xml.trim() || /<!DOCTYPE|<!ENTITY/i.test(xml)) return [];
+  const { XMLParser } = await import('fast-xml-parser');
+  let parsed: unknown;
+  try {
+    const parser = new XMLParser({
+      ignoreAttributes: true,
+      removeNSPrefix: true,
+      parseTagValue: false,
+      trimValues: true,
+      maxNestedTags: 32,
+      processEntities: {
+        enabled: true,
+        maxExpansionDepth: 4,
+        maxEntityCount: 64,
+        maxTotalExpansions: 1000,
+        maxExpandedLength: 2 * 1024 * 1024,
+      },
+    });
+    parsed = parser.parse(xml);
+  } catch {
+    return [];
+  }
+  const root = asRecord(parsed);
+  const multistatus = asRecord(root?.multistatus);
+  if (!multistatus) return [];
+  return asArray(multistatus.response).map(asRecord).filter((item): item is Record<string, unknown> => Boolean(item));
+}
+
+export async function parseWebdavAutoBackupNames(xml: string): Promise<string[]> {
   const names = new Set<string>();
-  const re = /<(?:[a-zA-Z0-9_-]+:)?href(?:\s[^>]*)?>([^<]+)<\/(?:[a-zA-Z0-9_-]+:)?href>/gi;
-  for (const match of xml.matchAll(re)) {
-    const decoded = decodeHrefFilename(match[1] ?? '');
+  for (const response of await parseWebdavResponses(xml)) {
+    const href = textValue(response.href);
+    const decoded = href ? decodeHrefFilename(href) : undefined;
     if (decoded && AUTO_BACKUP_RE.test(decoded)) names.add(decoded);
   }
   return [...names].sort((a, b) => b.localeCompare(a));
 }
 
-function parseWebdavBackupEntries(xml: string): BackupWebdavEntry[] {
+async function parseWebdavBackupEntries(xml: string): Promise<BackupWebdavEntry[]> {
   const byName = new Map<string, BackupWebdavEntry>();
-  const responseRe = /<(?:[a-zA-Z0-9_-]+:)?response(?:\s[^>]*)?>([\s\S]*?)<\/(?:[a-zA-Z0-9_-]+:)?response>/gi;
-  const hrefRe = /<(?:[a-zA-Z0-9_-]+:)?href(?:\s[^>]*)?>([^<]+)<\/(?:[a-zA-Z0-9_-]+:)?href>/i;
-  const sizeRe = /<(?:[a-zA-Z0-9_-]+:)?getcontentlength(?:\s[^>]*)?>(\d+)<\/(?:[a-zA-Z0-9_-]+:)?getcontentlength>/i;
-  const modRe = /<(?:[a-zA-Z0-9_-]+:)?getlastmodified(?:\s[^>]*)?>([^<]+)<\/(?:[a-zA-Z0-9_-]+:)?getlastmodified>/i;
-
-  for (const block of xml.matchAll(responseRe)) {
-    const inner = block[1] ?? '';
-    const hrefMatch = hrefRe.exec(inner);
-    const filename = hrefMatch ? decodeHrefFilename(hrefMatch[1] ?? '') : undefined;
+  for (const response of await parseWebdavResponses(xml)) {
+    const href = textValue(response.href);
+    const filename = href ? decodeHrefFilename(href) : undefined;
     if (!filename || !ANY_BACKUP_RE.test(filename)) continue;
-    const sizeMatch = sizeRe.exec(inner);
-    const sizeBytes = sizeMatch ? Number(sizeMatch[1]) : undefined;
-    const modMatch = modRe.exec(inner);
-    const lastModified = modMatch?.[1]?.trim().slice(0, 128);
+    let sizeBytes: number | undefined;
+    let lastModified: string | undefined;
+    for (const propstat of asArray(response.propstat)) {
+      const prop = asRecord(asRecord(propstat)?.prop);
+      if (!prop) continue;
+      if (sizeBytes === undefined) {
+        const rawSize = textValue(prop.getcontentlength)?.trim();
+        if (rawSize && /^\d+$/.test(rawSize)) {
+          const parsedSize = Number(rawSize);
+          if (Number.isSafeInteger(parsedSize) && parsedSize >= 0) sizeBytes = parsedSize;
+        }
+      }
+      if (lastModified === undefined) {
+        const rawMod = textValue(prop.getlastmodified)?.trim().slice(0, 128);
+        if (rawMod) lastModified = rawMod;
+      }
+    }
     byName.set(filename, {
       filename,
-      ...(sizeBytes !== undefined && Number.isSafeInteger(sizeBytes) && sizeBytes >= 0 ? { sizeBytes } : {}),
+      ...(sizeBytes !== undefined ? { sizeBytes } : {}),
       ...(lastModified ? { lastModified } : {}),
     });
   }
@@ -235,7 +290,7 @@ export async function uploadWebdavBackup(options: {
         signal: options.signal,
       });
       if (listRes.status >= 200 && listRes.status < 300) {
-        const names = parseWebdavAutoBackupNames(listRes.body);
+        const names = await parseWebdavAutoBackupNames(listRes.body);
         const stale = names.slice(options.retentionCount);
         for (const name of stale) {
           if (name === options.filename) continue;
@@ -279,7 +334,7 @@ export async function listWebdavBackups(options: {
   if (res.status < 200 || res.status >= 300) {
     throw mapWebdavError(res.status);
   }
-  return { directory: dirUrl.href, items: parseWebdavBackupEntries(res.body) };
+  return { directory: dirUrl.href, items: await parseWebdavBackupEntries(res.body) };
 }
 
 export async function downloadWebdavBackup(options: {

@@ -35,7 +35,7 @@ function moderationMember(member: ChatMember): ModerationMember {
   };
 }
 
-export function moderationReceiptText(receipt: ModerationReceipt, language: Locale): string {
+function moderationReceiptText(receipt: ModerationReceipt, language: Locale): string {
   const t = translator(language);
   const headline = receipt.result === 'done'
     ? t(`bot:moderation.doneOperations.${receipt.operation}`, { defaultValue: t('bot:moderation.results.done') })

@@ -1774,7 +1774,7 @@ export function createTelegramAdapter(bot: Bot, deps: TelegramDependencies) {
       }
       if (value.page === 1) {
         blocks.push({
-          type: 'footer',
+          type: 'paragraph',
           text: t('bot:ai.cfg.optionsLine', {
             label: `${label('udp')} / ${label('tfo')}`,
             values: [t('bot:subconv.states.default'), t('bot:subconv.states.true'), t('bot:subconv.states.false')].join(' / '),

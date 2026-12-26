@@ -1,8 +1,20 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import {
+  autoUpdate,
+  flip,
+  FloatingFocusManager,
+  FloatingPortal,
+  offset,
+  shift,
+  useClick,
+  useDismiss,
+  useFloating,
+  useInteractions,
+  useRole,
+} from '@floating-ui/react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MiuixSelect } from './MiuixSelect';
-import { registerOverlayBack, trapFocusKeyDown } from './platform';
+import { registerOverlayBack } from './platform';
 
 const pad = (value: number) => String(value).padStart(2, '0');
 const HOURS = Array.from({ length: 24 }, (_, index) => { const v = pad(index); return { value: v, label: v }; });
@@ -73,10 +85,7 @@ export function MiuixDateTimePicker({
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const [pos, setPos] = useState<{ top: number; left: number; width: number; up: boolean }>({ top: 0, left: 0, width: 312, up: false });
-  const rootRef = useRef<HTMLDivElement>(null);
-  const popoverRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverElRef = useRef<HTMLDivElement | null>(null);
   const dialogId = useId();
   const dialogTitleId = useId();
   const dt = parseDateTime(value);
@@ -84,70 +93,42 @@ export function MiuixDateTimePicker({
   const [viewYear, setViewYear] = useState(dt.year);
   const [viewMonth, setViewMonth] = useState(dt.month);
 
-  const updatePosition = useCallback(() => {
-    const trigger = rootRef.current;
-    if (!trigger) return;
-    const rect = trigger.getBoundingClientRect();
-    const width = Math.min(312, window.innerWidth - 24);
-    const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
-    const popHeight = popoverRef.current?.offsetHeight || (mode === 'datetime' ? 390 : 140);
-    const topSafe = 12;
-    const bottomSafe = window.innerWidth <= 700 ? 84 : 16;
-    const spaceBelow = window.innerHeight - rect.bottom - bottomSafe - 8;
-    const spaceAbove = rect.top - topSafe - 8;
-    const up = spaceBelow < popHeight && spaceAbove > spaceBelow;
-    const rawTop = up ? rect.top - popHeight - 8 : rect.bottom + 8;
-    const top = Math.max(topSafe, Math.min(rawTop, window.innerHeight - bottomSafe - popHeight));
-    setPos({ top, left, width, up });
-  }, [mode]);
-
-  useLayoutEffect(() => {
-    if (!open) return;
-    updatePosition();
-  }, [open, updatePosition, viewYear, viewMonth]);
-
-  useEffect(() => {
-    if (!open) return;
-    function handlePointer(event: PointerEvent) {
-      const target = event.target as Node;
-      if (
-        !rootRef.current?.contains(target)
-        && !popoverRef.current?.contains(target)
-        && !(target instanceof Element && target.closest('.miuix-select-menu'))
-      ) {
+  const { refs, floatingStyles, placement, context } = useFloating({
+    open,
+    onOpenChange(nextOpen) {
+      if (disabled) {
         setOpen(false);
+        return;
       }
-    }
-    function handleKey(event: KeyboardEvent) {
-      if (event.key === 'Escape' && !document.querySelector('.miuix-select-menu')) {
-        setOpen(false);
-        triggerRef.current?.focus();
+      if (nextOpen && !open && mode === 'datetime') {
+        const parsed = parseDateTime(value);
+        setViewYear(parsed.year);
+        setViewMonth(parsed.month);
       }
-    }
-    window.addEventListener('pointerdown', handlePointer);
-    window.addEventListener('keydown', handleKey);
-    window.addEventListener('resize', updatePosition);
-    window.addEventListener('scroll', updatePosition, true);
-    return () => {
-      window.removeEventListener('pointerdown', handlePointer);
-      window.removeEventListener('keydown', handleKey);
-      window.removeEventListener('resize', updatePosition);
-      window.removeEventListener('scroll', updatePosition, true);
-    };
-  }, [open, updatePosition]);
+      setOpen(nextOpen);
+    },
+    placement: 'bottom-start',
+    strategy: 'fixed',
+    transform: false,
+    whileElementsMounted: autoUpdate,
+    middleware: [
+      offset(8),
+      flip({ padding: { top: 12, left: 12, right: 12, bottom: 20 } }),
+      shift({ padding: { top: 12, left: 12, right: 12, bottom: 20 } }),
+    ],
+  });
 
-  useEffect(() => {
-    if (!open) return;
-    const first = popoverRef.current?.querySelector<HTMLElement>('.miuix-cal-day.selected, .miuix-cal-day:not(.muted), button');
-    first?.focus();
-    function trapFocus(event: KeyboardEvent) {
-      trapFocusKeyDown(event, popoverRef.current);
-    }
-    window.addEventListener('keydown', trapFocus);
-    return () => {
-      window.removeEventListener('keydown', trapFocus);
-    };
-  }, [open]);
+  const click = useClick(context, { enabled: !disabled });
+  const dismiss = useDismiss(context, {
+    outsidePress(event) {
+      const target = event.target;
+      return !(target instanceof Element && target.closest('.miuix-select-menu'));
+    },
+    escapeKey: true,
+    bubbles: { escapeKey: false },
+  });
+  const role = useRole(context, { role: 'dialog' });
+  const { getReferenceProps, getFloatingProps } = useInteractions([click, dismiss, role]);
 
   useEffect(() => {
     if (!open) return;
@@ -156,17 +137,7 @@ export function MiuixDateTimePicker({
 
   function closePopover(restoreFocus = false) {
     setOpen(false);
-    if (restoreFocus) triggerRef.current?.focus();
-  }
-
-  function openPopover() {
-    if (disabled) return;
-    if (!open && mode === 'datetime') {
-      const parsed = parseDateTime(value);
-      setViewYear(parsed.year);
-      setViewMonth(parsed.month);
-    }
-    setOpen(prev => !prev);
+    if (restoreFocus) (refs.domReference.current as HTMLElement | null)?.focus();
   }
 
   function shiftMonth(delta: number) {
@@ -188,16 +159,21 @@ export function MiuixDateTimePicker({
   const weekdays = [0, 1, 2, 3, 4, 5, 6].map(day => t(`moduleConfig.remind.wd${day}`));
   const cells = mode === 'datetime' ? buildCalendar(viewYear, viewMonth) : [];
 
-  const popover = open ? createPortal(
-    <div
-      ref={popoverRef}
-      id={dialogId}
-      className={`miuix-dt-popover${pos.up ? ' up' : ''}`}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={dialogTitleId}
-      style={{ top: pos.top, left: pos.left, width: pos.width }}
-    >
+  const isUp = placement.startsWith('top');
+  const popover = open ? <FloatingPortal>
+    <FloatingFocusManager context={context} modal={false} returnFocus>
+      <div
+        ref={(node) => {
+          popoverElRef.current = node;
+          refs.setFloating(node);
+        }}
+        id={dialogId}
+        className={`miuix-dt-popover${isUp ? ' up' : ''}`}
+        aria-modal="true"
+        aria-labelledby={dialogTitleId}
+        style={floatingStyles}
+        {...getFloatingProps()}
+      >
       <span className="sr-only" id={dialogTitleId}>{mode === 'datetime' ? t('moduleConfig.remind.pickDateTime') : t('moduleConfig.remind.pickTime')}</span>
       {mode === 'datetime' && <>
         <div className="miuix-cal-head">
@@ -230,7 +206,7 @@ export function MiuixDateTimePicker({
                 const next = new Date(cell.year, cell.month, cell.day + delta);
                 setViewYear(next.getFullYear());
                 setViewMonth(next.getMonth());
-                window.requestAnimationFrame(() => popoverRef.current?.querySelector<HTMLElement>(`[data-date="${next.getFullYear()}-${pad(next.getMonth() + 1)}-${pad(next.getDate())}"]`)?.focus());
+                window.requestAnimationFrame(() => popoverElRef.current?.querySelector<HTMLElement>(`[data-date="${next.getFullYear()}-${pad(next.getMonth() + 1)}-${pad(next.getDate())}"]`)?.focus());
               }}
             >{cell.day}</button>;
           })}
@@ -254,12 +230,22 @@ export function MiuixDateTimePicker({
           closePopover(true);
         }}>{t('common:actions.confirm')}</button>
       </div>
-    </div>,
-    document.body,
-  ) : null;
+      </div>
+    </FloatingFocusManager>
+  </FloatingPortal> : null;
 
-  return <div ref={rootRef} className={`miuix-dt${open ? ' open' : ''}`}>
-    <button ref={triggerRef} id={id} type="button" className="miuix-dt-trigger" disabled={disabled} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? dialogId : undefined} onClick={openPopover}>
+  return <div className={`miuix-dt${open ? ' open' : ''}`}>
+    <button
+      ref={refs.setReference}
+      id={id}
+      type="button"
+      className="miuix-dt-trigger"
+      disabled={disabled}
+      aria-haspopup="dialog"
+      aria-expanded={open}
+      aria-controls={open ? dialogId : undefined}
+      {...getReferenceProps()}
+    >
       <span>{display}</span>
       {mode === 'datetime'
         ? <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="14" height="12.5" rx="2.5" /><path d="M6.5 2.8v3M13.5 2.8v3M3 8.5h14" /></svg>

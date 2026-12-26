@@ -1,6 +1,10 @@
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { isIP } from 'node:net';
+import { toString as mdastToString } from 'mdast-util-to-string';
+import remarkGfm from 'remark-gfm';
+import remarkParse from 'remark-parse';
+import { unified } from 'unified';
 import type { Locale } from '../../shared/schemas/index.js';
 import { AppError, throwIfAborted } from '../errors.js';
 import { abortable, normalizePublicUrl, publicAddress, resolveFeedAddresses } from '../network.js';
@@ -42,24 +46,31 @@ export function generateEdgeSecMsGec(nowMs = Date.now()): string {
     .toUpperCase();
 }
 
+const speechMarkdownParser = unified().use(remarkParse).use(remarkGfm);
+
+function collectSpeechBlocks(node: { type?: string; value?: string; alt?: string; children?: unknown[] }, out: string[]): void {
+  if (!node || typeof node !== 'object') return;
+  if (node.type === 'code' || node.type === 'html' || node.type === 'thematicBreak') return;
+  if (node.type === 'heading' || node.type === 'paragraph' || node.type === 'tableCell') {
+    const text = mdastToString(node, { includeImageAlt: true, includeHtml: false })
+      .replace(/https?:\/\/\S+/gi, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (text) out.push(text);
+    return;
+  }
+  if (Array.isArray(node.children)) {
+    for (const child of node.children) {
+      collectSpeechBlocks(child as { type?: string; value?: string; alt?: string; children?: unknown[] }, out);
+    }
+  }
+}
+
 export function cleanTextForSpeech(markdown: string, maxChars = 1500): string {
-  const cleaned = markdown
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/`([^`]+)`/g, '$1')
-    .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/https?:\/\/\S+/gi, '')
-    .replace(/^#{1,6}\s+/gm, '')
-    .replace(/^>\s?/gm, '')
-    .replace(/^\s*[-*+]\s+/gm, '')
-    .replace(/(\*\*|__|\*|_|~~)/g, '')
-    .replace(/\|/g, ' ')
-    .replace(/\r\n?/g, '\n')
-    .replace(/[ \t]+/g, ' ')
-    .replace(/\n{2,}/g, '。')
-    .replace(/\n/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  const tree = speechMarkdownParser.parse(markdown);
+  const parts: string[] = [];
+  collectSpeechBlocks(tree as unknown as { type?: string; children?: unknown[] }, parts);
+  const cleaned = parts.join('。').replace(/\s+/g, ' ').trim();
   if (cleaned.length <= maxChars) return cleaned;
   const slice = cleaned.slice(0, maxChars);
   const lastBreak = Math.max(

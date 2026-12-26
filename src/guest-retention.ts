@@ -3,7 +3,7 @@ import { revisionSchema, type GuestDataPurgeResult, type GuestDataSummary } from
 import { throwIfAborted } from './errors.js';
 import { AsyncMutex, JsonDocument, type JsonStorage } from './storage.js';
 
-export const GUEST_RETENTION_DAYS = 7;
+const GUEST_RETENTION_DAYS = 7;
 export const GUEST_RETENTION_MS = GUEST_RETENTION_DAYS * 86_400_000;
 const TOUCH_FLUSH_INTERVAL_MS = 3_600_000;
 const PRUNE_INTERVAL_MS = 6 * 3_600_000;
@@ -15,7 +15,7 @@ const guestActivityFileSchema = z.strictObject({
   lastActive: z.record(z.string().regex(/^[1-9]\d*$/), z.iso.datetime()),
 });
 
-export interface GuestRetentionDependencies {
+interface GuestRetentionDependencies {
   isAdmin: (userId: number) => boolean;
   configuration: {
     hasPreference(userId: number): boolean;

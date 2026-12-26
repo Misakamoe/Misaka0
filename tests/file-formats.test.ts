@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { zipSync, strToU8 } from 'fflate';
-import { decodeTextBuffer, isSupportedAudioMime, isSupportedDocumentMime, isSupportedImageMime, isTextDocumentFormat, normalizeInputMime } from '../src/ai/file-formats.js';
+import iconv from 'iconv-lite';
+import { decodeTextBuffer, detectBinaryMime, isSupportedAudioMime, isSupportedDocumentMime, isSupportedImageMime, isTextDocumentFormat, normalizeInputMime } from '../src/ai/file-formats.js';
 import { extractDocumentText } from '../src/ai/file-extract.js';
 import { validateAiFile } from '../src/ai/artifacts.js';
 
@@ -76,5 +77,33 @@ describe('expanded AI file format detection and extraction', () => {
     expect(rtfOut).toContain('Hello 御坂');
     expect(rtfOut).toContain('Second line.');
     validateAiFile({ fileId: 'f', uniqueId: 'u', kind: 'document', mimeType: 'application/rtf', name: 'a.rtf', size: rtf.byteLength }, rtf);
+  });
+
+  it('decodes CJK RTF codepages, DOCX headers/footnotes, XLSX workbook rels, and binary magic bytes', async () => {
+    const gbkHex = [...iconv.encode('学园都市', 'cp936')].map(b => `\\'${b.toString(16).padStart(2, '0')}`).join('');
+    const gbkRtf = Buffer.from(`{\\rtf1\\ansi\\ansicpg936 ${gbkHex}}`, 'latin1');
+    expect(extractDocumentText('application/rtf', gbkRtf, 8192).text).toBe('学园都市');
+
+    const docxWithExtra = zipSync({
+      'word/header1.xml': strToU8('<w:hdr><w:p><w:r><w:t>Top Header</w:t></w:r></w:p></w:hdr>'),
+      'word/document.xml': strToU8('<w:document><w:body><w:p><w:r><w:t>Main Body</w:t></w:r></w:p></w:body></w:document>'),
+      'word/footnotes.xml': strToU8('<w:footnotes><w:footnote><w:p><w:r><w:t>Note One</w:t></w:r></w:p></w:footnote></w:footnotes>'),
+    });
+    const docxOut = extractDocumentText('application/vnd.openxmlformats-officedocument.wordprocessingml.document', docxWithExtra, 8192).text;
+    expect(docxOut).toContain('Top Header');
+    expect(docxOut).toContain('Main Body');
+    expect(docxOut).toContain('Note One');
+
+    const xlsxRels = zipSync({
+      'xl/workbook.xml': strToU8('<workbook><sheets><sheet name="Second" r:id="rId2"/><sheet name="First" r:id="rId1"/></sheets></workbook>'),
+      'xl/_rels/workbook.xml.rels': strToU8('<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Target="worksheets/sheet2.xml"/></Relationships>'),
+      'xl/worksheets/sheet1.xml': strToU8('<worksheet><sheetData><row><c t="inlineStr"><is><t>Alpha</t></is></c></row></sheetData></worksheet>'),
+      'xl/worksheets/sheet2.xml': strToU8('<worksheet><sheetData><row><c t="inlineStr"><is><t>Beta</t></is></c></row></sheetData></worksheet>'),
+    });
+    const xlsxOut = extractDocumentText('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', xlsxRels, 8192).text;
+    expect(xlsxOut).toBe('## Second\nBeta\n\n## First\nAlpha');
+
+    expect(await detectBinaryMime(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52]))).toBe('image/png');
+    expect(await detectBinaryMime(Buffer.from('%PDF-1.7\n'))).toBe('application/pdf');
   });
 });

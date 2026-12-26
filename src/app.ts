@@ -2,6 +2,7 @@ import { Agent } from 'node:https';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
+import { autoRetry } from '@grammyjs/auto-retry';
 import { run, type RunnerHandle, type RunOptions } from '@grammyjs/runner';
 import { Bot, GrammyError, HttpError, InputFile } from 'grammy';
 import type { Update } from 'grammy/types';
@@ -84,6 +85,9 @@ export function createApplication(config: StartupConfig, options: ApplicationOpt
   const bot = options.bot ?? new Bot(config.botToken, {
     client: { timeoutSeconds: config.requestTimeout, sensitiveLogs: false, baseFetchConfig: { agent: transport } },
   });
+  if (!options.bot) {
+    bot.api.config.use(autoRetry({ maxRetryAttempts: 2, maxDelaySeconds: 5 }));
+  }
   const shutdown = new AbortController();
   const storage = new JsonStorage(config.dataDir, options.storage);
   const access = new AccessService(storage, config.adminIds);

@@ -10,8 +10,6 @@
     "on": "有効",
     "off": "無効",
     "emptyValue": "未設定",
-    "composer": "形式：{{format}} · {{count}} 文字",
-    "tagsValue": "タグ：{{tags}}",
     "editSource": "本文を編集",
     "editTags": "タグを編集",
     "preview": "プレビュー",

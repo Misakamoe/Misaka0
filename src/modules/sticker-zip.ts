@@ -1,7 +1,6 @@
 import { constants } from 'node:fs';
 import { lstat, mkdir, mkdtemp, open, rm, statfs, type FileHandle } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
-import { crc32 } from 'node:zlib';
 import { AppError, throwIfAborted } from '../errors.js';
 
 export interface StickerZipFile { path: string; size: number }
@@ -16,6 +15,7 @@ export async function withStickerZip<T>(directory: string | undefined, entries: 
   const fs = await statfs(directory);
   if (!root.isDirectory() || root.isSymbolicLink() || (root.mode & 0o077) !== 0
     || fs.type === 0x01021994 || fs.bavail * fs.bsize < MAX_ARCHIVE) throw new AppError('CAPACITY');
+  const { Zip, ZipPassThrough } = await import('fflate');
   const job = await mkdtemp(join(directory, 'pack-'));
   let handle: FileHandle | undefined;
   let delivered = false;
@@ -24,45 +24,48 @@ export async function withStickerZip<T>(directory: string | undefined, entries: 
     handle = await open(path, constants.O_CREAT | constants.O_EXCL | constants.O_RDWR | constants.O_NOFOLLOW, 0o600);
     let size = 0;
     let originals = 0;
-    const records: { local: Buffer; central: Buffer; offset: number; bytes: number; crc: number }[] = [];
+    let count = 0;
     const names = new Set<string>();
-    const write = async (data: Buffer) => {
-      if (size + data.length > MAX_ARCHIVE) throw new AppError('CAPACITY');
-      for (let offset = 0; offset < data.length;) {
-        throwIfAborted(signal);
-        const result = await handle!.write(data, offset, Math.min(64 * 1024, data.length - offset), size);
-        if (!result.bytesWritten) throw new AppError('STORAGE_ERROR');
-        offset += result.bytesWritten; size += result.bytesWritten;
+    const pendingChunks: Uint8Array[] = [];
+    let zipError: unknown;
+    const zip = new Zip((err, chunk) => {
+      if (err) {
+        zipError ??= err;
+        return;
+      }
+      if (chunk.byteLength) pendingChunks.push(chunk);
+    });
+    const flush = async () => {
+      if (zipError) throw zipError;
+      while (pendingChunks.length) {
+        const chunk = pendingChunks.shift()!;
+        const data = Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+        if (size + data.length > MAX_ARCHIVE) throw new AppError('CAPACITY');
+        for (let offset = 0; offset < data.length;) {
+          throwIfAborted(signal);
+          const result = await handle!.write(data, offset, Math.min(64 * 1024, data.length - offset), size);
+          if (!result.bytesWritten) throw new AppError('STORAGE_ERROR');
+          offset += result.bytesWritten; size += result.bytesWritten;
+        }
       }
     };
     for await (const { name, data } of entries) {
       throwIfAborted(signal);
-      if (!/^\d{3}\.(?:png|webp|tgs|webm)$/.test(name) || names.has(name) || records.length >= 120
+      if (!/^\d{3}\.(?:png|webp|tgs|webm)$/.test(name) || names.has(name) || count >= 120
         || !Buffer.isBuffer(data) || !data.length || data.length > 8 * 1024 * 1024) throw new AppError('INVALID_INPUT');
       names.add(name);
+      count++;
       originals += data.length;
       if (originals > MAX_ORIGINALS) throw new AppError('CAPACITY');
-      const filename = Buffer.from(name);
-      const crc = crc32(data);
-      const local = Buffer.alloc(30 + filename.length);
-      local.writeUInt32LE(0x04034b50); local.writeUInt16LE(20, 4); local.writeUInt16LE(33, 12);
-      local.writeUInt32LE(crc, 14); local.writeUInt32LE(data.length, 18); local.writeUInt32LE(data.length, 22);
-      local.writeUInt16LE(filename.length, 26); filename.copy(local, 30);
-      const central = Buffer.alloc(46 + filename.length);
-      central.writeUInt32LE(0x02014b50); central.writeUInt16LE(20, 4); central.writeUInt16LE(20, 6); central.writeUInt16LE(33, 14);
-      central.writeUInt32LE(crc, 16); central.writeUInt32LE(data.length, 20); central.writeUInt32LE(data.length, 24);
-      central.writeUInt16LE(filename.length, 28); central.writeUInt32LE(size, 42); filename.copy(central, 46);
-      records.push({ local, central, offset: size, bytes: data.length, crc });
-      await write(local); await write(data);
+      const entry = new ZipPassThrough(name);
+      entry.mtime = new Date(Date.UTC(1980, 0, 1));
+      zip.add(entry);
+      entry.push(data, true);
+      await flush();
     }
-    if (!records.length) throw new AppError('INVALID_INPUT');
-    const indexOffset = size;
-    const index = Buffer.concat(records.map(record => record.central));
-    await write(index);
-    const end = Buffer.alloc(22);
-    end.writeUInt32LE(0x06054b50); end.writeUInt16LE(records.length, 8); end.writeUInt16LE(records.length, 10);
-    end.writeUInt32LE(index.length, 12); end.writeUInt32LE(indexOffset, 16);
-    await write(end);
+    if (!count) throw new AppError('INVALID_INPUT');
+    zip.end();
+    await flush();
     await handle.sync();
     if ((await handle.stat()).size !== size) throw new AppError('STORAGE_ERROR');
     await handle.close(); handle = undefined;

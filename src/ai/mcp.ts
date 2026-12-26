@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { z } from 'zod';
 import { assertExtensionScope, ExtensionError, extensionDigest, extensionJson, type ExtensionScope } from './skills.js';
 import type { AiTransport, AiTransportDependencies } from './transport.js';
 
@@ -238,41 +239,13 @@ function validateSchema(value: unknown, depth = 0): asserts value is Record<stri
   if (schema.enum !== undefined && (!Array.isArray(schema.enum) || !schema.enum.length)) throw new ExtensionError('INVALID_EXTENSION');
 }
 
-function matchesSchema(value: unknown, schema: Record<string, unknown>, budget = { remaining: 10_000 }): boolean {
-  if (--budget.remaining < 0) throw new ExtensionError('EXTENSION_LIMIT');
-  const types = schema.type === undefined ? [] : Array.isArray(schema.type) ? schema.type : [schema.type];
-  if (types.length && !types.some((type) => type === 'null' ? value === null
-    : type === 'array' ? Array.isArray(value) : type === 'object' ? value !== null && typeof value === 'object' && !Array.isArray(value)
-      : type === 'integer' ? Number.isInteger(value) : typeof value === type)) return false;
-  if (schema.const !== undefined && extensionJson(value) !== extensionJson(schema.const)) return false;
-  if (Array.isArray(schema.enum) && !schema.enum.some((item) => extensionJson(item) === extensionJson(value))) return false;
-  if (typeof value === 'string' && ((typeof schema.minLength === 'number' && [...value].length < schema.minLength)
-    || (typeof schema.maxLength === 'number' && [...value].length > schema.maxLength))) return false;
-  if (typeof value === 'number' && ((typeof schema.minimum === 'number' && value < schema.minimum)
-    || (typeof schema.maximum === 'number' && value > schema.maximum)
-    || (typeof schema.exclusiveMinimum === 'number' && value <= schema.exclusiveMinimum)
-    || (typeof schema.exclusiveMaximum === 'number' && value >= schema.exclusiveMaximum))) return false;
-  if (Array.isArray(value)) {
-    if ((typeof schema.minItems === 'number' && value.length < schema.minItems)
-      || (typeof schema.maxItems === 'number' && value.length > schema.maxItems)) return false;
-    if (schema.items && !value.every((item) => matchesSchema(item, object(schema.items), budget))) return false;
-  } else if (value !== null && typeof value === 'object') {
-    const properties = schema.properties ? object(schema.properties) : {};
-    if (Array.isArray(schema.required) && schema.required.some((key) => !Object.hasOwn(value, key as string))) return false;
-    for (const [key, item] of Object.entries(value)) {
-      if (Object.hasOwn(properties, key)) {
-        if (!matchesSchema(item, object(properties[key]), budget)) return false;
-      } else if (schema.additionalProperties === false) return false;
-      else if (schema.additionalProperties && typeof schema.additionalProperties === 'object'
-        && !matchesSchema(item, object(schema.additionalProperties), budget)) return false;
-    }
+function matchesSchema(value: unknown, schema: Record<string, unknown>): boolean {
+  try {
+    const validator = z.fromJSONSchema(schema as Parameters<typeof z.fromJSONSchema>[0]);
+    return validator.safeParse(value).success;
+  } catch {
+    return false;
   }
-  for (const key of ['allOf', 'anyOf', 'oneOf']) {
-    if (!Array.isArray(schema[key])) continue;
-    const count = schema[key].filter((child) => matchesSchema(value, object(child), budget)).length;
-    if (key === 'allOf' ? count !== schema[key].length : key === 'anyOf' ? count === 0 : count !== 1) return false;
-  }
-  return true;
 }
 
 function validateExtensionEndpoint(profile: { url: string; approvedOrigin: string; credentialRef?: string }, allowQuery = false): void {

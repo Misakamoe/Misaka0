@@ -6,7 +6,7 @@ import { RSS_PHOTO_MAX_SOURCE_BYTES, type RssPhotoFetcher } from './rss-contract
 
 export const RSS_PHOTO_MAX_OUTPUT_BYTES = 10 * 1024 * 1024;
 export const RSS_PHOTO_MAX_INPUT_PIXELS = 20_000_000;
-export const RSS_PHOTO_MAX_DIMENSION = 1280;
+const RSS_PHOTO_MAX_DIMENSION = 1280;
 export const RSS_PHOTO_MAX_REPAIR_BYTES = 8 * 1024 * 1024;
 const RSS_PHOTO_TIMEOUT_MS = 10_000;
 export type RssPhotoPreparer = (url: string, signal: AbortSignal, maxSourceBytes?: number) => Promise<{ data: Buffer; sourceBytes: number }>;

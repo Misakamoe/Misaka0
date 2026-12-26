@@ -260,8 +260,8 @@ export function createModerationAdapter(bot: Bot, options: {
         [t('bot:moderation.sub.verifyTimeout'), `${s.verification.timeoutSeconds}s`],
         [t('bot:moderation.sub.language'), langLabel],
       ]),
+      ...(hints.length ? [{ type: 'paragraph' as const, text: hints.join('\n') }] : []),
       ...(note ? [noticeBlock(note, t('bot:panels.notice'))] : []),
-      { type: 'footer', text: hints.join('\n') },
     ];
   }
   function helpBlocks(locale: Locale): NonNullable<InputRichMessage['blocks']> {

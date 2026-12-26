@@ -10,8 +10,6 @@
     "on": "已啟用",
     "off": "已停用",
     "emptyValue": "未設定",
-    "composer": "格式：{{format}} · {{count}} 字",
-    "tagsValue": "標籤：{{tags}}",
     "editSource": "編輯正文",
     "editTags": "編輯標籤",
     "preview": "預覽",

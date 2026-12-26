@@ -10,8 +10,6 @@
     "on": "已启用",
     "off": "已停用",
     "emptyValue": "未设置",
-    "composer": "格式：{{format}} · {{count}} 字",
-    "tagsValue": "标签：{{tags}}",
     "editSource": "编辑正文",
     "editTags": "编辑标签",
     "preview": "预览",

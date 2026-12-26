@@ -8,7 +8,6 @@ import {
 import { AppError, throwIfAborted } from '../errors.js';
 import { JsonDocument, type JsonStorage } from '../storage.js';
 import { cancellable, createProviderJson, list, number, object, ProviderError, string, type ProviderJson } from './provider-http.js';
-import { hanToPinyin } from './weather-pinyin.js';
 
 const providerConfigFileSchema = z.strictObject({
   openWeatherKey: weatherProviderKeySchema.optional(),
@@ -101,15 +100,15 @@ const ADM_ALIASES: Readonly<Record<string, readonly string[]>> = {
   xizang: ['tibet'],
   neimenggu: ['innermongolia'],
 };
-function labelMatchesAdm(label: string, adm: string): boolean {
+function labelMatchesAdm(label: string, adm: string, toPinyin?: (input: string) => string): boolean {
   if (relevant(label, adm)) return true;
-  if (!/\p{Script=Han}/u.test(adm)) return false;
-  const admPinyin = compactMatch(hanToPinyin(stripAdminSuffix(adm)));
+  if (!toPinyin || !/\p{Script=Han}/u.test(adm)) return false;
+  const admPinyin = compactMatch(toPinyin(stripAdminSuffix(adm)));
   if (!admPinyin) return false;
   const keys = [admPinyin, ...(ADM_ALIASES[admPinyin] ?? [])];
   const labelFlat = compactMatch(label);
   if (keys.some(key => labelFlat.includes(key))) return true;
-  return label.split(' / ').some(segment => keys.includes(compactMatch(hanToPinyin(stripAdminSuffix(segment)))));
+  return label.split(' / ').some(segment => keys.includes(compactMatch(toPinyin(stripAdminSuffix(segment)))));
 }
 function geoLocation(row: Record<string, unknown>, provider: string): WeatherLocation | undefined {
   const latitude = number(row.lat ?? row.latitude); const longitude = number(row.lon ?? row.longitude);
@@ -310,8 +309,9 @@ export class WeatherService {
       return await this.memo(`search:${query}:${locale}`, 3_600_000, async () => {
         const part = geoQuery(query);
         const han = /\p{Script=Han}/u.test(query);
+        const toPinyin = han ? (await import('./weather-pinyin.js')).hanToPinyin : undefined;
         const stem = han ? stripAdminSuffix(part.name) : part.name;
-        const pinyin = han ? hanToPinyin(stem) : '';
+        const pinyin = toPinyin ? toPinyin(stem) : '';
         const pinyinKey = compactMatch(pinyin);
         const zhRegion = (code: string) => !code || code === 'CN' || code === 'TW' || code === 'HK' || code === 'MO';
         const hanFallbacks = han ? [...new Set([
@@ -329,7 +329,7 @@ export class WeatherService {
             }
             const scored: { location: WeatherLocation; population: number; tier: number }[] = [];
             for (const entry of byId.values()) {
-              if (part.adm && !labelMatchesAdm(entry.location.label, part.adm)) continue;
+              if (part.adm && !labelMatchesAdm(entry.location.label, part.adm, toPinyin)) continue;
               const isHanName = /\p{Script=Han}/u.test(entry.location.name);
               const exactHan = relevant(entry.location.name, part.name);
               const inZhRegion = zhRegion(entry.countryCode);
@@ -337,7 +337,7 @@ export class WeatherService {
               const displayLatin = !isHanName ? compactMatch(entry.location.name) : '';
               const exactLatin = !isHanName && inZhRegion && Boolean(pinyinKey) && (displayLatin === pinyinKey || rawLatin === pinyinKey);
               const hanPinyin = isHanName && !exactHan && inZhRegion && Boolean(pinyinKey)
-                && (rawLatin === pinyinKey || compactMatch(hanToPinyin(stripAdminSuffix(entry.location.name))) === pinyinKey);
+                && (rawLatin === pinyinKey || (Boolean(toPinyin) && compactMatch(toPinyin!(stripAdminSuffix(entry.location.name))) === pinyinKey));
               const population = entry.population ?? 0;
               if (hasPopulation) {
                 const major = population >= 50_000;

@@ -10,8 +10,6 @@
     "on": "Enabled",
     "off": "Disabled",
     "emptyValue": "Not set",
-    "composer": "Format: {{format}} · {{count}} chars",
-    "tagsValue": "Tags: {{tags}}",
     "editSource": "Edit body",
     "editTags": "Edit tags",
     "preview": "Preview",

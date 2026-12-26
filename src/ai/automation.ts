@@ -1,44 +1,6 @@
-import { parseCronField, type AutomationDefinition, type AutomationTrigger } from '../../shared/schemas/ai-automation.js';
+import { isValidCronExpression, type AutomationDefinition, type AutomationTrigger } from '../../shared/schemas/ai-automation.js';
 import { AppError } from '../errors.js';
-import { nextWallTime } from '../../shared/time.js';
-
-const WEEKDAY_MAP: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
-
-function zonedPartsFormatter(timeZone: string) {
-  return new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    weekday: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  });
-}
-
-function readZoned(format: Intl.DateTimeFormat, at: number) {
-  const parts = Object.fromEntries(format.formatToParts(at).map(part => [part.type, part.value]));
-  const hour = Number(parts.hour) % 24;
-  const minute = Number(parts.minute);
-  return {
-    day: `${parts.year}-${parts.month}-${parts.day}`,
-    month: Number(parts.month),
-    dayOfMonth: Number(parts.day),
-    weekday: WEEKDAY_MAP[parts.weekday ?? ''] ?? 0,
-    hour,
-    minute,
-    time: `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`,
-  };
-}
-
-function isRepeatedWallTime(format: Intl.DateTimeFormat, at: number, day: string, time: string): boolean {
-  for (let earlier = at - 4 * 60 * 60_000; earlier < at; earlier += 60_000) {
-    const other = readZoned(format, earlier);
-    if (other.day === day && other.time === time) return true;
-  }
-  return false;
-}
+import { nextCronOccurrence, nextWallTime } from '../../shared/time.js';
 
 export function nextAutomationTime(trigger: AutomationTrigger, after: number): number | null {
   if (trigger.kind === 'event') return null;
@@ -59,57 +21,12 @@ export function nextAutomationTime(trigger: AutomationTrigger, after: number): n
     throw new AppError('INVALID_INPUT');
   }
 
-  const fields = trigger.expression.trim().split(/\s+/);
-  if (fields.length !== 5) throw new AppError('INVALID_INPUT');
-  const minutes = parseCronField(fields[0]!, 0, 59);
-  const hours = parseCronField(fields[1]!, 0, 23);
-  const doms = parseCronField(fields[2]!, 1, 31);
-  const months = parseCronField(fields[3]!, 1, 12);
-  const dows = parseCronField(fields[4]!, 0, 7, true);
-  if (!minutes || !hours || !doms || !months || !dows) throw new AppError('INVALID_INPUT');
-
-  const domWild = fields[2] === '*';
-  const dowWild = fields[4] === '*';
-  const format = zonedPartsFormatter(trigger.timeZone);
-  const previous = readZoned(format, after);
-  const start = Math.floor(after / 60_000) * 60_000 + 60_000;
-  const end = start + 366 * 24 * 60 * 60_000;
-
-  let at = start;
-  while (at < end) {
-    const c = readZoned(format, at);
-    if (!months.has(c.month)) {
-      at += c.hour < 22 ? Math.max(60_000, (22 - c.hour) * 3_600_000) : (60 - c.minute) * 60_000;
-      continue;
-    }
-    const dayMatches = domWild && dowWild
-      ? true
-      : domWild ? dows.has(c.weekday)
-        : dowWild ? doms.has(c.dayOfMonth)
-          : (doms.has(c.dayOfMonth) || dows.has(c.weekday));
-    if (!dayMatches) {
-      at += c.hour < 22 ? Math.max(60_000, (22 - c.hour) * 3_600_000) : (60 - c.minute) * 60_000;
-      continue;
-    }
-    if (!hours.has(c.hour)) {
-      at += Math.max(60_000, (60 - c.minute) * 60_000);
-      continue;
-    }
-    if (!minutes.has(c.minute)) {
-      at += 60_000;
-      continue;
-    }
-    if (c.day === previous.day && c.time === previous.time) {
-      at += 60_000;
-      continue;
-    }
-    if (isRepeatedWallTime(format, at, c.day, c.time)) {
-      at += 60_000;
-      continue;
-    }
-    return at;
+  if (!isValidCronExpression(trigger.expression)) throw new AppError('INVALID_INPUT');
+  try {
+    return nextCronOccurrence(trigger.expression.trim(), trigger.timeZone, after);
+  } catch {
+    throw new AppError('INVALID_INPUT');
   }
-  return null;
 }
 
 export function validateAutomation(definition: AutomationDefinition, now: number): number | null {

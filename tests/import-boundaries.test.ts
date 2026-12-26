@@ -42,11 +42,12 @@ describe('lean eager import boundaries', () => {
 
   it('keeps optional HTTP, parsers, currency catalogs and native execution out of application imports', async () => {
     const imports = await eagerImports('src/app.ts');
-    const optional = /^(?:fastify|@fastify\/|openid-client|sharp|@lottiefiles\/|fflate|decimal\.js|cldr-core\/|fast-xml-parser|htmlparser2|linkify-it|tlds)/;
+    const optional = /^(?:fastify|@fastify\/|openid-client|sharp|@lottiefiles\/|fflate|decimal\.js|cldr-core\/|fast-xml-parser|htmlparser2|linkify-it|tlds|pinyin-pro|file-type|iconv-lite|unified|remark-parse|remark-gfm|mdast-util-to-string)/;
     expect([...imports].filter(name => optional.test(name))).toEqual([]);
     expect(imports.has('src/telegram/rss.ts')).toBe(false);
     expect(imports.has('src/modules/sticker-media.ts')).toBe(false);
     expect(imports.has('src/modules/shuo-content.ts')).toBe(false);
+    expect(imports.has('src/modules/weather-pinyin.ts')).toBe(false);
     expect(imports.has('src/telegram/shuo-rich.ts')).toBe(false);
   });
 

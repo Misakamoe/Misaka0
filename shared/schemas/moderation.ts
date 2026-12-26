@@ -81,11 +81,9 @@ export type ModerationDigest = z.infer<typeof moderationDigestSchema>;
 export const moderationConfirmationSubjectSchema = z.strictObject({
   kind: z.literal('moderation'), operation: z.string().min(1).max(64), userId: id.optional(), messageId: id.optional(),
 });
-export const moderationGroupItemSchema = z.strictObject({
+const moderationGroupItemSchema = z.strictObject({
   id: chatId, title: z.string().max(256), chatType: z.enum(['group', 'supergroup', 'channel']),
 });
 export const moderationGroupListSchema = z.strictObject({
   items: z.array(moderationGroupItemSchema).max(256),
 });
-export type ModerationGroupItem = z.infer<typeof moderationGroupItemSchema>;
-export type ModerationGroupList = z.infer<typeof moderationGroupListSchema>;

@@ -129,12 +129,6 @@ export function pruneUnknownFields(value: unknown, schema: z.ZodType): { value: 
 }
 
 /**
- * Centralized legacy transforms for JSON documents when simple unknown-field pruning is not enough
- * (e.g. renames or structural upgrades). Add future one-off migration steps here so business modules stay clean.
- */
-const JSON_LEGACY_TRANSFORMS: Readonly<Record<string, (raw: unknown) => unknown>> = {};
-
-/**
  * Centralized normalizer/pruner for AI settings (used by startup migrations, SQLite v2->v3 upgrade, and backup restore).
  */
 export function migrateAiSettingsRaw(raw: unknown): { value: unknown; removedPaths: string[]; changed: boolean } {
@@ -142,7 +136,7 @@ export function migrateAiSettingsRaw(raw: unknown): { value: unknown; removedPat
   return { value: pruned.value, removedPaths: pruned.removedPaths, changed: pruned.removedPaths.length > 0 };
 }
 
-export interface FileMigrationItem {
+interface FileMigrationItem {
   target: string;
   status: 'migrated' | 'unchanged' | 'skipped' | 'error';
   removedFields: string[];
@@ -203,12 +197,8 @@ export async function migrateJsonDirectory(
       continue;
     }
 
-    const transform = JSON_LEGACY_TRANSFORMS[filename];
-    const transformed = transform ? transform(parsed) : parsed;
-    const pruned = pruneUnknownFields(transformed, schema);
-    const changed = transformed !== parsed || pruned.removedPaths.length > 0;
-
-    if (!changed) {
+    const pruned = pruneUnknownFields(parsed, schema);
+    if (!pruned.removedPaths.length) {
       items.push({ target: filename, status: 'unchanged', removedFields: [] });
       continue;
     }
@@ -228,7 +218,7 @@ export async function migrateJsonDirectory(
   return items;
 }
 
-export async function migrateAiSqlite(
+async function migrateAiSqlite(
   dataDir: string,
   options: { masterKeyHex?: string; dryRun?: boolean } = {},
 ): Promise<FileMigrationItem> {

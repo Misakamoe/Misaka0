@@ -9,6 +9,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@floating-ui/react": "0.27.20",
+    "croner": "11.2.1",
     "i18next": "27.0.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",

@@ -200,7 +200,7 @@ describe('BackupService', () => {
     expect(resolveWebdavBackupDir('https://dav.public.net/dav').href).toBe('https://dav.public.net/dav/Misaka0/');
     expect(resolveWebdavBackupDir('https://dav.public.net/dav/Misaka0/').href).toBe('https://dav.public.net/dav/Misaka0/');
 
-    expect(parseWebdavAutoBackupNames(`
+    expect(await parseWebdavAutoBackupNames(`
       <d:multistatus xmlns:d="DAV:">
         <d:response><d:href>/dav/misaka0-auto-20261220-000000Z.misaka-backup</d:href></d:response>
         <d:response><d:href>/dav/misaka0-auto-20261224-000000Z.misaka-backup</d:href></d:response>

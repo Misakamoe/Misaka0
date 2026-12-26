@@ -6,7 +6,7 @@ import { createInterface } from 'node:readline';
 import type { Readable, Writable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { decodeHTML } from 'entities';
-import { DomUtils, parseDocument } from 'htmlparser2';
+import { DomUtils, Parser, parseDocument } from 'htmlparser2';
 import { z } from 'zod';
 import { aiFetchInputSchema, MAX_AI_SEARCH_RESULTS, MAX_AI_UPLOAD_BYTES, type AiBrowserRunMode, type AiFetchInput, type AiRetrievalProvider, type AiSearchEngine } from '../../shared/schemas/ai.js';
 import { abortable, networkGet, NetworkError, normalizePublicUrl, publicAddress, readBody, resolveFeedAddresses, type NetworkTransport } from '../network.js';
@@ -80,23 +80,56 @@ function project(provider: AiRetrievalProvider, operation: 'search' | 'fetch', v
 }
 
 function stripTags(html: string): string {
-  return decodeHTML(html.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+  if (!html) return '';
+  let out = '';
+  const parser = new Parser({
+    ontext(chunk) { out += chunk; },
+    onclosetag() { out += ' '; },
+  }, { decodeEntities: true });
+  parser.write(html);
+  parser.end();
+  return out.replace(/\s+/g, ' ').trim();
 }
 
+const HTML_SKIP_TAGS = new Set(['script', 'style', 'noscript', 'svg', 'iframe', 'template', 'head', 'nav', 'header', 'footer', 'aside']);
+const HTML_BLOCK_TAGS = new Set(['p', 'div', 'section', 'article', 'main', 'li', 'tr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'br', 'hr', 'blockquote', 'pre']);
+
 function extractHtmlText(html: string): { title: string; content: string } {
-  const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
-  const title = titleMatch ? stripTags(titleMatch[1]!) : '';
-  const cleaned = html
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<(script|style|noscript|svg|iframe|template|head|nav|header|footer|aside)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
-    .replace(/<\/?(?:p|div|section|article|main|li|tr|h[1-6]|br|hr|blockquote|pre)(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>/gi, '\n')
-    .replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, ' ');
-  const content = decodeHTML(cleaned)
-    .replace(/[ \t\r\f\v]+/g, ' ')
-    .replace(/\n[ \t]+/g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-  return { title, content };
+  let title = '';
+  let inTitle = 0;
+  let skipDepth = 0;
+  const lines: string[] = [];
+  let current = '';
+  const flush = () => {
+    const line = current.replace(/[ \t\r\f\v]+/g, ' ').trim();
+    if (line) lines.push(line);
+    current = '';
+  };
+  const parser = new Parser({
+    onopentagname(name) {
+      const lower = name.toLowerCase();
+      if (lower === 'title') inTitle++;
+      if (HTML_SKIP_TAGS.has(lower)) skipDepth++;
+      else if (HTML_BLOCK_TAGS.has(lower)) flush();
+    },
+    ontext(chunk) {
+      if (inTitle > 0) title += chunk;
+      else if (skipDepth === 0) current += chunk;
+    },
+    onclosetag(name) {
+      const lower = name.toLowerCase();
+      if (lower === 'title') inTitle = Math.max(0, inTitle - 1);
+      if (HTML_SKIP_TAGS.has(lower)) skipDepth = Math.max(0, skipDepth - 1);
+      else if (HTML_BLOCK_TAGS.has(lower)) flush();
+    },
+  }, { decodeEntities: true });
+  parser.write(html);
+  parser.end();
+  flush();
+  return {
+    title: title.replace(/\s+/g, ' ').trim(),
+    content: lines.join('\n').replace(/\n{3,}/g, '\n\n').trim(),
+  };
 }
 
 function unwrapDuckDuckGoUrl(raw: string): string {

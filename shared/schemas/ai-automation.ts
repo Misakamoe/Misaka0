@@ -1,3 +1,4 @@
+import { Cron } from 'croner';
 import { z } from 'zod';
 import { isValidTimeZone } from '../time.js';
 
@@ -5,49 +6,17 @@ export const aiModuleEvents = ['rss.delivered', 'rate.converted', 'weather.queri
 const timeZone = z.string().min(1).max(64).refine(isValidTimeZone);
 const timestamp = z.iso.datetime({ offset: true });
 const hhmm = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
-const cronFieldPattern = /^(\*(?:\/[1-9]\d*)?|\d+(?:-\d+)?(?:\/[1-9]\d*)?)(?:,(\*(?:\/[1-9]\d*)?|\d+(?:-\d+)?(?:\/[1-9]\d*)?))*$/;
-
-export function parseCronField(field: string, min: number, max: number, mapSevenToZero = false): Set<number> | null {
-  if (!cronFieldPattern.test(field)) return null;
-  const values = new Set<number>();
-  for (const part of field.split(',')) {
-    const [rangePart, stepPart] = part.split('/');
-    const step = stepPart === undefined ? 1 : Number(stepPart);
-    if (!Number.isSafeInteger(step) || step < 1) return null;
-    let start: number;
-    let end: number;
-    if (rangePart === '*') {
-      start = min;
-      end = max;
-    } else if (rangePart!.includes('-')) {
-      const [a, b] = rangePart!.split('-').map(Number);
-      if (a === undefined || b === undefined || !Number.isSafeInteger(a) || !Number.isSafeInteger(b)
-        || a < min || b > max || a > b) return null;
-      start = a;
-      end = b;
-    } else {
-      const n = Number(rangePart);
-      if (!Number.isSafeInteger(n) || n < min || n > max) return null;
-      start = n;
-      end = stepPart === undefined ? n : max;
-    }
-    for (let v = start; v <= end; v += step) {
-      values.add(mapSevenToZero && v === 7 ? 0 : v);
-    }
-  }
-  return values.size > 0 ? values : null;
-}
 
 export function isValidCronExpression(expression: string): boolean {
-  const parts = expression.trim().split(/\s+/);
-  if (parts.length !== 5) return false;
-  return Boolean(
-    parseCronField(parts[0]!, 0, 59)
-    && parseCronField(parts[1]!, 0, 23)
-    && parseCronField(parts[2]!, 1, 31)
-    && parseCronField(parts[3]!, 1, 12)
-    && parseCronField(parts[4]!, 0, 7, true),
-  );
+  const trimmed = expression.trim();
+  const parts = trimmed.split(/\s+/);
+  if (parts.length !== 5 || trimmed.startsWith('@')) return false;
+  try {
+    const cron = new Cron(trimmed, { paused: true, legacyMode: true });
+    return cron.nextRun() !== null;
+  } catch {
+    return false;
+  }
 }
 
 const cronExpression = z.string().trim().min(9).max(64).refine(isValidCronExpression);

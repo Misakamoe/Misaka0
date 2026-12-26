@@ -1,6 +1,7 @@
 import { unzipSync } from 'fflate';
 import { Parser } from 'htmlparser2';
 import { decodeXML } from 'entities';
+import iconv from 'iconv-lite';
 import { MAX_AI_UPLOAD_BYTES } from '../../shared/schemas/ai.js';
 import { AppError } from '../errors.js';
 import { decodeTextBuffer, hasRtfSignature, hasZipSignature } from './file-formats.js';
@@ -107,18 +108,45 @@ function extractXmlTagsText(xml: string, options: {
   return lines.join('\n');
 }
 
+const DOCX_XML_OPTIONS = {
+  textTags: new Set(['w:t', 'w:delText']),
+  paragraphTags: new Set(['w:p']),
+  lineBreakTags: new Set(['w:br', 'w:cr']),
+  tabTags: new Set(['w:tab']),
+  rowTags: new Set(['w:tr']),
+  cellTags: new Set(['w:tc']),
+};
+
 function extractDocx(bytes: Uint8Array): string {
-  const entries = safeUnzipEntries(bytes, name => name === 'word/document.xml');
+  const entries = safeUnzipEntries(bytes, name =>
+    name === 'word/document.xml'
+    || name === 'word/footnotes.xml'
+    || name === 'word/endnotes.xml'
+    || /^word\/(?:header|footer)\d+\.xml$/i.test(name),
+  );
   const body = entries.get('word/document.xml');
   if (!body) throw new AppError('INVALID_INPUT');
-  return extractXmlTagsText(xmlText(body), {
-    textTags: new Set(['w:t', 'w:delText']),
-    paragraphTags: new Set(['w:p']),
-    lineBreakTags: new Set(['w:br', 'w:cr']),
-    tabTags: new Set(['w:tab']),
-    rowTags: new Set(['w:tr']),
-    cellTags: new Set(['w:tc']),
-  });
+  const sections: string[] = [];
+  const sortNumbered = (prefix: string) => [...entries.entries()]
+    .filter(([name]) => new RegExp(`^word/${prefix}\\d+\\.xml$`, 'i').test(name))
+    .sort(([a], [b]) => Number(/\d+/.exec(a)?.[0] ?? 0) - Number(/\d+/.exec(b)?.[0] ?? 0));
+  for (const [, data] of sortNumbered('header')) {
+    const text = extractXmlTagsText(xmlText(data), DOCX_XML_OPTIONS);
+    if (text) sections.push(text);
+  }
+  const bodyText = extractXmlTagsText(xmlText(body), DOCX_XML_OPTIONS);
+  if (bodyText) sections.push(bodyText);
+  for (const extra of ['word/footnotes.xml', 'word/endnotes.xml']) {
+    const data = entries.get(extra);
+    if (!data) continue;
+    const text = extractXmlTagsText(xmlText(data), DOCX_XML_OPTIONS);
+    if (text) sections.push(text);
+  }
+  for (const [, data] of sortNumbered('footer')) {
+    const text = extractXmlTagsText(xmlText(data), DOCX_XML_OPTIONS);
+    if (text) sections.push(text);
+  }
+  return sections.join('\n\n');
 }
 
 function parseSharedStrings(xml: string): string[] {
@@ -142,16 +170,35 @@ function parseSharedStrings(xml: string): string[] {
   return strings;
 }
 
-function parseWorkbookSheetNames(xml: string): string[] {
-  const names: string[] = [];
+function parseWorkbookSheets(xml: string): { name: string; relId?: string }[] {
+  const sheets: { name: string; relId?: string }[] = [];
   const parser = new Parser({
     onopentag(name, attrs) {
-      if (name === 'sheet' && typeof attrs.name === 'string') names.push(attrs.name);
+      if (name === 'sheet' && typeof attrs.name === 'string') {
+        const relId = attrs['r:id'] ?? attrs.id;
+        sheets.push(relId ? { name: attrs.name, relId } : { name: attrs.name });
+      }
     },
   }, { xmlMode: true, decodeEntities: true });
   parser.write(xml);
   parser.end();
-  return names;
+  return sheets;
+}
+
+function parseWorkbookRels(xml: string): Map<string, string> {
+  const rels = new Map<string, string>();
+  const parser = new Parser({
+    onopentag(name, attrs) {
+      const local = name.includes(':') ? name.split(':').pop()! : name;
+      if (local === 'Relationship' && attrs.Id && attrs.Target) {
+        const target = attrs.Target.replace(/^\/+/, '');
+        rels.set(attrs.Id, target.startsWith('xl/') ? target : `xl/${target.replace(/^\.\//, '')}`);
+      }
+    },
+  }, { xmlMode: true, decodeEntities: true });
+  parser.write(xml);
+  parser.end();
+  return rels;
 }
 
 function parseXlsxSheet(xml: string, shared: readonly string[], maxRows = 500): string[] {
@@ -192,19 +239,38 @@ function parseXlsxSheet(xml: string, shared: readonly string[], maxRows = 500): 
 
 function extractXlsx(bytes: Uint8Array): string {
   const entries = safeUnzipEntries(bytes, name =>
-    name === 'xl/sharedStrings.xml' || name === 'xl/workbook.xml' || /^xl\/worksheets\/sheet\d+\.xml$/i.test(name),
+    name === 'xl/sharedStrings.xml'
+    || name === 'xl/workbook.xml'
+    || name === 'xl/_rels/workbook.xml.rels'
+    || /^xl\/worksheets\/sheet\d+\.xml$/i.test(name),
   );
-  const sheetEntries = [...entries.entries()]
-    .filter(([name]) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(name))
-    .sort(([a], [b]) => Number(/\d+/.exec(a)?.[0] ?? 0) - Number(/\d+/.exec(b)?.[0] ?? 0));
-  if (!sheetEntries.length) throw new AppError('INVALID_INPUT');
   const shared = entries.has('xl/sharedStrings.xml') ? parseSharedStrings(xmlText(entries.get('xl/sharedStrings.xml'))) : [];
-  const names = entries.has('xl/workbook.xml') ? parseWorkbookSheetNames(xmlText(entries.get('xl/workbook.xml'))) : [];
+  const workbookSheets = entries.has('xl/workbook.xml') ? parseWorkbookSheets(xmlText(entries.get('xl/workbook.xml'))) : [];
+  const rels = entries.has('xl/_rels/workbook.xml.rels') ? parseWorkbookRels(xmlText(entries.get('xl/_rels/workbook.xml.rels'))) : new Map<string, string>();
+
+  const orderedSheets: { title: string; data: Uint8Array }[] = [];
+  const usedPaths = new Set<string>();
+  for (const sheet of workbookSheets) {
+    if (!sheet.relId) continue;
+    const target = rels.get(sheet.relId);
+    const data = target ? entries.get(target) : undefined;
+    if (target && data) {
+      orderedSheets.push({ title: sheet.name, data });
+      usedPaths.add(target);
+    }
+  }
+  const fallbackEntries = [...entries.entries()]
+    .filter(([name]) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(name) && !usedPaths.has(name))
+    .sort(([a], [b]) => Number(/\d+/.exec(a)?.[0] ?? 0) - Number(/\d+/.exec(b)?.[0] ?? 0));
+  for (const [index, [, data]] of fallbackEntries.entries()) {
+    const title = workbookSheets[orderedSheets.length + index]?.name || `Sheet ${orderedSheets.length + index + 1}`;
+    orderedSheets.push({ title, data });
+  }
+  if (!orderedSheets.length) throw new AppError('INVALID_INPUT');
   const sections: string[] = [];
-  for (const [index, [, data]] of sheetEntries.slice(0, 16).entries()) {
+  for (const { title, data } of orderedSheets.slice(0, 16)) {
     const rows = parseXlsxSheet(xmlText(data), shared);
     if (!rows.length) continue;
-    const title = names[index] || `Sheet ${index + 1}`;
     sections.push(`## ${title}\n${rows.join('\n')}`);
   }
   return sections.join('\n\n');
@@ -325,6 +391,11 @@ function extractEpub(bytes: Uint8Array): string {
   return sections.join('\n\n');
 }
 
+function resolveRtfEncoding(codepage: number): string {
+  const name = `cp${codepage}`;
+  return iconv.encodingExists(name) ? name : 'win1252';
+}
+
 function extractRtf(bytes: Uint8Array): string {
   if (!hasRtfSignature(bytes)) throw new AppError('INVALID_INPUT');
   const source = new TextDecoder('latin1').decode(bytes);
@@ -333,17 +404,26 @@ function extractRtf(bytes: Uint8Array): string {
     'headerl', 'headerr', 'headerf', 'footerl', 'footerr', 'footerf', 'listtable', 'listoverridetable', 'generator',
   ]);
   let out = '';
+  let encoding = 'win1252';
   let ucCount = 1;
   let skipChars = 0;
+  const hexRun: number[] = [];
+  const flushHex = () => {
+    if (!hexRun.length) return;
+    out += iconv.decode(Buffer.from(hexRun), encoding);
+    hexRun.length = 0;
+  };
   const stack: { uc: number; skip: boolean }[] = [{ uc: 1, skip: false }];
   for (let i = 0; i < source.length; i++) {
     const ch = source[i]!;
     const current = stack.at(-1)!;
     if (ch === '{') {
+      flushHex();
       stack.push({ uc: ucCount, skip: current.skip });
       continue;
     }
     if (ch === '}') {
+      flushHex();
       if (stack.length > 1) stack.pop();
       ucCount = stack.at(-1)!.uc;
       continue;
@@ -352,6 +432,18 @@ function extractRtf(bytes: Uint8Array): string {
     if (ch === '\\') {
       const next = source[i + 1];
       if (!next) break;
+      if (next === '\'') {
+        const hex = source.slice(i + 2, i + 4);
+        if (/^[0-9a-fA-F]{2}$/.test(hex)) {
+          i += 3;
+          if (!current.skip) {
+            if (skipChars > 0) skipChars--;
+            else hexRun.push(parseInt(hex, 16));
+          }
+          continue;
+        }
+      }
+      flushHex();
       if (next === '\\' || next === '{' || next === '}') {
         i++;
         if (!current.skip) {
@@ -367,22 +459,15 @@ function extractRtf(bytes: Uint8Array): string {
       }
       if (next === '~') { i++; if (!current.skip) out += ' '; continue; }
       if (next === '-' || next === '_') { i++; if (!current.skip) out += '-'; continue; }
-      if (next === '\'') {
-        const hex = source.slice(i + 2, i + 4);
-        if (/^[0-9a-fA-F]{2}$/.test(hex)) {
-          i += 3;
-          if (!current.skip) {
-            if (skipChars > 0) skipChars--;
-            else out += String.fromCharCode(parseInt(hex, 16));
-          }
-          continue;
-        }
-      }
       const match = /^([a-zA-Z]{1,32})(-?\d{1,10})? ?/.exec(source.slice(i + 1));
       if (match) {
         i += match[0].length;
         const word = match[1]!;
         const param = match[2] !== undefined ? Number(match[2]) : undefined;
+        if (word === 'ansicpg' && param !== undefined && param > 0 && param <= 65535) {
+          encoding = resolveRtfEncoding(param);
+          continue;
+        }
         if (skipDestinations.has(word)) { current.skip = true; continue; }
         if (word === 'uc' && param !== undefined && param >= 0 && param <= 16) {
           ucCount = param;
@@ -401,11 +486,13 @@ function extractRtf(bytes: Uint8Array): string {
       i++;
       continue;
     }
+    flushHex();
     if (!current.skip) {
       if (skipChars > 0) skipChars--;
       else out += ch;
     }
   }
+  flushHex();
   return decodeXML(out).replace(/\n{3,}/g, '\n\n').trim();
 }
 

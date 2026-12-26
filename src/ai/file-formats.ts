@@ -1,3 +1,4 @@
+import mime from 'mime';
 import { AppError } from '../errors.js';
 
 export function detectImageMimeStrict(bytes: Uint8Array): 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif' | undefined {
@@ -82,75 +83,38 @@ const TEXT_BASENAMES = new Set([
   '.gitignore', '.gitattributes', '.dockerignore', '.editorconfig', '.npmrc', '.nvmrc',
 ]);
 
-const EXT_TO_DOCUMENT_MIME: Record<string, string> = {
-  '.pdf': 'application/pdf',
-  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-  '.odt': 'application/vnd.oasis.opendocument.text',
-  '.ods': 'application/vnd.oasis.opendocument.spreadsheet',
-  '.odp': 'application/vnd.oasis.opendocument.presentation',
-  '.epub': 'application/epub+zip',
-  '.rtf': 'application/rtf',
-};
-
-const EXT_TO_IMAGE_MIME: Record<string, string> = {
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.webp': 'image/webp',
-  '.gif': 'image/gif',
-  '.bmp': 'image/bmp',
-  '.tif': 'image/tiff',
-  '.tiff': 'image/tiff',
-  '.avif': 'image/avif',
-};
-
-const EXT_TO_AUDIO_MIME: Record<string, string> = {
-  '.ogg': 'audio/ogg',
-  '.oga': 'audio/ogg',
-  '.opus': 'audio/ogg',
-  '.mp3': 'audio/mpeg',
-  '.m4a': 'audio/mp4',
-  '.mp4': 'audio/mp4',
-  '.wav': 'audio/wav',
-  '.flac': 'audio/flac',
-  '.aac': 'audio/aac',
-};
-
-const EXT_TO_OUTPUT_MIME: Record<string, string> = {
-  '.txt': 'text/plain',
-  '.log': 'text/plain',
-  '.md': 'text/markdown',
-  '.markdown': 'text/markdown',
-  '.csv': 'text/csv',
-  '.tsv': 'text/tab-separated-values',
-  '.html': 'text/html',
-  '.htm': 'text/html',
-  '.css': 'text/css',
-  '.json': 'application/json',
-  '.jsonl': 'application/x-ndjson',
-  '.ndjson': 'application/x-ndjson',
-  '.xml': 'application/xml',
-  '.svg': 'image/svg+xml',
-  '.yaml': 'application/yaml',
-  '.yml': 'application/yaml',
-  '.toml': 'application/toml',
-  '.js': 'text/javascript',
-  '.mjs': 'text/javascript',
-  '.cjs': 'text/javascript',
+const CODE_EXT_MIME_OVERRIDES: Readonly<Record<string, string>> = {
   '.ts': 'text/typescript',
   '.mts': 'text/typescript',
   '.cts': 'text/typescript',
+  '.yaml': 'application/yaml',
+  '.yml': 'application/yaml',
+  '.jsonl': 'application/x-ndjson',
+  '.ndjson': 'application/x-ndjson',
   '.py': 'text/x-python',
   '.sh': 'text/x-shellscript',
   '.bash': 'text/x-shellscript',
   '.zsh': 'text/x-shellscript',
   '.sql': 'application/sql',
-  '.zip': 'application/zip',
-  '.gz': 'application/gzip',
+  '.log': 'text/plain',
   '.tgz': 'application/gzip',
-  '.tar': 'application/x-tar',
+};
+
+const MIME_ALIASES: Readonly<Record<string, string>> = {
+  'image/jpg': 'image/jpeg',
+  'image/x-ms-bmp': 'image/bmp',
+  'image/x-bmp': 'image/bmp',
+  'text/rtf': 'application/rtf',
+  'audio/mp3': 'audio/mpeg',
+  'audio/x-mpeg': 'audio/mpeg',
+  'audio/m4a': 'audio/mp4',
+  'audio/x-m4a': 'audio/mp4',
+  'audio/mp4a-latm': 'audio/mp4',
+  'audio/x-flac': 'audio/flac',
+  'audio/opus': 'audio/ogg',
+  'audio/x-aac': 'audio/aac',
+  'audio/aacp': 'audio/aac',
+  'audio/x-wav': 'audio/wav',
 };
 
 function fileExt(fileName?: string): string {
@@ -164,22 +128,33 @@ function fileBase(fileName?: string): string {
   return fileName ? (fileName.split(/[\\/]/).pop()?.toLowerCase() ?? '') : '';
 }
 
-export function normalizeInputMime(rawMime: string, fileName?: string): string {
-  const mime = rawMime.split(';', 1)[0]?.trim().toLowerCase() ?? '';
-  if (mime === 'image/jpg') return 'image/jpeg';
-  if (mime === 'image/x-ms-bmp' || mime === 'image/x-bmp') return 'image/bmp';
-  if (mime === 'text/rtf') return 'application/rtf';
-  if (mime === 'audio/mp3' || mime === 'audio/x-mpeg') return 'audio/mpeg';
-  if (mime === 'audio/m4a' || mime === 'audio/x-m4a' || mime === 'audio/mp4a-latm') return 'audio/mp4';
-  if (mime === 'audio/x-flac') return 'audio/flac';
-  if (mime === 'audio/opus') return 'audio/ogg';
-  if (mime === 'audio/x-aac' || mime === 'audio/aacp') return 'audio/aac';
-  if (mime && mime !== 'application/octet-stream') return mime;
+function canonicalMime(raw: string): string {
+  const base = raw.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+  return MIME_ALIASES[base] ?? base;
+}
+
+function lookupMimeByFilename(fileName?: string): string | undefined {
+  if (!fileName) return undefined;
   const ext = fileExt(fileName);
-  if (ext && EXT_TO_DOCUMENT_MIME[ext]) return EXT_TO_DOCUMENT_MIME[ext]!;
-  if (ext && EXT_TO_IMAGE_MIME[ext]) return EXT_TO_IMAGE_MIME[ext]!;
-  if (ext && EXT_TO_AUDIO_MIME[ext]) return EXT_TO_AUDIO_MIME[ext]!;
-  return mime;
+  if (ext && CODE_EXT_MIME_OVERRIDES[ext]) return CODE_EXT_MIME_OVERRIDES[ext];
+  const detected = mime.getType(fileName);
+  return detected ? canonicalMime(detected) : undefined;
+}
+
+export function normalizeInputMime(rawMime: string, fileName?: string): string {
+  const normalized = canonicalMime(rawMime);
+  if (normalized && normalized !== 'application/octet-stream') return normalized;
+  const byExt = lookupMimeByFilename(fileName);
+  if (byExt && (isSupportedDocumentMime(byExt) || isSupportedImageMime(byExt) || isSupportedAudioMime(byExt))) {
+    return byExt;
+  }
+  return normalized;
+}
+
+export async function detectBinaryMime(bytes: Uint8Array): Promise<string | undefined> {
+  const { fileTypeFromBuffer } = await import('file-type');
+  const detected = await fileTypeFromBuffer(bytes);
+  return detected ? canonicalMime(detected.mime) : undefined;
 }
 
 export function isTextDocumentFormat(rawMime: string, fileName?: string): boolean {
@@ -274,11 +249,8 @@ export function inferOutputMime(
 ): string {
   const explicit = options?.rawMime ? normalizeInputMime(options.rawMime, fileName) : '';
   if (explicit && explicit !== 'application/octet-stream') return explicit;
-  const ext = fileExt(fileName);
-  if (ext && EXT_TO_OUTPUT_MIME[ext]) return EXT_TO_OUTPUT_MIME[ext]!;
-  if (ext && EXT_TO_DOCUMENT_MIME[ext]) return EXT_TO_DOCUMENT_MIME[ext]!;
-  if (ext && EXT_TO_IMAGE_MIME[ext]) return EXT_TO_IMAGE_MIME[ext]!;
-  if (ext && EXT_TO_AUDIO_MIME[ext]) return EXT_TO_AUDIO_MIME[ext]!;
+  const byExt = lookupMimeByFilename(fileName);
+  if (byExt) return byExt;
   if (options?.encoding === 'base64') {
     const detectedImage = detectImageMimeStrict(bytes);
     if (detectedImage) return detectedImage;
