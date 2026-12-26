@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { zipSync, strToU8 } from 'fflate';
 import iconv from 'iconv-lite';
-import { decodeTextBuffer, detectBinaryMime, isSupportedAudioMime, isSupportedDocumentMime, isSupportedImageMime, isTextDocumentFormat, normalizeInputMime } from '../src/ai/file-formats.js';
+import { decodeTextBuffer, detectBinaryMime, inferOutputMime, isSupportedAudioMime, isSupportedDocumentMime, isSupportedImageMime, isTextDocumentFormat, normalizeInputMime } from '../src/ai/file-formats.js';
 import { extractDocumentText } from '../src/ai/file-extract.js';
 import { validateAiFile } from '../src/ai/artifacts.js';
 
@@ -105,5 +105,34 @@ describe('expanded AI file format detection and extraction', () => {
 
     expect(await detectBinaryMime(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52]))).toBe('image/png');
     expect(await detectBinaryMime(Buffer.from('%PDF-1.7\n'))).toBe('application/pdf');
+  });
+
+  it('preserves .mp4 audio and .cjs script MIME mappings, XLSX fallback sheet order, and UTF-8/GB18030/MacRoman RTF codepages', () => {
+    expect(normalizeInputMime('application/octet-stream', 'voice.mp4')).toBe('audio/mp4');
+    expect(inferOutputMime('script.cjs', Buffer.from('module.exports = 1;'))).toBe('text/javascript');
+
+    const xlsxNoRels = zipSync({
+      'xl/workbook.xml': strToU8('<workbook><sheets><sheet name="First"/><sheet name="Second"/><sheet name="Third"/></sheets></workbook>'),
+      'xl/worksheets/sheet1.xml': strToU8('<worksheet><sheetData><row><c t="inlineStr"><is><t>Alpha</t></is></c></row></sheetData></worksheet>'),
+      'xl/worksheets/sheet2.xml': strToU8('<worksheet><sheetData><row><c t="inlineStr"><is><t>Beta</t></is></c></row></sheetData></worksheet>'),
+      'xl/worksheets/sheet3.xml': strToU8('<worksheet><sheetData><row><c t="inlineStr"><is><t>Gamma</t></is></c></row></sheetData></worksheet>'),
+    });
+    expect(extractDocumentText('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', xlsxNoRels, 8192).text)
+      .toBe('## First\nAlpha\n\n## Second\nBeta\n\n## Third\nGamma');
+
+    const utf8Hex = [...Buffer.from('御坂美琴', 'utf8')].map(b => `\\'${b.toString(16).padStart(2, '0')}`).join('');
+    expect(extractDocumentText('application/rtf', Buffer.from(`{\\rtf1\\ansi\\ansicpg65001 ${utf8Hex}}`, 'latin1'), 8192).text)
+      .toBe('御坂美琴');
+    const gb18030Hex = [...iconv.encode('常盘台', 'gb18030')].map(b => `\\'${b.toString(16).padStart(2, '0')}`).join('');
+    expect(extractDocumentText('application/rtf', Buffer.from(`{\\rtf1\\ansi\\ansicpg54936 ${gb18030Hex}}`, 'latin1'), 8192).text)
+      .toBe('常盘台');
+    const macHex = [...iconv.encode('Café', 'macroman')].map(b => `\\'${b.toString(16).padStart(2, '0')}`).join('');
+    expect(extractDocumentText('application/rtf', Buffer.from(`{\\rtf1\\ansi\\ansicpg10000 ${macHex}}`, 'latin1'), 8192).text)
+      .toBe('Café');
+
+    const epubSelfClose = zipSync({
+      'OEBPS/ch1.xhtml': strToU8('<html><body><style/><p>Visible after self-closing style</p></body></html>'),
+    });
+    expect(extractDocumentText('application/epub+zip', epubSelfClose, 8192).text).toBe('Visible after self-closing style');
   });
 });

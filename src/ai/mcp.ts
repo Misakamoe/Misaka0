@@ -239,9 +239,33 @@ function validateSchema(value: unknown, depth = 0): asserts value is Record<stri
   if (schema.enum !== undefined && (!Array.isArray(schema.enum) || !schema.enum.length)) throw new ExtensionError('INVALID_EXTENSION');
 }
 
+const compiledSchemaCache = new WeakMap<Record<string, unknown>, z.ZodType>();
+
+function normalizeJsonSchemaForZod(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(normalizeJsonSchemaForZod);
+  if (!value || typeof value !== 'object') return value;
+  const source = value as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(source)) {
+    if (key === 'definitions' && !Object.hasOwn(source, '$defs')) {
+      out.$defs = normalizeJsonSchemaForZod(entry);
+    } else if (key === '$ref' && typeof entry === 'string' && entry.startsWith('#/definitions/')) {
+      out.$ref = `#/$defs/${entry.slice('#/definitions/'.length)}`;
+    } else {
+      out[key] = normalizeJsonSchemaForZod(entry);
+    }
+  }
+  return out;
+}
+
 function matchesSchema(value: unknown, schema: Record<string, unknown>): boolean {
   try {
-    const validator = z.fromJSONSchema(schema as Parameters<typeof z.fromJSONSchema>[0]);
+    let validator = compiledSchemaCache.get(schema);
+    if (!validator) {
+      const normalized = normalizeJsonSchemaForZod(schema);
+      validator = z.fromJSONSchema(normalized as Parameters<typeof z.fromJSONSchema>[0]);
+      compiledSchemaCache.set(schema, validator);
+    }
     return validator.safeParse(value).success;
   } catch {
     return false;

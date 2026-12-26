@@ -87,6 +87,8 @@ const CODE_EXT_MIME_OVERRIDES: Readonly<Record<string, string>> = {
   '.ts': 'text/typescript',
   '.mts': 'text/typescript',
   '.cts': 'text/typescript',
+  '.cjs': 'text/javascript',
+  '.mp4': 'audio/mp4',
   '.yaml': 'application/yaml',
   '.yml': 'application/yaml',
   '.jsonl': 'application/x-ndjson',

@@ -85,7 +85,7 @@ function stripTags(html: string): string {
   const parser = new Parser({
     ontext(chunk) { out += chunk; },
     onclosetag() { out += ' '; },
-  }, { decodeEntities: true });
+  }, { decodeEntities: true, recognizeSelfClosing: true });
   parser.write(html);
   parser.end();
   return out.replace(/\s+/g, ' ').trim();
@@ -122,7 +122,7 @@ function extractHtmlText(html: string): { title: string; content: string } {
       if (HTML_SKIP_TAGS.has(lower)) skipDepth = Math.max(0, skipDepth - 1);
       else if (HTML_BLOCK_TAGS.has(lower)) flush();
     },
-  }, { decodeEntities: true });
+  }, { decodeEntities: true, recognizeSelfClosing: true });
   parser.write(html);
   parser.end();
   flush();

@@ -262,8 +262,9 @@ function extractXlsx(bytes: Uint8Array): string {
   const fallbackEntries = [...entries.entries()]
     .filter(([name]) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(name) && !usedPaths.has(name))
     .sort(([a], [b]) => Number(/\d+/.exec(a)?.[0] ?? 0) - Number(/\d+/.exec(b)?.[0] ?? 0));
+  const baseOffset = orderedSheets.length;
   for (const [index, [, data]] of fallbackEntries.entries()) {
-    const title = workbookSheets[orderedSheets.length + index]?.name || `Sheet ${orderedSheets.length + index + 1}`;
+    const title = workbookSheets[baseOffset + index]?.name || `Sheet ${baseOffset + index + 1}`;
     orderedSheets.push({ title, data });
   }
   if (!orderedSheets.length) throw new AppError('INVALID_INPUT');
@@ -332,7 +333,7 @@ function htmlToPlainText(html: string): string {
       if (skipTags.has(lower)) skipDepth = Math.max(0, skipDepth - 1);
       else if (blockTags.has(lower)) flush();
     },
-  }, { decodeEntities: true });
+  }, { decodeEntities: true, recognizeSelfClosing: true });
   parser.write(html);
   parser.end();
   flush();
@@ -391,7 +392,31 @@ function extractEpub(bytes: Uint8Array): string {
   return sections.join('\n\n');
 }
 
+const RTF_CODEPAGE_ALIASES: Readonly<Record<number, string>> = {
+  10000: 'macroman',
+  10001: 'shiftjis',
+  10002: 'big5',
+  10003: 'euckr',
+  10007: 'maccyrillic',
+  10008: 'gb2312',
+  20936: 'gb2312',
+  28591: 'iso88591',
+  28592: 'iso88592',
+  28593: 'iso88593',
+  28594: 'iso88594',
+  28595: 'iso88595',
+  28596: 'iso88596',
+  28597: 'iso88597',
+  28598: 'iso88598',
+  28599: 'iso88599',
+  28605: 'iso885915',
+  54936: 'gb18030',
+  65001: 'utf8',
+};
+
 function resolveRtfEncoding(codepage: number): string {
+  const aliased = RTF_CODEPAGE_ALIASES[codepage];
+  if (aliased && iconv.encodingExists(aliased)) return aliased;
   const name = `cp${codepage}`;
   return iconv.encodingExists(name) ? name : 'win1252';
 }

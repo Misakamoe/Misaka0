@@ -381,4 +381,15 @@ describe('Cloudflare Browser Run', () => {
       .rejects.toMatchObject({ code: 'QUOTA', status: 429 });
     expect(longAttempts).toBe(1);
   });
+
+  it('preserves text after self-closing skip tags in HTML extraction', async () => {
+    const http = mockHttp(() => ({
+      status: 200,
+      body: '<html><head><title>SelfClose</title></head><body><iframe src="x" /><header/><style/><p>After iframe</p></body></html>',
+    }));
+    const retrieval = createWebRetrieval({ engine: 'duckduckgo', http, lookup: PUBLIC_LOOKUP });
+    const res = await retrieval.fetch({ url: 'https://example.com/self-close' }, { signal: new AbortController().signal });
+    expect(res.results[0]?.title).toBe('SelfClose');
+    expect(res.results[0]?.content).toContain('After iframe');
+  });
 });
