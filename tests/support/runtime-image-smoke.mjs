@@ -42,7 +42,7 @@ const methods = new Set();
 const sent = [];
 const mutations = [];
 const members = new Map([[10, 'member'], [20, 'left']]);
-const kicked = Promise.withResolvers();
+const deleted = Promise.withResolvers();
 const approved = Promise.withResolvers();
 const me = { id: 12345, is_bot: true, first_name: 'Offline fixture', username: 'offline_fixture_bot',
   can_join_groups: true, can_read_all_group_messages: false, supports_inline_queries: false, has_topics_enabled: false };
@@ -65,7 +65,7 @@ bot.api.config.use(async (_next, method, payload) => {
         : { id: payload.chat_id, type: 'private', first_name: 'Offline owner' } } };
   }
   if (['deleteMessage', 'unbanChatMember', 'approveChatJoinRequest'].includes(method)) mutations.push({ method, ...payload });
-  if (method === 'unbanChatMember') { members.set(payload.user_id, 'left'); kicked.resolve(); }
+  if (method === 'deleteMessage' && payload.chat_id === -100 && payload.message_id === 200) deleted.resolve();
   if (method === 'approveChatJoinRequest') { members.set(payload.user_id, 'member'); approved.resolve(); }
   return { ok: true, result: method === 'getMe' ? me : true };
 });
@@ -165,11 +165,11 @@ try {
   await bot.handleUpdate({ update_id: 200, message: { message_id: 200, date, chat: group,
     from: { id: 10, is_bot: false, first_name: 'Offline member', language_code: 'en' }, text: advertisement,
     entities: [{ type: 'url', offset: 0, length: advertisement.length }] } });
-  await within(kicked.promise);
+  await within(deleted.promise);
   const deletionIndex = mutations.findIndex(item => item.method === 'deleteMessage' && item.chat_id === -100 && item.message_id === 200);
   const kickIndex = mutations.findIndex(item => item.method === 'unbanChatMember' && item.chat_id === -100 && item.user_id === 10);
-  assert.ok(deletionIndex >= 0 && deletionIndex < kickIndex);
-  assert.equal(mutations[kickIndex].only_if_banned, false);
+  assert.ok(deletionIndex >= 0);
+  assert.equal(kickIndex, -1);
   await bot.handleUpdate({ update_id: 300, chat_join_request: { chat: group,
     from: { id: 20, is_bot: false, first_name: 'Offline applicant' }, user_chat_id: 200020, date } });
   await until(async () => {
